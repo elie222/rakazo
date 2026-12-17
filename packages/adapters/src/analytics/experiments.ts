@@ -42,6 +42,19 @@ const surveyOrderEvents = new Set<AnalyticsEvent["name"]>([
   "run_completed",
 ]);
 
+// Only trial_onboarding_assigned enrolls a subject. Join outcomes to it by person and time.
+const trialOnboardingEvents = new Set<AnalyticsEvent["name"]>([
+  "trial_onboarding_assigned",
+  "model_connected",
+  "message_sent",
+  "run_completed",
+  "tool_connected",
+  "trial_ended",
+  "subscription_first_paid",
+  "onboarding_opener_answered",
+  "onboarding_checklist_reward_granted",
+]);
+
 /** Use the account assignment even when billing syncs or a worker finishes the run later. */
 export function addExperimentTags(
   analytics: ProductAnalytics | undefined,
@@ -50,7 +63,9 @@ export function addExperimentTags(
   const surveyOrder = experiments.running("signup-survey-order");
   const walkthrough = experiments.running("onboarding-walkthrough");
   const replyMode = experiments.running("first-bot-reply-mode");
-  if (!analytics || (!surveyOrder && !walkthrough && !replyMode)) return analytics;
+  const trialOnboarding = experiments.running("trial-onboarding");
+  if (!analytics || (!surveyOrder && !walkthrough && !replyMode && !trialOnboarding))
+    return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
@@ -70,6 +85,9 @@ export function addExperimentTags(
       }
       if (replyMode && (event.name === "account_created" || event.name === "message_sent")) {
         extra = { ...extra, ...experiments.tags("first-bot-reply-mode", userId) };
+      }
+      if (trialOnboarding && trialOnboardingEvents.has(event.name)) {
+        extra = { ...extra, ...experiments.tags("trial-onboarding", userId) };
       }
       analytics.capture(userId, event, identity, extra ? { ...tags, ...extra } : tags);
     },

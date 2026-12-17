@@ -25,6 +25,20 @@ describe("experiments", () => {
     });
   });
 
+  it("links trial enrollment to user runs without enrolling at signup", () => {
+    const capture = vi.fn();
+    const experiments = createExperiments("trial-onboarding");
+    const tagged = addExperimentTags(
+      { capture, setPersonProperties: vi.fn(), flush: async () => {} },
+      experiments,
+    );
+    const tags = experiments.tags("trial-onboarding", "user-1");
+    tagged?.capture("user-1", { name: "account_created", surface: "web" });
+    tagged?.capture("user-1", { name: "trial_onboarding_assigned" });
+    tagged?.capture("user-1", { name: "run_completed", trigger: "user" });
+    expect(capture.mock.calls.map((call) => call[3])).toEqual([undefined, tags, tags]);
+  });
+
   it("links mobile signup and return messages even when reply mode is the only test", () => {
     const capture = vi.fn();
     const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => {} };

@@ -108,8 +108,28 @@ describePostgres("billing accounts (PostgreSQL)", () => {
     ).resolves.toBeNull();
 
     await expect(
-      syncBillingSnapshot(prisma, customerId, async () => snapshot),
-    ).resolves.toMatchObject({ applied: true });
+      syncBillingSnapshot(
+        prisma,
+        customerId,
+        async () => snapshot,
+        undefined,
+        () => "simple",
+      ),
+    ).resolves.toMatchObject({ applied: true, enrolledOwner: ownerId });
+    const repeat = await syncBillingSnapshot(
+      prisma,
+      customerId,
+      async () => snapshot,
+      undefined,
+      () => "personalized",
+    );
+    expect(repeat?.enrolledOwner).toBeUndefined();
+    expect(
+      await prisma.user.findMany({
+        where: { id: { in: [ownerId, memberId] }, trialOnboarding: { not: null } },
+        select: { id: true, trialOnboarding: true },
+      }),
+    ).toEqual([{ id: ownerId, trialOnboarding: "simple" }]);
     const first = await billingAccountForOrganization(prisma, organizationId);
     expect(first).toMatchObject({ status: "trialing", seats: 2, subscriptionItemId: "si_1" });
     expect(first?.subscribedAt).toBeInstanceOf(Date);

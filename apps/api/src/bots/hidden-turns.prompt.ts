@@ -26,14 +26,20 @@ export function botIntroPrompt(input: {
   spaceName: string | null;
   disabledBuiltinTools: readonly string[];
   signupSurvey?: BotIntroSignupSurvey | null;
+  simple?: boolean;
 }): string {
   const canAsk = !input.disabledBuiltinTools.includes("ask_user");
   const canUpdate = !input.disabledBuiltinTools.includes("update_bot");
   const byName = input.userName ? " by first name" : "";
-  const surveyLines = formatSignupSurveyContext(input.signupSurvey);
-  const hasReason = Boolean(input.signupSurvey?.reason?.trim());
-  const options =
-    "two to four short, concrete task options grounded in what you know about them and anything your profile already says — avoid vague slogans or stock lists";
+  const survey = input.simple ? null : input.signupSurvey;
+  const surveyLines = formatSignupSurveyContext(survey);
+  const hasReason = Boolean(survey?.reason?.trim());
+  const question = input.simple
+    ? "what they want you for"
+    : "what they want you for (or, if your profile already makes that clear, what to tackle first)";
+  const options = input.simple
+    ? "two to four short options that fit your name, anything your description or instructions already say, and what you know about them, never a stock list"
+    : "two to four short, concrete task options grounded in what you know about them and anything your profile already says — avoid vague slogans or stock lists";
   return [
     [
       "You were just created.",
@@ -45,8 +51,8 @@ export function botIntroPrompt(input: {
       .join(" "),
     // The greeting goes in the question itself, so the card stands on its own.
     canAsk
-      ? `Call ask_user right away, with no text before it. Its question greets them${byName} in a few words and asks what they want you for (or, if your profile already makes that clear, what to tackle first), with ${options}. They can also type their own answer.`
-      : `Greet them${byName} in a few words and ask in one sentence what they want you for (or, if your profile already makes that clear, what to tackle first), suggesting ${options}.`,
+      ? `Call ask_user right away, with no text before it. Its question greets them${byName} in a few words and asks ${question}, with ${options}. They can also type their own answer.`
+      : `Greet them${byName} in a few words and ask in one sentence ${question}, suggesting ${options}.`,
     hasReason
       ? "Build directly on what they said they signed up for instead of asking from scratch."
       : undefined,

@@ -30,7 +30,10 @@ export async function getOnboardingChecklist(
   now = new Date(),
 ): Promise<OnboardingChecklist> {
   const [user, space] = await Promise.all([
-    deps.prisma.user.findUnique({ where: { id: actor.userId }, select: { createdAt: true } }),
+    deps.prisma.user.findUnique({
+      where: { id: actor.userId },
+      select: { createdAt: true, trialOnboarding: true },
+    }),
     deps.prisma.space.findUnique({
       where: { id: actor.spaceId },
       select: {
@@ -48,6 +51,7 @@ export async function getOnboardingChecklist(
   // after launch, so invited teammates and pre-launch users cannot claim retroactive rewards.
   const eligible = Boolean(
     user &&
+      user.trialOnboarding !== "simple" &&
       space?.isDefault &&
       space.createdByUserId === actor.userId &&
       user.createdAt.getTime() >= ONBOARDING_CHECKLIST_LAUNCH_AT.getTime() &&

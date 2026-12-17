@@ -11,6 +11,7 @@ import type {
   StoreBillingProvider,
 } from "@rakazo/adapter-kit";
 import { BillingCheckoutCompletedError, BillingCustomerNotFoundError } from "@rakazo/adapter-kit";
+import type { Experiments } from "@rakazo/adapters";
 import {
   mediaBalance,
   mediaWithinAllowance,
@@ -114,6 +115,7 @@ export function createBillingService(deps: {
   /** The session cookie lives on the web origin, which also proxies /api to this server. */
   webOrigin: string;
   analytics?: ProductAnalytics;
+  experiments?: Experiments;
   partnerProgram?: PartnerProgram;
   scheduleLifecycleEmail?: ScheduleLifecycleEmail;
 }): BillingService {
@@ -186,6 +188,38 @@ export function createBillingService(deps: {
     );
   }
 
+  async function syncSnapshot(
+    customerId: string,
+    load: () => Promise<BillingSubscriptionSnapshot | null>,
+    store?: Parameters<typeof syncBillingSnapshot>[3],
+  ) {
+    const experiments = deps.experiments;
+    const result = await syncBillingSnapshot(
+      prisma,
+      customerId,
+      load,
+      store,
+      experiments?.running("trial-onboarding")
+        ? (userId) => experiments.variant("trial-onboarding", userId)
+        : undefined,
+    );
+    if (result?.enrolledOwner && result.snapshot) {
+      try {
+        deps.analytics?.capture(
+          result.enrolledOwner,
+          { name: "trial_onboarding_assigned" },
+          {
+            id: result.snapshot.subscriptionId,
+            at: result.snapshot.currentPeriodStartsAt ?? new Date(),
+          },
+        );
+      } catch (error) {
+        getLogger().warn("trial onboarding analytics failed", { error });
+      }
+    }
+    return result;
+  }
+
   async function pullSnapshot(customerId: string): Promise<void> {
     const account = modelCredits
       ? await prisma.billingAccount.findUnique({ where: { customerId } })
@@ -215,7 +249,7 @@ export function createBillingService(deps: {
       }
     }
     if (account?.storePurchaseToken) return;
-    const result = await syncBillingSnapshot(prisma, customerId, () =>
+    const result = await syncSnapshot(customerId, () =>
       provider.getCustomerSubscription(customerId),
     );
     if (!result) {
@@ -534,6 +568,7 @@ export function createBillingService(deps: {
     organizationBeingDeleted,
     billingAccountFor,
     activatePlan,
+    syncSnapshot,
     sync,
   });
   const changeByokPlan = createByokPlanChanger({

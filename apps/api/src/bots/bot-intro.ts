@@ -21,7 +21,10 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
   if ((await modelSetup(deps, actor)).needsModel) return;
   const isFirstBot = bot.spawnKey === FIRST_BOT_SPAWN_KEY;
   const [user, space] = await Promise.all([
-    deps.prisma.user.findUnique({ where: { id: actor.userId }, select: { name: true } }),
+    deps.prisma.user.findUnique({
+      where: { id: actor.userId },
+      select: { name: true, trialOnboarding: true },
+    }),
     deps.prisma.space.findUnique({
       where: { id: actor.spaceId },
       select: { name: true, isDefault: true, createdByUserId: true },
@@ -29,8 +32,10 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
   ]);
   // Only pass account-level signup survey context in the user's own personal default Space,
   // never in a shared team Space where teammates can read the thread.
+  const personalIntro = isFirstBot && space?.isDefault && space.createdByUserId === actor.userId;
+  const simple = personalIntro && user?.trialOnboarding === "simple";
   const signupSurvey =
-    isFirstBot && space?.isDefault && space.createdByUserId === actor.userId
+    personalIntro && !simple
       ? await deps.prisma.signupSurvey.findUnique({
           where: { userId: actor.userId },
           select: { use: true, teamSize: true, reason: true },
@@ -41,6 +46,7 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
     spaceName: space && !space.isDefault ? space.name.trim() || null : null,
     disabledBuiltinTools: bot.disabledBuiltinTools ?? [],
     signupSurvey,
+    simple,
   });
   const run = await deps.prisma.$transaction(async (tx) => {
     // An idempotent create (spawnKey) returns the bot it already made; it gets one intro.

@@ -163,6 +163,28 @@ describe("bot intro run", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
+  it("keeps the simple intro independent of the signup survey", async () => {
+    const { create, deps } = introDeps();
+    vi.mocked(deps.prisma.user.findUnique).mockResolvedValue({
+      name: "Ada Lovelace",
+      trialOnboarding: "simple",
+    } as never);
+    await enqueueBotIntroRun(deps, actor, {
+      ...bot,
+      spawnKey: FIRST_BOT_SPAWN_KEY,
+    } as unknown as Bot);
+    expect(deps.prisma.signupSurvey.findUnique).not.toHaveBeenCalled();
+    const [taskCall] = create.mock.calls as Array<[{ data: { prompt?: string } }]>;
+    expect(taskCall?.[0].data.prompt).toBe(
+      botIntroPrompt({
+        userName: "Ada Lovelace",
+        spaceName: null,
+        disabledBuiltinTools: [],
+        simple: true,
+      }),
+    );
+  });
+
   it("passes signup survey context only for the first bot", async () => {
     const { create, deps } = introDeps();
     const survey = { use: "work", teamSize: "2-10", reason: "Daily inbox triage" };

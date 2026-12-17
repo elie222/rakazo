@@ -12,6 +12,7 @@ const actor: Actor = {
 
 function makePrisma(options: {
   createdAt: Date;
+  trialOnboarding?: string;
   billingStatus?: string;
   firstMessage?: boolean;
   connectedApp?: boolean;
@@ -61,7 +62,12 @@ function makePrisma(options: {
   };
 
   const prisma = {
-    user: { findUnique: vi.fn(async () => ({ createdAt: options.createdAt })) },
+    user: {
+      findUnique: vi.fn(async () => ({
+        createdAt: options.createdAt,
+        trialOnboarding: options.trialOnboarding,
+      })),
+    },
     space: {
       findUnique: vi.fn(async () => ({
         isDefault: true,
@@ -103,6 +109,19 @@ function makePrisma(options: {
 }
 
 describe("getOnboardingChecklist", () => {
+  it("skips checklist rewards for simple onboarding even after a first message", async () => {
+    const now = new Date("2026-12-15T12:00:00Z");
+    const { prisma, createdEntries } = makePrisma({
+      createdAt: now,
+      billingStatus: "trialing",
+      trialOnboarding: "simple",
+      firstMessage: true,
+    });
+    const result = await getOnboardingChecklist({ prisma, billingEnabled: true }, actor, now);
+    expect(result.eligible).toBe(false);
+    expect(createdEntries).toEqual([]);
+  });
+
   it("returns ineligible for accounts created before the checklist launched", async () => {
     const now = new Date("2026-12-11T12:00:00Z");
     const { prisma, createdEntries } = makePrisma({
