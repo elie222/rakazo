@@ -10,7 +10,7 @@ import {
   buildTurnCheckpoint,
   serializeCapturedTurnCheckpoint,
 } from "../../pi-runtime-checkpoint.js";
-import { NO_USAGE } from "../../pi-runtime-history.js";
+import { HISTORY_ASSISTANT, NO_USAGE } from "../../pi-runtime-history.js";
 import { createTurnOutput } from "../../pi-runtime-output.js";
 import { preparePiTurn } from "../../pi-runtime-turn.js";
 import type { ToolHost } from "../pi-runtime-tools.js";
