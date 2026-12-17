@@ -35,7 +35,7 @@ import type {
   ConfigureBrowserEgress,
   ControlLeaseRef,
   DevSandboxProviderMethods,
-  LocalComputerSizing,
+  LocalVmProvisionOptions,
   PortableFile,
   ProcessEvent,
   RemoteDiskCapabilities,
@@ -104,6 +104,7 @@ import type {
   SpeechClip,
   VoiceCapabilities,
   VoiceInfo,
+  VoiceListOptions,
   VoiceModelInfo,
   VoiceSynthesizeRequest,
   VoiceTranscribeRequest,
@@ -182,10 +183,7 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
        */
       timezone?: string;
       language?: string;
-      localResources?: LocalComputerSizing;
-      /** Await before creating or replacing a local VM. Skip when reusing a running VM. */
-      beforeLocalVmCreate?: () => Promise<void>;
-    },
+    } & LocalVmProvisionOptions,
     context: AdapterContext,
   ): Promise<ComputerRef>;
   /**
@@ -656,12 +654,10 @@ export interface WrappedDataKey {
   wrappedKey: string;
 }
 
-/**
- * Wraps per-space data keys under master keys it never reveals. The local
- * implementation reads master keys from the environment; a KMS or secret
- * manager adapter implements the same contract.
- */
+/** Wraps Space data keys without exposing the provider's master keys. */
 export interface KeyProvider {
+  /** Total deadline including retries when wrapping a new Space key remotely. */
+  readonly wrapTimeoutMs?: number;
   describe(): AdapterDescriptor<{ rotate: boolean }>;
   /** Master key that new wraps use. Older ids stay valid for unwrap. */
   activeKeyId(): string;
@@ -795,8 +791,8 @@ export interface BillingProvider {
   getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null>;
   /** The earliest positive paid invoice, for providers whose snapshot may show a later charge. */
   firstPaymentAt?(subscriptionId: string): Promise<Date | null>;
-  /** Sets seats on the customer's subscription; a no-op when none can still take updates. */
-  updateSeats(customerId: string, seats: number): Promise<void>;
+  /** Check the caller’s lease before each seat write, including retries after a lookup. */
+  updateSeats(customerId: string, seats: number, beforeWrite?: () => Promise<void>): Promise<void>;
   cancelCustomerSubscriptions(customerId: string): Promise<void>;
   /**
    * Verifies the signature. `null` means the request is not authentic. An event about a payment
@@ -814,16 +810,18 @@ export interface VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities>;
   verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult>;
   /**
-   * Filter by language or speech model when the provider supports it.
+   * Filter by language, speech model or live call model when the provider supports it.
    * `confirmedOnly` excludes suggested voices when the server cannot list its own.
    */
   listVoices(
     apiKey: string,
     context: AdapterContext,
-    options?: { language?: string; model?: string; confirmedOnly?: boolean; realtime?: boolean },
+    options?: VoiceListOptions,
   ): Promise<VoiceInfo[]>;
   /** The speech models the account can pick from, for providers that list them. */
   listModels?(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]>;
+  /** Look up one voice by id, for providers where users paste voice ids not in the listing. */
+  lookupVoice?(apiKey: string, voiceId: string, context: AdapterContext): Promise<VoiceInfo>;
   synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip>;
   transcribe?(
     request: VoiceTranscribeRequest,

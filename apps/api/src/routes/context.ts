@@ -12,7 +12,6 @@ import {
   availableModelCreditOfferings,
   CHATGPT_OAUTH_PROVIDER,
   CodexCatalogCache,
-  assertComputerStartCapacity as checkComputerStartCapacity,
   codexLiveCatalogsForSpace,
   connectablePersonalCli,
   connectedModelSeesImages,
@@ -65,12 +64,13 @@ import {
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import {
-  assertSpaceNotPaused,
   createGroupRepos,
   createRepos,
+  personalModelIn,
   recordSecurityEvent,
   runAsTenant,
   SpacePausedError,
+  spacePaused,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { procedureSecurityEvent } from "../auth/security-audit.js";
@@ -126,6 +126,7 @@ export function createRouterContext(deps: RouterDeps) {
     /** The signed-in session, so a push token ends with the session that registered it. */
     sessionId?: string;
     browserSessionCookie?: string;
+    desktopDevice?: boolean;
     nativeSessionId?: string;
     signal?: AbortSignal;
     /** Re-runs the request's auth so a long-lived stream notices sign-out and revocation. */
@@ -144,15 +145,8 @@ export function createRouterContext(deps: RouterDeps) {
   const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
   const mcpOAuthDefaults =
     deps.mcpOAuthDefaults ?? new McpOAuthDefaultClientSettings(deps.prisma, deps.secrets);
-  const {
-    mcpAwaitsOAuth,
-    probeMcpServer,
-    beginMcpProbe,
-    removeMcpServersInTransaction,
-    prepareMcpServer,
-    insertMcpServer,
-    announceMcpServer,
-  } = createMcpServers(deps, mcpOAuth);
+  const mcpServers = createMcpServers(deps, mcpOAuth);
+  const { prepareMcpServer, insertMcpServer } = mcpServers;
   const announceRoutine = createRoutineAnnouncer(deps);
   const codexCatalog = deps.codexCatalog ?? new CodexCatalogCache();
   const { verifyModelConnection, connectModelCredential } = createModelConnector(
@@ -530,7 +524,7 @@ export function createRouterContext(deps: RouterDeps) {
     mode: CatalogMode,
   ): Promise<ModelCatalogEntry[]> => {
     const connections = await deps.prisma.userModelCredential.findMany({
-      where: { userId: actor.userId },
+      where: personalModelIn(actor),
       select: { id: true, provider: true, secretId: true },
     });
     // Every entry checks the same connections, so their rows are read once for the whole list.
@@ -709,12 +703,18 @@ export function createRouterContext(deps: RouterDeps) {
   const signedIn = os.middleware(async ({ context, next, path }) => {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
-    // Listing their Spaces stays open, so a member can switch out of a paused one.
-    if (path.join(".") !== "spaces.list") {
-      if (context.spacePaused === true) throw new SpacePausedError();
-      if (context.spacePaused === undefined) await assertSpaceNotPaused(deps.prisma, actor.spaceId);
-    }
-    return asTenant(actor, () => next({ context: { ...context, actor } }));
+    const route = path.join(".");
+    if (route === "spaces.list" || route === "organizations.list")
+      return asTenant(actor, () => next({ context: { ...context, actor } }));
+    const paused = context.spacePaused ?? (await spacePaused(deps.prisma, actor.spaceId));
+    if (
+      paused &&
+      route !== "notifications.subscribe" &&
+      route !== "notifications.subscribeCalls" &&
+      route !== "notifications.declineIncomingCall"
+    )
+      throw new SpacePausedError();
+    return asTenant(actor, () => next({ context: { ...context, actor, spacePaused: paused } }));
   });
 
   const authed = os.use(signedIn).use(async ({ context, next, path }, input) => {
@@ -784,13 +784,7 @@ export function createRouterContext(deps: RouterDeps) {
     onboardingDeps,
     mcpOAuth,
     mcpOAuthDefaults,
-    mcpAwaitsOAuth,
-    probeMcpServer,
-    beginMcpProbe,
-    removeMcpServersInTransaction,
-    prepareMcpServer,
-    insertMcpServer,
-    announceMcpServer,
+    ...mcpServers,
     announceRoutine,
     codexCatalog,
     connectModelCredential,
@@ -815,12 +809,6 @@ export function createRouterContext(deps: RouterDeps) {
     collectionsEnabled,
     mailEnabled,
     ticketDeps,
-    assertComputerStartCapacity: (computer: {
-      id: string;
-      scope: string;
-      kind: string;
-      homeKey: string;
-    }) => checkComputerStartCapacity(deps, computer),
   };
 }
 

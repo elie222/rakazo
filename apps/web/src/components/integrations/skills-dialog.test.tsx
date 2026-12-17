@@ -57,6 +57,7 @@ vi.mock("@rakazo/ui-web", () => {
   const Passthrough = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Badge: Passthrough,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
     Dialog: Passthrough,
     DialogClose: Passthrough,
     DialogContent: Passthrough,

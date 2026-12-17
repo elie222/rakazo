@@ -51,7 +51,7 @@ jobs:
           gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 300 --json number,title,state,body \
             --jq "[.[] | select(.number < $ISSUE) | .body = ((.body // \"\")[:600])]" > .tmp/issue-triage/issues.json
       - name: Install Claude Code
-        run: npm install --prefix "$RUNNER_TEMP/claude-cli" --no-save --no-package-lock @anthropic-ai/claude-code@2.1.334
+        run: bash .github/scripts/install-claude-cli.sh
       - name: Classify the issue
         id: claude
         env:

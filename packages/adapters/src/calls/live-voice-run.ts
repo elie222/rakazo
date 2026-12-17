@@ -1,0 +1,313 @@
+import type { RealtimeFanout } from "@rakazo/adapter-kit";
+import type { Actor } from "@rakazo/contracts";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  CALL_CLIENT_NONCE_PREFIX,
+  HELPER_RESULT_TRIGGER,
+} from "@rakazo/core";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import { runAsTenant, storedMessageBlocks } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { USER_PROGRESS_CLIENT_NONCE_PREFIX } from "../runs/lifecycle/user-progress.js";
+import type { LiveVoiceNews } from "./live-voice-news.js";
+
+/** Work that takes longer than this is announced once, so the caller is not left in silence. */
+const LONG_WORK_MS = 30_000;
+
+interface LiveVoiceWords {
+  callId: string;
+  text: string;
+  messageId: string;
+  runId: string;
+  /** They were sent to a run already under way, which can answer them before it ends. */
+  joined: boolean;
+}
+
+interface FollowedWords extends LiveVoiceWords {
+  longTimer?: ReturnType<typeof setTimeout>;
+}
+
+interface FollowedRun {
+  /** The delegation its news goes to. */
+  callId: string;
+  /** What the caller said that this run answers. */
+  request: string[];
+  late: boolean;
+  askedUser: boolean;
+  /** A finished child stays known until its parent settles. */
+  childIds: string[];
+}
+
+function followedRun(callId: string, request: string[], late = false): FollowedRun {
+  return { callId, request, late, askedUser: false, childIds: [] };
+}
+
+const RUN_SELECT = {
+  id: true,
+  status: true,
+  trigger: true,
+  delegatedFromRunId: true,
+  botOutcomeReturnedAt: true,
+} as const;
+type RunRow = Prisma.RunGetPayload<{ select: typeof RUN_SELECT }>;
+
+function messageText(message: { id: string; blocks: Prisma.JsonValue }): string {
+  return storedMessageBlocks(message)
+    .flatMap((block) => (block.kind === "text" && block.text.trim() ? [block.text.trim()] : []))
+    .join(" ");
+}
+
+/**
+ * Follows the bot's work for one call until each piece has been told: the runs that answer the
+ * caller's words, the subagents those runs start, and the turns that bring their results back.
+ * Words sent while the bot is busy join its run, and move to a continuation when that run ends
+ * without reading them.
+ */
+export class LiveVoiceRuns {
+  private readonly words = new Map<string, FollowedWords>();
+  private readonly runs = new Map<string, FollowedRun>();
+  /** Messages already told: an update can become the final reply, and a run can be read twice. */
+  private readonly told = new Set<string>();
+  private subscription: Promise<() => Promise<void>> | undefined;
+  private checking = false;
+  private changed = false;
+
+  constructor(
+    private readonly deps: { prisma: PrismaClient; realtime: Pick<RealtimeFanout, "subscribe"> },
+    private readonly actor: Actor,
+    private readonly chat: { threadId: string; botId: string; voiceCallId: string },
+    /** `stillTrue` says whether the news holds at the moment it is spoken. */
+    private readonly tell: (callId: string, news: LiveVoiceNews, stillTrue: () => boolean) => void,
+    /** The bot ended the call, with the goodbye it wrote; what it still does is for the chat. */
+    private readonly hangUp: (callId: string, farewell: string) => void,
+    private readonly callEnded: AbortSignal,
+  ) {
+    callEnded.addEventListener("abort", () => this.stop(), { once: true });
+  }
+
+  /** Whether anything is still under way, subagents included. */
+  get working(): boolean {
+    return this.words.size > 0 || this.runs.size > 0;
+  }
+
+  /** Whether the caller waits for a first word about something they said. */
+  get unanswered(): boolean {
+    return [...this.words.values()].some((words) => words.longTimer !== undefined);
+  }
+
+  async follow(sent: LiveVoiceWords): Promise<void> {
+    if (this.callEnded.aborted) return;
+    for (const earlier of this.words.values()) {
+      if (earlier.runId === sent.runId) this.answered(earlier, { kind: "joined" });
+    }
+    const words: FollowedWords = { ...sent };
+    words.longTimer = setTimeout(() => {
+      this.tell(
+        sent.callId,
+        { kind: "long" },
+        () => words.longTimer !== undefined && this.words.get(sent.callId) === words,
+      );
+    }, LONG_WORK_MS);
+    this.words.set(sent.callId, words);
+    const run = this.runs.get(sent.runId);
+    if (run) {
+      run.callId = sent.callId;
+      run.request.push(sent.text);
+    } else this.runs.set(sent.runId, followedRun(sent.callId, [sent.text]));
+    try {
+      this.subscription ??= this.deps.realtime.subscribe(`thread:${this.chat.threadId}`, () =>
+        this.checkSoon(),
+      );
+      await this.subscription;
+    } catch {
+      this.subscription = undefined;
+      this.runs.delete(sent.runId);
+      this.answered(words, { kind: "unreachable" });
+      return;
+    }
+    this.checkSoon();
+  }
+
+  private stop(): void {
+    for (const words of this.words.values()) clearTimeout(words.longTimer);
+    this.words.clear();
+    this.runs.clear();
+    const unsubscribe = this.subscription?.then((end) => end());
+    if (unsubscribe) void bestEffort("live-voice.unsubscribe-thread", unsubscribe);
+  }
+
+  private answered(words: FollowedWords, news: LiveVoiceNews): void {
+    clearTimeout(words.longTimer);
+    this.words.delete(words.callId);
+    this.tell(words.callId, news, () => true);
+  }
+
+  /** One check at a time; changes that arrive during it lead to one more. */
+  private checkSoon(): void {
+    this.changed = true;
+    if (this.checking) return;
+    this.checking = true;
+    void (async () => {
+      while (this.changed && this.working) {
+        this.changed = false;
+        await bestEffort(
+          "live-voice.check-runs",
+          runAsTenant(this.actor, () => this.check()),
+        );
+      }
+      this.checking = false;
+    })();
+  }
+
+  private async check(): Promise<void> {
+    const { prisma } = this.deps;
+    const rows = await prisma.run.findMany({
+      where: { id: { in: [...this.runs.keys()] } },
+      // The news about a subagent comes after that of the run that started it.
+      orderBy: { createdAt: "asc" },
+      select: RUN_SELECT,
+    });
+    // Read after the runs, so a run seen as ended has already passed on what it did not read,
+    // has started every subagent and result turn it ever will, and has ended the call if it does.
+    if (await this.endedByBot()) return;
+    await this.followMovedWords();
+    const started = await prisma.run.findMany({
+      where: {
+        delegatedFromRunId: { in: rows.map((row) => row.id) },
+        trigger: { in: [BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER] },
+        id: { notIn: [...this.runs.values()].flatMap((run) => run.childIds) },
+      },
+      select: RUN_SELECT,
+    });
+    for (const row of rows) {
+      const run = this.runs.get(row.id);
+      if (run) await this.settle(row, run, started);
+    }
+  }
+
+  /** A watch has only this call, so it cannot learn from the chat that the bot ended it. */
+  private async endedByBot(): Promise<boolean> {
+    const { threadId, voiceCallId } = this.chat;
+    const marker = await this.deps.prisma.message.findUnique({
+      where: {
+        threadId_clientNonce: {
+          threadId,
+          clientNonce: `${CALL_CLIENT_NONCE_PREFIX}${voiceCallId}:marker`,
+        },
+      },
+      select: { id: true, runId: true, blocks: true },
+    });
+    const run = marker?.runId ? this.runs.get(marker.runId) : undefined;
+    if (!marker || !run || this.callEnded.aborted) return false;
+    const call = storedMessageBlocks(marker).find((block) => block.kind === "voice_call");
+    this.stop();
+    this.hangUp(run.callId, call?.farewell?.trim() ?? "");
+    return true;
+  }
+
+  private async followMovedWords(): Promise<void> {
+    const waiting = [...this.words.values()];
+    if (!waiting.length) return;
+    const joined = await this.deps.prisma.steeringMessage.findMany({
+      where: { botId: this.chat.botId, messageId: { in: waiting.map((words) => words.messageId) } },
+      select: { messageId: true, runId: true },
+    });
+    for (const words of waiting) {
+      const runId = joined.find((row) => row.messageId === words.messageId)?.runId;
+      if (!runId || runId === words.runId) continue;
+      const left = this.runs.get(words.runId);
+      if (left) left.request = left.request.filter((text) => text !== words.text);
+      words.runId = runId;
+      words.joined = false;
+      this.runs.set(runId, followedRun(words.callId, [words.text]));
+      this.changed = true;
+    }
+  }
+
+  private async settle(row: RunRow, run: FollowedRun, started: RunRow[]): Promise<void> {
+    const waiting = row.status === "waiting_input" || row.status === "waiting_takeover";
+    const asksAgain = waiting && !run.askedUser;
+    run.askedUser = waiting;
+    if (asksAgain) this.news(row.id, run, { kind: "needs_user" });
+    const ended = ["completed", "failed", "cancelled"].includes(row.status);
+    const helper = row.trigger === BACKGROUND_HELPER_TRIGGER;
+    for (const child of started) {
+      if (child.delegatedFromRunId !== row.id) continue;
+      this.runs.set(child.id, followedRun(run.callId, run.request, true));
+      run.childIds.push(child.id);
+      this.changed = true;
+    }
+    if (helper) {
+      // Its card is settled once its result turn exists; one that was stopped gets none.
+      if (ended && row.botOutcomeReturnedAt) this.runs.delete(row.id);
+      return;
+    }
+    if (!ended) {
+      await this.tellAsides(row.id, run);
+      return;
+    }
+    this.runs.delete(row.id);
+    if (row.status !== "completed") {
+      this.news(row.id, run, { kind: "failed" });
+      return;
+    }
+    const reply = await this.deps.prisma.message.findFirst({
+      where: { threadId: this.chat.threadId, role: "bot", runId: row.id },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, blocks: true },
+    });
+    if (reply && this.told.has(reply.id)) return this.settleWords(row.id);
+    if (reply) this.told.add(reply.id);
+    const text = reply ? messageText(reply) : "";
+    if (run.childIds.length) this.news(row.id, run, { kind: "started", text });
+    // A result turn may leave its result for a later one; it has nothing to say then.
+    else if (text || !run.late) {
+      const request = run.request.join(" ");
+      this.news(row.id, run, { kind: "answer", text, late: run.late, request });
+    }
+  }
+
+  /** What the bot wrote to the caller's newest words while it went on with its work. */
+  private async tellAsides(runId: string, run: FollowedRun): Promise<void> {
+    const words = this.words.get(run.callId);
+    if (!words?.joined || words.runId !== runId) return;
+    const read = await this.deps.prisma.steeringMessage.findUnique({
+      where: { messageId_botId: { messageId: words.messageId, botId: this.chat.botId } },
+      select: { claimedAt: true },
+    });
+    if (!read?.claimedAt) return;
+    const replies = await this.deps.prisma.message.findMany({
+      where: {
+        threadId: this.chat.threadId,
+        role: "bot",
+        runId,
+        createdAt: { gt: read.claimedAt },
+        clientNonce: { startsWith: USER_PROGRESS_CLIENT_NONCE_PREFIX },
+      },
+      orderBy: { seq: "asc" },
+      select: { id: true, blocks: true },
+    });
+    for (const reply of replies) {
+      const text = messageText(reply);
+      this.told.add(reply.id);
+      if (text) this.news(runId, run, { kind: "aside", text });
+    }
+  }
+
+  private news(runId: string, run: FollowedRun, news: LiveVoiceNews): void {
+    if (this.callEnded.aborted) return;
+    this.settleWords(runId, news.kind === "needs_user");
+    const askedNow = () => run.askedUser && this.runs.get(runId) === run;
+    this.tell(run.callId, news, news.kind === "needs_user" ? askedNow : () => true);
+  }
+
+  /** An approval pause stops reminders, but unread words can still move to a continuation. */
+  private settleWords(runId: string, paused = false): void {
+    for (const words of this.words.values()) {
+      if (words.runId !== runId) continue;
+      clearTimeout(words.longTimer);
+      if (paused) delete words.longTimer;
+      else this.words.delete(words.callId);
+    }
+  }
+}

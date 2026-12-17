@@ -72,3 +72,52 @@ it("keeps an explicitly selectable chat beyond the first 200 recommendations", (
   const navigation = { current, spaces: [{ ...current, paused: false }] } as SpaceNavigation;
   expect(homeBots(navigation).at(-1)?.id).toBe("200");
 });
+
+it("forwards photo and SVG avatars for widgets without leaking file URLs", () => {
+  const photo = "data:image/png;base64,iVBORw0KGgo=";
+  const fileUrl = `/api/v1/bot-avatars/work/file-bot/${"a".repeat(32)}`;
+  const current = {
+    id: "work",
+    bots: [
+      {
+        id: "photo-bot",
+        name: "Chief",
+        color: photo,
+        status: "idle",
+        updatedAt: "2026-01-03",
+        pinned: false,
+        unread: false,
+      },
+      {
+        id: "bird-bot",
+        name: "Email",
+        color: "#1CC3B0",
+        avatarSet: "birds",
+        status: "idle",
+        updatedAt: "2026-01-02",
+        pinned: false,
+        unread: false,
+      },
+      {
+        id: "file-bot",
+        name: "Coder",
+        color: fileUrl,
+        status: "idle",
+        updatedAt: "2026-01-01",
+        pinned: false,
+        unread: false,
+      },
+    ],
+  };
+  const navigation = { current, spaces: [{ ...current, paused: false }] } as SpaceNavigation;
+  const result = homeBots(navigation);
+  expect(result.find((bot) => bot.id === "photo-bot")).toMatchObject({
+    avatar: photo,
+    color: undefined,
+  });
+  expect(result.find((bot) => bot.id === "bird-bot")?.avatar).toMatch(/^data:image\/svg\+xml,/);
+  expect(result.find((bot) => bot.id === "file-bot")).toMatchObject({
+    avatar: undefined,
+    color: undefined,
+  });
+});

@@ -252,6 +252,8 @@ describe("built-in MCP presets", () => {
   ) {
     const f = fixture([]);
     Object.assign(f.deps.prisma, {
+      space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalMcp: true } }) },
+      spacePolicy: { findUnique: async () => null },
       capabilityInstall: { findMany: vi.fn(async () => installs) },
       mcpServer: { findMany: vi.fn(async () => servers) },
     });

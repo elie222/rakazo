@@ -28,7 +28,7 @@ interface ResolvedComputerStartCapacity {
 /**
  * Resolves the kind provision() will produce and, for a provider that offers local resources, the
  * memory one start must reserve. One resolution serves lifecycle checks, launch checks and the
- * API preflight before a destructive restart.
+ * preflight before retiring a guest.
  */
 export async function resolveComputerStartCapacity(
   deps: CapacityDeps,

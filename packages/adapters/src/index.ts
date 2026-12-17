@@ -44,6 +44,7 @@ export {
   settleCallRequest,
 } from "./calls/call-request.js";
 export { LiveVoiceBridge } from "./calls/live-voice-bridge.js";
+export type { OpenedLiveVoice } from "./calls/live-voice-model.js";
 export * from "./cli-models/personal-cli-connections.js";
 export * from "./cloud-agents/cloud-agent-emulator.js";
 export * from "./cloud-agents/cloud-agent-factory.js";
@@ -73,7 +74,6 @@ export * from "./computers/host/host-computer-device.js";
 export * from "./computers/host/user-device-emulator.js";
 export * from "./computers/host/user-device-gateway.js";
 export * from "./computers/host/user-device-protocol.js";
-export { assertComputerStartCapacity } from "./computers/local-computer-capacity.js";
 export * from "./computers/machine-cleanup.js";
 export * from "./computers/member-computers.js";
 export * from "./computers/sandbox/agent-environment.js";
@@ -290,6 +290,11 @@ export * from "./routines/routine-owner-computer.js";
 export { routineGroupThreadId, routineHomeThreadId } from "./routines/routine-thread.js";
 export * from "./routines/routine-triggers.js";
 export * from "./routines/routine-watch.js";
+export {
+  TRANSFERRED_WATCH_ERROR,
+  transferredToolWatch,
+  watchBinding,
+} from "./routines/routine-watch-binding.js";
 export * from "./routines/strategic-initiative.js";
 export {
   CUT_REPLY_CONTINUATION_PROMPT,
@@ -304,6 +309,7 @@ export * from "./runs/executor/executor.js";
 export * from "./runs/labs-env.js";
 export { notifyMemberMessage, notifyMemorySuggestion } from "./runs/lifecycle/run-notifications.js";
 export { loadRunOrigin } from "./runs/lifecycle/run-origin.js";
+export * from "./runs/lifecycle/thread-stop.js";
 export * from "./runs/lifecycle/work-activity.js";
 export * from "./runs/wakeups/background-job-handlers.js";
 export * from "./runs/wakeups/job-reconciler.js";

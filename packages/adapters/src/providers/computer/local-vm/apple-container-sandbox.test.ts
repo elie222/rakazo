@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -447,15 +447,20 @@ describe("AppleContainerSandboxProvider", () => {
     const fake = prepareCli({ code: 0, hang: true }, { code: 0, stdout: "unwritable\n" });
     const controller = new AbortController();
     const stopped = new Error("stopped");
-    const preparing = fake.provider.prepare(ref("rakazo-1"), {
-      ...context,
-      signal: controller.signal,
+    // Cancel only after the child has logged setup, even when spawning the CLI is slow.
+    const watcher = watch(path.dirname(fake.cli), () => {
+      if (fake.calls().length === 1) controller.abort(stopped);
     });
-    await vi.waitFor(() => expect(fake.calls()).toHaveLength(1));
-    controller.abort(stopped);
-
-    await expect(preparing).rejects.toBe(stopped);
-    expect(fake.calls()).toHaveLength(1);
+    try {
+      const preparing = fake.provider.prepare(ref("rakazo-1"), {
+        ...context,
+        signal: controller.signal,
+      });
+      await expect(preparing).rejects.toBe(stopped);
+      expect(fake.calls()).toHaveLength(1);
+    } finally {
+      watcher.close();
+    }
   });
 
   it("keeps a running VM unchanged when its local sizing changes", async () => {
@@ -661,10 +666,13 @@ write();
     })();
     const count = () => Number(readFileSync(countPath, "utf8"));
     try {
-      await vi.waitFor(() => {
-        expect(count()).toBeGreaterThanOrEqual(8);
-        expect(count()).toBeLessThan(16);
-      });
+      await vi.waitFor(
+        () => {
+          expect(count()).toBeGreaterThanOrEqual(8);
+          expect(count()).toBeLessThan(16);
+        },
+        { timeout: 10_000 },
+      );
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(count()).toBeLessThan(16);
     } finally {

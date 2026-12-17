@@ -65,8 +65,10 @@ export const MessagingStatusSchema = z.object({
   workspaceProviders: z.array(z.string()).optional(),
   /** True when this user can bring their own Linq account (iMessage/SMS or WhatsApp). */
   personalLinqAvailable: z.boolean().optional(),
-  /** True when this user is an admin who can configure deployment-wide messaging apps in the UI. */
+  /** True when this user can configure deployment-wide messaging apps in the UI. */
   canManageDeployment: z.boolean().optional(),
+  /** Public app names only. No deployment configuration is disclosed. */
+  setupApps: z.array(z.string()).optional(),
 });
 export type MessagingStatus = z.infer<typeof MessagingStatusSchema>;
 

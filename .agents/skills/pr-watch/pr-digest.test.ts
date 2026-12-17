@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -44,7 +45,7 @@ else if (args[0] === "pr" && args[1] === "view") {
     else if (endpoint.includes("/reviews?")) body = fixture.reviews ?? [];
     else if (endpoint.includes("/comments?")) body = fixture.inline ?? [];
     else if (/\/pulls\/\d+$/.test(endpoint))
-      body = { head: { sha: "abc" }, base: { ref: "main" }, labels: fixture.labels?.map((name) => ({ name })) };
+      body = { title: "Title", body: fixture.body ?? "Original", head: { sha: "abc" }, base: { ref: "main" }, labels: fixture.labels?.map((name) => ({ name })) };
     else if (endpoint.endsWith("/branches/main"))
       body = fixture.required ? { protection: { required_status_checks: { contexts: fixture.required } } } : {};
     else process.exit(2);
@@ -91,6 +92,7 @@ function runDigest(
     conversations?: object[][];
     inline?: object[];
     reviews?: object[];
+    body?: string;
     check?: object;
     checks?: object[];
     statuses?: object[][];
@@ -511,12 +513,18 @@ describe("pr-digest", () => {
           body: `<!-- greptile_summary -->\n\n<sub>Reviews (1) · Last reviewed commit: ["Change"](https://github.com/example/project/commit/${sha})</sub>`,
         });
       const stale = summary("def");
-      const result = runDigest(
-        { labels: ["review:greptile"], conversations: [[stale], [stale], [summary("abc")]] },
-        "--watch",
-        "1",
-      );
-      expect(result.stdout).toContain("VERDICT green");
+      for (const labels of [[], ["review:greptile"]]) {
+        const result = runDigest(
+          { labels, conversations: [[stale], [stale], [summary("abc")]] },
+          "--watch",
+          "1",
+        );
+        expect(result.stdout).toContain("VERDICT green");
+      }
+      const staleQodo = sticky([]);
+      staleQodo.body = staleQodo.body.replace("abc0000", "def0000");
+      const takeover = runDigest({ conversation: [staleQodo, summary("abc")] });
+      expect(takeover.stdout).toContain("VERDICT green");
     });
 
     it("wakes the watch when an edit adds a finding", () => {
@@ -693,7 +701,13 @@ describe("pr-digest", () => {
       const sibling = { context: "PR metadata #12", state: "failure" };
       const run = "https://github.com/example/project/actions/runs/123";
       const own = { context: "PR metadata #1", state: "failure", target_url: run };
-      const passed = runDigest({ statuses: [[sibling, { ...own, state: "success" }]] });
+      const digest = createHash("sha256")
+        .update(JSON.stringify(["abc", "main", "Title", "Original"]) + "\n")
+        .digest("hex");
+      const success = { ...own, state: "success", description: `PR metadata ${digest}` };
+      const passed = runDigest({ statuses: [[sibling, success]] });
+      const edited = runDigest({ body: "Edited", statuses: [[success]] });
+      expect(edited.stdout).toContain("VERDICT failures");
       expect(passed.stdout).toContain("VERDICT green");
       const failed = runDigest(
         { statuses: [[], [sibling], [sibling, own]], check: running },
@@ -746,6 +760,28 @@ describe("pr-digest", () => {
       const sibling = { context: "PR metadata #12", state: "success" };
       const result = runDigest({ required: [name], check, statuses: [[sibling]] });
       expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
+    it("requires the trusted metadata status even when a PR job uses its name", () => {
+      const name = "ci / Tests / Checks";
+      const passed = { ...running, name, status: "completed", conclusion: "success" };
+      const checks = [[passed, { ...passed, name: "PR metadata #1" }]];
+      const result = runDigest({ required: [name], checks });
+      expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
+    it("reports a blocked metadata trigger instead of waiting for a status it cannot post", () => {
+      const name = "ci / Tests / Checks";
+      const check = { ...running, name, status: "completed", conclusion: "success" };
+      const blocked = {
+        name: "PR metadata",
+        event: "pull_request_target",
+        status: "completed",
+        conclusion: "startup_failure",
+        html_url: "https://github.com/example/project/actions/runs/7",
+      };
+      const result = runDigest({ required: [name], check, workflows: [[blocked]] }, "--watch", "1");
+      expect(result.stdout).toContain("VERDICT failures");
     });
 
     it("waits for pending metadata alongside static required checks", () => {

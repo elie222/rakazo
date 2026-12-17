@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { AnalyticsChangelogAction, BotAvatarSet, Me } from "@rakazo/contracts";
 import type {
   ProductChangelogAction,
@@ -8,25 +8,14 @@ import type {
 import { PRODUCT_CHANGELOG, visibleProductChangelogEntries } from "@rakazo/core";
 import { avatarPackSamples } from "@rakazo/core/illustrated-avatar";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import {
-  BotAvatar,
-  Button,
-  buttonVariants,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@rakazo/ui-web";
+import { BotAvatar, Button } from "@rakazo/ui-web";
 import {
   ArrowRight,
+  Box,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
-  Laptop,
   Mic,
-  Terminal,
+  MousePointerClick,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -96,7 +85,8 @@ function ChangelogPreview({ id }: { id: ProductChangelogPreviewId }) {
       </div>
     );
   }
-  if (id === "use-your-computer") {
+  if (id === "point-and-ask") {
+    const isMac = desktopBridge()?.platform === "darwin";
     return (
       <div
         aria-hidden="true"
@@ -104,16 +94,15 @@ function ChangelogPreview({ id }: { id: ProductChangelogPreviewId }) {
       >
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-400">
-            <Laptop className="size-3.5" />
+            <MousePointerClick className="size-3.5" />
           </span>
           <div className="min-w-0">
-            <p className="truncate text-caption font-medium text-foreground">This computer</p>
-            <p className="truncate text-caption text-muted-foreground">Per-app approval</p>
+            <p className="truncate text-caption font-medium text-foreground">Point and Ask</p>
+            <p className="truncate text-caption text-muted-foreground">Menu bar or shortcut</p>
           </div>
         </div>
-        <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-caption font-medium text-emerald-700 dark:text-emerald-400">
-          <span className="size-1.5 rounded-full bg-emerald-500" />
-          On
+        <span className="shrink-0 rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-caption text-foreground dark:bg-input/50">
+          {isMac ? "⌥ Space" : "Ctrl+Alt+Space"}
         </span>
       </div>
     );
@@ -122,19 +111,21 @@ function ChangelogPreview({ id }: { id: ProductChangelogPreviewId }) {
     return (
       <div
         aria-hidden="true"
-        className="mt-2.5 rounded-lg border border-border/60 bg-muted/50 p-2 font-mono text-caption"
+        className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/50 px-2.5 py-2"
       >
-        <div className="flex items-center justify-between gap-2 text-muted-foreground">
-          <span className="flex items-center gap-1.5">
-            <Terminal className="size-3 text-sky-600 dark:text-sky-400" />
-            <span className="text-foreground">linux-sandbox</span>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-400">
+            <Box className="size-3.5" />
           </span>
-          <span className="flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-sans text-emerald-700 dark:text-emerald-400">
-            <span className="size-1.5 rounded-full bg-emerald-500" />
-            Ready
-          </span>
+          <div className="min-w-0">
+            <p className="truncate text-caption font-medium text-foreground">Temporary computer</p>
+            <p className="truncate text-caption text-muted-foreground">Fresh and separate</p>
+          </div>
         </div>
-        <p className="mt-1.5 truncate text-muted-foreground">$ pnpm test --run</p>
+        <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-caption font-medium text-emerald-700 dark:text-emerald-400">
+          <span className="size-1.5 rounded-full bg-emerald-500" />
+          Ready
+        </span>
       </div>
     );
   }
@@ -170,7 +161,6 @@ export function ProductChangelogCard({
   const { t } = useLingui();
   const [optimisticDismissed, setOptimisticDismissed] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
-  const [dialogOpen, setDialogOpen] = useState(false);
   const viewedIds = useRef(new Set<string>());
   const platform = desktopBridge() ? "desktop" : "web";
 
@@ -227,7 +217,6 @@ export function ProductChangelogCard({
   }
 
   function dismissAllVisible() {
-    setDialogOpen(false);
     dismiss(
       visible.map((item) => item.id),
       entry?.id,
@@ -236,8 +225,6 @@ export function ProductChangelogCard({
 
   function runAction(action: ProductChangelogAction, entryId: string) {
     track(entryId, "cta_clicked");
-    setDialogOpen(false);
-    dismiss([entryId]);
     switch (action.kind) {
       case "settings":
         onOpenSettings(action.section);
@@ -316,14 +303,7 @@ export function ProductChangelogCard({
         </div>
       ) : null}
 
-      <button
-        type="button"
-        onClick={() => {
-          track(entry.id, "opened_details");
-          setDialogOpen(true);
-        }}
-        className="block w-full cursor-pointer text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 rounded-lg"
-      >
+      <div>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <p className="text-body-sm font-medium text-foreground">{entry.title}</p>
@@ -333,7 +313,7 @@ export function ProductChangelogCard({
         </div>
 
         {entry.preview ? <ChangelogPreview id={entry.preview} /> : null}
-      </button>
+      </div>
 
       {entry.action && entry.actionLabel ? (
         <Button
@@ -345,65 +325,6 @@ export function ProductChangelogCard({
           <ArrowRight className="size-3.5 shrink-0 opacity-80" />
         </Button>
       ) : null}
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            {visible.length > 1 ? (
-              <div className="mb-1 flex items-center gap-1 text-caption tabular-nums text-muted-foreground">
-                <span>
-                  {currentIndex + 1}/{visible.length}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={t`Previous update`}
-                  disabled={currentIndex === 0}
-                  onClick={() => setIndex((i) => Math.max(0, i - 1))}
-                >
-                  <ChevronLeft />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={t`Next update`}
-                  disabled={currentIndex >= visible.length - 1}
-                  onClick={() => setIndex((i) => Math.min(visible.length - 1, i + 1))}
-                >
-                  <ChevronRight />
-                </Button>
-              </div>
-            ) : null}
-            <DialogTitle>{entry.title}</DialogTitle>
-            <DialogDescription>{entry.details ?? entry.summary}</DialogDescription>
-          </DialogHeader>
-
-          {entry.preview ? <ChangelogPreview id={entry.preview} /> : null}
-
-          <DialogFooter className="mt-2 sm:justify-between">
-            {entry.readMoreUrl ? (
-              <a
-                href={entry.readMoreUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => track(entry.id, "read_more_clicked")}
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-              >
-                <Trans>Read more</Trans>
-                <ExternalLink className="size-3.5 text-muted-foreground" />
-              </a>
-            ) : (
-              <span />
-            )}
-            {entry.action && entry.actionLabel ? (
-              <Button size="sm" onClick={() => runAction(entry.action!, entry.id)}>
-                <span>{entry.actionLabel}</span>
-                <ArrowRight className="size-3.5 opacity-80" />
-              </Button>
-            ) : null}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </section>
   );
 }

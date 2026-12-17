@@ -1,10 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock, ToolQuestionDraft, ToolQuestionField } from "@rakazo/contracts";
 import {
+  toolApprovalChoices,
+  toolApprovalText,
   toolQuestionInitialDraft,
+  toolQuestionReceipt,
   toolQuestionSentValues,
   toolQuestionShownStatus,
 } from "@rakazo/contracts";
+import { toolApprovalLabel, toolApprovalSource } from "@rakazo/i18n/approval-action";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
@@ -132,7 +136,7 @@ function QuestionField({
 
 /**
  * A question a tool's server asked while its call waits. Every word of it is the server's, shown
- * as plain text.
+ * as inert text, including the emphasized parts of approval prompts.
  */
 export function ToolQuestionCard({
   block,
@@ -163,37 +167,80 @@ export function ToolQuestionCard({
   });
   const sent = answer.input && !answer.pending && !answer.error ? answer.input.action : undefined;
   const status = toolQuestionShownStatus(block.status, sent);
+  const approval = toolApprovalChoices(question.fields);
+  const receipt = toolQuestionReceipt(
+    status,
+    approval && sent === "accept" ? answer.input?.values?.approval_choice : undefined,
+  );
   const open = status === "pending" && canAnswer && !readOnly;
   return (
     <ThreadCard testID="tool-question-card" gap={10}>
-      <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>{question.source}</Text>
-      <Text style={[typeScale.body, { color: tokens.foreground }]}>{question.message}</Text>
+      <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>
+        {approval ? toolApprovalSource(question.source, question.requestedBy) : question.source}
+      </Text>
+      <Text style={[typeScale.body, { color: tokens.foreground }]}>
+        {approval
+          ? toolApprovalText(question.message).map((part, i) =>
+              part.strong ? (
+                <Text key={i} style={{ fontWeight: fontWeight.semibold }}>
+                  {part.text}
+                </Text>
+              ) : (
+                part.text
+              ),
+            )
+          : question.message}
+      </Text>
       {open ? (
         <>
-          {question.fields.map((field) => (
-            <QuestionField
-              key={field.name}
-              field={field}
-              value={values[field.name]}
-              disabled={answer.pending}
-              onChange={(value) => setValues((now) => ({ ...now, [field.name]: value }))}
-            />
-          ))}
-          <ThreadCardActions>
-            <NativeActionButton
-              label={t`Accept`}
-              fill={false}
-              busy={answer.pending && answer.input?.action === "accept"}
-              disabled={answer.pending}
-              onPress={() => answer.run({ action: "accept", values })}
-            />
-            <NativeActionButton
-              label={t`Decline`}
-              prominence="secondary"
-              disabled={answer.pending}
-              onPress={() => answer.run({ action: "decline" })}
-            />
-          </ThreadCardActions>
+          {approval ? (
+            <>
+              {approval.label || approval.description ? (
+                <Text style={[typeScale.secondary, { color: tokens.mutedForeground }]}>
+                  {approval.label}
+                  {approval.description ? `\n${approval.description}` : null}
+                </Text>
+              ) : null}
+              {approval.actions.map((option) => (
+                <NativeActionButton
+                  key={option.value}
+                  label={toolApprovalLabel(option.value)}
+                  fill
+                  prominence={option.primary ? "primary" : "secondary"}
+                  disabled={answer.pending}
+                  busy={answer.pending && answer.input?.values?.approval_choice === option.value}
+                  onPress={() => answer.run({ action: "accept", values: option.values })}
+                />
+              ))}
+            </>
+          ) : (
+            <>
+              {question.fields.map((field) => (
+                <QuestionField
+                  key={field.name}
+                  field={field}
+                  value={values[field.name]}
+                  disabled={answer.pending}
+                  onChange={(value) => setValues((now) => ({ ...now, [field.name]: value }))}
+                />
+              ))}
+              <ThreadCardActions>
+                <NativeActionButton
+                  label={t`Accept`}
+                  fill={false}
+                  busy={answer.pending && answer.input?.action === "accept"}
+                  disabled={answer.pending}
+                  onPress={() => answer.run({ action: "accept", values })}
+                />
+                <NativeActionButton
+                  label={t`Decline`}
+                  prominence="secondary"
+                  disabled={answer.pending}
+                  onPress={() => answer.run({ action: "decline" })}
+                />
+              </ThreadCardActions>
+            </>
+          )}
           {answer.error ? (
             <Text
               accessibilityRole="alert"
@@ -208,12 +255,18 @@ export function ToolQuestionCard({
           style={[
             typeScale.secondary,
             {
-              color: status === "accepted" ? tokens.success : tokens.mutedForeground,
+              color: receipt === "approved" ? tokens.success : tokens.mutedForeground,
               fontWeight: fontWeight.medium,
             },
           ]}
         >
-          {status === "accepted" ? t`Sent` : status === "declined" ? t`Declined` : t`Expired`}
+          {receipt === "approved"
+            ? t`Approved`
+            : receipt === "answered"
+              ? t`Answered`
+              : receipt === "declined"
+                ? t`Declined`
+                : t`Expired`}
         </Text>
       )}
     </ThreadCard>

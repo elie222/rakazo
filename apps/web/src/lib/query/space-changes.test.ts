@@ -11,6 +11,25 @@ const key = (...procedure: string[]) => [
   { type: "query" },
 ];
 
+it("refreshes only an open inventory when its counts change", async () => {
+  const client = new QueryClient();
+  const queryKey = key("organizations", "integrations");
+  client.setQueryData(queryKey, []);
+  const observer = new QueryObserver(client, {
+    queryKey,
+    staleTime: Infinity,
+    queryFn: async () => [{ name: "Slack" }],
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  const billing = key("billing", "status");
+  client.setQueryData(billing, {});
+  await spaceChanged("integrationInventory", client);
+  expect(client.getQueryState(billing)?.isInvalidated).toBe(false);
+  expect(observer.getCurrentResult().data).toEqual([{ name: "Slack" }]);
+  unsubscribe();
+  client.clear();
+});
+
 it("marks only the reads a change kind covers as stale", async () => {
   const client = new QueryClient();
   const keys = {

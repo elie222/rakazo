@@ -1,5 +1,5 @@
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
-import { ClientError, expandSkillReferencesInPrompt } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import { aiConsentStatus } from "../account/ai-consent.js";
 import { installPageApp, removePageApp } from "../content/page-apps.js";
 import { askFromPage } from "../content/page-ask.js";
@@ -26,6 +26,7 @@ import {
   renamePage,
   setPageVisibility,
 } from "../content/pages.js";
+import { manualRoutineInstructions } from "../routines/routines.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, withHeartbeats } from "./shared.js";
 
@@ -118,15 +119,16 @@ export function pagesRoutes(ctx: RouterContext) {
         removePage(pageDeps(), context.actor, input.pageId),
       ),
       routineAction: authed.pages.routineAction.handler(async ({ context, input }) => {
-        const { routine, threadId } = await pageRoutineTarget(
-          deps.prisma,
-          ctx.repos,
-          context.actor,
-          input,
-        );
+        const target = await pageRoutineTarget(deps.prisma, ctx.repos, context.actor, input);
         // The skills the prompt names are part of what the viewer confirms.
         const skills = await ctx.agentSkills.listWithContent(context.actor);
-        const prompt = expandSkillReferencesInPrompt(routine.prompt, skills);
+        const { routine, threadId } = target;
+        const { prompt } = await manualRoutineInstructions(
+          deps.prisma,
+          context.actor,
+          target,
+          skills,
+        );
         return { name: routine.name, revision: pageRoutineRevision(routine, threadId, prompt) };
       }),
       readSource: authed.pages.readSource.handler(({ context, input }) =>

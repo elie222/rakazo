@@ -21,7 +21,6 @@ import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { FeedbackDialog } from "../../../components/account/FeedbackDialog";
-import { OnboardingChecklist } from "../../../components/account/OnboardingChecklist";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 
 const ProductChangelogCard = lazy(() =>
@@ -33,8 +32,7 @@ const ProductChangelogCard = lazy(() =>
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
-import { CreateOrganizationDialog } from "../../../components/spaces/CreateOrganizationDialog";
-import { InviteDialog } from "../../../components/spaces/InviteDialog";
+import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import {
   addAccount,
   fetchSwitchableAccounts,
@@ -52,12 +50,19 @@ import { useWorkspaceApps } from "../../../lib/use-lab";
 import { SpaceSearchResults } from "../../space/SpaceSearch";
 import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
+import { CreateOrganizationDialog, InviteDialog } from "../organization-dialogs";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { SidebarFooter } from "./sidebar-footer";
 import { SidebarHeader } from "./sidebar-header";
 import { SidebarPins } from "./sidebar-pins";
 import type { SidebarSearch } from "./use-sidebar-search";
+
+const PointAskOffer = lazyComponent(() => import("./PointAskOffer").then((m) => m.PointAskOffer));
+
+const OnboardingChecklist = lazyComponent(() =>
+  import("../../../components/account/OnboardingChecklist").then((m) => m.OnboardingChecklist),
+);
 
 const ActivityList = lazyComponent(() =>
   import("../../space/ActivityList").then((m) => m.ActivityList),
@@ -384,26 +389,35 @@ export function ShellSidebar({
             {archived}
           </div>
           <div className={mini ? "hidden" : "flex flex-col gap-2"}>
-            <OnboardingChecklist
-              onVisibleChange={setOnboardingVisible}
-              onWriteMessage={() => setMobileOpen(false)}
-              onOpenIntegrations={() => {
-                setMobileOpen(false);
-                openIntegrations();
-              }}
-              onOpenRoutines={() => {
-                setMobileOpen(false);
-                if (window.location.pathname.includes("/groups/") && bots[0]) {
-                  navigate(`/app/${bots[0].id}`);
-                }
-                setPanel("routines");
-              }}
-              onCreateBot={() => {
-                setMobileOpen(false);
-                setCreateBotOpen(true);
-              }}
-            />
+            <ErrorBoundary fallback={<SectionLoadFailed />}>
+              <Suspense>
+                <OnboardingChecklist
+                  onVisibleChange={setOnboardingVisible}
+                  onWriteMessage={() => setMobileOpen(false)}
+                  onOpenIntegrations={() => {
+                    setMobileOpen(false);
+                    openIntegrations();
+                  }}
+                  onOpenRoutines={() => {
+                    setMobileOpen(false);
+                    if (window.location.pathname.includes("/groups/") && bots[0]) {
+                      navigate(`/app/${bots[0].id}`);
+                    }
+                    setPanel("routines");
+                  }}
+                  onCreateBot={() => {
+                    setMobileOpen(false);
+                    setCreateBotOpen(true);
+                  }}
+                />
+              </Suspense>
+            </ErrorBoundary>
             <PasskeyOffer />
+            {desktopBridge()?.pointAskSettings?.setup && (
+              <Suspense fallback={null}>
+                <PointAskOffer visible={!mini && !onboardingVisible} />
+              </Suspense>
+            )}
             {changelog && !mini && !onboardingVisible ? (
               <Suspense fallback={null}>
                 <ProductChangelogCard
@@ -683,13 +697,18 @@ function ShellSidebarFooter({
           onConfirm={() => void addAccount(userId)}
         />
       ) : null}
-      <CreateOrganizationDialog
-        open={creatingOrganization}
-        onOpenChange={setCreatingOrganization}
-        openSpaceChat={openSpaceChat}
-      />
-      {referral ? (
-        <InviteDialog referral={referral} open={inviteOpen} onOpenChange={setInviteOpen} />
+      {creatingOrganization ? (
+        <Suspense>
+          <CreateOrganizationDialog
+            onClose={() => setCreatingOrganization(false)}
+            openSpaceChat={openSpaceChat}
+          />
+        </Suspense>
+      ) : null}
+      {referral && inviteOpen ? (
+        <Suspense>
+          <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
+        </Suspense>
       ) : null}
       {billingEnabled !== undefined ? (
         <FeedbackDialog

@@ -77,6 +77,13 @@ export interface WorkspaceExportLimits {
 /** Validated memory and CPU sizing for a computer provider that declares `localResources`. */
 export type LocalComputerSizing = Pick<LocalComputerResources, "memoryGb" | "cpus">;
 
+/** Optional local VM sizing and the hook to run before creating or replacing one. */
+export interface LocalVmProvisionOptions {
+  localResources?: LocalComputerSizing;
+  /** Await before creating or replacing a local VM. Skip when reusing a running VM. */
+  beforeLocalVmCreate?: () => Promise<void>;
+}
+
 export interface ComputerRef {
   id: string;
   botId: string;

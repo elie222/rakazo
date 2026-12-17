@@ -761,8 +761,7 @@ describe("updater orchestration", () => {
     async (output, missing) => {
       const fixture = await deployment("RAKAZO_IMAGE_TAG=latest\n");
       const run: UpdaterCommandRunner = async (command, args) => {
-        if (command === "git" && args.includes("--heads"))
-          return ok(`${targetCommit}\trefs/heads/main\n`);
+        if (command === "docker" && args.includes("imagetools")) return ok(targetCommit);
         if (args.includes("pull")) return failed(output);
         return ok();
       };
@@ -784,11 +783,31 @@ describe("updater orchestration", () => {
     },
   );
 
-  it("plans and applies the official main branch build when channel is main", async () => {
+  it.each(["", "missing", `${targetCommit}\n${currentCommit}`])(
+    "refuses an unverifiable main snapshot before changing the pin: %s",
+    async (output) => {
+      const fixture = await deployment("RAKAZO_IMAGE_TAG=latest\n");
+      const run: UpdaterCommandRunner = async () => ok(output);
+      const response = await request(createUpdaterApp(fixture.config, { run }), "/apply", {
+        repoUrl: "https://github.com/elie222/rakazo",
+        branch: "main",
+        channel: "main",
+      });
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: expect.stringMatching(/snapshot/),
+      });
+      expect(await readFile(fixture.config.envFile, "utf8")).toBe("RAKAZO_IMAGE_TAG=latest\n");
+    },
+  );
+
+  it("plans and applies the published main snapshot even when Git has advanced", async () => {
     const fixture = await deployment("RAKAZO_IMAGE_TAG=v1.0.0\n");
     const run: UpdaterCommandRunner = async (command, args) => {
-      if (command === "git" && args.includes("ls-remote") && args.includes("--heads")) {
-        return ok(`${targetCommit}\trefs/heads/main\n`);
+      if (command === "git" && args.includes("--heads"))
+        return ok(`${"3".repeat(40)}\trefs/heads/main\n`);
+      if (command === "docker" && args.includes("ghcr.io/elie222/rakazo/app:edge")) {
+        return ok(`${targetCommit}\n${targetCommit}\n`);
       }
       return ok();
     };

@@ -106,6 +106,13 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
   await expect(page.getByRole("menuitem", { name: "Delete organization" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await captureScreenshot(page, testInfo, "org-settings-single");
+  await single.getByRole("button", { name: "Policies" }).click();
+  const guests = settings.getByRole("switch", { name: "Allow new guests" });
+  await expect(guests).toBeChecked();
+  await guests.click();
+  await expect(guests).not.toBeChecked();
+  await captureScreenshot(page, testInfo, "organization-policies");
+  await settings.getByRole("button", { name: "Back", exact: true }).click();
   await single.getByRole("button", { name: "Shared logins" }).click();
   await expect(settings.getByRole("heading", { name: "Shared logins" })).toBeVisible();
   await expect(settings.getByText("Protected sign-in is unavailable.")).toBeVisible();

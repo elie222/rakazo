@@ -27,6 +27,11 @@ import {
   parseRoutineWatch,
   watchWithInterval,
 } from "../../routines/routine-watch.js";
+import {
+  TRANSFERRED_WATCH_ERROR,
+  transferredToolWatch,
+  watchBinding,
+} from "../../routines/routine-watch-binding.js";
 import { stableStringify } from "../../routines/routine-watch-reading.js";
 import {
   isScheduleValueProvided,
@@ -210,6 +215,8 @@ export async function updateScheduleFromTool(
   if ("error" in edit) return edit;
   watch = edit.watch;
   const watchChanged = stableStringify(watch) !== stableStringify(existingWatch);
+  const savedWatch =
+    watchChanged && watch?.kind === "tool" ? { ...watch, ...watchBinding(existing) } : watch;
   if (
     !retime &&
     !watchChanged &&
@@ -231,6 +238,7 @@ export async function updateScheduleFromTool(
   }
 
   const active = input.active ?? existing.active;
+  if (active && transferredToolWatch(existing.watch)) return { error: TRANSFERRED_WATCH_ERROR };
   let crons = existing.crons;
   let nextRunAt = existing.nextRunAt;
   let carried: Date | null = null;
@@ -414,7 +422,7 @@ export async function updateScheduleFromTool(
       ...(prompt === undefined ? {} : { prompt }),
       ...(inChat === undefined ? {} : { inChat }),
       ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
-      ...(watchChanged && watch ? { watch: watch as Prisma.InputJsonValue } : {}),
+      ...(watchChanged && savedWatch ? { watch: savedWatch as Prisma.InputJsonValue } : {}),
       ...(edit.eventChanged ? { watchState: Prisma.DbNull } : {}),
       ...(eventsChanged ? events : {}),
       ...(endChanged ? { endsAt } : {}),

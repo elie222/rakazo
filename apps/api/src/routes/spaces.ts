@@ -33,6 +33,7 @@ import {
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceNotFoundError,
   saveSpacePolicy,
+  setSpaceEnrollment,
   setSpaceSettingOverride,
   spaceSettingOverrides,
   teamComputerUserId,
@@ -266,6 +267,17 @@ export function spacesRoutes(ctx: RouterContext) {
             }),
           ),
         ),
+        setEnrollment: authed.spaces.members.setEnrollment.handler(({ context, input }) =>
+          asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
+            const userIds = await setSpaceEnrollment(deps.prisma, {
+              ...input,
+              userId: context.actor.userId,
+            });
+            if (userIds)
+              void deps.events?.publishRosterChange?.({ spaceIds: [input.spaceId], userIds });
+            return { ok: true as const };
+          }),
+        ),
         add: authed.spaces.members.add.handler(({ context, input }) =>
           asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
             const added = await addSpaceMember(deps.prisma, {
@@ -384,6 +396,7 @@ export function spacesRoutes(ctx: RouterContext) {
             requireVerifiedEmail: Boolean(deps.email),
           });
           if (accepted.joined) {
+            void deps.events?.publishOrganizationChange?.(accepted.organizationId);
             await recordAuditEvent({
               action: "space.member.joined",
               actor: { type: "user", id: context.actor.userId },
@@ -717,6 +730,8 @@ async function memberSpaceNavigation(
           runErrorId: bot.runErrorId,
           updatedAt: bot.updatedAt,
           conversationMode: bot.conversationMode,
+          canEdit: bot.canEdit,
+          canManageAccess: bot.canManageAccess,
         })),
         groups: spaceGroups.map((group) => ({
           id: group.id,

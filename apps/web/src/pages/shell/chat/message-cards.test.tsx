@@ -138,6 +138,35 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
   }
 });
 
+it("renders the bundled logo for known MCP server endpoints", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <McpApprovalCard
+          botId="bot"
+          threadId="thread"
+          messageId="message"
+          block={{
+            kind: "mcp_approval",
+            name: "Gmail",
+            serverId: "server",
+            transport: "streamable_http",
+            endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+            needsOAuth: true,
+            status: "pending",
+          }}
+        />,
+      ),
+    );
+    const img = host.querySelector("img");
+    expect(img?.getAttribute("src")).toMatch(/^data:image\/svg\+xml;base64,/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("closes the sign-in popup when its card is unmounted", async () => {
   const { popup, channels } = popupFlow({ focused: false });
   const controller = new AbortController();

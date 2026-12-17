@@ -321,7 +321,7 @@ export async function updateFleetGroup(
 const DEFAULT_ISOLATION_MESSAGE = new IsolationError().message;
 
 /** A bare isolation failure says only "not found"; one with its own message says why. */
-function repoRefusal(error: unknown): { error: string } {
+export function repoRefusal(error: unknown): { error: string } {
   if (error instanceof IsolationError) {
     return { error: error.message === DEFAULT_ISOLATION_MESSAGE ? NOT_FOUND : error.message };
   }

@@ -149,7 +149,7 @@ export function useComposerTriggers({
   const mentionOptions = useMemo(() => {
     if (mentionQuery === null || !mentionTargets?.length) return [];
     // Same matching as the mobile picker, so `everyone` also answers to @all and @所有人.
-    return filterComposerMentionTargets(mentionTargets, mentionQuery).slice(0, 10);
+    return filterComposerMentionTargets(mentionTargets, mentionQuery);
   }, [mentionQuery, mentionTargets]);
 
   useEffect(() => {

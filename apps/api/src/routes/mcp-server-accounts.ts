@@ -19,9 +19,10 @@ import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
   appendEventInTransaction,
+  assertMcpConnectionAllowed,
+  assertMcpOrganizationPolicy,
   assertNameFreeWhereAvailable,
   assertThreadVisible,
-  assertToolAllowed,
   changeMessageBlocks,
   IsolationError,
   isUniqueViolation,
@@ -29,6 +30,7 @@ import {
   lockSpacePolicy,
   mcpServerToolKeys,
   NameTakenError,
+  organizationMcpServerWhere,
   personalOrOrganizationItemIn,
   runAsSystem,
   runAsSystemInTransaction,
@@ -194,6 +196,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     };
     const parent = await deps.prisma.mcpServer.findFirst({ where: ownParent });
     if (!parent) throw new IsolationError();
+    await assertMcpOrganizationPolicy(deps.prisma, actor, parent);
     // A plugin's server is removed and placed with the plugin, which knows nothing of accounts.
     if (parent.transport === "stdio" || !parent.endpoint || parent.accountOfId || parent.installId)
       throw new ClientError("BAD_REQUEST", "This MCP server cannot have other accounts.");
@@ -242,6 +245,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
               include: { availableIn: AVAILABILITY_SELECT },
             });
             if (!current) throw new IsolationError();
+            await assertMcpOrganizationPolicy(tx, actor, current);
             if (
               current.spaceId !== parent.spaceId ||
               current.slug !== parent.slug ||
@@ -357,7 +361,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
       });
       if (!row || normalizeMcpEndpoint(row.endpoint) !== normalizeMcpEndpoint(address))
         throw new AppCardChangedError();
-      if (account.editClient) await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(row));
+      await assertMcpConnectionAllowed(deps.prisma, actor, row);
       return mcpServerDto(
         row,
         await ctx.mcpOAuth.summaryFor(row, actor),
@@ -384,6 +388,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
               enabled: true,
               endpoint: { not: null },
               accountOfId: null,
+              AND: [organizationMcpServerWhere(actor.spaceId)],
             },
             include: { availableIn: AVAILABILITY_SELECT },
             orderBy: { createdAt: "asc" },

@@ -81,17 +81,20 @@ export function ThreadErrorNotice({
 export function ThreadFetchErrorNotice({
   error,
   showingSaved,
+  retry,
 }: {
   error: string | null;
   showingSaved: boolean;
+  retry?: { onPress: () => void; busy: boolean } | null;
 }) {
   const { t } = useLingui();
   if (!error) return null;
   return (
     <View style={{ paddingBottom: 24 }}>
       <ThreadErrorNotice
-        error={showingSaved ? t`Couldn't refresh. Showing the last loaded messages.` : error}
-        summary={null}
+        summary={showingSaved ? error : null}
+        error={showingSaved ? t`Showing the last loaded messages.` : error}
+        retry={retry}
       />
     </View>
   );

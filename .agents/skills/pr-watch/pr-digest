@@ -153,10 +153,20 @@ failed_workflows() {
 
 # Vercel only deploys the marketing site, and fork PRs always fail it with
 # "Authorization required to deploy.", so it never gates a PR here.
+# Match the canonical JSON and trailing newline hashed by pr-metadata.yml.
+metadata_hash() {
+  jq -ce '[.head.sha, .base.ref, .title, .body]' | shasum -a 256 | cut -d' ' -f1
+}
+
 commit_statuses() {
+  local digest
+  digest=$(metadata_hash <<<"$4") || return 1
   get_list "repos/$1/commits/$2/status" .statuses |
-    jq --arg pr "$3" '[.[] | select(.context | startswith("Vercel") | not)
+    jq --arg pr "$3" --arg digest "$digest" '[.[] | select(.context | startswith("Vercel") | not)
       | select((.context | test("^PR metadata #[0-9]+$") | not) or .context == ("PR metadata #" + $pr))
+      | if .context == ("PR metadata #" + $pr) and .state == "success"
+           and .description != ("PR metadata " + $digest)
+        then .state = "error" else . end
       | {context, state, target_url}]'
 }
 
@@ -180,11 +190,12 @@ pending_count() {
     --argjson workflows "$3" --argjson all "$ALL_CHECKS" --argjson web "$WEB_E2E" \
     --arg web_check "$WEB_E2E_CHECK" --arg metadata_check "PR metadata #$4" '
     ($all == 1 or ($req | length == 0)) as $all_pending
-    | (if ($req | index("ci / Tests / Checks")) or any($statuses[]; .context == $metadata_check)
+    | any($workflows[]; .event == "pull_request_target" and .name == "PR metadata" and .conclusion == "startup_failure") as $blocked
+    | (if (($req | index("ci / Tests / Checks")) and ($blocked | not)) or any($statuses[]; .context == $metadata_check)
        then [$metadata_check] else [] end) as $metadata
     | ($req + $metadata + (if $web == 1 then [$web_check] else [] end) | unique) as $watched
     | ([$watched[] as $c
-       | ([$runs[] | select(.name == $c)]) as $r
+       | ([$runs[] | select(.name == $c and $c != $metadata_check)]) as $r
        | ([$statuses[] | select(.context == $c)]) as $s
        | select(($r | length) + ($s | length) == 0
                 or (($all_pending | not) and (($r | any(.status != "completed"))
@@ -202,10 +213,16 @@ pending_reviewer() {
     review:cr) name=CodeRabbit; app=coderabbitai ;;
     review:greptile) name="Greptile Review"; app=greptile-apps ;;
     *)
-      if [ "$QODO_ACTIVE" = true ] && { [ -z "$QODO_SHA" ] || [[ $head != "$QODO_SHA"* && $QODO_SHA != "$head"* ]]; }; then
-        echo "Qodo review"
+      if jq -e 'any(.[]; .user.login == "greptile-apps[bot]" and (.body | startswith("<!-- greptile_summary -->") and contains("Last reviewed commit:")))' <<<"$CONVO" >/dev/null ||
+         jq -e 'any(.[]; .app == "greptile-apps" and .name == "Greptile Review")' <<<"$runs" >/dev/null ||
+         jq -e 'any(.[]; .user.login == "greptile-apps[bot]" and .submitted_at != null)' <<<"$REVIEWS" >/dev/null; then
+        name="Greptile Review"; app=greptile-apps
+      else
+        if [ "$QODO_ACTIVE" = true ] && { [ -z "$QODO_SHA" ] || [[ $head != "$QODO_SHA"* && $QODO_SHA != "$head"* ]]; }; then
+          echo "Qodo review"
+        fi
+        return 0
       fi
-      return 0
       ;;
   esac
 
@@ -493,7 +510,7 @@ digest() {
 
   local runs statuses workflows wf_failed pending failed
   runs=$(check_runs "$repo" "$head") || die "could not read check runs"
-  statuses=$(commit_statuses "$repo" "$head" "$pr") || die "could not read commit statuses"
+  statuses=$(commit_statuses "$repo" "$head" "$pr" "$pull") || die "could not read commit statuses"
   workflows=$(workflow_runs "$repo" "$head") || die "could not read workflow runs"
   wf_failed=$(failed_workflows "$runs" "$workflows")
 
@@ -571,6 +588,14 @@ digest() {
   local head_now
   head_now=$(pr_view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid) \
     || die "could not re-read PR $pr head"
+  if jq -e --arg pr "$pr" 'any(.[]; .context == ("PR metadata #" + $pr) and .state == "success")' <<<"$statuses" >/dev/null; then
+    local current
+    current=$(get "repos/$repo/pulls/$pr") || die "could not re-read PR metadata"
+    if [ "$(metadata_hash <<<"$current")" != "$(metadata_hash <<<"$pull")" ]; then
+      echo "VERDICT out-of-sync (metadata changed during this observation)"
+      return 20
+    fi
+  fi
   if [ "$head_now" != "$head" ]; then
     echo "VERDICT out-of-sync (head moved during this observation)"
     return 20
@@ -640,7 +665,7 @@ main() {
       # Re-read each poll (free while unchanged) in case the PR was retargeted.
       required_checks "$repo" "$(jq -r .base.ref <<<"$pull")"
       runs=$(check_runs "$repo" "$head") || die "could not read check runs"
-      statuses=$(commit_statuses "$repo" "$head" "$pr") || die "could not read commit statuses"
+      statuses=$(commit_statuses "$repo" "$head" "$pr" "$pull") || die "could not read commit statuses"
       workflows=$(workflow_runs "$repo" "$head") || die "could not read workflow runs"
       # Wake as soon as there is something to act on, rather than when the slowest
       # check settles: a check that newly failed, or a finding not yet shown.

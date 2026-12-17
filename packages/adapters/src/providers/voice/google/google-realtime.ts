@@ -158,6 +158,7 @@ export function openGoogleRealtimeSession(
           });
           handle.failBeforeOpen(
             msg.error.message || msg.error.status || "The voice service refused the call.",
+            msg.error.code,
           );
           return;
         }
@@ -248,7 +249,7 @@ export function openGoogleRealtimeSession(
       appendImage: (data) =>
         handle.send(
           { realtimeInput: { video: { data, mimeType: "image/jpeg" } } },
-          { dropIfBackedUp: true },
+          { dropIfBackedUp: "image" },
         ),
       interrupt: () => {
         awaitingCorrection = true;
