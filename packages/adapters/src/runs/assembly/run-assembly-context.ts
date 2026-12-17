@@ -280,7 +280,8 @@ export async function createRunContext(
     },
     trust: { ...trustLoaders, searchResultUrls },
     memory: {
-      semantic: semanticMemory,
+      native: parts.turnContext.nativeMemoryEnabled,
+      semantic: parts.turnContext.semanticMemoryEnabled ? semanticMemory : null,
       scope: memoryScope,
     },
     scripted,
@@ -623,7 +624,8 @@ export async function buildTurnPrompt(
     taskPrompt,
     basePrompt,
     prompt,
-    hasHistoricalContext: historicalContext.length + recalledContext.length > 0,
+    // A provider returning its first hit must not invalidate the system prefix.
+    hasHistoricalContext: historicalContext.length > 0 || parts.turnContext.semanticMemoryEnabled,
     runtimeHistory,
     resumeHistoryMessageIds: resumeHistory?.representedMessageIds,
     resumeAnswerReplyContexts: resumeHistory?.answerReplyContexts,

@@ -268,25 +268,19 @@ describe("retiring a rejected sign-in", () => {
 });
 
 describe("saving an OpenAI-compatible connection", () => {
-  it("drops the settings of models it no longer serves and no longer keeps its old effort", () => {
-    const stored = serializeModelSecret(
-      withModelSettings(
-        withModelSettings(
-          parseModelSecret(
-            JSON.stringify({
-              kind: "openai_compatible",
-              baseUrl: "https://models.example.test/v1",
-              enabledModelIds: ["kept", "removed"],
-              thinkingLevel: "high",
-            }),
-          ),
-          "kept",
-          { images: true },
-        ),
-        "removed",
-        { reasoning: true },
-      ),
-    );
+  it("keeps the selected model's effort and drops the old connection effort and removed models", () => {
+    const stored = JSON.stringify({
+      kind: "openai_compatible",
+      baseUrl: "https://models.example.test/v1",
+      enabledModelIds: ["kept", "removed"],
+      thinkingLevel: "medium",
+      models: {
+        kept: { reasoning: true, thinkingLevel: "high" },
+        removed: { reasoning: true },
+      },
+    });
+    const secret = parseModelSecret(stored);
+    expect(JSON.parse(serializeModelSecret(secret))).not.toHaveProperty("thinkingLevel");
     const saved = parseModelSecret(
       buildModelConnectPlaintext(
         {
@@ -298,7 +292,7 @@ describe("saving an OpenAI-compatible connection", () => {
         stored,
       ),
     );
-    expect(saved.models).toEqual({ kept: { images: true } });
+    expect(saved.models).toEqual({ kept: { reasoning: true, thinkingLevel: "high" } });
     expect(saved).not.toHaveProperty("thinkingLevel");
   });
 });

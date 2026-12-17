@@ -1,5 +1,6 @@
 [
   ".agents/skills/pr-watch/pr-digest.test.ts",
+  "apps/mobile/plugins/watch-call-link.test.js",
   "apps/web/src/lib/locale/i18n-missing-message.test.ts",
   "infra/sandboxes/supervisor/src/computer-spec.test.ts",
   "infra/sandboxes/supervisor/src/egress-probe.test.ts",

@@ -120,6 +120,53 @@ test("survey-first signup keeps the trial behind the existing questions", async 
   await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();
 });
 
+test("an own-key trial can choose monthly AI credits directly in onboarding", async ({
+  page,
+}, testInfo) => {
+  await page.route("**/api/auth/capabilities", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
+  });
+  const account = { needsModel: true, needsSignupSurvey: false };
+  await page.route("**/rpc/me", (route) => enableBilling(route, "me", account));
+  await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap", account));
+  const status = billingStatus({
+    access: true,
+    state: "trialing",
+    funding: "byok",
+    balanceUsd: 0,
+    trialAvailable: false,
+    hasCustomer: true,
+    creditPurchasesEnabled: true,
+    byokPriceCents: 1500,
+  });
+  await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
+  await page.route("**/rpc/billing/selectFunding", (route) =>
+    route.fulfill({ json: { json: { ok: true } } }),
+  );
+  await page.route("**/rpc/billing/purchaseCredits", async (route) => {
+    expect(route.request().postDataJSON().json).toEqual({ amountCents: 5000, monthly: true });
+    // Another tab changes the shared selection while this tab waits for the checkout URL.
+    await page.evaluate(() => localStorage.setItem("rakazo:space-id", "another-space"));
+    await route.fulfill({ json: { json: { url: new URL("/checkout-test", page.url()).href } } });
+  });
+  await page.route("**/checkout-test", (route) => route.fulfill({ body: "Checkout" }));
+  await signup(page, `credits-${Date.now()}@rakazo.test`, "password12", "Credits");
+  const credits = page.getByRole("button", { name: "Rakazo credits", exact: true });
+  await expect(credits).toBeVisible({ timeout: 20_000 });
+  await captureScreenshot(page, testInfo, "onboarding-provider-choices");
+  await credits.click();
+  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
+  await expect(page.getByLabel(/API key/)).toHaveCount(0);
+  const plan = page.getByRole("combobox", { name: "Monthly plan" });
+  await expect(plan).toBeVisible();
+  await captureScreenshot(page, testInfo, "onboarding-rakazo-credits");
+  await plan.click();
+  await page.getByRole("option", { name: /\$50 \/ month/ }).click();
+  await page.getByRole("button", { name: "Subscribe", exact: true }).click();
+  await expect(page).toHaveURL(/\/checkout-test$/);
+});
+
 test("choose your own key or monthly credits, then add a one-time top-up", async ({
   page,
 }, testInfo) => {

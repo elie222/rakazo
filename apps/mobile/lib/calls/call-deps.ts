@@ -32,6 +32,7 @@ import {
 import { microphonePermission, recordClip, transcribeClip } from "../voice/voice-clip";
 import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
+  loadCallSoundsEnabled,
   playCallCue,
   preloadWaitSound,
   releaseWaitSound,
@@ -223,9 +224,11 @@ export function productionDeps({
       return startMobileLiveVoiceSession(host, {
         reportTiming,
         loadNative: loadNativeLiveAudio,
+        warmMicrophone: Platform.OS === "ios",
         restartStalledCapture: Platform.OS === "ios",
         ensureConsent: (context) => ensureVoiceConsent(context, undefined, undefined, "live"),
         requestMicPermission: microphonePermission,
+        callSoundsEnabled: loadCallSoundsEnabled,
       });
     },
     showError: (message) => Alert.alert(message),

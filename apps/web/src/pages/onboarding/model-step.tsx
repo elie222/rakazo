@@ -14,6 +14,7 @@ import {
 } from "@rakazo/ui-web";
 import { SparklesIcon } from "lucide-react";
 import { useState } from "react";
+import { CreditAmountSelect } from "../../components/billing/PlanControls";
 import { FoundModelPicker } from "../../components/models/FoundModelPicker";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
@@ -48,7 +49,11 @@ export function ModelStep({
     credits,
     endpointPreset,
     error,
-    fundWithCredits,
+    funding,
+    needsPlan,
+    amount,
+    setAmount,
+    offerCredits,
     gatewayId,
     projectId,
     region,
@@ -296,13 +301,24 @@ export function ModelStep({
           ) : null}
         </>
       ) : null}
+      {credits && needsPlan ? (
+        <div className="mt-6 space-y-3">
+          <p className="text-body text-muted-foreground">
+            <Trans>
+              Your plan requires your own AI. Rakazo credits are billed immediately and your current
+              plan won’t renew.
+            </Trans>
+          </p>
+          <CreditAmountSelect monthly value={amount} onChange={setAmount} />
+        </div>
+      ) : null}
       {error ? <p className="mt-3 text-body text-destructive">{error}</p> : null}
       <Button
         className="mt-6"
-        disabled={!credits && !canSaveModel}
-        onClick={() => void (credits ? fundWithCredits() : saveModel())}
+        disabled={funding.pending || (credits ? !offerCredits : !canSaveModel)}
+        onClick={() => (credits ? funding.run(undefined) : saveModel())}
       >
-        <Trans>Continue</Trans>
+        {credits && needsPlan ? <Trans>Subscribe</Trans> : <Trans>Continue</Trans>}
       </Button>
     </div>
   );
