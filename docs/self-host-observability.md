@@ -152,8 +152,12 @@ For Compose, set the endpoint in `.env` and recreate the worker. In the
 [Kubernetes example](./self-host-kubernetes.md#change-configuration-and-recover-deliberately),
 put the collector URL in `config.env`. Make sure the worker’s egress policy allows the
 collector address and port. Keep credentials out of the ConfigMap: put any authentication
-headers in `secrets.env` and reference them in the worker’s `env` with `secretKeyRef`,
-as for `SMTP_URL`. Apply the foundation phase, then restart the `rakazo-worker` Deployment.
+headers in `secrets.env` and add a `secretKeyRef` to the worker’s `env` in `workloads.yaml`,
+as for `SMTP_URL`.
+
+For an existing cluster, apply the `foundation` phase first. If you changed `workloads.yaml`,
+apply the `app` phase next to roll out the new worker definition. If only environment
+values changed, restart the `rakazo-worker` Deployment to pick them up.
 
 The exporter honors `OTEL_EXPORTER_OTLP_HEADERS` (comma-separated `key=value` pairs),
 `OTEL_EXPORTER_OTLP_TRACES_HEADERS` and `OTEL_SERVICE_NAME` (default `rakazo-worker`).
