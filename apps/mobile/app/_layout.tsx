@@ -710,7 +710,8 @@ function LayoutContent() {
                       <Stack.Screen
                         name="page"
                         options={{
-                          headerShown: false,
+                          headerShown: Platform.OS === "ios",
+                          title: "",
                           // An iPad shows a page as a sheet over the chat; a phone shows it whole.
                           presentation:
                             Platform.OS === "ios" && Platform.isPad

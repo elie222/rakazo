@@ -16,13 +16,14 @@ import {
 } from "@rakazo/core";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
-import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { currentApiBase } from "../lib/api/api";
+import { useTopBarInset } from "../lib/layout/floating-header";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
@@ -31,7 +32,7 @@ import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
-import { openWidgetSpace, PageWidgetButton } from "../lib/pages/page-widget";
+import { openWidgetSpace, usePageWidgetAction } from "../lib/pages/page-widget";
 import {
   getLatestPage,
   offerPageReply,
@@ -62,9 +63,12 @@ export default function PageScreen() {
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
-  // iOS keeps the native glass button as it is; Android's bordered button becomes a card circle.
-  const round =
-    Platform.OS === "ios" ? undefined : [styles.round, { backgroundColor: tokens.card }];
+  const topBarInset = useTopBarInset();
+  const contentTop = Platform.OS === "ios" ? topBarInset : insets.top + HEADER_CONTROL_SIZE;
+  const round = [styles.round, { backgroundColor: tokens.card }];
+  const close = () => (router.canGoBack() ? router.back() : router.replace("/"));
+  const review = () => router.push({ pathname: "/page-review", params: { pageId } });
+  const share = () => router.push({ pathname: "/page-share", params: { pageId } });
 
   // Questions a page is still waiting on end when it reloads or closes.
   // The same end closes the page's live sources, and their stream with them: a document that
@@ -208,9 +212,8 @@ export default function PageScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: pageBackground }, sideInsets]}>
       {loaded.status === "ready" ? (
-        // The page starts below the round buttons; its own top padding keeps the title clear.
         <View
-          style={[styles.screen, { paddingTop: insets.top + HEADER_CONTROL_SIZE }]}
+          style={[styles.screen, { paddingTop: contentTop }]}
           onTouchStart={({ nativeEvent }) => {
             // A second finger makes it a pinch.
             const { pageX, pageY, touches } = nativeEvent;
@@ -252,7 +255,7 @@ export default function PageScreen() {
           style={[
             styles.saveFailed,
             {
-              top: insets.top + HEADER_CONTROL_SIZE + 10,
+              top: contentTop + 10,
               color: tokens.destructive,
               backgroundColor: pageBackground,
             },
@@ -261,35 +264,72 @@ export default function PageScreen() {
           {t`Your changes aren't saved. Check your connection.`}
         </Text>
       ) : null}
-      <View pointerEvents="box-none" style={[styles.controls, { top: insets.top + 6 }, sideInsets]}>
-        <NativeActionButton
-          accessibilityLabel={t`Close`}
-          icon={{ ios: "xmark", android: "close", size: 20 }}
-          prominence="secondary"
-          style={round}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-        />
-        {loaded.status === "ready" ? (
-          <View style={styles.actions}>
-            <PageWidgetButton page={loaded.page} />
-            <NativeActionButton
-              accessibilityLabel={t`Review page`}
-              icon={{ ios: "bubble", android: "chatbubble-outline", size: 20 }}
-              prominence="secondary"
-              style={round}
-              onPress={() => router.push({ pathname: "/page-review", params: { pageId } })}
-            />
-            <NativeActionButton
-              accessibilityLabel={t`Share`}
-              icon={{ ios: "square.and.arrow.up", android: "share-outline", size: 20 }}
-              prominence="secondary"
-              style={round}
-              onPress={() => router.push({ pathname: "/page-share", params: { pageId } })}
-            />
-          </View>
-        ) : null}
-      </View>
+      {Platform.OS === "ios" ? (
+        <>
+          <Stack.Toolbar placement="left">
+            <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t`Close`} onPress={close} />
+          </Stack.Toolbar>
+          {loaded.status === "ready" ? (
+            <PageActions page={loaded.page} review={review} share={share} />
+          ) : null}
+        </>
+      ) : (
+        <View
+          pointerEvents="box-none"
+          style={[styles.controls, { top: insets.top + 6 }, sideInsets]}
+        >
+          <NativeActionButton
+            accessibilityLabel={t`Close`}
+            icon={{ ios: "xmark", android: "close", size: 20 }}
+            prominence="secondary"
+            style={round}
+            onPress={close}
+          />
+          {loaded.status === "ready" ? (
+            <View style={styles.actions}>
+              <NativeActionButton
+                accessibilityLabel={t`Review page`}
+                icon={{ ios: "bubble", android: "chatbubble-outline", size: 20 }}
+                prominence="secondary"
+                style={round}
+                onPress={review}
+              />
+              <NativeActionButton
+                accessibilityLabel={t`Share`}
+                icon={{ ios: "square.and.arrow.up", android: "share-outline", size: 20 }}
+                prominence="secondary"
+                style={round}
+                onPress={share}
+              />
+            </View>
+          ) : null}
+        </View>
+      )}
     </View>
+  );
+}
+
+function PageActions({
+  page,
+  review,
+  share,
+}: {
+  page: PageDetail;
+  review: () => void;
+  share: () => void;
+}) {
+  const { t } = useLingui();
+  const widget = usePageWidgetAction(page);
+  return (
+    <Stack.Toolbar placement="right">
+      {widget ? <Stack.Toolbar.Button icon="rectangle.grid.2x2" {...widget} /> : null}
+      <Stack.Toolbar.Button icon="bubble" accessibilityLabel={t`Review page`} onPress={review} />
+      <Stack.Toolbar.Button
+        icon="square.and.arrow.up"
+        accessibilityLabel={t`Share`}
+        onPress={share}
+      />
+    </Stack.Toolbar>
   );
 }
 
