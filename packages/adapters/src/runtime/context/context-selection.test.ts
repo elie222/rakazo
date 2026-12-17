@@ -529,6 +529,8 @@ describe("bounded context selection", () => {
     const cut = shorten({ ...page, nextOffset: 8_500 });
     expect(text.startsWith(cut.body)).toBe(true);
     expect(cut.nextOffset).toBe(500 + cut.body.length);
+    // The last page, cut, still says where its unread end starts.
+    expect(shorten(page).nextOffset).toBe(500 + shorten(page).body.length);
     // A whole response becomes its first page; a POST one cannot be read on.
     const whole = { status: 200, body: { items: [text] }, truncated: false };
     const first = shorten(whole);

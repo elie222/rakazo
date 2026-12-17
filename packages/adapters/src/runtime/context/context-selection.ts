@@ -559,7 +559,8 @@ function shortenSecretRequestResult(
   const text = typeof result.body === "string" ? result.body : JSON.stringify(result.body);
   const offset = Number.isSafeInteger(result.offset) ? (result.offset as number) : 0;
   const method = (tool.arguments as { method?: unknown } | undefined)?.method ?? "GET";
-  const readOn = "offset" in result ? result.nextOffset !== undefined : method === "GET";
+  // Reading on repeats the request, so the method decides, even for a cut last page.
+  const readOn = method === "GET";
   const encode = (length: number) => {
     const body = sliceWellFormed(text, length);
     return JSON.stringify({
