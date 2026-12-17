@@ -189,7 +189,8 @@ The API and worker talk to the Kubernetes API with their own service account (or
 | `KUBERNETES_SANDBOX_POD_LABELS` / `_POD_ANNOTATIONS` | unset                                  | JSON objects of strings, merged into every pod                        |
 | `KUBERNETES_SANDBOX_READY_TIMEOUT_MS`                | `120000`                               | How long a new pod has to become ready                                |
 
-Each pod runs the image's own user (uid 1000) with no service account token and no service links,
+Each pod runs the image's own user (uid 1000; a custom image must name a non-root user by number)
+with no service account token and no service links,
 with all Linux capabilities dropped, privilege escalation off and the runtime's default seccomp
 profile, like a Docker computer (these apply to newly created pods; a pod that was already running
 keeps its old spec until it is stopped and recreated),
@@ -217,7 +218,8 @@ If the computer writes directly to the server's workspace directory, those files
 saved. This is a **mounted home**: only `DATA_DIR/homes/<home key>` is mounted at `/home/rakazo`.
 Run checkpoints record a revision without exporting files or changing the computer to
 `suspending`, so they do not interrupt its screen. An intentional stop or idle shutdown still
-closes the screen.
+closes the screen. A stop closes the browsers and waits for the pod to finish, so a new pod
+never writes to the same home at the same time.
 
 This option applies to the local home store. With `OBJECT_STORAGE_BUCKET` configured, Rakazo
 ignores the home claim and continues copying workspaces. A mounted home retains the latest files;

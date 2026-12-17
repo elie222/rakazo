@@ -15,6 +15,7 @@ import type {
   PageBrowserCommand,
   PageBrowserResult,
 } from "@rakazo/adapter-kit";
+import { SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { bestEffort } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -37,6 +38,9 @@ const DEFAULT_READY_TIMEOUT_MS = 120_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 /** Ends the scan in the pod too, so a slow one cannot outlive the caller's wait. */
 const STORAGE_SCAN_TIMEOUT_MS = 5_000;
+const POD_GRACE_SECONDS = 10;
+/** Covers the grace period and the kubelet reporting the container gone. */
+const MOUNTED_STOP_TIMEOUT_MS = 30_000;
 const CONTAINER_NAME = "computer";
 // Names the bot that owns a computer pod. A pod carrying another bot's value is
 // never reused or replaced.
@@ -346,7 +350,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
         await deleteUnreferencedMachine(
           undefined,
           { provider: "kubernetes", machineId: podName },
-          (signal) => this.deletePod(podName, signal),
+          (signal) => this.deletePod(podName, signal, this.homeClaim !== undefined),
         );
       }
       throw error;
@@ -426,12 +430,41 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     return computerGoneError("Kubernetes", this.podId(computer), error);
   }
 
-  async stop(computer: ComputerRef, _context: AdapterContext): Promise<void> {
-    await this.deletePod(this.podId(computer));
+  async stop(computer: ComputerRef, context: AdapterContext): Promise<void> {
+    await this.shutDown(computer, context);
   }
 
-  async destroy(computer: ComputerRef, _context: AdapterContext): Promise<void> {
-    await this.deletePod(this.podId(computer));
+  async destroy(computer: ComputerRef, context: AdapterContext): Promise<void> {
+    await this.shutDown(computer, context);
+  }
+
+  /**
+   * A mounted home is live server data, so its browsers close first and the pod keeps its name
+   * until the container has stopped: a replacement waits for it instead of writing beside it.
+   */
+  private async shutDown(computer: ComputerRef, context: AdapterContext): Promise<void> {
+    const name = this.podId(computer);
+    const pod = await this.readPod(name, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+    if (!pod) return;
+    if (!podMountsHome(pod, computer.botId, undefined)) {
+      await this.deletePod(name);
+      return;
+    }
+    if (pod.status?.phase === "Running" && !pod.metadata?.deletionTimestamp) {
+      await bestEffort(
+        "close browsers before stopping a Kubernetes computer",
+        this.desktops.stopBrowsers(computer, {
+          ...context,
+          signal: AbortSignal.timeout(MOUNTED_STOP_TIMEOUT_MS),
+        }),
+      );
+    }
+    await this.deletePod(name, undefined, true);
+    // The delete is accepted, so a slow node does not fail the stop; the next start waits too.
+    await bestEffort(
+      "wait for a stopped Kubernetes computer",
+      this.waitForDeletion(name, AbortSignal.timeout(MOUNTED_STOP_TIMEOUT_MS)),
+    );
   }
 
   /**
@@ -484,7 +517,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
         automountServiceAccountToken: false,
         enableServiceLinks: false,
         restartPolicy: "Never",
-        terminationGracePeriodSeconds: 10,
+        terminationGracePeriodSeconds: POD_GRACE_SECONDS,
         ...(this.homeClaim ? this.homeSpec(botId) : {}),
         ...(this.runtimeClassName ? { runtimeClassName: this.runtimeClassName } : {}),
         containers: [
@@ -498,6 +531,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
             ports: [{ name: "screen", containerPort: READY_PORT, protocol: "TCP" }],
             // Matches the Docker computer: no capabilities, no privilege escalation, default seccomp.
             securityContext: {
+              runAsNonRoot: true,
               allowPrivilegeEscalation: false,
               capabilities: { drop: ["ALL"] },
               seccompProfile: { type: "RuntimeDefault" },
@@ -587,7 +621,16 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   private async waitForReady(name: string, signal: AbortSignal): Promise<void> {
     const deadline = Date.now() + this.readyTimeoutMs;
     while (true) {
-      const pod = await this.readPod(name, signal);
+      let pod: V1Pod | undefined;
+      try {
+        pod = await this.readPod(name, signal);
+      } catch (error) {
+        // An API server that is briefly away says nothing about the pod, so keep waiting for it.
+        if (signal.aborted || isApiRefusal(error)) throw error;
+        if (Date.now() >= deadline) throw new SandboxUnavailableError({ cause: error });
+        await abortableDelay(500, signal);
+        continue;
+      }
       if (!pod) throw new Error(`Kubernetes pod ${name} disappeared while starting`);
       if (pod.metadata?.deletionTimestamp) throw computerGoneError("Kubernetes", name);
       if (isTerminalPod(pod)) {
@@ -602,9 +645,12 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
         return;
       }
       if (Date.now() >= deadline) {
-        throw new Error(
-          `Kubernetes pod ${name} did not become ready within ${this.readyTimeoutMs} ms`,
-        );
+        const reason = podWaitingReason(pod);
+        throw new SandboxUnavailableError({
+          cause: new Error(
+            `Kubernetes pod ${name} did not become ready within ${this.readyTimeoutMs} ms${reason ? `: ${reason}` : ""}`,
+          ),
+        });
       }
       await abortableDelay(500, signal);
     }
@@ -618,10 +664,14 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     }
   }
 
-  /** Cancellation must not skip cleanup, so a caller passes only a deadline of its own. */
+  /**
+   * Cancellation must not skip cleanup, so a caller passes only a deadline of its own. Without
+   * `graceful` the pod's name is free at once, even while its container is still stopping.
+   */
   private async deletePod(
     name: string,
     signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    graceful = false,
   ): Promise<void> {
     try {
       await this.request(signal, (core, options) =>
@@ -629,7 +679,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
           {
             name,
             namespace: this.namespace,
-            gracePeriodSeconds: 0,
+            gracePeriodSeconds: graceful ? POD_GRACE_SECONDS : 0,
             propagationPolicy: "Background",
           },
           options,
@@ -815,6 +865,17 @@ function isTerminalPod(pod: V1Pod): boolean {
   return pod.status?.phase === "Failed" || pod.status?.phase === "Succeeded";
 }
 
+/** Why a pod is not up yet, such as an image that cannot be pulled or no node with room for it. */
+function podWaitingReason(pod: V1Pod): string | undefined {
+  const waiting = pod.status?.containerStatuses?.find((entry) => entry.name === CONTAINER_NAME)
+    ?.state?.waiting;
+  const unscheduled = pod.status?.conditions?.find(
+    (condition) => condition.type === "PodScheduled" && condition.status === "False",
+  );
+  const source = waiting ?? unscheduled;
+  return [source?.reason, source?.message].filter(Boolean).join(": ") || undefined;
+}
+
 function exitCode(status: V1Status): number {
   if (status.status === "Success") return 0;
   const cause = status.details?.causes?.find((entry) => entry.reason === "ExitCode");
@@ -825,6 +886,13 @@ function exitCode(status: V1Status): number {
 function isApiStatus(error: unknown, code: number): boolean {
   // ApiException carries the HTTP status as `code`.
   return typeof error === "object" && error !== null && "code" in error && error.code === code;
+}
+
+/** The API server's answer to this request, which asking again would only repeat. */
+function isApiRefusal(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("code" in error)) return false;
+  const { code } = error;
+  return typeof code === "number" && code >= 400 && code < 500 && code !== 408 && code !== 429;
 }
 
 function positiveInteger(value: number | undefined, fallback: number): number {
