@@ -3400,6 +3400,7 @@ msgstr "तस्वीरें नहीं पढ़ सकता"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4681,6 +4682,10 @@ msgstr "जारी रखें"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "बैकग्राउंड में जारी रखें"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "अपने ब्राउज़र में जारी रखें"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -14188,6 +14193,18 @@ msgstr "सूचनाएँ फिर शुरू करें"
 msgid "Retry"
 msgstr "फिर कोशिश करें"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "पुनः प्रयास {count} कनेक्ट नहीं हो सका। फिर से कोशिश करने के लिए टैप करें"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "पुनः प्रयास {count} विफल रहा। फिर से कोशिश करने के लिए टैप करें"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "पुनः प्रयास {count} कतार में है। फिर से कोशिश करने के लिए टैप करें"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14206,6 +14223,10 @@ msgstr "ट्रांसक्रिप्शन फिर से करें
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "मॉडल अनुरोध फिर से भेजा जा रहा है…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "फिर से कोशिश की जा रही है…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -17221,6 +17242,10 @@ msgstr "इस सर्वर का टूल परिणाम मॉडल 
 msgid "This setup link is invalid or expired."
 msgstr "यह सेटअप लिंक अमान्य है या इसकी अवधि समाप्त हो गई है।"
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "यह साइन-इन तरीका लिंक नहीं है। ईमेल से जारी रखें और कोड पाने के लिए पासवर्ड खाली छोड़ दें।"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17381,6 +17406,10 @@ msgstr "बहुत ज़्यादा प्रयास। कुछ म�
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "एक इम्पोर्ट के लिए बहुत ज़्यादा हैं। कुछ से टिक हटाएँ, फिर बाकी बाद में इम्पोर्ट करें।"
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "साइन-इन के बहुत अधिक प्रयास हो गए। कृपया फिर से कोशिश करने से पहले थोड़ा इंतज़ार करें।"
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"

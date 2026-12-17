@@ -697,7 +697,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       key={attempt.clientNonce}
       attempt={attempt}
       needsModel={needsModel}
-      onRetry={() => composer.retry(attempt)}
+      onRetry={readOnly ? undefined : () => composer.retry(attempt)}
       onDelete={() => feedback.discard(attempt)}
       userBubble={userBubble}
     />
@@ -840,8 +840,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         <QuoteSheet
           message={quoteTarget}
           onCancel={() => setQuoteTarget(null)}
-          onQuote={(excerpt) => {
-            composer.addQuote(quoteTarget, excerpt);
+          quotes={replyQuotes}
+          onQuote={(excerpt, comment) => {
+            composer.addQuote(quoteTarget, excerpt, comment);
             setQuoteTarget(null);
           }}
         />

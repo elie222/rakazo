@@ -3395,6 +3395,7 @@ msgstr "Не читає зображення"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4676,6 +4677,10 @@ msgstr "Продовжити"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "Продовжити у фоні"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "Продовжити в браузері"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -14183,6 +14188,18 @@ msgstr "Відновити сповіщення"
 msgid "Retry"
 msgstr "Повторити"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "Повторити ({count}): не вдалося підключитися. Торкніться, щоб повторити"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "Повторити ({count}): не вдалося. Торкніться, щоб повторити"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "Повторити ({count}): у черзі. Торкніться, щоб повторити"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14201,6 +14218,10 @@ msgstr "Повторити транскрипцію"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "Повторюємо запит до моделі…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "Повторюємо…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -17216,6 +17237,10 @@ msgstr "Результат інструмента цього сервера не
 msgid "This setup link is invalid or expired."
 msgstr "Це посилання для налаштування неправильне або прострочене."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "Цей спосіб входу не прив’язано. Продовжте з поштою й залиште пароль порожнім, щоб отримати код."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17376,6 +17401,10 @@ msgstr "Забагато спроб. Спробуйте за кілька хви
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "Забагато для одного імпорту. Зніміть позначки з частини й імпортуйте решту пізніше."
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "Забагато спроб входу. Зачекайте трохи, перш ніж спробувати ще раз."
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"

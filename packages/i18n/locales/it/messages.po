@@ -3394,6 +3394,7 @@ msgstr "Non può leggere le immagini"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4675,6 +4676,10 @@ msgstr "Continua"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "Continua in background"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "Continua nel browser"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -14182,6 +14187,18 @@ msgstr "Riprendi notifiche"
 msgid "Retry"
 msgstr "Riprova"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "Tentativo {count}: connessione non riuscita. Tocca per riprovare"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "Tentativo {count} non riuscito. Tocca per riprovare"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "Tentativo {count} in coda. Tocca per riprovare"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14200,6 +14217,10 @@ msgstr "Riprova trascrizione"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "Nuovo tentativo della richiesta al modello…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "Nuovo tentativo in corso…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -17215,6 +17236,10 @@ msgstr "Il risultato dello strumento di questo server supera i limiti del modell
 msgid "This setup link is invalid or expired."
 msgstr "Questo link di configurazione non è valido o è scaduto."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "Questo metodo di accesso non è collegato. Continua con l'email e lascia vuota la password per ricevere un codice."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17375,6 +17400,10 @@ msgstr "Troppi tentativi. Riprova tra qualche minuto."
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "Troppi elementi per una sola importazione. Deselezionane alcuni e importa il resto dopo."
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "Troppi tentativi di accesso. Attendi un momento prima di riprovare."
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
