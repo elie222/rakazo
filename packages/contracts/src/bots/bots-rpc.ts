@@ -35,6 +35,7 @@ import {
 } from "./bot.js";
 import { BotEmailAddressesSchema, BotEmailAddressSchema, BotEmailNameSchema } from "./bot-email.js";
 import {
+  MEMORY_DOCUMENT_SAVE_CEILING,
   MemoryDocumentSchema,
   MemoryPromptBudgetSchema,
   MemoryScopeSchema,
@@ -217,7 +218,7 @@ export const botsRpc = {
       .input(
         z.object({
           documentId: Id,
-          content: z.string(),
+          content: z.string().max(MEMORY_DOCUMENT_SAVE_CEILING),
           expectedRevision: z.number().int().positive().optional(),
         }),
       )

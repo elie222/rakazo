@@ -65,6 +65,21 @@ export function isDeletableMemoryDocument(path: string): boolean {
 /** The longest team learning a bot may suggest or a reviewer may approve. */
 export const MEMORY_SUGGESTION_MAX_LENGTH = 1_000;
 
+/**
+ * The longest memory document a person may save by hand. Bots writing memory stay under the
+ * smaller `botMemoryMaxBytes` budget; this bound only stops one save from dominating storage
+ * and every later prompt that reads the document.
+ */
+export const MEMORY_DOCUMENT_CONTENT_MAX_LENGTH = 64_000;
+
+/**
+ * The absolute ceiling the update schema accepts at all. Documents imported or saved before
+ * the normal cap existed can exceed ; a person must
+ * still be able to open one and save a shorter edit, so the handler enforces the normal cap
+ * only against growth (see the memory update handler).
+ */
+export const MEMORY_DOCUMENT_SAVE_CEILING = 1_000_000;
+
 /** Know-how a private bot suggested from one member's chat, waiting for review. */
 const MemorySuggestionSchema = z.object({
   id: Id,
