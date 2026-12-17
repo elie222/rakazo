@@ -15,6 +15,7 @@ import {
 import {
   analyticsVisitorIdFromHeaders,
   ClientError,
+  decodePercentEncoded,
   displayName,
   emailAllowed,
   isMessagingEmail,
@@ -69,6 +70,7 @@ import type { OidcConfig } from "./oidc.js";
 import { isCurrentOidcAccount, oidcDiscovery } from "./oidc.js";
 import { passkeyRelyingParty } from "./passkey.js";
 import { PHONE_PAIRING_CODE_PREFIX, phonePairing } from "./phone-pairing.js";
+import { unreadableSession } from "./sign-in-code.js";
 import type { AppleProviderConfig, GoogleProviderConfig, SocialAuthConfig } from "./social.js";
 import {
   appleUserInfo,
@@ -1152,13 +1154,24 @@ function withSignedSessionToken(
     context.authCookies.sessionToken.name,
   );
   if (!cookie?.value || cookie["max-age"] === 0) return undefined;
-  const signed = decodeURIComponent(cookie.value);
-  if (!signed.startsWith(`${token}.`)) return undefined;
+  const signed = decodePercentEncoded(cookie.value);
+  if (!signed.startsWith(`${token}.`)) {
+    // The body carries the raw token, which bearer auth refuses. Leaving it in a
+    // successful response gives a native client a credential that never works.
+    if (carriesRawToken(returned, token)) throw unreadableSession();
+    return undefined;
+  }
   if (returned.token === token) return { ...returned, token: signed };
   if (isRecord(returned.session) && returned.session.token === token) {
     return { ...returned, session: { ...returned.session, token: signed } };
   }
   return undefined;
+}
+
+function carriesRawToken(returned: Record<string, unknown>, token: string): boolean {
+  return (
+    returned.token === token || (isRecord(returned.session) && returned.session.token === token)
+  );
 }
 
 function withoutToken(session: unknown): unknown {
