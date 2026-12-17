@@ -8850,6 +8850,7 @@ msgid "Hand back control"
 msgstr "Oddaj sterowanie"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "Rozłącz się"
@@ -9010,6 +9011,7 @@ msgstr "Ukryj pasek boczny"
 msgid "Hide sidebar ([)"
 msgstr "Ukryj pasek boczny ([)"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -10870,11 +10872,13 @@ msgid "Move up"
 msgstr "Przenieś w górę"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "Wycisz"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "Wyciszono"
@@ -13381,6 +13385,7 @@ msgid "Reconnecting will not restore the main model choice that uses this connec
 msgstr "Ponowne połączenie nie przywróci wyboru głównego modelu korzystającego z tego połączenia."
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Reconnecting…"
 msgstr "Ponowne łączenie…"
@@ -15213,6 +15218,7 @@ msgstr "Skonfiguruj serwerowe aplikacje czatu w aplikacji internetowej lub na ko
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
@@ -16826,6 +16832,7 @@ msgstr "Rozumowanie: {level}"
 msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "Rozumowanie: {thinkingLabel} ({name})"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -17439,6 +17446,7 @@ msgstr "Rozpoznawanie mowy…"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -17696,6 +17704,7 @@ msgid "Unlisted model"
 msgstr "Model spoza listy"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
