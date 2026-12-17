@@ -1,4 +1,19 @@
-# See ../../self-host-kubernetes.md before applying.
+# See ../../../../self-host-kubernetes.md before applying.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rakazo-database
+  labels:
+    rakazo.example/phase: foundation
+  namespace: rakazo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 20Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:

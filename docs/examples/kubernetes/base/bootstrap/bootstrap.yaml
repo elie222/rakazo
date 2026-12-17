@@ -1,23 +1,23 @@
-# See ../../self-host-kubernetes.md before applying.
+# See ../../../../self-host-kubernetes.md before applying.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: rakazo-migrate
+  name: rakazo-bootstrap
   labels:
-    rakazo.example/phase: migrate
+    rakazo.example/phase: bootstrap
   namespace: rakazo
 spec:
   backoffLimit: 1
   template:
     metadata:
       labels:
-        app: rakazo-migrate
+        app: rakazo-bootstrap
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
       containers:
-        - name: migrate
-          image: ghcr.io/elie222/rakazo/app@sha256:2cac746493c6595746802a68a7ce4d2ccf1f47585930071acd778500194f8fe5
+        - name: bootstrap
+          image: ghcr.io/elie222/rakazo/app
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -43,17 +43,25 @@ spec:
                 secretKeyRef:
                   name: rakazo-secrets
                   key: DATABASE_URL
-            - name: DATABASE_MIGRATION_URL
+            - name: ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:
                   name: rakazo-secrets
-                  key: DATABASE_MIGRATION_URL
-            - name: RAKAZO_DEPLOYED_MIGRATIONS
+                  key: ENCRYPTION_KEY
+            - name: BETTER_AUTH_SECRET
               valueFrom:
-                configMapKeyRef:
-                  name: rakazo-migration-state
-                  key: RAKAZO_DEPLOYED_MIGRATIONS
+                secretKeyRef:
+                  name: rakazo-secrets
+                  key: BETTER_AUTH_SECRET
+            - name: OWNER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rakazo-secrets
+                  key: OWNER_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: rakazo-config
           command:
             - node
-            - dist/cli/migrate-database.js
+            - dist/cli/bootstrap-owner.js
           workingDir: /app/apps/api
