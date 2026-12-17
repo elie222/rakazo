@@ -1,3 +1,4 @@
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
 import { searchMemoryNotes, selectMemoryLines } from "./memory-query.js";
 
@@ -114,4 +115,69 @@ it("requires an explicit endpoint and keeps the embedding credentials separate f
       "custom-model",
       "error",
     ]);
+});
+
+it("keeps the best weak semantic candidate without promoting a field of unrelated notes", async () => {
+  vi.stubEnv("RAKAZO_EMBEDDING_MODEL", "multilingual");
+  vi.stubEnv("RAKAZO_EMBEDDING_BASE_URL", "http://localhost:11434/v1");
+  const lookup = (query: string) =>
+    searchMemoryNotes(
+      [{ scope: "bot", path: "MEMORY.md", revision: 1, content: "A\nB\nC" }],
+      query,
+      (s) => s,
+      { spaceId: "test", userId: "reader", signal: new AbortController().signal },
+      async (_, init) => {
+        const input: string[] = JSON.parse(String(init?.body)).input;
+        const vectors: Record<string, number[]> = {
+          A: [1, 0, 0, 0],
+          B: [0, 1, 0, 0],
+          C: [0, 0, 1, 0],
+          paraphrase: [0.1, 0.3, -1, 0],
+          ambiguous: [0.2, 0.2, -1, 0],
+          crowded: [0.3, 0.29, 0.05, 1],
+          unrelated: [-1, -1, -1, 0],
+        };
+        return Response.json({ data: input.map((s, index) => ({ index, embedding: vectors[s] })) });
+      },
+    );
+  expect(await lookup("paraphrase")).toMatchObject([{ memory: "B", weakMatch: true }]);
+  expect(await lookup("crowded")).toEqual([]);
+  expect(await lookup("ambiguous")).toEqual([]);
+  expect(await lookup("unrelated")).toEqual([]);
+});
+
+it("shares a cold index until the last waiting search is cancelled", async () => {
+  vi.stubEnv("RAKAZO_EMBEDDING_MODEL", "shared-index");
+  vi.stubEnv("RAKAZO_EMBEDDING_BASE_URL", "http://localhost:11434/v1");
+  const started = deferred<AbortSignal>();
+  const release = deferred();
+  let builds = 0;
+  const lookup = (signal: AbortSignal) =>
+    searchMemoryNotes(
+      [{ scope: "bot", path: "MEMORY.md", revision: 1, content: "one note" }],
+      "query",
+      (s) => s,
+      { spaceId: "shared", userId: "reader", signal },
+      async (_, init) => {
+        if (JSON.parse(String(init?.body)).input[0] === "one note") {
+          builds++;
+          started.resolve(init!.signal!);
+          await release.promise;
+        }
+        return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+      },
+    );
+  const a = new AbortController();
+  const b = new AbortController();
+  const first = lookup(a.signal);
+  const second = lookup(b.signal);
+  const build = await started.promise;
+  a.abort();
+  await expect(first).rejects.toMatchObject({ name: "AbortError" });
+  expect(build.aborted).toBe(false);
+  b.abort();
+  await expect(second).rejects.toMatchObject({ name: "AbortError" });
+  expect(build.aborted).toBe(true);
+  expect(builds).toBe(1);
+  release.resolve();
 });
