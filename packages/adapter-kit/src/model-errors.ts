@@ -110,7 +110,7 @@ function reportedQuotaResetAt(text: string, now: number): number | undefined {
   }
 
   const iso = text.match(
-    /\breset(?:s)?(?:_at|\s+(?:at|on))?\\?"?\s*[:=]?\s*\\?"?(\d{4}-\d{2}-\d{2}t\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:z|[+-]\d{2}:\d{2}))/i,
+    /\breset(?:s)?(?:_at|\s+(?:at|on))?\\?"?\s*(?:[:=]\s*)?\\?"?(\d{4}-\d{2}-\d{2}t\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:z|[+-]\d{2}:\d{2}))/i,
   )?.[1];
 
   if (iso !== undefined) {
@@ -178,7 +178,7 @@ export function modelQuotaRetryAt(error: unknown, now = Date.now()): number | un
   }
 
   const relative = text.match(
-    /\b(?:try again in|retry[- ]after|resets? in)\s*[:=]?\s*~?\s*(\d{1,9}(?:\.\d{1,3})?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|[smhd])\b/i,
+    /\b(?:try again in|retry[- ]after|resets? in)\s*(?:[:=]\s*)?(?:~\s*)?(\d{1,9}(?:\.\d{1,3})?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|[smhd])\b/i,
   );
 
   if (relative) {

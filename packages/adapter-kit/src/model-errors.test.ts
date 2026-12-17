@@ -658,6 +658,49 @@ describe("replenishable model quotas", () => {
     expect(modelQuotaRetryAt(error, now)).toBeUndefined();
   });
 
+  it("stays fast on long runs of spacing in malformed quota reset messages", () => {
+    const padding = "\t".repeat(200_000);
+    const prefix = "You have hit your ChatGPT usage limit.";
+
+    expectLinearTime(() => {
+      modelQuotaRetryAt(`${prefix} Resets at${padding}unknown`, now);
+      modelQuotaRetryAt(`${prefix} Try again in${padding}unknown`, now);
+      modelQuotaRetryAt(`${prefix} Try again in${padding}:${padding}~${padding}unknown`, now);
+    });
+  });
+
+  describe("whitespace-heavy quota reset messages", () => {
+    const padding = "\t".repeat(50_000);
+    const prefix = "You have hit your ChatGPT usage limit.";
+
+    it.each([
+      ["ISO reset without separator", `Resets at${padding}2026-12-16T17:00:00Z`, 5 * hour + minute],
+      [
+        "ISO reset with separator",
+        `Resets at${padding}:${padding}2026-12-16T17:00:00Z`,
+        5 * hour + minute,
+      ],
+      [
+        "ISO reset with timezone",
+        `Resets at${padding}2026-12-16T18:00:00+01:00`,
+        5 * hour + minute,
+      ],
+      ["relative reset without separator", `Try again in${padding}158 min.`, 159 * minute],
+      ["relative reset with separator", `Try again in${padding}:${padding}158 min.`, 159 * minute],
+      ["relative approximate reset", `Try again in${padding}~${padding}158 min.`, 159 * minute],
+      [
+        "relative reset with both markers",
+        `Try again in${padding}:${padding}~${padding}158 min.`,
+        159 * minute,
+      ],
+      ["malformed ISO reset", `Resets at${padding}unknown`, hour],
+      ["malformed relative reset", `Try again in${padding}unknown`, hour],
+      ["malformed approximate reset", `Try again in${padding}:${padding}~${padding}unknown`, hour],
+    ])("handles %s", (_label, message, delay) => {
+      expect(modelQuotaRetryAt(`${prefix} ${message}`, now)).toBe(now + delay);
+    });
+  });
+
   it("does not defer an ordinary short rate window", () => {
     expect(
       modelQuotaRetryAt(`429 rate limit; x-ratelimit-reset: ${now + 30_000}`, now),

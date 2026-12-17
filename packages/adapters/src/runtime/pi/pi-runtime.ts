@@ -738,11 +738,7 @@ export class PiAgentRuntime implements AgentRuntime {
         output.releaseJoin();
         if (yielded) return;
 
-        if (
-          quotaRetryAt !== undefined &&
-          !signal.aborted &&
-          !host.pausePending
-        ) {
+        if (quotaRetryAt !== undefined && !signal.aborted && !host.pausePending) {
           // A quota error ends the model turn before normal shell delivery.
           // Collect outstanding commands before releasing their in-memory observers.
           let quotaShellOutput: string | undefined;
@@ -759,8 +755,7 @@ export class PiAgentRuntime implements AgentRuntime {
             checkpoint.quotaWait = true;
             const continuation = output.quotaContinuation();
             if (continuation) checkpoint.quotaContinuation = continuation;
-            if (quotaShellOutput)
-              checkpoint.quotaShellOutput = { content: quotaShellOutput };
+            if (quotaShellOutput) checkpoint.quotaShellOutput = { content: quotaShellOutput };
             if (await handBack(serializeTurnCheckpoint(checkpoint), quotaRetryAt)) {
               yielded = true;
               return;
