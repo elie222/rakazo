@@ -11,7 +11,7 @@ import {
   SecretAskPurpose,
   SecretHttpRequest,
 } from "@rakazo/contracts";
-import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+import { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
 import { z } from "zod";
 import {
   SUGGEST_TEAM_LEARNING_CONTENT_DESCRIPTION,
@@ -369,7 +369,9 @@ export const conversationTools: ConnectorTool[] = [
     name: "remember",
     // Read lazily: the limit comes from process.env, which may be filled after import.
     get description() {
-      return `Edit your memory; replace needs old_text and the new content. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${botMemoryMaxBytes() / 1024} KB limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
+      const { limit, unit } = botMemoryBudget();
+      const allowance = unit === "byte" ? `${limit / 1024} KB` : `${limit}-character`;
+      return `Edit your memory; replace needs old_text and the new content. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${allowance} limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
     },
     inputSchema: z.toJSONSchema(RememberInputSchema, { io: "input" }),
   },

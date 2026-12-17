@@ -822,7 +822,7 @@ export async function selectRunTools(
       routineItemsEnabled: Boolean(parts.records.routineItems),
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
       teamChatCapabilities: await teamChatRunCapabilities(deps, run, conversationThread),
-      memoryArchiveAvailable: parts.turnContext.memoryArchiveAvailable,
+      nativeMemoryEnabled: parts.turnContext.nativeMemoryEnabled,
       computerAvailable,
       devSandboxesAvailable: sandbox?.available,
       graphicalToolsAllowed,
