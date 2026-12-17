@@ -5560,7 +5560,7 @@ describe("user_computer_shell", () => {
       expect(f.finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
     });
 
-    it("rejects a legacy queued expansion unless permitted skills reproduce it", async () => {
+    it("checks a manual snapshot against the permitted skills", async () => {
       const skill = {
         id: "skill-1",
         name: "audit",
@@ -5574,6 +5574,7 @@ describe("user_computer_shell", () => {
       const options = {
         ...ownRoutine,
         prompt,
+        routinePromptSnapshot: true,
         routineRow: { prompt: original, computerPromptHash: null },
       };
       const blocked = fixture(options);
@@ -5582,6 +5583,10 @@ describe("user_computer_shell", () => {
       expect(blocked.finalizeRun).toHaveBeenCalledWith(
         expect.objectContaining({ outcome: "failed" }),
       );
+      const unverified = fixture({ ...options, routinePromptSnapshot: false });
+      unverified.prisma.agentSkill.findMany.mockResolvedValue([skill] as never);
+      await unverified.executor.continueRun(unverified.storedRun.id, "worker-1");
+      expect(unverified.runtimeRun).not.toHaveBeenCalled();
       const allowed = fixture({
         ...options,
         routineRow: { ...options.routineRow, userId: "user-2" },
@@ -5598,6 +5603,7 @@ describe("user_computer_shell", () => {
         const f = fixture({
           ...ownRoutine,
           prompt: prompt + note,
+          routinePromptPluginFree: true,
           routineRow: {
             prompt: "Use skill: audit",
             computerPromptHash: null,

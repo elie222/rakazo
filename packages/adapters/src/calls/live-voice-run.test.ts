@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { LiveVoiceNews } from "./live-voice-news.js";
@@ -47,4 +48,59 @@ it("announces long work once, and nothing after the call ends", async () => {
   await vi.advanceTimersByTimeAsync(60_000);
   expect(told).toEqual([{ kind: "long" }, { kind: "joined" }]);
   expect(runs.working).toBe(false);
+});
+
+it("does not rediscover a finished helper on a later parent update", async () => {
+  const parent = { id: "parent", status: "running", trigger: "user", delegatedFromRunId: null };
+  const child = {
+    id: "helper",
+    status: "completed",
+    trigger: BACKGROUND_HELPER_TRIGGER,
+    delegatedFromRunId: parent.id,
+    botOutcomeReturnedAt: new Date(),
+  };
+  let discoveries = 0;
+  const prisma = {
+    message: { findUnique: async () => null },
+    run: {
+      findMany: async ({ where }: { where: { id: { in?: string[]; notIn?: string[] } } }) => {
+        if (where.id.in) return [parent, child].filter((row) => where.id.in?.includes(row.id));
+        if (where.id.notIn?.includes(child.id)) return [];
+        discoveries++;
+        return [child];
+      },
+    },
+    steeringMessage: { findMany: async () => [] },
+  } as unknown as PrismaClient;
+  let signal = () => {};
+  const ended = new AbortController();
+  const runs = new LiveVoiceRuns(
+    {
+      prisma,
+      realtime: {
+        subscribe: async (_topic, listener) => {
+          signal = () => listener("");
+          return async () => {};
+        },
+      },
+    },
+    { userId: "user", spaceId: "space" } as Actor,
+    { threadId: "chat", botId: "bot", voiceCallId: "call" },
+    () => {},
+    () => {},
+    ended.signal,
+  );
+  await runs.follow({
+    callId: "d",
+    text: "Check",
+    messageId: "m",
+    runId: parent.id,
+    joined: false,
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(runs.working).toBe(true);
+  signal();
+  await vi.advanceTimersByTimeAsync(0);
+  ended.abort();
+  expect(discoveries).toBe(1);
 });

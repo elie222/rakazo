@@ -195,12 +195,17 @@ it("waits for the rest of a sentence the connection cut in two", () => {
   // The old connection delivers a part of it just before the new one is there.
   socket.say({ type: "audio", seq: 2, payload: speech(1_000) });
   comeBack(0, speech(80), speech(1_000), speech(500));
+  const duringReplay = vi.fn();
+  device.whenHeardOut(duringReplay);
+  expect(duringReplay).not.toHaveBeenCalled();
   for (let halfSeconds = 0; halfSeconds < 6; halfSeconds += 1) {
     vi.advanceTimersByTime(500);
     socket.say({ type: "alive", received: 0 });
   }
   expect(whole).toBe(false);
+  expect(duringReplay).not.toHaveBeenCalled();
   vi.advanceTimersByTime(600);
   socket.say({ type: "alive", received: 0 });
   expect(whole).toBe(true);
+  expect(duringReplay).toHaveBeenCalledTimes(1);
 });

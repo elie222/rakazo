@@ -4,8 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { AdapterContext, RealtimeVoiceEvent } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { WebSocket } from "ws";
-import { WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 import { OPENAI_LIVE_MODEL, openOpenAILiveSession } from "./openai-live.js";
 
 const context = { signal: new AbortController().signal } as AdapterContext;
@@ -179,6 +178,22 @@ it("fills a muted or stalled microphone with silence", async () => {
   expect(sent("session.input_audio.append").at(-1)!.audio).toBe(
     Buffer.alloc(4_800).toString("base64"),
   );
+});
+
+it("drops silence while the socket is backed up and resumes when it drains", async () => {
+  await open();
+  const buffered = vi.spyOn(WebSocket.prototype, "bufferedAmount", "get");
+  try {
+    buffered.mockReturnValue(4 * 1024 * 1024);
+    vi.advanceTimersByTime(500);
+    await deliver();
+    expect(sent("session.input_audio.append")).toHaveLength(0);
+  } finally {
+    buffered.mockRestore();
+  }
+  vi.advanceTimersByTime(100);
+  await deliver();
+  expect(sent("session.input_audio.append")).toHaveLength(1);
 });
 
 it("plays speech with its soft start and inner pauses, but not the silence around it", async () => {

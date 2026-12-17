@@ -35,6 +35,7 @@ export class LiveVoiceDelegations {
   private reply: string[] = [];
   /** Whether the model said something of its own since the bot last got the caller's words. */
   acknowledged = false;
+  saidGoodbye = false;
   private pendingBytes = 0;
   private goodbye: ReturnType<typeof setTimeout> | undefined;
 
@@ -44,6 +45,7 @@ export class LiveVoiceDelegations {
   speaking(): void {
     clearTimeout(this.goodbye);
     this.goodbye = undefined;
+    this.saidGoodbye = false;
   }
 
   heard(text: string): void {
@@ -56,7 +58,10 @@ export class LiveVoiceDelegations {
   said(text: string, relayed: boolean): void {
     if (!relayed) this.acknowledged = true;
     // The model often says this without handing it over. Work under way ends the call itself.
-    if (!relayed && announcesHangUp(text) && !this.host.underWay()) this.sayingGoodbye();
+    if (!relayed && announcesHangUp(text)) {
+      this.saidGoodbye = true;
+      if (!this.host.underWay()) this.sayingGoodbye();
+    }
     const { goodbye } = this;
     if ((!relayed || goodbye) && !this.hold(this.reply, text)) return;
     // An acknowledgement can precede a handoff by any amount. Until the next turn,
