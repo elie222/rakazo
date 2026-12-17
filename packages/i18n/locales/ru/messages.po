@@ -11476,6 +11476,10 @@ msgstr "Нет привязанных компьютеров"
 msgid "No password"
 msgstr "Нет пароля"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No plan yet"
+msgstr "Тарифа пока нет"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12807,6 +12811,10 @@ msgstr "Тариф"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "Запланировано"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Plans can't be bought in this app."
+msgstr "В этом приложении нельзя купить тариф."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx

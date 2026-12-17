@@ -11476,6 +11476,10 @@ msgstr "Nenhum computador vinculado"
 msgid "No password"
 msgstr "Sem senha"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No plan yet"
+msgstr "Ainda sem plano"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12807,6 +12811,10 @@ msgstr "Plano"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "Planejado"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Plans can't be bought in this app."
+msgstr "Não é possível comprar planos neste app."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx

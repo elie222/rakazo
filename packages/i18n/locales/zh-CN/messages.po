@@ -11476,6 +11476,10 @@ msgstr "没有已配对的电脑"
 msgid "No password"
 msgstr "没有密码"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No plan yet"
+msgstr "暂无方案"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12807,6 +12811,10 @@ msgstr "方案"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "已安排"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Plans can't be bought in this app."
+msgstr "无法在此应用中购买方案。"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx

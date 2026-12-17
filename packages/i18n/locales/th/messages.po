@@ -11470,6 +11470,10 @@ msgstr "ไม่มีคอมพิวเตอร์ที่จับคู
 msgid "No password"
 msgstr "ไม่มีรหัสผ่าน"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No plan yet"
+msgstr "ยังไม่มีแผน"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12801,6 +12805,10 @@ msgstr "แผน"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "วางแผนไว้"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Plans can't be bought in this app."
+msgstr "ไม่สามารถซื้อแผนในแอปนี้ได้"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
