@@ -456,15 +456,20 @@ describePostgres("results of the helpers one turn started (PostgreSQL)", () => {
     expect(await resultTurns(second.me)).toBe(1);
   });
 
-  it("keeps a turn's combined results within four helpers' worth, naming every helper", async () => {
-    const names = ["a", "b", "c", "d", "e"];
-    const { helpers } = await request(names);
-    let combined: string[] | null = null;
-    for (const helper of helpers) combined = await finish(helper, "completed", "x".repeat(12_000));
-    expect(combined?.map((result) => result.split(" ")[0])).toEqual(names);
-    const bodies = combined?.map((result) => result.slice(result.indexOf(": ") + 2)) ?? [];
-    expect(bodies.join("").length).toBeLessThanOrEqual(4 * 12_000);
-  });
+  it.each(["2", "8"])(
+    "shares the same result budget at a concurrency limit of %s",
+    async (limit) => {
+      vi.stubEnv("RAKAZO_MAX_PARALLEL_SUBAGENTS", limit);
+      const names = ["a", "b", "c", "d", "e"];
+      const { helpers } = await request(names);
+      let combined: string[] | null = null;
+      for (const helper of helpers)
+        combined = await finish(helper, "completed", "x".repeat(12_000));
+      expect(combined?.map((result) => result.split(" ")[0])).toEqual(names);
+      const bodies = combined?.map((result) => result.slice(result.indexOf(": ") + 2)) ?? [];
+      expect(bodies.map((body) => body.length)).toEqual(names.map(() => 9_600));
+    },
+  );
 
   it("keeps two requests in one chat apart, even with the same helper names", async () => {
     const first = await request(["correctness", "verification"]);

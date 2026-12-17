@@ -69,6 +69,12 @@ only with an operator process for importing cost evidence: every unmetered reque
 full reservation until reconciled and can exhaust the allowance after a few replies. Token-billed
 models also require that opt-in because this policy cannot price mixed token classes automatically.
 
+For Gemini transcription priced in seconds, the server estimates duration from the
+[audio token count](https://ai.google.dev/gemini-api/docs/audio) at 32 tokens per second.
+It excludes prompt text and saves the response ID when available. This estimates allowance
+use, not the provider invoice. Keep `allowUnmeteredUsage` enabled because a response can
+omit the audio breakdown. Missing or ambiguous counts retain the reservation.
+
 Endpoint/private-network restrictions remain in force. Keep server keys
 out of account settings, client configuration, repository files and logs. Use a dedicated speech
 service key, separate from reasoning credentials. No provider purchase or key retrieval is automated.
@@ -121,3 +127,41 @@ pending/unresolved rows; they intentionally reduce available allowance until res
 A completed request whose settlement write fails still returns its audio or transcript. The error
 log identifies `speechCostId`, provider, operation and provider request ID (when available), so an
 operator can locate its pending row without transcript, audio or credentials in the log.
+
+## Ordered live voice backups
+
+The top-level provider is always first. To try OpenAI after Google, for example, add this
+field inside the existing secret `DEPLOYMENT_VOICE` JSON object with Google as primary.
+Append more entries in priority order. Replace the example key and illustrative rates
+with your own reviewed values. Deploy server support before adding the field.
+
+```json
+{
+  "liveFallbacks": [
+    {
+      "provider": "openai",
+      "connection": { "plaintext": "FAKE_BACKUP_API_KEY" },
+      "voiceId": "marin",
+      "pricing": {
+        "model": "gpt-realtime-2.1-mini",
+        "unit": "seconds",
+        "microsPerUnit": 100,
+        "maxRequestMicros": 60000,
+        "source": "https://pricing.example/live",
+        "version": "example-v1"
+      }
+    }
+  ]
+}
+```
+
+Each provider must be distinct and support realtime calls. Each backup uses its own
+live model, voice, server key and per-second estimate. On a rate limit or unavailable
+service during startup, the server tries approved backups in order. Each attempt reserves
+its own maximum against the same speech allowance. Explicit startup refusals and cancellations
+before dispatch release the reservation before another attempt. Failures with unknown usage
+retain their reservations. The connected session settles by elapsed time.
+
+A caller can decline a backup and still call. An established call stays on one service.
+Screen sharing, personal connections, dictation and read-aloud keep their existing routing.
+Omit the list or set it to `[]` to disable backups.

@@ -6,6 +6,7 @@ import type * as Database from "@rakazo/db";
 import { admitSpeech, remainingSpeechAllowance, settleSpeech } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openInAppRealtime } from "../calls/app-live-voice.js";
 import { includedBotVoice } from "../calls/bot-voice.js";
 import { selectVoice } from "../calls/select-voice.js";
 import type { VoiceDeps } from "../calls/voice.js";
@@ -565,6 +566,62 @@ describe("automatic included voice-note consent", () => {
   );
 });
 
+describe("included Google transcription accounting", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function transcribe(details: unknown) {
+    const d = deps();
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(
+      JSON.stringify({ ...config, provider: "google" }),
+    );
+    const recipient = adapters.aiRecipient({ provider: "google", use: "voice" })!;
+    Object.assign(d.prisma, {
+      aiDataConsent: { findMany: async () => [{ recipientKey: recipient.key }] },
+    });
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        responseId: "test-response",
+        candidates: [{ content: { parts: [{ text: " hello " }] } }],
+        usageMetadata: { promptTokenCount: 120, promptTokensDetails: details },
+      }),
+    );
+    vi.mocked(settleSpeech).mockClear();
+    const result = await transcribeVoice(d, actor, {
+      audio: new Uint8Array([1]),
+      mimeType: "audio/webm",
+    });
+    expect(result.text).toBe("hello");
+    expect(settleSpeech).toHaveBeenCalledOnce();
+    return vi.mocked(settleSpeech).mock.calls[0]?.slice(2);
+  }
+
+  it("settles fractional seconds for the priced model from audio alone", async () => {
+    expect(
+      await transcribe([
+        { modality: "TEXT", tokenCount: 40 },
+        { modality: "AUDIO", tokenCount: 80 },
+      ]),
+    ).toEqual([
+      { model: price.model, unit: "seconds", units: 2.5, inputAudioTokens: 80 },
+      "test-response",
+    ]);
+  });
+
+  it("retains the reservation and response ID when duration is unknown", async () => {
+    const audio = { modality: "AUDIO", tokenCount: 32 };
+    for (const details of [
+      undefined,
+      {},
+      [{ modality: "TEXT", tokenCount: 120 }],
+      [audio, audio],
+      [{ ...audio, tokenCount: 0 }],
+      [{ ...audio, tokenCount: "32" }],
+    ]) {
+      expect(await transcribe(details)).toEqual([undefined, "test-response"]);
+    }
+  });
+});
+
 describe("interactive included speech consent", () => {
   afterEach(() => vi.restoreAllMocks());
   it.each(["synthesize", "transcribe"] as const)(
@@ -639,4 +696,134 @@ describe("interactive included speech consent", () => {
       }
     },
   );
+});
+
+describe("included live calls", () => {
+  const backup = {
+    provider: "openai",
+    connection: { plaintext: "fake-backup-key" },
+    voiceId: "marin",
+    pricing: { ...price, model: "live-model", unit: "seconds", maxRequestMicros: 150 },
+  };
+  const primary = { ...config, provider: "google" };
+  const request = { instructions: "", tools: [], onEvent: vi.fn() };
+  afterEach(() => vi.restoreAllMocks());
+  function setup(approved = ["google", "openai", "xai"]) {
+    const d = deps();
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(
+      JSON.stringify({
+        ...primary,
+        liveFallbacks: [backup, { ...backup, provider: "xai", voiceId: "eve" }],
+      }),
+    );
+    Object.assign(d.prisma, {
+      aiDataConsent: {
+        findMany: async () =>
+          approved.map((provider) => ({
+            recipientKey: adapters.aiRecipient({ provider, use: "voice" })!.key,
+          })),
+      },
+    });
+    const open = vi.fn().mockResolvedValue({ close: vi.fn() });
+    const create = vi
+      .spyOn(adapters, "createVoiceProvider")
+      .mockReturnValue({ openRealtimeSession: open } as unknown as ReturnType<
+        typeof adapters.createVoiceProvider
+      >);
+    vi.mocked(admitSpeech).mockClear();
+    vi.mocked(settleSpeech).mockClear();
+    return { d, open, create };
+  }
+  it("rejects duplicate, unsupported or unmeterable backups without exposing keys", () => {
+    for (const invalid of [
+      { provider: "google" },
+      { provider: "elevenlabs" },
+      { connection: { plaintext: "" } },
+      { pricing: { ...backup.pricing, unit: "tokens" } },
+    ]) {
+      expect(() =>
+        deploymentVoiceFromEnv(
+          JSON.stringify({ ...primary, liveFallbacks: [{ ...backup, ...invalid }] }),
+        ),
+      ).toThrow(/^Invalid DEPLOYMENT_VOICE connection or pricing policy$/);
+    }
+  });
+  it("uses the next connection and its own duration and rate on provider throttling", async () => {
+    const { d, open, create } = setup();
+    vi.mocked(admitSpeech).mockResolvedValueOnce("00000000-0000-4000-8000-000000000001");
+    open.mockRejectedValueOnce(new adapters.VoiceProviderRefusedError("busy", 429));
+    const result = await openInAppRealtime(d, actor, request);
+    expect(create.mock.calls.map(([id]) => id)).toEqual(["google", "openai"]);
+    expect(open.mock.calls[1]?.[0]).toMatchObject({
+      apiKey: "fake-backup-key",
+      voiceId: "marin",
+      model: "live-model",
+    });
+    expect(result).toMatchObject({ provider: "openai", maxDurationSeconds: 10 });
+    expect(settleSpeech).toHaveBeenCalledWith(d.prisma, "00000000-0000-4000-8000-000000000001", {
+      model: price.model,
+      unit: "seconds",
+      units: 0,
+    });
+    expect(vi.mocked(settleSpeech).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(admitSpeech).mock.invocationCallOrder[1]!,
+    );
+    expect(admitSpeech).toHaveBeenLastCalledWith(
+      d.prisma,
+      actor,
+      "openai",
+      "transcribe",
+      backup.pricing,
+    );
+    await result.session.close();
+    await result.session.close();
+    expect(settleSpeech).toHaveBeenCalledTimes(2);
+    expect(settleSpeech).toHaveBeenCalledWith(d.prisma, "speech-call", {
+      model: "live-model",
+      unit: "seconds",
+      units: 1,
+    });
+  });
+  it("skips unapproved providers before connecting or reserving", async () => {
+    const { d, open, create } = setup(["google", "xai"]);
+    open.mockRejectedValueOnce(new adapters.VoiceProviderUnavailableError());
+    expect((await openInAppRealtime(d, actor, request)).provider).toBe("xai");
+    expect(settleSpeech).not.toHaveBeenCalled();
+    expect(create.mock.calls.map(([id]) => id)).toEqual(["google", "xai"]);
+    expect(vi.mocked(admitSpeech).mock.calls.map((call) => call[2])).toEqual(["google", "xai"]);
+  });
+  it("releases only a cancellation before dispatch", async () => {
+    const { d, open } = setup();
+    const controller = new AbortController();
+    vi.mocked(admitSpeech).mockImplementationOnce(async () => {
+      controller.abort();
+      return "00000000-0000-4000-8000-000000000002";
+    });
+    await expect(
+      openInAppRealtime(d, actor, { ...request, signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(open).not.toHaveBeenCalled();
+    expect(settleSpeech).toHaveBeenCalledWith(d.prisma, "00000000-0000-4000-8000-000000000002", {
+      model: price.model,
+      unit: "seconds",
+      units: 0,
+    });
+  });
+  it("stops on rejection, cancellation or a failed allowance check", async () => {
+    const { d, open } = setup();
+    open.mockRejectedValueOnce(new adapters.VoiceProviderRefusedError("invalid", 403));
+    await expect(openInAppRealtime(d, actor, request)).rejects.toThrow("invalid");
+    const controller = new AbortController();
+    open.mockImplementationOnce(async () => {
+      controller.abort();
+      throw new adapters.VoiceProviderUnavailableError();
+    });
+    await expect(
+      openInAppRealtime(d, actor, { ...request, signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(settleSpeech).toHaveBeenCalledTimes(1);
+    vi.mocked(admitSpeech).mockRejectedValueOnce(new Error("allowance"));
+    await expect(openInAppRealtime(d, actor, request)).rejects.toThrow("allowance");
+    expect(open).toHaveBeenCalledTimes(2);
+  });
 });

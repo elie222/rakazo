@@ -602,7 +602,9 @@ export function accountRoutes(ctx: RouterContext) {
                 spaceChanges(signal, "meetingCalendar"),
                 spaceChanges(signal, "nativeCalendar"),
                 // Only a paired phone acts on it; it reads its work with its own credential.
-                ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
+                ...(context.nativeSessionId && !context.desktopDevice
+                  ? [spaceChanges(signal, "deviceWork")]
+                  : []),
                 spaceChanges(signal, "pages"),
                 spaceChanges(signal, "deploymentModel"),
                 spaceChanges(signal, "preferences"),
@@ -819,6 +821,31 @@ export function accountRoutes(ctx: RouterContext) {
                   model: row.cred.speechModel || undefined,
                 },
               ),
+          ),
+        );
+      }),
+      lookupVoice: authed.voice.lookupVoice.handler(async ({ context, input }) => {
+        const row = await loadVoiceCredential(
+          deps,
+          context.actor,
+          input.provider,
+          input.scope,
+          context.signal,
+        );
+        if (!row) {
+          throw new ORPCError("BAD_REQUEST", { message: "Connect a voice provider first." });
+        }
+        const provider = await voiceProviderFor(deps, row.cred.provider);
+        if (!provider.lookupVoice) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "This voice provider cannot look up voices by ID.",
+          });
+        }
+        return withVoiceConnection(row.cred.provider, row.linked, () =>
+          provider.lookupVoice!(
+            row.apiKey,
+            input.voiceId,
+            voiceContext(context.actor, AbortSignal.timeout(15_000)),
           ),
         );
       }),

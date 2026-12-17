@@ -1,5 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { sliceWellFormed } from "../primitives/utf8.js";
+import { isApprovalAskBlock } from "../runs/action-approval.js";
 import { speechFromBlocks } from "./speech-text.js";
 
 /** The fields grouping reads; web `ThreadMessage` and mobile `MobileMessage` both satisfy it. */
@@ -16,7 +17,7 @@ export type VoiceChatGroup<T extends VoiceChatMessage = VoiceChatMessage> = {
   kind: "voiceChat";
   /**
    * List key: `call:<callId>` for a call's first group, `call:<callId>:<n>` for the
-   * later segments a typed message split it into. Keying off the first message would
+   * later segments after typed messages or input cards. Keying off the first message would
    * change when an older page extends a segment, remounting the card.
    */
   key: string;
@@ -39,63 +40,67 @@ const SUMMARY_MAX = 120;
  * closes the group, so the work it does after hanging up renders as chat.
  */
 export function groupVoiceChats<T extends VoiceChatMessage>(messages: T[]): ThreadItem<T>[] {
+  return groupMessages(messages, true);
+}
+
+/** `liftCards` pulls a pending input card out of the group to stand alone; the group stays open. */
+function groupMessages<T extends VoiceChatMessage>(
+  messages: T[],
+  liftCards: boolean,
+): ThreadItem<T>[] {
   const items: ThreadItem<T>[] = [];
   let open: VoiceChatGroup<T> | undefined;
-  let openRunIds = new Set<string>();
+  let activeCallId: string | undefined;
+  const openRunIds = new Set<string>();
   const segments = new Map<string, number>();
   for (const message of messages) {
-    if (open) {
-      const joinsByRun = Boolean(
-        message.role === "bot" && message.runId && openRunIds.has(message.runId),
-      );
-      if (message.callId === open.callId || joinsByRun) {
-        open.messages.push(message);
-        if (isCallMarker(message)) {
-          open.marker = message;
-          open = undefined;
-          continue;
-        }
-        if (
-          message.callId === open.callId &&
-          message.runId &&
-          message.blocks[0]?.kind !== "call_request"
-        )
-          openRunIds.add(message.runId);
-        continue;
-      }
+    const joinsByRun = message.role === "bot" && message.runId && openRunIds.has(message.runId);
+    const callId = message.callId ?? (joinsByRun ? activeCallId : undefined);
+    if (activeCallId !== callId) {
+      activeCallId = callId;
       open = undefined;
+      openRunIds.clear();
     }
-    if (message.callId) {
-      const segment = (segments.get(message.callId) ?? 0) + 1;
-      segments.set(message.callId, segment);
-      open = {
-        kind: "voiceChat",
-        key: segment === 1 ? `call:${message.callId}` : `call:${message.callId}:${segment}`,
-        callId: message.callId,
-        messages: [message],
-      };
-      // A request belongs to the calling run, not to a spoken turn.
-      openRunIds = new Set(
-        message.runId && message.blocks[0]?.kind !== "call_request" ? [message.runId] : [],
-      );
-      items.push(open);
-      if (isCallMarker(message)) {
-        open.marker = message;
-        open = undefined;
-      }
+    if (callId && message.runId && message.blocks[0]?.kind !== "call_request") {
+      openRunIds.add(message.runId);
+    }
+    if (!callId || (liftCards && holdsPendingInputCard(message))) {
+      items.push({ kind: "message", message });
       continue;
     }
-    items.push({ kind: "message", message });
+    // Resume after an input card in transcript order. A hang-up alone belongs to
+    // the preceding segment so it doesn't create an empty call card.
+    if (!open || (items.at(-1) !== open && !isCallMarker(message))) {
+      const segment = (segments.get(callId) ?? 0) + 1;
+      segments.set(callId, segment);
+      open = {
+        kind: "voiceChat",
+        key: segment === 1 ? `call:${callId}` : `call:${callId}:${segment}`,
+        callId,
+        messages: [],
+      };
+      items.push(open);
+    }
+    open.messages.push(message);
+    if (isCallMarker(message)) {
+      open.marker = message;
+      activeCallId = undefined;
+      open = undefined;
+      openRunIds.clear();
+    }
   }
   return items;
 }
 
-/** Newest bot turn still inside this call's open card. Typed turns and wrap-up sit outside. */
+/**
+ * Newest bot turn still inside this call's open card. Typed turns and wrap-up sit outside.
+ * A pending approval counts: its question is spoken, so it is not lifted out here.
+ */
 export function latestSpokenCallReply<T extends VoiceChatMessage>(
   messages: T[],
   callId: string,
 ): T | undefined {
-  const groups = groupVoiceChats(messages).filter(
+  const groups = groupMessages(messages, false).filter(
     (item): item is VoiceChatGroup<T> => item.kind === "voiceChat" && item.callId === callId,
   );
   const group = groups.at(-1);
@@ -105,6 +110,20 @@ export function latestSpokenCallReply<T extends VoiceChatMessage>(
     if (message?.role === "bot") return message;
   }
   return undefined;
+}
+
+/**
+ * A bot message carrying an approval ask, MCP approval or tool question still waiting on
+ * the person. A plain question ask stays in the call: it is spoken and answered by voice.
+ */
+function holdsPendingInputCard(message: VoiceChatMessage): boolean {
+  if (message.role !== "bot") return false;
+  return message.blocks.some(
+    (block) =>
+      (block.kind === "ask" && block.status !== "answered" && isApprovalAskBlock(block)) ||
+      (block.kind === "mcp_approval" && (block.status ?? "pending") === "pending") ||
+      (block.kind === "tool_question" && block.status === "pending"),
+  );
 }
 
 function isCallMarker(message: VoiceChatMessage): boolean {

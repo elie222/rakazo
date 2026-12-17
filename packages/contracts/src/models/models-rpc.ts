@@ -300,6 +300,14 @@ export const modelsRpc = {
         }),
       )
       .output(z.array(VoiceInfoSchema)),
+    lookupVoice: oc
+      .input(
+        settingsScopeInput.extend({
+          provider: z.string().min(1),
+          voiceId: z.string().trim().min(1).max(120),
+        }),
+      )
+      .output(VoiceInfoSchema),
     models: oc
       .input(settingsScopeInput.extend({ provider: z.string().min(1) }))
       .output(z.array(VoiceModelInfoSchema)),

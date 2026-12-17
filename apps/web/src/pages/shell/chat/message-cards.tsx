@@ -6,9 +6,12 @@ import {
   appConnectedInput,
   appConnectRequest,
   appConnectState,
+  mcpAppLogo,
   mcpPresetForBlock,
   mcpPresetFormState,
   mcpPresetInstallInput,
+  mcpPresetLogo,
+  mcpPresetSite,
   waitForDeviceFlow,
   waitForSignIn,
 } from "@rakazo/core";
@@ -704,17 +707,19 @@ export function McpApprovalCard({
   }
 
   const summary = endpoint ?? `stdio (${transport})`;
+  const logo = mcpAppLogo(endpoint ?? null) ?? mcpPresetLogo(endpoint) ?? null;
+  const site = mcpPresetSite(endpoint) ?? endpoint;
   return (
     <BuiCard data-testid="mcp-approval-card" className="w-full min-w-0 max-w-xl p-4">
-      <div className="flex items-center gap-2">
-        <span className="grid h-7 w-7 place-items-center rounded-lg bg-muted text-label text-foreground">
-          M
-        </span>
-        <span className="text-body-lg font-medium text-foreground">
-          <Trans>Connect MCP server “{name}”</Trans>
-        </span>
+      <div className="flex items-center gap-3">
+        <AppLogo name={name} logo={logo} site={site} />
+        <div className="min-w-0 flex-1">
+          <div className="text-body-lg font-medium text-foreground">
+            <Trans>Connect MCP server “{name}”</Trans>
+          </div>
+          <p className="truncate text-label text-muted-foreground">{summary}</p>
+        </div>
       </div>
-      <p className="mt-1.5 truncate text-label text-muted-foreground">{summary}</p>
       {state === "pending" || state === "connecting" ? (
         <>
           <p className="mt-2 text-body-sm leading-[1.5] text-foreground/75">

@@ -9,6 +9,7 @@ import { botWebhookKeyCommand } from "./bot-webhook-key.js";
 import { computerDeleteCommand } from "./computer-delete.js";
 import { localPluginCommand } from "./local-plugin.js";
 import {
+  messagingAccessCommand,
   messagingEnableCommand,
   messagingPauseCommand,
   messagingRemoveCommand,
@@ -34,6 +35,7 @@ export const ADMIN_COMMANDS: readonly AdminCommand[] = [
   billingRefundCommand,
   botWebhookKeyCommand,
   computerDeleteCommand,
+  messagingAccessCommand,
   messagingEnableCommand,
   messagingPauseCommand,
   messagingRemoveCommand,

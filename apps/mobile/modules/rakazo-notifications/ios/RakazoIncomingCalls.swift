@@ -268,12 +268,8 @@ public class RakazoNotificationsModule: Module {
       self.observer = nil
     }
     Function("setHomeBots") { (json: String?) in
-      guard #available(iOS 18.0, *), let bundle = Bundle.main.bundleIdentifier,
-        let defaults = UserDefaults(suiteName: "group.\(bundle)"),
-        defaults.string(forKey: "homeBots") != json
-      else { return }
-      defaults.set(json, forKey: "homeBots")
-      WidgetCenter.shared.reloadTimelines(ofKind: "HomeBots")
+      guard #available(iOS 18.0, *) else { return }
+      HomeBotsStore.shared.save(json)
     }
     Function("invalidateWatchChat") { (kind: String, spaceId: String?) in
       NotificationCenter.default.post(

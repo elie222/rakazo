@@ -13,6 +13,7 @@ describe("transient model errors", () => {
       "in-stream overload",
       "Codex error: Our servers are currently overloaded. Please try again later.",
     ],
+    ["retiring server", "Model instance is draining; retry against the next instance"],
     ["overloaded status", "529 overloaded_error: Overloaded"],
     [
       "provider concurrency limit",
