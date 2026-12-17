@@ -364,6 +364,7 @@ export async function syncBillingSnapshot(
   prisma: PrismaClient,
   customerId: string,
   load: () => Promise<BillingSubscriptionSnapshot | null>,
+  store?: { accountId: string; token: string; replaces: string | null },
 ) {
   // The database clock, so API instances with skewed clocks still order correctly.
   const [{ startedAt }] = await prisma.$queryRaw<[{ startedAt: Date }]>(
@@ -375,9 +376,26 @@ export async function syncBillingSnapshot(
       SELECT * FROM billing_accounts WHERE "customerId" = ${customerId} FOR UPDATE
     `;
     if (!previous) return null;
+    // Webhook deliveries from a previous provider must never replace a newer subscription.
+    if (store) {
+      if (previous.storeAccountId !== store.accountId) return null;
+      if (previous.storePurchaseToken !== store.token) {
+        if (!snapshot || !hasBillingAccess(snapshot.status)) return null;
+        if (
+          previous.storePurchaseToken
+            ? previous.storePurchaseToken !== store.replaces
+            : hasBillingAccess(previous.status) || needsBillingPortal(previous.status)
+        )
+          return null;
+      }
+    } else if (previous.storePurchaseToken) return null;
     const written = await tx.billingAccount.updateMany({
       where: { customerId, OR: [{ syncedAt: null }, { syncedAt: { lt: startedAt } }] },
       data: {
+        ...(store && {
+          storePurchaseToken: snapshot?.status === "canceled" ? null : store.token,
+          storeCheckoutUntil: null,
+        }),
         creditAmountCents: snapshot?.creditAmountCents ?? null,
         byokPriceCents: snapshot?.byokPriceCents ?? null,
         byokInterval: snapshot?.byokInterval ?? null,
@@ -397,6 +415,18 @@ export async function syncBillingSnapshot(
         syncedAt: startedAt,
       },
     });
+    if (
+      store &&
+      written.count &&
+      snapshot &&
+      hasBillingAccess(snapshot.status) &&
+      previous.storePurchaseToken !== store.token
+    ) {
+      await tx.modelCreditAccount.update({
+        where: { organizationId: previous.organizationId },
+        data: { mode: "byok", pendingCreditCheckout: false },
+      });
+    }
     return { previous, snapshot, applied: written.count > 0 };
   });
   if (!result) return null;

@@ -1,0 +1,132 @@
+import { randomUUID } from "node:crypto";
+import type { BillingProvider, RealtimeFanout, StoreBillingProvider } from "@rakazo/adapter-kit";
+import type { Actor } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
+import type { BillingAccount, PrismaClient } from "@rakazo/db";
+import {
+  creditAccount,
+  hasBillingAccess,
+  needsBillingPortal,
+  publishOrganizationChange,
+  releaseByokTrialCheckouts,
+  syncBillingSnapshot,
+} from "@rakazo/db";
+import { withCheckoutLease } from "./checkout-lease.js";
+
+export function createStoreBilling(deps: {
+  prisma: PrismaClient;
+  provider: BillingProvider;
+  store?: StoreBillingProvider;
+  realtime?: RealtimeFanout;
+  managedOrganization: (actor: Actor) => Promise<{ organizationId: string }>;
+  organizationBeingDeleted: (id: string) => Promise<boolean>;
+  billingAccountFor: (actor: Actor, id: string) => Promise<BillingAccount>;
+  sync: (customerId: string) => Promise<void>;
+}) {
+  const {
+    prisma,
+    provider,
+    managedOrganization,
+    organizationBeingDeleted,
+    billingAccountFor,
+    sync,
+  } = deps;
+  function storeProvider() {
+    if (!deps.store || !provider.describe().capabilities.modelCredits)
+      throw new ClientError("NOT_FOUND", "Store billing is unavailable.");
+    return deps.store;
+  }
+
+  async function syncStorePurchase(token: string, actor?: Actor) {
+    const store = storeProvider();
+    const organizationId = actor ? (await managedOrganization(actor)).organizationId : undefined;
+    const purchase = await store.readPurchase(token);
+    const accountId = purchase?.accountId;
+    const account = accountId
+      ? await prisma.billingAccount.findUnique({ where: { storeAccountId: accountId } })
+      : null;
+    if (
+      !account ||
+      !accountId ||
+      !purchase?.snapshot ||
+      (actor && account.organizationId !== organizationId)
+    ) {
+      if (actor)
+        throw new ClientError("FORBIDDEN", "This purchase doesn't belong to this workspace.");
+      return;
+    }
+    await withCheckoutLease(prisma, account.organizationId, async () => {
+      if (await organizationBeingDeleted(account.organizationId)) return;
+      // Re-read under the lease. An earlier notification can arrive after a replacement or expiry.
+      const current = await store.readPurchase(token);
+      if (
+        !current?.snapshot ||
+        current.accountId !== accountId ||
+        current.snapshot.status === "incomplete"
+      )
+        return;
+      if (account.storePurchaseToken !== token && hasBillingAccess(current.snapshot.status)) {
+        await provider.expireOpenCheckouts(account.customerId);
+        await sync(account.customerId);
+      }
+      const result = await syncBillingSnapshot(
+        prisma,
+        account.customerId,
+        async () => current.snapshot,
+        {
+          accountId,
+          token,
+          replaces: current.linkedPurchaseToken,
+        },
+      );
+      if (!result?.applied) {
+        if (actor)
+          throw new ClientError(
+            "CONFLICT",
+            "Your subscription changed. Check Billing and try again.",
+          );
+        return;
+      }
+      if (hasBillingAccess(current.snapshot.status) && !current.acknowledged)
+        await store.acknowledge(token);
+      await publishOrganizationChange(prisma, deps.realtime, account.organizationId);
+    });
+  }
+
+  return {
+    storeProvider,
+    syncStorePurchase,
+    verifyStorePurchase: (actor: Actor, token: string) => syncStorePurchase(token, actor),
+    async startStorePurchase(actor: Actor) {
+      storeProvider();
+      const { organizationId } = await managedOrganization(actor);
+      return withCheckoutLease(prisma, organizationId, async (underLease) => {
+        if ((await managedOrganization(actor)).organizationId !== organizationId)
+          throw new ClientError("FORBIDDEN", "Open billing again.");
+        const account = await billingAccountFor(actor, organizationId);
+        await creditAccount(prisma, organizationId);
+        await provider.expireOpenCheckouts(account.customerId);
+        await sync(account.customerId);
+        return underLease(async (tx) => {
+          const latest = await tx.billingAccount.findUniqueOrThrow({ where: { organizationId } });
+          if (
+            latest.storePurchaseToken ||
+            hasBillingAccess(latest.status) ||
+            needsBillingPortal(latest.status)
+          )
+            throw new ClientError("CONFLICT", "Manage your existing subscription in Billing.");
+          const accountId = latest.storeAccountId ?? randomUUID();
+          await tx.billingAccount.update({
+            where: { organizationId },
+            data: {
+              storeAccountId: accountId,
+              storeCheckoutUntil: new Date(Date.now() + 15 * 60_000),
+            },
+          });
+          await releaseByokTrialCheckouts(tx, organizationId);
+          return { accountId };
+        });
+      });
+    },
+  };
+}

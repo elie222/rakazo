@@ -1,6 +1,11 @@
 import type { MediaGenerationProvider, SandboxProvider } from "@rakazo/adapter-kit";
 import type * as Adapters from "@rakazo/adapters";
-import { BillingEmulator, sandboxAllowance } from "@rakazo/adapters";
+import {
+  BillingEmulator,
+  GooglePlayBillingProvider,
+  GooglePlayEmulator,
+  sandboxAllowance,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { BYOK_TIERS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -61,6 +66,46 @@ dbTests("own-key plan", () => {
     await prisma.user.delete({ where: { id: userId } });
     await db.prisma.$disconnect();
     await db.pool.end();
+  });
+
+  it("binds store access to the checkout workspace and survives duplicate and web notifications", async () => {
+    const play = new GooglePlayEmulator();
+    const billing = createBillingService({
+      prisma,
+      provider,
+      store: new GooglePlayBillingProvider(play.config()),
+      webOrigin: "https://example.test",
+    });
+    try {
+      const { accountId } = await billing.startStorePurchase(actor);
+      play.buy("foreign", { accountId: "other" });
+      await expect(billing.verifyStorePurchase(actor, "foreign")).rejects.toThrow(/workspace/);
+      play.buy("purchase", { accountId, trial: true });
+      await billing.verifyStorePurchase(actor, "purchase");
+      expect(play.subscriptions.get("purchase")?.acknowledged).toBe(true);
+      const account = await billingAccountForOrganization(prisma, organizationId);
+      await billing.sync(account!.customerId);
+      await billing.syncStorePurchase("purchase");
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        storeManaged: true,
+        access: true,
+        state: "trialing",
+        funding: "byok",
+      });
+      await expect(billing.checkout(actor)).rejects.toThrow(/app store/);
+      await expect(billing.portal(actor)).resolves.toMatchObject({
+        url: expect.stringContaining("play.google.com"),
+      });
+      play.update("purchase", { subscriptionState: "SUBSCRIPTION_STATE_EXPIRED" });
+      await billing.syncStorePurchase("purchase");
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        access: false,
+        state: "canceled",
+      });
+    } finally {
+      await prisma.billingAccount.deleteMany({ where: { organizationId } });
+      await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
+    }
   });
 
   it("reports when free access ends even if the granted tier expires sooner", async () => {

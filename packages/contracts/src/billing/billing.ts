@@ -196,6 +196,9 @@ export const BillingStatusSchema = z.object({
   canEndTrial: z.literal(true).optional(),
   /** The server checks the chosen renewal terms before keeping a trial. */
   canRenewByokTrial: z.literal(true).optional(),
+  /** The app store whose purchases of the own-key plan this server takes. */
+  storeBilling: z.enum(["google-play"]).optional(),
+  storeManaged: z.literal(true).optional(),
   /** The tiers on offer, in order; absent when the own-key plan is free. */
   byokTiers: z
     .array(
