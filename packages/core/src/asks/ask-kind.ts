@@ -19,11 +19,13 @@ export function isQuestionAskBlock(block: MessageBlock): boolean {
 }
 
 /**
- * Emphasis, inline code, a list item or a heading at the start of a line. Spaced markers, such as
- * the `2 ** 3` of a calculation, and the underscores of a name do not count.
+ * Bold and italic emphasis. A character sits against each marker, so the spaced asterisks of
+ * `2 ** 3` do not count, and an underscore inside a word, as in `file_name`, cannot open it.
  */
-const MARKDOWN_SYNTAX =
-  /\*\*(?=\S).*?\S\*\*|`[^`\n]+`|^[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])[ \t]|^[ \t]{0,3}#{1,6}[ \t]/m;
+const EMPHASIS =
+  /\*\*(?=\S).*?\S\*\*|\*(?=[^*\s])[^*\n]*\*(?![*\w])|(?<![\w_])_(?!_)(?=\S)(?:[^_\n]*\S)?_(?![_\w])/;
+/** Inline code, a list item or a heading at the start of a line. */
+const STRUCTURE = /`[^`\n]+`|^[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])[ \t]|^[ \t]{0,3}#{1,6}[ \t]/m;
 
 /**
  * Whether a question's detail is drawn as Markdown. The detail is the bot's own words, so Markdown
@@ -33,7 +35,9 @@ const MARKDOWN_SYNTAX =
  */
 export function askDetailIsMarkdown(block: MessageBlock): boolean {
   if (block.kind !== "ask" || !isQuestionAskBlock(block) || !block.detail) return false;
-  return block.detailFormat !== "code" && MARKDOWN_SYNTAX.test(block.detail);
+  return (
+    block.detailFormat !== "code" && (EMPHASIS.test(block.detail) || STRUCTURE.test(block.detail))
+  );
 }
 
 /** The letter a question card shows beside its option at `index`, so a typed "B" means that option. */

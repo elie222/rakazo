@@ -12,6 +12,8 @@ describe("askDetailIsMarkdown", () => {
   it.each([
     ["emphasis", "**Sender verified:** SPF passes."],
     ["emphasis around italic", "**Sender verified *today* only**"],
+    ["italic with asterisks", "This is *important*."],
+    ["italic with underscores", "Please _confirm_ this."],
     ["inline code", "Run `pnpm test` first."],
     ["a bullet list", "- Delete it\n- Keep it"],
     ["a numbered list", "1. Delete it\n2. Keep it"],
@@ -23,6 +25,7 @@ describe("askDetailIsMarkdown", () => {
   it.each([
     ["a draft", "Thanks Sam, Tuesday at 2 pm works for me."],
     ["an address with underscores", "See https://example.test/file_name_v2 for the list."],
+    ["a name with double underscores", "Run the __init__ method on file_name_v2."],
     ["spaced asterisks", "2 ** 3 is 8."],
     ["a decimal", "Price: 1.50 each."],
   ])("keeps a question's detail as written when it has none, as in %s", (_kind, detail) => {
