@@ -149,3 +149,18 @@ it("keeps text typed while a failed question was loading", async () => {
   expect(toastError).toHaveBeenCalledOnce();
   expect(container.querySelector("textarea")!.value).toBe("Next question");
 });
+
+it("keeps text typed in the panel when a waiting /btw question starts", async () => {
+  const first = deferred<{ answer: string }>();
+  sideQuestion.mockReturnValueOnce(first.promise);
+  await mount();
+  await ask("First?");
+  seedSideChat(bot.id, "Second?");
+  await type("Draft in progress");
+
+  sideQuestion.mockResolvedValueOnce({ answer: "Two." });
+  await act(async () => first.resolve({ answer: "One." }));
+  await act(flush);
+  expect(sideQuestion).toHaveBeenLastCalledWith(expect.objectContaining({ question: "Second?" }));
+  expect(container.querySelector("textarea")!.value).toBe("Draft in progress");
+});

@@ -31,10 +31,12 @@ export function SideChatPanel({
   const asking = turns.at(-1)?.answer === undefined && turns.length > 0;
   const seed = useSyncExternalStore(subscribeSideChatSeed, currentSideChatSeed, () => null);
 
-  async function ask(question: string) {
+  // `fromDraft` is true only when the panel's own field sent the question, so a /btw question
+  // from the main composer never clears what someone is typing here.
+  async function ask(question: string, fromDraft: boolean) {
     const earlier = turns.filter((turn): turn is SideChatTurn => turn.answer !== undefined);
     setTurns([...earlier, { question }]);
-    setDraft("");
+    if (fromDraft) setDraft("");
     try {
       const { answer } = await rpc.threads.sideQuestion({
         botId: bot.id,
@@ -54,12 +56,12 @@ export function SideChatPanel({
   useEffect(() => {
     if (asking || !seed) return;
     const question = takeSideChatSeed(bot.id);
-    if (question) void ask(question);
+    if (question) void ask(question, false);
   }, [seed, bot.id, asking]);
 
   function submit() {
     const question = draft.trim();
-    if (question && !asking) void ask(question);
+    if (question && !asking) void ask(question, true);
   }
 
   return (
