@@ -36,6 +36,7 @@ import {
 } from "./call-language-preference";
 import type { CallCue } from "./call-sounds";
 import type { CallStart, CallState, CallSwitch } from "./call-state";
+import { callStateChanged } from "./call-state";
 import type { LiveVoiceClient, MobileLiveVoiceHost } from "./live-voice-client";
 
 /** What one microphone session reports back: a running guess, then the finished turn. */
@@ -222,7 +223,7 @@ function emit() {
 }
 
 function set(patch: Partial<CallState>) {
-  if (!state) return;
+  if (!state || !callStateChanged(state, patch)) return;
   // The waiting sound belongs to "thinking" only: a reply, a retry, or a cut-in ends it.
   if (patch.phase && patch.phase !== "thinking" && state.phase === "thinking") {
     deps.waitSound("stop");
