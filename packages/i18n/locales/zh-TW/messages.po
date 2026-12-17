@@ -3401,6 +3401,7 @@ msgstr "無法讀取影像"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4682,6 +4683,10 @@ msgstr "繼續"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "在背景繼續"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "在瀏覽器中繼續"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -14189,6 +14194,18 @@ msgstr "恢復通知"
 msgid "Retry"
 msgstr "重試"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "重試 {count} 無法連線。點一下即可重試"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "重試 {count} 失敗。點一下即可重試"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "重試 {count} 已加入佇列。點一下即可重試"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14207,6 +14224,10 @@ msgstr "重試轉錄"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "正在重試模型請求…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "正在重試…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -17222,6 +17243,10 @@ msgstr "此伺服器的工具結果超出模型容量。請關閉該伺服器的
 msgid "This setup link is invalid or expired."
 msgstr "此設定連結無效或已過期。"
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "此登入方式尚未連結。請改用電子郵件繼續，並將密碼欄留空以取得代碼。"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17382,6 +17407,10 @@ msgstr "嘗試次數過多。請過幾分鐘再試。"
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "單次匯入的數量過多。請取消勾選部分項目，之後再匯入其餘項目。"
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "登入嘗試次數過多。請稍候片刻再試。"
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"

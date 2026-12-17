@@ -3400,6 +3400,7 @@ msgstr "이미지를 읽을 수 없음"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4681,6 +4682,10 @@ msgstr "계속"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "백그라운드에서 계속"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "브라우저에서 계속하기"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -14188,6 +14193,18 @@ msgstr "알림 다시 켜기"
 msgid "Retry"
 msgstr "다시 시도"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "{count}번째 재시도에서 연결하지 못했습니다. 탭하여 다시 시도하세요"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "{count}번째 재시도에 실패했습니다. 탭하여 다시 시도하세요"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "{count}번째 재시도가 대기 중입니다. 탭하여 다시 시도하세요"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14206,6 +14223,10 @@ msgstr "텍스트 변환 다시 시도"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "모델 요청을 다시 시도하는 중…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "다시 시도하는 중…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -17221,6 +17242,10 @@ msgstr "이 서버의 도구 결과가 모델에 맞지 않습니다. 해당 서
 msgid "This setup link is invalid or expired."
 msgstr "이 설정 링크는 유효하지 않거나 만료되었습니다."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "이 로그인 방법은 연결되어 있지 않습니다. 이메일로 계속하고 비밀번호를 비워 두면 코드를 받을 수 있습니다."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17381,6 +17406,10 @@ msgstr "시도 횟수가 너무 많습니다. 몇 분 후 다시 시도하세요
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "한 번에 가져오기에는 너무 많습니다. 일부 선택을 해제하고 나머지는 나중에 가져오세요."
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "로그인 시도가 너무 많습니다. 잠시 기다린 후 다시 시도하세요."
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"

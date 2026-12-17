@@ -3400,6 +3400,7 @@ msgstr "Kann keine Bilder lesen"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4681,6 +4682,10 @@ msgstr "Weiter"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "Im Hintergrund fortfahren"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "In deinem Browser fortfahren"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -14188,6 +14193,18 @@ msgstr "Benachrichtigungen wieder einschalten"
 msgid "Retry"
 msgstr "Erneut versuchen"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "Wiederholung {count} konnte keine Verbindung herstellen. Tippe zum Wiederholen"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "Wiederholung {count} fehlgeschlagen. Tippe zum Wiederholen"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "Wiederholung {count} in der Warteschlange. Tippe zum Wiederholen"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14206,6 +14223,10 @@ msgstr "Transkription erneut versuchen"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "Modellanfrage wird erneut versucht…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "Wird wiederholt…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -17221,6 +17242,10 @@ msgstr "Das Tool-Ergebnis dieses Servers passt nicht in das Modell. Schalte „T
 msgid "This setup link is invalid or expired."
 msgstr "Dieser Einrichtungslink ist ungültig oder abgelaufen."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "Diese Anmeldemethode ist nicht verknüpft. Fahre mit E-Mail fort und lass das Passwort leer, um einen Code zu erhalten."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17381,6 +17406,10 @@ msgstr "Zu viele Versuche. Versuche es in ein paar Minuten erneut."
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "Zu viele für einen Import. Wähle einige ab und importiere den Rest danach."
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "Zu viele Anmeldeversuche. Warte einen Moment, bevor du es erneut versuchst."
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"

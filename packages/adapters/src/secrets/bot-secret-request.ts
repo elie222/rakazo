@@ -215,8 +215,13 @@ export async function requestWithBotSecret(input: {
   allowPrivateEndpoint?: boolean;
   registerRedactions?: (values: string[]) => void;
   recordUse?: (item: VaultItemUse, site: string) => Promise<void>;
+  /** Writes the redacted body to a file on the bot's computer; absent when the run can't. */
+  saveFile?: (path: string, text: string) => Promise<void>;
 }): Promise<unknown> {
   const request = SecretHttpRequest.parse(input.request);
+  if (request.saveTo !== undefined && !input.saveFile) {
+    return { error: "saveTo needs this bot's computer and write_file; nothing was sent." };
+  }
   const row = await input.prisma.vaultCredential.findFirst({
     where: { ...(await usableVaultFields(input.prisma, input.scope)), name: request.name },
   });
@@ -308,6 +313,18 @@ export async function requestWithBotSecret(input: {
       redactions,
     ) as Record<string, unknown>;
     const safe = typeof redacted === "string" ? redacted : JSON.stringify(redacted);
+    if (request.saveTo !== undefined) {
+      const saved = await input.saveFile!(request.saveTo, safe).then(
+        () => true,
+        () => false,
+      );
+      return saved
+        ? { status: response.status, ...paging, savedTo: request.saveTo, totalChars: safe.length }
+        : {
+            status: response.status,
+            error: "The request was sent, but its response could not be saved to that path.",
+          };
+    }
     const whole = { status: response.status, ...paging, body: redacted, truncated: false };
     if (
       request.offset === 0 &&

@@ -507,6 +507,20 @@ describe("authenticated secret requests", () => {
     expect(await requestWithBotSecret(input)).toMatchObject({ error: expect.any(String) });
   });
 
+  it("saves the whole redacted body to a file instead of returning it", async () => {
+    const { input, fetch } = await fixture();
+    const response = "x".repeat(30_000) + secret + "y".repeat(30_000);
+    fetch.mockImplementation(async () => new Response(response));
+    const request = { ...input.request, saveTo: "docs/page.md" };
+    expect(await requestWithBotSecret({ ...input, request })).toHaveProperty("error");
+    expect(fetch).not.toHaveBeenCalled();
+    const saveFile = vi.fn(async () => {});
+    const result = await requestWithBotSecret({ ...input, request, saveFile });
+    const saved = response.replace(secret, "[redacted]");
+    expect(saveFile).toHaveBeenCalledWith("docs/page.md", saved);
+    expect(result).toEqual({ status: 200, savedTo: "docs/page.md", totalChars: saved.length });
+  });
+
   it("reads on only by repeating a GET", async () => {
     const { input, fetch } = await fixture();
     fetch.mockResolvedValueOnce(new Response("x".repeat(9_000)));
