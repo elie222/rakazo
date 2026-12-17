@@ -19,6 +19,9 @@ spec = importlib.util.spec_from_file_location("pr_screenshots", SCRIPT)
 assert spec and spec.loader
 shots = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shots)
+spec = importlib.util.spec_from_file_location("media", SCRIPT.with_name("pr-review-media.py"))
+media = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(media)
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 BASE = "https://example.com/pr-agent/1/abc"
@@ -409,10 +412,28 @@ class VisualReviewTest(unittest.TestCase):
             ):
                 self.assertEqual(shots.replay_artifact("org/repo", base, head), expected)
 
+    def test_replay_limits_apply_before_any_file_is_imported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            archive = root / "views.zip"
+            for case in ("duplicate", "count", "expanded"):
+                with self.subTest(case=case):
+                    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as files:
+                        files.writestr("view-1-before.png", PNG)
+                        if case == "duplicate":
+                            with self.assertWarns(UserWarning):
+                                files.writestr("view-1-before.png", PNG + b"changed")
+                        elif case == "count":
+                            for i in range(32):
+                                files.writestr(str(i), b"")
+                        else:
+                            for i in range(1, 4):
+                                files.writestr(f"view-{i}.webm", bytes(17_000_000))
+                    with self.assertRaises(ValueError):
+                        media.gallery(archive, root / case)
+                    self.assertFalse((root / case).exists())
+
     def test_untrusted_archive_only_exposes_numbered_comparisons(self):
-        spec = importlib.util.spec_from_file_location("media", SCRIPT.with_name("pr-review-media.py"))
-        media = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(media)
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             gallery = root / "views"

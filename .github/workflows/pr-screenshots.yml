@@ -232,6 +232,7 @@ jobs:
           curl -fsS --retry 25 --retry-delay 3 --retry-all-errors http://localhost:8080/ -o /dev/null
           echo "Baseline preview: http://localhost:8080/" >> "$RUNNER_TEMP/screenshot-context/context.txt"
       - name: Fetch candidate comparisons
+        timeout-minutes: 1
         if: steps.current.outputs.current == 'true' && needs.screenshot-context.outputs.views
         continue-on-error: true
         env:
@@ -239,7 +240,7 @@ jobs:
           VIEWS: ${{ needs.screenshot-context.outputs.views }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$VIEWS/zip" > "$RUNNER_TEMP/views.zip"
-          python3 .github/scripts/pr-review-media.py gallery "$RUNNER_TEMP/views.zip" "$RUNNER_TEMP/views"
+          prlimit --as=536870912:536870912 -- python3 .github/scripts/pr-review-media.py gallery "$RUNNER_TEMP/views.zip" "$RUNNER_TEMP/views"
       - name: Prepare an isolated browser
         id: browser
         if: steps.current.outputs.current == 'true'

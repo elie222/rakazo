@@ -10,10 +10,18 @@ from pathlib import Path
 
 def gallery(archive, directory):
     # Never extract paths, links, HTML or scripts supplied by the PR.
-    directory.mkdir()
     with zipfile.ZipFile(archive) as files:
-        for entry in files.infolist():
+        entries = files.infolist()
+        # Eight views, each with two PNGs, one clip and its crop coordinates.
+        if len(entries) > 32 or len(set(files.namelist())) != len(entries):
+            raise ValueError("Too many replay files or duplicate names")
+        if sum(entry.file_size for entry in entries) > 50_000_000:
+            raise ValueError("Expanded replay exceeds 50 MB")
+        directory.mkdir()
+        for entry in entries:
             if not re.fullmatch(r"view-[1-8](-(before|after)\.png|\.webm|\.crop)", entry.filename):
+                continue
+            if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                 continue
             if entry.file_size > (20_000_000 if entry.filename.endswith(".webm") else 5_242_880):
                 continue
