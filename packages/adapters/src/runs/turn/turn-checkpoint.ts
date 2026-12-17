@@ -56,6 +56,8 @@ export interface TurnCheckpoint {
   reply?: unknown;
   /** Visible assistant text interrupted by a replenishable provider quota. */
   quotaContinuation?: { tail: string };
+  /** Completed background shells collected before a quota suspension. */
+  quotaShellOutput?: { content: string };
   routineItemsEnabled?: true;
   routineItemNotes?: unknown;
   /** Only explicit sequential checkpoints guarantee an unstarted tail. */
@@ -160,6 +162,26 @@ export function restoreTurnCheckpoint(
         timestamp: interrupted.timestamp + 1,
       },
     );
+  }
+  // Keep the reconstructed reply and its continuation instruction adjacent.
+  // Otherwise a later quota interruption cannot deduplicate that continuation.
+  if (checkpoint.quotaShellOutput?.content) {
+    const shellMessage = {
+      role: "user" as const,
+      content: checkpoint.quotaShellOutput.content,
+      timestamp: Date.now(),
+    };
+    const last = messages.at(-1);
+    const previous = messages.at(-2);
+    if (
+      last?.role === "user" &&
+      last.content === QUOTA_REPLY_CONTINUATION_PROMPT &&
+      previous?.role === "assistant"
+    ) {
+      messages.splice(messages.length - 2, 0, shellMessage);
+    } else {
+      messages.push(shellMessage);
+    }
   }
   return {
     ...checkpoint,

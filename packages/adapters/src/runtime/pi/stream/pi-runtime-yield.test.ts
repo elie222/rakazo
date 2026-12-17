@@ -1092,6 +1092,204 @@ describe("quota-triggered handback", () => {
     }
   });
 
+  it.each([
+    { label: "one suspension", partial: "", repeated: false },
+    { label: "partial reply", partial: "First section. ", repeated: false },
+    { label: "repeated suspension", partial: "", repeated: true },
+    { label: "repeated partial replies", partial: "First section. ", repeated: true },
+  ])("preserves pending shell output across $label without replaying the command", async ({
+    partial,
+    repeated,
+  }) => {
+    const input = quotaRequest();
+    const shell = deferred<{ stdout: string; stderr: string; code: number }>();
+    const marker = "quota-shell-regression-output";
+
+    input.executeTool = vi.fn(async (_name, args, _id, _route, observer) => {
+      observer?.onShellStillRunning?.(shell.promise);
+      return { entries: [`${args.path}/file.txt`] };
+    });
+
+    script(["a"]);
+    const toolResponse = fake.stream.getMockImplementation()!;
+    const firstStream = toolResponse({
+      api: "openai-completions",
+      provider: "test",
+      id: "main",
+    } as Model<"openai-completions">);
+
+    fake.stream.mockImplementationOnce(() => firstStream);
+    quotaFailure(partial);
+
+    let settled = false;
+    const running = run(input).then((events) => {
+      settled = true;
+      return events;
+    });
+
+    // Attach a rejection handler immediately, including during negative controls.
+    void running.catch(() => undefined);
+
+    try {
+      await vi.waitFor(() => {
+        expect(fake.stream).toHaveBeenCalledTimes(2);
+      });
+
+      expect(settled).toBe(false);
+
+      shell.resolve({ stdout: marker, stderr: "", code: 0 });
+
+      const events = await running;
+      const yielded = events.find((event) => event.type === "yielded");
+
+      if (yielded?.type !== "yielded") throw new Error("Expected quota handback");
+
+      expect(calledPaths(input)).toEqual(["a"]);
+      expect(events.some((event) => event.type === "done")).toBe(false);
+
+      let checkpoint = yielded.checkpoint;
+      const saved = JSON.parse(checkpoint);
+
+      expect(saved.quotaWait).toBe(true);
+      expect(saved.quotaShellOutput?.content).toContain(marker);
+
+      if (partial)
+        expect(saved.quotaContinuation?.tail).toBe(partial);
+
+      let expectedReply = partial;
+
+      if (repeated) {
+        fake.stream.mockReset();
+
+        const fragment = partial ? "Second section. " : "";
+        quotaFailure(fragment);
+
+        const retry = {
+          ...quotaRequest(),
+          runId: input.runId,
+          turnCheckpoint: checkpoint,
+        };
+
+        const retryEvents = await run(retry);
+        const second = retryEvents.find((event) => event.type === "yielded");
+
+        if (second?.type !== "yielded")
+          throw new Error("Expected second quota handback");
+
+        expect(calledPaths(retry)).toEqual([]);
+        checkpoint = second.checkpoint;
+        expectedReply += fragment;
+
+        if (expectedReply)
+          expect(JSON.parse(checkpoint).quotaContinuation?.tail).toBe(expectedReply);
+      }
+
+      fake.stream.mockReset();
+      script([undefined]);
+
+      const resumed = {
+        ...quotaRequest(),
+        runId: input.runId,
+        turnCheckpoint: checkpoint,
+      };
+
+      const resumedEvents = await run(resumed);
+
+      expect(calledPaths(resumed)).toEqual([]);
+      expect(resumedEvents.at(-1)).toEqual({
+        type: "done",
+        text: expectedReply + "Done.",
+      });
+
+      const context = fake.stream.mock.calls[0]![1] as Context;
+
+      const shellMessages = context.messages.filter((message) =>
+        JSON.stringify(message.content).includes(marker),
+      );
+
+      expect(shellMessages).toHaveLength(1);
+      expect(shellMessages[0]?.role).toBe("user");
+
+      const continuationNotes = context.messages.filter(
+        (message) =>
+          message.role === "user" &&
+          typeof message.content === "string" &&
+          message.content.includes(
+            "Your previous reply was interrupted by a provider usage limit",
+          ),
+      );
+
+      expect(continuationNotes.length).toBeLessThanOrEqual(1);
+    } finally {
+      shell.resolve({ stdout: marker, stderr: "", code: 0 });
+      await running.catch(() => undefined);
+    }
+  });
+
+  it("can abort while collecting pending shell output after quota exhaustion", async () => {
+    const input = quotaRequest();
+    const runtime = new PiAgentRuntime();
+    const shell = deferred<{ stdout: string; stderr: string; code: number }>();
+
+    input.executeTool = vi.fn(async (_name, args, _id, _route, observer) => {
+      observer?.onShellStillRunning?.(shell.promise);
+      return { entries: [`${args.path}/file.txt`] };
+    });
+
+    script(["a"]);
+    const toolResponse = fake.stream.getMockImplementation()!;
+    const firstStream = toolResponse({
+      api: "openai-completions",
+      provider: "test",
+      id: "main",
+    } as Model<"openai-completions">);
+
+    fake.stream.mockImplementationOnce(() => firstStream);
+    quotaFailure();
+
+    const events: AgentRuntimeEvent[] = [];
+    let settled = false;
+
+    const running = (async () => {
+      for await (const event of runtime.run(input, {})) {
+        events.push(event);
+        if (event.type === "yielded") event.answer(true);
+      }
+    })().finally(() => {
+      settled = true;
+    });
+
+    void running.catch(() => undefined);
+
+    try {
+      await vi.waitFor(() => {
+        expect(fake.stream).toHaveBeenCalledTimes(2);
+      });
+
+      expect(settled).toBe(false);
+
+      let aborted = false;
+      const stopping = runtime.abort(input.runId).then(() => {
+        aborted = true;
+      });
+
+      await vi.waitFor(() => {
+        expect(aborted).toBe(true);
+        expect(settled).toBe(true);
+      });
+
+      await stopping;
+      await running.catch(() => undefined);
+
+      expect(events.some((event) => event.type === "yielded")).toBe(false);
+      expect(calledPaths(input)).toEqual(["a"]);
+      expect(fake.stream).toHaveBeenCalledTimes(2);
+    } finally {
+      shell.resolve({ stdout: "", stderr: "", code: 0 });
+      await running.catch(() => undefined);
+    }
+  });
+
   it("hands back again when quota remains exhausted after resumption", async () => {
     try {
       const input = quotaRequest();
