@@ -397,6 +397,26 @@ function stripRoutineSkillMention(prompt: string, name: string): string {
   return parts.join("");
 }
 
+/**
+ * The skills the composer attached after the first: each `/Name` line directly under the
+ * forcing line. A blank line, or a line that names no skill, starts the message itself.
+ */
+function followingForcedSkills<T extends { name: string }>(
+  prompt: string,
+  skills: readonly T[],
+): { skills: T[]; rest: string } {
+  const lines = prompt.trimStart().split("\n");
+  const found: T[] = [];
+  let index = 1;
+  for (; index < lines.length; index++) {
+    const line = lines[index]!;
+    const skill = line.startsWith("/") ? findSkillByName(skills, line.slice(1)) : undefined;
+    if (!skill) break;
+    found.push(skill);
+  }
+  return { skills: found, rest: lines.slice(index).join("\n") };
+}
+
 /** Expand forced `/Name` or routine `@Name` mentions into full skill bodies for the task prompt. */
 export function expandSkillReferencesInPrompt(
   prompt: string,
@@ -432,6 +452,33 @@ export function expandSkillReferencesInPrompt(
   }
   if (blocks.length === 0) return prompt;
   return [...blocks, remaining].filter((part) => part.trim()).join("\n\n");
+}
+
+/**
+ * A chat message's task prompt. The composer puts one `/Name` line per attached skill before
+ * the message, and each is loaded once. Any other prompt expands as a routine's does, so
+ * routines keep one forced skill.
+ */
+export function expandMessageSkillsInPrompt(
+  prompt: string,
+  skills: readonly SkillRecord[],
+): string {
+  const forced = containsMeetingTranscript(prompt) ? null : extractForcedSkillName(prompt);
+  const first = forced && findSkillByName(skills, forced.name);
+  const more = first ? followingForcedSkills(prompt, skills) : undefined;
+  if (
+    !forced ||
+    !first ||
+    !more?.skills.length ||
+    restAlreadyIncludesSkillContent(forced.rest, first.content)
+  ) {
+    return expandSkillReferencesInPrompt(prompt, skills);
+  }
+  const blocks = [...new Set([first, ...more.skills])].map((skill) =>
+    formatForcedSkillPrompt(skill.name, skill.content),
+  );
+  const message = more.rest.trim();
+  return (message ? [...blocks, message] : blocks).join("\n\n");
 }
 
 /**

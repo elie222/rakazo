@@ -12,11 +12,15 @@ export const SLASH_ACTIONS = [
 
 export type SlashActionId = (typeof SLASH_ACTIONS)[number]["id"];
 
-/** Keep inline mentions in the draft; only a selected skill adds a prefix. */
-export function serializeComposerPrompt(draft: string, skill: { name: string } | null): string {
+/** Keep inline mentions in the draft; each selected skill adds a leading `/name` line. */
+export function serializeComposerPrompt(
+  draft: string,
+  skills: readonly { name: string }[],
+): string {
   const body = draft.replace(/^\s+/, "");
-  if (!skill) return body.trimEnd();
-  return body.trim().length > 0 ? `/${skill.name}\n${body}` : `/${skill.name}`;
+  if (skills.length === 0) return body.trimEnd();
+  const prefix = skills.map((skill) => `/${skill.name}`).join("\n");
+  return body.trim().length > 0 ? `${prefix}\n${body}` : prefix;
 }
 
 export function truncateSlashDescription(value: string, max = 72): string {
@@ -40,7 +44,8 @@ export function truncateSlashDescription(value: string, max = 72): string {
  * The `/query` before a collapsed caret: a `/` at the start or after whitespace on the caret's
  * line, so paths and URLs never open the menu, and never one inside a picked mention.
  * Mid-message the query is one word with no further `/`, so "yes / no", "is it 1 /" and
- * "run /tools/build" stay prose. With only whitespace before the `/`, the query starts at 0,
+ * "run /tools/build" stay prose, though a bare `/` that opens its line lists the skills.
+ * With only whitespace before the `/`, the query starts at 0,
  * since that is the start of the sent message.
  */
 export function composerSlashQuery(
@@ -56,7 +61,9 @@ export function composerSlashQuery(
     if (bindings.some((binding) => slash >= binding.start && slash < binding.end)) return null;
     const query = text.slice(slash + 1, selectionStart);
     const start = text.slice(0, slash).trim() ? slash : 0;
-    if (start ? !/^[^\s/]+$/.test(query) : /^\s/.test(query)) return null;
+    const opensLine = !text.slice(text.lastIndexOf("\n", slash) + 1, slash).trim();
+    const word = /^[^\s/]+$/.test(query) || (opensLine && query === "");
+    if (start ? !word : /^\s/.test(query)) return null;
     return { start, end: selectionStart, query };
   }
   return null;

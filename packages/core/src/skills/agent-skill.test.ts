@@ -3,6 +3,7 @@ import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import {
   buildSkillMd,
+  expandMessageSkillsInPrompt,
   expandSkillReferencesInPrompt,
   extractForcedSkillName,
   extractRoutineSkillMentions,
@@ -684,6 +685,40 @@ describe("skill prompt helpers", () => {
     expect(twice).not.toMatch(/@Daily standup/i);
     expect(twice.split(SAMPLE.trim()).length - 1).toBe(1);
     expect(expandSkillReferencesInPrompt(twice, skills)).toBe(twice);
+  });
+
+  it("expands every skill line the composer put before the message", () => {
+    const skill = (name: string, content: string) => ({
+      name,
+      description: name,
+      source: "user" as const,
+      readOnly: false,
+      content,
+    });
+    const skills = [skill("Daily standup", "Standup steps"), skill("Write", "Writing steps")];
+
+    const expanded = expandMessageSkillsInPrompt(
+      "/Daily standup\n/write\n/Daily standup\nfocus on blockers",
+      skills,
+    );
+    expect(expanded).toBe(
+      "Use skill: Daily standup\n\nStandup steps\n\nUse skill: Write\n\nWriting steps\n\nfocus on blockers",
+    );
+    expect(expandMessageSkillsInPrompt(expanded, skills)).toBe(expanded);
+    // A routine keeps its one forced skill.
+    expect(expandSkillReferencesInPrompt("/Write\n/Daily standup", skills)).toBe(
+      "Use skill: Write\n\nWriting steps\n\n/Daily standup",
+    );
+    expect(expandMessageSkillsInPrompt("/Write\n/Daily standup", skills)).toBe(
+      "Use skill: Write\n\nWriting steps\n\nUse skill: Daily standup\n\nStandup steps",
+    );
+
+    // Only lines directly under the first skill are skills; the message keeps the rest.
+    for (const message of ["/tmp/report\n/Write", "\n/Write", "see\n/Write"]) {
+      expect(expandMessageSkillsInPrompt(`/Daily standup\n${message}`, skills)).toBe(
+        `Use skill: Daily standup\n\nStandup steps\n\n${message.trimStart()}`,
+      );
+    }
   });
 
   it("preserves indentation and spacing outside routine skill seams", () => {
