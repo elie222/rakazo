@@ -1,0 +1,22 @@
+# See ../../../../self-host-gitops.md before applying.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rakazo
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://git.example.com/you/your-config.git
+    targetRevision: main
+    path: kubernetes/gitops/argocd
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      # Retry with the newest commit, so a fix replaces a failing sync.
+      refresh: true

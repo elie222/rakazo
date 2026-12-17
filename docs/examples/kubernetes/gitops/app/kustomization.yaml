@@ -1,0 +1,17 @@
+# See ../../../../self-host-gitops.md before applying.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - ../../base/app
+  # Creates the owner account. Delete this line once the first install has finished.
+  - ../../base/bootstrap
+# The name carries a hash of the content, so a changed setting restarts the Pods that read it.
+configMapGenerator:
+  - name: rakazo-config
+    namespace: rakazo
+    envs:
+      - config.env
+patches:
+  - path: keep.yaml
+    target:
+      kind: PersistentVolumeClaim

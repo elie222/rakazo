@@ -1,0 +1,8 @@
+# Removing this object from Git, or deleting the application, must not delete its data.
+apiVersion: v1
+kind: Any
+metadata:
+  name: any
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    kustomize.toolkit.fluxcd.io/prune: disabled

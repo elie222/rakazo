@@ -1,0 +1,35 @@
+# See ../../../../self-host-gitops.md before applying.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - ../../base/foundation
+  # Add the encrypted manifest that creates the rakazo-secrets Secret here.
+configMapGenerator:
+  - name: rakazo-installation
+    literals:
+      # Replace with your cluster API endpoint.
+      - KUBERNETES_API_CIDR=192.0.2.10/32
+    options:
+      disableNameSuffixHash: true
+      annotations:
+        config.kubernetes.io/local-config: "true"
+patches:
+  - path: keep.yaml
+    target:
+      kind: Namespace|PersistentVolumeClaim
+replacements:
+  - source:
+      kind: ConfigMap
+      name: rakazo-installation
+      fieldPath: data.KUBERNETES_API_CIDR
+    targets:
+      - select:
+          kind: NetworkPolicy
+          name: rakazo-api
+        fieldPaths:
+          - spec.egress.5.to.0.ipBlock.cidr
+      - select:
+          kind: NetworkPolicy
+          name: rakazo-worker
+        fieldPaths:
+          - spec.egress.5.to.0.ipBlock.cidr

@@ -1,0 +1,38 @@
+# See ../../../../self-host-gitops.md before applying.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+components:
+  - ../foundation
+  - ../migrate
+  - ../app
+  - ../versions
+# Argo CD waits for each wave to be healthy before it starts the next. Foundation is wave 0.
+patches:
+  - target:
+      labelSelector: rakazo.example/phase=migrate
+    patch: |
+      - op: add
+        path: /metadata/annotations/argocd.argoproj.io~1sync-wave
+        value: "1"
+  - target:
+      kind: PersistentVolumeClaim
+      labelSelector: rakazo.example/phase=app
+    patch: |
+      - op: add
+        path: /metadata/annotations/argocd.argoproj.io~1sync-wave
+        value: "2"
+  - target:
+      kind: Deployment
+      labelSelector: rakazo.example/phase=app
+    patch: |
+      - op: add
+        path: /metadata/annotations
+        value:
+          argocd.argoproj.io/sync-wave: "2"
+  - target:
+      labelSelector: rakazo.example/phase=bootstrap
+    patch: |
+      - op: add
+        path: /metadata/annotations
+        value:
+          argocd.argoproj.io/sync-wave: "3"
