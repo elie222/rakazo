@@ -32,7 +32,6 @@ import {
 import { scheduleBooking } from "./calendar-release.js";
 import {
   activeCalendarRules,
-  bookingSeriesId,
   eligibleCalendarLink,
   matchCalendarRule,
   meetingBookingKey,
@@ -488,7 +487,7 @@ export class MeetingCalendarService {
                 ) {
                   if (
                     previous.shareTranscript !== rule.shareTranscript ||
-                    previous.seriesId !== bookingSeriesId(event) ||
+                    previous.seriesId !== event.seriesId ||
                     previous.withdrawn
                   )
                     await this.reserve(
@@ -861,7 +860,7 @@ export class MeetingCalendarService {
           }
           const booking = {
             sessionId: id,
-            seriesId: bookingSeriesId(event),
+            seriesId: event.seriesId,
             withdrawn: false,
             startsAt,
             configDigest,

@@ -380,7 +380,9 @@ export async function buildTurnPrompt(
     .filter(Boolean)
     .join("\n\n");
   const taskPrompt =
-    routinePrompt === undefined ? expandSkillReferencesInPrompt(input, runAgentSkills) : input;
+    routinePrompt === undefined
+      ? expandSkillReferencesInPrompt(input, runAgentSkills, "chat")
+      : input;
   const invokedSkill =
     !task.routinePromptSnapshot &&
     runSavedSkills.find(

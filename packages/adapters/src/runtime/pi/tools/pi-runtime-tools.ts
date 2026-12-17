@@ -575,17 +575,18 @@ function toAgentTool(
                   toolResultError(agentResult ? result : { details: result }) === undefined
                     ? host.toolResultRecovery
                     : undefined;
-                const offerRecovery =
-                  recovery &&
-                  ((text: string, shortening: boolean) => {
-                    recovery.offer(toolCallId, text);
-                    return shortening ? recovery.notice(toolCallId, text) : undefined;
-                  });
+                const handling = host.scriptExecution
+                  ? "script"
+                  : recovery &&
+                    ((text: string, shortening: boolean) => {
+                      recovery.offer(toolCallId, text);
+                      return shortening ? recovery.notice(toolCallId, text) : undefined;
+                    });
                 if (agentResult) {
                   if (isToolPauseResult(result)) pauseForResume(host);
                   return keepToolResultWhole(tool.name, args)
                     ? result
-                    : boundAgentToolResult(result, offerRecovery);
+                    : boundAgentToolResult(result, handling);
                 }
                 const lifted = liftMcpResultImages(result);
                 return {
@@ -598,7 +599,7 @@ function toAgentTool(
                         tool.name,
                         args,
                         host.request.verbatimMcpServers,
-                        offerRecovery,
+                        handling,
                       ),
                     },
                     ...lifted.images,
