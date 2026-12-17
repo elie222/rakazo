@@ -208,10 +208,7 @@ export function createBillingService(deps: {
         deps.analytics?.capture(
           result.enrolledOwner,
           { name: "trial_onboarding_assigned" },
-          {
-            id: result.snapshot.subscriptionId,
-            at: result.snapshot.currentPeriodStartsAt ?? new Date(),
-          },
+          { id: result.snapshot.subscriptionId, at: new Date() },
         );
       } catch (error) {
         getLogger().warn("trial onboarding analytics failed", { error });
