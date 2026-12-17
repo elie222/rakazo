@@ -125,6 +125,8 @@ export const AnalyticsOnboardingChecklistInput = z
   })
   .strict();
 const AnalyticsBotCreateOrigin = z.enum(["custom", "template", "duplicate", "import"]);
+/** Where a routine was made: the routines page, a bot's tool, or the first bot's routine offer. */
+const AnalyticsRoutineOrigin = z.enum(["page", "bot", "first_offer"]);
 const AnalyticsRoutineTriggerKind = z.enum([
   "schedule",
   "webhook",
@@ -279,6 +281,7 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
     .object({
       name: z.literal("routine_created"),
       triggerKind: AnalyticsRoutineTriggerKind,
+      origin: AnalyticsRoutineOrigin,
     })
     .strict(),
   z.object({ name: z.literal("routine_toggled"), active: z.boolean() }).strict(),

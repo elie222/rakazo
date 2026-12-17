@@ -12,4 +12,5 @@ export const EXPERIMENTS = {
   "signup-survey-order": ["payment-first", "survey-first"],
   "trial-model-picker": ["quick", "classic"],
   "onboarding-walkthrough": ["classic", "walkthrough"],
+  "first-routine-offer": ["control", "offer"],
 } as const satisfies ExperimentCatalog;
