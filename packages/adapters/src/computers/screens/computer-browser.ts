@@ -21,7 +21,11 @@ import { getLogger } from "@rakazo/logging";
 import type { FakeBrowserProviderOptions } from "../../browser/fake-browser.js";
 import { FakeBrowserProvider } from "../../browser/fake-browser.js";
 import { PAGE_BROWSER_TIMED_OUT } from "./computer-screens.js";
-import { logPageBrowserFailure, logPageBrowserHealth } from "./page-browser-logging.js";
+import {
+  logBrowserCrash,
+  logPageBrowserFailure,
+  logPageBrowserHealth,
+} from "./page-browser-logging.js";
 
 const DETACHED_MESSAGE = "Page browser is not attached to this computer's Chrome.";
 /** What a routed sandbox answers when the computer's provider has no page browser. */
@@ -328,6 +332,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
               fallback: "computer_act" as const,
               uncertain: false,
             };
+      if (result?.browserCrash) logBrowserCrash(computer, request, context, result);
       if (result?.ok === true) {
         if (typeof result.url !== "string" || typeof result.title !== "string") {
           throw new Error("Incomplete page browser response");

@@ -4,22 +4,10 @@ import type {
   PluginMarketplaceEntry,
   PluginPart,
 } from "@rakazo/contracts";
-import { PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
+import { PLUGIN_CATEGORIES, PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
 import { catalogItemKey } from "./connection-catalog.js";
 
-export const PLUGIN_CATEGORIES = [
-  "productivity",
-  "communication",
-  "sales",
-  "marketing",
-  "finance",
-  "people",
-  "design",
-  "code",
-  "data",
-  "ops",
-] as const;
-
+export { PLUGIN_CATEGORIES } from "@rakazo/contracts";
 export type PluginCategory = (typeof PLUGIN_CATEGORIES)[number];
 
 /** The chip-less filter behind the uncategorized section's View all. */

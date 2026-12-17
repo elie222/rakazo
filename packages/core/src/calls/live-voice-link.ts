@@ -37,6 +37,7 @@ export type LiveVoiceLinkMessage = Exclude<LiveVoiceServerMessage, { type: "aliv
 interface LiveVoiceLinkHost {
   /** Opens a socket to this call with `buildLiveVoiceWsUrl`. */
   open(resume: LiveVoiceResume): LiveVoiceSocket;
+  onAudioSent?(): void;
   onMessage(message: LiveVoiceLinkMessage): void;
   /** The connection is gone and the link is getting the call back. */
   onAway(): void;
@@ -80,25 +81,27 @@ export class LiveVoiceLink {
   }
 
   /** Sends a chunk of the caller's audio, or keeps it until the call is back. */
-  sendAudio(payload: string): void {
-    if (this.over) return;
+  sendAudio(payload: string): boolean {
+    if (this.over) return false;
     const { socket } = this;
     const open = socket?.readyState === OPEN;
     if (!this.resume) {
       if (open && socket.bufferedAmount <= MAX_UPLOAD_BUFFERED_BYTES) {
         this.send({ type: "audio", payload });
+        return true;
       }
-      return;
+      return false;
     }
     if (open) {
       const { bufferedAmount } = socket;
       if (bufferedAmount <= MAX_UPLOAD_BUFFERED_BYTES) this.uploadLimit = MAX_UPLOAD_BUFFERED_BYTES;
-      if (bufferedAmount > this.uploadLimit) return;
+      if (bufferedAmount > this.uploadLimit) return false;
     }
     this.sent += 1;
     const chunk = { seq: this.sent, payload };
     this.unconfirmed.push(chunk);
     if (open) this.send({ type: "audio", ...chunk });
+    return true;
   }
 
   /**
@@ -142,7 +145,9 @@ export class LiveVoiceLink {
 
   /** Sends a message that is worth nothing later, so it is not kept for a lost connection. */
   send(message: LiveVoiceClientMessage): void {
-    if (this.socket?.readyState === OPEN) this.socket.send(JSON.stringify(message));
+    if (this.socket?.readyState !== OPEN) return;
+    this.socket.send(JSON.stringify(message));
+    if (message.type === "audio") this.host.onAudioSent?.();
   }
 
   private connect(resume: LiveVoiceResume): void {

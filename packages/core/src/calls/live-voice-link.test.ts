@@ -39,11 +39,14 @@ class FakeSocket implements LiveVoiceSocket {
 let sockets: FakeSocket[];
 let events: string[];
 let link: LiveVoiceLink;
+const onAudioSent = vi.fn();
 beforeEach(() => {
   vi.useFakeTimers();
   sockets = [];
   events = [];
+  onAudioSent.mockClear();
   link = new LiveVoiceLink({
+    onAudioSent,
     open: (resume) => {
       const socket = new FakeSocket(resume);
       sockets.push(socket);
@@ -92,10 +95,12 @@ it("takes the call back where it broke off, with the audio the server never got"
   newest().receive({ type: "alive", received: 2 });
   newest().break();
   link.sendAudio("d");
+  expect(onAudioSent).toHaveBeenCalledTimes(3);
   expect(events).toEqual(["audio", "away"]);
   const back = newest();
   expect(back.resume).toBe("return");
   back.open();
+  expect(onAudioSent).toHaveBeenCalledTimes(5);
   link.sendAudio("e");
   expect(back.sent).toEqual([
     { type: "return", token: "t", received: 7 },
