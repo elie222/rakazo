@@ -28,6 +28,7 @@ import { askForReviewIfDue } from "../platform/store-review";
 import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { ensureOrganizations, organizationSwitchEpoch } from "../spaces/organizations";
 import { askFirstBot } from "./first-bot";
+import { useInboxReads } from "./inbox-reads";
 import { retainInboxValue } from "./inbox-retention";
 import { beginHomeBotsRead } from "./publish-home-bots";
 import { saveInbox } from "./saved-chats";
@@ -98,10 +99,12 @@ export function useInbox(
   const coalescerRef = useRef<ReturnType<typeof createRefreshCoalescer> | null>(null);
   const fetchBotsRef = useRef<() => Promise<boolean | undefined>>(async () => undefined);
 
+  const { unreadOverrides, dispatch } = useInboxReads();
   const fetchBots = useCallback(async () => {
     const badgeGeneration = appBadgeGeneration();
     if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
     const requestId = ++inboxRequestId.current;
+    dispatch({ type: "refreshStarted" });
     const apiBase = currentApiBase();
     const generation = currentSessionGeneration();
     const organization = organizationSwitchEpoch();
@@ -127,6 +130,7 @@ export function useInbox(
         return;
       }
       if (!isCurrent() || navigation.current.id !== selectedSpaceId()) return;
+      dispatch({ type: "refreshed" });
       if (!nextMe.billingEnabled) {
         forgetReferrals();
         setBillingReady(true);
@@ -257,6 +261,7 @@ export function useInbox(
 
   return {
     bots,
+    unreadOverrides,
     setBots,
     groups,
     setGroups,

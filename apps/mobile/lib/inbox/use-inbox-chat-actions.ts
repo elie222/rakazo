@@ -26,6 +26,7 @@ import { removeFromSearchInbox } from "../search/search-inbox";
 import { useLeaveDeletedChat } from "../thread/use-leave-deleted-chat";
 import { notifyArchivedChatsChanged } from "./archived/archived-chats";
 import { chatRpc } from "./chat-rpc";
+import { setInboxSwipe, writeInboxRead } from "./inbox-reads";
 import type { InboxChatKind, InboxRowAction } from "./inbox-swipe";
 import { chatTarget, createLatestQueue, unreadOverrideKey } from "./inbox-swipe";
 import { confirmDeleteSection } from "./sections/confirm-delete-section";
@@ -50,9 +51,6 @@ export function useInboxChatActions({
   const { t } = useLingui();
   const leaveDeletedChat = useLeaveDeletedChat();
   const beginDelete = useConfirmationGuard(confirmationActive);
-  const [unreadOverrides, setUnreadOverrides] = useState<ReadonlyMap<string, boolean>>(
-    () => new Map(),
-  );
   // Chats whose archive is in flight, by unreadOverrideKey; hidden until it settles.
   const [archiving, setArchiving] = useState<ReadonlySet<string>>(() => new Set());
   // One path for the long-press sheet and the swipe actions.
@@ -92,7 +90,7 @@ export function useInboxChatActions({
         // Queued changes belong to the session and the chat's own Space.
         const spaceId = chat.spaceId ?? selectedSpaceId();
         const session = currentSessionGeneration();
-        setUnreadOverrides((current) => new Map(current).set(key, action === "unread"));
+        setInboxSwipe(key, action === "unread");
         if (action === "read") {
           void dismissThreadNotifications(
             kind === "group"
@@ -106,29 +104,27 @@ export function useInboxChatActions({
           key,
           action === "unread",
           async (unread) => {
-            const context = await captureApiRequestContext();
-            if (context.sessionGeneration !== session) return;
-            const headers = { ...context.headers };
-            if (spaceId) headers["x-rakazo-space-id"] = spaceId;
-            else delete headers["x-rakazo-space-id"];
-            await rpc(
-              unread ? "threads/markUnread" : "threads/markRead",
-              chatTarget(kind, chat.id),
-              { requestContext: { ...context, headers } },
+            await writeInboxRead(
+              key,
+              unread,
+              async () => {
+                const context = await captureApiRequestContext();
+                if (context.sessionGeneration !== session) return;
+                const headers = { ...context.headers };
+                if (spaceId) headers["x-rakazo-space-id"] = spaceId;
+                else delete headers["x-rakazo-space-id"];
+                await rpc(
+                  unread ? "threads/markUnread" : "threads/markRead",
+                  chatTarget(kind, chat.id),
+                  { requestContext: { ...context, headers } },
+                );
+                return true;
+              },
+              (saved) => (saved && session === currentSessionGeneration() ? unread : undefined),
             );
-            const mark = <T extends { id: string; unread: boolean }>(chats: T[]) =>
-              chats.map((item) => (item.id === chat.id ? { ...item, unread } : item));
-            if (kind === "bot") setBots(mark);
-            else setGroups(mark);
-            await loadBots();
+            if (session === currentSessionGeneration()) await loadBots();
           },
-          // The override stays until the last queued change for this chat is done.
-          () =>
-            setUnreadOverrides((current) => {
-              const next = new Map(current);
-              next.delete(key);
-              return next;
-            }),
+          () => setInboxSwipe(key, undefined),
         ).catch((err) => {
           // A change from a session that has since ended is dropped quietly.
           if (session !== currentSessionGeneration()) return;
@@ -364,7 +360,6 @@ export function useInboxChatActions({
     [loadBots, t],
   );
   return {
-    unreadOverrides,
     archiving,
     updateChat,
     runRowAction,
