@@ -494,7 +494,7 @@ export const MessageRow = memo(function MessageRow({
         : message,
     [message],
   );
-  const quotesOnly = ownMessage !== message && ownMessage.blocks.length === 0;
+
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
   const choosable = selecting && canSelectMessage(message);
   const inlineControls = messageHasInlineControls(message.blocks);
@@ -570,11 +570,7 @@ export const MessageRow = memo(function MessageRow({
               />
             </View>
           ) : null}
-          {message.replyQuotes?.length ? (
-            quotesOnly ? null : (
-              <QuoteLines quotes={message.replyQuotes} onJump={actions.jump} />
-            )
-          ) : isPeerReceiptBlocks(message.blocks) ? null : (
+          {message.replyQuotes?.length || isPeerReceiptBlocks(message.blocks) ? null : (
             <ReplyLine
               threadTarget={artifactTarget}
               targetId={message.replyToMessageId}
@@ -596,46 +592,52 @@ export const MessageRow = memo(function MessageRow({
             onSwipeCancel={swipe.handlers?.onTouchCancel}
             onDoubleTap={inlineControls ? undefined : likeMessage}
           >
-            {quotesOnly && message.replyQuotes ? (
-              <QuoteLines
-                quotes={message.replyQuotes}
-                speaker={hideSenderLabel ? undefined : authorName}
-                onJump={actions.jump}
-                onLongPress={actionProps.onLongPress}
+            <ThreadReadOnlyContext.Provider value={readOnly}>
+              <MessageBubble
+                quoteLines={
+                  message.replyQuotes?.length ? (
+                    <QuoteLines
+                      quotes={message.replyQuotes}
+                      color={
+                        authorName || message.role !== "user"
+                          ? tokens.foreground
+                          : (userBubble?.foreground ?? tokens.chatUserForeground)
+                      }
+                      onJump={actions.jump}
+                      onLongPress={actionProps.onLongPress}
+                      hasBody={Boolean(blockText(ownMessage))}
+                    />
+                  ) : undefined
+                }
+                mentions={mentions}
+                botId={bubbleBotId}
+                groupId={groupId}
+                message={ownMessage}
+                authorName={authorName}
+                botName={botName}
+                hideSenderLabel={hideSenderLabel}
+                showBotSenderName={showBotSenderName}
+                bots={bots}
+                members={members}
+                canAnswer={canAnswer}
+                separateAnswers={separateAnswers}
+                canDismiss={canDismiss}
+                onAnswer={actions.answer}
+                onOpenBot={actions.openBot}
+                onOpenComputer={actions.openComputer}
+                onChoiceDismissed={onChoiceDismissed}
+                onPreviewFile={actions.previewFile}
+                onPreviewImage={onPreviewImage}
+                imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
+                peerExchange={peerExchange}
+                onOpenPeerChat={actions.openPeerChat}
+                actionProps={actionProps}
+                attachmentSwipe={swipe.attachmentSwipe}
+                surfaceGestures={Boolean(likeMessage || swipe.onSwipeStart)}
+                onHelperToggle={actions.helperToggle}
+                userBubble={userBubble}
               />
-            ) : (
-              <ThreadReadOnlyContext.Provider value={readOnly}>
-                <MessageBubble
-                  mentions={mentions}
-                  botId={bubbleBotId}
-                  groupId={groupId}
-                  message={ownMessage}
-                  authorName={authorName}
-                  botName={botName}
-                  hideSenderLabel={hideSenderLabel}
-                  showBotSenderName={showBotSenderName}
-                  bots={bots}
-                  members={members}
-                  canAnswer={canAnswer}
-                  separateAnswers={separateAnswers}
-                  canDismiss={canDismiss}
-                  onAnswer={actions.answer}
-                  onOpenBot={actions.openBot}
-                  onOpenComputer={actions.openComputer}
-                  onChoiceDismissed={onChoiceDismissed}
-                  onPreviewFile={actions.previewFile}
-                  onPreviewImage={onPreviewImage}
-                  imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
-                  peerExchange={peerExchange}
-                  onOpenPeerChat={actions.openPeerChat}
-                  actionProps={actionProps}
-                  attachmentSwipe={swipe.attachmentSwipe}
-                  surfaceGestures={Boolean(likeMessage || swipe.onSwipeStart)}
-                  onHelperToggle={actions.helperToggle}
-                  userBubble={userBubble}
-                />
-              </ThreadReadOnlyContext.Provider>
-            )}
+            </ThreadReadOnlyContext.Provider>
           </MessageContextMenu>
           {message.blocks.map((block) =>
             block.kind === "image" && block.skipModel ? (

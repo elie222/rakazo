@@ -194,8 +194,7 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(replyRow).toBeVisible({ timeout: 20_000 });
   const quotes = replyRow.getByTestId("reply-quote");
   await expect(quotes).toHaveCount(2);
-  // The accessible name names the action AND the excerpt.
-  await expect(quotes.first()).toHaveAccessibleName(/Jump to quoted message:.*forty two percent/);
+  await expect(quotes.first()).toHaveAttribute("aria-expanded", "false");
   await expect(quotes.first()).toContainText("**forty two percent**");
   await expect(quotes.first()).not.toContainText("quote-source");
   await expect(quotes.nth(1)).toContainText("growth");
@@ -205,6 +204,11 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await captureScreenshot(page, testInfo, "message-quote-reply");
 
   await quotes.first().click();
+  await expect(quotes.first()).toHaveAttribute("aria-expanded", "true");
+  await expect(quotes.nth(1)).toHaveAttribute("aria-expanded", "false");
+  await replyRow
+    .getByRole("button", { name: /Jump to quoted message:.*forty two percent/ })
+    .click();
   await expect(sourceRow).toBeInViewport();
 
   await page.reload();
@@ -295,6 +299,7 @@ test("an armed reply survives the parent paging out of the transcript", async ({
 
   // The link still reaches the evicted parent via the around-page jump.
   await parentPreview.click();
+  await replyRow.getByRole("button", { name: /Jump to quoted message/ }).click();
   await expect(userRow(parentText)).toBeVisible({ timeout: 20_000 });
 
   // Stop the reply's run so its continues cannot churn into the next test.
