@@ -396,6 +396,19 @@ export async function syncBillingSnapshot(
         )
           return null;
       }
+      // A pending token has not earned a trial yet. Only a repeat of an accepted trial
+      // can skip the owner check. Race other workspaces through the same hold as web checkout.
+      const continuingTrial =
+        previous.storePurchaseToken === store.token && previous.status === "trialing";
+      if (snapshot?.status === "trialing" && !continuingTrial) {
+        const { organizationId } = previous;
+        if (previous.subscribedAt || (await organizationOwnerHadTrial(tx, organizationId, "byok")))
+          return null;
+        const hold = await reserveByokTrialCheckout(tx, organizationId);
+        // The owner rows stay locked through the transaction, even for a partial claim.
+        await releaseByokTrialCheckouts(tx, organizationId);
+        if (!hold) return null;
+      }
     } else if (previous.storePurchaseToken) return null;
     const written = await tx.billingAccount.updateMany({
       where: { customerId, OR: [{ syncedAt: null }, { syncedAt: { lt: startedAt } }] },
@@ -423,17 +436,17 @@ export async function syncBillingSnapshot(
         syncedAt: startedAt,
       },
     });
+    // Record use before releasing the owner locks. Pending and abandoned payments do not count.
+    if (snapshot && (!store || (written.count > 0 && hasBillingAccess(snapshot.status)))) {
+      await tx.billingAccount.updateMany({
+        where: { customerId, subscribedAt: null },
+        data: { subscribedAt: startedAt },
+      });
+      await markOwnersTrialUsed(tx, { id: previous.organizationId });
+    }
     return { previous, snapshot, applied: written.count > 0 };
   });
   if (!result) return null;
-  // A pending or abandoned store purchase has not consumed a trial.
-  if (snapshot && (!store || hasBillingAccess(snapshot.status))) {
-    await prisma.billingAccount.updateMany({
-      where: { customerId, subscribedAt: null },
-      data: { subscribedAt: startedAt },
-    });
-    await markOwnersTrialUsed(prisma, { billing: { is: { customerId } } });
-  }
   if (snapshot?.paidAt) {
     await prisma.billingAccount.updateMany({
       where: { customerId, paidAt: null },
@@ -535,7 +548,7 @@ export async function keepOrganizationTrialUse(prisma: PrismaClient, organizatio
  * older accounts need no backfill.
  */
 export async function ownerHadTrial(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   userId: string,
   plan: "byok" | "managed",
   forOrganizationId?: string,
@@ -573,7 +586,7 @@ export async function ownerHadTrial(
 
 /** Whether the organization's owner has used their one trial, whichever member is asking. */
 export async function organizationOwnerHadTrial(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   organizationId: string,
   plan: "byok" | "managed",
 ): Promise<boolean> {
