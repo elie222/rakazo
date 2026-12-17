@@ -755,8 +755,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         expectedSecret,
         label,
         modelId,
-        // openai-compatible keeps its effort inside the stored endpoint
-        // secret; catalog providers store it on the space preference.
+        // Compatible connections choose effort per model, even when older clients send one here.
         thinkingLevel:
           input.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? undefined : input.thinkingLevel,
         makeDefault: input.makeDefault,

@@ -398,6 +398,7 @@ export * from "./storage/create-home-store.js";
 export { createObjectStorage } from "./storage/create-object-storage.js";
 export * from "./storage/home.js";
 export type { HomeCacheOptions } from "./storage/home-cache-lock.js";
+export { exportLocalHome } from "./storage/home-object.js";
 export * from "./storage/home-object-store.js";
 export { RemoteDiskAgentHomeStore } from "./storage/home-remote-disk.js";
 export * from "./storage/home-sweep.js";

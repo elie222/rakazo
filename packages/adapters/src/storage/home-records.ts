@@ -192,18 +192,13 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     const row = await this.row(homeKey);
     if (!row) return undefined;
     if (!row.homeStorageId) {
-      const storageId = randomBytes(16).toString("hex");
-      const wrapped = encryptText(
-        await this.ring.current(row.spaceId),
-        keyLocation(row.id, storageId),
-        randomBytes(32).toString("base64"),
-      );
+      const { key, wrapped } = createHomeKey(row.id, await this.ring.current(row.spaceId));
       // Two first saves can race; the loser uses the winner's key.
       await this.updateKeepingClaim(
         "create an agent home's storage key",
         homeKey,
         { homeStorageId: null },
-        { homeStorageId: storageId, homeStorageKey: wrapped, homeStorageRevision: null },
+        { homeStorageId: key.id, homeStorageKey: wrapped, homeStorageRevision: null },
       );
     }
     return this.load(homeKey);
@@ -325,4 +320,13 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
 
 function keyLocation(computerId: string, storageId: string): ContentLocation {
   return { table: "computers", column: "homeStorageKey", rowId: computerId, owner: storageId };
+}
+
+export function createHomeKey(computerId: string, spaceKey: DataKey) {
+  const id = randomBytes(16).toString("hex");
+  const key = randomBytes(32);
+  return {
+    key: { id, spaceId: spaceKey.spaceId, version: 1, key },
+    wrapped: encryptText(spaceKey, keyLocation(computerId, id), key.toString("base64")),
+  };
 }
