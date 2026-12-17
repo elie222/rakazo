@@ -16,6 +16,15 @@ export function analyticsRoutes({ deps, authed }: RouterContext) {
       deps.analytics?.capture(context.actor.userId, { name: "product_changelog", ...input });
       return { ok: true as const };
     }),
+    onboardingChecklist: authed.analytics.onboardingChecklist.handler(
+      async ({ context, input }) => {
+        deps.analytics?.capture(context.actor.userId, {
+          name: "onboarding_checklist_interacted",
+          ...input,
+        });
+        return { ok: true as const };
+      },
+    ),
     modelSignInStep: authed.analytics.modelSignInStep.handler(async ({ context, input }) => {
       const signIn = await bestEffort(
         "model sign-in step",
