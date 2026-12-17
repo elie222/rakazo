@@ -42,8 +42,6 @@ import {
 } from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
 import {
-  FileUploadError,
-  putFileWithProgress,
   revokePendingAttachmentPreviews,
   usePendingAttachmentPreviewCleanup,
 } from "../../../lib/composer/pending-attachments";
@@ -695,28 +693,24 @@ export function useComposerActions({
           let artifact: { id: string };
           if (file.size > attachmentMaxBytes(bootstrapMe)) {
             // Too big for the request body: the browser sends it to storage itself.
-            const upload = await rpc.artifacts.createUpload({
-              ...target,
-              name: pending.file.name,
-              mimeType,
-              size: file.size,
-            });
+            const directUpload = await import("../../../lib/composer/put-file-with-progress");
             try {
-              // Whole percents, so a large file re-renders the chip at most a hundred times.
-              await putFileWithProgress(upload.url, upload.headers, file, (fraction) =>
-                showProgress(Math.floor(fraction * 100) / 100),
+              artifact = await directUpload.uploadFileDirect(
+                file,
+                {
+                  name: pending.file.name,
+                  mimeType,
+                  size: file.size,
+                  clientNonce: uploadNonce,
+                  target,
+                },
+                rpc.artifacts,
+                (fraction) => showProgress(Math.floor(fraction * 100) / 100),
               );
             } catch (error) {
-              if (!(error instanceof FileUploadError)) throw error;
+              if (!(error instanceof directUpload.FileUploadError)) throw error;
               throw new Error(t`Could not upload ${pending.file.name}. Try again.`);
             }
-            artifact = await rpc.artifacts.completeUpload({
-              ...target,
-              uploadId: upload.uploadId,
-              name: pending.file.name,
-              mimeType,
-              clientNonce: uploadNonce,
-            });
           } else {
             artifact = await uploadArtifactFile(
               target,

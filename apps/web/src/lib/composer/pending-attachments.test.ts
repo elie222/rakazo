@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  FileUploadError,
-  isFileDrag,
-  isFilePaste,
-  putFileWithProgress,
-  revokePendingAttachmentPreviews,
-} from "./pending-attachments.js";
+import { isFileDrag, isFilePaste, revokePendingAttachmentPreviews } from "./pending-attachments.js";
+import { FileUploadError, putFileWithProgress } from "./put-file-with-progress.js";
 
 function fileList(length: number) {
   return { length } as unknown as FileList;
