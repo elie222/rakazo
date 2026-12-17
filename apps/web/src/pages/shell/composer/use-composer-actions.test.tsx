@@ -84,8 +84,8 @@ function Harness({ extras }: { extras?: Record<string, unknown> }) {
     spaceId: me?.spaceId ?? null,
     pageSession,
     activeId: activeChat,
-    inGroup: false,
-    groupId: undefined,
+    inGroup: Boolean(activeGroupId.current),
+    groupId: activeGroupId.current,
     activeBotId,
     activeGroupId,
     botsRef,
@@ -105,9 +105,10 @@ function Harness({ extras }: { extras?: Record<string, unknown> }) {
   return null;
 }
 
-function switchChat(activeId: string) {
+function switchChat(activeId: string, groupId?: string) {
   activeChat = activeId;
-  activeBotId.current = activeId;
+  activeBotId.current = groupId ? undefined : activeId;
+  activeGroupId.current = groupId;
   act(() => root.render(<Harness />));
 }
 
@@ -447,6 +448,51 @@ it("opens a mentioned group without running anything", async () => {
   expect(navigate).toHaveBeenCalledWith("/app/g/group-2");
   expect(rpc.threads.sendWithRoutines).not.toHaveBeenCalled();
   expect(rpc.threads.send).not.toHaveBeenCalled();
+});
+
+it("blocks writes through a group mention during Stop but still allows navigation", async () => {
+  const team = { kind: "group" as const, id: "group-2", name: "Team" };
+  const stop = deferred<unknown>();
+  rpc.threads.stop.mockReturnValue(stop.promise);
+  switchChat("bot-1", team.id);
+  act(() => void latest.stopRun());
+  switchChat("bot-1");
+  await act(async () => {
+    expect(await latest.sendMessage("@Team hello", [team], "nonce-1")).toBe(false);
+  });
+  expect(latest.sendError).toBeTruthy();
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+  await act(async () => {
+    expect(await latest.sendMessage("@Team", [team], "nonce-2")).toBe(true);
+  });
+  expect(navigate).toHaveBeenCalledWith("/app/g/group-2");
+  stop.resolve({});
+  await flush();
+  rpc.threads.send.mockResolvedValue({ runId: "run-1" });
+  await act(async () => {
+    expect(await latest.sendMessage("@Team hello", [team], "nonce-1")).toBe(true);
+  });
+});
+
+it("reserves the destination of a group mention until the send settles", async () => {
+  const team = { kind: "group" as const, id: "group-2", name: "Team" };
+  const send = deferred<unknown>();
+  rpc.threads.send.mockReturnValueOnce(send.promise);
+  act(() => void latest.sendMessage("@Team hello", [team], "nonce-1"));
+  switchChat("bot-2");
+  await act(async () => {
+    expect(await latest.sendMessage("@Team again", [team], "nonce-2")).toBe(false);
+    expect(await latest.sendMessage("@Team", [team], "nonce-3")).toBe(true);
+  });
+  switchChat("bot-2", team.id);
+  expect(latest.sending).toBe(true);
+  expect(await latest.sendMessage("Next", [], "nonce-4")).toBe(false);
+  expect(rpc.threads.send).toHaveBeenCalledTimes(1);
+  send.reject(new Error("offline"));
+  await flush();
+  expect(latest.sending).toBe(false);
+  switchChat("bot-1");
+  expect(latest.sending).toBe(false);
 });
 
 it.each(["bot-2", "bot-1"])(
