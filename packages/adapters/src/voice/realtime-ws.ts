@@ -317,6 +317,7 @@ export function openOpenAiStyleRealtimeSession(
               handle.send({ type: "response.cancel", response_id: event.response?.id });
               return;
             }
+            outputCaption = "";
             responseActive = true;
             responseId = event.response?.id;
             return;

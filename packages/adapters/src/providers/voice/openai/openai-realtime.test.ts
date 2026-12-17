@@ -296,7 +296,8 @@ describe("OpenAI realtime session", () => {
   });
 
   it("cancels an active reply before typed input and suppresses its late audio", async () => {
-    const session = await open({ screen: true });
+    const onCaption = vi.fn();
+    const session = await open({ screen: true, onCaption });
     const socket = sockets[0]!;
     const send = (type: string, id: string) =>
       socket.send(
@@ -308,6 +309,7 @@ describe("OpenAI realtime session", () => {
         }),
       );
     send("response.created", "old");
+    send("response.output_audio_transcript.delta", "old");
     send("response.output_audio.delta", "old");
     await until(() => events.length === 1);
     session.interrupt?.();
@@ -320,12 +322,18 @@ describe("OpenAI realtime session", () => {
       "response.create",
     ]);
     send("response.created", "new");
+    send("response.output_audio_transcript.delta", "old");
+    send("response.output_audio_transcript.delta", "new");
     send("response.output_audio.delta", "old");
     send("response.output_audio.delta", "new");
     await until(() => events.length >= 2);
     expect(events).toEqual([
       { type: "audio", payload: "old" },
       { type: "audio", payload: "new" },
+    ]);
+    expect(onCaption.mock.calls).toEqual([
+      ["agent", "old"],
+      ["agent", "new"],
     ]);
     await session.close();
     expect(session.appendText?.("Late", true)).toBe(false);

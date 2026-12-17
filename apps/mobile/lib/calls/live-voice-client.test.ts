@@ -163,6 +163,11 @@ describe("mobile live voice client", () => {
       exchange: { role: "bot", text: "Hello there" },
     });
 
+    fakeWs.socket.onmessage?.({
+      data: JSON.stringify({ type: "caption", speaker: "user", text: "Hey" }),
+    });
+    expect(updates.at(-1)).toEqual({ heard: "Hey", caption: "" });
+
     client.setMuted(true);
     expect(fakeAudio.native.setMuted).toHaveBeenCalledWith(true);
     fakeAudio.emitAudio("CCCC");
