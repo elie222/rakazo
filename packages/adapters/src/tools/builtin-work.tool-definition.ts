@@ -390,8 +390,16 @@ export const workTools: ConnectorTool[] = [
   },
   {
     name: "schedule_list",
-    description: "List this bot's active and inactive schedules (routines), or another bot's.",
-    inputSchema: { type: "object", properties: otherBotRoutineProperties },
+    description:
+      "List this or another bot's schedules (routines). Pass routineId to read one in full. Continue either with nextOffset as offset.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...otherBotRoutineProperties,
+        routineId: { type: "string" },
+        offset: { type: "integer" },
+      },
+    },
   },
   {
     name: "schedule_update",
