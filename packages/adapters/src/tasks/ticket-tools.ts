@@ -309,17 +309,24 @@ export async function updateTicket(
     const restored = current.archivedAt !== null && row.archivedAt === null;
     return {
       row,
-      wakeAssignee:
-        !row.archivedAt && (reassigned || restored) && row.assigneeBotId !== input.botId,
+      reassigned,
+      wake: !row.archivedAt && (reassigned || restored) && row.assigneeBotId !== input.botId,
     };
   });
   if (!result) return { error: "Ticket not found." };
+  // A new assignee was checked above. A restore keeps the assignee, so it wakes
+  // that bot only when it belongs to the acting user.
+  const wakeAssignee =
+    result.wake &&
+    (result.reassigned ||
+      (result.row.assigneeBotId !== null &&
+        (await ownBotInSpace(deps, input, result.row.assigneeBotId))));
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
     boardId: board.id,
     ticketId: result.row.id,
     assigneeBotId: result.row.assigneeBotId,
-    wakeAssignee: result.wakeAssignee,
+    wakeAssignee,
   });
   return { ticket: toTicketDto(result.row, board.ticketPrefix) };
 }

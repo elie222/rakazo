@@ -86,6 +86,24 @@ export const POPULAR_MODEL_PROVIDER_IDS = [
   "google",
 ] as const;
 
+/** A provider whose catalog entry offers both sign-in and a key appears once per way to connect. */
+export type ModelProviderAuth = "sign-in" | "key";
+
+/** Top providers shown first during onboarding across web, desktop, and mobile. */
+export const MAIN_MODEL_PROVIDER_OPTIONS: ReadonlyArray<{
+  provider: string;
+  auth?: ModelProviderAuth;
+  /** Explicit API label when shown beside a subscription option for the same vendor. */
+  apiLabel?: string;
+}> = [
+  { provider: "openai-codex" },
+  { provider: "anthropic", auth: "sign-in" },
+  { provider: "openai", apiLabel: "OpenAI API" },
+  { provider: "anthropic", auth: "key", apiLabel: "Anthropic API" },
+  { provider: "openrouter" },
+  { provider: "google" },
+];
+
 const DEFAULT_PROVIDER_COUNT = POPULAR_MODEL_PROVIDER_IDS.length;
 const POPULAR_MODEL_PROVIDER_IDS_LIST: readonly string[] = POPULAR_MODEL_PROVIDER_IDS;
 
@@ -374,8 +392,12 @@ export function connectionForModelChoice<C extends CredentialModelRef>(
 export function connectedModelChoices(
   credentials: readonly CredentialModelRef[],
   catalog: readonly CatalogModelRef[],
-  /** List a provider's models once per connection when it has several, as a bot can pin one. */
-  options: { byConnection?: boolean } = {},
+  options: {
+    /** Bots can pin a specific connection when a provider has several. */
+    byConnection?: boolean;
+    /** Routine pins require a connection even when the deployment offers the model. */
+    connectedOnly?: boolean;
+  } = {},
 ): ConnectedModelChoice[] {
   const choices: ConnectedModelChoice[] = [];
   const seen = new Set<string>();
@@ -454,13 +476,14 @@ export function connectedModelChoices(
     const entry = exact ?? models[0];
     if (!entry || (!entry.subscriptionName && !choice.credentialId)) return choice;
     const serving = connectionForModelChoice(credentials, choice);
-    const { connectionName: providerLabel } = modelConnectionNames(entry, serving);
+    const { connectionName: providerLabel } = modelConnectionNames(entry, serving, credentials);
     return {
       ...choice,
       providerLabel,
       label: withConnectionName(choice.modelLabel ?? choice.modelId, providerLabel),
     };
   });
+  if (options.connectedOnly) return connected;
   return [
     ...connected,
     ...catalogChoices(catalog.filter((entry) => entry.managed && !entry.placeholder)).filter(
@@ -530,7 +553,11 @@ export function spacePolicySettings(
     }),
     allowTool: (key: string, on: boolean): SpacePolicy => ({
       ...policy,
-      allowedTools: on ? [...allowed, key] : allowed.filter((other) => other !== key),
+      allowedTools: on
+        ? allowed.includes(key)
+          ? allowed
+          : [...allowed, key]
+        : allowed.filter((other) => other !== key),
     }),
   };
 }

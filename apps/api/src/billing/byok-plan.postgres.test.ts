@@ -159,6 +159,8 @@ dbTests("own-key plan", () => {
     await service.sync(customer);
     const paid = await service.status(actor);
     expect(paid).toMatchObject({ access: true, funding: "byok", state: "active", balanceUsd: 0 });
+    await service.selectFunding(actor, "credits");
+    await expect(service.status(actor)).resolves.toMatchObject({ access: true, funding: "byok" });
     expect(paid.freePeriodEnded).toBeUndefined();
     await expect(spaceHasModelAccess(prisma, spaceId)).resolves.toBe(true);
     await expect(service.checkout(actor)).rejects.toMatchObject({ code: "CONFLICT" });

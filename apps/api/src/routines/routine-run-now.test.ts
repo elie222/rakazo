@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { routineSkillSnapshot } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterContext } from "../routes/context.js";
@@ -74,5 +75,30 @@ describe("findRoutineTestRun", () => {
     const db = { run: { findFirst } } as unknown as Pick<PrismaClient, "run">;
     await expect(findRoutineTestRun(db, actor, "routine-1", undefined)).resolves.toBeNull();
     expect(findFirst).not.toHaveBeenCalled();
+  });
+});
+
+it("keeps confirmed user skills independent of routine edits and rechecks plugin bodies", () => {
+  const skill = {
+    name: "audit",
+    source: "user" as const,
+    description: "Review",
+    content: "Inspect checksums",
+    readOnly: false,
+  };
+  const plugin = { ...skill, source: "plugin" as const, name: "reports", content: "Read reports" };
+  const shared = { ...plugin, organization: true, name: "team", content: "Read team updates" };
+  const skills = [skill, plugin, shared];
+  expect(routineSkillSnapshot("Run @team", skills)).toEqual({
+    prompt: expect.stringContaining(shared.content),
+    routinePromptPluginFree: true,
+  });
+  expect(routineSkillSnapshot("Run @audit", skills)).toEqual({
+    prompt: expect.stringContaining(skill.content),
+    routinePromptPluginFree: true,
+  });
+  expect(routineSkillSnapshot("Run @team and @reports", skills)).toEqual({
+    prompt: expect.stringContaining(plugin.content),
+    routinePromptPluginFree: false,
   });
 });

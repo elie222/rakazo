@@ -505,7 +505,7 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
             </View>
           </MenuView>
         ) : null}
-        {items && items.length >= VAULT_SEARCH_MIN_ITEMS ? (
+        {items && (items.length >= VAULT_SEARCH_MIN_ITEMS || query.trim()) ? (
           <ListSearchInput query={query} setQuery={setQuery} />
         ) : null}
         {kinds.length > 1 ? (
@@ -536,11 +536,19 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
                   key={item.name}
                   actions={[
                     ...(readable
-                      ? [{ id: "edit", title: t`Edit`, attributes: { disabled: pending } }]
+                      ? [
+                          {
+                            id: "edit",
+                            title: t`Edit`,
+                            image: "pencil" as const,
+                            attributes: { disabled: pending },
+                          },
+                        ]
                       : []),
                     {
                       id: "remove",
                       title: t`Remove`,
+                      image: "trash",
                       attributes: { destructive: true, disabled: pending },
                     },
                   ]}

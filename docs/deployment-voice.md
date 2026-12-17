@@ -5,9 +5,14 @@ optional, self-hosted operation. Members' explicit account connections, Space co
 an empty copy), and bot voice choices retain precedence. A broken member connection is not
 silently replaced with an operator-paid one. Device speech continues to run on the device.
 
-The existing call session still sends a recognized utterance through the normal thread/run path,
-then speaks its reply. Reasoning keeps its selected connection and funding source, tools and
-approvals. Speech costs are operator costs; this path never touches model-credit balances.
+Turn-based call sessions send a recognized utterance through the normal thread/run path, then speak
+its reply. When `DEPLOYMENT_VOICE` uses a realtime-capable provider (`google`, `openai`, `xai`, or
+an [opted-in compatible server](#self-hosted-realtime-calls)),
+sets `"allowUnmeteredUsage": true`, and prices `pricing.transcribe` in `"seconds"`, web and desktop
+calls can also open live speech-to-speech sessions over `/api/voice/live` (capped to
+`maxRequestMicros / microsPerUnit`, at most 10 minutes, and settled by elapsed seconds). Reasoning
+keeps its selected connection and funding source, tools and approvals. Speech costs are operator
+costs; this path never touches model-credit balances.
 
 ## Configure
 
@@ -47,7 +52,8 @@ spend cap: unexpectedly expensive requests are recorded in full and block furthe
 Configure a provider-side spend limit as well. Upload byte limits do not bound audio duration.
 
 `connection` uses the existing voice connection fields: `plaintext`, optional `baseUrl`,
-`sttBaseUrl`, `sttApiKey`, `ttsModel`, `sttModel`. For compatible servers, set the model fields to
+`sttBaseUrl`, `sttApiKey`, `ttsModel`, `sttModel` and `realtimeModel`. For compatible servers, set the
+speech and transcription model fields to
 match the pricing models. Endpoint fields require valid HTTP(S) URLs and a provider that
 supports custom endpoints; unsupported fields are rejected so consent names the actual recipient.
 Compatible connections require the main server URL; a separate recognition key requires its own
@@ -65,6 +71,12 @@ only with an operator process for importing cost evidence: every unmetered reque
 full reservation until reconciled and can exhaust the allowance after a few replies. Token-billed
 models also require that opt-in because this policy cannot price mixed token classes automatically.
 
+For Gemini transcription priced in seconds, the server estimates duration from the
+[audio token count](https://ai.google.dev/gemini-api/docs/audio) at 32 tokens per second.
+It excludes prompt text and saves the response ID when available. This estimates allowance
+use, not the provider invoice. Keep `allowUnmeteredUsage` enabled because a response can
+omit the audio breakdown. Missing or ambiguous counts retain the reservation.
+
 Endpoint/private-network restrictions remain in force. Keep server keys
 out of account settings, client configuration, repository files and logs. Use a dedicated speech
 service key, separate from reasoning credentials. No provider purchase or key retrieval is automated.
@@ -73,6 +85,34 @@ All operator-funded speech checks the member's recorded consent for the actual o
 recipient and current disclosure version in that Space before dispatch or allowance admission.
 Web, Electron and mobile ask through their voice disclosure. Automatic messaging voice-note
 transcription leaves the attachment without a transcript when that consent is absent.
+
+## Self-hosted realtime calls
+
+For a server that implements the OpenAI Realtime WebSocket protocol, use these fields in the
+`DEPLOYMENT_VOICE` example above. Keep the voice ID and pricing fields, and replace the example
+model IDs with ones your server accepts.
+
+```json
+{
+  "provider": "openai-compatible",
+  "allowUnmeteredUsage": true,
+  "connection": {
+    "baseUrl": "https://speech.example/v1",
+    "plaintext": "FAKE_SERVER_API_KEY",
+    "realtimeModel": "local-live"
+  }
+}
+```
+
+This opens `wss://speech.example/v1/realtime?model=local-live` with the main server's key.
+The server receives call audio, instructions and tools, and must accept `session.update`,
+24 kHz PCM audio, server voice activity detection and the configured voice and transcription
+model. A separate `sttBaseUrl` and `sttApiKey` apply only to recorded clips. Live usage uses the
+transcription rate in seconds and is recorded against the realtime model.
+
+Omit `realtimeModel` for servers that only implement HTTP speech and transcription. Personal
+Self-hosted connections keep using turn-based calls. The native OpenAI provider keeps its own
+endpoint.
 
 ## Allowance
 
@@ -117,3 +157,41 @@ pending/unresolved rows; they intentionally reduce available allowance until res
 A completed request whose settlement write fails still returns its audio or transcript. The error
 log identifies `speechCostId`, provider, operation and provider request ID (when available), so an
 operator can locate its pending row without transcript, audio or credentials in the log.
+
+## Ordered live voice backups
+
+The top-level provider is always first. To try OpenAI after Google, for example, add this
+field inside the existing secret `DEPLOYMENT_VOICE` JSON object with Google as primary.
+Append more entries in priority order. Replace the example key and illustrative rates
+with your own reviewed values. Deploy server support before adding the field.
+
+```json
+{
+  "liveFallbacks": [
+    {
+      "provider": "openai",
+      "connection": { "plaintext": "FAKE_BACKUP_API_KEY" },
+      "voiceId": "marin",
+      "pricing": {
+        "model": "gpt-realtime-2.1-mini",
+        "unit": "seconds",
+        "microsPerUnit": 100,
+        "maxRequestMicros": 60000,
+        "source": "https://pricing.example/live",
+        "version": "example-v1"
+      }
+    }
+  ]
+}
+```
+
+Each provider must be distinct and support realtime calls. Each backup uses its own
+live model, voice, server key and per-second estimate. On a rate limit or unavailable
+service during startup, the server tries approved backups in order. Each attempt reserves
+its own maximum against the same speech allowance. Explicit startup refusals and cancellations
+before dispatch release the reservation before another attempt. Failures with unknown usage
+retain their reservations. The connected session settles by elapsed time.
+
+A caller can decline a backup and still call. An established call stays on one service.
+Screen sharing, personal connections, dictation and read-aloud keep their existing routing.
+Omit the list or set it to `[]` to disable backups.

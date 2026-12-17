@@ -1,6 +1,7 @@
 import { DatePicker, Host } from "@expo/ui/swift-ui";
 import { accessibilityLabel, datePickerStyle, labelsHidden } from "@expo/ui/swift-ui/modifiers";
-import { dayOfLocalDate, localDateOfDay } from "../../lib/native/calendar-day";
+import { localDateOfDay } from "@rakazo/core";
+import { dayOfLocalDate } from "../../lib/native/calendar-day";
 import { useResolvedAppearance } from "../../lib/native/native";
 import type { SettingsDateRowProps } from "./settings-date-row-props";
 import { SettingsRow } from "./settings-group";

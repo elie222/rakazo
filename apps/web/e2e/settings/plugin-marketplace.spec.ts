@@ -163,6 +163,9 @@ test("Integrations installs a plugin, completes real broker OAuth against a fake
   await page.setViewportSize({ width: 390, height: 844 });
   const packs = skillsDialog.getByTestId("skill-packs");
   await packs.scrollIntoViewIfNeeded();
+  await expect(packs.getByText("last30days", { exact: true })).toBeVisible();
+  await expect(packs.getByText("Review Kit", { exact: true })).toHaveCount(0);
+  await skillsDialog.getByRole("textbox", { name: "Search skills" }).fill("Review");
   await expect(packs.getByText("Review Kit", { exact: true })).toBeVisible();
   expect(await packs.evaluate((grid) => getComputedStyle(grid).display)).toBe("grid");
   expect(
@@ -376,7 +379,9 @@ test("shows directly registered MCP servers in Integrations without catalog conn
   await mcpDialog.getByText("Available to", { exact: true }).waitFor();
   await mcpDialog.locator("#mcp-owner").click();
   await expect(page.getByRole("option", { name: "Just me", exact: true })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Example Team", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "Everyone in Example Team Organization", exact: true }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "integrations-organization-mcp-availability");
   await page.unrouteAll({ behavior: "wait" });
 });
@@ -439,7 +444,7 @@ test("integration fallback icons preserve non-BMP initials", async ({ page }, te
   await connected.click();
   const tile = dialog.getByTestId("connected-apps");
   await expect(tile.getByText("𠮷", { exact: true })).toBeVisible();
-  await tile.getByRole("button", { name: "Added", exact: true }).click();
+  await tile.getByRole("button", { name: "𠮷野", exact: true }).click();
   await expect(
     dialog.getByTestId("connection-detail").getByText("𠮷", { exact: true }),
   ).toBeVisible();
@@ -484,6 +489,9 @@ test("an app that is also a chat app here leads to messaging settings", async ({
 });
 
 test("Skills search explains an empty result", async ({ page }, testInfo) => {
+  await page.route("**/rpc/marketplace/skillDirectorySearch", (route) =>
+    route.fulfill({ json: { json: { results: [] } } }),
+  );
   await signup(page, `skills-search-${Date.now()}@rakazo.test`, "password12", "Skills Search");
   await completeOnboarding(page);
   await page.getByTestId("user-menu-trigger").click();

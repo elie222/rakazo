@@ -21,6 +21,12 @@ function setup() {
   const findFirst = vi.fn().mockResolvedValue(stored);
   const readStoppedFile = vi.fn().mockResolvedValue(new TextEncoder().encode("saved SECRET"));
   const readFile = vi.fn().mockResolvedValue(new TextEncoder().encode("live contents"));
+  const listStoppedFiles = vi
+    .fn()
+    .mockResolvedValue([{ path: "bots/bot-1/notes-SECRET.txt", kind: "file", size: 12 }]);
+  const listFiles = vi
+    .fn()
+    .mockResolvedValue([{ path: "bots/bot-1/live.txt", kind: "file", size: 4 }]);
   const get = vi.fn().mockResolvedValue(stored);
   const controller = new AbortController();
   const ctx = {
@@ -29,12 +35,17 @@ function setup() {
     run: { spaceId: "space-1" },
     computer: { stored, kind: stored.kind, mode: "team", lazy: {}, get },
     context: { signal: controller.signal },
-    deps: { prisma: { computer: { findFirst } }, sandbox: { readStoppedFile, readFile } },
+    deps: {
+      prisma: { computer: { findFirst } },
+      sandbox: { readStoppedFile, readFile, listStoppedFiles, listFiles },
+    },
     secrets: ["SECRET"],
   } as unknown as RunContext;
   const read = (path: string) =>
     fileTools.read_file!(ctx, { name: "read_file", args: { path } } as unknown as ToolCall);
-  return { read, readStoppedFile, get, findFirst, stored, controller };
+  const list = (path = "") =>
+    fileTools.list_files!(ctx, { name: "list_files", args: { path } } as unknown as ToolCall);
+  return { read, list, readStoppedFile, listStoppedFiles, get, findFirst, stored, controller };
 }
 
 describe("read_file with a suspended computer", () => {
@@ -105,6 +116,29 @@ describe("read_file with a suspended computer", () => {
       content: "live contents",
     });
     expect(findFirst).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledOnce();
+  });
+
+  it("lists files from the stopped disk without waking the computer", async () => {
+    const { list, listStoppedFiles, get, stored } = setup();
+    const result = await list("");
+    expect(listStoppedFiles).toHaveBeenCalledWith(
+      expect.objectContaining({ providerRef: stored.providerRef }),
+      "bots/bot-1",
+      expect.anything(),
+      expect.objectContaining({ savedAt: stored.homeRevisionAt }),
+    );
+    expect(result).toMatchObject({ path: "" });
+    expect(JSON.stringify(result)).not.toContain("SECRET");
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("falls back to live list_files when stopped listing returns undefined", async () => {
+    const { list, listStoppedFiles, get } = setup();
+    listStoppedFiles.mockResolvedValueOnce(undefined);
+    await expect(list("")).resolves.toMatchObject({
+      entries: [expect.objectContaining({ path: "live.txt" })],
+    });
     expect(get).toHaveBeenCalledOnce();
   });
 });
@@ -204,6 +238,8 @@ describe("show_products", () => {
       images: ["https://images.example.test/mug.png", "https://images.example.test/mug-2.png"],
       rating: 4.5,
       reviews: 12,
+      inStock: false,
+      variant: "Blue / M",
     };
     expect(
       await show([{ title: "Kettle", images: ["http://shop.example.test/kettle.png"] }, mug]),

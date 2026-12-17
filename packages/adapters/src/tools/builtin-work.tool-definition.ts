@@ -69,12 +69,13 @@ const scheduleTimingSpecs = {
   watch: {
     type: "object",
     description:
-      'Run on change. Quiet checks use no model. everyMinutes: 5–1440, default 15. No cron/every/startAt. files: computer paths. command: repeat a shell command in your folder without per-run approval. tool: read-only tool with args ({{today}} and {{today+2d}} work). http: public HTTPS GET without headers or redirects. mcp: use find_tool for schedule_events to discover event inputs. Watch one resource. For JSON lists, track names the identity then changed fields, e.g. ["id","modifiedTime"]. contains/where as for on, by item. Prefer tool/http for network checks.',
+      'Run on change. Quiet checks use no model. everyMinutes: 5–1440, default 15. No cron/every/startAt. files: computer paths. command: repeat a shell command in your folder without per-run approval. tool: read-only tool with args ({{today}} and {{today+2d}} work). http: public HTTPS GET without headers or redirects. mcp: use find_tool for schedule_events to discover event inputs. restock: product page url, optional variant; runs when back in stock. Watch one resource. For JSON lists, track names the identity then changed fields, e.g. ["id","modifiedTime"]. contains/where as for on, by item. Prefer tool/http for network checks.',
     properties: {
-      kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp"] },
+      kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp", "restock"] },
       paths: { type: "array", items: { type: "string" } },
       command: { type: "string" },
       url: { type: "string" },
+      variant: { type: "string" },
       tool: { type: "string" },
       args: { type: "object" },
       mcpEvent: mcpEventSpec,
@@ -446,7 +447,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "schedule_cancel",
     description:
-      "Cancel a schedule by routineId or exact name; another bot's by bot_id or exact bot_name.",
+      "Cancel by routineId or exact name; another bot's by bot_id or exact bot_name. Check the previous exchange first. If drafting a note asking someone to cancel, leave schedules untouched and return the note instead.",
     inputSchema: {
       type: "object",
       properties: {

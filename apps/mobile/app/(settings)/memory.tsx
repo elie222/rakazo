@@ -2,20 +2,19 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { NativeActionButton } from "../../components/native/native-action-button";
+import { RefreshControl, StyleSheet, Text } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { queryClient, rpcQuery } from "../../lib/query/query";
 
 /** The notes every bot in this space shares. A bot's own notes live in its chat settings. */
 export default function MemoryScreen() {
   const router = useRouter();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const read = rpcQuery("memory/list", { scope: "user" });
@@ -38,54 +37,44 @@ export default function MemoryScreen() {
   }
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
-      >
-        {!notes && !error ? (
-          <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-        ) : null}
-        {notes?.length === 0 ? (
-          <Text style={styles.secondary}>{t`Nothing remembered yet`}</Text>
-        ) : null}
-        {notes?.length ? (
-          <SettingsGroup>
-            {notes.map((note) => (
-              <SettingsRow
-                key={note.id}
-                accessibilityRole="button"
-                chevron="right"
-                onPress={() => router.push({ pathname: "/memory-note", params: { id: note.id } })}
-                title={note.path}
-              />
-            ))}
-          </SettingsGroup>
-        ) : null}
-        {error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
-        {error && !notes ? (
-          <NativeActionButton
-            fill={false}
-            label={t`Retry`}
-            // Back to the spinner while it reads again.
-            onPress={() => void queryClient.resetQueries({ queryKey: read.queryKey })}
-            prominence="secondary"
-          />
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+    <SettingsScreen
+      contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+    >
+      {!notes && !error ? <LoadingIndicator accessibilityLabel={t`Loading…`} /> : null}
+      {notes?.length === 0 ? (
+        <Text style={styles.secondary}>{t`Nothing remembered yet`}</Text>
+      ) : null}
+      {notes?.length ? (
+        <SettingsGroup>
+          {notes.map((note) => (
+            <SettingsRow
+              key={note.id}
+              accessibilityRole="button"
+              chevron="right"
+              onPress={() => router.push({ pathname: "/memory-note", params: { id: note.id } })}
+              title={note.path}
+            />
+          ))}
+        </SettingsGroup>
+      ) : null}
+      {error && !notes ? (
+        <LoadFailure
+          message={error}
+          // Back to the spinner while it reads again.
+          onRetry={() => void queryClient.resetQueries({ queryKey: read.queryKey })}
+        />
+      ) : error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+    </SettingsScreen>
   );
 }
 
 function createStyles() {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { padding: 20, gap: 16 },
     secondary: { color: native.secondaryLabel, fontSize: 15 },
     error: { color: mobileTokens().destructive, fontSize: 13 },

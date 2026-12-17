@@ -294,3 +294,28 @@ it("lists a trigger's field conditions in its card and removes one", async () =>
   await act(async () => button(`Remove the condition data.status has "past_due"`).click());
   expect(latestDraft.eventWhere).toEqual({ webhook: {} });
 });
+
+it("edits a restock watch's page and variant and shows what its last check saw", async () => {
+  await render({
+    ...routine,
+    watch: {
+      kind: "restock",
+      url: "https://shop.example.com/item",
+      variant: "Blue / M",
+      everyMinutes: 15,
+      loud: false,
+    },
+    watchState: {
+      checkedAt: "2026-03-01T12:00:00.000Z",
+      outcome: "unchanged",
+      fingerprint: "f",
+      detail: null,
+      restock: { availability: "unavailable", lastKnownAvailability: "unavailable", price: "$199" },
+    },
+  });
+  const status = host.querySelector('[data-testid="routine-watch-status"]')?.textContent;
+  expect(status).toMatch(/^Last check .+: Out of stock, \$199$/);
+  expect(host.textContent).toContain("Variant (optional)");
+  expect(host.textContent).not.toContain("Fields to compare");
+  expect(watchFromDraft(latestDraft.watch!)).toHaveProperty("watch.variant", "Blue / M");
+});

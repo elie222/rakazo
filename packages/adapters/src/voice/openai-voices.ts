@@ -1,0 +1,89 @@
+import type { VoiceInfo } from "@rakazo/adapter-kit";
+
+const DEFAULT_VOICE = "marin";
+
+/** Voices only the speech endpoint has. */
+const SPEECH_ONLY = new Set(["fable", "onyx", "nova"]);
+
+/** Voices of the speech endpoint. */
+export const OPENAI_VOICES: VoiceInfo[] = [
+  { id: "alloy", label: "Alloy", description: "Neutral" },
+  { id: "ash", label: "Ash", description: "Clear" },
+  { id: "ballad", label: "Ballad", description: "Warm" },
+  { id: "cedar", label: "Cedar" },
+  { id: "coral", label: "Coral", description: "Bright" },
+  { id: "echo", label: "Echo", description: "Even" },
+  { id: "fable", label: "Fable", description: "Narrative" },
+  { id: "marin", label: "Marin" },
+  { id: "onyx", label: "Onyx", description: "Deep" },
+  { id: "nova", label: "Nova", description: "Energetic" },
+  { id: "sage", label: "Sage", description: "Calm" },
+  { id: "shimmer", label: "Shimmer", description: "Soft" },
+  { id: "verse", label: "Verse", description: "Expressive" },
+];
+
+/** Voices of GPT Realtime, all of which the speech endpoint has too. */
+export const OPENAI_REALTIME_VOICES = OPENAI_VOICES.filter(({ id }) => !SPEECH_ONLY.has(id));
+
+/** Voices only GPT Live speaks. */
+const LIVE_ONLY_VOICES: VoiceInfo[] = [
+  { id: "pearl", label: "Pearl" },
+  { id: "quartz", label: "Quartz", description: "Australian" },
+  { id: "ripple", label: "Ripple", description: "Australian" },
+  { id: "halo", label: "Halo", description: "British" },
+  { id: "vesper", label: "Vesper", description: "British" },
+  { id: "willow", label: "Willow", description: "Irish" },
+  { id: "stone", label: "Stone", description: "Irish" },
+  { id: "gleam", label: "Gleam", description: "North American" },
+  { id: "meridian", label: "Meridian", description: "North American" },
+  { id: "delta", label: "Delta", description: "Southern US" },
+  { id: "cinder", label: "Cinder", description: "Southern US" },
+  { id: "beacon", label: "Beacon", description: "Filipino" },
+  { id: "bossa", label: "Bossa", description: "Brazilian Portuguese" },
+  { id: "tempo", label: "Tempo", description: "Brazilian Portuguese" },
+  { id: "calandria", label: "Calandria", description: "Argentine Spanish" },
+  { id: "compas", label: "Compás", description: "Argentine Spanish" },
+  { id: "hornero", label: "Hornero", description: "Argentine Spanish" },
+  { id: "luciernaga", label: "Luciérnaga", description: "Mexican Spanish" },
+  { id: "destello", label: "Destello", description: "Mexican Spanish" },
+  { id: "nuri", label: "Nuri", description: "German" },
+  { id: "juni", label: "Juni", description: "German" },
+  { id: "flitz", label: "Flitz", description: "German" },
+  { id: "brise", label: "Brise", description: "French" },
+  { id: "sillage", label: "Sillage", description: "French" },
+  { id: "nira", label: "Nira", description: "Hindi" },
+  { id: "harema", label: "Harema", description: "Japanese" },
+  { id: "shida", label: "Shida", description: "Japanese" },
+  { id: "noeul", label: "Noeul", description: "Korean" },
+];
+
+export const OPENAI_LIVE_VOICES = [...OPENAI_REALTIME_VOICES, ...LIVE_ONLY_VOICES];
+
+/** Voices of GPT Live on a ChatGPT sign-in, the default one first. */
+export const CHATGPT_LIVE_VOICES: VoiceInfo[] = [
+  { id: "cove", label: "Cove", description: "Direct" },
+  { id: "arbor", label: "Arbor", description: "Easygoing" },
+  { id: "breeze", label: "Breeze", description: "Animated" },
+  { id: "ember", label: "Ember", description: "Confident" },
+  { id: "juniper", label: "Juniper", description: "Upbeat" },
+  { id: "maple", label: "Maple", description: "Cheerful" },
+  { id: "sol", label: "Sol", description: "Relaxed" },
+  { id: "spruce", label: "Spruce", description: "Calm" },
+  { id: "vale", label: "Vale", description: "Bright" },
+];
+
+/** The wanted voice when `voices` has it, else the model's default one. */
+export function openAIVoice(
+  wanted: string | undefined,
+  voices: VoiceInfo[],
+  fallback = DEFAULT_VOICE,
+): string {
+  return voices.some(({ id }) => id === wanted) ? wanted! : fallback;
+}
+
+/** Stands in for a voice only GPT Live has; any other id is the speech endpoint's to judge. */
+export function openAISpeechVoice(wanted: string): string {
+  return [...LIVE_ONLY_VOICES, ...CHATGPT_LIVE_VOICES].some(({ id }) => id === wanted)
+    ? DEFAULT_VOICE
+    : wanted;
+}

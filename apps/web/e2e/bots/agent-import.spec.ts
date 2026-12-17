@@ -589,6 +589,73 @@ test("imports every Bot in a Grok Bot export at once", async ({ page }) => {
   expect(routines.every((routine) => !routine.active)).toBe(true);
 });
 
+test("restores explicit groups and opt-in workspace files from a Grok Bot export", async ({
+  page,
+}, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `grok-groups-${stamp}@rakazo.test`, "password12", "Grok Team User");
+  await completeOnboarding(page);
+  await page.goto("/app");
+  await page.waitForURL(/\/app\/[^/]+$/);
+
+  const panel = await openImport(page);
+  await origin(panel, "Grok Bot").click();
+  const grok = panel.getByTestId("agent-import-grok");
+  const exportDoc = JSON.stringify(
+    {
+      format: "grok-bot-export",
+      version: 1,
+      bots: [
+        {
+          export_id: "ada-1",
+          name: "Ada",
+          instructions: "Lead ops.",
+          workspace_files: [{ path: "docs/runbook.md", content: "# Runbook\nCheck alerts.\n" }],
+        },
+        { export_id: "ben-2", name: "Ben", instructions: "Design review." },
+      ],
+      groups: [{ export_id: "g-ops", name: "Ops Team", members: ["ada-1", "ben-2"] }],
+    },
+    null,
+    2,
+  );
+  await grok.getByRole("textbox", { name: "Paste the reply" }).fill(exportDoc);
+  await grok.getByRole("button", { name: "Continue" }).click();
+  await expect(grok.getByTestId("agent-import-grok-groups")).toContainText("Ops Team");
+  await captureScreenshot(page, testInfo, "agent-import-grok-groups");
+
+  await clickAndWaitForRpc(
+    page,
+    grok.getByRole("button", { name: "Review Ada" }),
+    "bots/importPreview",
+  );
+  const preview = panel.getByTestId("agent-import-preview");
+  const wsSection = preview.getByTestId("agent-import-workspace-files");
+  await expect(wsSection).toContainText("0 of 1");
+  await captureScreenshot(page, testInfo, "agent-import-grok-workspace-files");
+  await wsSection.getByRole("checkbox", { name: "docs/runbook.md" }).check();
+  await clickAndWaitForRpc(
+    page,
+    panel.getByRole("button", { name: "Create", exact: true }),
+    "bots/importCreate",
+  );
+
+  // Back in the picker with Ada imported: import Ben and restore Ops Team.
+  await clickAndWaitForRpc(
+    page,
+    grok.getByRole("button", { name: "Import 1 Bot" }),
+    "bots/importGroups",
+  );
+  await expect(page.getByPlaceholder("Message Ada")).toBeVisible();
+  const groups = await rpc<{ name: string; members: { name: string }[] }[]>(
+    page,
+    "groups/list",
+    {},
+  );
+  const ops = groups.find((group) => group.name === "Ops Team");
+  expect(ops?.members.map((member) => member.name)).toEqual(["Ada", "Ben"]);
+});
+
 test("imports bots from their Rakazo exports", async ({ page, browser }, testInfo) => {
   const stamp = Date.now();
   // Bots set up and exported in another account, as a bot's Export saves them.

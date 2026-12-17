@@ -5,6 +5,7 @@ import type {
   ToolSearchResult,
 } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
+import { DEV_SANDBOX_TOOL } from "../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../meetings/meeting-chat.tool-definition.js";
 import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import { bridgeToolDefinitions } from "./builtin.tool-definition.js";
@@ -51,11 +52,14 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "request_secret",
   "connect_app",
   "run_subagent",
+  "stop_subagent",
   "message_bot",
+  "handoff_to_bot",
   "skill_read",
   "update_bot",
   "update_preferences",
   "remember",
+  "read_memory_archive",
   "suggest_team_learning",
   "save_memory",
   "recall_memory",
@@ -75,6 +79,7 @@ const FLEET_NAMES: ReadonlySet<string> = new Set(FLEET_TOOL_NAMES);
 
 const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
   ["secrets", (name) => name.includes("secret") || name.includes("credential")],
+  ["approvals", (name) => name.includes("approval")],
   ["bots", (name) => FLEET_NAMES.has(name) || name.endsWith("_bot") || name === "post_to_group"],
   [
     "tasks",
@@ -82,6 +87,7 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
       /^(scratchpad_|ticket_)/.test(name) || ["board_tickets", "task_catalog"].includes(name),
   ],
   ["skills", (name) => name.startsWith("skill_")],
+  ["collections", (name) => name.includes("collection")],
   ["calendar", (name) => /calendar|reminder/.test(name)],
   ["schedules", (name) => name.startsWith("schedule_")],
   ["memory", (name) => name.includes("memory")],
@@ -91,6 +97,7 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
       name.startsWith("generate_") || ["render_plot", "show_products", "save_page"].includes(name),
   ],
   ["cloud agents", (name) => name.startsWith("cloud_agent_")],
+  ["sandboxes", (name) => name === DEV_SANDBOX_TOOL],
   ["purchases", (name) => name.includes("purchase") || name === "paid_request"],
   ["email", (name) => name.includes("email")],
   ["phone calls", (name) => name === "place_call" || name === "read_phone_call"],
@@ -105,8 +112,13 @@ export function partitionTools(tools: readonly ConnectorTool[]): {
   listed: ConnectorTool[];
   deferred: ConnectorTool[];
 } {
-  const deferred = tools.filter((tool) => isDeferredTool(tool.name));
-  const listed = tools.filter((tool) => !isDeferredTool(tool.name));
+  const deferred: ConnectorTool[] = [];
+  const listed: ConnectorTool[] = [];
+  for (const tool of tools) {
+    if (isDeferredTool(tool.name) || (tool.deferred && BUILTIN_AGENT_TOOL_NAMES.has(tool.name)))
+      deferred.push(tool);
+    else listed.push(tool);
+  }
   const canSearchPaid = listed.some((tool) => tool.name === "service_call");
   if (!deferred.length && !canSearchPaid) return { listed, deferred };
 

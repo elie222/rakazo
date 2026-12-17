@@ -10,7 +10,7 @@ import { useLiveStream, useRosterSignals, useSpaceChanges } from "./roster-signa
 const streams = vi.hoisted(
   () =>
     [] as Array<{
-      signal: () => void;
+      signal: (chatOnly?: boolean) => void;
       change: (kind: string) => void;
       organizations: () => void;
       end: () => void;
@@ -56,7 +56,7 @@ vi.mock("react-native", () => ({
 
 vi.mock("./api-live", () => ({
   subscribeRosterSignals: (
-    onSignal: () => void,
+    onSignal: (chatOnly?: boolean) => void,
     signal: AbortSignal,
     onSpaceChange: (kind: string) => void,
     onOrganizationsChange: () => void,
@@ -118,15 +118,21 @@ describe("useRosterSignals", () => {
     vi.unstubAllGlobals();
   });
 
-  it("forwards roster and run signals to the paired watch without starting another stream", () => {
+  it("forwards roster and run signals to the paired watch without starting another stream", async () => {
     act(() => root.render(<Stream />));
     expect(streams).toHaveLength(1);
     act(() => streams[0]?.change("routines"));
     expect(watch.invalidateWatchChat).not.toHaveBeenCalled();
     act(() => streams[0]?.change("runs"));
     expect(watch.invalidateWatchChat).toHaveBeenCalledOnce();
-    act(() => streams[0]?.signal());
+    const key = ["scope", "spaces/members/list", {}];
+    queryClient.setQueryData(key, {});
+    await act(async () => streams[0]!.signal(true));
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+    await act(async () => streams[0]!.signal());
     expect(watch.invalidateWatchChat).toHaveBeenLastCalledWith("roster");
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    queryClient.clear();
   });
 
   it("reads once when shown, then on every signal and never on a timer", async () => {
@@ -170,15 +176,23 @@ describe("useRosterSignals", () => {
 
   it("re-reads organizations on their signal", async () => {
     await act(async () => root.render(<Stream />));
+    const key = ["scope", "spaces/members/list", {}];
+    queryClient.setQueryData(key, {});
     await act(async () => streams[0]!.organizations());
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    queryClient.clear();
     expect(organizations.refreshOrganizationReads).toHaveBeenCalledOnce();
   });
 
-  it("re-reads the vault and its provider logins on a vault signal", async () => {
-    const reads = ["vault/list", "credentialProviders/status", "credentialProviders/logins"];
+  it.each([
+    ["vault", ["vault/list", "credentialProviders/status", "credentialProviders/logins"]],
+    ["preferences", ["botAvatars/generation"]],
+    ["integrationInventory", ["organizations/integrations"]],
+    ["capabilities", ["botAvatars/generation"]],
+  ] as const)("refreshes affected reads on a %s signal", async (kind, reads) => {
     for (const proc of reads) queryClient.setQueryData(["scope", proc, {}], []);
     await act(async () => root.render(<Stream />));
-    await act(async () => streams[0]!.change("vault"));
+    await act(async () => streams[0]!.change(kind));
     for (const proc of reads)
       expect(queryClient.getQueryState(["scope", proc, {}])?.isInvalidated, proc).toBe(true);
     queryClient.clear();

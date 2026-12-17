@@ -153,29 +153,4 @@ export function computeDAGLayout(
   );
 }
 
-type SourceRecord = {
-  value: unknown;
-  asOf?: string;
-  fresh: false;
-  updating: false;
-  error?: string;
-};
-
-/**
- * Live sources are not offered yet: a page that declares them gets its bundled snapshot back,
- * labelled as not fresh, so pages written for them still render.
- */
-export function useSource(id: string): SourceRecord {
-  const declared = (globalThis as { __rakazoPageSources?: Record<string, unknown> })
-    .__rakazoPageSources;
-  if (!declared || !Object.hasOwn(declared, id)) {
-    throw new Error(`useSource("${id}"): this page declares no source with that id.`);
-  }
-  const record = declared[id] as { value?: unknown; snapshot?: unknown; asOf?: string } | null;
-  return {
-    value: record && typeof record === "object" ? (record.value ?? record.snapshot) : record,
-    asOf: record && typeof record === "object" ? record.asOf : undefined,
-    fresh: false,
-    updating: false,
-  };
-}
+export { useSource } from "./source.js";

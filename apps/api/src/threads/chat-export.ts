@@ -15,7 +15,8 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import { historyMessageText } from "@rakazo/db";
 import { FOCUS_DISMISSED_ANSWER_ID } from "../account/onboarding.js";
-import { loadAllMessages } from "./thread-message-pages.js";
+import { exportBudget } from "../http/export-budget.js";
+import { exportMessagePages } from "./thread-message-pages.js";
 import type { ThreadTarget } from "./thread-target.js";
 
 const EXPORT_MESSAGE_PAGE_SIZE = 500;
@@ -34,8 +35,10 @@ export function chatExportFileName(name: string): string {
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
+    .replace(/^-+/, "")
+    .slice(0, 80)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .replace(/-+$/, "");
   return slug ? `${slug}-chat.md` : "chat.md";
 }
 
@@ -137,6 +140,7 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
       .map((line) => `- ${line}`)
       .join("\n"),
   ],
+  point_source: (block) => [titled("↖", `${block.app}: ${block.label}`)],
   page: (block) => [titled("📄", block.title)],
   chart: (block) => [titled("📊", block.name)],
   skill_draft: (block) => [titled("📋", block.name, block.status), block.goal],
@@ -168,6 +172,7 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   image: omitted,
   // Work in progress and tool views: their outcome is in the reply.
   progress: omitted,
+  thinking: omitted,
   steps: omitted,
   computer: omitted,
   app: omitted,
@@ -203,7 +208,15 @@ export function chatMarkdown(
   messages: readonly ThreadMessage[],
   botName: (botId: string | undefined) => string | undefined,
 ): string {
-  const sections = messages.flatMap((message) => {
+  return renderChat(title, chatSections(messages, botName));
+}
+
+function chatSections(
+  messages: readonly ThreadMessage[],
+  botName: (botId: string | undefined) => string | undefined,
+  spend?: (section: string) => void,
+) {
+  return messages.flatMap((message) => {
     if (isDeliveryMessage(message.blocks) || isPeerReceiptBlocks(message.blocks)) return [];
     const text = message.blocks.map(blockMarkdown).filter(Boolean).join("\n\n");
     const files = message.blocks.flatMap((block) =>
@@ -212,10 +225,15 @@ export function chatMarkdown(
     if (!text && files.length === 0) return [];
     const sender = (message.role === "user" ? message.author?.name : botName(message.botId)) ?? "—";
     const time = `${message.createdAt.slice(0, 16).replace("T", " ")} UTC`;
-    return [
-      [`**${oneLine(sender)}** · ${time}`, text, files.join("\n")].filter(Boolean).join("\n\n"),
-    ];
+    const section = [`**${oneLine(sender)}** · ${time}`, text, files.join("\n")]
+      .filter(Boolean)
+      .join("\n\n");
+    spend?.(section);
+    return [section];
   });
+}
+
+function renderChat(title: string, sections: string[]) {
   return `${[`# ${oneLine(title)}`, ...sections].join("\n\n")}\n`;
 }
 
@@ -224,35 +242,52 @@ function oneLine(text: string): string {
 }
 
 /** The chat the target names, as its Markdown file. The caller has already checked it can read it. */
-export async function exportChat(prisma: PrismaClient, spaceId: string, target: ThreadTarget) {
+export async function exportChat(
+  prisma: PrismaClient,
+  spaceId: string,
+  target: ThreadTarget,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
   const title = target.kind === "bot" ? target.bot.name : target.groupName;
   if (
     (await prisma.message.count({ where: { threadId: target.threadId } })) > EXPORT_MAX_MESSAGES
   ) {
     throw new ChatTooLongError();
   }
-  const messages = await loadAllMessages(prisma, target.threadId, EXPORT_MESSAGE_PAGE_SIZE, {
-    includePeerRuns: false,
-  });
-  const names = new Map(
-    (
-      await prisma.bot.findMany({
-        where: {
-          spaceId,
-          id: { in: [...new Set(messages.flatMap((m) => (m.botId ? [m.botId] : [])))] },
-        },
+  const { spend } = exportBudget(MAX_RPC_RESPONSE_BYTES, () => new ChatTooLongError());
+  const names = new Map<string, string | undefined>();
+  const pages: string[][] = [];
+  for await (const messages of exportMessagePages(
+    prisma,
+    target.threadId,
+    EXPORT_MESSAGE_PAGE_SIZE,
+    { format: "markdown", signal },
+  )) {
+    const ids = new Set<string>();
+    for (const message of messages) {
+      if (message.botId && !names.has(message.botId)) ids.add(message.botId);
+    }
+    if (ids.size) {
+      const bots = await prisma.bot.findMany({
+        where: { spaceId, id: { in: [...ids] } },
         select: { id: true, name: true },
-      })
-    ).map((bot) => [bot.id, bot.name]),
-  );
-  const file = {
-    fileName: chatExportFileName(title),
-    markdown: chatMarkdown(
-      title,
+      });
+      signal?.throwIfAborted();
+      for (const id of ids) names.set(id, undefined);
+      for (const bot of bots) names.set(bot.id, bot.name);
+    }
+    const sections = chatSections(
       messages,
       (botId) =>
         (botId ? names.get(botId) : undefined) ?? (target.kind === "bot" ? title : undefined),
-    ),
+      spend,
+    );
+    pages.push(sections);
+  }
+  const file = {
+    fileName: chatExportFileName(title),
+    markdown: renderChat(title, pages.reverse().flat()),
   };
   // Measured as the RPC body carries it: JSON escapes grow the Markdown past its own byte length.
   if (Buffer.byteLength(JSON.stringify({ json: file })) > MAX_RPC_RESPONSE_BYTES) {

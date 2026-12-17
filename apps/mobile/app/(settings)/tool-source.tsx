@@ -2,19 +2,20 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text } from "react-native";
+import { Alert, StyleSheet, Text } from "react-native";
 import { sourceKindLabel } from "../../components/integrations/connected-apps";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
 import {
   reachesOtherSpaces,
   SpaceAvailabilityPicker,
   useOwnSpaces,
 } from "../../components/settings/space-availability";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -23,7 +24,6 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 export default function ToolSourceScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const installsRead = rpcQuery("capabilities/list");
@@ -68,13 +68,9 @@ export default function ToolSourceScreen() {
   }
 
   return (
-    <ScrollView
-      style={[styles.screen, sideInsets]}
-      contentContainerStyle={styles.content}
-      contentInsetAdjustmentBehavior="automatic"
-    >
+    <SettingsScreen contentContainerStyle={styles.content}>
       {!source && installs.isFetching ? (
-        <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
+        <LoadingIndicator accessibilityLabel={t`Loading…`} />
       ) : null}
       {source ? (
         <>
@@ -101,13 +97,12 @@ export default function ToolSourceScreen() {
           {error}
         </Text>
       ) : null}
-    </ScrollView>
+    </SettingsScreen>
   );
 }
 
 function createStyles() {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { padding: 16, gap: 20 },
     error: { color: mobileTokens().destructive, fontSize: 13 },
   });

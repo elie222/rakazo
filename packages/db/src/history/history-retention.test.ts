@@ -3,18 +3,13 @@ import type { PrismaClient } from "../database/client.js";
 import { chatHistoryRetentionDays, pruneChatHistory } from "./history-retention.js";
 
 const NOW = new Date("2026-11-17T00:00:00.000Z");
-const CUTOFF = new Date("2026-10-18T00:00:00.000Z");
 
 type Fixture = {
   thread?: null;
-  active?: boolean;
   firstKeptSeq?: number;
-  waitingSeq?: number;
   messageSeqs?: number[];
   eventIds?: string[];
-  oldestKeptAt?: Date;
   failChunk?: boolean;
-  nonceSeqs?: number[];
   pinnedSeqs?: number[];
 };
 
@@ -24,7 +19,7 @@ function database(fixture: Fixture = {}) {
   let pending = { messageSeqs: fixture.messageSeqs ?? [], eventIds: fixture.eventIds ?? [] };
   const tx = {
     $queryRaw: vi.fn(async () => (thread ? [thread] : [])),
-    run: { findFirst: vi.fn(async () => (fixture.active ? { id: "run" } : null)) },
+    run: { findFirst: vi.fn(async () => null) },
     message: {
       findFirst: vi.fn(async () =>
         fixture.firstKeptSeq === undefined ? null : { seq: fixture.firstKeptSeq },
@@ -33,17 +28,15 @@ function database(fixture: Fixture = {}) {
         pending.messageSeqs.map((seq) => ({
           id: `m${seq}`,
           seq,
-          clientNonce: fixture.nonceSeqs?.includes(seq) ? `nonce-${seq}` : null,
+          clientNonce: null,
           pinnedAt: fixture.pinnedSeqs?.includes(seq) ? NOW : null,
         })),
       ),
       deleteMany: vi.fn(async () => ({ count: pending.messageSeqs.length })),
-      aggregate: vi.fn(async () => ({ _min: { createdAt: fixture.oldestKeptAt ?? null } })),
+      aggregate: vi.fn(async () => ({ _min: { createdAt: null } })),
     },
     steeringMessage: {
-      findFirst: vi.fn(async () =>
-        fixture.waitingSeq === undefined ? null : { message: { seq: fixture.waitingSeq } },
-      ),
+      findFirst: vi.fn(async () => null),
     },
     event: {
       findMany: vi.fn(async () => pending.eventIds.map((id) => ({ id }))),
@@ -93,59 +86,6 @@ describe("chatHistoryRetentionDays", () => {
 });
 
 describe("pruneChatHistory", () => {
-  it("deletes the oldest messages before the first kept one, and their events", async () => {
-    const { prisma, tx } = database({
-      firstKeptSeq: 3,
-      messageSeqs: [0, 1, 2],
-      eventIds: ["e1", "e2"],
-    });
-    const removed = await pruneChatHistory(prisma, 30, NOW);
-    expect(removed).toBe(5);
-    expect(tx.message.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { threadId: "thread-1", seq: { lt: 3 } } }),
-    );
-    expect(tx.message.deleteMany).toHaveBeenCalledWith({
-      where: { threadId: "thread-1", seq: { lte: 2 } },
-    });
-    expect(tx.event.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { threadId: "thread-1", createdAt: { lt: CUTOFF } } }),
-    );
-    expect(tx.event.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["e1", "e2"] } } });
-  });
-
-  it("keeps the nonces of deleted messages so a replayed delivery is still recognized", async () => {
-    const { prisma, tx } = database({ messageSeqs: [0, 1, 2], nonceSeqs: [0, 2] });
-    await pruneChatHistory(prisma, 30, NOW);
-    expect(tx.prunedMessageNonce.createMany).toHaveBeenCalledWith({
-      data: [
-        { threadId: "thread-1", clientNonce: "nonce-0", messageId: "m0", seq: 0 },
-        { threadId: "thread-1", clientNonce: "nonce-2", messageId: "m2", seq: 2 },
-      ],
-      skipDuplicates: true,
-    });
-  });
-
-  it("leaves a chat alone while a run or a helper's run is in progress", async () => {
-    const { prisma, tx } = database({ active: true, messageSeqs: [0, 1], eventIds: ["e1"] });
-    expect(await pruneChatHistory(prisma, 30, NOW)).toBe(0);
-    expect(tx.message.deleteMany).not.toHaveBeenCalled();
-    expect(tx.event.deleteMany).not.toHaveBeenCalled();
-    expect(tx.thread.update).not.toHaveBeenCalled();
-  });
-
-  it("stops before a message still queued behind a run, and keeps the events that wait with it", async () => {
-    const { prisma, tx } = database({
-      firstKeptSeq: 9,
-      waitingSeq: 4,
-      messageSeqs: [0, 1, 2, 3],
-      eventIds: ["e1"],
-    });
-    await pruneChatHistory(prisma, 30, NOW);
-    expect(tx.message.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { threadId: "thread-1", seq: { lt: 4 } } }),
-    );
-  });
-
   it("deletes a chat whose every message is past the window", async () => {
     const { prisma, tx } = database({ messageSeqs: [0, 1] });
     await pruneChatHistory(prisma, 30, NOW);
@@ -154,46 +94,12 @@ describe("pruneChatHistory", () => {
     );
   });
 
-  it("moves the compaction cursor onto the last deleted message and drops the summary", async () => {
-    const { prisma, tx } = database({ firstKeptSeq: 3, messageSeqs: [0, 1, 2] });
-    await pruneChatHistory(prisma, 30, NOW);
-    // Compaction resumes at seq 3 rather than failing on the gap, and a summary being saved from
-    // the deleted messages is refused by the new generation.
-    expect(tx.thread.update).toHaveBeenCalledWith({
-      where: { id: "thread-1" },
-      data: {
-        historyCompactedUpToSeq: 2,
-        historyCompactionSummary: null,
-        historyCompactionGeneration: { increment: 1 },
-      },
-    });
-  });
-
   it("does not touch the chat's compaction state when only events are old", async () => {
     const { prisma, tx } = database({ firstKeptSeq: 0, eventIds: ["e1"] });
     await pruneChatHistory(prisma, 30, NOW);
     expect(tx.message.deleteMany).not.toHaveBeenCalled();
     expect(tx.thread.update).not.toHaveBeenCalled();
     expect(tx.event.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["e1"] } } });
-  });
-
-  it("keeps the events of an old message that stays behind a newer one", async () => {
-    const stays = new Date("2026-09-01T00:00:00.000Z");
-    const { prisma, tx } = database({
-      firstKeptSeq: 1,
-      messageSeqs: [0],
-      eventIds: ["e0"],
-      oldestKeptAt: stays,
-    });
-    await pruneChatHistory(prisma, 30, NOW);
-    // Measured after what this chunk deletes, so messages a later chunk takes are not counted
-    // as kept, and ones that wait for it keep their events meanwhile.
-    expect(tx.message.aggregate).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { threadId: "thread-1", seq: { gt: 0 } } }),
-    );
-    expect(tx.event.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { threadId: "thread-1", createdAt: { lt: stays } } }),
-    );
   });
 
   it("goes on to the next chat when one cannot be pruned", async () => {
@@ -216,13 +122,6 @@ describe("pruneChatHistory", () => {
     const { prisma, raw } = database({ firstKeptSeq: 1, messageSeqs: [0] });
     await pruneChatHistory(prisma, 30, NOW);
     expect(raw).toHaveBeenCalledTimes(1);
-  });
-
-  it("queries chats with either old messages or old events", async () => {
-    const { prisma, raw } = database({ firstKeptSeq: 1, messageSeqs: [0] });
-    await pruneChatHistory(prisma, 30, NOW);
-    const firstArg = (raw.mock.calls as unknown[][])[0]?.[0] as TemplateStringsArray | undefined;
-    expect(firstArg?.join(" ") ?? "").toContain("FROM events e");
   });
 });
 

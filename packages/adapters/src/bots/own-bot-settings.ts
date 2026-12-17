@@ -201,7 +201,10 @@ export async function listDefaultVoices(
     plaintext,
     context.signal,
   );
-  return provider.listVoices(apiKey, context, { model: credential.speechModel || undefined });
+  return provider.listVoices(apiKey, context, {
+    model: credential.speechModel || undefined,
+    realtimeModel: credential.realtimeModel || undefined,
+  });
 }
 
 const VOICES_SHOWN = 10;

@@ -15,6 +15,7 @@ it.each([
   ["When something changes", { watch: emptyWatchDraft() }],
   ["Email", { emailSenders: "owner" }],
   ["Slack message", { messageProvider: "slack" }],
+  ["Microsoft Teams message", { messageProvider: "teams" }],
   ["Git event", { githubEnabled: true }],
   ["Webhook", { webhookEnabled: true }],
 ])(
@@ -30,7 +31,7 @@ it.each([
           draft={draft}
           onChange={onChange}
           fieldId="routine"
-          messageProviders={["slack"]}
+          messageProviders={["slack", "teams"]}
           emailAvailable
           webhookConfigured
           onEnsureWebhook={async () => undefined}
@@ -49,3 +50,31 @@ it.each([
     await act(async () => root.unmount());
   },
 );
+
+it("offers one disabled chat message trigger when no chat app is enabled", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () =>
+    root.render(
+      <AddTriggerMenu
+        draft={emptyRoutineDraftState()}
+        onChange={vi.fn()}
+        fieldId="routine"
+        messageProviders={[]}
+        emailAvailable
+        webhookConfigured
+        onEnsureWebhook={async () => undefined}
+      />,
+    ),
+  );
+  const button = [...document.querySelectorAll("button")].find((node) =>
+    node.textContent?.includes("Add trigger"),
+  )!;
+  await act(async () => button.click());
+  const messageItems = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
+    (node) => node.textContent?.includes("message"),
+  );
+  expect(messageItems.map((node) => node.textContent)).toEqual(["Chat message"]);
+  expect(messageItems[0]?.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => root.unmount());
+});

@@ -4,13 +4,14 @@ import { deferred } from "@rakazo/core/test-async";
 import type * as Db from "@rakazo/db";
 import {
   claimOrganizationForDeletion,
+  claimSpacesLeavingWithAccount,
   deleteClaimedSpace,
   recordAuditEvent,
   releaseOrganizationDeletionClaim,
   setOrganizationDeletionLease,
 } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deleteOrganization } from "./account-deletion.js";
+import { deleteAccountContent, deleteOrganization } from "./account-deletion.js";
 
 vi.mock("@rakazo/adapters", async (importOriginal) => ({
   ...(await importOriginal<typeof Adapters>()),
@@ -27,6 +28,12 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   deleteEmptyOrganization: vi.fn(async () => undefined),
   releaseOrganizationDeletionClaim: vi.fn(async () => undefined),
   recordAuditEvent: vi.fn(async () => undefined),
+  assertNoOwnedOrganizationWithMembers: vi.fn(async () => undefined),
+  claimSpacesLeavingWithAccount: vi.fn(),
+  deletePageShareSecrets: vi.fn(async () => []),
+  leaveInvitedSpaces: vi.fn(async () => []),
+  expireSpaceDeletionClaims: vi.fn(async () => undefined),
+  restoreSpaceDeletionClaims: vi.fn(async () => undefined),
 }));
 
 describe("deleteOrganization lease", () => {
@@ -100,7 +107,7 @@ describe("deleteOrganization lease", () => {
     const cleanup = deferred();
     vi.mocked(deleteClaimedSpace).mockImplementation(async () => {
       spacesLeft = 0;
-      return { artifactKeys: ["blob-1"], pageShareSecrets: [] };
+      return { artifactKeys: ["blob-1"], pageShareSecrets: [], devSandboxTemplates: [] };
     });
     const remove = vi.fn(() => cleanup.promise);
 
@@ -133,7 +140,7 @@ describe("deleteOrganization lease", () => {
       expect(resolve).toHaveBeenCalledWith("space-1");
       configured = false;
       spacesLeft = 0;
-      return { artifactKeys: [], pageShareSecrets: [] };
+      return { artifactKeys: [], pageShareSecrets: [], devSandboxTemplates: [] };
     });
 
     await deleteOrganization(deps({ memoryProviders }), "user-1", "org-1");
@@ -168,5 +175,58 @@ describe("deleteOrganization lease", () => {
     expect(prisma.artifact.findMany).not.toHaveBeenCalled();
     expect(prisma.bot.findMany).not.toHaveBeenCalled();
     expect(recordAuditEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteAccountContent private rows", () => {
+  /** Every model finds nothing, and records what it is told to delete. */
+  const model = () => ({
+    findMany: vi.fn(async () => []),
+    deleteMany: vi.fn(async () => undefined),
+  });
+  const prisma = {
+    // The lease table: taking, renewing, releasing and checking the lease all find the row.
+    $queryRaw: vi.fn(async () => [{ fence: 1 }]),
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+    bot: model(),
+    botDeletion: model(),
+    user: { updateMany: async () => ({ count: 1 }) },
+    computer: model(),
+    meetingCalendarConnection: { findFirst: vi.fn(async () => null) },
+    page: model(),
+    pageImage: model(),
+    artifact: model(),
+    routine: model(),
+    scratchpadItem: model(),
+    memberMemoryDocument: model(),
+    memorySuggestion: model(),
+    thread: model(),
+    collection: model(),
+    taughtSkill: model(),
+  };
+  const deps = {
+    prisma,
+    sandbox: {},
+    artifacts: { remove: vi.fn(async () => undefined) },
+  } as unknown as Parameters<typeof deleteAccountContent>[0];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // A case above leaves its own behaviour on this mock.
+    vi.mocked(deleteClaimedSpace).mockReset();
+    vi.mocked(claimSpacesLeavingWithAccount).mockResolvedValue({
+      claimId: "account-deletion:user-1",
+      attemptId: "attempt-1",
+      spaceIds: ["space-1"],
+      takenOver: [],
+    });
+  });
+
+  it("deletes the account's private collections and lessons in the Spaces that stay, and only those", async () => {
+    await deleteAccountContent(deps, "user-1");
+
+    const privateRows = { memberUserId: "user-1", spaceId: { notIn: ["space-1"] } };
+    expect(prisma.collection.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: privateRows });
+    expect(prisma.taughtSkill.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: privateRows });
   });
 });

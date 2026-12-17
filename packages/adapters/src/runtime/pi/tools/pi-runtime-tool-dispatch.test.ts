@@ -1533,7 +1533,7 @@ describe("Pi connector tool dispatch", () => {
     expect(prepare({ shared: true, operations })).toEqual({ shared: true, operations });
   });
 
-  it("runs schedule tools, remember and request_secret sequentially", async () => {
+  it("runs schedule tools, remember, request_secret and actions that ask first sequentially", async () => {
     const executeTool = vi.fn(async () => ({ ok: true }));
     const runtime = new PiAgentRuntime();
 
@@ -1550,6 +1550,7 @@ describe("Pi connector tool dispatch", () => {
           scheduleListTool,
           scheduleCancelTool,
           destinationTool,
+          { ...destinationTool, name: "destination_list" },
           builtinAgentTools.find((tool) => tool.name === "remember")!,
           builtinAgentTools.find((tool) => tool.name === "request_secret")!,
           builtinAgentTools.find((tool) => tool.name === "computer_act")!,
@@ -1584,7 +1585,8 @@ describe("Pi connector tool dispatch", () => {
     // Page and desktop actions can change the page a sibling page action would type into.
     expect(modes.get("computer_act")).toBe("sequential");
     expect(modes.get("browser_act")).toBe("sequential");
-    expect(modes.get("destination_write")).toBe("default");
+    expect(modes.get("destination_write")).toBe("sequential");
+    expect(modes.get("destination_list")).toBe("default");
   });
 
   it("does not claim a tool-only turn finished work the model never described", async () => {
@@ -2711,7 +2713,7 @@ describe("Pi connector tool dispatch", () => {
     expect(() => new PiAgentRuntime()).toThrow(/MAX_TOOL_CALLS_PER_TURN/);
   });
 
-  it("lets a parallel tool batch finish before the optional fuse aborts", async () => {
+  it("refuses a parallel batch's calls past the optional fuse without aborting the turn", async () => {
     process.env.MAX_TOOL_CALLS_PER_TURN = "2";
     fakeAgentState.mode = "parent-parallel";
     const executeTool = vi.fn(async () => ({ ok: true }));
@@ -2741,9 +2743,10 @@ describe("Pi connector tool dispatch", () => {
       events.push(event);
     }
 
+    // The calls past the limit in the same response are refused, leaving the model its reply.
     expect(executeTool).toHaveBeenCalledTimes(2);
-    expect(fakeAgentState.abortCount).toBeGreaterThanOrEqual(1);
-    expect(events).toContainEqual({
+    expect(fakeAgentState.abortCount).toBe(0);
+    expect(events).not.toContainEqual({
       type: "progress",
       text: "Stopped: more than 2 tool calls in one turn.",
     });

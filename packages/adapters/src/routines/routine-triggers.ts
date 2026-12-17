@@ -115,7 +115,8 @@ export function storedRoutineEvents(row: StoredRoutineEvents): RoutineEvents {
 /**
  * The conditions an update saves: the ones it sends, or else the stored ones. Either way a trigger
  * the routine no longer has takes its condition with it, so the condition never narrows that
- * trigger once it is added again. Undefined leaves the stored conditions as they are.
+ * trigger once it is added again. Undefined leaves the stored conditions as they are. A chat
+ * condition names one app's senders and channels, so switching apps drops it unless one is sent.
  *
  * `replacesWatch` says the update sets the watch itself, so a stored one that cannot be read
  * never blocks it: that watch is taken to have had a condition, which the new one drops unless
@@ -132,14 +133,22 @@ export function eventFiltersAfterUpdate(
   const removesOther = ROUTINE_EVENT_TRIGGERS.some(
     (trigger) => trigger !== "watch" && hadOthers[trigger] && !has[trigger],
   );
-  if (!requested && !removesOther && !replacesWatch) return undefined;
+  const switchesChat = Boolean(
+    existing.messageProvider &&
+      triggers.messageProvider &&
+      existing.messageProvider !== triggers.messageProvider,
+  );
+  if (!requested && !removesOther && !replacesWatch && !switchesChat) return undefined;
   const hadWatch = replacesWatch
     ? replacedWatchNarrowed(existing.watch)
     : routineWatchNarrowable(storedWatch(existing));
   const removed = removesOther || (hadWatch && !has.watch);
-  if (!requested && !removed) return undefined;
+  if (!requested && !removed && !switchesChat) return undefined;
   const filters = requested ?? storedRoutineEvents(existing).eventFilters;
-  return filtersForActiveTriggers(filters, has);
+  return filtersForActiveTriggers(filters, {
+    ...has,
+    chat: has.chat && (!switchesChat || Boolean(requested?.chat)),
+  });
 }
 
 /**

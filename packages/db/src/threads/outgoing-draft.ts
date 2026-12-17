@@ -21,12 +21,12 @@ const BoundRequest = z.tuple([
 ]);
 
 function fieldValues(draft: OutgoingDraft, values: OutgoingDraftValues) {
+  const { keys } = draft;
   return {
-    [draft.keys.to]: values.to,
-    [draft.keys.body]: values.body,
-    ...(draft.keys.subject && values.kind === "email"
-      ? { [draft.keys.subject]: values.subject }
-      : {}),
+    ...(keys.to && values.kind !== "post" ? { [keys.to]: values.to } : {}),
+    [keys.body]: values.body,
+    ...(keys.subject && values.kind === "email" ? { [keys.subject]: values.subject } : {}),
+    ...(keys.replyTo && values.kind === "post" ? { [keys.replyTo]: values.replyTo } : {}),
   };
 }
 
@@ -41,9 +41,10 @@ export function editOutgoingDraft(
   } catch {
     return undefined;
   }
-  const parsed = DraftAnswer.safeParse(decoded);
-  if (!parsed.success || parsed.data.outgoingDraft.kind !== draft.values.kind) return undefined;
-  const values = parsed.data.outgoingDraft;
+  const answered = DraftAnswer.safeParse(decoded).data?.outgoingDraft;
+  if (!answered || answered.kind !== draft.values.kind) return undefined;
+  // The card edits a post's words, never which post it answers.
+  const values = answered.kind === "post" ? { ...draft.values, body: answered.body } : answered;
   const fields = fieldValues(draft, draft.values);
   const edited = fieldValues(draft, values);
   const edit = (args: Record<string, unknown>): Record<string, unknown> | undefined => {
@@ -51,14 +52,24 @@ export function editOutgoingDraft(
     const entry = batch ? draftBatchEntry(args, batch) : undefined;
     if (batch && !entry) return undefined;
     const original = entry?.args ?? args;
+    const toKey = draft.keys.to;
+    const toWasArray =
+      values.kind === "email" &&
+      Boolean(toKey) &&
+      Array.isArray(original[toKey!]) &&
+      (original[toKey!] as unknown[]).length === 1 &&
+      typeof (original[toKey!] as unknown[])[0] === "string";
     const bodyWasOmitted = values.kind === "email" && !Object.hasOwn(original, draft.keys.body);
     if (
-      !Object.entries(fields).every(([key, value]) =>
-        key === draft.keys.body && bodyWasOmitted ? value === "" : original[key] === value,
-      )
+      !Object.entries(fields).every(([key, value]) => {
+        if (key === toKey && toWasArray) return (original[key] as string[])[0] === value;
+        if (key === draft.keys.body && bodyWasOmitted) return value === "";
+        return original[key] === value;
+      })
     )
       return undefined;
-    const updated = { ...original, ...edited };
+    const updated: Record<string, unknown> = { ...original, ...edited };
+    if (toKey && toWasArray) updated[toKey] = [edited[toKey]];
     if (bodyWasOmitted && values.body === "") delete updated[draft.keys.body];
     return batch && entry
       ? { ...args, [batch.items]: [{ ...entry.item, [batch.arguments]: updated }] }

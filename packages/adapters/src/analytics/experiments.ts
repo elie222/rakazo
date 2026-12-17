@@ -47,18 +47,31 @@ export function addExperimentTags(
   analytics: ProductAnalytics | undefined,
   experiments: Experiments,
 ): ProductAnalytics | undefined {
-  if (!analytics || !experiments.running("signup-survey-order")) return analytics;
+  const surveyOrder = experiments.running("signup-survey-order");
+  const walkthrough = experiments.running("onboarding-walkthrough");
+  const replyMode = experiments.running("first-bot-reply-mode");
+  if (!analytics || (!surveyOrder && !walkthrough && !replyMode)) return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
-      // Outcomes join to this signup cohort. Accounts outside it are never enrolled by an outcome.
-      const eligibleSignup =
-        event.name !== "account_created" || event.surface === "web" || event.surface === "desktop";
-      const orderTags =
-        eligibleSignup && surveyOrderEvents.has(event.name)
-          ? experiments.tags("signup-survey-order", userId)
-          : undefined;
-      analytics.capture(userId, event, identity, orderTags ? { ...tags, ...orderTags } : tags);
+      let extra: Record<string, string> | undefined;
+      if (surveyOrder) {
+        // Outcomes join to this signup cohort. Accounts outside it are never enrolled by an outcome.
+        const eligibleSignup =
+          event.name !== "account_created" ||
+          event.surface === "web" ||
+          event.surface === "desktop";
+        if (eligibleSignup && surveyOrderEvents.has(event.name)) {
+          extra = { ...extra, ...experiments.tags("signup-survey-order", userId) };
+        }
+      }
+      if (walkthrough && surveyOrderEvents.has(event.name)) {
+        extra = { ...extra, ...experiments.tags("onboarding-walkthrough", userId) };
+      }
+      if (replyMode && (event.name === "account_created" || event.name === "message_sent")) {
+        extra = { ...extra, ...experiments.tags("first-bot-reply-mode", userId) };
+      }
+      analytics.capture(userId, event, identity, extra ? { ...tags, ...extra } : tags);
     },
   };
 }

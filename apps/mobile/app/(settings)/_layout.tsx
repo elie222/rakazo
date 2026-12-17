@@ -80,9 +80,23 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen name="ai-data-sharing" options={glassHeaderOptions(t`AI data sharing`)} />
+      <Stack.Screen
+        name="agent-import"
+        options={{
+          ...glassHeaderOptions(t`Import an agent`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
       <Stack.Screen name="archived-bots" options={{ title: t`Archived` }} />
       <Stack.Screen name="change-password" options={{ title: t`Change password` }} />
-      <Stack.Screen name="signup-survey" options={glassHeaderOptions(t`Welcome to Rakazo`)} />
+      <Stack.Screen
+        name="feedback/index"
+        options={{
+          ...glassHeaderOptions(t`Send feedback`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
+      <Stack.Screen name="signup-survey" options={{ headerShown: false }} />
       <Stack.Screen name="language" options={glassHeaderOptions(t`Language`)} />
       <Stack.Screen name="app-icon" options={glassHeaderOptions(t`App icon`)} />
       <Stack.Screen name="model-picker" options={glassHeaderOptions(t`Model`)} />
@@ -158,6 +172,13 @@ export default function SettingsLayout() {
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
+      <Stack.Screen
+        name="organization/integrations"
+        options={{
+          ...glassHeaderOptions(t`Integrations`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
       <Stack.Screen name="messaging" options={glassHeaderOptions(t`Messaging`)} />
       <Stack.Screen
         name="labs"
@@ -170,6 +191,13 @@ export default function SettingsLayout() {
       <Stack.Screen name="integrations" options={glassHeaderOptions(t`Integrations`)} />
       <Stack.Screen name="skills" options={glassHeaderOptions(t`Skills`)} />
       <Stack.Screen name="bot-templates" options={glassHeaderOptions(t`Bot templates`)} />
+      <Stack.Screen
+        name="bot-templates/share"
+        options={{
+          ...glassHeaderOptions(t`Share as template`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
       {/* The template's name heads the page itself. */}
       <Stack.Screen
         name="bot-template"

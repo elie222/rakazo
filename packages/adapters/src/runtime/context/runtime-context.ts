@@ -6,12 +6,18 @@ import { getLogger } from "@rakazo/logging";
 import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
 import { promptCacheDeclaredOff } from "../pi/models/pi-local-provider-id.js";
 import {
+  effectiveContextWindow,
   effectiveOutputReserve,
   operatorMaxTokens,
   resolveCompletionMaxTokens,
 } from "../pi/pi-runtime-limits.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
-import { imagePartCount, normalizedImageLimit, pruneForRebuild } from "./context-pruning.js";
+import {
+  imagePartCount,
+  normalizedImageLimit,
+  pruneForRebuild,
+  unreadToolResults,
+} from "./context-pruning.js";
 import type {
   CacheRequest,
   ContextBudget,
@@ -26,11 +32,35 @@ import {
   selectContext,
   shortenToolResultText,
 } from "./context-selection.js";
+import { CONVERSATION_START } from "./history-replay.prompt.js";
 import {
+  HISTORY_NAVIGATION_LEAD,
   historySnapshotEntry,
   navigationSnapshotsPrompt,
   RECALLED_MEMORY_LEAD,
 } from "./runtime-context.prompt.js";
+
+const openingUser = { role: "user" as const, content: CONVERSATION_START, timestamp: 0 };
+const openingTokens = estimateContextTokens(openingUser);
+
+function leadingUserInsertionIndex(messages: Message[]): number {
+  const first = messages.findIndex((message) => message.role !== "system");
+  return first >= 0 && messages[first]!.role !== "user" ? first : -1;
+}
+
+function openingCost(messages: Message[]): number {
+  return leadingUserInsertionIndex(messages) === -1 ? 0 : openingTokens;
+}
+
+/** Some providers require the transcript to start with a user message after system messages. */
+export function withLeadingUser(context: Context): Context {
+  const index = leadingUserInsertionIndex(context.messages);
+  if (index < 0) return context;
+  return {
+    ...context,
+    messages: [...context.messages.slice(0, index), openingUser, ...context.messages.slice(index)],
+  };
+}
 
 /** Minimum whole-result window, unless the full model budget requires clipping. */
 const RECENT_TOOL_RESULTS_TO_KEEP = 3;
@@ -238,7 +268,7 @@ export function createRuntimeContextPolicy(
   /** The model's window, or the run's own context budget when that is smaller. */
   function windowOf(model: Model<Api>): number {
     const window = request.model.contextWindow ?? model.contextWindow;
-    return request.contextBudgetTokens ? Math.min(window, request.contextBudgetTokens) : window;
+    return effectiveContextWindow(window, request.contextBudgetTokens);
   }
   function outputReserve(model: Model<Api>): number {
     const contextWindow = windowOf(model);
@@ -332,8 +362,15 @@ export function createRuntimeContextPolicy(
     return { messages: result, catalogIds, navigation: catalogMessage };
   }
   /** The run's context built from scratch: history selection, pruning and shortening. */
-  function rebuild(source: Context, model: Model<Api>, modelWindow = windowOf(model)): Prepared {
-    const ctx = pruned(source);
+  function rebuild(
+    source: Context,
+    model: Model<Api>,
+    reserve: number,
+    modelWindow = windowOf(model),
+    reserveOpening = false,
+  ): Prepared {
+    const pruned = pruneForRebuild(source.messages, request.model.maxImagesPerPrompt);
+    const ctx = pruned === source.messages ? source : { ...source, messages: pruned };
     const standaloneHistoryFallback =
       request.contextStrategy === undefined &&
       (!request.executeTool ||
@@ -372,8 +409,26 @@ export function createRuntimeContextPolicy(
     let predictedCache = cache.predict(cacheRequest);
     // Routine assembly already selects a bounded history of owner turns and prior results.
     const { recentRoutineHistory } = request;
+    // A checkpoint may contain the only copy of the navigation catalog. It remains optional
+    // if the live turn needs the space, just like a catalog built from the original messages.
+    const restoredNavigation = request.turnCheckpoint
+      ? ctx.messages.find(
+          (message) =>
+            message.role === "user" &&
+            message.timestamp === 0 &&
+            typeof message.content === "string" &&
+            message.content !== request.prompt &&
+            message.content.startsWith(HISTORY_NAVIGATION_LEAD) &&
+            !("rakazoHistory" in message),
+        )
+      : undefined;
     let projected: ReturnType<typeof project>;
-    if (!recentRoutineHistory && strategy === "cache-aware" && predictedCache !== "likely-warm") {
+    if (
+      !restoredNavigation &&
+      !recentRoutineHistory &&
+      strategy === "cache-aware" &&
+      predictedCache !== "likely-warm"
+    ) {
       const candidate = project(ctx, model);
       if (candidate) {
         const prefix = providerContextPrefix(
@@ -399,7 +454,7 @@ export function createRuntimeContextPolicy(
         decision: {
           strategy,
           predictedCache,
-          estimatedInputTokens: cacheRequest.prefixTokens,
+          estimatedInputTokens: cacheRequest.prefixTokens + openingCost(ctx.messages),
           droppedMessages: 0,
           truncatedToolResults: 0,
           observedReuse: null,
@@ -410,9 +465,13 @@ export function createRuntimeContextPolicy(
     let messages = (projected?.messages ?? ctx.messages).map(
       (message) => shortenedResults.get(hash(message)) ?? message,
     );
+    let navigationMessage = projected?.navigation ?? restoredNavigation;
     let currentIndex = messages.findIndex(
       (message) =>
-        message.role === "user" && message !== projected?.navigation && !original(message),
+        message.role === "user" &&
+        message !== navigationMessage &&
+        !(message as Message & OriginalMetadata).rakazoHistory &&
+        !original(message),
     );
     if (currentIndex < 0)
       currentIndex = messages.findLastIndex((message) => message.role === "user");
@@ -425,17 +484,19 @@ export function createRuntimeContextPolicy(
       .slice(currentIndex + 1)
       .filter((message) => message.role === "user").length;
     let protectedIndexes = messages.flatMap((message, index) =>
-      message.role === "system" || (index >= currentIndex && message.role === "user")
+      message.role === "system" ||
+      message === restoredNavigation ||
+      (index >= currentIndex && message.role === "user")
         ? [index]
         : [],
     );
-    const reserve = outputReserve(model);
     const fixed =
-      estimateContextTokens(ctx.systemPrompt ?? "") + estimateContextTokens(ctx.tools ?? []);
+      estimateContextTokens(ctx.systemPrompt ?? "") +
+      estimateContextTokens(ctx.tools ?? []) +
+      (reserveOpening ? openingTokens : 0);
     // Recent history and navigation have their own bounds. Active tool progress
     // uses the model budget, less the headroom a window-forced rebuild leaves.
     const contextWindow = modelWindow;
-    let navigationMessage = projected?.navigation;
     let catalogIds = projected?.catalogIds ?? [];
     const budget = {
       contextWindow,
@@ -443,8 +504,10 @@ export function createRuntimeContextPolicy(
       systemPrompt: ctx.systemPrompt ?? "",
       tools: ctx.tools ?? [],
       imageTokens: options.imageTokens,
+      ...(reserveOpening ? { extraContext: openingUser } : {}),
     };
     const useSnapshots =
+      !restoredNavigation &&
       !recentRoutineHistory &&
       (strategy === "snapshots" ||
         (strategy === "cache-aware" && predictedCache !== "likely-warm"));
@@ -498,8 +561,6 @@ export function createRuntimeContextPolicy(
         const catalogMessage = navigation(catalogIds)!;
         // Include the bounded catalog only if required content leaves room for it.
         const required = protectedIndexes.map((index) => messages[index]!);
-        const fixed =
-          estimateContextTokens(budget.systemPrompt) + estimateContextTokens(budget.tools);
         if (
           fixed +
             estimateContextTokens(required, options.imageTokens) +
@@ -616,6 +677,7 @@ export function createRuntimeContextPolicy(
       budget,
       strategy,
       protectedIndexes,
+      leadingUserTokens: reserveOpening ? 0 : openingTokens,
       verbatimMcpServers: request.verbatimMcpServers,
       toolResultRecoveryNotice: options.toolResultRecoveryNotice,
       cacheWarmth: predictedCache,
@@ -624,6 +686,7 @@ export function createRuntimeContextPolicy(
           ? messages.length
           : 8 + laterUserMessages,
       notAnExchange: (message: ContextMessage) =>
+        message === restoredNavigation ||
         text(message as Message).startsWith(`${RECALLED_MEMORY_LEAD} `),
       // Eight exchanges is a floor: a request often depends on a decision made before them
       // without sounding like a question about the past, so the bot never thinks to search.
@@ -632,6 +695,22 @@ export function createRuntimeContextPolicy(
             earlier: { before: currentIndex, tokens: shortHistoryAllowance, anchor: historyAnchor },
           }
         : {}),
+    };
+    const navigationIndex = navigationMessage ? messages.indexOf(navigationMessage) : -1;
+    const selectForTurn = (history: Message[]) => {
+      if (!protectedIndexes.includes(navigationIndex))
+        return selectContext(history, selectionOptions);
+      try {
+        return selectContext(history, { ...selectionOptions, truncateToolResults: false });
+      } catch (error) {
+        if (!(error instanceof ContextBudgetError)) throw error;
+        // The catalog is recoverable through history tools. Release it before shortening
+        // evidence from the latest tool step.
+        return selectContext(history, {
+          ...selectionOptions,
+          protectedIndexes: protectedIndexes.filter((index) => index !== navigationIndex),
+        });
+      }
     };
     const retained = shortenOlderResults(true);
     let selected: ReturnType<typeof selectContext<Message>> | undefined;
@@ -647,7 +726,7 @@ export function createRuntimeContextPolicy(
       if (retained.slice(activeStart).every((message) => kept.has(message))) {
         selected = candidate;
         if (sent) {
-          const fallback = selectContext(shortenOlderResults(false), selectionOptions);
+          const fallback = selectForTurn(shortenOlderResults(false));
           // Whole results must not evict an otherwise stable prefix: signed thinking
           // before the first shortened result still depends on that history.
           if (
@@ -660,7 +739,14 @@ export function createRuntimeContextPolicy(
     } catch (error) {
       if (!(error instanceof ContextBudgetError)) throw error;
     }
-    selected ??= selectContext(shortenOlderResults(false), selectionOptions);
+    selected ??= selectForTurn(shortenOlderResults(false));
+    const opening = openingCost(selected.messages);
+    const inputTokens =
+      selected.estimatedInputTokens + opening - (reserveOpening ? openingTokens : 0);
+    // Selection can drop the first user turn and expose an assistant reply at the start.
+    // Reserve the inserted opener and repeat selection only if it would exceed the window.
+    if (!reserveOpening && opening > 0 && inputTokens + reserve > contextWindow)
+      return rebuild(source, model, reserve, modelWindow, true);
     const shortenedStructuredResults = selected.messages.filter((message) => {
       if (message.role !== "toolResult") return false;
       const content = text(message);
@@ -675,21 +761,18 @@ export function createRuntimeContextPolicy(
     return {
       context: { ...ctx, messages: selected.messages },
       cacheRequest,
-      ...(navigationMessage ? { navigation: { message: navigationMessage, catalogIds } } : {}),
+      ...(navigationMessage && catalogIds.length
+        ? { navigation: { message: navigationMessage, catalogIds } }
+        : {}),
       decision: {
         strategy,
         predictedCache,
-        estimatedInputTokens: selected.estimatedInputTokens,
+        estimatedInputTokens: inputTokens,
         droppedMessages: Math.max(0, ctx.messages.length - selected.messages.length),
         truncatedToolResults: Math.max(selected.truncatedToolResults, shortenedStructuredResults),
         observedReuse: null,
       },
     };
-  }
-  /** Removes what only a rebuild may drop: stale page state and screenshots over the budget. */
-  function pruned(ctx: Context): Context {
-    const messages = pruneForRebuild(ctx.messages, request.model.maxImagesPerPrompt);
-    return messages === ctx.messages ? ctx : { ...ctx, messages };
   }
   /** Records the context about to be sent for cache prediction and cross-run reuse. */
   function commit(
@@ -707,7 +790,7 @@ export function createRuntimeContextPolicy(
     const prefixTokens =
       context === built.context
         ? built.decision.estimatedInputTokens
-        : estimateContextTokens(prefix, options.imageTokens);
+        : estimateContextTokens(prefix, options.imageTokens) + openingCost(context.messages);
     pending = { ...built.cacheRequest, prefix, prefixTokens };
     pendingProjection = { scope: projectionScope(model), entries: projection };
     decision = {
@@ -720,19 +803,28 @@ export function createRuntimeContextPolicy(
   }
   function measure(ctx: Context, messages: Message[]): Size {
     return {
-      tokens: estimateContextTokens(
-        providerContextPrefix(ctx.systemPrompt ?? "", ctx.tools ?? [], messages),
-        options.imageTokens,
-      ),
+      tokens:
+        estimateContextTokens(
+          providerContextPrefix(ctx.systemPrompt ?? "", ctx.tools ?? [], messages),
+          options.imageTokens,
+        ) + openingCost(messages),
       images: messages.reduce((count, message) => count + imagePartCount(message), 0),
     };
   }
   /** A rebuild that leaves part of the window free, or none when the run needs all of it. */
-  function rebuildWithHeadroom(ctx: Context, model: Model<Api>): Prepared | undefined {
+  function rebuildWithHeadroom(
+    ctx: Context,
+    model: Model<Api>,
+    reserve: number,
+  ): Prepared | undefined {
     const window = windowOf(model);
-    const reserve = outputReserve(model);
     try {
-      return rebuild(ctx, model, reserve + Math.floor((window - reserve) * (1 - REBUILD_HEADROOM)));
+      return rebuild(
+        ctx,
+        model,
+        reserve,
+        reserve + Math.floor((window - reserve) * (1 - REBUILD_HEADROOM)),
+      );
     } catch (error) {
       if (error instanceof ContextBudgetError) return undefined;
       throw error;
@@ -754,8 +846,9 @@ export function createRuntimeContextPolicy(
      * that fixes a limit the appended transcript breaks (the model's window or image limit) or
      * when rebuildPaysOff; thinking from the first rewritten message on is then dropped.
      */
-    prepareContext(ctx: Context, model: Model<Api>): Context {
-      let built = rebuild(ctx, model);
+    prepareContext(ctx: Context, model: Model<Api>, maxOutputTokens?: number): Context {
+      const reserve = maxOutputTokens ?? outputReserve(model);
+      let built = rebuild(ctx, model, reserve);
       const head = createHash("sha256")
         .update(JSON.stringify([ctx.systemPrompt ?? "", ctx.tools ?? []]))
         .digest("hex");
@@ -769,7 +862,7 @@ export function createRuntimeContextPolicy(
           : undefined;
       let append = false;
       if (previous && appended) {
-        const available = windowOf(model) - outputReserve(model);
+        const available = windowOf(model) - reserve;
         const imageLimit = normalizedImageLimit(request.model.maxImagesPerPrompt);
         const overTokens = (size: Size) => size.tokens > available;
         const overImages = (size: Size) => imageLimit !== undefined && size.images > imageLimit;
@@ -777,9 +870,16 @@ export function createRuntimeContextPolicy(
         const fresh = measure(ctx, built.context.messages);
         // Each limit is enforced on its own: a rebuild that fixes the image count is still
         // taken when the text stays too large for the window, and the other way round.
-        if (overTokens(kept) && !overTokens(fresh))
-          built = rebuildWithHeadroom(ctx, model) ?? built;
-        else if (!(overImages(kept) && !overImages(fresh)))
+        if (overTokens(kept) && !overTokens(fresh)) {
+          const smaller = rebuildWithHeadroom(ctx, model, reserve);
+          if (smaller) {
+            const before = unreadToolResults(built.context.messages);
+            const after = unreadToolResults(smaller.context.messages);
+            // Extra room for the next step must not shorten evidence the model has yet to read.
+            if (before.length === after.length && firstChange(before, after) === before.length)
+              built = smaller;
+          }
+        } else if (!(overImages(kept) && !overImages(fresh)))
           append =
             overTokens(kept) ||
             overImages(kept) ||
@@ -820,7 +920,12 @@ export function createRuntimeContextPolicy(
               ? firstChange(appended ?? previous.messages, built.context.messages)
               : 0,
           )
-        : built.context.messages;
+        : request.turnCheckpoint
+          ? withoutThinkingFrom(
+              built.context.messages,
+              firstChange(ctx.messages, built.context.messages),
+            )
+          : built.context.messages;
       const projection = messages.map((message) => ({
         hash: hash(message),
         ...(message === built.navigation?.message

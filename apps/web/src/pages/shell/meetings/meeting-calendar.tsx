@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { MeetingCalendarAccountSchema } from "@rakazo/contracts";
 import { showCalendarStatusRetry } from "@rakazo/core";
 import type { MeetingCalendarAction } from "@rakazo/i18n/meeting";
 import {
@@ -9,14 +10,6 @@ import {
   meetingPlatformLabel,
 } from "@rakazo/i18n/meeting";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -24,19 +17,32 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
+  Field,
+  FieldGroup,
+  FieldLabel,
+  Input,
   SectionHeading,
+  SwitchField,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, ChevronDown, Ellipsis } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { connectMeetingCalendar } from "../../../lib/integrations/meeting-calendar-connect";
+import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorDetails } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { MeetingSetup } from "./meeting-setup";
 
 type Selection = { eventId: string; action: MeetingCalendarAction };
-type Action = Selection | { action: "connect" | "disconnect" };
+type Account = { serverUrl: string; username: string; password: string };
+type Action =
+  | { action: "autoJoin"; enabled: boolean }
+  | Selection
+  | { action: "connect" | "disconnect" }
+  | ({ action: "connectAccount" } & Account);
 
 export function MeetingCalendar({
   botId,
@@ -46,7 +52,7 @@ export function MeetingCalendar({
   initiallyOpen: boolean;
 }) {
   const { t, i18n } = useLingui();
-  const [open, setOpen] = useState(initiallyOpen);
+  const [open, setOpen] = usePreloadRecoveryState(`meeting-calendar:${botId}`, initiallyOpen);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const queries = useSpaceQueries();
   const read = queries.meetingCalendar.upcoming.queryOptions({ input: { botId } });
@@ -59,6 +65,7 @@ export function MeetingCalendar({
   const connect = useRef<AbortController>(undefined);
   useEffect(() => () => connect.current?.abort(), []);
   const save = useSave({
+    sensitive: true,
     stale: [read.queryKey, queries.meetings.list.queryKey({ input: { botId } })],
     save: async (input: Action, rpc) => {
       switch (input.action) {
@@ -71,6 +78,15 @@ export function MeetingCalendar({
             if (connect.current === controller) connect.current = undefined;
           }
         }
+        case "autoJoin":
+          return rpc.meetingCalendar.autoJoin({ botId, enabled: input.enabled });
+        case "connectAccount":
+          return rpc.meetingCalendar.connectAccount({
+            botId,
+            serverUrl: input.serverUrl,
+            username: input.username,
+            password: input.password,
+          });
         case "disconnect":
           return rpc.meetingCalendar.disconnect({});
         case "skip":
@@ -88,7 +104,8 @@ export function MeetingCalendar({
     },
   });
   const statusRetry = showCalendarStatusRetry(availability);
-  if (!available && !statusRetry) return null;
+  if (!available && !statusRetry)
+    return availability.data && !availability.error ? <MeetingSetup reason="calendar" /> : null;
 
   const formatter = new Intl.DateTimeFormat(i18n.locale, {
     dateStyle: "medium",
@@ -105,7 +122,7 @@ export function MeetingCalendar({
           onClick={() => setOpen(!open)}
         >
           <CalendarDays className="size-4" />
-          <Trans>Auto-join</Trans>
+          <Trans>Auto-join calendar meetings</Trans>
           <ChevronDown className={open ? "size-4 rotate-180" : "size-4"} />
         </Button>
       </SectionHeading>
@@ -151,6 +168,19 @@ export function MeetingCalendar({
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
+              {list.data.autoJoin === "another_bot" ? (
+                <p className="text-muted-foreground">
+                  <Trans>Another bot joins this calendar automatically.</Trans>
+                </p>
+              ) : list.data.autoJoin ? (
+                <SwitchField
+                  label={t`Join all eligible meetings`}
+                  description={t`Transcripts are shared with this Space.`}
+                  checked={list.data.autoJoin === "this_bot"}
+                  disabled={save.pending}
+                  onCheckedChange={(enabled) => save.run({ action: "autoJoin", enabled })}
+                />
+              ) : null}
               {list.data.events.length ? (
                 <ul className="divide-y divide-border">
                   {list.data.events.map((event) => {
@@ -221,6 +251,12 @@ export function MeetingCalendar({
                 {list.data.disconnecting ? t`Try again` : t`Disconnect calendar`}
               </Button>
             </>
+          ) : list.data.signIn === "password" ? (
+            <CalendarAccountForm
+              calendarLabel={list.data.calendarLabel}
+              pending={save.pending}
+              onConnect={(account) => save.run({ action: "connectAccount", ...account })}
+            />
           ) : (
             <>
               <p className="text-body text-muted-foreground">
@@ -241,33 +277,99 @@ export function MeetingCalendar({
           )}
         </div>
       ) : null}
-      <AlertDialog open={confirmDisconnect} onOpenChange={setConfirmDisconnect}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <Trans>Disconnect calendar?</Trans>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <Trans>Your bot will be removed from upcoming meetings on this calendar.</Trans>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>
-              <Trans>Cancel</Trans>
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={save.pending}
-              onClick={() => {
-                setConfirmDisconnect(false);
-                save.run({ action: "disconnect" });
-              }}
-            >
-              <Trans>Disconnect calendar</Trans>
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmDisconnect}
+        onCancel={() => setConfirmDisconnect(false)}
+        title={<Trans>Disconnect calendar?</Trans>}
+        description={
+          <Trans>Your bot will be removed from upcoming meetings on this calendar.</Trans>
+        }
+        confirmDisabled={save.pending}
+        confirmLabel={<Trans>Disconnect calendar</Trans>}
+        onConfirm={() => {
+          setConfirmDisconnect(false);
+          save.run({ action: "disconnect" });
+        }}
+      />
     </section>
+  );
+}
+
+function CalendarAccountForm({
+  calendarLabel,
+  pending,
+  onConnect,
+}: {
+  calendarLabel: string;
+  pending: boolean;
+  onConnect: (account: Account) => void;
+}) {
+  const id = useId();
+  const [serverUrl, setServerUrl] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const ready = MeetingCalendarAccountSchema.safeParse({ serverUrl, username, password }).success;
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending || !ready) return;
+        onConnect({ serverUrl, username, password });
+        setPassword("");
+      }}
+    >
+      <p className="text-body text-muted-foreground">
+        <Trans>
+          Connect {calendarLabel} with an app password made for Rakazo. Rakazo reads your upcoming
+          meetings, and you choose which ones your bot joins.
+        </Trans>
+      </p>
+      <FieldGroup className="mt-3">
+        <Field>
+          <FieldLabel htmlFor={`${id}-server`}>
+            <Trans>Server address</Trans>
+          </FieldLabel>
+          <Input
+            id={`${id}-server`}
+            type="url"
+            inputMode="url"
+            autoComplete="url"
+            placeholder="https://calendar.example.com"
+            value={serverUrl}
+            onChange={(event) => setServerUrl(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${id}-username`}>
+            <Trans>Username</Trans>
+          </FieldLabel>
+          <Input
+            id={`${id}-username`}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${id}-password`}>
+            <Trans>App password</Trans>
+          </FieldLabel>
+          <Input
+            id={`${id}-password`}
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </Field>
+        <Field orientation="horizontal">
+          <Button type="submit" size="sm" disabled={pending || !ready}>
+            <Trans>Connect calendar</Trans>
+          </Button>
+        </Field>
+      </FieldGroup>
+    </form>
   );
 }
