@@ -1,25 +1,4 @@
-const KNOWN_DOMAINS = [
-  "gmail.com",
-  "icloud.com",
-  "outlook.com",
-  "hotmail.com",
-  "yahoo.com",
-  "proton.me",
-  "protonmail.com",
-  "qq.com",
-  "163.com",
-  "126.com",
-  "live.com",
-  "me.com",
-  "msn.com",
-  "aol.com",
-  "googlemail.com",
-  "foxmail.com",
-  "ymail.com",
-  "gmx.com",
-  "mail.com",
-  "email.com",
-];
+import { commonEmailDomains } from "./email-domains.js";
 
 const COM_TYPOS = new Set([
   "con",
@@ -61,10 +40,10 @@ function splitDomain(domain: string): [name: string, tld: string] {
 }
 
 function correctedDomain(domain: string): string | null {
-  if (domain.length > 253 || KNOWN_DOMAINS.includes(domain)) return null;
+  if (domain.length > 253 || commonEmailDomains.includes(domain)) return null;
   const [name, rawTld] = splitDomain(domain);
   const tld = COM_TYPOS.has(rawTld) ? "com" : rawTld;
-  for (const known of KNOWN_DOMAINS) {
+  for (const known of commonEmailDomains) {
     const [knownName, knownTld] = splitDomain(known);
     if (domain.replaceAll(".", "") === known.replaceAll(".", "")) return known;
     // Short names sit one edit from real domains (gm.com, ge.com), so only longer ones are fuzzy.
