@@ -3,6 +3,7 @@ import { isRetryableError } from "@rakazo/core";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
+import { FloatingCall } from "../components/calls/floating-call";
 import { Thread } from "../components/thread/thread-screen";
 import { currentApiBase, selectedSpaceId } from "../lib/api/api";
 import {
@@ -31,6 +32,15 @@ let confirmedOwner: ThreadOwner | null = null;
 
 export default function ThreadRoute() {
   const focused = useIsFocused();
+  return (
+    <>
+      <ThreadContent focused={focused} />
+      {focused ? <FloatingCall /> : null}
+    </>
+  );
+}
+
+function ThreadContent({ focused }: { focused: boolean }) {
   const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
   const [owner, setOwner] = useState<ThreadOwner | null>(() =>

@@ -37,6 +37,7 @@ export function openRealtimeAudioSession(
       url,
       apiKey: request.apiKey,
       onEvent: request.onEvent,
+      onCaption: request.onCaption,
       signal: request.signal,
       screen,
       windowImages: screen,
