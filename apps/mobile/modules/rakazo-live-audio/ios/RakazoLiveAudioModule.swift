@@ -321,19 +321,19 @@ public class RakazoLiveAudioModule: Module {
       self.capturedAt = ProcessInfo.processInfo.systemUptime
       let unmuted = self.muteLock.withLock { !self.muted && self.muteGeneration == generation }
       guard !wasMuted, unmuted else {
+        self.player?.restoreVolume()
         // The call beats with the microphone, since timers slow down on a locked phone.
         self.sendEvent("onAudio", ["base64": ""])
         return
       }
       guard self.converter === converter, let data = pcm16(from: buffer, with: converter)
       else { return }
-      // A rough -40 dBFS energy gate for timing only. Never gate transmitted audio.
-      let voiced = data.withUnsafeBytes { raw -> Bool in
-        let samples = raw.bindMemory(to: Int16.self)
-        let energy = samples.reduce(0.0) { $0 + Double($1) * Double($1) }
-        return energy > Double(samples.count) * 328 * 328
-      }
-      self.sendEvent("onAudio", ["base64": data.base64EncodedString(), "voiced": voiced])
+      let activity = self.player?.microphone(data, at: self.capturedAt)
+      var event: [String: Any] = [
+        "base64": data.base64EncodedString(), "voiced": activity?.voiced ?? false,
+      ]
+      if let delay = activity?.duckedMs { event["duckedMs"] = delay }
+      self.sendEvent("onAudio", event)
     }
   }
 }

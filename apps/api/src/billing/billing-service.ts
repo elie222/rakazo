@@ -14,9 +14,11 @@ export interface BillingService extends ComputerSizes {
   readonly referralsEnabled: boolean;
   status(actor: Actor): Promise<BillingStatus>;
   /** Lightweight credit-access check for `me` / `bootstrap`, avoiding full billing status queries. */
-  modelFundingAccess?(
-    actor: Actor,
-  ): Promise<{ creditsAvailable: boolean; creditPurchasesEnabled: boolean }>;
+  modelFundingAccess?(actor: Actor): Promise<{
+    creditsAvailable: boolean;
+    creditPurchasesEnabled: boolean;
+    starterCredits?: boolean;
+  }>;
   computerUsage(actor: Actor): ReturnType<typeof readComputerUsage>;
   selectFunding(
     actor: Actor,

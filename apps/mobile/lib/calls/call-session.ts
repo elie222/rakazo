@@ -254,6 +254,7 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
   streamRunId = null;
   const startLive = call.realtime && call.requestContext ? deps.startLive : undefined;
   state = {
+    startedAt: Date.now(),
     botId: call.botId,
     botName: call.botName,
     botColor: call.botColor ?? "",

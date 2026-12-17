@@ -78,7 +78,7 @@ export const BYOK_TIERS: Record<ByokTier, ByokTierTerms> = {
     name: "Standard",
     monthlyPriceCents: 1500,
     annualPriceCents: 14400,
-    computerAllowanceCents: 500,
+    computerAllowanceCents: 750,
     computerSize: "standard",
   },
   pro: {

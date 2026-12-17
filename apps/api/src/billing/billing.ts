@@ -45,6 +45,7 @@ import {
   extendByokTrialCheckout,
   hasBillingAccess,
   hasModelAccess,
+  holdsUnspentCreditGrant,
   MICROS_PER_DOLLAR,
   monthlyCreditUsage,
   needsBillingPortal,
@@ -66,6 +67,7 @@ import {
 import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
+import { activateByokPlan } from "./activate-byok-plan.js";
 import type { BillingService } from "./billing-service.js";
 import { createByokPlanChanger } from "./byok-plan-changes.js";
 import {
@@ -97,6 +99,7 @@ const PRICE_CACHE_MS = 60 * 60 * 1000;
 export const BILLING_RETURN_PATH = "/api/v1/billing/return";
 
 export type { BillingService } from "./billing-service.js";
+
 export function createBillingService(deps: {
   prisma: PrismaClient;
   provider: BillingProvider;
@@ -232,6 +235,8 @@ export function createBillingService(deps: {
           "error.message": error instanceof Error ? error.message : String(error),
         });
       }
+    if (modelCredits && live?.byokPlan && hasBillingAccess(live.status))
+      await activateByokPlan(deps, previous, live);
     if (live && subscriptionStarted(previous, live))
       await schedulePlanStartEmails(
         { schedule: deps.scheduleLifecycleEmail, modelCredits, ownerUserId },
@@ -241,20 +246,6 @@ export function createBillingService(deps: {
     if (live && hasBillingAccess(live.status))
       await referrals.settle(previous.organizationId, live.cardFingerprint);
     if (!modelCredits || !live) return;
-    // A newly paid own-key plan becomes the funding, wherever its checkout returned.
-    if (
-      live.byokPlan &&
-      hasBillingAccess(live.status) &&
-      live.subscriptionId !== previous.subscriptionId
-    )
-      // Only while this snapshot is still the stored one: a newer sync's write wins.
-      await prisma.modelCreditAccount.updateMany({
-        where: {
-          organizationId: previous.organizationId,
-          organization: { billing: { subscriptionId: live.subscriptionId } },
-        },
-        data: { mode: "byok", pendingCreditCheckout: false },
-      });
     // Monthly credits include the own-key plan, even when they will not renew, and a free plan
     // bills nothing.
     if (
@@ -658,14 +649,13 @@ export function createBillingService(deps: {
           getLogger().error("access grant failed", error),
         );
       const credits = await unexpiredCreditAccount(prisma, organizationId);
-      const funding =
-        credits.mode === "byok"
-          ? "byok"
-          : credits.balanceMicros > 0n || credits.mode === "credits"
-            ? "credits"
-            : null;
+      const funded = credits.balanceMicros > 0n;
       return {
-        creditsAvailable: funding === "credits" || credits.balanceMicros > 0n,
+        creditsAvailable: credits.mode === "credits" || funded,
+        starterCredits:
+          funded &&
+          credits.mode === "byok" &&
+          (await holdsUnspentCreditGrant(prisma, organizationId)),
         creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
       };
     },

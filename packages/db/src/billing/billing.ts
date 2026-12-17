@@ -415,18 +415,6 @@ export async function syncBillingSnapshot(
         syncedAt: startedAt,
       },
     });
-    if (
-      store &&
-      written.count &&
-      snapshot &&
-      hasBillingAccess(snapshot.status) &&
-      previous.storePurchaseToken !== store.token
-    ) {
-      await tx.modelCreditAccount.update({
-        where: { organizationId: previous.organizationId },
-        data: { mode: "byok", pendingCreditCheckout: false },
-      });
-    }
     return { previous, snapshot, applied: written.count > 0 };
   });
   if (!result) return null;

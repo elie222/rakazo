@@ -168,6 +168,9 @@ describe("mobile live voice client", () => {
       mode: "live",
       outcome: "ended",
       readyMs: expect.any(Number),
+      connectMs: expect.any(Number),
+      micStartMs: expect.any(Number),
+      micReadyMs: expect.any(Number),
       firstFrameMs: expect.any(Number),
       firstUploadMs: expect.any(Number),
       firstAudioReceivedMs: expect.any(Number),
@@ -249,7 +252,7 @@ describe("mobile live voice client", () => {
           loadNative: async () => fake.native,
           ensureConsent: async () => undefined,
           requestMicPermission: async () => ({ granted: true }),
-          callSoundsEnabled: async () => true,
+          callSoundsEnabled: () => deferred<boolean>().promise,
           createWebSocket: () => socket,
         },
       );
@@ -258,6 +261,7 @@ describe("mobile live voice client", () => {
       expect(fake.native.setMuted).toHaveBeenCalledWith(true);
       if (result === "closed") socket.onclose?.();
       expect(onFallback).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(900);
       start.resolve();
       await vi.advanceTimersByTimeAsync(3500);
       if (result === "closed") {
@@ -290,6 +294,16 @@ describe("mobile live voice client", () => {
         playbackStartMs: 690,
       });
       client.close();
+      expect(reportTiming).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mode: "live",
+          micStartMs: 0,
+          micReadyMs: 900,
+          readyMs: 4400,
+          firstUploadMs: 4400,
+          playbackStartMs: 5140,
+        }),
+      );
     } finally {
       vi.useRealTimers();
     }

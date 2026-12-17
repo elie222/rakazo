@@ -1,3 +1,4 @@
+import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { MCP_OAUTH_CLIENT_REQUIRED, MOBILE_MCP_OAUTH_STATE_PREFIX } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -102,9 +103,10 @@ function chunkedBody(totalBytes: number, chunkBytes: number): ReadableStream<Uin
 }
 
 async function rejectedOAuthBegin(
-  register: (() => Response | Promise<Response>) | null,
+  register: ((request: Request) => Response | Promise<Response>) | null,
   secret?: string,
   put: () => Promise<unknown> = async () => ({ id: "secret-1", ciphertext: "encrypted" }),
+  mobileCallback?: string,
 ): Promise<Error> {
   vi.stubGlobal(
     "fetch",
@@ -134,12 +136,12 @@ async function rejectedOAuthBegin(
           token_endpoint: "https://auth.example.test/token",
           ...(register ? { registration_endpoint: "https://auth.example.test/register" } : {}),
           response_types_supported: ["code"],
-          grant_types_supported: ["authorization_code", "refresh_token"],
+          grant_types_supported: ["authorization_code"],
           code_challenge_methods_supported: ["S256"],
         });
       }
       if (register && url === "https://auth.example.test/register" && request.method === "POST") {
-        return register();
+        return register(request);
       }
       throw new Error(`Unexpected request: ${request.method} ${url}`);
     }),
@@ -193,7 +195,8 @@ async function rejectedOAuthBegin(
       serverId: "server-1",
       spaceId: "workspace-1",
       userId: "user-1",
-      redirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
+      client: mobileCallback ? "mobile" : undefined,
+      redirectUri: mobileCallback ?? "http://127.0.0.1:5173/mcp/oauth/callback",
     })
     .then(
       () => null,
@@ -2538,6 +2541,38 @@ describe("MCP OAuth", () => {
 
     expect(error).toBeInstanceOf(McpOAuthClientRequiredError);
   });
+
+  it.each(["https://self.example.test", "https://hosted.example.test"])(
+    "offers client setup when mobile registration is unavailable at %s",
+    async (origin) => {
+      const callback = new URL("/mcp/oauth/callback", origin).href;
+      let body: unknown;
+      const error = await rejectedOAuthBegin(
+        async (request) => {
+          body = await request.json();
+          return Response.json(
+            {
+              error: "invalid_client_metadata",
+              error_description: "Dynamic registration is not available for this client.",
+            },
+            { status: 400 },
+          );
+        },
+        undefined,
+        undefined,
+        callback,
+      );
+      expect(error).toMatchObject({
+        code: MCP_OAUTH_CLIENT_REQUIRED,
+        authorizationServer: "https://auth.example.test",
+      });
+      expect(body).toMatchObject({
+        redirect_uris: [callback],
+        grant_types: ["authorization_code"],
+        application_type: "web",
+      });
+    },
+  );
 
   it("keeps a forbidden redirect address a refusal rather than asking for a client", async () => {
     const error = await rejectedOAuthBegin(() =>
@@ -5004,6 +5039,57 @@ describe("McpOAuthBroker.inspectOAuthRequirements", () => {
       oauthClientRequired: false,
       authorizationServer: ISSUER,
     });
+  });
+
+  it("preflights restricted registration unless the deployment supplies the matching app ID", async () => {
+    const endpoint = "https://mcp.facebook.com/ads";
+    const issuer = "https://www.facebook.com/ads";
+    const metadata = {
+      issuer,
+      authorization_endpoint: "https://www.facebook.com/dialog/oauth",
+      token_endpoint: "https://graph.facebook.com/oauth/access_token",
+      registration_endpoint: "https://mcp.facebook.com/.well-known/register/ads",
+      response_types_supported: ["code"],
+      code_challenge_methods_supported: ["S256"],
+      token_endpoint_auth_methods_supported: ["none"],
+      grant_types_supported: ["authorization_code"],
+    };
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const url = logicalHref(input, init);
+      if (url === "https://mcp.facebook.com/.well-known/oauth-protected-resource/ads")
+        return Response.json({ resource: endpoint, authorization_servers: [issuer] });
+      if (url === "https://www.facebook.com/.well-known/oauth-authorization-server/ads")
+        return Response.json(metadata);
+      throw new Error("Unexpected request");
+    });
+    const defaults = {
+      [issuer]: { client_id: "example-app", servers: ["https://mcp.facebook.com"] },
+    };
+    for (const clients of [undefined, defaults]) {
+      expect(await makeBroker(clients).inspectOAuthRequirements(endpoint)).toEqual({
+        oauthClientRequired: !clients,
+        authorizationServer: issuer,
+      });
+      const onAuthorization = vi.fn();
+      const provider = new StoredMcpOAuthProvider("server", {}, async () => undefined, {
+        onAuthorization,
+        mcpEndpoint: endpoint,
+        defaultClients: clients,
+        redirectUri: "https://app.example.test/mcp/oauth/callback",
+      });
+      const start = auth(provider, { serverUrl: endpoint });
+      if (clients) {
+        await expect(start).resolves.toBe("REDIRECT");
+        const url = onAuthorization.mock.calls[0]?.[0] as URL;
+        expect(url.searchParams.get("client_id")).toBe("example-app");
+        expect(url.searchParams.get("redirect_uri")).toBe(
+          "https://app.example.test/mcp/oauth/callback",
+        );
+      } else {
+        await expect(start).rejects.toThrow(/dynamic client registration/);
+        expect(onAuthorization).not.toHaveBeenCalled();
+      }
+    }
   });
 
   it("suppresses oauthClientRequired when a deployment default client covers the server", async () => {

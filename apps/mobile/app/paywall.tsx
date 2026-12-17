@@ -304,6 +304,11 @@ export default function Paywall() {
   }
 
   if (started) {
+    const canTryCredits =
+      started === "byok" &&
+      status.state === "trialing" &&
+      (status.balanceUsd ?? 0) > 0 &&
+      status.creditPurchasesEnabled;
     const endsAt = planEndsAt(status);
     const freeUntil = endsAt
       ? new Date(endsAt).toLocaleDateString(dateLocale, { month: "long", day: "numeric" })
@@ -335,6 +340,11 @@ export default function Paywall() {
               {t`Free until ${ph({ date: freeUntil })}`}
             </Text>
           ) : null}
+          {canTryCredits && purchasesAllowed ? (
+            <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
+              {t`You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits.`}
+            </Text>
+          ) : null}
         </View>
         <View style={styles.footer}>
           <NativeActionButton
@@ -344,6 +354,13 @@ export default function Paywall() {
               if (started === "byok") router.push("/models");
             }}
           />
+          {canTryCredits ? (
+            <NativeActionButton
+              label={t`Try with Rakazo credits`}
+              prominence="plain"
+              onPress={() => router.back()}
+            />
+          ) : null}
         </View>
       </View>
     );
