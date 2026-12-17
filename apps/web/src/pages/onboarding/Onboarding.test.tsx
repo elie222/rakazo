@@ -249,6 +249,38 @@ it("offers a retry when the model list fails to load", async () => {
   expect(button("Try again")).toBeUndefined();
 });
 
+it("uses starter credits without switching plans or opening checkout", async () => {
+  vi.clearAllMocks();
+  vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({
+      needsModel: false,
+      starterCredits: true,
+      needsSignupSurvey: false,
+      billingEnabled: true,
+    }),
+  );
+  for (const label of ["Rakazo credits", "Continue"])
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === label)!
+        .click(),
+    );
+  expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
+  expect(rpc.billing.selectFunding).not.toHaveBeenCalled();
+  expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
+});
+
 it.each([
   [0, 0],
   [5, 5],
@@ -282,9 +314,7 @@ it.each([
   );
   await act(async () =>
     [...document.querySelectorAll("button")]
-      .find(
-        (button) => button.textContent === (balance ? "AI included with Rakazo" : "Rakazo credits"),
-      )!
+      .find((button) => button.textContent === "Rakazo credits")!
       .click(),
   );
   expect(Boolean(document.querySelector('[aria-label="Monthly plan"]'))).toBe(!balance);

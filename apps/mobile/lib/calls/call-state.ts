@@ -6,6 +6,7 @@ import type { MobileLiveVoiceHost } from "./live-voice-client";
 export type CallPhase = "listening" | "thinking" | "speaking";
 
 export type CallState = {
+  startedAt: number;
   botId: string;
   botName: string;
   botColor: string;

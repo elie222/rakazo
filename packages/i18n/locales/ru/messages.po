@@ -1867,10 +1867,6 @@ msgstr "Передача данных ИИ"
 msgid "AI included"
 msgstr "ИИ включён"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "ИИ включён в Rakazo"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "Модели ИИ"
@@ -3404,6 +3400,7 @@ msgstr "Не может читать изображения"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4685,6 +4682,10 @@ msgstr "Продолжить"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "Продолжить в фоне"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "Продолжите в браузере"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -8850,6 +8851,7 @@ msgid "Hand back control"
 msgstr "Вернуть управление"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "Завершить звонок"
@@ -9010,6 +9012,7 @@ msgstr "Скрыть боковую панель"
 msgid "Hide sidebar ([)"
 msgstr "Скрыть боковую панель ([)"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -10870,11 +10873,13 @@ msgid "Move up"
 msgstr "Переместить вверх"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "Выключить микрофон"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "микрофон выключен"
@@ -13381,6 +13386,7 @@ msgid "Reconnecting will not restore the main model choice that uses this connec
 msgstr "Повторное подключение не восстановит выбор основной модели, использующей это подключение."
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Reconnecting…"
 msgstr "Повторное подключение…"
@@ -14187,6 +14193,18 @@ msgstr "Возобновить уведомления"
 msgid "Retry"
 msgstr "Повторить"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "Повтор {count}: не удалось подключиться. Нажмите, чтобы повторить"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "Повтор {count} не удался. Нажмите, чтобы повторить"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "Повтор {count} в очереди. Нажмите, чтобы повторить"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14205,6 +14223,10 @@ msgstr "Повторить транскрипцию"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "Повторный запрос к модели…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "Повторяем…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -15213,6 +15235,7 @@ msgstr "Настройте чат-приложения сервера в веб-
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
@@ -16826,6 +16849,7 @@ msgstr "Рассуждение: {level}"
 msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "Рассуждение: {thinkingLabel} ({name})"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -17218,6 +17242,10 @@ msgstr "Результат инструмента этого сервера не
 msgid "This setup link is invalid or expired."
 msgstr "Эта ссылка для настройки недействительна или устарела."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "Этот способ входа не привязан. Продолжите с электронной почтой и оставьте поле пароля пустым, чтобы получить код."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17379,6 +17407,10 @@ msgstr "Слишком много попыток. Попробуйте снов�
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "Слишком много для одного импорта. Снимите отметку с некоторых, а остальные импортируйте потом."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "Слишком много попыток входа. Подождите немного и попробуйте снова."
+
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
 msgstr "Слишком много неотправленных сообщений"
@@ -17439,6 +17471,7 @@ msgstr "Распознаю…"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -17607,6 +17640,10 @@ msgstr "Попробуйте еще раз."
 msgid "Try it"
 msgstr "Попробовать"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Попробовать на кредитах Rakazo"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "вторник"
@@ -17696,6 +17733,7 @@ msgid "Unlisted model"
 msgstr "Модель не из списка"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
@@ -18074,6 +18112,10 @@ msgstr "Используйте своих ботов из скриптов и д
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Используйте подписку ChatGPT или Claude, добавьте API-ключ или купите кредиты на ИИ."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "Используйте свой аккаунт ИИ или API-ключ. Также можно попробовать Rakazo на бесплатных стартовых кредитах, а затем подключить свой ИИ или купить ещё кредитов."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18766,6 +18808,10 @@ msgstr "Вы можете закрыть это окно."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "Можно оставаться в системе максимум в {MAX_SIGNED_IN_ACCOUNTS} аккаунтах. При добавлении ещё одного будет выполнен выход из аккаунта, который вы дольше всего не использовали."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "Вы можете попробовать Rakazo на своих кредитах. Когда они закончатся, подключите свой ИИ или купите ещё кредитов."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"

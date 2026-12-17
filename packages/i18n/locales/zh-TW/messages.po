@@ -1868,10 +1868,6 @@ msgstr "AI 資料分享"
 msgid "AI included"
 msgstr "含 AI"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "Rakazo 已含 AI"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "AI 模型"
@@ -3405,6 +3401,7 @@ msgstr "無法讀取影像"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4686,6 +4683,10 @@ msgstr "繼續"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "在背景繼續"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "在瀏覽器中繼續"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -8851,6 +8852,7 @@ msgid "Hand back control"
 msgstr "交還控制權"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "結束通話"
@@ -9011,6 +9013,7 @@ msgstr "隱藏側邊欄"
 msgid "Hide sidebar ([)"
 msgstr "隱藏側邊欄 ([)"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -10871,11 +10874,13 @@ msgid "Move up"
 msgstr "上移"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "靜音"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "已靜音"
@@ -13382,6 +13387,7 @@ msgid "Reconnecting will not restore the main model choice that uses this connec
 msgstr "重新連線不會還原使用此連線的主模型選擇。"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Reconnecting…"
 msgstr "重新連線中…"
@@ -14188,6 +14194,18 @@ msgstr "恢復通知"
 msgid "Retry"
 msgstr "重試"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "重試 {count} 無法連線。點一下即可重試"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "重試 {count} 失敗。點一下即可重試"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "重試 {count} 已加入佇列。點一下即可重試"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14206,6 +14224,10 @@ msgstr "重試轉錄"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "正在重試模型請求…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "正在重試…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -15214,6 +15236,7 @@ msgstr "請在網頁版或桌面版應用程式中設定伺服器聊天應用程
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
@@ -16827,6 +16850,7 @@ msgstr "思考：{level}"
 msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "思考：{thinkingLabel}（{name}）"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -17219,6 +17243,10 @@ msgstr "此伺服器的工具結果超出模型容量。請關閉該伺服器的
 msgid "This setup link is invalid or expired."
 msgstr "此設定連結無效或已過期。"
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "此登入方式尚未連結。請改用電子郵件繼續，並將密碼欄留空以取得代碼。"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17380,6 +17408,10 @@ msgstr "嘗試次數過多。請過幾分鐘再試。"
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "單次匯入的數量過多。請取消勾選部分項目，之後再匯入其餘項目。"
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "登入嘗試次數過多。請稍候片刻再試。"
+
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
 msgstr "未傳送訊息過多"
@@ -17440,6 +17472,7 @@ msgstr "轉錄中…"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -17608,6 +17641,10 @@ msgstr "請重試。"
 msgid "Try it"
 msgstr "試試看"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "使用 Rakazo 額度試用"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "週二"
@@ -17697,6 +17734,7 @@ msgid "Unlisted model"
 msgstr "未列出的模型"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
@@ -18075,6 +18113,10 @@ msgstr "從指令碼和其他代理程式使用你的機器人"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "使用你的 ChatGPT 或 Claude 訂閱、新增 API 金鑰，或購買 AI 額度。"
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "使用你自己的 AI 帳號或 API 金鑰。你也可以先用免費的入門額度試用 Rakazo，之後再連接你的 AI 或購買更多額度。"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18767,6 +18809,10 @@ msgstr "可以關閉此視窗。"
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "你最多可同時登入 {MAX_SIGNED_IN_ACCOUNTS} 個帳號。新增其他帳號時，會登出最久未使用的帳號。"
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "你可以使用額度試用 Rakazo。額度用完後，請連接你自己的 AI 或購買更多額度。"
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"

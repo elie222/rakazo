@@ -135,7 +135,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { inboxShown, contentWidth: windowWidth } = useSplitView();
   const nativeHeaderHeight = useHeaderHeight();
   const headerHeight = threadHeaderFloats() ? nativeHeaderHeight : 0;
-  const headerClearance = threadHeaderClearance(headerHeight);
+  const call = useCallSession();
+  const headerClearance = threadHeaderClearance(
+    headerHeight + (call && Platform.OS === "ios" ? 88 : 0),
+  );
   const insets = useSafeAreaInsets();
   // An unfolded or tablet window keeps messages and the composer in a centred reading column.
   const columnInsets = readableGutters(windowWidth, {
@@ -166,7 +169,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const requestedThreadId = typeof threadId === "string" && threadId ? threadId : undefined;
   const inGroup = Boolean(groupId);
   useLiveStream(focused);
-  const call = useCallSession();
   const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const contentBottomInset = useContentBottomInset();
   const onCall = Boolean(botId) && call?.botId === botId;
@@ -695,7 +697,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       key={attempt.clientNonce}
       attempt={attempt}
       needsModel={needsModel}
-      onRetry={() => composer.retry(attempt)}
+      onRetry={readOnly ? undefined : () => composer.retry(attempt)}
       onDelete={() => feedback.discard(attempt)}
       userBubble={userBubble}
     />

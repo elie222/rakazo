@@ -120,7 +120,33 @@ test("survey-first signup keeps the trial behind the existing questions", async 
   await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();
 });
 
-test("an own-key trial can choose monthly AI credits directly in onboarding", async ({
+test("an own-key trial can start a bot with starter credits", async ({ page }, testInfo) => {
+  await page.route("**/api/auth/capabilities", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
+  });
+  const account = { needsModel: false, starterCredits: true, needsSignupSurvey: false };
+  await page.route("**/rpc/me", (route) => enableBilling(route, "me", account));
+  await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap", account));
+  const status = billingStatus({
+    access: true,
+    state: "trialing",
+    funding: "byok",
+    balanceUsd: 2,
+    trialAvailable: false,
+    hasCustomer: true,
+    creditPurchasesEnabled: true,
+    byokPriceCents: 1500,
+  });
+  await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
+  await signup(page, `starter-${Date.now()}@rakazo.test`, "password12", "Starter");
+  await page.getByRole("button", { name: "Rakazo credits", exact: true }).click();
+  await captureScreenshot(page, testInfo, "onboarding-starter-credits");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\//, { timeout: 20_000 });
+});
+
+test("an own-key trial can choose monthly credits after using its starter balance", async ({
   page,
 }, testInfo) => {
   await page.route("**/api/auth/capabilities", async (route) => {

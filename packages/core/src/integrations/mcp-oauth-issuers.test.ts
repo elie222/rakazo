@@ -41,7 +41,18 @@ describe("mcpEndpointRequiresOAuthClient", () => {
     for (const preset of googlePresets) {
       expect(mcpEndpointRequiresOAuthClient(preset.url), preset.id).toBe(true);
     }
-    expect(mcpEndpointRequiresOAuthClient("https://mcp.facebook.com/ads")).toBe(false);
+  });
+
+  it("limits the app ID requirement to the Ads endpoint and issuer", () => {
+    expect(mcpEndpointRequiresOAuthClient("https://mcp.facebook.com/ads")).toBe(true);
+    expect(mcpOAuthIssuerHint("https://www.facebook.com/ads")).toMatchObject({
+      requiresClientSecret: false,
+      restrictedRegistration: true,
+    });
+    for (const path of ["devtools", "whatsapp_business_tools", "ads-other"]) {
+      expect(mcpEndpointRequiresOAuthClient(`https://mcp.facebook.com/${path}`)).toBe(false);
+      expect(mcpOAuthIssuerHint(`https://www.facebook.com/${path}`)).toBeUndefined();
+    }
   });
 });
 

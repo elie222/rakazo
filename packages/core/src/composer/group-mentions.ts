@@ -56,6 +56,24 @@ export function mentionStandsAlone(text: string, start: number, end: number): bo
 }
 
 /**
+ * Compiled mention patterns by source. The composer scans the draft on every caret move, and
+ * JavaScriptCore keeps a compiled pattern only while a live RegExp holds it, so a pattern built
+ * per call is parsed again after every garbage collection. Every name adds its own Unicode
+ * classes, so a workspace's pattern is a few thousand characters.
+ */
+const mentionPatterns = new Map<string, RegExp>();
+
+function mentionPattern(source: string): RegExp {
+  let pattern = mentionPatterns.get(source);
+  if (!pattern) {
+    pattern = new RegExp(source, "giu");
+    if (mentionPatterns.size >= 16) mentionPatterns.clear();
+    mentionPatterns.set(source, pattern);
+  }
+  return pattern;
+}
+
+/**
  * Where text names one of `names` with `@`. Each mention takes its longest name. A name in
  * `runsOn`, a word for everyone, may run straight into CJK text even when it ends in CJK
  * ("请@所有人看下").
@@ -73,7 +91,7 @@ export function mentionSpans(
   const alternatives = sorted
     .map((name) => `${escapeRegExp(name)}(?!${nameEnd(name, free.has(name.toLowerCase()))})`)
     .join("|");
-  const pattern = new RegExp(`(?<!${NAME_CHAR})@(${alternatives})`, "giu");
+  const pattern = mentionPattern(`(?<!${NAME_CHAR})@(${alternatives})`);
   return [...text.matchAll(pattern)].map((match) => ({
     start: match.index,
     end: match.index + match[0].length,

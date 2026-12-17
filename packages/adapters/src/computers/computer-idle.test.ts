@@ -1787,7 +1787,7 @@ describe("monthly computer allowance", () => {
       billsWhileRunning: true,
       runningSince: new Date(now - 60_000),
       backgroundWorkProbeCode: 0,
-      computerHours: 25,
+      computerHours: 37.5,
     });
     harness.prisma.run.findFirst.mockResolvedValue({ id: "executing" });
 
@@ -1822,7 +1822,7 @@ describe("monthly computer allowance", () => {
       billsWhileRunning: true,
       runningSince: new Date(now - 60_000),
       backgroundWorkProbeCode: 0,
-      computerHours: 24,
+      computerHours: 37,
     });
 
     await sleepComputerIfIdle(harness.deps, harness.computer.id);
@@ -1835,7 +1835,7 @@ describe("monthly computer allowance", () => {
     const harness = idleHarness({
       billsWhileRunning: true,
       runningSince: new Date(now - 60_000),
-      computerHours: 25,
+      computerHours: 37.5,
     });
     Object.assign(harness.computer, {
       controlHolder: "user",
@@ -1859,7 +1859,7 @@ describe("monthly computer allowance", () => {
       billsWhileRunning: true,
       runningSince: new Date(now - 60_000),
       codingAgent: "codex",
-      computerHours: 25,
+      computerHours: 37.5,
     });
 
     await sleepComputerIfIdle(harness.deps, harness.computer.id);
