@@ -1867,10 +1867,6 @@ msgstr "AI data sharing"
 msgid "AI included"
 msgstr "AI included"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "AI included with Rakazo"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "AI models"
@@ -17615,6 +17611,10 @@ msgstr "Try again."
 msgid "Try it"
 msgstr "Try it"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Try with Rakazo credits"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "Tuesday"
@@ -18083,6 +18083,10 @@ msgstr "Use your bots from scripts and other agents"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18775,6 +18779,10 @@ msgstr "You can close this window."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"

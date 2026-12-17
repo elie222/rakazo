@@ -1867,10 +1867,6 @@ msgstr "Udostępnianie danych AI"
 msgid "AI included"
 msgstr "AI w cenie"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "AI w cenie Rakazo"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "Modele AI"
@@ -17615,6 +17611,10 @@ msgstr "Spróbuj ponownie."
 msgid "Try it"
 msgstr "Wypróbuj"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Wypróbuj ze środkami Rakazo"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "wtorek"
@@ -18083,6 +18083,10 @@ msgstr "Używaj swoich botów ze skryptów i innych agentów"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Użyj subskrypcji ChatGPT lub Claude, dodaj klucz API albo kup środki na AI."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "Użyj własnego konta AI lub klucza API. Możesz też wypróbować Rakazo z darmowymi środkami startowymi, a potem połączyć własne AI lub dokupić więcej środków."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18775,6 +18779,10 @@ msgstr "Możesz zamknąć to okno."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "Możesz pozostać zalogowany na maksymalnie {MAX_SIGNED_IN_ACCOUNTS} kontach. Dodanie kolejnego wyloguje Cię z konta, którego najdawniej używano."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "Możesz wypróbować Rakazo za swoje środki. Gdy się skończą, połącz własne AI lub dokup więcej środków."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"

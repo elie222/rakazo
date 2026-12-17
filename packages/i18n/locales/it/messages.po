@@ -1861,10 +1861,6 @@ msgstr "Condivisione dati IA"
 msgid "AI included"
 msgstr "IA inclusa"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "IA inclusa con Rakazo"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "Modelli IA"
@@ -17609,6 +17605,10 @@ msgstr "Riprova."
 msgid "Try it"
 msgstr "Provalo"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Prova con i crediti Rakazo"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "Martedì"
@@ -18077,6 +18077,10 @@ msgstr "Usa i tuoi bot da script e altri agenti"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Usa il tuo abbonamento ChatGPT o Claude, aggiungi una chiave API o acquista crediti IA."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "Usa il tuo account AI o la tua chiave API. Puoi anche provare Rakazo con i crediti iniziali gratuiti, poi collegare la tua AI o acquistare altri crediti."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18769,6 +18773,10 @@ msgstr "Puoi chiudere questa finestra."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "Puoi restare connesso a un massimo di {MAX_SIGNED_IN_ACCOUNTS} account. Aggiungendone un altro, verrà disconnesso quello che non usi da più tempo."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "Puoi provare Rakazo con i tuoi crediti. Quando finiscono, collega la tua AI o acquista altri crediti."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"
