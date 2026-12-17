@@ -403,85 +403,82 @@ describe.skipIf(!databaseUrl)("computer approval grant instant", () => {
     }
   });
 
-  it(
-    "asks again after a re-grant when the approving worker clock was ahead of the database",
-    async () => {
-      const ids: string[] = [];
-      const realNow = Date.now();
-      vi.useFakeTimers({ toFake: ["Date"], now: realNow + 60_000 });
-      try {
-        const approved = async (kind: string, request: Prisma.InputJsonValue) => {
-          const row = await prisma.externalEffect.create({
-            data: {
-              spaceId: run.spaceId,
-              runId: run.id,
-              kind,
-              idempotencyKey: randomUUID(),
-              status: "approved",
-              request,
-            },
-            select: { id: true },
-          });
-          return row.id;
-        };
-        ids.push(
-          await runAsSystem("shell approval from a worker clock 60s ahead", () =>
-            approved(USER_COMPUTER_SHELL_TOOL, { command: "hostname" }),
-          ),
-        );
-        ids.push(
-          await runAsSystem("screen approval from a worker clock 60s ahead", () =>
-            approved(USER_COMPUTER_OBSERVE_TOOL, { app: "App" }),
-          ),
-        );
-      } finally {
-        vi.useRealTimers();
-      }
-      const shellId = ids[0];
-      if (!shellId) throw new Error("shell approval was not created");
-      try {
-        const stored = await asOwner(() =>
-          prisma.externalEffect.findUniqueOrThrow({
-            where: { id: shellId },
-            select: { createdAt: true, grantAt: true },
-          }),
-        );
-        expect(stored.grantAt).toBeNull();
-        const dbUtc = await asOwner(() => utcNow(prisma));
-        const cutoff = new Date(dbUtc.getTime() + 30_000);
-        const [row] = await asOwner(
-          () =>
-            prisma.$queryRaw<Array<{ skew: unknown }>>`
+  it("asks again after a re-grant when the approving worker clock was ahead of the database", async () => {
+    const ids: string[] = [];
+    const realNow = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: realNow + 60_000 });
+    try {
+      const approved = async (kind: string, request: Prisma.InputJsonValue) => {
+        const row = await prisma.externalEffect.create({
+          data: {
+            spaceId: run.spaceId,
+            runId: run.id,
+            kind,
+            idempotencyKey: randomUUID(),
+            status: "approved",
+            request,
+          },
+          select: { id: true },
+        });
+        return row.id;
+      };
+      ids.push(
+        await runAsSystem("shell approval from a worker clock 60s ahead", () =>
+          approved(USER_COMPUTER_SHELL_TOOL, { command: "hostname" }),
+        ),
+      );
+      ids.push(
+        await runAsSystem("screen approval from a worker clock 60s ahead", () =>
+          approved(USER_COMPUTER_OBSERVE_TOOL, { app: "App" }),
+        ),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+    const shellId = ids[0];
+    if (!shellId) throw new Error("shell approval was not created");
+    try {
+      const stored = await asOwner(() =>
+        prisma.externalEffect.findUniqueOrThrow({
+          where: { id: shellId },
+          select: { createdAt: true, grantAt: true },
+        }),
+      );
+      expect(stored.grantAt).toBeNull();
+      const dbUtc = await asOwner(() => utcNow(prisma));
+      const cutoff = new Date(dbUtc.getTime() + 30_000);
+      const [row] = await asOwner(
+        () =>
+          prisma.$queryRaw<Array<{ skew: unknown }>>`
             SELECT extract(
               epoch FROM ("createdAt" - (clock_timestamp() AT TIME ZONE 'UTC'))
             ) AS skew
             FROM "external_effects"
             WHERE id = ${shellId}
           `,
-        );
-        if (!row) throw new Error("approved shell row is missing");
-        const skewSeconds = asNumber(row.skew);
-        const decision = await shellGate(cutoff);
-        expect(decision, `createdAt is ${skewSeconds.toFixed(3)}s from the database clock`).toBe(
-          "ask",
-        );
-        expect(Math.abs(skewSeconds)).toBeLessThan(5);
-        expect(stored.createdAt.getTime()).toBeLessThan(cutoff.getTime());
-        expect(await asOwner(() => screenApprovalId(prisma, run, cutoff, "App"))).toBeUndefined();
-        const reopened = await asOwner(() =>
-          reopenComputerApprovalBeforeGrant(computer(cutoff), {
-            name: USER_COMPUTER_SHELL_TOOL,
-            plan: "ask",
-            effect: { id: shellId, createdAt: stored.createdAt, grantAt: stored.grantAt },
-            ask: async () => "asked",
-            pause: () => "paused",
-            renewLease: async () => true,
-          }),
-        );
-        expect(reopened).toEqual({ result: "asked" });
-      } finally {
-        await asOwner(() => prisma.externalEffect.deleteMany({ where: { id: { in: ids } } }));
-      }
-    },
-  );
+      );
+      if (!row) throw new Error("approved shell row is missing");
+      const skewSeconds = asNumber(row.skew);
+      const decision = await shellGate(cutoff);
+      expect(decision, `createdAt is ${skewSeconds.toFixed(3)}s from the database clock`).toBe(
+        "ask",
+      );
+      expect(Math.abs(skewSeconds)).toBeLessThan(5);
+      expect(stored.createdAt.getTime()).toBeLessThan(cutoff.getTime());
+      expect(await asOwner(() => screenApprovalId(prisma, run, cutoff, "App"))).toBeUndefined();
+      const reopened = await asOwner(() =>
+        reopenComputerApprovalBeforeGrant(computer(cutoff), {
+          name: USER_COMPUTER_SHELL_TOOL,
+          plan: "ask",
+          effect: { id: shellId, createdAt: stored.createdAt, grantAt: stored.grantAt },
+          ask: async () => "asked",
+          pause: () => "paused",
+          renewLease: async () => true,
+        }),
+      );
+      expect(reopened).toEqual({ result: "asked" });
+    } finally {
+      await asOwner(() => prisma.externalEffect.deleteMany({ where: { id: { in: ids } } }));
+    }
+  });
 });
