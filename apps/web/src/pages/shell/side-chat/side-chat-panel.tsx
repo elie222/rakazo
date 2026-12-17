@@ -44,17 +44,18 @@ export function SideChatPanel({
       setTurns([...earlier, { question, answer }]);
     } catch (error) {
       setTurns(earlier);
-      setDraft(question);
+      // Keep anything typed while the answer was loading.
+      setDraft((current) => (current.trim() ? current : question));
       toast.error(errorText(error, t`Couldn’t answer the side question. Try again.`));
     }
   }
 
-  // Asks each seed once, as it arrives.
+  // Asks each seed once, as it arrives. A seed that arrives during an answer waits for it.
   useEffect(() => {
     if (asking || !seed) return;
     const question = takeSideChatSeed(bot.id);
     if (question) void ask(question);
-  }, [seed, bot.id]);
+  }, [seed, bot.id, asking]);
 
   function submit() {
     const question = draft.trim();

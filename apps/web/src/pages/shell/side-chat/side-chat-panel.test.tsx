@@ -97,3 +97,55 @@ it("puts a failed question back in the field", async () => {
   expect(container.querySelector("textarea")!.value).toBe("Still there?");
   expect(container.querySelector("li")).toBeNull();
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function type(text: string) {
+  const field = container.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("asks a /btw question that arrives while an answer is loading, after that answer", async () => {
+  const first = deferred<{ answer: string }>();
+  sideQuestion.mockReturnValueOnce(first.promise);
+  await mount();
+  await ask("First?");
+
+  seedSideChat(bot.id, "Second?");
+  await act(flush);
+  expect(sideQuestion).toHaveBeenCalledTimes(1);
+
+  sideQuestion.mockResolvedValueOnce({ answer: "Two." });
+  await act(async () => first.resolve({ answer: "One." }));
+  await act(flush);
+  expect(sideQuestion).toHaveBeenLastCalledWith({
+    botId: bot.id,
+    question: "Second?",
+    turns: [{ question: "First?", answer: "One." }],
+  });
+  expect(container.textContent).toContain("Two.");
+});
+
+it("keeps text typed while a failed question was loading", async () => {
+  const pending = deferred<{ answer: string }>();
+  sideQuestion.mockReturnValueOnce(pending.promise);
+  await mount();
+  await ask("Still there?");
+  await type("Next question");
+
+  await act(async () => pending.reject(new Error("offline")));
+  await act(flush);
+  expect(toastError).toHaveBeenCalledOnce();
+  expect(container.querySelector("textarea")!.value).toBe("Next question");
+});
