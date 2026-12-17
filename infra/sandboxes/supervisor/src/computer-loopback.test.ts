@@ -1721,6 +1721,41 @@ describe("computer deletion", () => {
     expect((await view()).status).toBe(200);
     expect(resets()).toBe(2);
   });
+
+  it("completes a forced stop queued behind a delete while its screen lock stays stuck", async () => {
+    const { supervisorApp } = await import("./index.js");
+    const { withComputerScreenLock } = await import("./screens.js");
+    const { container } = computer();
+    const removeStarted = deferred();
+    const releaseRemove = deferred();
+    container.remove.mockImplementation(async () => {
+      removeStarted.resolve();
+      await releaseRemove.promise;
+      container.inspect.mockRejectedValue(dockerError(404));
+    });
+    const lockHeld = deferred();
+    const held = withComputerScreenLock("computer", () => lockHeld.promise);
+    try {
+      const deleting = supervisorApp.request("/computers/computer", {
+        method: "DELETE",
+        headers,
+      });
+      await removeStarted.promise;
+      const stopping = supervisorApp.request("/computers/computer/stop", {
+        method: "POST",
+        headers: { ...headers, "x-rakazo-discard-unsaved": "1" },
+      });
+      releaseRemove.resolve();
+      expect((await deleting).status).toBe(200);
+      const stopped = await stopping;
+      expect(stopped.status).toBe(404);
+      await expect(stopped.json()).resolves.toEqual({ error: "computer not found" });
+    } finally {
+      releaseRemove.resolve();
+      lockHeld.resolve();
+      await held;
+    }
+  });
 });
 
 describe("screen registry across run boundaries", () => {
@@ -1878,7 +1913,7 @@ describe("screen registry across run boundaries", () => {
     },
   );
 
-  it("waits for screen setup before replacing a container and clears its metadata", async () => {
+  it("replaces a container before blocked screen setup finishes and clears late metadata", async () => {
     const logic = await import("./supervisor-logic.js");
     const clearRegistry = vi.spyOn(logic, "clearComputerScreenRegistry");
     const { supervisorApp } = await import("./index.js");
@@ -1942,11 +1977,12 @@ describe("screen registry across run boundaries", () => {
         homePath: path.join(process.env.DATA_DIR!, "homes", "bot"),
       }),
     });
-    await vi.waitFor(() => expect(mocks.docker.createNetwork).toHaveBeenCalled());
-    expect(existing.remove).not.toHaveBeenCalled();
-    gate.resolve();
+    try {
+      expect((await replacement).status).toBe(200);
+    } finally {
+      gate.resolve();
+    }
     expect((await claim).status).toBe(200);
-    expect((await replacement).status).toBe(200);
     expect(existing.remove).toHaveBeenCalledWith({ force: true });
     const cleanup = clearRegistry.mock.calls.find(([, , id]) => id === existing.id);
     expect(cleanup).toBeDefined();

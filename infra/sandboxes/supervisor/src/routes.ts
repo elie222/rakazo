@@ -86,6 +86,7 @@ import {
   computerScreenBoots,
   computerScreens,
   ensureManagedScreen,
+  forgetRemovedComputerScreens,
   managedScreen,
   setInteractiveScreen,
   withComputerScreenLock,
@@ -349,22 +350,20 @@ app.post("/computers", async (c) => {
             docker.getContainer(name),
             (id) => docker.getContainer(id).remove({ force: true }),
             (info) => isRakazoContainer(info, body.botId, body.spaceId),
-            (id) => clearComputerScreenRegistry(computerScreens, computerScreenBoots, id),
+            forgetRemovedComputerScreens,
           );
         try {
           if (existing) {
-            await withComputerScreenLock(existing.id, async () => {
-              try {
-                await existing.remove({ force: true });
-              } catch (error) {
-                if (!(await removeNamedComputer())) {
-                  throw new Error("Failed to remove existing computer; name fallback failed", {
-                    cause: error,
-                  });
-                }
+            try {
+              await existing.remove({ force: true });
+            } catch (error) {
+              if (!(await removeNamedComputer())) {
+                throw new Error("Failed to remove existing computer; name fallback failed", {
+                  cause: error,
+                });
               }
-              clearComputerScreenRegistry(computerScreens, computerScreenBoots, existing.id);
-            });
+            }
+            forgetRemovedComputerScreens(existing.id);
           }
           container = await createComputerWithNameRetry(
             () => docker.createContainer(options),
@@ -1231,13 +1230,11 @@ app.delete("/computers/:id", async (c) => {
     if (!botId) throw new Error("missing computer identity");
     return await withBotLifecycleLock(botId, async () => {
       const { container } = await managedContainer(id, botId, spaceId);
-      await withComputerScreenLock(id, async () => {
-        await container.remove({ force: true }).catch((error) => {
-          // Already gone is deleted; any other failure may leave the computer running.
-          if ((error as { statusCode?: number })?.statusCode !== 404) throw error;
-        });
-        clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
+      await container.remove({ force: true }).catch((error) => {
+        // Already gone is deleted; any other failure may leave the computer running.
+        if ((error as { statusCode?: number })?.statusCode !== 404) throw error;
       });
+      forgetRemovedComputerScreens(id);
       if (screenNetworkMode !== "internal") {
         await removeBotNetwork(botId);
       }
