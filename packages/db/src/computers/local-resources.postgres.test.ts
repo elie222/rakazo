@@ -487,6 +487,9 @@ describePostgres("local computer resources (PostgreSQL)", () => {
       await setMemory(foreignComputer, "booting", 2, "docker");
       const refusal = await memoryRefusal(teamComputer, 2, host);
       expect(refusal).not.toContain(suffix);
+      // Reset claims the interrupted boot before the local provider cleans up its orphan.
+      await setMemory(foreignComputer, "suspending", 2, "docker");
+      await memoryRefusal(teamComputer, 2, host);
     } finally {
       await resetMemoryFixtures();
     }

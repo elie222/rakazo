@@ -15,7 +15,12 @@ type LocalMemoryDb = Pick<PrismaClient, "computer">;
 type LocalComputerSizing = Pick<LocalComputerResources, "memoryGb" | "cpus">;
 
 const ACTIVE_COMPUTER_STATES: readonly string[] = ["running", "booting", "suspending"];
-const RESERVED_COMPUTER_STATES: readonly string[] = ["booting", "error", "quarantined"];
+const RESERVED_COMPUTER_STATES: readonly string[] = [
+  "booting",
+  "suspending",
+  "error",
+  "quarantined",
+];
 
 /** A local start can leave a reservation before the row records its new kind or provider ref. */
 export function holdsLocalComputerMemory(

@@ -176,6 +176,20 @@ describePostgres("computer stop (PostgreSQL)", () => {
     return { id, computer, sandbox, enqueue, jobs, stop, boot, staleRead, router, actor, bot };
   }
 
+  it.each([
+    { kind: "desktop", providerRef: "previous-host" },
+    { kind: "local-vm", providerRef: null },
+  ])("refuses Stop when the $kind reference cannot identify a retained VM", async (ref) => {
+    const { computer, sandbox, stop } = await runningComputer();
+    const retained = { ...ref, state: "error", localMemoryGb: 8 };
+    await system.computer.update({ where: { id: computer.id }, data: retained });
+    expect(await stop()).toBe(409);
+    expect(sandbox.stopped).not.toHaveBeenCalled();
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject(
+      retained,
+    );
+  });
+
   it.each(["archive", "team"] as const)(
     "keeps a local VM reservation after failed cleanup when changing the bot (%s)",
     async (action) => {
