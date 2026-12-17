@@ -39,7 +39,6 @@ import { bestEffort } from "@rakazo/logging";
 import { sandboxAllowanceUsedUp } from "../sandbox/sandbox-allowance.js";
 import { observeShellCommand } from "../sandbox/shell-command-stream.js";
 import type { TerminalStep } from "./dev-terminal.js";
-
 /** Max concurrent provisioning + active + deleting dev sandboxes in one Space. */
 export const DEV_SANDBOX_SPACE_CAP = 10;
 /** Provider auto-sleep / archival timeout for idle dev sandboxes (15 minutes). */

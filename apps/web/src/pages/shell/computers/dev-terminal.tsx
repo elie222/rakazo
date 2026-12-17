@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, Dialog, DialogContent, DialogTitle, Input } from "@rakazo/ui-web";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import type { RpcClient } from "../../../lib/query/rpc";
 
 type Session = { sandboxId: string; id: string };
@@ -8,39 +8,39 @@ type Session = { sandboxId: string; id: string };
 export function DevTerminal({ botId, rpc }: { botId: string; rpc: RpcClient }) {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, startTransition] = useTransition();
   const [failed, setFailed] = useState(false);
   const [targets, setTargets] = useState<{ sandboxId: string; name: string | null }[]>([]);
   const [session, setSession] = useState<Session | null>(null);
   const [screen, setScreen] = useState("");
-  async function run(
+  function run(
     action: "list" | "open" | "read" | "send" | "close",
     target: Session | null = session,
     line?: string,
   ) {
     if (busy) return;
-    setBusy(true);
-    setFailed(false);
-    try {
-      if (action === "list") {
-        setOpen(true);
-        setTargets([]);
-        setTargets(await rpc.computer.devTerminals({ botId }));
-      } else if (target) {
-        const result = await rpc.computer.devTerminal({ botId, ...target, action, line });
-        setSession(target);
-        setScreen(result.screen);
+    startTransition(async () => {
+      setFailed(false);
+      try {
+        if (action === "list") {
+          setOpen(true);
+          setTargets([]);
+          setTargets(await rpc.computer.devTerminals({ botId }));
+        } else if (target) {
+          const result = await rpc.computer.devTerminal({ botId, ...target, action, line });
+          setSession(target);
+          setScreen(result.screen);
+        }
+      } catch {
+        setFailed(true);
+      } finally {
+        if (action === "close") {
+          setScreen("");
+          setSession(null);
+          setOpen(false);
+        }
       }
-    } catch {
-      setFailed(true);
-    } finally {
-      if (action === "close") {
-        setScreen("");
-        setSession(null);
-        setOpen(false);
-      }
-      setBusy(false);
-    }
+    });
   }
   return (
     <>
@@ -80,7 +80,8 @@ export function DevTerminal({ botId, rpc }: { botId: string; rpc: RpcClient }) {
                     void run("open", { sandboxId: target.sandboxId, id: crypto.randomUUID() })
                   }
                 >
-                  {target.name} · {target.sandboxId}
+                  {target.name}
+                  <span className="text-muted-foreground">{target.sandboxId}</span>
                 </Button>
               ))}
               {!busy && !failed && !targets.length && (
