@@ -204,21 +204,33 @@ describe("Pi turn transcript", () => {
     }
   });
 
-  it("preserves the page snapshots actually sent before a warm follow-up", async () => {
-    const snapshots = Array.from({ length: 4 }, (_, i) => [{ id: `toolu_${i}`, file: String(i) }]);
-    const { bodies } = await conversation(
-      [
-        { ask: "Inspect the pages.", steps: [...snapshots, "Done."] },
-        { ask: "Compare them.", steps: ["Compared."] },
-      ],
-      4000,
-      undefined,
-      "browser_snapshot",
-    );
-    const sent = bodies[0]!.at(-1)!.messages;
-    expect(content(sent)).toContain("0".repeat(4000));
-    expect(content(bodies[1]![0]!.messages.slice(0, sent.length))).toBe(content(sent));
-  });
+  it.each([3, 4])(
+    "keeps only recent page state on a warm follow-up after %i snapshots",
+    async (count) => {
+      const snapshots = Array.from({ length: count }, (_, i) => [
+        { id: `toolu_${i}`, file: String(i) },
+      ]);
+      const { bodies, history } = await conversation(
+        [
+          { ask: "Inspect the pages.", steps: [...snapshots, "Done."] },
+          { ask: "Compare them.", steps: ["Compared."] },
+        ],
+        4000,
+        undefined,
+        "browser_snapshot",
+      );
+      expect(historyReplaysOutsideContent(history)).toBe(true);
+      const sent = bodies[0]!.at(-1)!.messages;
+      const followUp = bodies[1]![0]!.messages;
+      expect(content(sent)).toContain("0".repeat(4000));
+      if (count === 3) {
+        expect(content(followUp.slice(0, sent.length))).toBe(content(sent));
+      } else {
+        expect(content(followUp)).not.toContain("0".repeat(4000));
+        for (const page of ["1", "2", "3"]) expect(content(followUp)).toContain(page.repeat(4000));
+      }
+    },
+  );
 
   it("keeps large results across warm turns until expiry or an instruction change", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
