@@ -71,7 +71,7 @@ export function usageFormatters(locale: string, overTimeUnit: UsageBreakdown["ov
     ) => {
       const value = row?.[key];
       if (value == null) return "—";
-      // compat-shim(after v0.30.0): older servers only flag the headline token count.
+      // compat-shim(after v0.31.0): older servers only flag the headline token count.
       const partial = row?.partial?.includes(key) ?? (key === "totalTokens" && row?.tokensPartial);
       if (key === "costUsd") return formatUsageCost(usd, value, partial);
       return partial ? `${count(value)}+` : count(value);

@@ -28,6 +28,7 @@ test("gallery shows a tool's question as plain text with its form", async ({ pag
   await expect(open!.getByRole("button", { name: "Accept" })).toBeEnabled();
   await expect(open!.getByRole("button", { name: "Decline" })).toBeEnabled();
   await expect(declined!.getByText("Declined", { exact: true })).toBeVisible();
+  await expect(permission!.getByText("Gmail · Approval required by Google")).toBeVisible();
   await expect(permission!.locator("strong")).toHaveText("2 external messages");
   await expect(permission!.getByRole("button", { name: "Always allow this tool" })).toBeEnabled();
   await expect(permission!.getByRole("button", { name: "Deny" })).toBeEnabled();

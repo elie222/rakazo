@@ -115,6 +115,7 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
     "brevo",
     "semrush",
     "ahrefs",
+    "lucideseo",
     "similarweb",
     "x-ads",
     "meta-ads",
@@ -148,7 +149,7 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
   ],
   people: ["ashby", "greenhouse", "juicebox", "upwork", "workable", "workday", "gusto"],
   design: ["figma", "framer", "excalidraw", "canva", "videogen", "html-css-to-image"],
-  code: ["github", "playwright"],
+  code: ["github", "playwright", "hydrafetch"],
   data: ["google-cloud-bigquery", "power-bi", "databricks-genie-one", "posthog-mcp", "statsig"],
   ops: ["vanta", "tailscale", "servicenow"],
 };

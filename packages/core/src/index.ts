@@ -167,6 +167,7 @@ export * from "./primitives/response-bytes.js";
 export * from "./primitives/retry.js";
 export * from "./primitives/retry-policy.js";
 export * from "./primitives/search.js";
+export * from "./primitives/shell-quote.js";
 export * from "./primitives/text-hash.js";
 export {
   formatShortHistoryDate,
