@@ -5,14 +5,12 @@ type Change = { unread: boolean };
 type ChatEvent =
   | { type: "started"; change: Change }
   | { type: "confirmed"; change: Change; unread: boolean }
-  | { type: "failed"; change: Change }
-  | { type: "swipe"; unread: boolean | undefined };
+  | { type: "failed"; change: Change };
 type Refresh = { type: "refreshStarted" | "refreshed" };
 
 type ChatRead = {
   pending: Change[];
   confirmed?: { unread: boolean; beforeRefresh: boolean };
-  swipe?: boolean;
 };
 
 function transition(state: ChatRead, event: ChatEvent | Refresh): ChatRead {
@@ -31,8 +29,6 @@ function transition(state: ChatRead, event: ChatEvent | Refresh): ChatRead {
     }
     case "failed":
       return { ...state, pending: state.pending.filter((item) => item !== event.change) };
-    case "swipe":
-      return { ...state, swipe: event.unread };
     // Only a fetch started after confirmation can replace the local result.
     case "refreshStarted":
       return state.confirmed
@@ -51,7 +47,7 @@ function reduceReads(current: Reads, action: Action): Reads {
   const next = new Map(current);
   for (const key of "key" in action ? [action.key] : current.keys()) {
     const state = transition(current.get(key) ?? { pending: [] }, action);
-    if (state.pending.length || state.confirmed || state.swipe !== undefined) next.set(key, state);
+    if (state.pending.length || state.confirmed) next.set(key, state);
     else next.delete(key);
   }
   return next;
@@ -60,18 +56,50 @@ function reduceReads(current: Reads, action: Action): Reads {
 const listeners = new Set<(action: Action) => void>();
 const inOrder = createChatQueues();
 
-export function setInboxSwipe(key: string, unread: boolean | undefined) {
-  for (const listener of listeners) listener({ key, type: "swipe", unread });
+// Consecutive swipes share a batch only until a thread action takes the next place.
+type SwipeBatch = { latest: number; saved?: boolean };
+const swipes = new Map<string, SwipeBatch>();
+
+export async function writeInboxSwipe(key: string, unread: boolean, send: () => Promise<boolean>) {
+  const batch: SwipeBatch = swipes.get(key) ?? { latest: 0 };
+  const position = ++batch.latest;
+  swipes.set(key, batch);
+  try {
+    return await enqueueRead(
+      key,
+      unread,
+      async () => {
+        // Keep the first write and the final choice. An intervening tap may have undone it.
+        if (position > 1 && (batch.latest !== position || batch.saved === unread)) return false;
+        const saved = await send();
+        if (saved) batch.saved = unread;
+        return saved;
+      },
+      (saved) => (saved ? unread : undefined),
+    );
+  } finally {
+    if (swipes.get(key) === batch && batch.latest === position) swipes.delete(key);
+  }
 }
 
 /** The thread and inbox must write in the same order as the user's actions. */
-export async function writeInboxRead<T>(
+export function writeInboxRead<T>(
   key: string,
   unread: boolean | undefined,
   send: () => Promise<T>,
   resultUnread: (answer: T) => boolean | undefined,
 ): Promise<T> {
+  swipes.delete(key);
   if (unread === undefined) return inOrder(key, send);
+  return enqueueRead(key, unread, send, resultUnread);
+}
+
+async function enqueueRead<T>(
+  key: string,
+  unread: boolean,
+  send: () => Promise<T>,
+  resultUnread: (answer: T) => boolean | undefined,
+): Promise<T> {
   const change = { unread };
   const emit = (event: ChatEvent) => {
     for (const listener of listeners) listener({ key, ...event });
@@ -102,7 +130,7 @@ export function useInboxReads() {
   const unreadOverrides = useMemo(() => {
     const result = new Map<string, boolean>();
     for (const [key, state] of reads) {
-      const unread = state.swipe ?? state.pending.at(-1)?.unread ?? state.confirmed?.unread;
+      const unread = state.pending.at(-1)?.unread ?? state.confirmed?.unread;
       if (unread !== undefined) result.set(key, unread);
     }
     return result;
