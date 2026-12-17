@@ -243,6 +243,7 @@ export function useRoutineEditor({
             !routineDraft.githubEnabled &&
             !routineDraft.messageProvider &&
             !routineDraft.emailSenders &&
+            !routineDraft.spaceEvents?.length &&
             !routineDraft.watch
           ) {
             setRoutineError(t`Add a trigger to run this routine.`);
@@ -319,6 +320,10 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                ...(JSON.stringify(routineDraft.spaceEvents) !==
+                JSON.stringify(targetRoutine.spaceEvents)
+                  ? { spaceEvents: routineDraft.spaceEvents }
+                  : {}),
                 // Sent only when edited: the server drops a removed trigger's condition itself.
                 ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
                 watch,
@@ -355,6 +360,7 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                spaceEvents: routineDraft.spaceEvents,
                 eventFilters: conditions.filters,
                 watch,
                 inChat: routineDraft.inChat,
