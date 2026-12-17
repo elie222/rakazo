@@ -27,13 +27,13 @@ import { GlassSurface } from "../components/native/glass-surface";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SheetCloseButton } from "../components/native/sheet-close-button";
-import { cancelHeaderOptions } from "../components/native/sheet-header";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { openMobileArtifact } from "../lib/artifacts/artifact-open";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { isInlineImageBlock } from "../lib/messages/inline-image";
 import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/native";
+import { HEADER_CONTROL_SIZE, iosAtLeast } from "../lib/native/native-controls";
 import { NewestPageCards, PageCard } from "../lib/pages/page-card";
 import { useChatOnScreen } from "../lib/pages/page-card-detail";
 import { queryClient, rpcQuery, taggedQueryKey } from "../lib/query/query";
@@ -117,9 +117,21 @@ export default function PeerChat() {
       <Stack.Screen
         options={{
           ...glassHeaderOptions(""),
-          ...cancelHeaderOptions(t`Close`, close),
+          headerBackVisible: false,
           headerTitleAlign: "center",
-          headerLeft: () => <SheetCloseButton onPress={close} />,
+          // Keep the SwiftUI button in the title row. A standalone bar item moves to the Duo side rail.
+          headerLeft: () =>
+            iosAtLeast(26) ? (
+              <NativeActionButton
+                accessibilityLabel={t`Close`}
+                icon={{ ios: "xmark", android: "close" }}
+                prominence="quiet"
+                style={{ minWidth: 40, minHeight: HEADER_CONTROL_SIZE }}
+                onPress={close}
+              />
+            ) : (
+              <SheetCloseButton onPress={close} />
+            ),
           headerTitle: () => (
             <GlassSurface style={styles.pill} fallbackStyle={styles.pillFallback}>
               <Text numberOfLines={1} style={[styles.name, { color: botTint }]}>
