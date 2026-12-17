@@ -11,6 +11,8 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import { aiRecipient } from "../models/ai-consent.js";
+import { declinedAiRecipientKeys } from "../models/model-ai-recipient.js";
 import { readModelCredential } from "../models/model-credential-read.js";
 import {
   resolveStoredModelAuth,
@@ -360,4 +362,19 @@ export async function imageConnectionProvider(
     chosen?.primary ?? null,
     orgMain ? null : (main?.primary ?? null),
   )?.connection.provider;
+}
+
+/**
+ * Whether this member declined the hosted service a media source sends their pictures to. Their
+ * own connection is never declined: connecting it was their consent.
+ */
+export async function mediaRecipientDeclined(
+  prisma: PrismaClient,
+  scope: { userId: string; spaceId: string },
+  source: MediaSourceRecord,
+  hostedProvider: string,
+): Promise<boolean> {
+  if (source.kind === "connection") return false;
+  const recipient = aiRecipient({ provider: hostedProvider, use: "model" });
+  return recipient ? (await declinedAiRecipientKeys(prisma, scope)).has(recipient.key) : false;
 }

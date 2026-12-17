@@ -71,6 +71,9 @@ export function stoppedHelperNote(steps: readonly StoppedHelperStep[]): string {
 export const SUBAGENT_DELEGATION_UNAVAILABLE =
   "This run cannot delegate further. Complete the work yourself.";
 
+export const HELPER_MODEL_DECLINED =
+  "The user declined sharing data with that model's provider in this Space. Choose another model.";
+
 export function backgroundHelperLimitNote(limit: number): string {
   return `${limit} subagents are already working. End your turn; their results will return later.`;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { FakeMediaGenerationProvider } from "../../media/media-generation-provider.js";
 import { IMAGE_EDITS_UNAVAILABLE } from "../../media/media-generation-tools.js";
+import { aiRecipient } from "../../models/ai-consent.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 import { attachedSourceImages, callMediaTool } from "./run-tools-files.js";
@@ -33,6 +34,10 @@ function setup(
     waiting?: unknown[];
     /** A helper's run: its source is a card in its parent's chat and its pictures came with it. */
     helper?: boolean;
+    /** The member declined the service the pictures would go to. */
+    declined?: boolean;
+    /** The pictures go to the deployment's own service, not a connection of the member's. */
+    hosted?: boolean;
     /** This call already made its image, stored as the `generated` file. */
     generated?: boolean;
     /** The run can use a computer. */
@@ -127,6 +132,21 @@ function setup(
               : null,
           ),
         },
+        userModelCredential: { findFirst: vi.fn(async () => ({ provider: "openai" })) },
+        aiDataDecline: {
+          findMany: vi.fn(async () =>
+            options.declined
+              ? [
+                  {
+                    recipientKey: aiRecipient({
+                      provider: options.hosted ? provider.id : "openai",
+                      use: "model",
+                    })!.key,
+                  },
+                ]
+              : [],
+          ),
+        },
         artifact: {
           // As in Prisma, an undefined id filters nothing, so any file matches.
           findFirst: vi.fn(
@@ -174,7 +194,9 @@ function setup(
       media: {
         image: async () => ({
           provider,
-          record: { kind: "connection", connectionId: "connection", model: "m" },
+          record: options.hosted
+            ? { kind: "hosted" }
+            : { kind: "connection", connectionId: "connection", model: "m" },
         }),
       },
     },
@@ -355,6 +377,16 @@ describe("generate_image with attached pictures", () => {
     expect(
       await setup({ imageEdits: false }).call({ prompt: "fix", use_attached_images: true }),
     ).toEqual({ error: IMAGE_EDITS_UNAVAILABLE });
+  });
+  it("edits on the member's own connection even after its service was declined", async () => {
+    const { call, get } = setup({ declined: true });
+    await call({ prompt: "fix", use_attached_images: true });
+    expect(get).toHaveBeenCalled();
+  });
+  it("reads no picture for a declined service the deployment falls back to", async () => {
+    const { call, get } = setup({ declined: true, hosted: true });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toHaveProperty("error");
+    expect(get).not.toHaveBeenCalled();
   });
   it("reads no pictures to recover an earlier attempt", async () => {
     const { call, get } = setup();
