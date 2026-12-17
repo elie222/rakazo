@@ -3008,6 +3008,12 @@ msgstr "봇 이메일 주소"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "이 서버에서는 봇 이메일 주소가 활성화되어 있지 않습니다."
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "봇 이벤트"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "Bot은 화면만 보고 직접 조작하지 않습니다"
@@ -13736,6 +13742,10 @@ msgstr "{0}의 액세스 삭제"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "액세스를 삭제할까요?"
+
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "봇 이벤트 제거"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"

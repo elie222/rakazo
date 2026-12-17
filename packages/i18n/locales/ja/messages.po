@@ -3008,6 +3008,12 @@ msgstr "ボットのメールアドレス"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "このサーバーではボットのメールアドレスが有効になっていません。"
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "ボットイベント"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "ボットは見ているだけで操作しません"
@@ -13736,6 +13742,10 @@ msgstr "{0}のアクセスを削除"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "アクセスを削除しますか？"
+
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "ボットイベントを削除"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
