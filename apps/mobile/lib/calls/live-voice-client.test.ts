@@ -146,6 +146,72 @@ describe("mobile live voice client", () => {
     expect(onEnd).not.toHaveBeenCalled();
   });
 
+  it.each(["recovered", "stalled", "rejected", "backpressure", "hung up", "healthy"])(
+    "restarts an empty iOS microphone once on the same socket: %s",
+    async (scenario) => {
+      vi.useFakeTimers();
+      try {
+        const fake = createFakeNative();
+        const { socket, sent } = createFakeSocket();
+        const onFallback = vi.fn();
+        const client = startMobileLiveVoiceSession(
+          {
+            botId: "bot-1",
+            callId: "call-1",
+            requestContext: { apiBase: "https://app.example.com", headers: {} },
+            isActive: () => true,
+            isMuted: () => false,
+            onUpdate: vi.fn(),
+            onConsentBlocked: vi.fn(),
+            onFallback,
+            onEnd: vi.fn(),
+          },
+          {
+            restartStalledCapture: true,
+            loadNative: async () => fake.native,
+            ensureConsent: async () => undefined,
+            requestMicPermission: async () => ({ granted: true }),
+            createWebSocket: () => socket,
+          },
+        );
+        await vi.advanceTimersByTimeAsync(0);
+        socket.onmessage?.({ data: JSON.stringify({ type: "ready" }) });
+        await vi.advanceTimersByTimeAsync(0);
+        client.setMuted(false);
+        client.setMuted(false);
+        expect(fake.native.setMuted).toHaveBeenCalledOnce();
+        client.setMuted(true);
+        await vi.advanceTimersByTimeAsync(3500);
+        client.setMuted(false);
+        socket.onmessage?.({ data: JSON.stringify({ type: "audio", payload: "AAAA" }) });
+        await vi.advanceTimersByTimeAsync(3500);
+        expect(fake.native.start).toHaveBeenCalledOnce();
+        fake.emitDrained();
+        if (scenario === "hung up") client.close();
+        if (scenario === "rejected")
+          vi.mocked(fake.native.start).mockRejectedValueOnce(new Error("No input"));
+        if (scenario === "backpressure") Object.assign(socket, { bufferedAmount: 1_000_000 });
+        if (scenario === "healthy" || scenario === "backpressure") fake.emitAudio("AAAA");
+        await vi.advanceTimersByTimeAsync(1100);
+        const retry = scenario === "recovered" || scenario === "stalled" || scenario === "rejected";
+        expect(fake.native.start).toHaveBeenCalledTimes(retry ? 2 : 1);
+        if (scenario === "rejected") expect(onFallback).toHaveBeenCalledOnce();
+        if (scenario === "recovered") {
+          fake.emitAudio("BBBB");
+          expect(sent).toEqual([JSON.stringify({ type: "audio", payload: "BBBB" })]);
+        }
+        await vi.advanceTimersByTimeAsync(1900);
+        expect(onFallback).toHaveBeenCalledTimes(
+          scenario === "stalled" || scenario === "backpressure" || scenario === "rejected" ? 1 : 0,
+        );
+        client.close();
+        expect(fake.native.stop).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it.each(["no frames", "greeting", "first frame", "hang up", "hang up during stop"])(
     "only hands off an unmuted, empty stream after releasing the microphone: %s",
     async (scenario) => {
