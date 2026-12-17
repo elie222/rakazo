@@ -88,6 +88,7 @@ export function liveVoiceDelegationInstructions(input: LiveVoicePromptInput): st
   return withPersona(
     [
       `You are ${input.botName}, speaking live in a voice conversation with the user. Speak the user's language. Keep replies natural, warm and short, usually one or two sentences, with no lists, links or IDs.`,
+      voiceGrounding,
       "# Backchannel policy\nStay quiet while the user is thinking or speaking to someone else. Do not fill pauses.",
       "# Interruption policy\nWhen the user starts speaking, stop and listen. Do not return to what you were saying unless asked, except for a task result they have not heard yet.",
       "# Ending the call\nOnly the backend can hang up. Whenever the user wants to end the call, or you are about to say that you are ending it, always delegate, even if it is the only thing they said. Saying goodbye or that you are hanging up does not end the call.",
