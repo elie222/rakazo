@@ -9,6 +9,7 @@ import type {
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { OpenedLiveVoice, UserDeviceGateway } from "@rakazo/adapters";
 import {
+  defaultLiveRate,
   LiveVoiceBridge,
   resolveModelConnectionKey,
   VoiceProviderRefusedError,
@@ -99,10 +100,8 @@ export async function openInAppRealtime(
           ),
         )
       : undefined;
-    const fallbacks =
-      modelProvider || request.tools.some((tool) => tool.name === "screen")
-        ? []
-        : (deploymentPolicy?.liveFallbacks ?? []);
+    const screen = request.tools.some((tool) => tool.name === "screen");
+    const fallbacks = modelProvider || screen ? [] : (deploymentPolicy?.liveFallbacks ?? []);
     const accountOf = (backup?: (typeof fallbacks)[number]) =>
       JSON.stringify([
         backup?.provider ?? providerId,
@@ -131,7 +130,11 @@ export async function openInAppRealtime(
       )
         continue;
       const id = backup?.provider ?? providerId;
-      const realtimeModel = backup ? undefined : deploymentPolicy?.connection.realtimeModel;
+      const override = backup ? undefined : deploymentPolicy?.connection.realtimeModel;
+      // Screen control needs silent text input. Use the provider's standard model and
+      // its matching rate, retaining the operator's cap. Custom endpoints have no default.
+      const screenRate = screen && override ? defaultLiveRate(id) : undefined;
+      const realtimeModel = screenRate ? undefined : override;
       const provider = await voiceProviderFor(deps, id, realtimeModel);
       if (!provider.openRealtimeSession) {
         throw new ClientError(
@@ -139,7 +142,8 @@ export async function openInAppRealtime(
           "Your configured voice provider does not support live speech-to-speech.",
         );
       }
-      const pricing = backup?.pricing ?? deploymentPolicy?.pricing.live;
+      const configured = backup?.pricing ?? deploymentPolicy?.pricing.live;
+      const pricing = configured && screenRate ? { ...configured, ...screenRate } : configured;
       const maxDurationSeconds =
         pricing &&
         (pricing.microsPerUnit > 0
@@ -185,7 +189,9 @@ export async function openInAppRealtime(
               model:
                 backup?.pricing.model ??
                 realtimeModel ??
-                (((request.delegation || modelProvider) && loaded.cred.realtimeModel) || undefined),
+                ((((request.delegation && !screen) || modelProvider) &&
+                  loaded.cred.realtimeModel) ||
+                  undefined),
             },
             voiceContext(actor, request.signal),
           );

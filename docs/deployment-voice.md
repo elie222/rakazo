@@ -236,3 +236,4 @@ endpoint at `/v1beta/interactions/live`. It keeps listening while speaking and b
 including silence. Budget separately for thinking and tool tokens. Duplex cannot accept mid-call
 text instructions, so follow-up updates after a tool has answered stay in chat. Choose Gemini Live 1
 for calls that need spoken follow-ups or a bot-initiated greeting.
+Screen control uses the standard Google live model and its rate under the configured request cap.

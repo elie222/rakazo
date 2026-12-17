@@ -747,13 +747,26 @@ describe("included live calls", () => {
     const { d, open } = setup();
     const model = "gemini-live-duplex-1";
     const connection = { ...primary.connection, realtimeModel: model };
-    const live = { ...backup.pricing, model };
+    const live = { ...backup.pricing, model, maxRequestMicros: 60000 };
     const deployment = { ...primary, connection, pricing: { ...primary.pricing, live } };
     d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify(deployment));
     const result = await openInAppRealtime(d, actor, request);
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ model }), expect.anything());
     expect(admitSpeech).toHaveBeenCalledWith(d.prisma, actor, "google", "live", live);
     await result.session.close();
+    const screen = await openInAppRealtime(d, actor, {
+      ...request,
+      tools: [{ name: "screen", description: "View", parameters: {} }],
+    });
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({ model: undefined }),
+      expect.anything(),
+    );
+    expect(admitSpeech).toHaveBeenLastCalledWith(d.prisma, actor, "google", "live", {
+      ...live,
+      ...adapters.defaultLiveRate("google"),
+    });
+    await screen.session.close();
     expect(
       deploymentVoiceFromEnv(JSON.stringify({ ...primary, connection }))?.pricing.live,
     ).toBeUndefined();
