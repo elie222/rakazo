@@ -339,6 +339,7 @@ export interface RunSource {
   meetingChat: boolean;
   messagingChannelRun: boolean;
   channelId: string | undefined;
+  replyThreadId?: string;
   historySearchBeforeSeq: number;
   /** See historyMyChatsAllowed; claimed outside steering still revokes it per call. */
   myChatsAllowed: boolean;

@@ -144,7 +144,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
       summary: thread.historyCompactionSummary,
       historyCompactedUpToSeq: thread.historyCompactedUpToSeq,
     },
-    nonOwnerChatRun,
+    nonOwnerChatRun || parts.records.isolatedHistory,
     run.sourceMessageId,
     historyReach,
   );

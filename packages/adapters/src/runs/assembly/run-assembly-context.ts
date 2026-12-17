@@ -229,6 +229,7 @@ export async function createRunContext(
       meetingChat: parts.meetingChat,
       messagingChannelRun: nonOwnerChatRun,
       channelId,
+      replyThreadId: parts.records.replyThreadId,
       historySearchBeforeSeq,
       conversationThreadId: conversationThread.id,
       myChatsAllowed,

@@ -102,6 +102,26 @@ function afterCompactionCursorSql(threadId: string): Prisma.Sql {
 }
 
 /**
+ * Messages m in thread t. An ambient run can batch several parents, so only its
+ * individual transcript entries belong to a reply thread. A user message can
+ * carry a run ID for display without being the message that started the run.
+ */
+export function replyThreadHistorySql(replyThreadId: string, botId: string): Prisma.Sql {
+  return Prisma.sql`EXISTS (
+    SELECT 1 FROM external_messages e
+    JOIN external_conversations c ON c.id = e."externalConversationId"
+    WHERE c.id = t."externalConversationId" AND c."spaceId" = t."spaceId"
+      AND c."botId" = ${botId} AND e."replyThreadId" = ${replyThreadId}
+      AND (e."threadMessageId" = m.id OR (
+        e."runId" = m."runId" AND e.kind <> 'ambient' AND
+        (m.role = 'bot' OR EXISTS (
+          SELECT 1 FROM runs r WHERE r.id = e."runId" AND r."sourceMessageId" = m.id
+        ))
+      ))
+  )`;
+}
+
+/**
  * Group turns use channel inputs and their own outputs, never private thread history.
  * `steeringMessages` is non-empty for a message still waiting for its own run, which the caller
  * leaves out of this run's history.
@@ -124,14 +144,23 @@ export async function loadRunHistoryMessages(
      * already knows this run will not replay earlier tool calls. Defaults to `true`.
      */
     includeToolHistory?: boolean;
+    replyThreadId?: string;
   },
 ) {
   const includeToolHistory = options?.includeToolHistory ?? true;
   const routineWindow = Prisma.sql`m."threadId" = ${run.threadId}
     AND ${afterCompactionCursorSql(run.threadId)} AND ${routineReadableSql(run.userId, run.botId)}`;
-  const readableIds = routine
+  const readableIds = options?.replyThreadId
     ? (
         await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT m.id FROM messages m JOIN threads t ON t.id = m."threadId"
+        WHERE t.id = ${run.threadId} AND ${replyThreadHistorySql(options.replyThreadId, run.botId)}
+        ORDER BY m.seq DESC LIMIT ${limit}
+      `
+      ).map(({ id }) => id)
+    : routine
+      ? (
+          await prisma.$queryRaw<Array<{ id: string }>>`
           (SELECT m.id FROM messages m
            WHERE ${routineWindow}
            ORDER BY m.seq DESC LIMIT ${limit})
@@ -143,8 +172,8 @@ export async function loadRunHistoryMessages(
              ORDER BY m.seq DESC LIMIT ${routine.ownerMessages})`
               : Prisma.empty
           }`
-      ).map(({ id }) => id)
-    : undefined;
+        ).map(({ id }) => id)
+      : undefined;
   const recentLimit = limit > 0 ? limit + (routine?.ownerMessages ?? 0) : 0;
   const recentWhere = {
     threadId: run.threadId,
@@ -190,10 +219,10 @@ export async function loadRunHistoryMessages(
   const recentIds = new Set(recent.map((message) => message.id));
   const messages = [...recent, ...earlier.filter((message) => !recentIds.has(message.id))]
     .sort((left, right) => right.seq - left.seq)
-    // What a message replied to may be anyone's, so a routine reads no reply targets.
+    // A quoted target can fall outside the selected history.
     .map((message) => ({
       ...message,
-      ...(routine
+      ...(routine || options?.replyThreadId
         ? { replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
         : {}),
       // A result already in the recent window uses that window's replay budget.

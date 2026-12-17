@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
+import { readHistory, searchHistory } from "../history/history-retrieval.js";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
 import { createThreadMessage, loadRunHistoryMessages } from "../threads/messages.js";
 
@@ -106,6 +107,126 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
     )
       .map((message) => message.id)
       .sort();
+
+  it("scopes transcripts, prompts, replies and history tools to the waking parent before limiting", async () => {
+    const room = await system.externalConversation.create({
+      data: {
+        provider: "slack",
+        workspaceId: spaceId,
+        externalKey: "room",
+        conversationId: "slack:room",
+        spaceId,
+        userId,
+        botId,
+        thread: { create: { userId, spaceId } },
+      },
+      include: { thread: true },
+    });
+    const chat = { threadId: room.thread!.id, spaceId, botId, userId };
+    const post = async (parent: string, marker: string, kind = "mention") => {
+      const blocks: MessageBlock[] = [{ kind: "text", text: marker }];
+      const transcript = await createThreadMessage(system, { ...chat, role: "user", blocks });
+      const task = await system.task.create({
+        data: { ...chat, prompt: marker, status: "running" },
+      });
+      const run = await system.run.create({
+        data: { ...chat, taskId: task.id, trigger: "messaging", status: "running" },
+      });
+      const prompt = await createThreadMessage(system, {
+        ...chat,
+        role: "user",
+        blocks,
+        runId: run.id,
+      });
+      await system.run.update({ where: { id: run.id }, data: { sourceMessageId: prompt.id } });
+      await system.externalMessage.create({
+        data: {
+          externalConversationId: room.id,
+          providerEventId: prompt.id,
+          senderId: "sam",
+          senderName: "Sam",
+          kind,
+          replyThreadId: parent,
+          runId: run.id,
+          threadMessageId: transcript.id,
+          content: marker,
+        },
+      });
+      const answer = await createThreadMessage(system, {
+        ...chat,
+        role: "bot",
+        blocks,
+        runId: run.id,
+      });
+      return { run, transcript, prompt, answer };
+    };
+    const a = await post("1.000", "greenfinch");
+    const ambient = await post("1.000", "ambient", "ambient");
+    const b = await post("2.000", "yellowhammer");
+    await system.message.update({
+      where: { id: a.answer.id },
+      data: { replyToMessageId: b.prompt.id, replyQuote: "yellowhammer" },
+    });
+    await createThreadMessage(system, {
+      ...chat,
+      role: "user",
+      runId: a.run.id,
+      blocks: [{ kind: "text", text: "unlinked" }],
+    });
+    const scope = { ...chat, replyThreadId: "1.000" };
+    await runAsTenant({ spaceId, userId }, async () => {
+      const history = await loadRunHistoryMessages(prisma, a.run, 4, undefined, undefined, scope);
+      expect(history.map((m) => m.id)).toEqual([
+        ambient.transcript.id,
+        a.answer.id,
+        a.prompt.id,
+        a.transcript.id,
+      ]);
+      expect(history.find((row) => row.id === a.answer.id)).toMatchObject({
+        replyTo: null,
+        replyQuote: null,
+        replyToMessageId: null,
+      });
+      const found = await searchHistory(prisma, scope, { query: "greenfinch" });
+      expect(found.messages.map((m) => m.messageId)).toContain(a.answer.id);
+      expect((await searchHistory(prisma, scope, { query: "yellowhammer" })).messages).toEqual([]);
+      const page = await readHistory(prisma, scope, { messageId: a.answer.id });
+      expect(page.messages.find((m) => m.messageId === a.answer.id)?.replyToMessageId).toBeNull();
+      expect(page.runs.map((r) => r.id)).toEqual([a.run.id]);
+      expect(page.messages.map((m) => m.messageId)).toEqual([
+        a.transcript.id,
+        a.prompt.id,
+        a.answer.id,
+        ambient.transcript.id,
+      ]);
+      expect((await readHistory(prisma, scope, { messageId: b.prompt.id })).messages).toEqual([]);
+      await expect(
+        searchHistory(
+          prisma,
+          { ...scope, allowMyChats: true },
+          { scope: "my_chats", query: "yellowhammer" },
+        ),
+      ).rejects.toThrow("my_chats");
+      expect(
+        (
+          await readHistory(
+            prisma,
+            { ...scope, allowMyChats: true },
+            { threadId, messageId: ids.privateAsk },
+          )
+        ).messages,
+      ).toEqual([]);
+      expect(
+        (
+          await readHistory(
+            prisma,
+            { ...scope, replyThreadId: "2.000" },
+            { messageId: b.prompt.id },
+          )
+        ).messages.map((m) => m.messageId),
+      ).toContain(b.answer.id);
+    });
+  });
 
   it("gives a private run the whole thread", async () => {
     expect(await history()).toEqual(Object.values(ids).sort());

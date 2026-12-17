@@ -195,9 +195,9 @@ async function runAcpTurn(
     request.tools.length === 0 ||
     (request.usageOperationKind !== "answer" && request.usageOperationKind !== "subagent");
   const chatKey = sessionKey(descriptor.id, request.botId, request.threadId);
-  // A routine beside the chat reads only its recent messages, so it neither needs nor grows the
-  // chat's session. It keeps one of its own for its run only while it waits for approval.
-  const besideChat = request.recentRoutineHistory === true;
+  // A turn with limited history can reuse its own session across an approval pause,
+  // but resuming the room's session would restore messages outside that history.
+  const besideChat = request.recentRoutineHistory === true || request.isolateSession === true;
   let routine: { session: AgentSession; host: ToolHost } | undefined;
   const key = besideChat
     ? sessionKey(descriptor.id, request.botId, `${request.threadId}:${request.runId}`)

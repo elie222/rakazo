@@ -56,6 +56,7 @@ async function teamChatRun(input: {
   ownerAddress?: string | null;
   linkedAddresses?: string[];
   sharedChannel?: boolean;
+  replyParent?: string | null;
   delegated?: "helper" | "helper_result";
   attachment?: boolean;
   /** The waking message's stored blocks, for a row that holds more than blocks. */
@@ -141,6 +142,8 @@ async function teamChatRun(input: {
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.threadId,
         groupId: null,
+        historyCompactionSummary: input.replyParent ? "SECRET_ROOM_SUMMARY" : null,
+        historyCompactedUpToSeq: input.replyParent ? 1 : null,
         externalConversationId: input.delegated ? null : "conversation-1",
       })),
       update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 2 })),
@@ -151,7 +154,7 @@ async function teamChatRun(input: {
       findMany: vi.fn(
         async (args: {
           select?: { steeringMessages?: unknown; toolHistory?: boolean };
-          where: { threadId?: string; OR?: HistoryClause[] };
+          where: { threadId?: string; id?: { in: string[] }; OR?: HistoryClause[] };
         }) => {
           if (input.attachment && args.where?.threadId === "hidden-thread" && !args.where.OR)
             return [
@@ -228,7 +231,11 @@ async function teamChatRun(input: {
               ],
             },
           ]
-            .filter((message) => inHistory(message, args.where))
+            .filter(
+              (message) =>
+                (!args.where.id || args.where.id.in.includes(message.id)) &&
+                inHistory(message, args.where),
+            )
             .map(({ toolHistory, ...rest }) =>
               args.select?.toolHistory ? { ...rest, toolHistory } : rest,
             );
@@ -237,6 +244,19 @@ async function teamChatRun(input: {
       findFirst: vi.fn(async () => null),
       findUnique: vi.fn(async () => ({
         id: "source-1",
+        thread: { externalConversationId: "conversation-1" },
+        sourceRuns: [
+          {
+            externalMessage:
+              input.replyParent === null
+                ? null
+                : {
+                    externalConversationId: "conversation-1",
+                    kind: batched.length ? "ambient" : "mention",
+                    replyThreadId: input.replyParent,
+                  },
+          },
+        ],
         blocks:
           input.sourceBlocks ??
           (input.sharedChannel
@@ -405,6 +425,7 @@ async function teamChatRun(input: {
   return {
     tools,
     history: request.history,
+    isolateSession: request.isolateSession,
     context,
     sawOwnerState: context.includes(OWNER_MEMORY) || context.includes(OWNER_NOTE),
     sawOwnerToolResult: JSON.stringify(request.history).includes(OWNER_TOOL_RESULT),
@@ -494,6 +515,31 @@ describe("runs whose waking message is stored beside entries that are not blocks
 });
 
 describe("what an intact waking message lets its run read", () => {
+  it("isolates a reply even for the owner, keeping the room summary out of the model session", async () => {
+    const result = await teamChatRun({
+      senders: [{ senderId: "T1:U-OWNER" }],
+      ownerAddress: "T1:U-OWNER",
+      replyParent: "123.456",
+    });
+    expect(result.isolateSession).toBe(true);
+    expect(result.sawPrivateReply).toBe(false);
+    expect(result.sawChannelHistory).toBe(false);
+    expect(JSON.stringify(result.history)).not.toContain("SECRET_ROOM_SUMMARY");
+    expect(result.tools).toContain("search_history");
+  });
+
+  it("does not fall back to room history when the claimed event is missing", async () => {
+    const result = await teamChatRun({
+      senders: [{ senderId: "T1:U-OWNER" }],
+      ownerAddress: "T1:U-OWNER",
+      replyParent: null,
+    });
+    expect(result.isolateSession).toBe(true);
+    expect(result.sawPrivateReply).toBe(false);
+    expect(result.sawChannelHistory).toBe(false);
+    expect(result.tools).not.toContain("search_history");
+  });
+
   it("gives the owner's private run the whole thread", async () => {
     const result = await teamChatRun({
       senders: [{ senderId: "T1:U-OWNER" }],

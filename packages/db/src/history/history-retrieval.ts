@@ -22,7 +22,7 @@ import {
   INDEXED_MESSAGE,
   UNINDEXED_MESSAGE,
 } from "../encryption/content-encryption.js";
-import { routineReadableSql } from "../threads/messages.js";
+import { replyThreadHistorySql, routineReadableSql } from "../threads/messages.js";
 import {
   historyAttachmentBlocks,
   historyMessageText,
@@ -38,6 +38,7 @@ export interface HistoryScope {
   threadId: string;
   botId: string;
   channelId?: string;
+  replyThreadId?: string;
   /** Executor-only grant: direct human app runs, never external or background runs. */
   allowMyChats?: boolean;
   /** Run start: my_chats excludes later messages so offset pages stay stable. */
@@ -168,7 +169,11 @@ function bounded<T extends { messages: ReturnType<typeof reference>[] }>(respons
  */
 const searchableText = Prisma.sql`jsonb_path_query_array(m.blocks,
   '$[*] ? (@.kind == "text" || @.kind == "channel_message" || @.kind == "bot_message_received" || @.kind == "bot_message_sent" || @.kind == "handoff").text')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "subagent").task')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "subagent").result')::text || translate(jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "file" || @.kind == "image").name')::text, '._-', '   ') || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "steps").steps[*].label')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "steps").steps[*].note')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "products").items[*].title')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "products").items[*].price')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "products").items[*].store')::text`;
-const columns = Prisma.sql`m.id, m.seq, m.role, m."runId", m."replyToMessageId", m."createdAt", m.blocks, m."threadId", t."groupId" AS "groupId"`;
+function historyColumns(scope: HistoryScope) {
+  // A quoted message may belong to a different reply thread.
+  const reply = scope.replyThreadId ? Prisma.sql`NULL::text` : Prisma.sql`m."replyToMessageId"`;
+  return Prisma.sql`m.id, m.seq, m.role, m."runId", ${reply} AS "replyToMessageId", m."createdAt", m.blocks, m."threadId", t."groupId" AS "groupId"`;
+}
 
 /** Replies that used tools; matches the predicate of messages_tool_work_idx exactly. */
 const TOOL_WORK = Prisma.sql`m.role = 'bot' AND jsonb_path_exists(m.blocks, '$[*] ? (@.kind == "steps")')`;
@@ -209,14 +214,17 @@ async function visible(
     )))`;
   }
   const channel = scope.channelId;
-  return Prisma.sql`
-    t.id = ${scope.threadId} AND t."spaceId" = ${scope.spaceId}
-    AND ${notWaiting}
-    AND (t."botId" = ${scope.botId} OR t."memberBotId" = ${scope.botId} OR (t."botId" IS NULL AND EXISTS (
+  const conversation = scope.replyThreadId
+    ? replyThreadHistorySql(scope.replyThreadId, scope.botId)
+    : Prisma.sql`(t."botId" = ${scope.botId} OR t."memberBotId" = ${scope.botId} OR (t."botId" IS NULL AND EXISTS (
       SELECT 1 FROM chat_groups g JOIN chat_group_members member ON member."groupId" = g.id
       WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}
         AND g."archivedAt" IS NULL AND member."botId" = ${scope.botId}
-    )))
+    )))`;
+  return Prisma.sql`
+    t.id = ${scope.threadId} AND t."spaceId" = ${scope.spaceId}
+    AND ${notWaiting}
+    AND ${conversation}
     AND EXISTS (SELECT 1 FROM bots b WHERE b.id = ${scope.botId}
       AND b."spaceId" = ${scope.spaceId}
       AND b."archivedAt" IS NULL)
@@ -437,6 +445,7 @@ export async function searchHistory(
   input: HistorySearchInput,
 ) {
   // With neither query nor queries, kinds alone list the newest messages of those kinds.
+  const columns = historyColumns(scope);
   const browsing = input.query === undefined && input.queries === undefined;
   const queries = browsing
     ? []
@@ -451,7 +460,7 @@ export async function searchHistory(
     throw new Error("History query must contain 1 to 500 characters");
   const query = queries[0];
   const myChats = input.scope === "my_chats";
-  if (myChats && (!scope.allowMyChats || scope.channelId))
+  if (myChats && (!scope.allowMyChats || scope.channelId || scope.replyThreadId))
     throw new Error("my_chats is available only in direct human app runs; use this_chat.");
   const byOffset = myChats || input.queries !== undefined;
   const limit = Math.min(
@@ -607,7 +616,8 @@ export async function searchHistory(
       !continued &&
       !myChats &&
       scope.allowMyChats === true &&
-      !scope.channelId;
+      !scope.channelId &&
+      !scope.replyThreadId;
     return {
       untrusted: true as const,
       query: byOffset ? undefined : query,
@@ -664,8 +674,10 @@ export async function readHistory(
   scope: HistoryScope,
   input: HistoryReadInput,
 ) {
+  const columns = historyColumns(scope);
   const crossThread = input.threadId !== undefined && input.threadId !== scope.threadId;
-  const permitted = !crossThread || (scope.allowMyChats === true && !scope.channelId);
+  const permitted =
+    !crossThread || (scope.allowMyChats === true && !scope.channelId && !scope.replyThreadId);
   const targetThreadId = input.threadId ?? scope.threadId;
   const authorized = permitted
     ? await visible(prisma, scope, crossThread, targetThreadId)
@@ -733,6 +745,9 @@ export async function readHistory(
       spaceId: scope.spaceId,
       threadId: scope.threadId,
       ...(anchor.groupId ? {} : { botId: scope.botId }),
+      ...(scope.replyThreadId
+        ? { externalMessage: { replyThreadId: scope.replyThreadId, kind: { not: "ambient" } } }
+        : {}),
       ...(input.linkedRunId
         ? { id: input.linkedRunId }
         : input.runAfterId

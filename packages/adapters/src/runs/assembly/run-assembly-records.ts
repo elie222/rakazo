@@ -6,12 +6,7 @@ import {
   spaceToolAllowed,
   spaceToolKey,
 } from "@rakazo/contracts";
-import {
-  BACKGROUND_HELPER_TRIGGER,
-  expandSkillReferencesInPrompt,
-  isMessagingChannelRun,
-  messagingChannelId,
-} from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, expandSkillReferencesInPrompt } from "@rakazo/core";
 import {
   connectionListIn,
   effectiveMemoryScope,
@@ -22,7 +17,6 @@ import {
   ModelLockedError,
   organizationPolicyForSpace,
   privateMemberOfRun,
-  readMessageBlocks,
   readSpacePolicy,
   teamChatRunFromOwner,
 } from "@rakazo/db";
@@ -81,6 +75,7 @@ import {
 } from "../lifecycle/run-origin.js";
 import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
+import { loadMessagingHistoryScope } from "./run-messaging-history.js";
 
 export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold) {
   const { resolveConnectedModel } = services;
@@ -203,24 +198,8 @@ export async function loadRunRecords(
   if (isDelegatedRun(run.trigger) && run.delegatedFromRunId && !origin)
     throw new RunOriginUnauthorizedError();
   const conversationRun = origin ?? run;
-  const messagingSource =
-    conversationRun.trigger === "messaging" && conversationRun.sourceMessageId
-      ? await deps.prisma.message.findUnique({
-          where: { id: conversationRun.sourceMessageId },
-          select: { id: true, blocks: true, clientNonce: true },
-        })
-      : null;
-  const source = messagingSource ? readMessageBlocks(messagingSource) : undefined;
-  const sourceBlocks = source?.blocks;
-  const channelId = messagingChannelId(sourceBlocks);
-  // A source that lost entries may have lost its channel marker: the run gets a channel's
-  // limits, and its reply is not sent to a chat app (see MessagingDelivery.deliverRun).
-  const messagingChannelRun =
-    isMessagingChannelRun(conversationRun.trigger, sourceBlocks) || source?.intact === false;
-  // Without the marker nothing says which of the thread's messages that channel may see,
-  // so the run reads only the message that woke it and gets no history tools.
-  const unknownChannelSourceId =
-    messagingChannelRun && !channelId ? messagingSource?.id : undefined;
+  const historyScope = await loadMessagingHistoryScope(deps.prisma, conversationRun);
+  const { channelId, messagingChannelRun, replyThreadId, unknownChannelSourceId } = historyScope;
   // A routine the owner let use their computer reads only its own prompt.
   const ownerComputerRoutine = await routineRunUsesOwnerComputer(deps.prisma, run);
   const historyReach = ownerComputerRoutine ? "none" : runHistoryReach(run);
@@ -289,7 +268,10 @@ export async function loadRunRecords(
             earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
           }
         : undefined,
-      { includeToolHistory: mayReplayToolHistory },
+      {
+        includeToolHistory: mayReplayToolHistory,
+        replyThreadId: run.threadId === conversationRun.threadId ? replyThreadId : undefined,
+      },
     ),
     run.trigger === "bot_message"
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
@@ -371,7 +353,7 @@ export async function loadRunRecords(
     (teamChatConversationId
       ? !(await teamChatRunFromOwner(deps.prisma, {
           externalConversationId: teamChatConversationId,
-          sourceClientNonce: messagingSource?.clientNonce,
+          sourceClientNonce: historyScope.sourceClientNonce,
         }))
       : false);
   const routineItems =
@@ -468,10 +450,7 @@ export async function loadRunRecords(
     origin,
     conversationRun,
     conversationThread,
-    sourceBlocks,
-    channelId,
-    messagingChannelRun,
-    unknownChannelSourceId,
+    ...historyScope,
     bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
     thread,
     messages,
@@ -558,10 +537,11 @@ export async function connectRun(
   const memoryScope = configuredMemory
     ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
     : null;
-  // A member's private chat sends nothing to the Space's outside memory connection.
-  const semanticMemory: SemanticMemoryProvider | null = privateMemberUserId
-    ? null
-    : (configuredMemory?.provider ?? null);
+  // The outside memory connection has no per-reply-thread boundary.
+  const semanticMemory: SemanticMemoryProvider | null =
+    privateMemberUserId || parts.records.isolatedHistory
+      ? null
+      : (configuredMemory?.provider ?? null);
 
   await deps.events.append({
     spaceId: run.spaceId,

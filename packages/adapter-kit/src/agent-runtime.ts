@@ -177,6 +177,8 @@ export interface AgentRunRequest {
   contextStrategy?: AgentContextStrategy;
   /** Assembly already selected recent owner turns and routine results for this history. */
   recentRoutineHistory?: boolean;
+  /** The turn reads only part of a shared thread. Never reuse the room's model session. */
+  isolateSession?: boolean;
   /** Input tokens each model call stays under when that is less than the model's window. */
   contextBudgetTokens?: number;
   /** Tool calls after which the run is told to finish with what it has; later calls are refused. */
