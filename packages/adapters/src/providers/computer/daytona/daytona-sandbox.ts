@@ -15,7 +15,7 @@ import type {
   UnreferencedMachineRecords,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { SandboxFileTooLargeError, SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { abortableDelay, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { getLogger } from "@rakazo/logging";
@@ -309,7 +309,14 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
         this.client.get(computer.providerRef || computer.id),
         context.signal,
       );
-      return sandbox.state === (await daytonaSdk()).SandboxState.STARTED;
+      const { SandboxState } = await daytonaSdk();
+      if (sandbox.state !== SandboxState.STARTED) return false;
+      if (sandbox.desiredState === SandboxState.STOPPED) {
+        throw new SandboxUnavailableError({
+          cause: new Error(`Daytona sandbox ${sandbox.id} has a stop in progress`),
+        });
+      }
+      return true;
     } catch (error) {
       if (await isDaytonaSandboxMissing(error)) return false;
       throw (await daytonaRateLimitError(error)) ?? error;
@@ -776,7 +783,10 @@ async function startDaytonaSandbox(sandbox: DaytonaSandbox): Promise<boolean> {
     DaytonaTimeoutError,
     SandboxState,
   } = await daytonaSdk();
-  const wasRunning = sandbox.state === SandboxState.STARTED;
+  // Daytona can still report STARTED after it accepts a stop.
+  const ready = () =>
+    sandbox.state === SandboxState.STARTED && sandbox.desiredState !== SandboxState.STOPPED;
+  const wasRunning = ready();
   const begun = Date.now();
   let deadline = begun + DAYTONA_START_TIMEOUT_MS;
   let recovered = false;
@@ -790,7 +800,8 @@ async function startDaytonaSandbox(sandbox: DaytonaSandbox): Promise<boolean> {
     try {
       switch (state) {
         case SandboxState.STARTED:
-          return !wasRunning;
+          if (ready()) return !wasRunning;
+          break;
         case SandboxState.STOPPED:
         case SandboxState.PAUSED:
         case SandboxState.ARCHIVED:
@@ -846,7 +857,7 @@ async function startDaytonaSandbox(sandbox: DaytonaSandbox): Promise<boolean> {
         throw error;
       }
     }
-    if (sandbox.state === SandboxState.STARTED) return !wasRunning;
+    if (ready()) return !wasRunning;
     if (Date.now() >= deadline) {
       throw new DaytonaTimeoutError(`Daytona sandbox ${sandbox.id} is still ${sandbox.state}`);
     }

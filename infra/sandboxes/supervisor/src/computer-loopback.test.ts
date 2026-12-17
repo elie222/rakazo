@@ -2334,6 +2334,59 @@ describe("computer network reclaim", () => {
   }
 
   describe("on stop", () => {
+    function forceStop(app: typeof import("./index.js").supervisorApp, signal: AbortSignal) {
+      return app.request("/computers/computer/stop", {
+        method: "POST",
+        headers: { ...headers, "x-rakazo-discard-unsaved": "1" },
+        signal,
+      });
+    }
+
+    it("finishes a late force stop and network cleanup before the same bot can start", async () => {
+      const { supervisorApp } = await import("./index.js");
+      const { withBotLifecycleLock } = await import("./locks.js");
+      const container = computer();
+      const network = botNetwork();
+      mocks.docker.getNetwork.mockReturnValue(network);
+      const stopStarted = deferred();
+      const releaseStop = deferred();
+      const finish = container.stop.getMockImplementation()!;
+      container.stop.mockImplementationOnce(async () => {
+        stopStarted.resolve();
+        await releaseStop.promise;
+        await finish();
+      });
+      const caller = new AbortController();
+      const stopping = forceStop(supervisorApp, caller.signal);
+      await stopStarted.promise;
+      caller.abort();
+      const start = vi.fn(async () => {});
+      const next = withBotLifecycleLock("bot", start);
+      try {
+        await withBotLifecycleLock("other", async () => {});
+        expect(start).not.toHaveBeenCalled();
+      } finally {
+        releaseStop.resolve();
+        await Promise.all([stopping, next]);
+      }
+      expect(network.remove).toHaveBeenCalledBefore(start);
+    });
+
+    it("skips a queued force stop if the caller already gave up", async () => {
+      const { supervisorApp } = await import("./index.js");
+      const { withBotLifecycleLock } = await import("./locks.js");
+      const container = computer();
+      const caller = new AbortController();
+      const release = deferred();
+      const holder = withBotLifecycleLock("bot", () => release.promise);
+      const stopping = forceStop(supervisorApp, caller.signal);
+      caller.abort();
+      release.resolve();
+      await Promise.all([holder, stopping]);
+      expect(container.inspect).not.toHaveBeenCalled();
+      expect(container.stop).not.toHaveBeenCalled();
+    });
+
     it("disconnects the stopped computer, then gives its network back to Docker", async () => {
       const container = computer();
       const network = botNetwork();

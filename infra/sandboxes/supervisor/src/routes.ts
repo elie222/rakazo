@@ -1178,42 +1178,42 @@ async function stopOrKill(container: Docker.Container): Promise<void> {
 app.post("/computers/:id/stop", async (c) => {
   const id = c.req.param("id");
   const { botId, spaceId } = identityHeaders(c);
-  try {
-    const { container } = await managedContainer(id, botId, spaceId);
-    // The caller gave up on what is running: the computer may be unable to run the checkpoint.
-    const discardUnsaved = c.req.header("x-rakazo-discard-unsaved") === "1";
-    if (discardUnsaved) {
-      // A screen command on a stuck computer can hold the screen lock forever, so this stop
-      // does not wait for it. Stopping the container ends that command and frees the lock.
-      if ((await container.inspect()).State.Running) await stopOrKill(container);
+  const discard = c.req.header("x-rakazo-discard-unsaved") === "1";
+  const stop = async () => {
+    if (discard && c.req.raw.signal.aborted) return c.json({ error: "stop cancelled" }, 409);
+    const { container, info } = await managedContainer(id, botId, spaceId);
+    if (discard) {
+      // A stuck screen command can hold the screen lock until the container exits.
+      if (info.State.Running) await stopOrKill(container);
       clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
     } else
       await withComputerScreenLock(id, async () => {
         const info = await container.inspect();
-        if (info.State.Running) {
-          try {
-            // Every profile on the home volume, not only screens still held in memory.
-            const checkpoint = await runContainerCommand(container, [
-              "bash",
-              "-c",
-              quiesceBrowserProfilesCommand(),
-            ]);
-            if (checkpoint.code !== 0)
-              throw new Error(checkpoint.stderr || "bot browsers failed to stop");
-          } finally {
-            // Failed profiles remain on the durable home for recovery after restart.
-            await stopOrKill(container);
-            clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
-          }
+        try {
+          if (!info.State.Running) return;
+          const checkpoint = await runContainerCommand(container, [
+            "bash",
+            "-c",
+            quiesceBrowserProfilesCommand(),
+          ]);
+          if (checkpoint.code !== 0)
+            throw new Error(checkpoint.stderr || "bot browsers failed to stop");
+        } finally {
+          if (info.State.Running) await stopOrKill(container);
+          clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
         }
-        clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
       });
     if (botId && screenNetworkMode !== "internal") {
-      await reclaimComputerNetwork(container, botId).catch((error) => {
+      const reclaim = () => reclaimComputerNetwork(container, botId);
+      await (discard ? reclaim() : withBotLifecycleLock(botId, reclaim)).catch((error) => {
         getLogger().error("computer network reclaim failed", error);
       });
     }
     return c.json({ ok: true });
+  };
+  try {
+    // The API can time out before Docker finishes. Keep the next start behind the late kill.
+    return await (discard && botId ? withBotLifecycleLock(botId, stop) : stop());
   } catch (error) {
     if (error instanceof ComputerIdentityError)
       return c.json({ error: "invalid computer identity" }, 403);

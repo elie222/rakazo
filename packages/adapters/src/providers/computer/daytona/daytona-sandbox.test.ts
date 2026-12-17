@@ -15,7 +15,11 @@ import {
   DaytonaTimeoutError,
 } from "@daytona/sdk";
 import type { PageBrowserCommand } from "@rakazo/adapter-kit";
-import { SandboxRateLimitError, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
+import {
+  SandboxRateLimitError,
+  SandboxUnavailableError,
+  WorkspaceTooLargeError,
+} from "@rakazo/adapter-kit";
 import { shellQuote } from "@rakazo/core/node/desktop-runtime";
 import { deferred } from "@rakazo/core/test-async";
 import { parse } from "shell-quote";
@@ -561,6 +565,15 @@ describe("DaytonaSandboxProvider", () => {
     };
     const cases: Case[] = [
       { state: "started", expected: "running" },
+      {
+        state: "started",
+        desiredState: "stopped",
+        later: ["stopped"],
+        expected: "started",
+        call: "start",
+        // One poll of the start budget has passed.
+        timeout: 119,
+      },
       { state: "stopped", desiredState: "stopped", expected: "started", call: "start" },
       { state: "paused", desiredState: "paused", expected: "started", call: "start" },
       {
@@ -1227,8 +1240,15 @@ describe("DaytonaSandboxProvider", () => {
       providerRef: "remote",
     };
 
+    fixture.remote.desiredState = "stopped";
     expect(await provider.isRunning(computer, context)).toBe(false);
     fixture.remote.state = "started";
+    await expect(provider.isRunning(computer, context)).rejects.toBeInstanceOf(
+      SandboxUnavailableError,
+    );
+    fixture.remote.desiredState = "started";
+    expect(await provider.isRunning(computer, context)).toBe(true);
+    fixture.remote.desiredState = undefined;
     expect(await provider.isRunning(computer, context)).toBe(true);
     expect(await provider.isRunning({ ...computer, kind: "e2b" }, context)).toBe(false);
     fixture.remote.missing = true;
