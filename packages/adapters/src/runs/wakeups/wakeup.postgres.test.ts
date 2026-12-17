@@ -57,6 +57,8 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
     "phone_call.recover": vi.fn(async () => undefined),
+    "phone_call.hangup": vi.fn(async () => undefined),
+    "phone_call.wake": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
@@ -72,6 +74,9 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "connection.organization-cleanup": vi.fn(async () => undefined),
     "computer.machine-cleanup": vi.fn(async () => undefined),
     "computer.member-cleanup": vi.fn(async () => undefined),
+    "dev-sandbox.cleanup": vi.fn(async () => undefined),
+    "dev-sandbox.machine-delete": vi.fn(async () => undefined),
+    "dev-sandbox.template-delete": vi.fn(async () => undefined),
     "team_chat.engage": vi.fn(async () => undefined),
     "team_chat.ambient": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
@@ -617,6 +622,60 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     return rows[0];
   }
 
+  it("repairs a rescheduled routine once and preserves the matching wake", async () => {
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    const publisher = new GraphileJobPublisher(testPool());
+    const id = `repair-${Date.now()}`;
+    const due = new Date(Date.now() + 60000);
+    const job = routineWakeupJob(id, due);
+    const key = job.replaceKey!;
+    const repair = () =>
+      system.$transaction((tx) => publisher.enqueueIn(tx, { ...job, keepExisting: true }));
+    try {
+      await publisher.enqueue(routineWakeupJob(id, new Date(Date.now() + 3600000)));
+      await repair();
+      const repaired = await keyedRow(key);
+      expect(repaired?.runAt).toEqual(due);
+      await repair();
+      expect(await keyedRow(key)).toEqual(repaired);
+      // A paused Space held this wake without spending an attempt.
+      await testPool().query(
+        "update graphile_worker._private_jobs set run_at = run_at + interval '10 minutes' where key = $1",
+        [key],
+      );
+      await repair();
+      expect((await keyedRow(key))?.runAt).toEqual(due);
+      const retryAt = new Date(due.getTime() + 30_000);
+      await testPool().query(
+        "update graphile_worker._private_jobs set attempts = 1, run_at = $2 where key = $1",
+        [key, retryAt],
+      );
+      await repair();
+      expect(await keyedRow(key)).toMatchObject({ attempts: 1, runAt: retryAt });
+      await testPool().query(
+        "update graphile_worker._private_jobs set attempts = max_attempts, locked_at = now(), locked_by = $1 where key = $1",
+        [key],
+      );
+      await repair();
+      expect((await jobState(key))?.locked_at).toBeInstanceOf(Date);
+      await testPool().query(
+        "update graphile_worker._private_jobs set locked_at = null, locked_by = null where key = $1",
+        [key],
+      );
+      await repair();
+      expect((await keyedRow(key))?.attempts).toBe(0);
+    } finally {
+      await testPool().query("delete from graphile_worker._private_jobs where locked_by = $1", [
+        key,
+      ]);
+      await publisher.cancel(key);
+      await publisher.close();
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    }
+  });
+
   it("keeps attempts and run_at while a keyed job is still in backoff", async () => {
     const publisher = new GraphileJobPublisher(testPool());
     const key = `contract:keep-backoff:${Date.now()}`;
@@ -824,6 +883,127 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       await publisher.close();
       await appPool.end();
       await workerPool.end();
+    }
+  });
+
+  it("uses a read-only session for seat notifications and the runtime pool for queue writes", async () => {
+    const organizationId = `split-seat-${Date.now()}`;
+    const listenerPool = new Pool({
+      connectionString: databaseUrl,
+      application_name: organizationId,
+      max: 1,
+      options: "-c default_transaction_read_only=on",
+    });
+    const pool = testPool();
+    const host = new GraphileJobWorkerHost(pool, { listenerPool, pollInterval: 60_000 });
+    const seen: string[] = [];
+    try {
+      await host.start({
+        "billing.sync-seats": async (payload) => {
+          seen.push(payload.organizationId);
+        },
+      });
+      // A connection can exist before the LISTEN transaction commits.
+      await waitFor(async () => {
+        const listening = await pool.query(
+          `select 1 from pg_stat_activity where application_name = $1
+             and state = 'idle' and query ilike 'listen %'`,
+          [organizationId],
+        );
+        expect(listening.rowCount).toBe(1);
+      });
+      await pool.query(
+        `select graphile_worker.add_job('billing.sync-seats', json_build_object('organizationId', $1::text))`,
+        [organizationId],
+      );
+      await waitFor(() => expect(seen).toContain(organizationId));
+    } finally {
+      await host.stop();
+      await listenerPool.end();
+    }
+  });
+
+  it("keeps an exhausted seat recount through pruning and restarts it after backoff", async () => {
+    const org = `seat-outage-${Date.now()}`;
+    const key = `billing.sync-seats:${org}`;
+    const pool = testPool();
+    const lease = `billing-seats:${org}`;
+    const prune = createDeadJobPruner(pool, { intervalMs: 0 });
+    try {
+      await pool.query(
+        `select graphile_worker.add_job('billing.sync-seats',
+          json_build_object('organizationId', $1::text), job_key => $2, max_attempts => 1)`,
+        [org, key],
+      );
+      await pool.query(
+        `update graphile_worker._private_jobs set attempts = max_attempts,
+           run_at = now() + interval '1 hour' where key = $1`,
+        [key],
+      );
+      await prune();
+      expect(await jobState(key)).toMatchObject({ attempts: 1 });
+      await pool.query(
+        `insert into leases (key, fence, "expiresAt") values ($1, 1, now() + interval '1 minute')`,
+        [lease],
+      );
+      await pool.query(
+        `update graphile_worker._private_jobs set run_at = now() - interval '30 days',
+          updated_at = now() - interval '30 days' where key = $1`,
+        [key],
+      );
+      await prune();
+      expect(await jobState(key)).toMatchObject({ attempts: 1 });
+      await pool.query("delete from leases where key = $1", [lease]);
+      await prune();
+      expect(await jobState(key)).toMatchObject({ attempts: 0, locked_at: null });
+      await pool.query(
+        `update graphile_worker._private_jobs set attempts = max_attempts,
+          run_at = now() - interval '30 days', updated_at = now() - interval '30 days' where key = $1`,
+        [key],
+      );
+      await prune();
+      expect(await jobState(key)).toBeUndefined();
+    } finally {
+      await pool.query("delete from leases where key = $1", [lease]);
+      await pool.query("delete from graphile_worker._private_jobs where key = $1", [key]);
+    }
+  });
+
+  it("replaces a crashed seat delivery only after the seat lease expires", async () => {
+    const org = `seat-recovery-${Date.now()}`;
+    const key = `billing.sync-seats:${org}`;
+    const lease = `billing-seats:${org}`;
+    const pool = testPool();
+    const prune = createDeadJobPruner(pool);
+    try {
+      await pool.query(
+        `select graphile_worker.add_job('billing.sync-seats',
+          json_build_object('organizationId', $1::text), job_key => $2)`,
+        [org, key],
+      );
+      await pool.query(
+        `update graphile_worker._private_jobs set attempts = 1, locked_by = 'lost-api',
+           locked_at = now() - interval '6 minutes' where key = $1`,
+        [key],
+      );
+      await pool.query(
+        `insert into leases (key, fence, "expiresAt") values ($1, 1, now() + interval '1 minute')`,
+        [lease],
+      );
+      await prune();
+      expect(await jobState(key)).toMatchObject({ attempts: 1, locked_at: expect.any(Date) });
+      await pool.query(
+        `update leases set "expiresAt" = now() - interval '1 second' where key = $1`,
+        [lease],
+      );
+      await prune();
+      expect(await jobState(key)).toMatchObject({ attempts: 0, locked_at: null });
+    } finally {
+      await pool.query("delete from leases where key = $1", [lease]);
+      await pool.query(
+        "delete from graphile_worker._private_jobs where payload->>'organizationId' = $1",
+        [org],
+      );
     }
   });
 

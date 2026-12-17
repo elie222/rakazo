@@ -573,13 +573,7 @@ function railwayIdleTimeoutMinutes() {
   return minutes <= MAX_IDLE_TIMEOUT_MINUTES ? minutes : 0;
 }
 
-let railwayModule: Promise<typeof Railway> | undefined;
-
-/** Deferred so deployments that never select this provider do not load the SDK at boot. */
-function loadRailway(): Promise<typeof Railway> {
-  railwayModule ??= import("railway");
-  return railwayModule;
-}
+const loadRailway = () => import("railway");
 
 async function connectSandbox(railway: typeof Railway, id: string, options: ConnectOptions) {
   try {

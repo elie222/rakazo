@@ -11,7 +11,7 @@ import {
   SecretAskPurpose,
   SecretHttpRequest,
 } from "@rakazo/contracts";
-import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+import { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
 import { z } from "zod";
 import {
   SUGGEST_TEAM_LEARNING_CONTENT_DESCRIPTION,
@@ -148,7 +148,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask the user one short multiple-choice question with tappable options, then wait for their selection. Use this instead of listing two to four choices in text; they can still type their own. Put the content the user is deciding about, such as a draft email, in `detail`.",
+      "Ask the user one short multiple-choice question with tappable options; they can still type their own. Put context in `detail`. Never use this to preview or confirm an email, message, or other tool call — call that tool directly so its review card handles approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -264,13 +264,13 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "show_products",
     description:
-      "Show product cards when the answer is a set of products to compare or buy. Use real product photos (images, best first) and links (href) from what you found. Each product needs at least one photo. Never invent prices. The cards show only these details, so say why you picked each one in your reply.",
+      "Show product cards when the answer is a set of products to compare or buy. Use real product photos (images, best first) and links (href) from what you found. Each product needs at least one photo. Never invent prices. Set inStock: false for sold-out items. The cards show only these details, so say why you picked each one in your reply.",
     inputSchema: z.toJSONSchema(ProductsInputSchema, { io: "input" }),
   },
   {
     name: "save_page",
     description:
-      'Save a page the user opens from the chat: a dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all) or full source; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
+      'Save a page the user opens from the chat: a Home Screen widget, dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all) or full source; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
     inputSchema: {
       type: "object",
       properties: {
@@ -306,6 +306,10 @@ export const conversationTools: ConnectorTool[] = [
           description: "The page's app icon: one of the kit's icon names. Set it on a new page.",
         },
         iconColor: { type: "string", enum: [...PAGE_ICON_COLORS] },
+        pin: {
+          type: "boolean",
+          description: "Pin or unpin the page in the user's sidebar.",
+        },
         images: {
           type: "object",
           description:
@@ -318,7 +322,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "add_mcp_server",
     description:
-      "Connect a remote MCP tool server to this Space when the user asks you to add one and provides the details (URL, optional token/headers). The server is created immediately and an approval card appears in the chat; its tools reach you once the user approves it there. Do not invent endpoints; only use details the user provided. Local (stdio) servers can only be added by an admin in Settings.",
+      "Connect a remote MCP tool server to this Space when the user asks you to add one and provides the details (URL, optional token/headers) or find_tool returned a server. The server is created immediately and an approval card appears in the chat; its tools reach you once the user approves it there. Do not invent endpoints; only use details the user provided or find_tool returned. Local (stdio) servers can only be added by an admin in Settings.",
     inputSchema: {
       type: "object",
       properties: {
@@ -365,7 +369,9 @@ export const conversationTools: ConnectorTool[] = [
     name: "remember",
     // Read lazily: the limit comes from process.env, which may be filled after import.
     get description() {
-      return `Edit your memory; replace needs old_text and the new content. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${botMemoryMaxBytes() / 1024} KB limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
+      const { limit, unit } = botMemoryBudget();
+      const allowance = unit === "byte" ? `${limit / 1024} KB` : `${limit}-character`;
+      return `Edit your memory; replace needs old_text and the new content. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${allowance} limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
     },
     inputSchema: z.toJSONSchema(RememberInputSchema, { io: "input" }),
   },

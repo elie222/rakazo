@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, GROUP_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { BotAvatar, Button, Checkbox, Input, SectionHeading } from "@rakazo/ui-web";
-import { X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { errorText } from "../../lib/query/user-error";
@@ -48,7 +48,10 @@ function MemberPicker({
   if (selected.some((id) => !everPicked.has(id))) {
     setEverPicked(new Set([...everPicked, ...selected]));
   }
-  const selectable = useMemo(() => bots.filter((bot) => !bot.archivedAt), [bots]);
+  const selectable = useMemo(
+    () => bots.filter((bot) => !bot.archivedAt && bot.access !== "selected"),
+    [bots],
+  );
   // The filter field only exists in the expanded view; never let a stale
   // query hide members when the list is collapsed.
   const needle = expanded ? query.trim().toLowerCase() : "";
@@ -368,11 +371,12 @@ export function GroupSettings({
           </section>
         ) : null}
         <Button
-          variant="destructive"
+          variant="destructive-secondary"
           className="mt-4 w-full"
           disabled={saving}
           onClick={() => setConfirmingDelete(true)}
         >
+          <Trash2 data-icon="inline-start" />
           <Trans>Delete group</Trans>
         </Button>
         {confirmingDelete ? (

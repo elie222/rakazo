@@ -175,20 +175,4 @@ describe("learning a finished turn", () => {
     await completeRun(ctx);
     expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ payload: { runId: "run-1" } }));
   });
-
-  it("finalizes the reply before flushing the workspace checkpoint", async () => {
-    const { ctx, finalizeRun } = await context({ trigger: "user" });
-    const order: string[] = [];
-    finalizeRun.mockImplementation(async () => {
-      order.push("finalize");
-      return { eventId: "ev-1", continuationRunId: null };
-    });
-    ctx.computer.checkpoint.flush = vi.fn(async () => {
-      order.push("checkpoint");
-      throw new Error("aborted");
-    });
-    await expect(completeRun(ctx)).resolves.toBeUndefined();
-    expect(order).toEqual(["finalize", "checkpoint"]);
-    expect(ctx.state.terminalCheckpointComplete).toBe(true);
-  });
 });

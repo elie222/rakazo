@@ -27,6 +27,7 @@ import {
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
+import { connectorExecutionName } from "./run-tool-selection.js";
 import { connectorFileReader } from "./run-tools-files.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
@@ -53,7 +54,13 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
     // An app the Space's owner stopped allowing since the run started is gone for this call.
     const allowedContext = await withAllowedConnections(deps.prisma, context);
     for await (const event of deps.connector.execute(
-      { ...connectorCall, tool: name, args, executionId: effectKey, withApp },
+      {
+        ...connectorCall,
+        tool: connectorExecutionName(name, connectorCall.route),
+        args,
+        executionId: effectKey,
+        withApp,
+      },
       {
         ...allowedContext,
         askPerson: toolAskFor(ctx),
@@ -210,6 +217,7 @@ export const integrationTools: ToolHandlers = {
     const { args, executionId, applied } = call;
     await flushProgress(ctx);
     await showNarrationStatus(ctx, await publishMidTurnNarration(ctx, true));
+    const presets = (await deps.mcpSourcePresets?.()) ?? [];
     return call.finish(
       await connectApp(
         deps,
@@ -218,6 +226,7 @@ export const integrationTools: ToolHandlers = {
         run,
         args.app,
         applied?.effect.id ?? runScopedToolExecutionId(runId, executionId),
+        presets,
       ),
     );
   },

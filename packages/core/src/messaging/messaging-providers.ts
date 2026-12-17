@@ -1,6 +1,6 @@
 const PROVIDER_NAMES: Record<string, string> = {
   sendblue: "iMessage",
-  linq: "iMessage (Linq)",
+  linq: "iMessage",
   "linq-whatsapp": "WhatsApp",
   slack: "Slack",
   whatsapp: "WhatsApp",
@@ -21,14 +21,95 @@ export function messagingProviderName(provider: string): string {
   return PROVIDER_NAMES[provider] ?? provider;
 }
 
+/** A chat app one of the person's bots answers: their own link, or a workspace's channels. */
+export type BotChatConnection = { botId: string; provider: string };
+
+/**
+ * Every chat app the person's bots answer, from the messaging status and the Space's workspaces.
+ * A link to an app now reached only through workspaces, made without one, no longer receives.
+ */
+export function chatConnections(
+  status:
+    | {
+        identities: readonly (BotChatConnection & { workspaceSpaceId?: string })[];
+        channelBots?: readonly BotChatConnection[];
+        workspaceProviders?: readonly string[];
+      }
+    | undefined,
+  installations: readonly BotChatConnection[] = [],
+): BotChatConnection[] {
+  const retired = status?.workspaceProviders ?? [];
+  return [
+    ...(status?.identities ?? []).filter(
+      (identity) => identity.workspaceSpaceId || !retired.includes(identity.provider),
+    ),
+    ...installations,
+    ...(status?.channelBots ?? []),
+  ];
+}
+
+/**
+ * The chat apps whose messages can start a bot's routines: those connected to that bot that this
+ * server still receives, one per name, since two lines of one app would offer the same choice.
+ */
+export function botChatApps(
+  botId: string,
+  connections: readonly BotChatConnection[],
+  receiving: readonly string[],
+): string[] {
+  const names = new Set<string>();
+  const apps: string[] = [];
+  for (const connection of connections) {
+    const name = messagingProviderName(connection.provider);
+    if (connection.botId !== botId || !receiving.includes(connection.provider)) continue;
+    if (names.has(name)) continue;
+    names.add(name);
+    apps.push(connection.provider);
+  }
+  return apps;
+}
+
+/** Whether a provider id belongs to Telegram (including named extra bots like `telegram-work`). */
+export function isTelegramProvider(provider: string): boolean {
+  return provider === "telegram" || provider.startsWith("telegram-");
+}
+
+const E164_LINK_PATTERN = /^\+[1-9]\d{6,14}$/;
+
+function normalizeLinkPhone(address: string): string | null {
+  const normalized = address.trim().replace(/[\s()-]/g, "");
+  return E164_LINK_PATTERN.test(normalized) ? normalized : null;
+}
+
 /**
  * A link that opens the chat app with the code ready to send, when the app supports one.
- * Telegram passes `start` to the bot as "/start <code>" when the person taps Start.
+ * Telegram passes `start` to the bot as "/start <code>" when the person taps Start;
+ * WhatsApp and iMessage/SMS prefill the code as the message body so the person only taps Send.
  */
 export function messagingLinkUrl(provider: string, address: string, code: string): string | null {
-  if (provider !== "telegram" && !provider.startsWith("telegram-")) return null;
-  const username = /^@([a-zA-Z][a-zA-Z0-9_]{4,31})$/.exec(address)?.[1];
-  return username ? `https://t.me/${username}?start=${code.replace(/[^A-Za-z0-9]/g, "")}` : null;
+  const trimmedCode = code.trim();
+  if (!trimmedCode) return null;
+  if (isTelegramProvider(provider)) {
+    const username = /^@([a-zA-Z][a-zA-Z0-9_]{4,31})$/.exec(address)?.[1];
+    return username
+      ? `https://t.me/${username}?start=${trimmedCode.replace(/[^A-Za-z0-9]/g, "")}`
+      : null;
+  }
+  if (provider === "whatsapp" || provider === "linq-whatsapp") {
+    const phone = normalizeLinkPhone(address);
+    return phone ? `https://wa.me/${phone.slice(1)}?text=${encodeURIComponent(trimmedCode)}` : null;
+  }
+  if (
+    provider === "linq" ||
+    provider === "sendblue" ||
+    provider === "photon" ||
+    provider.startsWith("photon-")
+  ) {
+    const phone = normalizeLinkPhone(address);
+    // `?&body=` satisfies both standard query parsers (Android/RFC 5724) and Apple's `&body=` parser.
+    return phone ? `sms:${phone}?&body=${encodeURIComponent(trimmedCode)}` : null;
+  }
+  return null;
 }
 
 /** The provider among `providers` a user names by its id or its name ("Slack"); null for none. */

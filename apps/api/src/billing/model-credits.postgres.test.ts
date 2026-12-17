@@ -176,13 +176,12 @@ dbTests("model credit billing service", () => {
     });
     await expect(service.status(actor)).resolves.toMatchObject({ state: "canceled" });
   });
-  it("answers payment required when the card is not charged for an upgrade", async () => {
+  it("propagates payment required when the card is not charged for an upgrade", async () => {
     vi.spyOn(provider, "setMonthlyCredits").mockRejectedValueOnce(
       new BillingPaymentNotCompletedError(),
     );
-    await expect(service.setMonthlyCredits(actor, 5000)).rejects.toMatchObject({
-      code: "PAYMENT_REQUIRED",
-      status: 402,
-    });
+    await expect(service.setMonthlyCredits(actor, 5000)).rejects.toBeInstanceOf(
+      BillingPaymentNotCompletedError,
+    );
   });
 });

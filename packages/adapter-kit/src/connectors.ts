@@ -2,6 +2,10 @@ import type { ConnectionCatalogItem } from "@rakazo/contracts";
 
 export interface ConnectorTool {
   name: string;
+  /** Offer this built-in through find_tool even when normally listed up front. */
+  deferred?: boolean;
+  /** Name before the registry qualified a collision between providers. */
+  providerName?: string;
   /** Former name retained for matching saved approval rules. */
   previousName?: string;
   description: string;
@@ -24,13 +28,24 @@ export interface ConnectorTool {
   appResourceUri?: string;
 }
 
-export interface OutgoingDraftDescriptor {
-  kind: "email" | "message";
+export type OutgoingDraftDescriptor = {
   source: string;
-  keys: { to: string; body: string; subject?: string };
-  defaults?: Record<string, string | boolean>;
-  recipientAlias?: string;
-}
+  defaults?: Record<string, string | boolean | readonly []>;
+  /** Non-editable context arguments (such as a reply thread id) kept untouched when approved. */
+  preservedKeys?: readonly string[];
+} & (
+  | {
+      kind: "email" | "message";
+      keys: { to: string; body: string; subject?: string };
+      recipientAlias?: string;
+    }
+  | {
+      kind: "post";
+      keys: { body: string; replyTo?: string };
+      /** A post's https page before its id, so a reply's card can open the post it answers. */
+      postLink?: string;
+    }
+);
 
 /**
  * Where a batch tool's arguments name the actions it runs: `args[items][i][action]`, each with

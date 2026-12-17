@@ -8,6 +8,7 @@ export function createVoiceStyles() {
     screen: { flex: 1, backgroundColor: native.page },
     content: { padding: 20, gap: 10 },
     error: { color: tokens.destructive, marginBottom: 8 },
+    note: { color: native.secondaryLabel, fontSize: 13, paddingHorizontal: 4 },
     group: { borderRadius: 14, backgroundColor: native.fill, overflow: "hidden" },
     groupRow: {
       minHeight: 52,

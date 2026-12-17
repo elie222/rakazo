@@ -51,13 +51,15 @@ export function isManagedComputerRequest(event: IpcCaller): boolean {
 
 /** The `desktop.computer.requestAccess` handler: lets bots on the app-managed instance use this computer. */
 export function createComputerAccessHandler(deps: {
+  isSwitching: () => boolean;
   persistHostChoice: () => Promise<void>;
   installApplicationMenu: () => void;
   prepareAccess: (valid: () => boolean) => Promise<void>;
 }): IpcHandler<"desktop.computer.requestAccess"> {
   let requesting = false;
+  const canGrant = (event: IpcCaller) => !deps.isSwitching() && isManagedComputerRequest(event);
   const enabledFor = (event: IpcCaller) =>
-    isManagedComputerRequest(event) && desktop.hostComputer?.isEnabled() === true;
+    canGrant(event) && desktop.hostComputer?.isEnabled() === true;
   /** Access is on: set up app control in the background and report it to the page. */
   const granted = (event: IpcCaller) => {
     void bestEffort(
@@ -69,10 +71,13 @@ export function createComputerAccessHandler(deps: {
   return async (event) => {
     if (!isManagedComputerRequest(event) || !desktop.hostComputer)
       throw new Error(t("Local computer access requires an app-managed local instance."));
-    if (requesting) return false;
+    if (requesting || deps.isSwitching()) return false;
     requesting = true;
     try {
-      if (!(await desktop.localStack.matchesDesiredStack()) || !isManagedComputerRequest(event))
+      if (
+        !(await desktop.localStack.matchesDesiredStack({ forComputerAccess: true })) ||
+        !canGrant(event)
+      )
         return false;
       if (desktop.hostComputer.isEnabled()) {
         await deps.persistHostChoice();
@@ -80,10 +85,10 @@ export function createComputerAccessHandler(deps: {
       }
       const allowed = await confirmComputerAccess(
         t(
-          "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.",
+          "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.",
         ),
       );
-      if (!allowed || !isManagedComputerRequest(event)) return false;
+      if (!allowed || !canGrant(event)) return false;
       desktop.hostComputer.activate(true);
       await desktop.hostComputer.grant();
       try {

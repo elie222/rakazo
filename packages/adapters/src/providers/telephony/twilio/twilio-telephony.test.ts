@@ -200,7 +200,7 @@ describe("twilioMediaCodec", () => {
       type: "keys",
       digits: "5",
     });
-    expect(parse({ event: "mark", mark: { name: "x" } })).toBeUndefined();
+    expect(parse({ event: "mark", mark: { name: "x" } })).toEqual({ type: "playback", id: "x" });
     expect(parse({ event: "stop", stop: { callSid: CALL } })).toEqual({ type: "stop" });
     expect(twilioMediaCodec.parse("not json")).toBeUndefined();
   });
@@ -210,6 +210,11 @@ describe("twilioMediaCodec", () => {
       event: "media",
       streamSid: "MZ1",
       media: { payload: "AAA=" },
+    });
+    expect(JSON.parse(twilioMediaCodec.mark("MZ1", "x"))).toEqual({
+      event: "mark",
+      streamSid: "MZ1",
+      mark: { name: "x" },
     });
     expect(JSON.parse(twilioMediaCodec.clear("MZ1"))).toEqual({ event: "clear", streamSid: "MZ1" });
     expect(JSON.parse(twilioMediaCodec.keys("MZ1", "1#"))).toEqual({

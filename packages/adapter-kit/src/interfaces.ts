@@ -32,12 +32,16 @@ import type {
   ComputerInput,
   ComputerObservation,
   ComputerRef,
+  ConfigureBrowserEgress,
   ControlLeaseRef,
+  DevSandboxProviderMethods,
   PortableFile,
   ProcessEvent,
   RemoteDiskCapabilities,
   RemoteDiskMount,
   SandboxCapabilities,
+  SandboxDestroyOptions,
+  SandboxStopResult,
   ScreenRequest,
   ScreenSession,
   SnapshotRef,
@@ -99,6 +103,7 @@ import type {
   SpeechClip,
   VoiceCapabilities,
   VoiceInfo,
+  VoiceListOptions,
   VoiceModelInfo,
   VoiceSynthesizeRequest,
   VoiceTranscribeRequest,
@@ -125,7 +130,7 @@ import type {
   WebSearchRequest,
 } from "./web.js";
 
-export interface SandboxProvider {
+export interface SandboxProvider extends DevSandboxProviderMethods {
   /** Providers tied to one external desktop reject references belonging to another connection. */
   ownsReference?(computer: Pick<ComputerRef, "kind" | "providerRef">): boolean;
   /** True when every running minute is billed, so the active-lifetime cap applies. */
@@ -169,6 +174,7 @@ export interface SandboxProvider {
        * the provider cannot move to throws `SandboxSizeUnavailableError`.
        */
       size?: ComputerSize;
+      trial?: boolean;
       /**
        * The owner's IANA time zone (`Europe/Warsaw`) and app language (`pl`, `pt-BR`), for the
        * computer's clock and browser. Absent when unknown: the provider keeps its defaults.
@@ -253,15 +259,19 @@ export interface SandboxProvider {
     path: string,
     context: AdapterContext,
   ): Promise<ComputerFileEntry[]>;
+  /** Lists direct children of a stopped computer's folder without starting it. */
+  listStoppedFiles?(
+    computer: ComputerRef,
+    path: string,
+    context: AdapterContext,
+    options?: { savedAt?: Date },
+  ): Promise<ComputerFileEntry[] | undefined>;
   readFile(
     computer: ComputerRef,
     path: string,
     context: AdapterContext,
     options?: { maxBytes?: number },
   ): Promise<Uint8Array>;
-  /** Reads a file from the disk a stopped computer would resume from, without starting it.
-   * Returns undefined if the provider cannot verify or serve the file from that disk.
-   */
   readStoppedFile?(
     computer: ComputerRef,
     path: string,
@@ -284,38 +294,25 @@ export interface SandboxProvider {
   keepAlive?(computer: ComputerRef): Promise<void>;
   /** Drop a single-screen graphical claim for this bot so another Team bot can use the display. */
   releaseScreen?(computer: ComputerRef, context: AdapterContext): Promise<void>;
+  configureBrowserEgress?: ConfigureBrowserEgress;
   /**
-   * Stops the computer, keeping its disk where the provider can. `discardUnsaved` says nothing on
-   * the computer can be read anymore: a provider that refuses to stop because it cannot save the
-   * disk first stops anyway, keeping its last good copy.
+   * Stop and keep the disk where possible. If the guest is unreadable, `discardUnsaved`
+   * allows stopping even when saving fails, keeping the last good copy.
    */
   stop(
     computer: ComputerRef,
     context: AdapterContext,
     options?: { discardUnsaved?: boolean },
-  ): Promise<void>;
+  ): Promise<SandboxStopResult>;
+  /** Checks that the original provider connection can be resolved without starting the computer. */
+  assertDestroyConnection?(computer: ComputerRef, signal: AbortSignal): Promise<void>;
   destroy(
     computer: ComputerRef,
     context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
+    options?: SandboxDestroyOptions,
   ): Promise<void>;
-  /**
-   * Deletes a machine no stored computer points at, from its id alone. Resolves once it is gone,
-   * which includes never having existed; rejects when the provider could not be asked.
-   */
+  /** Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent. */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
-}
-
-/**
- * Where a provider records the machines no stored computer points at, so that one it could not
- * delete, or one left by a process that died, is deleted later. Supplied where providers are
- * built; a provider built without it only deletes and logs.
- */
-export interface UnreferencedMachineRecords {
-  /** Records the machine, or moves its record: it is deleted at `deleteAt` unless a computer stores it first. */
-  record(machine: UnreferencedMachine, deleteAt: Date): Promise<void>;
-  /** Drops the record of a machine that is gone. */
-  clear(machine: UnreferencedMachine): Promise<void>;
 }
 
 export interface ConnectorProvider {
@@ -639,10 +636,10 @@ export interface ObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
   put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
   /** Throws when the object does not exist. */
-  get(key: string): AsyncIterable<Uint8Array>;
-  list(prefix: string): AsyncIterable<{ key: string; lastModified: Date }>;
+  get(key: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
+  list(prefix: string, signal?: AbortSignal): AsyncIterable<{ key: string; lastModified: Date }>;
   /** Missing keys are not an error. */
-  delete(keys: readonly string[]): Promise<void>;
+  delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }
 
 /** Identifies the data key being wrapped; implementations bind it into the wrap. */
@@ -656,12 +653,10 @@ export interface WrappedDataKey {
   wrappedKey: string;
 }
 
-/**
- * Wraps per-space data keys under master keys it never reveals. The local
- * implementation reads master keys from the environment; a KMS or secret
- * manager adapter implements the same contract.
- */
+/** Wraps Space data keys without exposing the provider's master keys. */
 export interface KeyProvider {
+  /** Total deadline including retries when wrapping a new Space key remotely. */
+  readonly wrapTimeoutMs?: number;
   describe(): AdapterDescriptor<{ rotate: boolean }>;
   /** Master key that new wraps use. Older ids stay valid for unwrap. */
   activeKeyId(): string;
@@ -707,6 +702,7 @@ export interface RealtimeFanout {
   describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
   publish(topic: string, payload: string): Promise<void>;
   subscribe(topic: string, onMessage: (payload: string) => void): Promise<() => Promise<void>>;
+  watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }
 
@@ -794,8 +790,8 @@ export interface BillingProvider {
   getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null>;
   /** The earliest positive paid invoice, for providers whose snapshot may show a later charge. */
   firstPaymentAt?(subscriptionId: string): Promise<Date | null>;
-  /** Sets seats on the customer's subscription; a no-op when none can still take updates. */
-  updateSeats(customerId: string, seats: number): Promise<void>;
+  /** Check the caller’s lease before each seat write, including retries after a lookup. */
+  updateSeats(customerId: string, seats: number, beforeWrite?: () => Promise<void>): Promise<void>;
   cancelCustomerSubscriptions(customerId: string): Promise<void>;
   /**
    * Verifies the signature. `null` means the request is not authentic. An event about a payment
@@ -813,16 +809,18 @@ export interface VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities>;
   verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult>;
   /**
-   * `options.language` narrows the listing for providers that advertise `languages`;
-   * `options.model` selects the speech model for providers whose voices belong to one.
+   * Filter by language, speech model or live call model when the provider supports it.
+   * `confirmedOnly` excludes suggested voices when the server cannot list its own.
    */
   listVoices(
     apiKey: string,
     context: AdapterContext,
-    options?: { language?: string; model?: string },
+    options?: VoiceListOptions,
   ): Promise<VoiceInfo[]>;
   /** The speech models the account can pick from, for providers that list them. */
   listModels?(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]>;
+  /** Look up one voice by id, for providers where users paste voice ids not in the listing. */
+  lookupVoice?(apiKey: string, voiceId: string, context: AdapterContext): Promise<VoiceInfo>;
   synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip>;
   transcribe?(
     request: VoiceTranscribeRequest,
@@ -848,29 +846,25 @@ export interface MessagingSurface {
   platforms(): MessagingPlatformDescriptor[];
   /** Refresh enabled platforms on demand when deployment connections change at runtime. */
   resolvePlatforms?(): Promise<MessagingPlatformDescriptor[]>;
-  /**
-   * Look up one provider's descriptor (including while paused, so reply-only, splitting, and
-   * window rules still apply without loading unrelated providers).
-   */
+  /** Look up one provider's descriptor (including while paused). */
   describePlatform?(
     provider: string,
   ): Promise<MessagingPlatformDescriptor | undefined> | MessagingPlatformDescriptor | undefined;
-  /** Resolve public linking destinations on demand, including recovery after a startup outage. */
+  /** Resolve public linking destinations on demand. */
   resolveAddresses?(signal?: AbortSignal): Promise<Record<string, string>>;
-  /**
-   * Send-time eligibility check for a direct message target (for example recipient market or
-   * pilot allowlist checks re-run on retries). Absent or true allows the send.
-   */
+  /** Send-time eligibility check for a direct message target. Absent or true allows the send. */
   canSendDirect?(
     provider: string,
     target: { address: string; lastInboundAt: Date | null },
   ): Promise<boolean> | boolean;
-  /**
-   * Verify and process one platform webhook request. Parsed events reach the
-   * sink registered via onInbound before the returned response resolves.
-   * Returns null for a provider this surface does not host.
-   */
+  /** Verify and process one platform webhook request; returns null when unhandled. */
   handleWebhook(provider: string, request: Request): Promise<Response> | null;
+  /** Verify and process one webhook for `/api/v1/messaging/webhook/:provider/:installationId`. */
+  handleInstallationWebhook?(
+    provider: string,
+    installationId: string,
+    request: Request,
+  ): Promise<Response> | null;
   /** Register the single downstream consumer of inbound events. */
   onInbound(sink: (event: MessagingInboundEvent) => Promise<void>): void;
   sendToThread(
@@ -893,6 +887,14 @@ export interface MessagingSurface {
     options: { before: string; limit: number },
     context: AdapterContext,
   ): Promise<MessagingInboundMessage[]>;
+  /** A link that opens message `handle`, or null when the platform cannot find one. */
+  getMessageLink?(
+    threadId: string,
+    handle: string,
+    context: AdapterContext,
+  ): Promise<string | null>;
+  /** Delete message `handle` this bot posted; false when the platform cannot delete. */
+  deleteMessage?(threadId: string, handle: string, context: AdapterContext): Promise<boolean>;
   /**
    * Start eagerly. Adapters that pull updates themselves (Telegram polling when no public
    * webhook URL is reachable) otherwise never start until a webhook or send touches them.

@@ -1,13 +1,21 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type { UserDeviceHub, UserDeviceRevokeReason, UserDevices } from "@rakazo/adapters";
 import {
+  browserEgressApproval,
+  browserEgressBotScope,
   createUserDeviceToken,
+  desktopHasBrowserApproval,
   hashUserDeviceToken,
   listPhones,
+  lockBrowserEgressPairing,
   USER_DEVICE_LIMIT,
 } from "@rakazo/adapters";
 import type { UserDeviceList, UserDevicePairResponse } from "@rakazo/contracts";
 import {
+  BROWSER_EGRESS_BOTS_PATH,
+  BrowserEgressActivation,
+  BrowserEgressConsent,
+  BrowserEgressConsentProof,
   PAIRED_DEVICE_KIND,
   PAIRING_KEY_TAKEN,
   USER_DEVICE_CONNECT_PATH,
@@ -16,8 +24,16 @@ import {
   USER_DEVICE_SESSION_PATH,
   userDevicePairRequest,
 } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { lockOwner, recordSecurityEvent, runAsSystem } from "@rakazo/db";
+import { deadlineSignal, withAbort } from "@rakazo/core";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import {
+  lockOwner,
+  Prisma,
+  recordSecurityEvent,
+  runAsSystem,
+  runAsSystemInTransaction,
+} from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { mountUserDeviceForwardingRoutes } from "../devices/desktop-forwarding.js";
 import { parseJson, readBoundedBody } from "../http/http-body.js";
@@ -28,14 +44,24 @@ export interface UserDeviceRouteDeps {
   devices: UserDevices;
   forwardSecret: string;
   pairingSecret: string;
+  browserEgressEnabled?: boolean;
+  publishSpaceChange?: ThreadEvents["publishSpaceChange"];
   session: (request: Request) => Promise<{ userId: string; sessionId: string } | null>;
   trustedOrigin: (origin: string) => boolean;
 }
 
-export type DeviceStore = { prisma: PrismaClient; devices: UserDevices };
+export type DeviceStore = Pick<UserDeviceRouteDeps, "prisma" | "devices" | "publishSpaceChange">;
+
+function browserConsentRevision(setting: Prisma.JsonValue) {
+  if (!setting || typeof setting !== "object" || Array.isArray(setting)) return null;
+  return (
+    BrowserEgressConsent.shape.revision.safeParse(setting.activationRevision ?? setting.revision)
+      .data ?? null
+  );
+}
 
 async function revokeDevice(
-  { prisma, devices }: DeviceStore,
+  { prisma, devices, publishSpaceChange }: DeviceStore,
   deviceId: string,
   userId: string,
   by: "owner" | "device" | "session",
@@ -62,8 +88,24 @@ async function revokeDevice(
   if (!count) return false;
   await recordSecurityEvent({ type: "device.revoked", userId, metadata: { deviceId, by } });
   const reason: UserDeviceRevokeReason | undefined = by === "session" ? "session-ended" : undefined;
-  if (background) await devices.disconnect(deviceId, reason, { background: true });
-  else await devices.disconnect(deviceId, reason);
+  const disconnected = background
+    ? devices.disconnect(deviceId, reason, { background: true })
+    : devices.disconnect(deviceId, reason);
+  const routingChanged = async () => {
+    if (!publishSpaceChange) return;
+    const spaces = await runAsSystem("find browser routes for a revoked device", () =>
+      prisma.bot.findMany({
+        where: { userId, browserEgress: { path: ["deviceId"], equals: deviceId } },
+        select: { spaceId: true },
+        distinct: ["spaceId"],
+      }),
+    );
+    await Promise.all(spaces.map(({ spaceId }) => publishSpaceChange(spaceId, "browserRouting")));
+  };
+  await Promise.all([
+    disconnected,
+    bestEffort("refresh browser routing after unpairing", routingChanged()),
+  ]);
   return true;
 }
 
@@ -233,6 +275,149 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
   });
 
   app.get(USER_DEVICE_CONNECT_PATH, (c) => c.json({ error: "Upgrade required" }, 426));
+
+  app.get(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
+    const device = await deps.hub.authenticate(c.req.header("authorization"));
+    if (!device) return c.json({ error: "Unauthorized" }, 401);
+    const session = await deps.session(c.req.raw);
+    if (!session) return c.json({ error: "Unauthorized" }, 401);
+    if (session.userId !== device.userId) return c.json({ error: "Forbidden" }, 403);
+    const bot = await runAsSystem("identify a bot for desktop browser consent", () =>
+      prisma.bot.findFirst({
+        where: { id: c.req.param("botId"), ...browserEgressBotScope(device.userId) },
+        select: { name: true, browserEgress: true },
+      }),
+    );
+    if (!bot) return c.json({ error: "Not Found" }, 404);
+    const setting = browserEgressApproval(bot.browserEgress);
+    return c.json({
+      name: bot.name,
+      revision: browserConsentRevision(bot.browserEgress),
+      setting: setting?.deviceId === device.id ? setting : null,
+    });
+  });
+
+  app.post(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
+    const device = await deps.hub.authenticate(c.req.header("authorization"));
+    if (!device) return c.json({ error: "Unauthorized" }, 401);
+    const session = await deps.session(c.req.raw);
+    if (!session) return c.json({ error: "Unauthorized" }, 401);
+    if (session.userId !== device.userId) return c.json({ error: "Forbidden" }, 403);
+    if (!deps.browserEgressEnabled) return c.json({ error: "Browser routing requires HTTPS" }, 400);
+    const body = await readBoundedBody(c.req.raw, 8_192);
+    if (body === null) return c.json({ error: "Request too large" }, 413);
+    const input = BrowserEgressActivation.safeParse(parseJson(body));
+    if (!input.success) return c.json({ error: "Invalid browser routing approval" }, 400);
+    const { hosts, ...consent } = input.data;
+    const unconfirmed = Symbol();
+
+    const spaceId = await runAsSystem("activate native desktop browser approval", async () => {
+      const botId = c.req.param("botId");
+      const where = { id: botId, ...browserEgressBotScope(device.userId) };
+      const readBot = (db: Pick<Prisma.TransactionClient, "bot">) =>
+        db.bot.findFirst({ where, select: { spaceId: true, browserEgress: true } });
+      const alreadySaved = (value: Prisma.JsonValue) => {
+        const approval = browserEgressApproval(value);
+        return (
+          approval?.deviceId === device.id &&
+          approval.consent.nonce === consent.nonce &&
+          approval.consent.expectedRevision === consent.expectedRevision &&
+          approval.hosts.length === hosts.length &&
+          approval.hosts.every((host, index) => host === hosts[index])
+        );
+      };
+      const bot = await readBot(prisma);
+      if (!bot) return null;
+      const replay = alreadySaved(bot.browserEgress);
+      if (!replay) {
+        if (browserConsentRevision(bot.browserEgress) !== consent.expectedRevision) return false;
+        const signal = deadlineSignal(3_000, c.req.raw.signal);
+        const approved = await bestEffort(
+          "verify native browser approval",
+          withAbort(
+            desktopHasBrowserApproval(
+              deps.devices,
+              { botId, deviceId: device.id, userId: device.userId, hosts, consent },
+              signal,
+            ),
+            signal,
+          ),
+        );
+        if (!approved) return unconfirmed;
+      }
+      return prisma.$transaction((tx) =>
+        runAsSystemInTransaction(tx, "save the paired computer's browser approval", async () => {
+          if (!(await lockBrowserEgressPairing(tx, device.id, device.userId))) return unconfirmed;
+          const current = await readBot(tx);
+          if (!current) return null;
+          if (alreadySaved(current.browserEgress)) return current.spaceId;
+          if (replay || browserConsentRevision(current.browserEgress) !== consent.expectedRevision)
+            return false;
+          if (c.req.raw.signal.aborted) return unconfirmed;
+          const saved = await tx.bot.updateMany({
+            where: { ...where, browserEgress: { equals: current.browserEgress ?? Prisma.AnyNull } },
+            data: {
+              browserEgress: { deviceId: device.id, hosts, consent, revision: randomUUID() },
+            },
+          });
+          if (saved.count) return current.spaceId;
+          const concurrent = await readBot(tx);
+          return concurrent && alreadySaved(concurrent.browserEgress) ? concurrent.spaceId : false;
+        }),
+      );
+    });
+    if (spaceId === null) return c.json({ error: "Not Found" }, 404);
+    if (spaceId === false) return c.json({ error: "Browser routing changed. Try again." }, 409);
+    if (spaceId === unconfirmed)
+      return c.json({ error: "Confirm browser routing on the paired computer." }, 403);
+    await deps.publishSpaceChange?.(spaceId, "browserRouting");
+    return c.body(null, 204);
+  });
+
+  app.delete(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
+    const device = await deps.hub.authenticate(c.req.header("authorization"));
+    const session = await deps.session(c.req.raw);
+    if (!device || !session) return c.json({ error: "Unauthorized" }, 401);
+    if (session.userId !== device.userId) return c.json({ error: "Forbidden" }, 403);
+    const body = await readBoundedBody(c.req.raw, 8_192);
+    if (body === null) return c.json({ error: "Request too large" }, 413);
+    const proof = BrowserEgressConsentProof.safeParse(parseJson(body));
+    if (!proof.success) return c.json({ error: "Invalid browser routing approval" }, 400);
+    const { expectedRevision, nonce } = proof.data;
+    const where = { id: c.req.param("botId"), userId: device.userId };
+    const spaceId = await prisma.$transaction((tx) =>
+      runAsSystemInTransaction(tx, "withdraw a pending desktop browser approval", async () => {
+        // Read the setting with its row locked so an activation cannot commit between read and write.
+        const [bot] = await tx.$queryRaw<
+          Array<{ spaceId: string; browserEgress: Prisma.JsonValue }>
+        >`
+          SELECT "spaceId", "browserEgress" FROM bots
+          WHERE id = ${where.id} AND "userId" = ${where.userId}
+          FOR UPDATE`;
+        if (!bot) return null;
+        const approval = browserEgressApproval(bot.browserEgress);
+        const withdrawn =
+          approval?.deviceId === device.id &&
+          approval.consent.expectedRevision === expectedRevision &&
+          approval.consent.nonce === nonce;
+        if (!withdrawn && browserConsentRevision(bot.browserEgress) !== expectedRevision)
+          return null;
+        await tx.bot.updateMany({
+          where,
+          data: {
+            // Fence future saves independently of the grant that open tunnels still use.
+            browserEgress:
+              withdrawn || !approval
+                ? { revision: randomUUID() }
+                : { ...approval, activationRevision: randomUUID() },
+          },
+        });
+        return bot.spaceId;
+      }),
+    );
+    if (spaceId) await deps.publishSpaceChange?.(spaceId, "browserRouting");
+    return c.body(null, 204);
+  });
 
   app.post(USER_DEVICE_SESSION_PATH, async (c) => {
     const device = await deps.hub.authenticate(c.req.header("authorization"));

@@ -34,9 +34,17 @@ describe("toVoiceStatus", () => {
       configured: true,
       ready: false,
       transcribe: true,
+      realtime: false,
       provider: "elevenlabs",
       voiceId: "",
     });
+  });
+
+  it("keeps calls on a sign-in of their own from going on with the voice provider's key", () => {
+    const openai = (realtimeModel: string) =>
+      toVoiceStatus({ provider: "openai", voiceId: "cove", realtimeModel }).realtimeOnly;
+    expect(openai("gpt-live-chatgpt")).toBe(true);
+    expect(openai("gpt-live")).toBeUndefined();
   });
 
   it("is ready once a voice is chosen", () => {
@@ -49,6 +57,7 @@ describe("toVoiceStatus", () => {
       configured: false,
       ready: false,
       transcribe: false,
+      realtime: false,
       provider: null,
       voiceId: "",
     });
@@ -671,10 +680,10 @@ describe("synthesizeVoice", () => {
 
 describe("voiceCredentialPlaintext", () => {
   it("keeps a hosted provider's key as the secret and requires one", () => {
-    expect(voiceCredentialPlaintext({ provider: "openai", plaintext: "sk-test-key" })).toBe(
+    expect(voiceCredentialPlaintext({ provider: "elevenlabs", plaintext: "sk-test-key" })).toBe(
       "sk-test-key",
     );
-    expect(() => voiceCredentialPlaintext({ provider: "openai", plaintext: "  " })).toThrow(
+    expect(() => voiceCredentialPlaintext({ provider: "elevenlabs", plaintext: "  " })).toThrow(
       "Enter an API key.",
     );
   });
@@ -692,7 +701,7 @@ describe("voiceCredentialPlaintext", () => {
     expect(() => voiceCredentialPlaintext({ provider: "xai", plaintext: "short" })).toThrow(
       "Enter an API key.",
     );
-    expect(() => voiceCredentialPlaintext({ provider: "openai", plaintext: "" })).toThrow(
+    expect(() => voiceCredentialPlaintext({ provider: "elevenlabs", plaintext: "" })).toThrow(
       "Enter an API key.",
     );
   });

@@ -13,6 +13,7 @@ describe("transient model errors", () => {
       "in-stream overload",
       "Codex error: Our servers are currently overloaded. Please try again later.",
     ],
+    ["retiring server", "Model instance is draining; retry against the next instance"],
     ["overloaded status", "529 overloaded_error: Overloaded"],
     [
       "provider concurrency limit",
@@ -551,6 +552,32 @@ describe("sign-in retry requests", () => {
       code: "request_failed",
     });
     expect(isSignInRetryRequest(error)).toBe(true);
+  });
+});
+
+describe("HTTP/2 session teardown errors", () => {
+  it.each([
+    [
+      "ERR_HTTP2_INVALID_SESSION",
+      Object.assign(new Error("The session has been destroyed"), {
+        code: "ERR_HTTP2_INVALID_SESSION",
+      }),
+    ],
+    [
+      "ERR_HTTP2_STREAM_CANCEL",
+      Object.assign(new Error("The pending stream has been canceled"), {
+        code: "ERR_HTTP2_STREAM_CANCEL",
+      }),
+    ],
+    [
+      "ERR_HTTP2_GOAWAY_SESSION",
+      Object.assign(new Error("Session closed with GOAWAY"), { code: "ERR_HTTP2_GOAWAY_SESSION" }),
+    ],
+    ["session has been destroyed message", new Error("The session has been destroyed")],
+    ["pending stream has been canceled message", new Error("The pending stream has been canceled")],
+  ])("classifies %s as a retryable transient error", (_label, error) => {
+    expect(isRetryableProviderUnavailable(error)).toBe(true);
+    expect(isTransientModelError(error)).toBe(true);
   });
 });
 

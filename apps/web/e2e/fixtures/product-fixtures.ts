@@ -73,3 +73,35 @@ export const productCards: MessageBlock = {
     },
   ],
 };
+
+const restockProductCards: MessageBlock = {
+  kind: "products",
+  items: [
+    {
+      title: "Trail tumbler",
+      price: "$24.00",
+      href: "https://trail.example.test/cup",
+      images: [productPhoto("tumbler-1")],
+      store: "Trail Supply",
+      inStock: false,
+      variant: "Sage / 30 oz",
+    },
+    {
+      title: "Metro travel mug",
+      price: "$30.00",
+      href: "https://metrogoods.example.test/mug",
+      images: [productPhoto("mug-1")],
+      store: "Metro Goods",
+      inStock: true,
+    },
+  ],
+};
+
+// The gallery's restock scenario: a sold-out card with a variant beside an in-stock one.
+export const restockChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
+  user("Can you find me a travel tumbler?"),
+  bot([
+    { kind: "text", text: "The sage tumbler is sold out. This travel mug is available." },
+    restockProductCards,
+  ]),
+];

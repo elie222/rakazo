@@ -10,7 +10,7 @@ import {
   withContentEncryption,
 } from "./content-encryption.js";
 import type { SpaceKeyRecord, SpaceKeyStore } from "./content-keys.js";
-import { ContentKeyRing, LocalKeyProvider } from "./content-keys.js";
+import { ContentKeyRing, LocalKeyProvider, OUTBOUND_KEY_SCOPE } from "./content-keys.js";
 
 // No query reaches the database: every case fails before the driver is used.
 const pool = new Pool({ connectionString: "postgres://offline:offline@127.0.0.1:9/offline" });
@@ -242,6 +242,29 @@ describe("withContentEncryption for bot inbox mail", () => {
       const [queryTokens] = await encryption.messageSearchTokens("s", query, "prefix");
       expect(queryTokens!.every((token) => tokens.has(token))).toBe(true);
     }
+  });
+
+  it("keeps messaging text readable by old workers until migration creates the queue key", async () => {
+    keys.remember("external_conversations", "conversation", { spaceId: "s", owner: "u" });
+    const incoming = {
+      externalConversationId: "conversation",
+      providerEventId: "event",
+      senderId: "sender",
+      senderName: "Sender",
+      content: "hello",
+      voiceTranscripts: [{ transcript: "voice" }],
+    };
+    await sealed.externalMessage.create({ data: incoming });
+    expect(writes.at(-1)?.content).toBe("hello");
+    expect(JSON.stringify(writes.at(-1)?.voiceTranscripts)).not.toContain("voice");
+    const data = { idempotencyKey: "notice", kind: "dm", identityId: "sender", body: "hello" };
+    await sealed.messagingOutbound.create({ data });
+    expect(writes.at(-1)).toEqual(data);
+    await keys.current(OUTBOUND_KEY_SCOPE);
+    expect(await sealed.externalMessage.create({ data: incoming })).toMatchObject(incoming);
+    expect(writes.at(-1)?.content).toMatch(/^rkz1:/);
+    expect(await sealed.messagingOutbound.create({ data })).toMatchObject(data);
+    expect(writes.at(-1)?.body).toMatch(/^rkz1:/);
   });
 });
 

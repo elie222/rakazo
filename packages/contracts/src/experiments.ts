@@ -8,5 +8,7 @@ export type ExperimentCatalog = Readonly<Record<string, readonly [string, ...str
  * the test should be judged on. A deployment runs it by listing the key in `EXPERIMENTS`.
  */
 export const EXPERIMENTS = {
+  "first-bot-reply-mode": ["chat", "messages"],
   "signup-survey-order": ["payment-first", "survey-first"],
+  "onboarding-walkthrough": ["classic", "walkthrough"],
 } as const satisfies ExperimentCatalog;

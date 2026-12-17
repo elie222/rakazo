@@ -3,10 +3,53 @@ import { StyleSheet } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { native } from "../../lib/native/native";
 
+export const PINNED_TILE_COLUMNS = 3;
+export const PINNED_TILES_PADDING = { horizontal: 8, vertical: 12 };
+
+export function pinnedTileWidth(rowWidth: number) {
+  return Math.floor((rowWidth - 2 * PINNED_TILES_PADDING.horizontal) / PINNED_TILE_COLUMNS);
+}
+
 export const INBOX_ROW = { padding: 16, gap: 12, avatarSize: 62 };
 export const COMPACT_INBOX_ROW = { padding: 12, gap: 10 };
 // Drops the Android create menu below the header pill; the trigger's negative margin keeps the layout.
 export const CREATE_MENU_GAP = 6;
+
+const INBOX_LIST_PADDING_BOTTOM = 32;
+const STATUS_BAR_HEIGHT = 24;
+const HEADER_BUTTON_SIZE = 44;
+const HEADER_PADDING_BOTTOM = 10;
+// Beside a chat on iOS, native navigation bar controls centre in the 48pt bar below the status
+// bar, so 44pt glass buttons sit 2pt below it (matching the chat title capsule and bar buttons).
+export const IOS_NAV_BAR_BUTTON_OFFSET = 2;
+
+export function inboxHeaderPaddingTop(insetsTop: number, embedded: boolean, isIos: boolean) {
+  // The window's expanded status area can extend over the chat without occupying the
+  // sidebar, so beside a chat the inset counts no more than the status bar's height.
+  return embedded && isIos
+    ? Math.min(insetsTop, STATUS_BAR_HEIGHT) + IOS_NAV_BAR_BUTTON_OFFSET
+    : Math.max(insetsTop, 20) + 8;
+}
+
+/** Total height of the floating inbox header from the top edge of the screen. */
+export function inboxHeaderTotalHeight(insetsTop: number, embedded: boolean, isIos: boolean) {
+  return (
+    inboxHeaderPaddingTop(insetsTop, embedded, isIos) + HEADER_BUTTON_SIZE + HEADER_PADDING_BOTTOM
+  );
+}
+
+export function inboxListPadding(
+  columnInsets: { left: number; right: number },
+  topBar: number,
+  bottomBar: number,
+) {
+  return {
+    paddingLeft: columnInsets.left,
+    paddingRight: columnInsets.right,
+    paddingTop: topBar,
+    paddingBottom: INBOX_LIST_PADDING_BOTTOM + bottomBar,
+  };
+}
 
 export function createInboxStyles() {
   const tokens = mobileTokens();
@@ -25,18 +68,16 @@ export function createInboxStyles() {
       textAlign: "center",
     },
     header: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       paddingHorizontal: 16,
       paddingTop: 8,
       paddingBottom: 10,
-    },
-    headerTitle: {
-      flex: 1,
-      minWidth: 0,
-      alignItems: "flex-start",
-      overflow: "hidden",
     },
     headerActions: {
       flexShrink: 0,
@@ -78,6 +119,23 @@ export function createInboxStyles() {
     headerButtonAccent: {
       backgroundColor: tokens.primary,
     },
+    headerDonePill: {
+      height: HEADER_BUTTON_SIZE,
+      borderRadius: HEADER_BUTTON_SIZE / 2,
+      justifyContent: "center",
+    },
+    headerDoneButton: {
+      height: HEADER_BUTTON_SIZE,
+      paddingHorizontal: 18,
+      borderRadius: HEADER_BUTTON_SIZE / 2,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    headerDoneLabel: {
+      color: native.label,
+      ...typeScale.body,
+      fontWeight: "600",
+    },
     profileInitials: {
       color: native.label,
       fontSize: 15,
@@ -93,7 +151,7 @@ export function createInboxStyles() {
     },
     list: {
       flexGrow: 1,
-      paddingBottom: 32,
+      paddingBottom: INBOX_LIST_PADDING_BOTTOM,
     },
     empty: {
       color: native.secondaryLabel,
@@ -102,9 +160,11 @@ export function createInboxStyles() {
       paddingTop: 28,
     },
     newBot: {
-      alignItems: "center",
       paddingHorizontal: 20,
       paddingTop: 28,
+    },
+    newBotButton: {
+      minHeight: 48,
     },
     row: {
       flexDirection: "row",
@@ -124,9 +184,8 @@ export function createInboxStyles() {
       flexWrap: "wrap",
       // A short last row sits centred under the full one.
       justifyContent: "center",
-      paddingHorizontal: 8,
-      paddingTop: 12,
-      paddingBottom: 12,
+      paddingHorizontal: PINNED_TILES_PADDING.horizontal,
+      paddingVertical: PINNED_TILES_PADDING.vertical,
     },
     pinnedTile: {
       alignItems: "center",
@@ -191,6 +250,7 @@ export function createInboxStyles() {
       lineHeight: 21,
       writingDirection: "auto",
     },
+    origin: { flexShrink: 1 },
     time: {
       color: native.tertiaryLabel,
       ...typeScale.caption,
@@ -225,11 +285,21 @@ export function createInboxStyles() {
     },
     spaceTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
     spaceTitle: {
-      // A long name truncates so the caret after it stays in view.
+      // A long name truncates to one line.
       flexShrink: 1,
       color: native.secondaryLabel,
       ...typeScale.secondary,
       writingDirection: "auto",
+    },
+    // The fold chevron sits at the row's end, apart from the name that selects the Space.
+    spaceFold: {
+      minWidth: 44,
+      minHeight: 44,
+      paddingTop: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "flex-end",
+      gap: 6,
     },
     spaceActions: {
       width: 44,

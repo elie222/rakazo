@@ -1,12 +1,14 @@
 import { EventEmitter } from "node:events";
 import type { App, BrowserWindow } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { desktop } from "../desktop-state.js";
+import { appWindowTargets, desktop } from "../desktop-state.js";
+import { pageAppDeepLink } from "./deep-link.js";
 import {
   registerDeepLinkHandlers,
   revealSecondInstanceWindow,
   secondInstanceWindow,
 } from "./second-instance.js";
+import { commitServerWindow } from "./server-windows.js";
 
 function fakeWindow(overrides: Partial<BrowserWindow> = {}, currentUrl = "https://rakazo.example") {
   const loadURL = vi.fn(() => Promise.resolve());
@@ -68,11 +70,19 @@ describe("desktop deep-link events", () => {
     const app = new EventEmitter() as EventEmitter & Pick<App, "on">;
     const isOpening = vi.fn(() => false);
     const reopen = vi.fn();
-    const handlers = registerDeepLinkHandlers(app, { initialArgv, isOpening, reopen });
+    const onClosedPageServer = vi.fn();
+    const handlers = registerDeepLinkHandlers(app, {
+      initialArgv,
+      isOpening,
+      reopen,
+      onClosedPageServer,
+      onSsoLink: vi.fn(),
+    });
     return {
       ...handlers,
       isOpening,
       reopen,
+      onClosedPageServer,
       launch: (...argv: string[]) => app.emit("second-instance", {}, ["Rakazo", ...argv]),
       openUrl: (url: string) => {
         const preventDefault = vi.fn();
@@ -86,6 +96,39 @@ describe("desktop deep-link events", () => {
     desktop.setupWindow = null;
     desktop.mainWindow = null;
     desktop.currentTargetUrl = null;
+  });
+
+  it("opens a page only in the server window it belongs to", () => {
+    const events = listen();
+    events.finishStartup();
+    const url = "https://one.example";
+    const owner = Object.assign(new EventEmitter(), fakeWindow());
+    desktop.mainWindow = owner;
+    appWindowTargets.set(owner, url);
+    commitServerWindow(
+      false,
+      () => {},
+      () => {},
+    );
+    const other = fakeWindow();
+    desktop.mainWindow = other;
+    desktop.currentTargetUrl = "https://two.example";
+    try {
+      events.openUrl(pageAppDeepLink(url, "bot-1", "page-1"));
+      expect(owner.focus).toHaveBeenCalledOnce();
+      expect(owner.webContents.loadURL).toHaveBeenCalledExactlyOnceWith(
+        "https://one.example/app/bot-1?page=page-1",
+      );
+      events.launch(pageAppDeepLink("https://closed.example", "bot-2", "page-2"));
+      events.applyPending();
+      expect(events.onClosedPageServer).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ botId: "bot-2" }),
+      );
+      expect(other.focus).not.toHaveBeenCalled();
+      expect(other.webContents.loadURL).not.toHaveBeenCalled();
+    } finally {
+      owner.emit("closed");
+    }
   });
 
   it("reuses the signed-in window for a second-instance launch", () => {
@@ -102,6 +145,17 @@ describe("desktop deep-link events", () => {
     expect(win.webContents.loadURL).toHaveBeenCalledExactlyOnceWith(
       "https://rakazo.example:8443/app/bot-99?m=abc",
     );
+  });
+
+  it("defers Point and Ask until startup, then activates without reopening the app", () => {
+    const events = listen(["Rakazo", "--point-ask"]);
+    const activate = vi.fn();
+    events.launch("--point-ask");
+    events.finishStartup(activate);
+    expect(activate).toHaveBeenCalledOnce();
+    events.launch("--point-ask");
+    expect(activate).toHaveBeenCalledTimes(2);
+    expect(events.reopen).not.toHaveBeenCalled();
   });
 
   it("opens a cold-start argument once startup finishes", () => {
@@ -173,5 +227,37 @@ describe("desktop deep-link events", () => {
     expect(events.openUrl("rakazo://billing")).not.toHaveBeenCalled();
     expect(win.focus).toHaveBeenCalledOnce();
     expect(win.webContents.loadURL).not.toHaveBeenCalled();
+  });
+
+  it("hands a sign-in return to the browser sign-in, from macOS or a second launch, without raising an unrelated window", () => {
+    const app = new EventEmitter() as EventEmitter & Pick<App, "on">;
+    const onSsoLink = vi.fn();
+    registerDeepLinkHandlers(app, {
+      initialArgv: [],
+      isOpening: () => false,
+      reopen: vi.fn(),
+      onClosedPageServer: vi.fn(),
+      onSsoLink,
+    });
+    const win = fakeWindow({ isMinimized: () => true });
+    desktop.mainWindow = win;
+    const query = "?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example%2Fapp&code=code_1";
+
+    app.emit("open-url", { preventDefault: vi.fn() }, `rakazo://sso${query}`);
+    app.emit("second-instance", {}, ["Rakazo.exe", `rakazo://sso/${query}`]);
+    expect(onSsoLink).toHaveBeenCalledTimes(2);
+    expect(onSsoLink).toHaveBeenLastCalledWith({
+      nonce: "6f1c",
+      returnTo: "https://rakazo.example/app",
+      error: null,
+      code: "code_1",
+    });
+    expect(win.restore).not.toHaveBeenCalled();
+    expect(win.focus).not.toHaveBeenCalled();
+    expect(win.webContents.loadURL).not.toHaveBeenCalled();
+
+    onSsoLink.mockClear();
+    app.emit("open-url", { preventDefault: vi.fn() }, "rakazo://app/bot-1");
+    expect(onSsoLink).not.toHaveBeenCalled();
   });
 });

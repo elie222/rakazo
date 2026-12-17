@@ -114,6 +114,13 @@ async function runTool(
     {
       // The member's settings lock always finds the membership row.
       $queryRaw: async () => [{ locked: 1 }],
+      space: {
+        findUniqueOrThrow: async () => ({
+          organization: {
+            allowNeverAsk: true,
+          },
+        }),
+      },
       spaceMember: { findUnique: async () => ({ id: "member-1" }) },
       run: {
         findUnique: async () => run,

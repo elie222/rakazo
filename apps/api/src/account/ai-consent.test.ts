@@ -106,8 +106,26 @@ describe("consent grants", () => {
     const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
 
     expect(status.recipients).toEqual([
-      expect.objectContaining({ name: "OpenAI-compatible", allowed: false }),
+      expect.objectContaining({ name: "Custom AI server", allowed: false }),
     ]);
+  });
+
+  it("omits deployment defaults for a BYOK user with no connected model", async () => {
+    const { deps, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    deps.env.deploymentModelConfigured = true;
+    deps.env.defaultProvider = "openai-compatible";
+    deps.env.defaultModel = "default-model";
+    deps.billing = {
+      modelCreditsEnabled: true,
+      modelFundingAccess: vi
+        .fn()
+        .mockResolvedValue({ creditsAvailable: false, creditPurchasesEnabled: true }),
+    } as unknown as RouterDeps["billing"];
+
+    const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
+
+    expect(status.recipients).toEqual([]);
   });
 
   it("includes reachable helper models and cloud services for a targeted send", async () => {
@@ -179,35 +197,45 @@ describe("consent grants", () => {
       spaceId: actor.spaceId,
       provider: { describe: () => ({ id: "cursor", capabilities: { offline: false } }) },
     } as RouterDeps["cloudAgent"];
-    const forActor = vi.fn();
-    deps.userCloudAgents = {
-      forActor,
-      listForActor: async () => [],
-    } as unknown as RouterDeps["userCloudAgents"];
+    const launch = {
+      key: "mcp:launch",
+      spaceId: actor.spaceId,
+      baseUrl: "https://launch.example.test/mcp",
+      provider: {
+        describe: () => ({ id: "t3code", capabilities: { launch: true, reply: false } }),
+      },
+    };
     const recipients = async (baseUrl: string) => {
-      forActor.mockResolvedValue({
+      const reply = {
         key: "mcp:server",
         spaceId: actor.spaceId,
         baseUrl,
-        provider: { describe: () => ({ id: "t3code", capabilities: { offline: false } }) },
-      });
+        provider: {
+          describe: () => ({
+            id: "t3code",
+            capabilities: { launch: false, reply: true, offline: false },
+          }),
+        },
+      };
+      deps.userCloudAgents = {
+        listForActor: async ({ botIds }: { botIds?: string[] }) =>
+          botIds?.includes("bot") ? [launch, reply] : [],
+      } as unknown as RouterDeps["userCloudAgents"];
       return (await aiConsentStatus(deps, actor, { botId: "bot", uses: ["model"] })).recipients;
     };
     const first = await recipients("https://t3.example.test/mcp");
-    // Only an environment the target agent may use is disclosed for it.
-    expect(forActor).toHaveBeenCalledWith({
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-      botIds: ["bot"],
-    });
-    // The agent's work goes to the user's own environment, and to the deployment's provider
-    // once that environment's approval runs out.
     expect(first.map((entry) => entry.name)).toEqual(
-      expect.arrayContaining(["T3 Code (https://t3.example.test)", "Cursor"]),
+      expect.arrayContaining([
+        "T3 Code (https://t3.example.test)",
+        "T3 Code (https://launch.example.test)",
+        "Cursor",
+      ]),
     );
-    const key = first.find((entry) => entry.name.startsWith("T3 Code"))!.key;
+    const key = first.find((entry) => entry.name.includes("https://t3.example.test"))!.key;
     const moved = await recipients("https://t3-2.example.test/mcp");
-    expect(moved.find((entry) => entry.name.startsWith("T3 Code"))!.key).not.toBe(key);
+    expect(moved.find((entry) => entry.name.includes("https://t3-2.example.test"))!.key).not.toBe(
+      key,
+    );
   });
   it("allows what an agent's own check showed, wherever its work goes", async () => {
     const { deps, actor, upsert } = setup();
@@ -224,12 +252,13 @@ describe("consent grants", () => {
     // only the second one; any agent's first choice is the first environment.
     let assigned: typeof t3 | null = null;
     deps.userCloudAgents = {
-      forActor: async ({ botIds }: { botIds?: string[] }) => (botIds ? assigned : t3),
-      listForActor: async () => [t3, other],
+      listForActor: async ({ botIds }: { botIds?: string[] }) =>
+        botIds ? (assigned ? [assigned] : []) : [t3, other],
     } as unknown as RouterDeps["userCloudAgents"];
     for (const name of ["Cursor", "T3 Code (https://two.example.test)"]) {
       if (name !== "Cursor") assigned = other;
       const shown = await aiConsentStatus(deps, actor, { botId: "bot", uses: ["model"] });
+      expect(shown.recipients.some((entry) => entry.name.includes("one.example.test"))).toBe(false);
       const recipient = shown.recipients.find((entry) => entry.name === name)!;
       // The client allows without the target, as mobile does.
       await allowAiConsent(deps, actor, {
@@ -251,6 +280,26 @@ describe("consent grants", () => {
         }),
       }),
     );
+  });
+  it("discloses the service a bot's picture edits go to, which no chat purpose names", async () => {
+    const { deps, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    vi.mocked(deps.prisma.userModelCredential.findMany).mockResolvedValue([
+      {
+        id: "image-credential",
+        provider: "openai",
+        label: "fixture",
+        secretId: "image-secret",
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+      },
+    ] as never);
+
+    const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
+
+    expect(status.recipients).toEqual([
+      expect.objectContaining({ name: "OpenAI", use: "model", allowed: false, optional: true }),
+    ]);
   });
   it("includes every purpose's selected models in the provider-sharing disclosure until each is allowed", async () => {
     const { deps, actor } = setup();
@@ -587,4 +636,31 @@ it("allows included speech consent with saved non-default voice preferences", as
     ),
   ).toHaveLength(2);
   expect(granted.recipients.filter((recipient) => recipient.allowed)).toHaveLength(2);
+});
+
+it("offers backups only for live calls and allows declining without blocking primary speech", async () => {
+  const { deps, actor, declineUpsert } = includedSpeechSetup();
+  const deployment = deps.env.deploymentVoice!;
+  deployment.provider = "google";
+  deployment.connection = { plaintext: "fake-primary" };
+  deployment.liveFallbacks = [
+    {
+      provider: "openai",
+      connection: { plaintext: "fake-backup" },
+      voiceId: "marin",
+      pricing: { ...deployment.pricing.transcribe, unit: "seconds" },
+    },
+  ];
+  const speech = await aiConsentStatus(deps, actor, { uses: ["voice"] });
+  expect(speech.recipients).toHaveLength(1);
+  const live = await aiConsentStatus(deps, actor, { uses: ["voice"], liveVoice: true });
+  expect(live.recipients).toHaveLength(2);
+  const backup = live.recipients.find((r) => r.optional)!;
+  expect(backup.allowed).toBe(false);
+  await declineAiConsent(deps, actor, {
+    scope: live.scope,
+    version: live.version,
+    keys: [backup.key],
+  });
+  expect(declineUpsert).toHaveBeenCalledTimes(1);
 });

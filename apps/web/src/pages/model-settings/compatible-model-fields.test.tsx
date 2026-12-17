@@ -38,6 +38,8 @@ function props(compatibleRows: string[], enabledModelIds: string[], modelId = ""
     enabledModelIds,
     modelId,
     setModelId: () => {},
+    typingAt: null,
+    setTypingAt: () => {},
     discoverModels: () => {},
     probeError: null,
     probeModels: [],
