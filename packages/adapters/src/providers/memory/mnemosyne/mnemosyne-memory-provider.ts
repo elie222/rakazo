@@ -10,6 +10,7 @@ import type {
   SemanticMemoryResult,
   SemanticMemorySaveRequest,
 } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import {
   classifySerenityConnectionSettings,
@@ -56,9 +57,10 @@ function parseConnection(
   credentials: Record<string, string>,
 ): MnemosyneConnection {
   const endpoint = settings.endpoint?.trim();
-  if (!endpoint) throw new Error("endpoint is required");
+  if (!endpoint) throw new ClientError("BAD_REQUEST", "endpoint is required");
   const token = credentials.token?.trim() ?? "";
-  if (token && token.length < 8) throw new Error("token must contain at least 8 characters");
+  if (token && token.length < 8)
+    throw new ClientError("BAD_REQUEST", "token must contain at least 8 characters");
   return {
     endpoint: normalizeSerenityEndpoint(endpoint),
     token,
@@ -158,7 +160,10 @@ export class MnemosyneMemoryProvider implements SemanticMemoryProvider {
       }
       for (const item of answer.value) {
         const seen = byContent.get(item.content);
-        if (seen && seen.score >= item.score) continue;
+        // An owned hit stays, so forget can still find it by its own bank's id.
+        if (seen && (seen.score >= item.score || (!seen.external && extra.includes(bank)))) {
+          continue;
+        }
         byContent.set(item.content, {
           memory: item.content,
           score: item.score,
@@ -170,7 +175,9 @@ export class MnemosyneMemoryProvider implements SemanticMemoryProvider {
       }
     }
     // One bank answering is enough to recall from; none answering is a failure.
-    if (failed.length === banks.length) {
+    // A failed own bank is never hidden behind an external bank that merely had no hits.
+    const ownFailure = failed.find((entry) => own.includes(entry.bank));
+    if (failed.length === banks.length || (ownFailure && byContent.size === 0)) {
       return { ok: false, error: failed.map((entry) => entry.error).join("; ") };
     }
     if (failed.length > 0) {

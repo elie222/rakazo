@@ -1,3 +1,5 @@
+import { ClientError } from "@rakazo/core";
+
 const MAX_RECALL_BANKS = 10;
 const RECALL_BANK = /^[^\s/?#%\\,]{1,256}$/;
 // Space IDs include legacy identifiers, so the whole generated namespace is reserved.
@@ -13,15 +15,16 @@ export function parseRecallBanks(value: string | undefined): string[] {
     ),
   ];
   if (banks.some((bank) => !RECALL_BANK.test(bank))) {
-    throw new Error("recallBanks may not contain spaces, /, ?, #, % or \\");
+    throw new ClientError("BAD_REQUEST", "recallBanks may not contain spaces, /, ?, #, % or \\");
   }
   if (banks.some((bank) => bank === "." || bank === "..")) {
-    throw new Error("recallBanks may not include . or ..");
+    throw new ClientError("BAD_REQUEST", "recallBanks may not include . or ..");
   }
   // Rakazo's own banks are recalled automatically; another Space's must never be named.
   if (banks.some((bank) => RESERVED_BANK.test(bank))) {
-    throw new Error("Bank names starting with rakazo- are reserved.");
+    throw new ClientError("BAD_REQUEST", "Bank names starting with rakazo- are reserved.");
   }
-  if (banks.length > MAX_RECALL_BANKS) throw new Error("recallBanks may list at most 10 banks");
+  if (banks.length > MAX_RECALL_BANKS)
+    throw new ClientError("BAD_REQUEST", "recallBanks may list at most 10 banks");
   return banks;
 }

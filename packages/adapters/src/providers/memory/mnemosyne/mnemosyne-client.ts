@@ -5,12 +5,14 @@ import type {
 } from "../../../memory/mcp-memory-endpoint.js";
 import {
   mcpTextPayload,
+  SERENITY_TIMEOUT_MS,
   toolCallIsError,
   withSerenityClient,
 } from "../../../memory/mcp-memory-endpoint.js";
 
-const MNEMOSYNE_TIMEOUT_MS = 15_000;
 const MAX_BANK_RECALL = 100;
+const MAX_TOOL_PAGES = 5;
+const REQUIRED_TOOLS = ["mnemosyne_recall", "mnemosyne_remember", "mnemosyne_forget"];
 
 /** A Mnemosyne MCP server is reached like any streamable-HTTP MCP endpoint; the token may be empty. */
 export type MnemosyneConnectionConfig = SerenityConnectionConfig;
@@ -59,7 +61,7 @@ async function callTool(
     async (client, signal) => {
       const result = await client.callTool({ name, arguments: args }, undefined, {
         signal,
-        timeout: MNEMOSYNE_TIMEOUT_MS,
+        timeout: SERENITY_TIMEOUT_MS,
       });
       const body = mcpTextPayload(result);
       if (toolCallIsError(result)) throw new Error(errorText(body, `${name} failed`));
@@ -79,14 +81,19 @@ export async function probeMnemosyne(
       config,
       signal,
       async (client, requestSignal) => {
-        const listed = await client.listTools(
-          {},
-          { signal: requestSignal, timeout: MNEMOSYNE_TIMEOUT_MS },
-        );
-        const names = new Set(listed.tools.map((tool) => tool.name));
-        for (const tool of ["mnemosyne_recall", "mnemosyne_remember", "mnemosyne_forget"]) {
-          if (!names.has(tool)) throw new Error(`the server has no "${tool}" tool`);
+        const missing = new Set(REQUIRED_TOOLS);
+        let cursor: string | undefined;
+        for (let page = 0; page < MAX_TOOL_PAGES && missing.size > 0; page++) {
+          const listed = await client.listTools(cursor ? { cursor } : {}, {
+            signal: requestSignal,
+            timeout: SERENITY_TIMEOUT_MS,
+          });
+          for (const tool of listed.tools) missing.delete(tool.name);
+          cursor = listed.nextCursor;
+          if (!cursor) break;
         }
+        const [absent] = missing;
+        if (absent) throw new Error(`the server has no "${absent}" tool`);
       },
       network,
     );
@@ -111,8 +118,9 @@ export async function recallMnemosyne(
       options,
     );
     const rows = (payload as { results?: unknown } | undefined)?.results;
+    if (!Array.isArray(rows)) throw new Error("the server returned no results list");
     const hits: MnemosyneHit[] = [];
-    for (const row of Array.isArray(rows) ? rows : []) {
+    for (const row of rows) {
       const item = row as { id?: unknown; content?: unknown; score?: unknown } | null;
       const content = typeof item?.content === "string" ? item.content.trim() : "";
       if (typeof item?.id !== "string" || !item.id || !content) continue;
@@ -160,7 +168,10 @@ export async function forgetMnemosyne(
     const payload = await callTool(config, "mnemosyne_forget", { memory_id: id, bank }, options);
     const status = (payload as { status?: unknown } | undefined)?.status;
     if (status !== "deleted" && status !== "not_found") {
-      return { ok: false, error: errorText(payload, "Mnemosyne forget failed") };
+      return {
+        ok: false,
+        error: failure("forget", new Error(errorText(payload, "unexpected reply")), config),
+      };
     }
     return { ok: true, value: { deleted: status === "deleted" } };
   } catch (error) {

@@ -176,6 +176,13 @@ export async function loadMemoryProviderCredentials(
   return decodeCredentials(provider, await secrets.load(secret.ciphertext, secret.id));
 }
 
+/** Mnemosyne keeps its host in `endpoint`; consent reads the recipient from `baseUrl`. */
+function withRecipientUrl(provider: string, settings: Record<string, string>) {
+  return provider === "mnemosyne" && settings.endpoint
+    ? { ...settings, baseUrl: settings.endpoint }
+    : settings;
+}
+
 /** How a Space's own connection reads, from its row. */
 export function spaceMemoryConnection(
   config: {
@@ -188,7 +195,7 @@ export function spaceMemoryConnection(
 ) {
   return {
     provider: config.provider,
-    settings: toStringRecord(config.settings),
+    settings: withRecipientUrl(config.provider, toStringRecord(config.settings)),
     defaultMemoryScope: (config.defaultMemoryScope === "shared" ? "shared" : "isolated") as
       | "isolated"
       | "shared",
@@ -251,7 +258,7 @@ export async function findEffectiveMemoryProvider(
   const credentials = Object.entries(account.credentials).sort(([a], [b]) => a.localeCompare(b));
   return {
     provider: account.provider,
-    settings: account.settings,
+    settings: withRecipientUrl(account.provider, account.settings),
     defaultMemoryScope: account.defaultMemoryScope,
     // Every save seals a new record, so the version follows the credentials, not the record.
     connectionVersion: JSON.stringify([

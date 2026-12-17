@@ -4,6 +4,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import {
   ipVersion,
   isCloudMetadataAddress,
+  isLinkLocalAddress,
   isLocalhostOrLoopbackIp,
   isNonPublicAddress,
 } from "@rakazo/contracts";
@@ -12,6 +13,7 @@ import { bestEffort } from "@rakazo/logging";
 import { Agent } from "undici";
 import { redactConnectorPayload } from "../integrations/connector-safety.js";
 import { createMcpClient } from "../mcp/mcp-output-schema.js";
+import { limitMcpResponseBody } from "../mcp/mcp-response-limit.js";
 import type { RemoteTransportDependencies, SafeRemoteFetch } from "../mcp/remote-mcp.js";
 import { createSafeRemoteFetch } from "../mcp/remote-mcp.js";
 import { releaseTransportWithBody } from "../network/local-service-endpoint.js";
@@ -105,9 +107,14 @@ export async function classifySerenityEndpointTrust(
   return "public";
 }
 
+/** Cloud metadata and link-local never serve a memory provider, even when private hosts are allowed. */
+function isBlockedLiteral(host: string): boolean {
+  return isCloudMetadataAddress(host) || (ipVersion(host) !== 0 && isLinkLocalAddress(host));
+}
+
 function assertAllowedSerenityEndpoint(url: URL): void {
   const host = hostnameOf(url);
-  if (isCloudMetadataAddress(host)) {
+  if (isBlockedLiteral(host)) {
     throw new Error("Serenity endpoint targets a blocked address.");
   }
   if (url.protocol === "http:") {
@@ -188,7 +195,7 @@ function assertPrivateLanAddresses(addresses: ResolvedAddress[]): void {
   if (addresses.length === 0) {
     throw new Error("Serenity endpoint did not resolve to an address.");
   }
-  if (addresses.some((entry) => isCloudMetadataAddress(entry.address))) {
+  if (addresses.some((entry) => isBlockedLiteral(entry.address))) {
     throw new Error("Serenity endpoint targets a blocked address.");
   }
   if (addresses.some((entry) => !isNonPublicAddress(entry.address))) {
@@ -291,13 +298,18 @@ export async function withSerenityClient<T>(
       signal: requestSignal,
     },
     fetch: async (input, init) => {
-      if (pinnedFetch) return assertNotRateLimited(await pinnedFetch(input, init));
+      if (pinnedFetch) {
+        return limitMcpResponseBody(
+          assertNotRateLimited(await pinnedFetch(input, init)),
+          init?.headers,
+        );
+      }
       const response = await localFetch(input, { ...init, redirect: "manual" });
       if (response.status >= 300 && response.status < 400) {
         cancelResponseBody(response);
         throw new Error("Serenity MCP redirects are not permitted; configure the final URL.");
       }
-      return assertNotRateLimited(response);
+      return limitMcpResponseBody(assertNotRateLimited(response), init?.headers);
     },
   });
   const client = createMcpClient({ name: "rakazo", version: "0.1.0" }, { capabilities: {} });

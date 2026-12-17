@@ -161,6 +161,40 @@ describe("Mnemosyne recall", () => {
     );
     expect(failed).toEqual({ ok: false, error: expect.stringContaining("down") });
   });
+
+  it("fails when the bot's own bank fails and an extra bank has nothing", async () => {
+    recall.mockImplementation(async (_config, _query, bank) =>
+      bank === BOT
+        ? { ok: false, error: "Mnemosyne recall failed: down" }
+        : { ok: true, value: [] },
+    );
+    const result = await provider(["team"]).recall(
+      { query: "q", scope: "isolated", botId: "bot-1", limit: 5 },
+      context,
+    );
+    expect(result).toEqual({ ok: false, error: expect.stringContaining("down") });
+  });
+
+  it("keeps the bot's own copy of a repeated fact so it can still be forgotten", async () => {
+    recall.mockImplementation(async (_config, _query, bank) => ({
+      ok: true,
+      value: [bank === BOT ? hit("own-1", "Likes tea", 0.5) : hit("ext-1", "Likes tea", 0.9)],
+    }));
+    const recalled = await provider(["team"]).recall(
+      { query: "tea", scope: "isolated", botId: "bot-1", limit: 5 },
+      context,
+    );
+    expect(recalled.ok && recalled.value).toEqual([
+      { memory: "Likes tea", score: 0.5, id: "own-1", provenance: "mnemosyne", entity: BOT },
+    ]);
+    forget.mockResolvedValue({ ok: true, value: { deleted: true } });
+    const [item] = recalled.ok ? recalled.value : [];
+    await provider(["team"]).forget(
+      { id: item!.id!, entity: item!.entity, scope: "isolated", botId: "bot-1" },
+      context,
+    );
+    expect(forget.mock.calls.map((call) => [call[1], call[2]])).toEqual([["own-1", BOT]]);
+  });
 });
 
 describe("Mnemosyne save and forget", () => {
@@ -280,8 +314,15 @@ describe("Mnemosyne connection", () => {
   it("reports an unreachable or incomplete server", async () => {
     probe.mockResolvedValue({ ok: false, error: "Mnemosyne is unreachable: refused" });
     await expect(
-      prepareMnemosyneConnection({ endpoint: "http://127.0.0.1:8080" }, {}),
+      prepareMnemosyneConnection(
+        { endpoint: "http://127.0.0.1:8080" },
+        {},
+        undefined,
+        undefined,
+        client,
+      ),
     ).rejects.toThrow("unreachable");
+    expect(probe).toHaveBeenCalledTimes(1);
   });
 
   it("rejects extra banks that Rakazo owns or cannot name", () => {

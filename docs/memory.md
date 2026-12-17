@@ -94,7 +94,9 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   explicit recall and never write to them. Names beginning with `rakazo-` are reserved. A server
   on this machine or a private network needs `MCP_ALLOW_PRIVATE_ENDPOINT=true` on the API and
   worker, and one outside this machine needs HTTPS. Banks organize memories but do not protect them: anyone with the
-  token can read every bank, so give each Space its own server or token when that matters.
+  token can read every bank, so give each Space that needs isolation its own Mnemosyne
+  instance with separate storage. Separate tokens on one instance do not isolate banks unless the
+  deployment enforces it.
   Summaries of long chats stay in Rakazo.
 
 To change a connected provider's settings, choose **Edit**. You only need to enter the key again
