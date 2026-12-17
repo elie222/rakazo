@@ -126,10 +126,22 @@ function localComputerHarness(
     ...options.row,
   };
   const updateMany = options.stateful
-    ? vi.fn(async (args: { data?: Record<string, unknown> }) => {
-        Object.assign(row, args.data ?? {});
-        return { count: 1 };
-      })
+    ? vi.fn(
+        async (args: {
+          where?: { state?: string; updatedAt?: Date };
+          data?: Record<string, unknown>;
+        }) => {
+          if (typeof args.where?.state === "string" && args.where.state !== row.state)
+            return { count: 0 };
+          if (
+            args.where?.updatedAt instanceof Date &&
+            args.where.updatedAt.getTime() !== row.updatedAt.getTime()
+          )
+            return { count: 0 };
+          Object.assign(row, args.data ?? {});
+          return { count: 1 };
+        },
+      )
     : vi.fn().mockResolvedValue({ count: 1 });
   const prisma = transactional({
     $queryRaw: vi.fn().mockResolvedValue([]),
@@ -680,6 +692,131 @@ describe("computer provisioning", () => {
     expectMemoryUpdate(harness, "last", "running", 4);
   });
 
+  it.each([
+    { fresh: true, providerRef: "rakazo-replacement", destroy: true },
+    { fresh: true, providerRef: "rakazo-new", destroy: false },
+    { fresh: false, providerRef: "rakazo-new", destroy: false },
+  ])(
+    "after losing a boot claim only removes a distinct new local VM ($providerRef, fresh=$fresh)",
+    async ({ fresh, providerRef, destroy }) => {
+      const start = Date.UTC(2026, 0, 1);
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+      const successorStamp = new Date(start + EXECUTION_LEASE_MS + 1_000);
+      const ref: ComputerRef = {
+        id: "computer-1",
+        botId: "bot-1",
+        kind: "local-vm",
+        providerRef,
+        fresh,
+      };
+      const harness = localComputerHarness({ stateful: true });
+      harness.provision.mockImplementation(async () => {
+        clock.mockReturnValue(successorStamp.getTime());
+        Object.assign(harness.row, { updatedAt: successorStamp, localMemoryGb: 8 });
+        return ref;
+      });
+      try {
+        await expect(runLocalProvision(harness)).rejects.toBeInstanceOf(ComputerBusyError);
+        expect(harness.sandbox.prepare).not.toHaveBeenCalled();
+        expect(harness.stop).not.toHaveBeenCalled();
+        if (destroy) expect(harness.destroy).toHaveBeenCalledExactlyOnceWith(ref, rollbackContext);
+        else expect(harness.destroy).not.toHaveBeenCalled();
+        expect(harness.row).toMatchObject({
+          state: "booting",
+          updatedAt: successorStamp,
+          localMemoryGb: 8,
+        });
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
+
+  it("keeps the returned VM and its charge if renewing the claim and cleaning up both fail", async () => {
+    const start = Date.UTC(2026, 0, 1);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const ref: ComputerRef = {
+      id: "computer-1",
+      botId: "bot-1",
+      kind: "local-vm",
+      providerRef: "rakazo-replacement",
+      fresh: true,
+    };
+    const renewalError = new Error("database restarting");
+    const destroyError = new Error("cleanup failed");
+    const harness = localComputerHarness({
+      stateful: true,
+      localSizing: { memoryGb: 8, cpus: 2 },
+    });
+    harness.provision.mockImplementation(async () => {
+      clock.mockReturnValue(start + EXECUTION_LEASE_MS);
+      harness.updateMany.mockRejectedValueOnce(renewalError);
+      return ref;
+    });
+    harness.destroy.mockRejectedValue(destroyError);
+    try {
+      await expect(runLocalProvision(harness)).rejects.toMatchObject({
+        errors: [renewalError, destroyError],
+      });
+      expect(harness.sandbox.prepare).not.toHaveBeenCalled();
+      expect(harness.destroy).toHaveBeenCalledExactlyOnceWith(ref, rollbackContext);
+      expect(harness.row).toMatchObject({
+        state: "error",
+        providerRef: ref.providerRef,
+        restorePending: true,
+        localMemoryGb: 8,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each(["takeover", "renewal failure", "after activation"])(
+    "only removes an unpublished local VM if rollback loses ownership (%s)",
+    async (stage) => {
+      const failure = new Error("setup interrupted");
+      const ref: ComputerRef = {
+        id: "computer-1",
+        botId: "bot-1",
+        kind: "local-vm",
+        providerRef: "new-vm",
+        fresh: true,
+      };
+      const harness = localComputerHarness({ stateful: true });
+      harness.provision.mockResolvedValue(ref);
+      if (stage === "after activation") {
+        harness.publishSpaceChange.mockResolvedValueOnce(undefined).mockRejectedValueOnce(failure);
+      } else {
+        vi.mocked(harness.sandbox.prepare!).mockImplementationOnce(async () => {
+          if (stage === "takeover") {
+            Object.assign(harness.row, {
+              state: "running",
+              providerRef: "successor",
+              localMemoryGb: 8,
+            });
+          } else {
+            harness.updateMany.mockRejectedValueOnce(failure);
+          }
+          throw failure;
+        });
+      }
+      await expect(runLocalProvision(harness)).rejects.toBe(failure);
+      if (stage === "after activation") {
+        expect(harness.row).toMatchObject({ state: "running", providerRef: ref.providerRef });
+        expect(harness.destroy).not.toHaveBeenCalled();
+      } else {
+        expect(harness.destroy).toHaveBeenCalledExactlyOnceWith(ref, rollbackContext);
+        if (stage === "takeover")
+          expect(harness.row).toMatchObject({
+            state: "running",
+            providerRef: "successor",
+            localMemoryGb: 8,
+          });
+      }
+      expect(harness.stop).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps a live local reconnect when auto recovery is off", async () => {
     const harness = localComputerHarness({
       deployment: { memoryGb: 2, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: false },
@@ -895,25 +1032,22 @@ describe("computer provisioning", () => {
           fresh: true,
         }),
         prepare: vi.fn().mockRejectedValue(setupError),
+        stateful: true,
       });
       if (cleanupFails) harness.destroy.mockRejectedValue(destroyError);
       const result = runLocalProvision(harness);
       if (cleanupFails) {
         await expect(result).rejects.toMatchObject({ errors: [setupError, destroyError] });
-        expect(harness.updateMany).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            data: expect.objectContaining({ providerRef: "replacement", restorePending: true }),
-          }),
-        );
+        expect(harness.row.providerRef).toBe("replacement");
       } else {
         await expect(result).rejects.toBe(setupError);
       }
-      expectMemoryUpdate(
-        harness,
-        "last",
-        damaged ? "quarantined" : "error",
-        cleanupFails ? 8 : null,
-      );
+      // The stateful write rejects a failure recorded against the pre-renewal stamp.
+      expect(harness.row).toMatchObject({
+        state: damaged ? "quarantined" : "error",
+        localMemoryGb: cleanupFails ? 8 : null,
+        restorePending: cleanupFails,
+      });
     },
   );
 

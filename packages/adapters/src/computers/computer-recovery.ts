@@ -1,8 +1,10 @@
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import type { ComputerState } from "@rakazo/contracts";
 import { abortableDelay, anySignal, deadlineSignal, RELEASED_CONTROL } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import { BOOT_CLAIM_STALE_MS, ComputerBusyError } from "./computer-execution-lease.js";
 import { isSandboxDamagedError } from "./sandbox/sandbox-errors.js";
+import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
 // Only a later save proves the machine worked again and earns another automatic recovery.
 export function damageRecovery(
@@ -117,6 +119,26 @@ export function failedReplacementState(
 
 const ROLLBACK_TIMEOUT_MS = 30_000;
 
+/** Only a fresh local VM with a unique, unpublished name is safe to remove after losing a claim. */
+export async function destroyLostClaimLocalVm(
+  sandbox: SandboxProvider,
+  computer: ComputerRef,
+  previousRef: string | null,
+  context: AdapterContext,
+) {
+  if (
+    !computer.fresh ||
+    computer.providerRef === previousRef ||
+    !sandboxKindCapabilities(computer.kind).localResources
+  )
+    return;
+  const cleanupContext = { ...context, signal: deadlineSignal(ROLLBACK_TIMEOUT_MS) };
+  await bestEffort(
+    "destroy a fresh local VM whose boot claim was lost",
+    sandbox.destroy(computer, cleanupContext),
+  );
+}
+
 export async function rollbackProvisionedComputer(
   sandbox: SandboxProvider,
   computer: ComputerRef,
@@ -134,7 +156,10 @@ export async function rollbackProvisionedComputer(
   const cleanupContext = { ...context, signal };
   const renewing = keepRollbackClaim(renew, finished.signal, lost);
   try {
-    await sandbox.releaseScreen?.(computer, cleanupContext).catch(() => undefined);
+    await bestEffort(
+      "release screen during rollback",
+      sandbox.releaseScreen?.(computer, cleanupContext),
+    );
     signal.throwIfAborted();
     if (computer.fresh && !retainForRetry) {
       if (isSandboxDamagedError(cause)) {

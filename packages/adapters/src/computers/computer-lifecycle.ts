@@ -37,6 +37,7 @@ import {
 } from "./computer-execution-lease.js";
 import {
   damageRecovery,
+  destroyLostClaimLocalVm,
   failedProvision,
   needsWorkspaceRestore,
   provisionRollback,
@@ -463,6 +464,8 @@ export async function provisionComputer(
     throw blocked.error;
   }
   let provisioned: ComputerRef | undefined;
+  let lostBootClaim = false;
+  let activationMayHaveCommitted = false;
   let recoverySpent = false;
   let incomplete = false;
   let browserSetupPending = false;
@@ -543,9 +546,13 @@ export async function provisionComputer(
     };
     const provision = async () => {
       const machine = await requestMachine();
+      // Keep a returned machine for fenced rollback even if renewing its claim throws.
+      provisioned = machine;
       // A slow provider may have returned the same guest a successor has already resumed.
-      if (isAbandonedLifecycleClaim(bootClaim.updatedAt) && !(await renewBootClaim()))
+      if (isAbandonedLifecycleClaim(bootClaim.updatedAt) && !(await renewBootClaim())) {
+        lostBootClaim = true;
         throw busy("boot_claim_lost");
+      }
       return machine;
     };
     // A new machine under the stored name, or any machine of a reclaimed boot, is incomplete until
@@ -594,7 +601,6 @@ export async function provisionComputer(
       return restores;
     };
     let ref = await provision();
-    provisioned = ref;
     if (
       pendingRevoke &&
       !ref.fresh &&
@@ -649,7 +655,6 @@ export async function provisionComputer(
           provisioned = undefined;
         }
         ref = await provision();
-        provisioned = ref;
         await markReplacement(ref);
         replacement = await setUp(ref);
       } catch (failure) {
@@ -698,6 +703,8 @@ export async function provisionComputer(
       !continued && usageSize ? { runningSize: usageSize, runningSizeSince: runningSince } : {};
     // One write stores the machine and leaves "booting", and the same transaction drops the
     // record that would delete the machine later: from here the computer answers for it.
+    // A database error can leave the transaction outcome unknown.
+    activationMayHaveCommitted = true;
     const activated = await deps.prisma.$transaction(async (tx) => {
       const stored = await tx.computer.updateMany({
         where: {
@@ -737,6 +744,7 @@ export async function provisionComputer(
       return stored;
     });
     if (activated.count !== 1) {
+      activationMayHaveCommitted = false;
       throw busy("activation_lost");
     }
     await signalReservation();
@@ -787,7 +795,16 @@ export async function provisionComputer(
     const rollback = cleanup ? undefined : provisionRollback(provisioned, keepLive, damaged);
     // Fence the provider side effects too. A stale failure must never stop the new owner's
     // guest, and a claim near expiry needs time to finish cleanup before another boot.
-    if (rollback && !(await renewBootClaim())) throw error;
+    if (rollback) {
+      let renewed = false;
+      try {
+        renewed = !lostBootClaim && (await renewBootClaim());
+      } finally {
+        if (!renewed && !activationMayHaveCommitted && local)
+          await destroyLostClaimLocalVm(deps.sandbox, rollback, existing.providerRef, context);
+      }
+      if (!renewed) throw error;
+    }
     const rollbackError = rollback
       ? await rollbackProvisionedComputer(
           deps.sandbox,
