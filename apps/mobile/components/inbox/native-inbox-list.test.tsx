@@ -112,7 +112,6 @@ vi.mock("../../lib/layout/floating-header", () => ({
   useFloatingHeaderInset: () => 0,
   useTopBarInset: () => 0,
 }));
-vi.mock("expo-secure-store", () => ({ setItemAsync: vi.fn() }));
 vi.mock("../../lib/native/native-controls", () => ({ iosAtLeast: () => true }));
 vi.mock("../../lib/native/native-list-scroll", () => ({
   canScrollNativeList: true,
