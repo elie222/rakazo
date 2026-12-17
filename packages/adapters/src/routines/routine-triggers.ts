@@ -6,6 +6,7 @@ import type {
   RoutineEventFilters,
   RoutineEventTrigger,
   RoutineEventWhere,
+  RoutineSpaceEvent,
   RoutineWatch,
 } from "@rakazo/contracts";
 import {
@@ -20,6 +21,7 @@ import {
   RoutineEventContainsSchema,
   RoutineEventFiltersSchema,
   RoutineEventWhereSchema,
+  RoutineSpaceEventsSchema,
   RoutineWatchSchema,
   routineEventTriggers,
   routineWatchNarrowable,
@@ -39,6 +41,7 @@ export const EMAIL_NOT_RECEIVED = "This server doesn't receive email.";
 
 /** The events besides its timing that start a routine, as the routine row stores them. */
 export type RoutineEvents = {
+  spaceEvents?: RoutineSpaceEvent[];
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
@@ -48,6 +51,7 @@ export type RoutineEvents = {
 };
 
 export const NO_ROUTINE_EVENTS: RoutineEvents = {
+  spaceEvents: [],
   webhookEnabled: false,
   githubEnabled: false,
   messageProvider: null,
@@ -55,7 +59,8 @@ export const NO_ROUTINE_EVENTS: RoutineEvents = {
   eventFilters: {},
 };
 
-type StoredRoutineEvents = Omit<RoutineEvents, "emailSenders" | "eventFilters"> & {
+type StoredRoutineEvents = Omit<RoutineEvents, "emailSenders" | "eventFilters" | "spaceEvents"> & {
+  spaceEvents?: unknown;
   id: string;
   emailSenders: string | null;
   eventFilters: unknown;
@@ -80,11 +85,41 @@ function replacedWatchNarrowed(watch: unknown): boolean {
 
 const eventFiltersColumn = (id: string) => ({ table: "routines", column: "eventFilters", id });
 
+export function storedBotEvents(row: { id?: string; spaceEvents?: unknown }) {
+  return readJsonColumn(
+    RoutineSpaceEventsSchema,
+    row.spaceEvents ?? [],
+    { table: "routines", column: "spaceEvents", id: row.id ?? "unsaved" },
+    "reject",
+  );
+}
+
+export async function botEventSourceError(
+  prisma: PrismaClient,
+  bot: { id: string; spaceId: string; userId: string },
+  userId: string,
+  events: RoutineSpaceEvent[],
+) {
+  const ids = [...new Set(events.map((event) => event.botId))];
+  if (
+    bot.userId !== userId ||
+    ids.includes(bot.id) ||
+    (await prisma.bot.count({
+      where: { id: { in: ids }, userId, spaceId: bot.spaceId, archivedAt: null },
+    })) !== ids.length
+  )
+    return "Choose another active bot of your own in this Space.";
+}
+
 export function hasRoutineEvents(
   events: Omit<StoredRoutineEvents, "id" | "eventFilters">,
 ): boolean {
   return Boolean(
-    events.webhookEnabled || events.githubEnabled || events.messageProvider || events.emailSenders,
+    events.webhookEnabled ||
+      events.githubEnabled ||
+      events.messageProvider ||
+      events.emailSenders ||
+      storedBotEvents(events).length,
   );
 }
 
@@ -94,6 +129,7 @@ export function hasRoutineEvents(
  */
 export function storedRoutineEvents(row: StoredRoutineEvents): RoutineEvents {
   return {
+    spaceEvents: storedBotEvents(row),
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,
@@ -221,8 +257,10 @@ export function routineEventsView(
     { fallback: {} },
   ),
 ) {
+  const bots = storedBotEvents(row);
   const email = RoutineEmailSendersSchema.safeParse(row.emailSenders).data;
   return {
+    ...(bots.length ? { bots } : {}),
     ...(row.webhookEnabled ? { webhook: withFilter(true, undefined, filters.webhook) } : {}),
     ...(row.githubEnabled ? { git: withFilter(true, undefined, filters.git) } : {}),
     ...(row.messageProvider
@@ -259,6 +297,10 @@ export function routineTriggerListView(row: StoredRoutineEvents & { watch: unkno
 export function routineEventsInWords(on: ReturnType<typeof routineEventsView>): string {
   return Object.entries(on)
     .map(([key, value]) => {
+      if (key === "bots" && Array.isArray(value))
+        return (value as RoutineSpaceEvent[])
+          .map((event) => [event.topic, JSON.stringify(event.where)].filter(Boolean).join(" "))
+          .join(", ");
       if (typeof value !== "object" || value === null) {
         return value === true ? key : `${key} ${value}`;
       }
@@ -293,6 +335,7 @@ export async function emailTriggerError(
 
 /** A bot's `on` argument before the bot's own connections are checked. */
 type ToolEvents = {
+  bots: RoutineSpaceEvent[];
   webhook: boolean;
   git: boolean;
   chat: string | null;
@@ -418,9 +461,10 @@ export function toolEventsFromArg(
   }
   const given = raw as Record<string, unknown>;
   const unknown = Object.keys(given).filter(
-    (key) => !["webhook", "git", "chat", "email"].includes(key),
+    (key) => !["webhook", "git", "chat", "email", "bots"].includes(key),
   );
-  if (unknown.length) return { error: `on takes webhook, git, chat or email, not ${unknown[0]}.` };
+  if (unknown.length)
+    return { error: `on takes webhook, git, chat, email or bots, not ${unknown[0]}.` };
   const filters: RoutineEventFilters = {};
   const fields: Record<string, unknown> = {};
   for (const [name, key] of [
@@ -460,7 +504,13 @@ export function toolEventsFromArg(
     email = parsed.data;
   }
   // A condition on a trigger left off would narrow nothing, so it is dropped with it.
-  const on = { webhook, git, chat, email };
+  const bots = RoutineSpaceEventsSchema.safeParse(given.bots ?? []);
+  if (!bots.success)
+    return {
+      error:
+        "on.bots needs unique botId and topic pairs like server.disk.measured, optionally with where.",
+    };
+  const on = { webhook, git, chat, email, bots: bots.data };
   for (const name of ["webhook", "git", "chat", "email"] as const) {
     if (!on[name]) delete filters[name];
   }
@@ -484,6 +534,7 @@ export function canonicalToolEvents(
   if ("error" in parsed) return parsed;
   const { webhook, git, chat, email, filters } = parsed.on;
   const on = {
+    ...(parsed.on.bots.length ? { bots: parsed.on.bots } : {}),
     ...(webhook ? { webhook: withFilter(true, undefined, filters.webhook) } : {}),
     ...(git ? { git: withFilter(true, undefined, filters.git) } : {}),
     ...(chat ? { chat: withFilter(chat, "app", filters.chat) } : {}),
@@ -498,7 +549,7 @@ export function asksRoutineEvents(value: unknown): boolean {
   const parsed = toolEventsFromArg(value);
   if ("error" in parsed) return false;
   const { webhook, git, chat, email } = parsed.on;
-  return Boolean(webhook || git || chat || email);
+  return Boolean(webhook || git || chat || email || parsed.on.bots.length);
 }
 
 /**
@@ -510,17 +561,22 @@ export function asksRoutineEvents(value: unknown): boolean {
  */
 export async function resolveRoutineEvents(
   deps: { prisma: PrismaClient; inboundEmailDomain?: string | undefined },
-  bot: { id: string; userId: string },
+  bot: { id: string; userId: string; spaceId: string },
   userId: string,
   on: ToolEvents,
 ): Promise<{ ok: true; events: RoutineEvents } | { error: string }> {
   const events: RoutineEvents = {
+    spaceEvents: on.bots,
     webhookEnabled: on.webhook,
     githubEnabled: on.git,
     messageProvider: null,
     emailSenders: on.email,
     eventFilters: on.filters,
   };
+  if (on.bots.length) {
+    const error = await botEventSourceError(deps.prisma, bot, userId, on.bots);
+    if (error) return { error };
+  }
   if (!on.webhook && !on.git && !on.chat && !on.email) return { ok: true, events };
   if (bot.userId !== userId) {
     return { error: "Only the bot's creator can start its routines from events." };

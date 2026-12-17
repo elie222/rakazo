@@ -840,8 +840,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         <QuoteSheet
           message={quoteTarget}
           onCancel={() => setQuoteTarget(null)}
-          onQuote={(excerpt) => {
-            composer.addQuote(quoteTarget, excerpt);
+          quotes={replyQuotes}
+          onQuote={(excerpt, comment) => {
+            composer.addQuote(quoteTarget, excerpt, comment);
             setQuoteTarget(null);
           }}
         />
