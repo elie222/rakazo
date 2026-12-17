@@ -8,8 +8,8 @@ silently replaced with an operator-paid one. Device speech continues to run on t
 Turn-based call sessions send a recognized utterance through the normal thread/run path, then speak
 its reply. When `DEPLOYMENT_VOICE` uses a realtime-capable provider (`google`, `openai`, `xai`, or
 an [opted-in compatible server](#self-hosted-realtime-calls)),
-sets `"allowUnmeteredUsage": true`, and has a live price, app
-calls can also open live speech-to-speech sessions over `/api/voice/live` (capped to
+sets `"allowUnmeteredUsage": true`, and has the required pricing, app
+calls can also stream audio over `/api/voice/live` (capped to
 `maxRequestMicros / microsPerUnit`, at most 10 minutes). Reasoning
 keeps its selected connection and funding source, tools and approvals. Speech costs are operator
 costs; this path never touches model-credit balances.
@@ -176,9 +176,10 @@ this field into the pricing object and replace the sample rate with the operator
 }
 ```
 
-Omit both `streaming` and `realtimeModel` for servers that only implement HTTP speech and transcription. Personal
-Self-hosted connections keep using turn-based calls. The native OpenAI provider keeps its own
-endpoint.
+Omit both `streaming` and `realtimeModel` for servers that only implement HTTP speech and transcription.
+Members can enable streaming on a personal connection in
+[Settings → Voice → Self-hosted](./voice-and-calls.md#set-up-a-voice-provider).
+The native OpenAI provider keeps its own endpoint.
 
 ## Allowance
 

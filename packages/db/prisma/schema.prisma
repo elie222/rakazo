@@ -1346,6 +1346,8 @@ model UserVoiceCredential {
   user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   provider    String
   secretId    String
+  streaming   Boolean                @default(false)
+  disconnected Boolean               @default(false)
   createdAt   DateTime               @default(now())
   updatedAt   DateTime               @updatedAt
   preferences SpaceVoicePreference[]

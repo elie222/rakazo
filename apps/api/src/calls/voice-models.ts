@@ -97,7 +97,7 @@ async function saveVoiceModel(
     deps.prisma.$transaction(
       async (tx) => {
         const found = await tx.userVoiceCredential.findFirst({
-          where: { userId: actor.userId, provider: input.provider },
+          where: { userId: actor.userId, provider: input.provider, disconnected: false },
           orderBy: newestVoiceCredentialOrder,
         });
         if (!found) {

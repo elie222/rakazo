@@ -8,9 +8,9 @@ import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isVoiceProviderFailure } from "../voice/http-errors.js";
+import { disconnectVoiceCredential } from "./disconnect-voice.js";
 import type { VoiceDeps } from "./voice.js";
 import {
-  disconnectVoiceCredential,
   MAX_SPEAK_REQUEST_BYTES,
   MAX_TRANSCRIBE_REQUEST_BYTES,
   mountVoiceHttpRoutes,
@@ -847,7 +847,49 @@ describe("persistVoiceCredential", () => {
     vi.restoreAllMocks();
   });
 
+  it.each(["missing", "unreadable", "malformed"])(
+    "leaves a disconnected server alone when its saved secret is %s",
+    async (failure) => {
+      const provider = "openai-compatible";
+      const verify = vi
+        .spyOn(adapters.OpenAiCompatibleVoiceProvider.prototype, "verify")
+        .mockResolvedValue({ ok: false });
+      const deps = {
+        prisma: {
+          userVoiceCredential: {
+            findFirst: async () => ({ provider, disconnected: true, secretId: "old" }),
+          },
+          secret: {
+            findFirst: async () =>
+              failure === "missing" ? null : { id: "old", ciphertext: "encrypted" },
+          },
+        },
+        secrets: {
+          load: async () => {
+            if (failure === "unreadable") throw new Error("Secret unavailable");
+            return "{}";
+          },
+        },
+      } as unknown as VoiceDeps;
+      await expect(
+        persistVoiceCredential(deps, actor, {
+          provider,
+          plaintext: "",
+          baseUrl: "https://speech.example.test/v1",
+          sttBaseUrl: "https://listen.example.test/v1",
+        }),
+      ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+      expect(verify).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
+    {
+      change: "server with an explicit voice",
+      picked: "af_sky",
+      previous: { baseUrl: "http://100.64.0.10:8810" },
+      next: { baseUrl: "http://100.64.0.11:8880" },
+    },
     {
       change: "server",
       previous: { baseUrl: "http://100.64.0.10:8810" },
@@ -860,7 +902,7 @@ describe("persistVoiceCredential", () => {
     },
   ])(
     "re-picks voices for every copy when the self-hosted $change changes",
-    async ({ previous: before, next }) => {
+    async ({ previous: before, next, picked }) => {
       for (const scope of ["account", "space"] as const) {
         vi.restoreAllMocks();
         const previous = serializeAsOwner(before);
@@ -871,7 +913,7 @@ describe("persistVoiceCredential", () => {
             { id: "af_sky", label: "Sky" },
           ]),
         } as never);
-        vi.spyOn(db, "findVoiceCredential").mockResolvedValue({
+        vi.spyOn(db, "findNewestUserVoiceCredential").mockResolvedValue({
           id: "cred-1",
           secretId: "old-secret",
           provider: "openai-compatible",
@@ -921,11 +963,18 @@ describe("persistVoiceCredential", () => {
         const saved = await persistVoiceCredential(deps, actor, {
           provider: "openai-compatible",
           plaintext: "local-test-key",
-          voiceId: "af_heart",
+          voiceId: picked ?? "af_heart",
+          voiceIdEdited: !!picked,
+          streaming: true,
           ...next,
         });
 
-        expect(saved.voiceId).toBe("bm_george");
+        const expected = picked ?? "bm_george";
+        expect(tx.userVoiceCredential.update).toHaveBeenCalledWith({
+          where: { id: "cred-1" },
+          data: { secretId: "new-secret", streaming: true, disconnected: false },
+        });
+        expect(saved.voiceId).toBe(expected);
         expect(JSON.stringify(saved)).not.toContain("local-test-key");
         expect(saved).not.toHaveProperty("apiKey");
         expect(saved).not.toHaveProperty("secretId");
@@ -933,7 +982,7 @@ describe("persistVoiceCredential", () => {
           tx,
           { userId: actor.userId, spaceId: actor.spaceId, scope },
           "cred-1",
-          "bm_george",
+          expected,
           null,
         );
         const stale = {
@@ -945,7 +994,7 @@ describe("persistVoiceCredential", () => {
         if (scope === "space") {
           expect(tx.userVoicePreference.updateMany).toHaveBeenCalledWith({
             where: stale,
-            data: { voiceId: "bm_george" },
+            data: { voiceId: expected },
           });
         } else {
           expect(tx.userVoicePreference.updateMany).not.toHaveBeenCalled();
@@ -957,7 +1006,7 @@ describe("persistVoiceCredential", () => {
             spaceMember: { settingOverrides: { some: { setting: "voice" } } },
             ...(scope === "space" ? { spaceId: { not: actor.spaceId } } : {}),
           },
-          data: { voiceId: "bm_george" },
+          data: { voiceId: expected },
         });
       }
     },

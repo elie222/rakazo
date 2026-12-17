@@ -910,6 +910,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["voice/catalog"],
       ["voice/status"],
       ["voice/credentials"],
+      ["voice/discover", { list: "voices", baseUrl: "https://speech.example.test/v1" }],
       ["voice/connect", { provider: "elevenlabs", apiKey: "not-a-real-key" }],
       ["voice/disconnect", { provider: "elevenlabs" }],
       ["voice/setVoice", { voiceId: "missing-voice" }],

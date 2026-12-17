@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   params: {} as { spaceId?: string },
   held: null as Promise<void> | null,
   push: vi.fn(),
+  alert: vi.fn(),
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("expo-router", () => ({
@@ -29,6 +30,7 @@ vi.mock("../api/api", () => ({
   selectedSpaceId: () => "space-fixture",
   captureApiRequestContext: async (spaceId?: string) => ({
     apiBase: "https://app.example.test",
+    sessionGeneration: 1,
     headers: spaceId ? { "x-rakazo-space-id": spaceId } : {},
   }),
 }));
@@ -120,6 +122,7 @@ vi.mock("react-native", () => {
   return {
     View,
     ScrollView: View,
+    Alert: { alert: state.alert },
     Text: ({ children }: { children: ReactNode }) => <span>{children}</span>,
     ActivityIndicator: () => <span>Loading</span>,
     Platform: {
@@ -212,6 +215,8 @@ beforeEach(() => {
     if (proc === "voice/status" || proc === "voice/setVoice") {
       return { configured: true, ready: true, provider: activeProvider, voiceId: "saved-voice" };
     }
+    if (proc === "voice/discover")
+      return { models: [], voices: [{ id: "another", label: "openai-compatible voice" }] };
     if (proc === "voice/voices")
       return [{ id: `${args!.provider}-voice`, label: `${args!.provider} voice` }];
     throw new Error(`Unexpected RPC: ${proc}`);
@@ -546,6 +551,7 @@ it("edits a Space's override in that Space, leaving this device's voice and soun
   const spaceContext = {
     requestContext: {
       apiBase: "https://app.example.test",
+      sessionGeneration: 1,
       headers: { "x-rakazo-space-id": "space-other" },
     },
   };
@@ -611,6 +617,69 @@ it("keeps a field typed into while the opening refresh is in flight", async () =
   expect(container.querySelector<HTMLInputElement>('input[aria-label="Speech model"]')!.value).toBe(
     "typed",
   );
+});
+
+it("forgets a disconnected server only on confirmation even if refreshing fails", async () => {
+  state.load.mockResolvedValue(false);
+  const provider = "openai-compatible";
+  const saved = {
+    id: "self-hosted",
+    provider,
+    voiceId: "sky",
+    endpoint: "https://speech.example.test/v1",
+    sttEndpoint: "https://listen.example.test/v1",
+    ttsModel: "speak",
+    sttModel: "listen",
+    streaming: true,
+    disconnected: true,
+  };
+  const original = state.rpc.getMockImplementation()!;
+  let forgotten = false;
+  state.rpc.mockImplementation(async (proc: string, args?: { provider: string }) => {
+    if (proc === "voice/catalog")
+      return [...catalog, { id: provider, name: "Self-hosted", transcribe: true }];
+    if (proc === "voice/status") return { configured: false, ready: false, provider: null };
+    if (proc === "voice/credentials") return forgotten ? Promise.reject({}) : [saved];
+    if (proc === "voice/disconnect") {
+      forgotten = true;
+      return { ok: true };
+    }
+    return original(proc, args);
+  });
+  await render();
+  selected("Self-hosted (Disconnected)");
+  await click("New provider");
+  await click("Self-hosted");
+  expect(container.querySelector<HTMLInputElement>('input[aria-label="Server URL"]')?.value).toBe(
+    saved.endpoint,
+  );
+  expect(container.querySelector<HTMLInputElement>('input[aria-label="Voice"]')?.value).toBe(
+    saved.voiceId,
+  );
+  expect(button("Reconnect").disabled).toBe(false);
+  expect(state.rpc).not.toHaveBeenCalledWith("voice/setVoice", expect.anything());
+  expect(container.textContent).not.toContain("Hear a sample");
+  await click("Forget server");
+  expect(forgotten).toBe(false);
+  const actions = state.alert.mock.lastCall?.[2] as { style: string; onPress?: () => void }[];
+  await act(async () => actions.find((action) => action.style === "destructive")?.onPress?.());
+  expect(state.rpc).toHaveBeenCalledWith("voice/disconnect", {
+    provider,
+    forgetCredentialId: saved.id,
+  });
+  expect(container.textContent).toContain("Could not load voice settings");
+  for (const label of [
+    "Server URL",
+    "Transcription server URL",
+    "Speech model",
+    "Transcription model",
+    "Voice",
+  ]) {
+    expect(container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.value).toBe(
+      "",
+    );
+  }
+  expect(button("Connect").disabled).toBe(true);
 });
 
 it("keeps a typed transcription key with the address it was typed for", async () => {
@@ -798,6 +867,14 @@ it("keeps a typed transcription key with its address when a voice is chosen", as
     field("Transcription API key").dispatchEvent(new Event("input", { bubbles: true }));
   });
   await vi.waitFor(() => button("openai-compatible voice"));
+  expect(
+    JSON.stringify(
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.queryKey),
+    ),
+  ).not.toContain("typed-key");
   await click("openai-compatible voice");
   await vi.waitFor(() =>
     expect(state.rpc).toHaveBeenCalledWith("voice/setVoice", expect.anything()),

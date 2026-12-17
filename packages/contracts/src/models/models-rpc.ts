@@ -231,6 +231,17 @@ export const modelsRpc = {
     catalog: oc.output(z.array(VoiceCatalogEntrySchema)),
     status: oc.input(settingsScopeInput.optional()).output(VoiceStatusSchema),
     credentials: oc.input(settingsScopeInput.optional()).output(z.array(VoiceCredentialSchema)),
+    discover: oc
+      .input(
+        z.object({
+          list: z.enum(["speech", "transcription", "voices"]),
+          baseUrl: z.string().trim().min(1).max(2048),
+          apiKey: z.string().max(4096).optional(),
+          credentialId: Id.optional(),
+          ttsModel: z.string().max(200).optional(),
+        }),
+      )
+      .output(z.object({ models: z.array(z.string()), voices: z.array(VoiceInfoSchema) })),
     connect: oc
       .input(
         z
@@ -251,6 +262,9 @@ export const modelsRpc = {
             sttBaseUrl: z.string().max(2048).optional(),
             /** Sent only to the transcription server; blank keeps the saved one. */
             sttApiKey: z.string().max(4096).optional(),
+            streaming: z.boolean().optional(),
+            /** An explicit choice on a replacement server or speech model. */
+            voiceIdEdited: z.boolean().optional(),
             ttsModel: z.string().max(200).optional(),
             sttModel: z.string().max(200).optional(),
             /** Omitted keeps the hint for the same server. Blank clears it. */
@@ -271,7 +285,7 @@ export const modelsRpc = {
       )
       .output(VoiceCredentialSchema),
     disconnect: oc
-      .input(z.object({ provider: z.string().min(1) }))
+      .input(z.object({ provider: z.string().min(1), forgetCredentialId: Id.optional() }))
       .output(z.object({ ok: z.literal(true) })),
     setVoice: oc
       .input(

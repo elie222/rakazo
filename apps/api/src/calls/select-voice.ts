@@ -10,8 +10,9 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { includedVoice } from "./included-voice.js";
 import type { VoiceDeps } from "./voice.js";
-import { includedVoice, toVoiceStatus } from "./voice.js";
+import { toVoiceStatus } from "./voice.js";
 
 export async function selectVoice(
   deps: VoiceDeps,
@@ -40,7 +41,7 @@ export async function selectVoice(
         const target = await voicePreferenceTarget(tx, actor, input.scope);
         const found = input.provider
           ? await tx.userVoiceCredential.findFirst({
-              where: { userId: actor.userId, provider: input.provider },
+              where: { userId: actor.userId, provider: input.provider, disconnected: false },
               orderBy: newestVoiceCredentialOrder,
             })
           : await findDefaultVoiceCredential(tx, actor, target.scope);
@@ -53,6 +54,7 @@ export async function selectVoice(
           provider: found.provider,
           voiceId: input.voiceId,
           realtimeModel: saved.realtimeModel,
+          streaming: found.streaming,
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

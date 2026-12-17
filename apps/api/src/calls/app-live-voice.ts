@@ -11,6 +11,7 @@ import type { OpenedLiveVoice, UserDeviceGateway } from "@rakazo/adapters";
 import {
   defaultLiveRate,
   LiveVoiceBridge,
+  OPENAI_COMPATIBLE_VOICE_PROVIDER_ID,
   resolveModelConnectionKey,
   VoiceProviderRefusedError,
   VoiceProviderUnavailableError,
@@ -98,7 +99,9 @@ export async function openInAppRealtime(
         "id" in loaded.cred ? loaded.cred.id : "",
         modelConnection?.credentialId,
       ]);
-    const streaming = deploymentPolicy?.connection.streaming;
+    const streaming = deploymentPolicy
+      ? deploymentPolicy.connection.streaming
+      : providerId === OPENAI_COMPATIBLE_VOICE_PROVIDER_ID && loaded.cred.streaming;
     const services = [undefined, ...fallbacks].filter(
       (backup) =>
         expectedAccount === undefined || (!streaming && accountOf(backup) === expectedAccount),

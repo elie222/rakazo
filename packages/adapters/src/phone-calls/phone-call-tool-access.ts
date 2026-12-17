@@ -43,7 +43,7 @@ export async function phoneCallToolAccess(
       !thread.externalConversationId &&
       Boolean(
         await deps.prisma.userVoiceCredential.findFirst({
-          where: { userId: run.userId },
+          where: { userId: run.userId, disconnected: false },
           select: { id: true },
         }),
       ),

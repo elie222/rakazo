@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const voice = vi.hoisted(() => ({
   catalog: vi.fn(),
+  discover: vi.fn().mockResolvedValue({ models: [], voices: [] }),
   credentials: vi.fn(),
   status: vi.fn(),
   voices: vi.fn(),
@@ -1049,6 +1050,67 @@ it("shows what a disconnect left, not a read sent before it", async () => {
   }
 });
 
+it("retains a self-hosted server after disconnect even if the refresh fails", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const provider = "openai-compatible";
+  const saved = {
+    ...fish,
+    provider,
+    voiceId: "sky",
+    endpoint: "https://speech.example.test/v1",
+    sttEndpoint: "https://listen.example.test/v1",
+    ttsModel: "speak",
+    sttModel: "listen",
+    streaming: true,
+  };
+  voice.catalog
+    .mockReset()
+    .mockResolvedValue([{ id: provider, name: "Self-hosted", serverEndpoint: true }]);
+  voice.credentials.mockReset().mockResolvedValueOnce([saved]).mockRejectedValue({});
+  voice.status.mockReset().mockResolvedValue({ ready: true, provider });
+  voice.disconnect.mockReset().mockResolvedValue({ ok: true });
+  voice.connect.mockReset().mockResolvedValue(saved);
+  voice.discover.mockReset().mockResolvedValue({ models: [], voices: [] });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const click = (label: string) =>
+    act(async () => {
+      const button = [...container.querySelectorAll("button")].find(
+        (item) => item.textContent === label,
+      );
+      if (!button) throw new Error(`Missing ${label}`);
+      button.click();
+    });
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(<VoiceSettingsOverlay embedded scope="account" onClose={() => {}} />),
+      );
+    });
+    await click("Disconnect");
+    expect(container.textContent).toContain("Self-hosted (Disconnected)");
+    expect(labelledInput(container, "Server URL").value).toBe(saved.endpoint);
+    expect(labelledInput(container, "Transcription server URL").value).toBe(saved.sttEndpoint);
+    expect(labelledInput(container, "Voice").value).toBe("sky");
+    expect(container.querySelector('[aria-label="Hear a sample"]')).toBeNull();
+    await click("Reconnect");
+    expect(voice.connect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseUrl: saved.endpoint,
+        sttBaseUrl: saved.sttEndpoint,
+        voiceId: "sky",
+        ttsModel: "speak",
+        sttModel: "listen",
+        streaming: true,
+      }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("reports a disconnect as disconnected when the read after it fails", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   voice.catalog
@@ -1332,7 +1394,7 @@ it("saves a typed self-hosted voice on blur without dropping other unsaved edits
     await blur(labelledInput(container, "Voice"));
     expect(voice.setVoice).not.toHaveBeenCalled();
 
-    await type(labelledInput(container, "Server URL"), "http://127.0.0.1:9000/v1");
+    await type(labelledInput(container, "Transcription server URL"), "http://127.0.0.1:9000/v1");
     await type(labelledInput(container, "Voice"), " am_custom ");
     await blur(labelledInput(container, "Voice"));
     expect(voice.setVoice).toHaveBeenCalledWith({
@@ -1341,7 +1403,9 @@ it("saves a typed self-hosted voice on blur without dropping other unsaved edits
       provider: "openai-compatible",
     });
     await vi.waitFor(() => expect(voice.credentials).toHaveBeenCalledTimes(2));
-    expect(labelledInput(container, "Server URL").value).toBe("http://127.0.0.1:9000/v1");
+    expect(labelledInput(container, "Transcription server URL").value).toBe(
+      "http://127.0.0.1:9000/v1",
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -1631,6 +1695,158 @@ it("follows cloud and personal defaults from another client and can reactivate t
     await act(async () => root.unmount());
     container.remove();
     client.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("discovers models and voices in the editable draft and keeps explicit choices on Connect", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const provider = "openai-compatible";
+  const endpoint = "https://speech.example.test/v1";
+  const sttEndpoint = "https://recognizer.example.test/v1";
+  const saved = {
+    ...fish,
+    provider,
+    endpoint,
+    sttEndpoint,
+    voiceId: "sky",
+    streaming: true,
+    ttsModel: "speak",
+    sttModel: "listen",
+  };
+  voice.catalog.mockResolvedValue([{ id: provider, name: "Self-hosted", serverEndpoint: true }]);
+  voice.credentials.mockReset().mockResolvedValueOnce([]).mockResolvedValue([saved]);
+  voice.status.mockReset().mockResolvedValueOnce({ ready: false }).mockResolvedValue({
+    ready: true,
+    provider,
+    voiceId: "sky",
+    realtime: true,
+  });
+  voice.connect.mockReset().mockResolvedValue(saved);
+  voice.setVoice.mockReset().mockResolvedValue({ ready: true, provider, voiceId: "rain" });
+  voice.discover.mockReset().mockImplementation(async ({ list, ttsModel }) => ({
+    models: list === "speech" ? ["speak", "narrate"] : ["listen"],
+    voices:
+      list === "voices" && ttsModel === "speak"
+        ? [
+            { id: "sky", label: "Sky" },
+            { id: "rain", label: "Rain" },
+          ]
+        : [],
+  }));
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const client = new QueryClient();
+  const type = async (label: string, value: string) => {
+    await act(async () => {
+      const input = labelledInput(container, label);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const discover = () =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(<VoiceSettingsOverlay embedded scope="account" onClose={() => {}} />, client),
+      );
+    });
+    await type("Server URL", "https://previous.example.test");
+    await type("API key", "previous-key");
+    await type("Server URL", endpoint);
+    expect(labelledInput(container, "API key").value).toBe("");
+    await type("API key", "speech-only-key");
+    await type("Transcription server URL", sttEndpoint);
+    await type("Transcription API key", "transcription-only-key");
+    await discover();
+    expect(voice.discover).toHaveBeenCalledWith(
+      expect.objectContaining({
+        list: "transcription",
+        baseUrl: sttEndpoint,
+        apiKey: "transcription-only-key",
+      }),
+    );
+    expect(voice.discover).toHaveBeenCalledWith(
+      expect.objectContaining({
+        list: "speech",
+        baseUrl: endpoint,
+        apiKey: "speech-only-key",
+      }),
+    );
+    await choose(selects(container)[1], "speak");
+    await discover();
+    expect(voice.discover).toHaveBeenCalledWith(
+      expect.objectContaining({
+        list: "voices",
+        ttsModel: "speak",
+        baseUrl: endpoint,
+        apiKey: "speech-only-key",
+      }),
+    );
+    await choose(selects(container)[2], "Sky");
+    await choose(selects(container)[3], "listen");
+    expect(voice.setVoice).not.toHaveBeenCalled();
+    await act(async () => container.querySelector<HTMLElement>('[role="switch"]')?.click());
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Connect")
+        ?.click(),
+    );
+    expect(voice.connect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        voiceId: "sky",
+        streaming: true,
+        ttsModel: "speak",
+        sttModel: "listen",
+      }),
+    );
+    await discover();
+    expect(voice.discover).toHaveBeenCalledWith(
+      expect.objectContaining({
+        list: "voices",
+        ttsModel: "speak",
+        credentialId: saved.id,
+        apiKey: undefined,
+      }),
+    );
+    expect(container.querySelector('[aria-label="Hear a sample"]')).not.toBeNull();
+    await choose(selects(container)[2], "Rain");
+    expect(voice.setVoice).toHaveBeenCalledWith({ scope: "account", provider, voiceId: "rain" });
+    voice.disconnect.mockReset().mockResolvedValue({ ok: true });
+    voice.credentials.mockResolvedValue([{ ...saved, disconnected: true }]);
+    voice.status.mockResolvedValue({ ready: false, provider: null });
+    voice.discover.mockClear();
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Disconnect")
+        ?.click(),
+    );
+    await discover();
+    expect(selects(container)).toHaveLength(4);
+    expect(voice.discover).not.toHaveBeenCalled();
+    voice.setVoice.mockClear();
+    await choose(selects(container)[2], "Rain");
+    expect(voice.setVoice).not.toHaveBeenCalled();
+    await type("Server URL", "https://draft.example.test/v1");
+    await discover();
+    expect(voice.discover).not.toHaveBeenCalled();
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.queryKey),
+      ),
+    ).not.toContain("-only-key");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    voice.discover.mockReset().mockResolvedValue({ models: [], voices: [] });
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });

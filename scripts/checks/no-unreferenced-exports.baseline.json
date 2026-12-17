@@ -827,7 +827,6 @@
   "packages/db/src/history/retention-days.ts:MAX_RETENTION_DAYS",
   "packages/db/src/messaging/messaging.ts:MESSAGING_LINK_CODE_TTL_MS",
   "packages/db/src/messaging/messaging.ts:RedeemedMessagingLink",
-  "packages/db/src/models/voice-credentials.ts:findNewestUserVoiceCredential",
   "packages/db/src/pages/page-collaboration.ts:activePageAccount",
   "packages/db/src/pages/page-reader-state.ts:PageStateLimitError",
   "packages/db/src/runs/expire-stuck-run.ts:ExpireStuckRunInput",
