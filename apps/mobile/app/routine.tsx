@@ -395,6 +395,22 @@ function RoutineEditor({
   const source = base ?? template;
   const kept = draftWebTriggers(source, draft);
   const webTriggers = routineWebTriggers(kept);
+  const sources = useScreenQuery(rpcQuery("bots/list"), {
+    enabled: Boolean(kept.spaceEvents?.length),
+  }).data;
+  const botEventDetail = kept.spaceEvents
+    ?.map((event) =>
+      [
+        sources?.find((bot) => bot.id === event.botId)?.name,
+        event.topic,
+        ...Object.entries(event.where ?? {}).map(
+          ([field, values]) => `${field} = ${values.join(", ")}`,
+        ),
+      ]
+        .filter(Boolean)
+        .join(" "),
+    )
+    .join("\n");
   const draftCrons = draft.schedules.map(cronFromPreset);
   const repeats =
     !locked &&
@@ -502,7 +518,9 @@ function RoutineEditor({
       update(
         trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
           ? { [trigger.key]: false }
-          : { [trigger.key]: null },
+          : trigger.key === "spaceEvents"
+            ? { spaceEvents: [] }
+            : { [trigger.key]: null },
       );
     // The server drops a chat filter with its chat app, so say so before the trigger widens.
     if (trigger.key !== "messageProvider" || !source?.eventFilters.chat) return remove();
@@ -642,6 +660,7 @@ function RoutineEditor({
                 >
                   <SettingsRow
                     title={trigger.label}
+                    detail={trigger.key === "spaceEvents" ? botEventDetail : undefined}
                     accessible
                     accessibilityRole="button"
                     accessibilityLabel={trigger.label}
