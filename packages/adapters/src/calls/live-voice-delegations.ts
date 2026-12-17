@@ -1,10 +1,10 @@
-import { isFarewell } from "@rakazo/core";
+import { announcesHangUp, isFarewell } from "@rakazo/core";
 import { LIVE_VOICE_DELEGATION_REPLIES } from "./live-voice.prompt.js";
 
 const MAX_PENDING_BYTES = 64 * 1024;
 const MAX_PENDING_LINES = 256;
 
-/** After a goodbye the caller has this long to go on before the call ends. */
+/** After a goodbye the model has this long to answer it before the call ends. */
 const GOODBYE_TIMEOUT_MS = 5_000;
 
 interface LiveVoiceDelegationHost {
@@ -19,6 +19,8 @@ interface LiveVoiceDelegationHost {
   /** The caller waits for the bot while nobody speaks. */
   waiting(): void;
   hangUp(error?: string): void;
+  /** Hangs up once the model has been heard out, if `stillTrue` then. */
+  hangUpAfterWords(stillTrue: () => boolean): void;
 }
 
 /**
@@ -33,6 +35,7 @@ export class LiveVoiceDelegations {
   private reply: string[] = [];
   /** Whether the model said something of its own since the bot last got the caller's words. */
   acknowledged = false;
+  saidGoodbye = false;
   private pendingBytes = 0;
   private goodbye: ReturnType<typeof setTimeout> | undefined;
 
@@ -42,23 +45,34 @@ export class LiveVoiceDelegations {
   speaking(): void {
     clearTimeout(this.goodbye);
     this.goodbye = undefined;
+    this.saidGoodbye = false;
   }
 
   heard(text: string): void {
     if (this.reply.length) this.flush();
     if (!this.hold(this.unrecorded, text)) return;
-    if (!isFarewell(text) || this.goodbye) return;
-    this.goodbye = setTimeout(() => this.host.hangUp(), GOODBYE_TIMEOUT_MS);
+    if (isFarewell(text)) this.sayingGoodbye();
   }
 
   /** `relayed` lines read out an answer the bot has already written in the chat. */
   said(text: string, relayed: boolean): void {
     if (!relayed) this.acknowledged = true;
-    if ((!relayed || this.goodbye) && !this.hold(this.reply, text)) return;
+    // The model often says this without handing it over. Work under way ends the call itself.
+    if (!relayed && announcesHangUp(text)) {
+      this.saidGoodbye = true;
+      if (!this.host.underWay()) this.sayingGoodbye();
+    }
+    const { goodbye } = this;
+    if ((!relayed || goodbye) && !this.hold(this.reply, text)) return;
     // An acknowledgement can precede a handoff by any amount. Until the next turn,
     // only the live transcript should show words that send() might still write.
-    if (this.goodbye || !this.unrecorded.length) this.flush();
-    if (!this.goodbye) this.host.waiting();
+    if (goodbye || !this.unrecorded.length) this.flush();
+    if (goodbye) this.host.hangUpAfterWords(() => this.goodbye === goodbye);
+    else this.host.waiting();
+  }
+
+  private sayingGoodbye(): void {
+    this.goodbye ??= setTimeout(() => this.host.hangUp(), GOODBYE_TIMEOUT_MS);
   }
 
   /** End an oversized turn intact. Sending only its tail could change the caller's request. */

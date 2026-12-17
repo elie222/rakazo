@@ -79,3 +79,13 @@ it("holds a second reply through startup and playback of the first", () => {
   vi.advanceTimersByTime(600);
   expect(said).toEqual(["first", "second"]);
 });
+
+it("waits for missed audio to finish replaying before answering on reconnect", () => {
+  floor.hold();
+  speak("answer", false);
+  floor.release({ catchUpMs: 0, replayMs: 700 });
+  vi.advanceTimersByTime(699);
+  expect(said).toEqual([]);
+  vi.advanceTimersByTime(1);
+  expect(said).toEqual(["answer"]);
+});

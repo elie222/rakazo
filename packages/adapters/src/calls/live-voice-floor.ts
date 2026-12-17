@@ -23,6 +23,11 @@ interface Waiting {
 export class LiveVoiceFloor {
   private callerUntil = 0;
   private modelUntil = 0;
+  /** The model still has to hear what the caller said while the connection was gone. */
+  private catchUpUntil = 0;
+  /** The device plays what the caller missed, so it is behind the model. */
+  private replayUntil = 0;
+  private held = false;
   private waiting: Waiting[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -45,8 +50,35 @@ export class LiveVoiceFloor {
 
   /** Audio of the model, which can arrive faster than it plays. */
   modelSpoke(payload: string): void {
+    if (this.held) return;
     const ms = Buffer.byteLength(payload, "base64") / PCM16_24K_BYTES_PER_MS;
     this.modelUntil = Math.max(this.modelUntil, Date.now()) + ms;
+  }
+
+  /** The caller is out of reach: what there is to say waits for `release`. */
+  hold(): void {
+    this.held = true;
+    clearTimeout(this.timer);
+  }
+
+  /** The caller is back, with words the model takes this long to hear, or with audio to replay. */
+  release({ catchUpMs, replayMs }: { catchUpMs: number; replayMs: number }): void {
+    this.held = false;
+    const now = Date.now();
+    this.catchUpUntil = now + catchUpMs;
+    if (replayMs) {
+      this.modelUntil = Math.max(this.modelUntil, now) + replayMs;
+      this.replayUntil = this.modelUntil;
+    }
+    this.next();
+  }
+
+  /** Ends a replay the caller talks over, since the model itself is silent; says if there was one. */
+  stopReplay(): boolean {
+    if (this.replayUntil <= Date.now()) return false;
+    this.replayUntil = 0;
+    this.modelUntil = 0;
+    return true;
   }
 
   /** Says it once it would not talk over anyone. */
@@ -62,11 +94,13 @@ export class LiveVoiceFloor {
 
   private next = (): void => {
     clearTimeout(this.timer);
+    if (this.held) return;
     this.waiting = this.waiting.filter(({ stillTrue }) => stillTrue());
     const first = this.waiting.find(({ unprompted }) => !unprompted) ?? this.waiting[0];
     if (!first) return;
     const now = Date.now();
-    const free = Math.max(this.callerUntil, this.modelUntil) + (first.unprompted ? LULL_MS : 0);
+    const busyUntil = Math.max(this.callerUntil, this.catchUpUntil, this.modelUntil);
+    const free = busyUntil + (first.unprompted ? LULL_MS : 0);
     if (free > now) {
       this.timer = setTimeout(this.next, free - now);
       return;

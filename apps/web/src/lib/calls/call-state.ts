@@ -12,6 +12,8 @@ export interface CallState {
   /** When the call picked up; null while it is still ringing. */
   connectedAt: number | null;
   phase: CallPhase;
+  /** The connection is lost and the call is being taken back. */
+  reconnecting?: boolean;
   muted: boolean;
   microphoneError?: string;
   /** The call window is tucked away; the call keeps running. */
