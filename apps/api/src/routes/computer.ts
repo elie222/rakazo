@@ -79,7 +79,7 @@ import {
   holdsComputerControl,
   holdsExpectedComputerControl,
   keepComputerAwake,
-  otherActiveRunOnComputer,
+  legacyLocalMemoryClaim,
   recordUnavailableSandbox,
   releaseComputerControl,
   renewComputerControl,
@@ -258,11 +258,20 @@ export function computerRoutes(ctx: RouterContext) {
         assertNotAnotherPersonsControl(bot.computer, context.actor);
         // A repeated Stop must not turn an unsafe guest back into an auto-startable one.
         if (bot.computer.state === "quarantined") {
-          if (bot.computer.providerRef)
+          const { id, kind, state, providerRef, localMemoryGb, updatedAt } = bot.computer;
+          if (providerRef) {
             await deps.sandbox.stop(
               toComputerRef(bot.computer),
               computerContext(context.actor, bot.id, "stop"),
             );
+            if (localMemoryGb != null && sandboxKindCapabilities(kind).localResources) {
+              const released = await deps.prisma.computer.updateMany({
+                where: { id, kind, state, providerRef, localMemoryGb, updatedAt },
+                data: { localMemoryGb: null },
+              });
+              if (released.count === 1) await signalComputerStop(deps.events, bot.computer);
+            }
+          }
           return computerStatus(deps, context.actor, input.botId);
         }
         // Only a local start can find an orphan left before the VM reference was saved.
@@ -291,7 +300,7 @@ export function computerRoutes(ctx: RouterContext) {
               none: { botId: { not: bot.id }, expiresAt: { gt: now } },
             },
           },
-          data: { state: "suspending" },
+          data: { state: "suspending", ...legacyLocalMemoryClaim(deps, bot.computer) },
         });
         if (claimed.count !== 1) {
           throw new ORPCError("CONFLICT", {

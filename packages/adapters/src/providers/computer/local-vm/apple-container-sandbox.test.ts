@@ -800,10 +800,44 @@ write();
     const fake = fakeCli({ "rakazo-1": { botId: "bot-a" } });
     await fake.provider.stop(ref("rakazo-1"));
     expect(fake.vms()).toEqual({});
-    expect(fake.calls().map((call) => call.argv.join(" "))).toEqual(
-      expect.arrayContaining(["rm --force rakazo-1", "network rm rakazo-1"]),
-    );
+    expect(fake.calls().map((call) => call.argv.join(" "))).toEqual([
+      "inspect rakazo-1",
+      "rm --force rakazo-1",
+      "network rm rakazo-1",
+      "ls --all --format json",
+    ]);
     expect(await fake.provider.isRunning(ref("rakazo-1"), context)).toBe(false);
+  });
+
+  it("fails stop without removing another VM for the same bot", async () => {
+    const fake = fakeCli({
+      "rakazo-old": { botId: "bot-a" },
+      "rakazo-guest": { botId: "bot-a" },
+    });
+    await expect(fake.provider.stop(ref("rakazo-old"))).rejects.toThrow(/VM still exists/);
+    expect(Object.keys(fake.vms())).toEqual(["rakazo-guest"]);
+  });
+
+  it("fails stop when listing remaining VMs fails", async () => {
+    const fake = fakeCli(
+      { "rakazo-1": { botId: "bot-a" } },
+      false,
+      {},
+      { lsFailure: "Error: XPC connection interrupted" },
+    );
+    await expect(fake.provider.stop(ref("rakazo-1"))).rejects.toThrow(
+      /container ls failed: Error: XPC connection interrupted/,
+    );
+    expect(fake.vms()).toEqual({});
+  });
+
+  it("stops a VM when only another bot's VM remains", async () => {
+    const fake = fakeCli({
+      "rakazo-1": { botId: "bot-a" },
+      "rakazo-other": { botId: "bot-b" },
+    });
+    await expect(fake.provider.stop(ref("rakazo-1"))).resolves.toBeUndefined();
+    expect(Object.keys(fake.vms())).toEqual(["rakazo-other"]);
   });
 
   it.each(["stop", "destroy"] as const)(
@@ -838,6 +872,7 @@ write();
       "rm --force rakazo-missing",
       "inspect rakazo-missing",
       "network rm rakazo-missing",
+      "ls --all --format json",
     ]);
   });
 

@@ -46,6 +46,7 @@ import {
   assertCanChangeBot,
   createRepos,
   IsolationError,
+  localComputerMemoryChargeGb,
   PrivateChatComputerOffError,
   recordComputerRunEnd,
   runsOnComputer,
@@ -129,6 +130,28 @@ export async function getComputerBot(
 ) {
   const bot = await createRepos(deps.prisma).getBot(actor, botId);
   return memberComputerFor(deps.prisma, bot, actor.userId, options);
+}
+
+/**
+ * Keeps a legacy running local VM's provider-rounded charge on its suspending claim, so a failed
+ * or interrupted stop that ends in error or quarantine still reserves its memory.
+ */
+export function legacyLocalMemoryClaim(
+  deps: Pick<RouterDeps, "sandbox">,
+  computer: { state: string; kind: string; localMemoryGb: number | null },
+): { localMemoryGb?: number } {
+  if (
+    computer.state !== "running" ||
+    computer.localMemoryGb != null ||
+    !sandboxKindCapabilities(computer.kind).localResources
+  )
+    return {};
+  return {
+    localMemoryGb: localComputerMemoryChargeGb(
+      null,
+      deps.sandbox.describe?.().capabilities?.localSizing?.memoryGb,
+    ),
+  };
 }
 
 export async function computerStatus(
