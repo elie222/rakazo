@@ -68,7 +68,6 @@ import { chatRpc } from "../lib/inbox/chat-rpc";
 import type { CreateAction } from "../lib/inbox/create-chooser";
 import { creationSpace } from "../lib/inbox/create-chooser";
 import { onInboxChanged, onOpenChatFromInbox } from "../lib/inbox/inbox-changes";
-import { retainInboxValue } from "../lib/inbox/inbox-retention";
 import type { InboxItem, InboxSpace } from "../lib/inbox/inbox-spaces";
 import {
   buildInboxListData,
@@ -93,7 +92,7 @@ import { useInbox, useInboxPrompts } from "../lib/inbox/use-inbox";
 import { useInboxChatActions } from "../lib/inbox/use-inbox-chat-actions";
 import { useInboxDay } from "../lib/inbox/use-inbox-day";
 import { useInboxHeader } from "../lib/inbox/use-inbox-header";
-import { useInboxView } from "../lib/inbox/use-inbox-view";
+import { useInboxSpaceSections, useInboxView } from "../lib/inbox/use-inbox-view";
 import { useSnoozeClock } from "../lib/inbox/use-snooze-clock";
 import { useSpaceActivity } from "../lib/inbox/use-space-activity";
 import { readableGutters } from "../lib/layout/adaptive-layout";
@@ -196,6 +195,7 @@ function Home({
     setBotSections,
     spaces,
     setSpaces,
+    moveSpace,
     me,
     setMe,
     error,
@@ -390,12 +390,7 @@ function Home({
     });
   // Rows read only each space's sections; keeping the list while they are unchanged keeps the row
   // renderer, so a new preview doesn't re-render every row.
-  const [keptSections, setKeptSections] = useState<Pick<InboxSpace, "id" | "botSections">[]>([]);
-  const spaceSections = retainInboxValue(
-    keptSections,
-    inboxSpaces.map(({ id, botSections }) => ({ id, botSections })),
-  );
-  if (spaceSections !== keptSections) setKeptSections(spaceSections);
+  const spaceSections = useInboxSpaceSections(inboxSpaces);
   const listData = useMemo(
     () => buildInboxListData(inbox, collapsed, me?.spaceId, snoozeNow, Boolean(onShareSelect)),
     [inbox, collapsed, me?.spaceId, locale, onShareSelect, snoozeNow],
@@ -743,6 +738,7 @@ function Home({
     promptRenameSection,
     editSectionFromMenu,
     groupAction,
+    moveSpace,
     spaceId: me?.spaceId,
     openBot,
     openGroup,

@@ -4,7 +4,7 @@ import { DEFAULT_NEW_BOT_AVATAR_SET } from "@rakazo/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { Suspense, useDeferredValue, useEffect, useState } from "react";
-import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { ErrorBoundary, lazyOverlay } from "../../components/ErrorBoundary";
 import { forgetBotDrafts, forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
 import { PAGE_PARAM } from "../../lib/pages/pages";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
@@ -14,6 +14,7 @@ import { selectSpace } from "../../lib/query/rpc";
 import { SpaceRpcProvider, useBoundSpaceId } from "../../lib/query/space-rpc";
 import type { CreateBotDialogInput } from "./bots/create-bot-dialog";
 import type { CommandPaletteAction } from "./command-palette";
+import type { Panel } from "./right-panel-state";
 
 const CreateBotDialog = lazyComponent(() =>
   import("./bots/create-bot-dialog").then((module) => module.CreateBotDialog),
@@ -25,15 +26,17 @@ const KeyboardShortcutsDialog = lazyComponent(() =>
   import("./keyboard-shortcuts-dialog").then((module) => module.KeyboardShortcutsDialog),
 );
 
-import {
-  ClearConversationDialog,
-  DeleteBotDialog,
-  DeleteItemDialog,
-  NewBotSectionDialog,
-  NewSpaceDialog,
-  RenameBotSectionDialog,
-} from "./create-delete-dialogs";
-import type { Panel } from "./right-panel-state";
+const loadDialogs = () => import("./create-delete-dialogs");
+const ClearConversationDialog = lazyOverlay(() =>
+  loadDialogs().then((m) => m.ClearConversationDialog),
+);
+const DeleteBotDialog = lazyOverlay(() => loadDialogs().then((m) => m.DeleteBotDialog));
+const DeleteItemDialog = lazyOverlay(() => loadDialogs().then((m) => m.DeleteItemDialog));
+const NewBotSectionDialog = lazyOverlay(() => loadDialogs().then((m) => m.NewBotSectionDialog));
+const NewSpaceDialog = lazyOverlay(() => loadDialogs().then((m) => m.NewSpaceDialog));
+const RenameBotSectionDialog = lazyOverlay(() =>
+  loadDialogs().then((m) => m.RenameBotSectionDialog),
+);
 
 type ChatTarget = { kind: "bot"; chat: SpaceBot } | { kind: "group"; chat: SpaceGroup };
 type NewSectionTarget = ChatTarget | { kind: "empty" };
