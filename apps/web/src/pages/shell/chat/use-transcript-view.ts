@@ -6,6 +6,7 @@ import {
   foldPeerReplies,
   isActive,
   isRunWorking,
+  pendingAskRequests,
   workingRoutineName,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
@@ -48,6 +49,10 @@ export function useTranscriptView({
   );
   const dismissableAskIds = useMemo(
     () => dismissableAskMessageIds(activeSnapshot, meId),
+    [activeSnapshot, meId],
+  );
+  const pendingAsks = useMemo(
+    () => pendingAskRequests(activeSnapshot, meId),
     [activeSnapshot, meId],
   );
   const transcript = useMemo(
@@ -100,6 +105,8 @@ export function useTranscriptView({
     transcript,
     artifactTarget,
     composerRunning: currentRuns.some((run) => isActive(run.status)),
+    /** Requests this person can answer, for the pill above the composer. */
+    pendingAsks,
     resolveBot,
     resolveMemberName,
     /** What the transcript draws from the open chat's snapshot. */
