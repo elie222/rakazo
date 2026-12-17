@@ -3008,6 +3008,12 @@ msgstr "Bot e-posta adresleri"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "Bu sunucuda bot e-posta adresleri etkin değil."
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "Bot olayı"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "Bot yalnızca izliyor"
@@ -13736,6 +13742,10 @@ msgstr "{0} için erişimi kaldır"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "Erişim kaldırılsın mı?"
+
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "Bot olayını kaldır"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"

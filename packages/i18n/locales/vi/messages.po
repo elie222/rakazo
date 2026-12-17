@@ -3008,6 +3008,12 @@ msgstr "Địa chỉ email của trợ lý"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "Địa chỉ email của trợ lý chưa được bật trên máy chủ này."
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "Sự kiện của trợ lý"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "Trợ lý đang theo dõi, không hành động"
@@ -13736,6 +13742,10 @@ msgstr "Gỡ quyền truy cập của {0}"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "Gỡ quyền truy cập?"
+
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "Xoá sự kiện của trợ lý"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"

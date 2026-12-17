@@ -3003,6 +3003,12 @@ msgstr "Адреси електронної пошти ботів"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "Адреси електронної пошти ботів не ввімкнено на цьому сервері."
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "Подія бота"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "Бот спостерігає, не діє"
@@ -13731,6 +13737,10 @@ msgstr "Відкликати доступ для {0}"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "Відкликати доступ?"
+
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "Вилучити подію бота"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"

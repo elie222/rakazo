@@ -1,4 +1,5 @@
 import type { BillingCancellationReason, ByokTier } from "@rakazo/contracts";
+import type { AdapterDescriptor } from "./types.js";
 
 /** A seat write must fit inside the lease time reserved for each provider attempt. */
 export const BILLING_REQUEST_TIMEOUT_MS = 30_000;
@@ -124,4 +125,40 @@ export interface BillingCheckoutRequest {
   trialDays?: number;
   successUrl: string;
   cancelUrl: string;
+}
+
+/** A purchase in an app store's own checkout, read back from the store. */
+export interface StorePurchase {
+  /** The account id the app set when it launched the purchase; null when it set none. */
+  accountId: string | null;
+  /** The purchase this one replaces, such as the plan before a change. */
+  linkedPurchaseToken: string | null;
+  /** The store refunds a purchase left unacknowledged for a few days. */
+  acknowledged: boolean;
+  /** Its own-key plan, with a non-secret subscription id; null for any other product. */
+  snapshot: BillingSubscriptionSnapshot | null;
+}
+
+/**
+ * An app store's subscription billing: the store runs checkout in the app, which sends the
+ * purchase token here. Sync is pull-based: a notification only names the purchase to re-read.
+ */
+export interface StoreBillingProvider {
+  describe(): AdapterDescriptor<{ store: "google-play" }>;
+  /** Null when the store does not know the token. */
+  readPurchase(purchaseToken: string): Promise<StorePurchase | null>;
+  /** Keeps the purchase; idempotent. */
+  acknowledge(purchaseToken: string): Promise<void>;
+  /** Stops renewal; access lasts to the end of the paid period. */
+  cancel(purchaseToken: string): Promise<void>;
+  /** The store's own page for managing the subscription. */
+  manageUrl(): string;
+  /**
+   * Authenticates a pushed store notification. `null` means it is not authentic; `ignored`
+   * means it names no subscription to re-read.
+   */
+  parseNotification(
+    raw: string,
+    headers: Headers,
+  ): Promise<{ purchaseToken: string } | "ignored" | null>;
 }

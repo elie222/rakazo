@@ -3008,6 +3008,12 @@ msgstr "E-mailadressen van bots"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "E-mailadressen voor bots zijn niet ingeschakeld op deze server."
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "Bot-gebeurtenis"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "De bot kijkt alleen, handelt niet"
@@ -13736,6 +13742,10 @@ msgstr "Toegang intrekken voor {0}"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "Toegang intrekken?"
+
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "Bot-gebeurtenis verwijderen"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
