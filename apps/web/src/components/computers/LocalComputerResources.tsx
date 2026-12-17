@@ -142,7 +142,7 @@ export function LocalComputerResourcesSettings() {
 export function BotLocalComputerResources({ botId }: { botId: string }) {
   const queries = useSpaceQueries();
   const read = queries.computer.localResources.queryOptions({ input: { botId } });
-  const listing = useQuery(read);
+  const listing = useQuery({ ...read, refetchOnWindowFocus: "always" });
   if (!listing.data) {
     if (!listing.isError) return null;
     return (
@@ -204,13 +204,15 @@ function LocalComputerResourcesEditor(props: EditorProps) {
   const { t } = useLingui();
   const ids = useId();
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<LocalComputerResources | null>(null);
+  // Only fields the person changed; untouched fields follow the latest saved values.
+  const [draft, setDraft] = useState<Partial<LocalComputerResources> | null>(null);
   const [restartNeeded, setRestartNeeded] = useState(false);
   const global = props.scope === "global" ? props.state : null;
   const saved =
     props.scope === "global"
       ? props.state.defaults
       : (props.state.override ?? props.state.defaults);
+  const effective = draft ? { ...saved, ...draft } : saved;
   const inheriting = props.scope === "bot" && props.state.override === null;
   const canReset = props.scope === "global" || !inheriting;
   const editing = draft !== null;
@@ -291,7 +293,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
 
   function startEditing() {
     save.reset();
-    setDraft(saved);
+    setDraft({});
   }
 
   function cancelEditing() {
@@ -302,7 +304,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (pending || !draft) return;
-    save.run(draft);
+    save.run(effective);
   }
 
   return (
@@ -323,9 +325,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
           >
             {summaryLine}
           </div>
-          {global ? (
-            <MemorySummary state={global} memoryGb={draft?.memoryGb ?? saved.memoryGb} />
-          ) : null}
+          {global ? <MemorySummary state={global} memoryGb={effective.memoryGb} /> : null}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {!editing ? (
@@ -379,7 +379,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
               <ResourcePickerRow
                 id={memoryId}
                 label={t`Memory`}
-                value={String(draft.memoryGb)}
+                value={String(effective.memoryGb)}
                 onChange={(value) => updateDraft({ memoryGb: Number(value) })}
                 options={resourceValues(LOCAL_MEMORY_GB, saved.memoryGb).map((gb) => ({
                   value: String(gb),
@@ -389,7 +389,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
               <ResourcePickerRow
                 id={cpusId}
                 label={t`CPUs`}
-                value={String(draft.cpus)}
+                value={String(effective.cpus)}
                 onChange={(value) => updateDraft({ cpus: Number(value) })}
                 options={resourceValues(LOCAL_CPU_COUNTS, saved.cpus).map((cpus) => ({
                   value: String(cpus),
@@ -399,7 +399,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
               <ResourcePickerRow
                 id={timeoutId}
                 label={t`Screen timeout`}
-                value={String(draft.screenTimeoutSeconds)}
+                value={String(effective.screenTimeoutSeconds)}
                 onChange={(value) =>
                   updateDraft({
                     screenTimeoutSeconds: Number(
@@ -425,7 +425,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
                   id={recoveryId}
                   size="sm"
                   aria-describedby={recoveryHintId}
-                  checked={draft.autoRecovery}
+                  checked={effective.autoRecovery}
                   onCheckedChange={(checked) => updateDraft({ autoRecovery: checked })}
                 />
               </div>

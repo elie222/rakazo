@@ -299,20 +299,31 @@ describe("LocalComputerResourcesSettings", () => {
     expect(summary()).toContain("Defaults: 2 GB memory");
   });
 
-  it("updates the summary on a preferences signal while settings are open", async () => {
+  it("updates global defaults without resetting a draft", async () => {
     const desktop = installDesktop({ global: { hostMemoryGb: 20 } });
     await render(<LocalComputerResourcesSettings />);
     expect(summary()).toContain("Defaults: 2 GB memory");
 
+    await click(host.querySelector('button[aria-label="Edit local resources"]'));
+    await choose("Screen timeout", "60 seconds");
+
     desktop.setGlobal({
-      defaults: { ...base, memoryGb: 4 },
+      defaults: { ...base, memoryGb: 4, cpus: 4 },
       reservedMemoryGb: 17,
     });
-    await act(() => spaceChanged("preferences", root.queryClient));
+    await act(() => spaceChanged("localResources", root.queryClient));
     await settle();
-    expect(summary()).toContain("Defaults: 4 GB memory");
+
+    expect(host.querySelector('[data-testid="local-resources-form"]')).not.toBeNull();
+    expect(summary()).toContain("Defaults: 4 GB memory, 4 CPUs");
+    expect(select("Memory")?.textContent).toContain("4 GB");
+    expect(select("CPUs")?.textContent).toContain("4 CPUs");
+    expect(select("Screen timeout")?.textContent).toContain("60 seconds");
     expect(memoryLine("reserved")).toBe("Reserved: 17 GB of 20 GB memory");
     expect(noticeTexts()).toEqual([expect.stringContaining("may not start")]);
+
+    await click(buttonByText("Save"));
+    expect(summary()).toContain("Defaults: 4 GB memory, 4 CPUs, 60s screen timeout");
   });
 });
 
@@ -383,6 +394,8 @@ describe("BotLocalComputerResources", () => {
     await click(host.querySelector('button[aria-label="Edit local resources"]'));
     expect(select("Memory")?.textContent).toContain("3.5 GB");
     expect(select("CPUs")?.textContent).toContain("3 CPUs");
+    await choose("Memory", "4 GB");
+    await choose("Memory", "3.5 GB");
     expect(select("Screen timeout")?.textContent).toContain("30 seconds");
 
     await choose("Screen timeout", "60 seconds");
@@ -418,6 +431,46 @@ describe("BotLocalComputerResources", () => {
     });
     expect(summary("bot")).toBe(
       "Custom: 3.5 GB memory, 3 CPUs, 60s screen timeout, Auto-recovery off",
+    );
+  });
+
+  it("saves the latest inherited values for fields left untouched during a defaults change", async () => {
+    const state: BotState = { defaults: { ...base }, override: null };
+    const writes = installBotServer(new Map([["bot-1", state]]));
+    await render(<BotLocalComputerResources botId="bot-1" />);
+    expect(summary("bot")).toBe(usingDefaults);
+
+    await click(host.querySelector('button[aria-label="Edit local resources"]'));
+    await choose("Screen timeout", "60 seconds");
+
+    state.defaults = { memoryGb: 6, cpus: 4, screenTimeoutSeconds: 30, autoRecovery: false };
+    await act(() => spaceChanged("localResources", root.queryClient));
+    await settle();
+
+    expect(host.querySelector('[data-testid="local-resources-form"]')).not.toBeNull();
+    expect(select("Memory")?.textContent).toContain("6 GB");
+    expect(select("CPUs")?.textContent).toContain("4 CPUs");
+    expect(select("Screen timeout")?.textContent).toContain("60 seconds");
+    expect(
+      host
+        .querySelector('[data-testid="local-resources-form"] [role="switch"]')
+        ?.getAttribute("aria-checked"),
+    ).toBe("false");
+
+    await click(buttonByText("Save"));
+    expect(writes).toEqual([
+      {
+        botId: "bot-1",
+        resources: {
+          memoryGb: 6,
+          cpus: 4,
+          screenTimeoutSeconds: 60,
+          autoRecovery: false,
+        },
+      },
+    ]);
+    expect(summary("bot")).toBe(
+      "Custom: 6 GB memory, 4 CPUs, 60s screen timeout, Auto-recovery off",
     );
   });
 });

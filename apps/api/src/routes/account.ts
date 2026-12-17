@@ -570,12 +570,14 @@ export function accountRoutes(ctx: RouterContext) {
           // failure costs one reconnect every half minute rather than a tight loop.
           try {
             for await (const spaceChange of followSpaceChanges(scope, signal)) {
+              if (spaceChange === "localResources" && !deps.env?.desktopHostChoiceEnabled) continue;
               if (
                 special
                   ? spaceChange === special ||
                     (special === "preferences" && spaceChange === "memory") ||
                     (special === "deploymentModel" &&
                       (spaceChange === "botTemplates" ||
+                        spaceChange === "localResources" ||
                         (spaceChange === "computerUpdates" &&
                           context.desktopDevice &&
                           context.actor.isDeploymentOwner &&

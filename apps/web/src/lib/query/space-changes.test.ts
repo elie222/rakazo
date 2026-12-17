@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 
 vi.mock("./query", () => ({ queryClient: new QueryClient() }));
 
+import { GLOBAL_LOCAL_RESOURCES_KEY } from "../computers/local-resources";
 import { isReadChangeKind, refreshOnboardingChecklist, spaceChanged } from "./space-changes";
 
 const key = (...procedure: string[]) => [
@@ -129,9 +130,24 @@ it("invalidates memory settings, notes, budgets and suggestions after a memory c
   expect(client.getQueryState(unrelated)?.isInvalidated).toBe(false);
 });
 
+it("marks only local resource reads and the global desktop query stale after a localResources signal", async () => {
+  const client = new QueryClient();
+  const bot = key("computer", "localResources");
+  const global = [...GLOBAL_LOCAL_RESOURCES_KEY];
+  const preferences = key("models", "list");
+  for (const queryKey of [bot, global, preferences]) client.setQueryData(queryKey, {});
+
+  await spaceChanged("localResources", client);
+
+  expect(client.getQueryState(bot)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(global)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(preferences)?.isInvalidated).toBe(false);
+});
+
 it("knows which frames are read changes", () => {
   expect(isReadChangeKind("runs")).toBe(true);
   expect(isReadChangeKind("routines")).toBe(true);
+  expect(isReadChangeKind("localResources")).toBe(true);
   expect(isReadChangeKind("computerUpdates")).toBe(false);
   expect(isReadChangeKind("toString")).toBe(false);
 });

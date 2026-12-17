@@ -1,7 +1,12 @@
 import { sandboxKindCapabilities } from "@rakazo/adapters";
 import { localSizingAllowed } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { assertCanChangeBot, Prisma, readLocalComputerResources } from "@rakazo/db";
+import {
+  assertCanChangeBot,
+  deploymentModelChangesScope,
+  Prisma,
+  readLocalComputerResources,
+} from "@rakazo/db";
 import type { RouterContext } from "./context.js";
 
 /** Local computer resource settings for a bot's own computer. */
@@ -71,7 +76,9 @@ export function computerLocalResourceRoutes({ deps, authed, repos }: RouterConte
       });
       if (updated.count !== 1)
         throw new ClientError("CONFLICT", "The bot's computer changed. Refresh and try again.");
-      await deps.events.publishSpaceChange?.(context.actor.spaceId, "preferences");
+      await deps.events.publishSpaceChange?.(context.actor.spaceId, "localResources");
+      // The owner's desktop may be showing the after-restart estimate from another Space.
+      await deps.events.publishSpaceChange?.(deploymentModelChangesScope, "computerUpdates");
       return { ok: true as const };
     }),
   };

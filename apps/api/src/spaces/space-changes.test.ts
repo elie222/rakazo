@@ -88,6 +88,42 @@ describe("notifications.subscribe space change signals", () => {
     },
   );
 
+  it.each([
+    { source: actor.spaceId, enabled: true, expected: "localResources" },
+    { source: deploymentModelChangesScope, enabled: true, expected: "localResources" },
+    { source: deploymentModelChangesScope, enabled: false, expected: "deploymentModel" },
+  ])(
+    "routes local resource changes from $source to a web client when host choice is $enabled",
+    async ({ source, enabled, expected }) => {
+      const controller = new AbortController();
+      async function* followSpaceChanges(scope: string) {
+        if (scope !== source) return;
+        yield "localResources" as const;
+        yield source === actor.spaceId ? ("runs" as const) : ("deploymentModel" as const);
+      }
+      const client = createRouterClient(
+        createRouter({
+          prisma: { space: unpausedSpace },
+          env: { desktopHostChoiceEnabled: enabled },
+          events: { followChatAlerts, followSpaceChanges },
+        } as unknown as RouterDeps),
+        {
+          context: {
+            actor: { ...actor, isDeploymentOwner: false },
+            desktopDevice: false,
+            signal: controller.signal,
+          },
+        },
+      );
+      try {
+        const iterator = (await client.notifications.subscribe({}))[Symbol.asyncIterator]();
+        expect((await iterator.next()).value).toEqual({ type: expected });
+      } finally {
+        controller.abort();
+      }
+    },
+  );
+
   it("follows account roster, inventory and organization signals from a paused Space", async () => {
     const controller = new AbortController();
     const chat = vi.fn(followChatAlerts);

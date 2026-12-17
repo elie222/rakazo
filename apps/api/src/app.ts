@@ -429,8 +429,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetings,
     calendar: meetingCalendar,
   } = await createMeetingServices({ prisma, jobs, events, env });
-  // Every Space deletion, from account deletion, the organization sweep or an import rollback,
-  // tears down the same bots, computers, meetings and secrets.
+  // Account deletion, organization sweeps and import rollbacks share the same Space teardown.
   const spaceDeletionDeps: SpaceDeletionDeps = {
     prisma,
     events,
@@ -834,6 +833,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     sandboxProvider: env.sandboxProvider,
     prisma,
     sizing: sandbox.describe?.().capabilities?.localSizing,
+    events,
   });
   if (userDeviceHub && userDevices) {
     mountUserDeviceRoutes(app, {
