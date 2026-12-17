@@ -17,6 +17,7 @@ import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
 import {
   computerServesBot,
+  deploymentModelChangesScope,
   parseComputerMode,
   planComputerStart,
   recordComputerRunStart,
@@ -54,7 +55,10 @@ import {
   removeDeletedBotWorkspaces,
   restoreComputerWorkspace,
 } from "./computer-workspace.js";
-import { resolveComputerStartCapacity } from "./local-computer-capacity.js";
+import {
+  assertComputerHostSwitchAllowed,
+  resolveComputerStartCapacity,
+} from "./local-computer-capacity.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import {
   isSandboxDamagedError,
@@ -368,6 +372,7 @@ export async function provisionComputer(
   // Providers that choose their kind at provision time may differ from the stored kind.
   // Offered kind is already read for the allowance check above.
   const { provisionKind, local } = await resolveComputerStartCapacity(deps, existing, offeredKind);
+  assertComputerHostSwitchAllowed(existing, provisionKind);
   const provisionCapabilities = sandboxKindCapabilities(provisionKind);
   const autoRecovery = local?.autoRecovery !== false;
   const previousLocalMemoryGb = existing.localMemoryGb ?? null;
@@ -441,23 +446,10 @@ export async function provisionComputer(
     },
   });
   if (claimed.count !== 1) throw busy("claim_lost");
-  let bootClaim = {
-    id: computerId,
-    state: "booting" as const,
-    updatedAt: claimStamp,
-    ...previousRef,
-    maintenanceId: existing.maintenanceId ?? null,
-  };
-  const renewBootClaim = async () => {
-    const updatedAt = new Date(Math.max(Date.now(), bootClaim.updatedAt.getTime() + 1));
-    const renewed = await deps.prisma.computer.updateMany({
-      where: bootClaim,
-      data: { updatedAt },
-    });
-    if (!renewed.count || Date.now() - updatedAt.getTime() >= BOOT_CLAIM_STALE_MS / 2) return false;
-    bootClaim = { ...bootClaim, updatedAt };
-    return true;
-  };
+  const signalReservation = () =>
+    claimLocalMemoryGb !== null
+      ? deps.events?.publishSpaceChange?.(deploymentModelChangesScope, "computerUpdates")
+      : undefined;
   let provisioned: ComputerRef | undefined;
   let recoverySpent = false;
   let incomplete = false;
@@ -465,6 +457,7 @@ export async function provisionComputer(
   let oldGuestGone = false;
   let checkingMemory = heldMemoryGb === null && !reconnecting && local !== undefined;
   try {
+    await signalReservation();
     if (checkingMemory) await local?.assertMemory();
     checkingMemory = false;
     // A computer that mounts the server's home boots on the object store's cached copy, so that
@@ -509,6 +502,7 @@ export async function provisionComputer(
               homePath,
               providerRef: existing.providerRef ?? undefined,
               providerKind: existing.kind,
+              expectedProvisionKind: provisionKind,
               // A save from an older release has no time; the provider keeps its own state then.
               savedAt:
                 existing.homeRevision === "empty"
@@ -774,6 +768,7 @@ export async function provisionComputer(
     if (activated.count !== 1) {
       throw busy("activation_lost");
     }
+    await signalReservation();
     if (context.runId && startedComputer) {
       await bestEffort(
         "announce running computer",
@@ -851,9 +846,10 @@ export async function provisionComputer(
       : rollback || oldGuestGone
         ? null
         : heldMemoryGb;
+    const refusedStart = checkingMemory || (!provisioned && error instanceof ComputerBusyError);
     const rollbackData = {
       ...data,
-      ...(checkingMemory && (existing.state === "stopped" || existing.state === "suspended")
+      ...(refusedStart && (existing.state === "stopped" || existing.state === "suspended")
         ? { state: existing.state }
         : {}),
       // Rolling back a remote replacement leaves the original local VM running.
@@ -883,6 +879,7 @@ export async function provisionComputer(
         "Computer provisioning failed and its failure could not be recorded",
       );
     }
+    await signalReservation();
     if (released)
       await bestEffort(
         "teaching recording of a damaged computer",

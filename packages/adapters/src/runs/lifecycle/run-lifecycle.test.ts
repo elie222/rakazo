@@ -7,6 +7,7 @@ import {
 } from "@rakazo/adapter-kit";
 import {
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_HOST_SWITCH_ERROR,
   COMPUTER_MEMORY_LIMIT_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   COMPUTER_START_FAILED_ERROR,
@@ -309,10 +310,13 @@ describe("retrying a run whose setup failed", () => {
     ]);
   });
 
-  it("keeps the actionable memory refusal on a failed computer start", async () => {
-    const failed = await retry(new RunComputerFailedError(new Error(COMPUTER_MEMORY_LIMIT_ERROR)));
-    expect(failed.attempt?.error).toBe(COMPUTER_MEMORY_LIMIT_ERROR);
-  });
+  it.each([COMPUTER_MEMORY_LIMIT_ERROR, COMPUTER_HOST_SWITCH_ERROR])(
+    "keeps the actionable start refusal %s",
+    async (message) => {
+      const failed = await retry(new RunComputerFailedError(new Error(message)));
+      expect(failed.attempt?.error).toBe(message);
+    },
+  );
 
   it("classifies a run's failed computer start by its cause", async () => {
     const failed = await retry(new RunComputerFailedError(new SandboxUnavailableError()));

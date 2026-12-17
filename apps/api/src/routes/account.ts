@@ -574,7 +574,12 @@ export function accountRoutes(ctx: RouterContext) {
                 special
                   ? spaceChange === special ||
                     (special === "preferences" && spaceChange === "memory") ||
-                    (special === "deploymentModel" && spaceChange === "botTemplates")
+                    (special === "deploymentModel" &&
+                      (spaceChange === "botTemplates" ||
+                        (spaceChange === "computerUpdates" &&
+                          context.desktopDevice &&
+                          context.actor.isDeploymentOwner &&
+                          deps.env?.desktopHostChoiceEnabled)))
                   : spaceChange !== "meetingCalendar" &&
                     spaceChange !== "nativeCalendar" &&
                     spaceChange !== "deviceWork" &&

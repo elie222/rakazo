@@ -54,6 +54,9 @@ export const ComputerUpdateSchema = z.object({
 });
 export type ComputerUpdate = z.infer<typeof ComputerUpdateSchema>;
 
+/** A start refused so it cannot abandon a local computer that may still run on its host. */
+export const COMPUTER_HOST_SWITCH_ERROR = "Stop the local computer before switching hosts.";
+
 /** The error code of a restore refused because the computer is running. */
 export const COMPUTER_RUNNING_ERROR = "COMPUTER_RUNNING";
 

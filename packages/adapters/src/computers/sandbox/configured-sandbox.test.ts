@@ -2,6 +2,7 @@ import type { ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.js";
+import { ComputerBusyError } from "../computer-execution-lease.js";
 import type { ComputerProviderSelection, StoredComputerSettings } from "./configured-sandbox.js";
 import {
   ConfiguredSandbox,
@@ -98,6 +99,20 @@ describe("ConfiguredSandbox", () => {
     expect(sandbox.describe().id).toBe("desktop");
     expect(await sandbox.provisionKind()).toBe("desktop");
     expect((await sandbox.provision({ botId: "b", homePath: "/h" }, ctx)).kind).toBe("desktop");
+  });
+
+  it("requires a new capacity check if the configured provider changed during a start", async () => {
+    const { sandbox, select } = setup({ provider: "desktop", settings });
+    const expectedProvisionKind = await sandbox.provisionKind("home");
+    await select({ provider: "default", settings });
+    const request = { botId: "home", homePath: "/h", expectedProvisionKind };
+    await expect(sandbox.provision(request, ctx)).rejects.toBeInstanceOf(ComputerBusyError);
+    await expect(
+      sandbox.provision(
+        { ...request, expectedProvisionKind: await sandbox.provisionKind("home") },
+        ctx,
+      ),
+    ).resolves.toMatchObject({ kind: "fake" });
   });
 
   it("keeps every existing computer on the provider of its own kind", async () => {

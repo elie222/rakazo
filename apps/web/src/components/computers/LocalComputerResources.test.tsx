@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
+import { spaceChanged } from "../../lib/query/space-changes";
 import {
   BotLocalComputerResources,
   LocalComputerResourcesSettings,
@@ -114,6 +115,11 @@ function installDesktop(
       ...(options.restart === false ? {} : { restartLocalRuntime: async () => {} }),
     },
   } as unknown as RakazoDesktop;
+  return {
+    setGlobal(patch: Partial<GlobalState>) {
+      Object.assign(state, patch);
+    },
+  };
 }
 
 function installBotServer(states: Map<string, BotState | null>) {
@@ -270,6 +276,42 @@ describe("LocalComputerResourcesSettings", () => {
     await click(host.querySelector('button[aria-label="Edit local resources"]'));
     await choose("Memory", "8 GB");
     expect(memoryLine("projected")).toBe("After restart: 16 GB of 20 GB memory");
+    expect(noticeTexts()).toEqual([expect.stringContaining("may not start")]);
+  });
+
+  it("updates reserved memory and its warning on a computer update signal without resetting a draft", async () => {
+    const desktop = installDesktop({ global: { hostMemoryGb: 20 } });
+    await render(<LocalComputerResourcesSettings />);
+    expect(memoryLine("reserved")).toBe("Reserved: 8 GB of 20 GB memory");
+    expect(noticeTexts()).toEqual([]);
+
+    await click(host.querySelector('button[aria-label="Edit local resources"]'));
+    await choose("Memory", "4 GB");
+    expect(select("Memory")?.textContent).toContain("4 GB");
+
+    desktop.setGlobal({ reservedMemoryGb: 17 });
+    await act(() => spaceChanged("computerUpdates", root.queryClient));
+    await settle();
+    expect(memoryLine("reserved")).toBe("Reserved: 17 GB of 20 GB memory");
+    expect(noticeTexts()).toEqual([expect.stringContaining("may not start")]);
+    expect(host.querySelector('[data-testid="local-resources-form"]')).not.toBeNull();
+    expect(select("Memory")?.textContent).toContain("4 GB");
+    expect(summary()).toContain("Defaults: 2 GB memory");
+  });
+
+  it("updates the summary on a preferences signal while settings are open", async () => {
+    const desktop = installDesktop({ global: { hostMemoryGb: 20 } });
+    await render(<LocalComputerResourcesSettings />);
+    expect(summary()).toContain("Defaults: 2 GB memory");
+
+    desktop.setGlobal({
+      defaults: { ...base, memoryGb: 4 },
+      reservedMemoryGb: 17,
+    });
+    await act(() => spaceChanged("preferences", root.queryClient));
+    await settle();
+    expect(summary()).toContain("Defaults: 4 GB memory");
+    expect(memoryLine("reserved")).toBe("Reserved: 17 GB of 20 GB memory");
     expect(noticeTexts()).toEqual([expect.stringContaining("may not start")]);
   });
 });

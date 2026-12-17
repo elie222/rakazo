@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { onError } from "@orpc/server";
+import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { AdapterContext, ComputerRef, JobPublisher, PortableFile } from "@rakazo/adapter-kit";
 import { SandboxDamagedError, SandboxRateLimitError } from "@rakazo/adapter-kit";
@@ -15,6 +15,7 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  computerScopeKey,
   createDb,
   createThreadEvents,
   reconcileComputerRuns,
@@ -216,57 +217,31 @@ describePostgres("computer stop (PostgreSQL)", () => {
     const staleRead = (change: () => Promise<unknown>) => {
       afterRead = change;
     };
-    const afterStopped = (change: () => Promise<void>) => {
-      afterStoppedWrite = change;
-    };
-    return {
-      id,
-      bot,
-      computer,
-      thread,
-      sandbox,
-      enqueue,
-      jobs,
-      stop,
-      restart,
-      boot,
-      staleRead,
-      afterStopped,
-    };
+    return { id, computer, sandbox, enqueue, jobs, stop, boot, staleRead, router, actor, bot };
   }
 
-  async function startRunningRun(input: {
-    spaceId: string;
-    userId: string;
-    botId: string;
-    threadId: string;
-  }) {
-    const task = await system.task.create({
-      data: {
-        spaceId: input.spaceId,
-        botId: input.botId,
-        threadId: input.threadId,
-        userId: input.userId,
-        prompt: "Restart fixture",
-        status: "running",
-      },
-    });
-    return system.run.create({
-      data: {
-        spaceId: input.spaceId,
-        botId: input.botId,
-        threadId: input.threadId,
-        taskId: task.id,
-        userId: input.userId,
-        status: "running",
-        trigger: "message",
-        leaseOwner: "worker-1",
-        leaseFence: 1,
-        leaseExpiresAt: new Date(Date.now() + 60_000),
-        computerUseStartedAt: new Date(),
-      },
-    });
-  }
+  it.each(["archive", "team"] as const)(
+    "keeps a local VM reservation after failed cleanup when changing the bot (%s)",
+    async (action) => {
+      const { actor, bot, computer, router } = await runningComputer();
+      await system.computer.update({
+        where: { id: computer.id },
+        data: {
+          scopeKey: computerScopeKey({ ...actor, mode: "dedicated", botId: bot.id }),
+          scope: "dedicated",
+          kind: "local-vm",
+          state: "error",
+          localMemoryGb: 8,
+        },
+      });
+      const client = createRouterClient(router, { context: { actor } });
+      if (action === "archive") await client.bots.archive({ botId: bot.id });
+      else await client.bots.setComputer({ botId: bot.id, mode: "team" });
+      const saved = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+      expect(saved).toMatchObject({ state: "error", localMemoryGb: 8 });
+      expect(saved.providerRef).toBeTruthy();
+    },
+  );
 
   it.each([
     { when: "its save fails", saveError: new Error("export failed"), stops: false },
