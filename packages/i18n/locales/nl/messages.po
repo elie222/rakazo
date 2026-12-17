@@ -11476,6 +11476,10 @@ msgstr "Geen gekoppelde computers"
 msgid "No password"
 msgstr "Geen wachtwoord"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No plan yet"
+msgstr "Nog geen abonnement"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12807,6 +12811,10 @@ msgstr "Abonnement"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "Gepland"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Plans can't be bought in this app."
+msgstr "Abonnementen kunnen niet in deze app worden gekocht."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx

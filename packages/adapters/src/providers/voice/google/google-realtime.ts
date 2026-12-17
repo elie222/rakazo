@@ -8,6 +8,7 @@ import type {
 import { getLogger } from "@rakazo/logging";
 import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
 import { pcm16ToUlaw, resamplePcm16, ulawToPcm16 } from "./google-audio.js";
+import { DUPLEX_MODEL, openGoogleDuplex } from "./google-duplex.js";
 import { googleLiveMeter } from "./realtime-usage.js";
 
 export const GOOGLE_REALTIME_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025";
@@ -72,6 +73,15 @@ export function openGoogleRealtimeSession(
   options: { url?: string } = {},
 ): Promise<RealtimeVoiceSession> {
   const model = normalizeModelName(request.model || GOOGLE_REALTIME_MODEL);
+  if (model === `models/${DUPLEX_MODEL}`) {
+    return openGoogleDuplex(
+      request,
+      context,
+      options.url,
+      (audio) => encodeInboundForGemini(audio, request.audioFormat ?? "pcmu_8k"),
+      (audio) => encodeOutboundFromGemini(audio, request.audioFormat ?? "pcmu_8k"),
+    );
+  }
   const meter =
     model === GOOGLE_REALTIME_MODEL ? googleLiveMeter(request.model || model) : undefined;
   const url = new URL(options.url ?? REALTIME_URL);

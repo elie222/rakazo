@@ -23,6 +23,7 @@ import {
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
+import { DUPLEX_MODEL } from "./google-duplex.js";
 import { GOOGLE_REALTIME_MODEL, openGoogleRealtimeSession } from "./google-realtime.js";
 import { googleTranscribePrompt } from "./google-voice.prompt.js";
 
@@ -266,6 +267,11 @@ export class GoogleVoiceProvider implements VoiceProvider {
 }
 
 export const googleVoice: VoiceProviderDefinition = {
+  customRealtime: true,
+  validateConnection({ realtimeModel }) {
+    if (realtimeModel && !googleVoice.catalog.realtimeModels?.some((m) => m.id === realtimeModel))
+      throw new Error("Unknown Gemini Live model");
+  },
   liveRate: {
     model: GOOGLE_REALTIME_MODEL,
     microsPerUnit: 400,
@@ -281,6 +287,11 @@ export const googleVoice: VoiceProviderDefinition = {
     defaultSpeechModel: TTS_MODEL,
     modelConnection: true,
     realtime: true,
+    realtimeModels: [
+      { id: GOOGLE_REALTIME_MODEL.slice("models/".length), label: "Gemini 2.5 Flash Native Audio" },
+      { id: "gemini-live-1", label: "Gemini Live 1" },
+      { id: DUPLEX_MODEL, label: "Gemini Live Duplex 1" },
+    ],
   },
   create: () => new GoogleVoiceProvider(),
 };

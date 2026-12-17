@@ -42,6 +42,7 @@ import {
   setPaywallShown,
   subscribedPlan,
 } from "../lib/billing/billing";
+import { usePurchasesAllowed } from "../lib/billing/store-billing";
 import { endCallBeforeSessionEnd } from "../lib/calls/call-session";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { FORM_COLUMN_WIDTH } from "../lib/layout/adaptive-layout";
@@ -88,6 +89,7 @@ export default function Paywall() {
   const [plan, setPlan] = useState<Plan>("byok");
   const [amount, setAmount] = useState<Amount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
   const [interval, setByokInterval] = useState<ByokInterval>("month");
+  const purchasesAllowed = usePurchasesAllowed();
   const leaving = useRef(false);
   const deletion = useAccountDeletion();
   const organizations = useOrganizations(!dismissible).data;
@@ -327,32 +329,43 @@ export default function Paywall() {
     );
   }
 
-  // A new plan would bill beside the overdue one, so only the billing portal is offered.
-  if (paymentOverdue(status) && !dismissible) {
-    return (
-      <View
-        style={[
-          styles.screen,
-          { backgroundColor: tokens.background, paddingBottom: contentBottomInset + 16 },
-          sideInsets,
-        ]}
-      >
-        {topBar}
-        <View style={styles.done}>
-          <Text accessibilityRole="header" style={[styles.title, { color: tokens.foreground }]}>
-            {t`Payment failed`}
-          </Text>
-        </View>
-        {status.canManage ? (
-          <View style={styles.footer}>
-            <NativeActionButton
-              label={t`Manage billing`}
-              busy={portal.pending}
-              onPress={() => portal.run()}
-            />
-          </View>
+  const notice = (title: string, detail: string | null, action: ReactNode) => (
+    <View
+      style={[
+        styles.screen,
+        { backgroundColor: tokens.background, paddingBottom: contentBottomInset + 16 },
+        sideInsets,
+      ]}
+    >
+      {topBar}
+      <View style={styles.done}>
+        <Text accessibilityRole="header" style={[styles.title, { color: tokens.foreground }]}>
+          {title}
+        </Text>
+        {detail ? (
+          <Text style={[styles.lead, { color: tokens.mutedForeground }]}>{detail}</Text>
         ) : null}
       </View>
+      {action}
+    </View>
+  );
+
+  if (!purchasesAllowed) return notice(t`No plan yet`, t`Plans can't be bought in this app.`, null);
+
+  // A new plan would bill beside the overdue one, so only the billing portal is offered.
+  if (paymentOverdue(status) && !dismissible) {
+    return notice(
+      t`Payment failed`,
+      null,
+      status.canManage ? (
+        <View style={styles.footer}>
+          <NativeActionButton
+            label={t`Manage billing`}
+            busy={portal.pending}
+            onPress={() => portal.run()}
+          />
+        </View>
+      ) : null,
     );
   }
 
