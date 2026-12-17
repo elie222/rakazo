@@ -252,7 +252,7 @@ jobs:
       updater: ${{ steps.depot.outputs.updater }}
       computer: ${{ steps.depot.outputs.computer }}
     concurrency:
-      group: publish-image-${{ github.ref }}-${{ matrix.name }}
+      group: publish-image-${{ matrix.name }}
       cancel-in-progress: false
       queue: max
     strategy:
@@ -356,7 +356,7 @@ jobs:
       id-token: write
       attestations: write
     concurrency:
-      group: publish-image-${{ github.ref }}-${{ matrix.name }}
+      group: publish-image-${{ matrix.name }}
       cancel-in-progress: false
       queue: max
     strategy:

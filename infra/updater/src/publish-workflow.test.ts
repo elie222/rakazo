@@ -186,6 +186,12 @@ describe("server image publish workflow", () => {
       expect(job?.concurrency?.queue).toBe("max");
       expect(job?.concurrency?.["cancel-in-progress"]).toBe(false);
     }
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    expect(workflow.jobs["build-depot"].concurrency?.group).toBe(
+      "publish-image-${{ matrix.name }}",
+    );
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    expect(workflow.jobs.publish.concurrency?.group).toBe("publish-image-${{ matrix.name }}");
   });
 
   it("sends the tested commit to the production launcher even when main moves", () => {
