@@ -1867,10 +1867,6 @@ msgstr "שיתוף נתונים עם AI"
 msgid "AI included"
 msgstr "AI כלול"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "AI כלול ב-Rakazo"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "מודלי AI"
@@ -17615,6 +17611,10 @@ msgstr "כדאי לנסות שוב."
 msgid "Try it"
 msgstr "לנסות"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "נסו עם הקרדיטים של Rakazo"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "יום שלישי"
@@ -18083,6 +18083,10 @@ msgstr "שימוש בבוטים שלך מסקריפטים ומסוכנים אח�
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "אפשר להשתמש במנוי ChatGPT או Claude, להוסיף מפתח API או לקנות קרדיטים ל-AI."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "השתמשו בחשבון ה-AI או במפתח ה-API שלכם. אפשר גם לנסות את Rakazo עם קרדיטים התחלתיים חינמיים, ואז לחבר את ה-AI שלכם או לקנות עוד קרדיטים."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18775,6 +18779,10 @@ msgstr "אפשר לסגור את החלון."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "אפשר להישאר מחובר לעד {MAX_SIGNED_IN_ACCOUNTS} חשבונות. הוספת חשבון נוסף תנתק את החשבון שלא נעשה בו שימוש הכי הרבה זמן."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "אפשר לנסות את Rakazo עם הקרדיטים שלכם. כשהם נגמרים, חברו את ה-AI שלכם או קנו עוד קרדיטים."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"

@@ -1867,10 +1867,6 @@ msgstr "Compartilhamento de dados com IA"
 msgid "AI included"
 msgstr "IA incluída"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "IA incluída com o Rakazo"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "Modelos de IA"
@@ -17615,6 +17611,10 @@ msgstr "Tente novamente."
 msgid "Try it"
 msgstr "Testar"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Experimentar com créditos do Rakazo"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "terça-feira"
@@ -18083,6 +18083,10 @@ msgstr "Use seus bots a partir de scripts e outros agentes"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Use sua assinatura do ChatGPT ou Claude, adicione uma chave de API ou compre créditos de IA."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "Use sua própria conta de IA ou chave de API. Você também pode experimentar o Rakazo com créditos iniciais gratuitos e depois conectar sua IA ou comprar mais créditos."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18775,6 +18779,10 @@ msgstr "Você pode fechar esta janela."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "Você pode ficar conectado em até {MAX_SIGNED_IN_ACCOUNTS} contas. Adicionar outra encerra a sessão da que você usou há mais tempo."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "Você pode experimentar o Rakazo com seus créditos. Quando acabarem, conecte sua própria IA ou compre mais créditos."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"
