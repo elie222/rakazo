@@ -774,8 +774,8 @@ msgid "{name}, On"
 msgstr "{name}, चालू"
 
 #: apps/mobile/app/(settings)/account.tsx
-msgid "{name}: account settings, switch or add accounts"
-msgstr "{name}: खाता सेटिंग्स, खाते स्विच करें या जोड़ें"
+msgid "{name}: account settings or add an account"
+msgstr "{name}: खाता सेटिंग्स या खाता जोड़ें"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -16343,6 +16343,10 @@ msgstr "मॉडल बदलें"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
 msgstr "सर्वर स्विच करें, {0} के रूप में साइन इन है"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Switch to {account}"
+msgstr "{account} पर स्विच करें"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"

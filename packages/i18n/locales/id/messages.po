@@ -768,8 +768,8 @@ msgid "{name}, On"
 msgstr "{name}, Aktif"
 
 #: apps/mobile/app/(settings)/account.tsx
-msgid "{name}: account settings, switch or add accounts"
-msgstr "{name}: pengaturan akun, ganti atau tambah akun"
+msgid "{name}: account settings or add an account"
+msgstr "{name}: pengaturan akun atau tambahkan akun"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -16337,6 +16337,10 @@ msgstr "Ganti model"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
 msgstr "Ganti server, masuk sebagai {0}"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Switch to {account}"
+msgstr "Beralih ke {account}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"

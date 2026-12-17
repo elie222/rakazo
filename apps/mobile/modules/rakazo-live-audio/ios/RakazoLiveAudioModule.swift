@@ -36,7 +36,8 @@ public class RakazoLiveAudioModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("RakazoLiveAudio")
-    Events("onAudio", "onPlaybackDrained", "onFailed", "onMeetingBlock", "onMeetingError")
+    Constant("supportsTurnTiming") { true }
+    Events("onAudio", "onPlaybackStarted", "onPlaybackDrained", "onFailed", "onMeetingBlock", "onMeetingError")
 
     OnCreate {
       self.meeting.onBlock = { [weak self] uri, index in
@@ -107,6 +108,7 @@ public class RakazoLiveAudioModule: Module {
     self.sampleRate = sampleRate
     self.captureFormat = captureFormat
     let player = LiveSpeechPlayer(format: playbackFormat, queue: queue)
+    player.onStarted = { [weak self] in self?.sendEvent("onPlaybackStarted", [:]) }
     player.onDrained = { [weak self] in self?.sendEvent("onPlaybackDrained", [:]) }
     self.player = player
     running = true
@@ -325,7 +327,13 @@ public class RakazoLiveAudioModule: Module {
       }
       guard self.converter === converter, let data = pcm16(from: buffer, with: converter)
       else { return }
-      self.sendEvent("onAudio", ["base64": data.base64EncodedString()])
+      // A rough -40 dBFS energy gate for timing only. Never gate transmitted audio.
+      let voiced = data.withUnsafeBytes { raw -> Bool in
+        let samples = raw.bindMemory(to: Int16.self)
+        let energy = samples.reduce(0.0) { $0 + Double($1) * Double($1) }
+        return energy > Double(samples.count) * 328 * 328
+      }
+      self.sendEvent("onAudio", ["base64": data.base64EncodedString(), "voiced": voiced])
     }
   }
 }
