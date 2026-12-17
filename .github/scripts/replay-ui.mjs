@@ -15,6 +15,35 @@ const browser = await chromium.launch();
 const candidates = [];
 const options = { animations: "disabled", caret: "hide" };
 
+async function visuallyChanged(page, before, after) {
+  if (before.equals(after)) return false;
+  // Even aligned SVG edges can differ by a few shades on a handful of pixels.
+  // Keep small high-contrast edits and broad, subtle colour changes.
+  return page.evaluate(
+    async (sources) => {
+      const [a, b] = await Promise.all(
+        sources.map(async (src) => {
+          const image = new Image();
+          image.src = src;
+          await image.decode();
+          const { width, height } = image;
+          const context = new OffscreenCanvas(width, height).getContext("2d");
+          context.drawImage(image, 0, 0);
+          return context.getImageData(0, 0, width, height);
+        }),
+      );
+      if (a.width !== b.width || a.height !== b.height) return true;
+      let changed = 0;
+      for (let i = 0; i < a.data.length; i += 4) {
+        const delta = Math.max(...[0, 1, 2].map((c) => Math.abs(a.data[i + c] - b.data[i + c])));
+        if (delta > 10 || (delta && ++changed > 32)) return true;
+      }
+      return false;
+    },
+    [before, after].map((image) => `data:image/png;base64,${image.toString("base64")}`),
+  );
+}
+
 async function record(page, row, button, name) {
   await button.click({ trial: true });
   const start = await row.boundingBox();
@@ -86,19 +115,26 @@ async function capture(dir, baseline) {
         const old = baseline?.get(id);
         if (baseline && !old) continue;
         if (!(await row.isVisible())) continue;
-        const text = await row.ariaSnapshot();
-        const height = await row.evaluate((el) => el.offsetHeight);
-        if (old && old.text === text && Math.abs(old.height - height) < 2) continue;
+        // A preceding message can move this row by a fraction of a pixel.
+        // Snap its origin before Chromium rounds the crop to whole pixels.
+        await row.evaluate((el) => {
+          const { y } = el.getBoundingClientRect();
+          el.style.top = `${Math.round(y) - y}px`;
+        });
         const png = await row.screenshot(options);
         const disclosure = row.locator('button[data-slot="collapsible-trigger"]');
         const expandable =
           (await disclosure.count()) === 1 &&
           (await disclosure.getAttribute("aria-expanded")) === "false";
         if (!baseline) {
-          views.set(id, { png, expandable, text, height });
+          views.set(id, { png, expandable });
           continue;
         }
-        if (old.png.equals(png) || !png.equals(await row.screenshot(options))) continue;
+        if (
+          !(await visuallyChanged(page, old.png, png)) ||
+          !png.equals(await row.screenshot(options))
+        )
+          continue;
         const name = `view-${candidates.length + 1}`;
         console.log(name, id);
         candidates.push(name);

@@ -184,6 +184,7 @@ jobs:
     outputs:
       pr: ${{ needs.screenshot-context.outputs.pr }}
       base: ${{ needs.screenshot-context.outputs.base }}
+      clip: ${{ steps.clip.outputs.ready }}
       result: ${{ steps.claude.outputs.result || steps.codex.outputs.result }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -431,6 +432,7 @@ jobs:
           sudo rm -rf /home/codex-screenshots/.codex /srv/pr-screenshot-agent /srv/pr-checkout /srv/pr-checkout.diff
           rm -rf "$RUNNER_TEMP/screenshot-codex" "$RUNNER_TEMP/codex-mcp.json"
       - name: Trim the selected interaction without credentials
+        id: clip
         if: steps.claude.outputs.result != '' || steps.codex.outputs.result != ''
         continue-on-error: true
         timeout-minutes: 3
@@ -451,6 +453,7 @@ jobs:
           if [[ -s /srv/pr-screenshots/demo.mp4 && ! -L /srv/pr-screenshots/demo.mp4 ]]; then
             mkdir -p "$RUNNER_TEMP/shots"
             sudo cp /srv/pr-screenshots/demo.mp4 "$RUNNER_TEMP/shots/"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Collect screenshots
         if: steps.claude.outputs.result != '' || steps.codex.outputs.result != ''
@@ -488,8 +491,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        # An empty list uploads nothing; any other result must bring its files.
-        if: contains(needs.screenshots.outputs.result, '"file"')
+        if: contains(needs.screenshots.outputs.result, '"file"') || needs.screenshots.outputs.clip == 'true'
         with:
           name: pr-screenshots-${{ inputs.pull_request }}
           path: ${{ runner.temp }}/shots
@@ -526,7 +528,7 @@ jobs:
             marker=$(python3 .github/scripts/pr-screenshots.py marker "$HEAD_SHA")
             sed -i "1a$marker" "$out/section.md"
           fi
-          if [[ -s $out/uploads.txt ]]; then
+          if [[ -s $out/uploads.txt || ( -s $shots/demo.mp4 && ! -L $shots/demo.mp4 ) ]]; then
             echo "media=true" >> "$GITHUB_OUTPUT"
           fi
           while IFS= read -r name; do

@@ -431,7 +431,7 @@ class VisualReviewTest(unittest.TestCase):
             self.assertNotIn("<script>", page)
             self.assertNotIn("view-1", page)
             self.assertIn("view-2.webm", page)
-            media.clip(gallery, {"video": "view-2.webm", "screenshots": []}, root / "demo.mp4")
+            media.clip(gallery, {"video": "view-2.webm", "screenshots": [{"file": "view-1-after.png"}]}, root / "demo.mp4")
             self.assertFalse((root / "demo.mp4").exists())
 
     def test_identical_pair_is_absent_from_description_and_artifact(self):

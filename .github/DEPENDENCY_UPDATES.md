@@ -61,8 +61,8 @@ bounded, credential-filtered set of error lines; private transcripts are deleted
 Runs skip the LLM for non-web changes, obsolete commits, and commits with a
 trusted completed-assessment artifact. For chat changes, the read-only
 `replay-ui.yml` workflow renders the same gallery fixtures at the merge base
-and PR head. It matches messages by scenario and ID, checks content and height
-before comparing pixels, and records newly expandable details. The screenshot
+and PR head. It matches messages by scenario and ID, aligns each crop to whole pixels
+before comparing images, and records newly expandable details. The screenshot
 agent checks the resulting pairs against the diff and selects the useful ones.
 
 Without a matching replay, the default-branch workflow builds a disposable

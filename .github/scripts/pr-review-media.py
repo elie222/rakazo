@@ -41,7 +41,7 @@ def clip(directory, result, output):
         return
     filters = []
     if name.startswith("view-"):
-        if not any(s["file"] == source.stem + "-after.png" for s in result["screenshots"]):
+        if result["screenshots"] and not any(s["file"] == source.stem + "-after.png" for s in result["screenshots"]):
             return
         crop = source.with_suffix(".crop").read_text()
         if not re.fullmatch(r"\d{1,4}(:\d{1,4}){3}", crop):
