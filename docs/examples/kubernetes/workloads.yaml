@@ -283,7 +283,8 @@ spec:
             periodSeconds: 5
           # Same timings as the Compose health check, so a slow start or busy spell is no restart.
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /
               port: 5173
             initialDelaySeconds: 120
             periodSeconds: 10
