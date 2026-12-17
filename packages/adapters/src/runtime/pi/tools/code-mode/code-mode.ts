@@ -37,19 +37,29 @@ export function codeModeAgentTool(
   useTool: AgentTool,
   host: ToolHost,
 ): AgentTool {
+  const resuming = Boolean(host.request.turnCheckpoint || host.request.resumeFromCheckpoint);
   return {
     ...wrapper,
-    ...(host.request.routineScript
+    ...(!resuming && host.request.routineScript
       ? {
           description: routineCodeModeTool.description,
           parameters: routineCodeModeTool.inputSchema as AgentTool["parameters"],
         }
       : {}),
     executionMode: "sequential",
+    prepareArguments(args) {
+      // An unstarted call can still carry the timer's save option after an approval.
+      // Validate the remaining fields against the ordinary one-off script schema.
+      if (resuming && isRecord(args) && typeof args.save === "boolean") {
+        const { save: _save, ...once } = args;
+        return once;
+      }
+      return wrapper.prepareArguments?.(args) ?? args;
+    },
     async execute(parentId, params, signal, update) {
       const deno = codeModeRuntime();
       const { code, save } = params as { code: string; save?: boolean };
-      let reusable = save === true && host.toolCallBudget.count === 1;
+      let reusable = !resuming && save === true && host.toolCallBudget.count === 1;
       if (!deno || typeof code !== "string" || !code || code.length > 16000)
         throw new Error(codeModeErrors.invalidRequest);
       const deadline = deadlineSignal(

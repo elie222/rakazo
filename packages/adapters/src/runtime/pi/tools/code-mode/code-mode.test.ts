@@ -5,6 +5,7 @@ import { approvalPausedToolResult } from "../../../../approvals/approval-effect.
 import { routineTimerNonce } from "../../../../routines/routine-coalescing.js";
 import { prepareRoutineScript } from "../../../../routines/routine-script.js";
 import type { RunContext } from "../../../../runs/assembly/run-context.js";
+import { serializeTurnCheckpoint } from "../../../../runs/turn/turn-checkpoint.js";
 import {
   buildTurnCheckpoint,
   serializeCapturedTurnCheckpoint,
@@ -52,6 +53,7 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
       run,
       fence: 1,
       source: {},
+      thread: { historyCompactionGeneration: 0 },
       task: { prompt: "Daily summary" },
       bot: { instructions: "" },
       secrets: [],
@@ -76,6 +78,9 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     ctx.fence = 2;
     expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
     ctx.fence = 1;
+    ctx.thread.historyCompactionGeneration++;
+    expect((await prepareRoutineScript(ctx, today.request, ctx.task.prompt))?.code).toBeUndefined();
+    ctx.thread.historyCompactionGeneration--;
     today.request.routineScript = await prepareRoutineScript(ctx, today.request, ctx.task.prompt);
     delete state.routineScript;
     const tool = script(today)!;
@@ -126,6 +131,50 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
       expect(record).not.toHaveBeenCalled();
     }
   });
+  it("runs an unstarted timer script after approval without promoting it", async () => {
+    const calls: string[] = [];
+    const host = hostFor(async (name) => {
+      calls.push(name);
+      return { ok: true };
+    });
+    host.request.turnCheckpoint = serializeTurnCheckpoint({
+      version: 1,
+      provider: "test",
+      model: "test",
+      systemPrompt: "",
+      executionMode: "sequential",
+      pendingToolCallId: "draft",
+      messages: [
+        {
+          role: "assistant",
+          ...HISTORY_ASSISTANT,
+          usage: NO_USAGE,
+          timestamp: 0,
+          stopReason: "toolUse",
+          content: [
+            { type: "toolCall", name: "save_draft", id: "draft", arguments: { body: "Today" } },
+            {
+              type: "toolCall",
+              name: "code_mode",
+              id: "later",
+              arguments: {
+                code: 'return tools.call({name:"inbox"})',
+                save: true,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const tools = mailTools(host);
+    const turn = await preparePiTurn(host, tools);
+    const agent = new Agent({ initialState: { messages: turn.history }, streamFn: vi.fn() });
+    vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+    await turn.start(agent, createTurnOutput(host), () => tools);
+    expect(calls).toEqual(["save_draft", "inbox"]);
+    expect(agent.state.messages.at(-1)).toMatchObject({ toolCallId: "later", isError: false });
+  });
+
   it("keeps concurrent reads and writes on the originating host and discards VM state", async () => {
     const run = async (owner: string) => {
       const drafts: unknown[] = [];
