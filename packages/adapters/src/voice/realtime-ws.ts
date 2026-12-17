@@ -180,6 +180,7 @@ export function openRealtimeSocket<T>(
 }
 
 interface ServerEvent {
+  usage?: unknown;
   response_id?: string;
   item_id?: string;
   audio_start_ms?: number;
@@ -188,6 +189,7 @@ interface ServerEvent {
   transcript?: string;
   error?: { type?: string; code?: string; message?: string };
   response?: {
+    usage?: unknown;
     id?: string;
     status?: string;
     output?: { type?: string; call_id?: string; name?: string; arguments?: string }[];
@@ -210,6 +212,10 @@ interface OpenAiStyleRealtimeConfig {
   url: URL;
   lookup?: LookupFunction;
   apiKey: string;
+  meter?: {
+    record(type: string | undefined, usage: unknown): void;
+    read: NonNullable<RealtimeVoiceSession["liveUsage"]>;
+  };
   sessionUpdate: Record<string, unknown>;
   onEvent: (event: RealtimeVoiceEvent) => void;
   signal?: AbortSignal;
@@ -278,6 +284,10 @@ export function openOpenAiStyleRealtimeSession(
           log.warn(`${config.providerName} realtime sent an unreadable event`);
           return;
         }
+        config.meter?.record(
+          event.type,
+          event.type === "response.done" ? event.response?.usage : event.usage,
+        );
         const item = typeof event.item_id === "string" ? { itemId: event.item_id } : {};
         if (config.screen && event.response_id && (interrupted || event.response_id !== responseId))
           return;
@@ -396,6 +406,7 @@ export function openOpenAiStyleRealtimeSession(
     },
     context,
     (handle) => ({
+      liveUsage: config.meter?.read,
       interrupt: config.screen
         ? () => {
             resetCalls();
