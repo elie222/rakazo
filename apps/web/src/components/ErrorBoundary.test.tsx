@@ -107,14 +107,16 @@ it("keeps the shell when an overlay chunk fails to load", async () => {
   expect(button("Refresh")).toBeTruthy();
 });
 
-it("closes an overlay that failed to load", async () => {
-  const onClose = vi.fn();
-  const PluginsOverlay = lazyOverlay(() => Promise.reject(new TypeError("Load failed")));
+it.each(["onClose", "onCancel"] as const)("dismisses a failed overlay through %s", async (prop) => {
+  const close = vi.fn();
+  const Overlay = lazyOverlay(() => Promise.reject(new TypeError("Load failed")));
 
-  await renderInShell(<PluginsOverlay onClose={onClose} />);
+  await renderInShell(
+    prop === "onClose" ? <Overlay onClose={close} /> : <Overlay onCancel={close} />,
+  );
   await act(async () => button("Close").click());
 
-  expect(onClose).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
   expect(container.textContent).toContain("Composer draft");
 });
 
