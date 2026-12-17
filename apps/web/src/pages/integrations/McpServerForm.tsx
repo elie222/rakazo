@@ -204,7 +204,7 @@ export function McpServerForm({
   saving,
   stdioEnabled,
   bots,
-  assignmentsReady,
+  accessReady,
   organizationName,
   accountOfName,
   oauthClientIdInput,
@@ -219,7 +219,8 @@ export function McpServerForm({
   saving: boolean;
   stdioEnabled: boolean;
   bots: Bot[];
-  assignmentsReady: boolean;
+  /** Whether the bot picker can be used: a new server needs the bots, an edit its assignments. */
+  accessReady: boolean;
   /** The organization a new server can be added for, when the member may do so. */
   organizationName: string | null;
   /** The name of the server an edited account belongs to, when this Space shows it. */
@@ -514,7 +515,8 @@ export function McpServerForm({
         <AgentAccessControl
           bots={bots}
           access={draft.access}
-          disabled={!assignmentsReady}
+          disabled={!accessReady}
+          withOneBot
           onChange={(access) => update({ access })}
         />
       )}
@@ -523,6 +525,7 @@ export function McpServerForm({
         className="w-full"
         disabled={
           saving ||
+          (!editing && !draft.organization && !accessReady) ||
           (draft.transport === "stdio" && duplicateNames.size > 0) ||
           (editing !== null &&
             !mcpHeaderEditValid(editing.headerKeys, draft.headerName, draft.headerValue))

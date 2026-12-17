@@ -334,12 +334,6 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   };
   const toolSources = page.getByTestId("tool-sources");
 
-  await addSource("MCP server");
-  await form.getByLabel("Name", { exact: true }).fill("Browser MCP");
-  await form.getByLabel("URL", { exact: true }).fill("https://mcp.example.test/mcp");
-  await form.getByRole("button", { name: "Verify and add", exact: true }).click();
-  await expect(toolSources.getByText(/MCP\s*https:\/\/mcp\.example\.test\/mcp/)).toBeVisible();
-
   await addSource("OpenAPI");
   await form.getByLabel("Name", { exact: true }).fill("Browser API");
   await form.getByLabel("URL", { exact: true }).fill("https://api.example.test/openapi.json");
@@ -357,14 +351,6 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await captureScreenshot(page, testInfo, "11c-executor-sign-in");
   await form.getByRole("button", { name: "Back", exact: true }).click();
 
-  // An Executor access token still connects as an ordinary MCP server.
-  await addSource("MCP server");
-  await form.getByLabel("Name", { exact: true }).fill("Executor");
-  await form.getByLabel("URL", { exact: true }).fill("https://executor.example.test/mcp");
-  await chooseOption(form.getByLabel("Authentication", { exact: true }), "Bearer token");
-  await form.getByLabel("Credential", { exact: true }).fill("fake-executor-browser-credential");
-  await form.getByRole("button", { name: "Verify and add", exact: true }).click();
-  await expect(toolSources.getByText(/MCP\s*https:\/\/executor\.example\.test\/mcp/)).toBeVisible();
   await captureScreenshot(page, testInfo, "11d-provider-emulators");
 
   await addSource("GraphQL");
@@ -383,7 +369,15 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   ).toHaveAccessibleDescription("Browser API");
   await captureScreenshot(page, testInfo, "02-graphql-installed");
 
-  await page.getByRole("button", { name: "Close integrations" }).click();
+  // The + menu's MCP server item opens the MCP servers form, where the bots that use it are chosen.
+  await addSource("MCP server");
+  await page.getByLabel("Server name", { exact: true }).fill("Browser MCP");
+  await page.getByLabel("Server URL", { exact: true }).fill("https://mcp.example.test/mcp");
+  await page.getByRole("button", { name: "Add server", exact: true }).click();
+  await expect(
+    page.getByTestId("mcp-server").getByText("Browser MCP", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await page.getByText("Chief").first().click();
   await openBotPanel(page);

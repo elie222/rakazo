@@ -5,7 +5,7 @@ import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement, ReactNode } from "react";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
@@ -230,14 +230,46 @@ beforeEach(() => {
   api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
 });
 
-function overlay(editServerId?: string, stdioEnabled = true, startAdding = false) {
+/** Keeps the add form in state the way the shell keeps it in the URL. */
+function Overlay({
+  editServerId,
+  stdioEnabled,
+  startAdding,
+  onAddingChange,
+}: {
+  editServerId?: string;
+  stdioEnabled: boolean;
+  startAdding: boolean;
+  onAddingChange?: (adding: boolean) => void;
+}) {
+  const [adding, setAdding] = useState(startAdding);
+  return (
+    <McpServersOverlay
+      editServerId={editServerId}
+      stdioEnabled={stdioEnabled}
+      adding={adding}
+      onAddingChange={(next) => {
+        setAdding(next);
+        onAddingChange?.(next);
+      }}
+      onClose={() => {}}
+    />
+  );
+}
+
+function overlay(
+  editServerId?: string,
+  stdioEnabled = true,
+  adding = false,
+  onAddingChange?: (adding: boolean) => void,
+) {
   return (
     <QueryClientProvider client={client}>
-      <McpServersOverlay
+      <Overlay
         editServerId={editServerId}
         stdioEnabled={stdioEnabled}
-        startAdding={startAdding}
-        onClose={() => {}}
+        startAdding={adding}
+        onAddingChange={onAddingChange}
       />
     </QueryClientProvider>
   );
@@ -619,9 +651,12 @@ it("points a server that cannot register a client at the client ID fields", asyn
     expect(button("Save")).toBeDefined();
     expect(advancedOpen()).toBe(true);
 
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>('button[aria-label="Back"]')?.click(),
-    );
+    const back = await vi.waitFor(() => {
+      const button = host.querySelector<HTMLButtonElement>('button[aria-label="Back"]');
+      expect(button).not.toBeNull();
+      return button;
+    });
+    await act(async () => back?.click());
     // The server now says why, and a sign-in that cannot work is no longer offered.
     await vi.waitFor(() =>
       expect(host.querySelector('[data-testid="mcp-health"]')?.textContent).toContain(
@@ -1156,6 +1191,32 @@ it("adds a server for chosen bots in one call that an older API refuses", async 
   }
 });
 
+it("lets a one-bot Space limit a new server to that bot, and waits for the bots first", async () => {
+  const created = { ...server("docs"), allBots: false } as McpServer;
+  mocks.list.mockReset().mockResolvedValue([]);
+  mocks.create.mockReset();
+  mocks.createForBots.mockReset().mockResolvedValue(created);
+  mocks.test.mockReset().mockResolvedValue(created);
+  let releaseBots: (bots: unknown[]) => void = () => {};
+  access.bots.mockReturnValue(new Promise((resolve) => (releaseBots = resolve)));
+  access.all.mockResolvedValue([]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const addServer = () =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === "Add server");
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(host.querySelector("#mcp-name")).not.toBeNull());
+    // Saving now would give every bot access before the choice can be made.
+    expect(addServer()?.disabled).toBe(true);
+    await act(async () => releaseBots([{ id: "bot_1", name: "Ada", color: "#F97316" }]));
+    await vi.waitFor(() => expect(addServer()?.disabled).toBe(false));
+    expect(host.textContent).toContain("All bots");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("shows an organization server the member cannot manage without its actions", async () => {
   mocks.list
     .mockReset()
@@ -1235,10 +1296,10 @@ it.each([
 
 it("opens straight to the add form when asked to, and to the list otherwise", async () => {
   mocks.list.mockReset().mockResolvedValue([server("docs")]);
-  const open = async (startAdding: boolean) => {
+  const open = async (adding: boolean) => {
     const host = document.createElement("div");
     const root = createRoot(host);
-    await act(async () => root.render(overlay(undefined, true, startAdding)));
+    await act(async () => root.render(overlay(undefined, true, adding)));
     await vi.waitFor(() =>
       expect(host.querySelector('#mcp-name, [data-testid="mcp-server"]')).not.toBeNull(),
     );
@@ -1248,6 +1309,26 @@ it("opens straight to the add form when asked to, and to the list otherwise", as
   };
   expect(await open(true)).toBe(true);
   expect(await open(false)).toBe(false);
+});
+
+it("tells its caller when the add form is left or asked for", async () => {
+  mocks.list.mockReset().mockResolvedValue([server("docs")]);
+  const onAddingChange = vi.fn();
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay(undefined, true, true, onAddingChange)));
+    await vi.waitFor(() => expect(host.querySelector("#mcp-name")).not.toBeNull());
+    const back = await vi.waitFor(() => {
+      const button = host.querySelector<HTMLButtonElement>('button[aria-label="Back"]');
+      expect(button).not.toBeNull();
+      return button;
+    });
+    await act(async () => back?.click());
+    expect(onAddingChange).toHaveBeenCalledWith(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
 
 it("shows the Redirect URI inside Advanced before a client ID is typed and links known issuers", async () => {

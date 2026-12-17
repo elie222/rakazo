@@ -83,21 +83,22 @@ export function McpServersOverlay({
   onClose,
   editServerId,
   stdioEnabled,
-  startAdding = false,
+  adding = false,
+  onAddingChange,
 }: {
   onClose: () => void;
   /** Opens with this server's form, as an import's setup checklist does. */
   editServerId?: string;
   /** Whether this deployment runs stdio servers. */
   stdioEnabled: boolean;
-  /** Opens with the add form, as the + menu's MCP server item does. */
-  startAdding?: boolean;
+  /** Whether the add form is open; the caller keeps it, so a reload or a link can open it. */
+  adding?: boolean;
+  onAddingChange?: (adding: boolean) => void;
 }) {
   const { t } = useLingui();
   const [editing, setEditing] = useState<McpServer | null>(null);
   const [toolView, setToolView] = useState<{ serverId: string; open: boolean } | null>(null);
   const toolViewFocus = useRef<HTMLButtonElement>(null);
-  const [adding, setAdding] = useState(startAdding);
   /** The server another account is being added to. */
   const [accountOf, setAccountOf] = useState<McpServer | null>(null);
   const [deleting, setDeleting] = useState<McpServer | null>(null);
@@ -220,7 +221,7 @@ export function McpServersOverlay({
 
   function resetForm() {
     setEditing(null);
-    setAdding(false);
+    if (adding) onAddingChange?.(false);
     setAccountOf(null);
     setDraft((current) =>
       emptyMcpServerDraft(stdioEnabled ? current.transport : "streamable_http"),
@@ -623,7 +624,7 @@ export function McpServersOverlay({
               size="sm"
               onClick={() => {
                 clearError();
-                setAdding(true);
+                onAddingChange?.(true);
               }}
             >
               <Plus />
@@ -653,7 +654,7 @@ export function McpServersOverlay({
             saving={saving}
             stdioEnabled={stdioEnabled}
             bots={bots}
-            assignmentsReady={assignmentsReady}
+            accessReady={editing ? assignmentsReady : botsQuery.isSuccess}
             organizationName={organizationName}
             accountOfName={servers.find((server) => server.id === editing?.accountOfId)?.name}
             oauthClientIdInput={oauthClientIdInput}

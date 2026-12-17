@@ -135,7 +135,12 @@ export function AppOverlays({
       {overlay?.kind === "mcp" ? (
         <McpServersOverlay
           editServerId={overlay.serverId}
-          startAdding={overlay.adding}
+          adding={overlay.adding}
+          onAddingChange={(adding) =>
+            setOverlay(
+              adding ? { kind: "mcp", adding } : { kind: "mcp", serverId: overlay.serverId },
+            )
+          }
           stdioEnabled={stdioEnabled}
           onClose={() => setOverlay(null)}
         />
