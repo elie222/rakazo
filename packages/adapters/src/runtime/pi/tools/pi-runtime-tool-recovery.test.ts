@@ -1,3 +1,11 @@
+import {
+  recoverySource,
+  ToolResultRecovery,
+} from "../../context/tool-result-recovery.js";
+import {
+  serializeTurnCheckpoint,
+  restoreTurnCheckpoint,
+} from "../../../runs/turn/turn-checkpoint.js";
 import type { Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
@@ -228,5 +236,83 @@ describe("recovering shortened connector results", () => {
     const reader = tools.find((tool) => tool.name === READ_TOOL_RESULT)!;
     const page = await reader.execute("read", { id, offset: JSON.stringify({ body }).length });
     expect(JSON.parse(firstText(page.content)).text).toContain('"api.key":"[redacted]"');
+  });
+});
+
+
+describe("quota checkpoint tool recovery", () => {
+  it("recovers omitted evidence through a newly registered reader without repeating the connector", async () => {
+    const evidence = "Unique evidence retained across quota suspension.";
+    const prefix = "Earlier independent observations. ".repeat(1000);
+    const body = prefix + evidence + "Later observations. ".repeat(1000);
+    const executeTool = vi.fn(async () => ({ body }));
+
+    const initialHost = hostFor(executeTool);
+    const initialTools = toAgentTools([connector], initialHost);
+    const result = await initialTools
+      .find((tool) => tool.name === connector.name)!
+      .execute("original", {});
+
+    const preview = firstText(result.content);
+    const id = /read_tool_result, id "([^"]+)"/.exec(preview)?.[1];
+
+    expect(id).toBeDefined();
+    expect(preview).not.toContain(evidence);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+
+    const serialized = serializeTurnCheckpoint({
+      version: 1,
+      provider: "test",
+      model: "test",
+      systemPrompt: "Recover evidence.",
+      pendingToolCallId: "",
+      quotaWait: true,
+      messages: [
+        {
+          role: "toolResult",
+          toolCallId: "original",
+          toolName: connector.name,
+          content: result.content,
+          isError: false,
+          timestamp: 1,
+        },
+      ],
+      toolResultRecovery: initialHost.toolResultRecovery!.snapshot(),
+    });
+
+    const restored = restoreTurnCheckpoint(serialized, {
+      provider: "test",
+      id: "test",
+    });
+
+    // Register the tools before restoring the store, as the runtime does.
+    const resumedHost = hostFor(executeTool);
+    const resumedTools = toAgentTools([connector], resumedHost);
+
+    resumedHost.toolResultRecovery = new ToolResultRecovery(
+      [],
+      restored.toolResultRecovery,
+      new Set([recoverySource(connector)]),
+    );
+
+    const reader = resumedTools.find((tool) => tool.name === READ_TOOL_RESULT)!;
+    const page = await reader.execute("recover", {
+      id,
+      offset: JSON.stringify({ body }).indexOf(evidence),
+    });
+
+    expect(JSON.parse(firstText(page.content)).text).toContain(evidence);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+
+    // A replacement connection must not inherit the previous result.
+    resumedHost.toolResultRecovery = new ToolResultRecovery(
+      [],
+      restored.toolResultRecovery,
+      new Set(),
+    );
+
+    const denied = await reader.execute("recover-denied", { id });
+    expect(JSON.parse(firstText(denied.content))).toHaveProperty("error");
+    expect(executeTool).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,5 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { sliceWellFormed, textBoundary } from "@rakazo/core";
 import { redactKeptToolText } from "../../integrations/connector-safety.js";
 import {
@@ -46,37 +47,109 @@ export function shortenToolResultPage(source: string, size: number): string | un
   }
 }
 
-/** One store per runtime invocation, shared by neither other agents nor resumed attempts. */
+/** Bind evidence to its originating tool and connection without saving route metadata. */
+export function recoverySource(tool: ConnectorTool): string {
+  return createHash("sha256")
+    .update(JSON.stringify([
+      tool.name,
+      tool.route?.connectorId ?? null,
+      tool.route?.connectionId ?? null,
+      tool.route?.resourceId ?? null,
+      tool.route?.toolName ?? null,
+    ]))
+    .digest("hex");
+}
+
+export interface ToolResultRecoverySnapshot {
+  version: 1;
+  entries: Array<{ id: string; text: string; source?: string }>;
+}
+
+/** One bounded recovery store per agent turn. */
 export class ToolResultRecovery {
   private readonly results = new Map<string, string>();
   private readonly ids = new Map<string, string>();
-  private readonly candidates = new Set<string>();
+  private readonly candidates = new Map<string, string | undefined>();
+  private readonly sources = new Map<string, string>();
   private bytes = 0;
 
-  constructor(private readonly secrets: readonly string[] = []) {}
-
-  offer(callId: string, text: string): void {
-    if (callId && text.length > 128 && text.length <= RESULT_MAX_BYTES) this.candidates.add(callId);
+  constructor(
+    private readonly secrets: readonly string[] = [],
+    snapshot?: ToolResultRecoverySnapshot,
+    allowedSources?: ReadonlySet<string>,
+  ) {
+    if (snapshot?.version !== 1 || !Array.isArray(snapshot.entries)) return;
+    for (const entry of snapshot.entries) {
+      if (
+        !entry ||
+        typeof entry.id !== "string" ||
+        !/^[A-Za-z0-9_-]{12}$/.test(entry.id) ||
+        typeof entry.text !== "string" ||
+        (entry.source !== undefined &&
+          (typeof entry.source !== "string" ||
+            !/^[a-f0-9]{64}$/.test(entry.source))) ||
+        (allowedSources !== undefined &&
+          (!entry.source || !allowedSources.has(entry.source))) ||
+        this.results.has(entry.id)
+      ) continue;
+      const safe = this.redact(entry.text);
+      const bytes = Math.max(
+        Buffer.byteLength(entry.text, "utf8"),
+        Buffer.byteLength(safe, "utf8"),
+      );
+      if (
+        bytes === 0 ||
+        bytes > RESULT_MAX_BYTES ||
+        this.bytes + bytes > ATTEMPT_MAX_BYTES
+      ) continue;
+      this.results.set(entry.id, safe);
+      if (entry.source) this.sources.set(entry.id, entry.source);
+      this.bytes += bytes;
+    }
   }
 
-  private retain(callId: string, text: string): void {
-    const bytes = Buffer.byteLength(text, "utf8");
-    if (bytes > RESULT_MAX_BYTES || this.bytes + bytes > ATTEMPT_MAX_BYTES) return;
-    const safe = redactKeptToolText(
+  private redact(text: string): string {
+    return redactKeptToolText(
       text,
       this.secrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)]),
     );
+  }
+
+  snapshot(): ToolResultRecoverySnapshot {
+    return {
+      version: 1,
+      entries: [...this.results].map(([id, text]) => ({
+        id,
+        text: this.redact(text),
+        ...(this.sources.has(id) ? { source: this.sources.get(id) } : {}),
+      })),
+    };
+  }
+
+  offer(callId: string, text: string, source?: string): void {
+    if (callId && text.length > 128 && text.length <= RESULT_MAX_BYTES)
+      this.candidates.set(callId, source);
+  }
+
+  private retain(callId: string, text: string, source?: string): void {
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > RESULT_MAX_BYTES || this.bytes + bytes > ATTEMPT_MAX_BYTES) return;
+    const safe = this.redact(text);
     const safeBytes = Buffer.byteLength(safe, "utf8");
     if (safeBytes > RESULT_MAX_BYTES || this.bytes + safeBytes > ATTEMPT_MAX_BYTES) return;
     const id = randomBytes(9).toString("base64url");
     this.results.set(id, safe);
+    if (source) this.sources.set(id, source);
     this.ids.set(callId, id);
     this.bytes += Math.max(bytes, safeBytes);
   }
 
   notice = (callId: string, shortenedFrom?: string): string | undefined => {
-    if (shortenedFrom !== undefined && this.candidates.delete(callId))
-      this.retain(callId, shortenedFrom);
+    if (shortenedFrom !== undefined && this.candidates.has(callId)) {
+      const source = this.candidates.get(callId);
+      this.candidates.delete(callId);
+      this.retain(callId, shortenedFrom, source);
+    }
     const id = this.ids.get(callId);
     return id === undefined ? undefined : toolResultRecoveryNotice(id);
   };

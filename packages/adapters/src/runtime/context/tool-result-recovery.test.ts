@@ -43,3 +43,97 @@ it("lets the bot recover from an offset beyond the retained text", () => {
   );
   expect(JSON.parse(recovery.read({ id })).text).toBe(text);
 });
+
+describe("recovery across runtime restoration", () => {
+  it("preserves recovery IDs and text across serialization", () => {
+    const original = new ToolResultRecovery();
+    const text = "Independent evidence. ".repeat(100);
+    original.offer("call", text);
+    const notice = original.notice("call", text);
+    const id = /id "([^"]+)"/.exec(notice ?? "")?.[1];
+
+    expect(id).toBeDefined();
+
+    const restored = new ToolResultRecovery(
+      [],
+      JSON.parse(JSON.stringify(original.snapshot())),
+    );
+
+    expect(JSON.parse(restored.read({ id })).text).toBe(text);
+  });
+
+  it("enforces the retention budget across restored attempts", () => {
+    const original = new ToolResultRecovery();
+    const text = "x".repeat(1_000_000);
+
+    for (const callId of ["one", "two", "three", "four"]) {
+      original.offer(callId, text);
+      expect(original.notice(callId, text)).toBeDefined();
+    }
+
+    const restored = new ToolResultRecovery([], original.snapshot());
+    restored.offer("five", text);
+
+    expect(restored.notice("five", text)).toBeUndefined();
+    expect(restored.snapshot().entries).toHaveLength(4);
+  });
+
+  it("ignores malformed and oversized restored entries", () => {
+    const restored = new ToolResultRecovery([], {
+      version: 1,
+      entries: [
+        { id: "invalid", text: "invalid identifier" },
+        { id: "abcdefghijkl", text: "x".repeat(1_000_001) },
+        { id: "mnopqrstuvwx", text: "valid evidence" },
+      ],
+    });
+
+    expect(restored.snapshot().entries).toEqual([
+      { id: "mnopqrstuvwx", text: "valid evidence" },
+    ]);
+  });
+});
+
+describe("restored recovery source isolation", () => {
+  it("only restores evidence from available sources", () => {
+    const original = new ToolResultRecovery();
+    const allowed = "a".repeat(64);
+    const removed = "b".repeat(64);
+    const text = "Independent evidence. ".repeat(100);
+
+    original.offer("allowed", text, allowed);
+    original.notice("allowed", text);
+
+    original.offer("removed", text, removed);
+    original.notice("removed", text);
+
+    original.offer("unbound", text);
+    original.notice("unbound", text);
+
+    const restored = new ToolResultRecovery(
+      [],
+      original.snapshot(),
+      new Set([allowed]),
+    );
+
+    expect(restored.snapshot().entries).toEqual(
+      original.snapshot().entries.filter((entry) => entry.source === allowed),
+    );
+  });
+
+  it("rejects all saved evidence when no sources remain available", () => {
+    const original = new ToolResultRecovery();
+    const text = "Independent evidence. ".repeat(100);
+
+    original.offer("call", text, "a".repeat(64));
+    original.notice("call", text);
+
+    const restored = new ToolResultRecovery(
+      [],
+      original.snapshot(),
+      new Set(),
+    );
+
+    expect(restored.snapshot().entries).toEqual([]);
+  });
+});

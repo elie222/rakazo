@@ -30,6 +30,7 @@ function fixture(
   reply?: { steeringRunId: string | null; messageRunId?: string },
   supportsImages = false,
   quotaCheck?: NonNullable<Parameters<typeof createRunExecutor>[0]["quotaCheck"]>,
+  connectorResult?: Record<string, unknown>,
 ) {
   const run = {
     id: "fixture-run",
@@ -342,6 +343,14 @@ function fixture(
       discoverTools: async () => [
         {
           name: toolName,
+          ...(connectorResult
+            ? {
+                route: {
+                  connectorId: "fixture-connector",
+                  toolName,
+                },
+              }
+            : {}),
           description: "Write the fixture",
           inputSchema: {
             type: "object",
@@ -352,7 +361,10 @@ function fixture(
       ],
       async *execute(call: { args: Record<string, unknown> }) {
         writes(call.args);
-        yield { type: "result", data: { ok: true, result: "fixture-approved-result" } };
+        yield {
+          type: "result",
+          data: connectorResult ?? { ok: true, result: "fixture-approved-result" },
+        };
       },
     },
     sandbox: {
@@ -1425,6 +1437,125 @@ describe("executor quota recovery", () => {
         expect.objectContaining({ outcome: "completed" }),
       );
       expect(state.effects.some((effect) => effect.kind === "runtime_checkpoint")).toBe(false);
+    } finally {
+      await model.close();
+    }
+  });
+
+  it("recovers shortened connector evidence after quota handback without repeating the call", async () => {
+    const evidence = "unique-durable-quota-evidence";
+    const prefix = "Earlier observations. ".repeat(1500);
+    const body = prefix + evidence + "Later observations. ".repeat(1500);
+    let recoveryId: string | undefined;
+    let recoveryOffset = 0;
+
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect() {},
+          response: {
+            type: "tool",
+            id: "original-evidence-call",
+            name: "fixture_write",
+            arguments: { content: "Return evidence" },
+          },
+        },
+        {
+          expect(request) {
+            const messages = JSON.stringify(request.messages);
+            const original = request.messages.find(
+              (message) => message.tool_call_id === "original-evidence-call",
+            );
+            expect(original).toBeDefined();
+            recoveryId = /read_tool_result, id "([A-Za-z0-9_-]{12})"/.exec(
+              String(original?.content),
+            )?.[1];
+            expect(recoveryId).toBeDefined();
+            expect(messages).not.toContain(evidence);
+          },
+          response: {
+            type: "error",
+            status: 429,
+            message: "You have reached your ChatGPT usage limit.",
+          },
+        },
+        {
+          expect(request) {
+            expect(JSON.stringify(request.messages)).toContain(recoveryId);
+            expect(JSON.stringify(request.messages)).not.toContain(evidence);
+          },
+          response: () => ({
+            type: "tool",
+            id: "recover-evidence-call",
+            name: "read_tool_result",
+            arguments: { id: recoveryId!, offset: recoveryOffset },
+          }),
+        },
+        {
+          expect(request) {
+            const recovered = request.messages.filter(
+              (message) => message.tool_call_id === "recover-evidence-call",
+            );
+            expect(recovered).toHaveLength(1);
+            expect(JSON.stringify(recovered)).toContain(evidence);
+          },
+          response: { type: "text", text: "Recovered evidence successfully." },
+        },
+      ],
+    });
+
+    try {
+      const state = fixture(
+        { ...model.model, resumeOnQuotaExhaustion: true },
+        false,
+        "fixture_write",
+        false,
+        undefined,
+        false,
+        undefined,
+        { body },
+      );
+      state.run.trigger = "user";
+
+      await state.executor.continueRun(state.run.id, "fixture-worker");
+
+      expect(state.run.status).toBe("queued");
+      expect(state.writes).toHaveBeenCalledTimes(1);
+      expect(model.requests).toHaveLength(2);
+
+      const checkpoint = state.effects.find(
+        (effect) => effect.kind === "runtime_checkpoint",
+      );
+      expect(checkpoint).toBeDefined();
+
+      const saved = JSON.parse(String(checkpoint!.result));
+      expect(saved.quotaWait).toBe(true);
+      const entry = saved.toolResultRecovery?.entries.find(
+        (entry: { id: string }) => entry.id === recoveryId,
+      );
+      expect(entry).toBeDefined();
+      expect(entry.text).toContain(evidence);
+
+      recoveryOffset = entry.text.indexOf(evidence);
+
+      saved.quotaSchedule = {
+        startedAt: Date.now() - 2 * 60 * 60_000,
+        retryAt: Date.now() - 60 * 60_000,
+      };
+      checkpoint!.result = JSON.stringify(saved);
+      state.run.wakeAt = new Date(0);
+
+      await state.executor.continueRun(state.run.id, "replacement-worker");
+
+      model.assertComplete();
+      expect(state.writes).toHaveBeenCalledTimes(1);
+      expect(state.finalizeRun).toHaveBeenCalledOnce();
+      expect(state.finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+      expect(state.effects.some(
+        (effect) => effect.kind === "runtime_checkpoint",
+      )).toBe(false);
     } finally {
       await model.close();
     }

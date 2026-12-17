@@ -7,8 +7,10 @@ import { TRANSCRIPT_RESULT_OMITTED } from "../../meetings/meeting-chat.prompt.js
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import {
   expireToolResultNotice,
+  toolResultRecoveryId,
   TOOL_RESULT_UNAVAILABLE,
 } from "../../runtime/context/tool-result-recovery.prompt.js";
+import { ToolResultRecovery, type ToolResultRecoverySnapshot } from "../../runtime/context/tool-result-recovery.js";
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
 import { withoutThinkingFrom } from "../../runtime/thinking-signatures.js";
 import {
@@ -56,6 +58,8 @@ export interface TurnCheckpoint {
   backupModel?: TurnModelSelection;
   /** The active model was suspended until its provider quota replenishes. */
   quotaWait?: true;
+  /** Bounded text evidence retained across quota suspensions. */
+  toolResultRecovery?: ToolResultRecoverySnapshot;
   /** Deadline and start of the current quota suspension, independent of scheduler wakeups. */
   quotaSchedule?: { retryAt: number; startedAt: number };
   provider: string;
@@ -84,11 +88,45 @@ export interface TurnCheckpoint {
   executionMode?: "parallel" | "sequential";
 }
 
+function checkpointRecovery(
+  checkpoint: TurnCheckpoint,
+  secrets: readonly string[] = [],
+): ToolResultRecoverySnapshot | undefined {
+  if (!checkpoint.quotaWait || !checkpoint.toolResultRecovery) return undefined;
+  const referenced = new Set<string>();
+  for (const message of checkpoint.messages) {
+    if (
+      message.role !== "toolResult" ||
+      message.toolName === READ_MEETING_TRANSCRIPT ||
+      message.toolName === READ_TOOL_RESULT ||
+      message.toolName === "get_current_location"
+    ) continue;
+    for (const part of message.content) {
+      if (part.type !== "text") continue;
+      const id = toolResultRecoveryId(part.text);
+      if (id) referenced.add(id);
+    }
+  }
+  const entries = new ToolResultRecovery(secrets, checkpoint.toolResultRecovery)
+    .snapshot()
+    .entries.filter((entry) => referenced.has(entry.id));
+  return entries.length ? { version: 1, entries } : undefined;
+}
+
 export function serializeTurnCheckpoint(
   checkpoint: TurnCheckpoint,
   coordinates?: string[],
 ): string {
-  const sanitized = checkpoint.messages.map(withoutSavedToolEvidence);
+  checkpoint = {
+    ...checkpoint,
+    toolResultRecovery: checkpointRecovery(checkpoint, coordinates),
+  };
+  const retainedIds = new Set(
+    checkpoint.toolResultRecovery?.entries.map((entry) => entry.id),
+  );
+  const sanitized = checkpoint.messages.map((message) =>
+    sanitizeSavedToolEvidence(message, retainedIds),
+  );
   if (!coordinates?.length) return JSON.stringify({ ...checkpoint, messages: sanitized });
 
   // Redaction can change both a signed block and the conversation prefix it authenticates.
@@ -152,6 +190,13 @@ export function serializeTurnCheckpoint(
 
 /** Keep the wire result paired with its call without saving the evidence the tool read. */
 export function withoutSavedToolEvidence<T extends AgentMessage>(message: T): T {
+  return sanitizeSavedToolEvidence(message);
+}
+
+export function sanitizeSavedToolEvidence<T extends AgentMessage>(
+  message: T,
+  retainedIds?: ReadonlySet<string>,
+): T {
   if (message.role !== "toolResult") return message;
   const note =
     message.toolName === READ_MEETING_TRANSCRIPT
@@ -162,6 +207,8 @@ export function withoutSavedToolEvidence<T extends AgentMessage>(message: T): T 
   if (!note) {
     const content = message.content.map((part) => {
       if (part.type !== "text") return part;
+      const id = toolResultRecoveryId(part.text);
+      if (id && retainedIds?.has(id)) return part;
       const text = expireToolResultNotice(part.text);
       return text === part.text ? part : { ...part, text };
     });
@@ -200,7 +247,13 @@ export function restoreTurnCheckpoint(
   ) {
     throw new Error("Unsupported turn checkpoint");
   }
-  const messages = checkpoint.messages.map(withoutSavedToolEvidence);
+  checkpoint.toolResultRecovery = checkpointRecovery(checkpoint);
+  const retainedIds = new Set(
+    checkpoint.toolResultRecovery?.entries.map((entry) => entry.id),
+  );
+  const messages = checkpoint.messages.map((message) =>
+    sanitizeSavedToolEvidence(message, retainedIds),
+  );
   const interrupted = messages.at(-1);
   while (messages.at(-1)?.role === "assistant") {
     const tail = messages.at(-1)!;

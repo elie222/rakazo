@@ -37,7 +37,7 @@ import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
-import { ToolResultRecovery } from "../../context/tool-result-recovery.js";
+import { recoverySource, ToolResultRecovery } from "../../context/tool-result-recovery.js";
 import {
   READ_TOOL_RESULT,
   readToolResult,
@@ -88,6 +88,11 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
 }
 
 function supportsResultRecovery(tool: ConnectorTool) {
+  if (
+    tool.name === READ_TOOL_RESULT ||
+    tool.name === "read_meeting_transcript" ||
+    tool.name === "get_current_location"
+  ) return false;
   return (
     !!tool.route ||
     tool.name === "read_note" ||
@@ -99,7 +104,7 @@ function supportsResultRecovery(tool: ConnectorTool) {
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
   const { listed, deferred } = partitionTools(toolDefs);
   if (toolDefs.some(supportsResultRecovery))
-    host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
+    host.toolResultRecovery ??= new ToolResultRecovery(host.request.secrets);
   const named = namedAgentTools(listed, deferred);
   const listedByExposedName = named.map(({ tool, name }) => ({ ...tool, name }));
   const tools = named.map(({ tool, name }) =>
@@ -578,7 +583,7 @@ function toAgentTool(
                 const offerRecovery =
                   recovery &&
                   ((text: string, shortening: boolean) => {
-                    recovery.offer(toolCallId, text);
+                    recovery.offer(toolCallId, text, recoverySource(tool));
                     return shortening ? recovery.notice(toolCallId, text) : undefined;
                   });
                 if (agentResult) {

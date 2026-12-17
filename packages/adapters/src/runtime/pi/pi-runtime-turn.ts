@@ -19,10 +19,13 @@ import {
 import { runToolCallIds } from "../../runs/turn/tool-call-ids.js";
 import {
   restoreTurnCheckpoint,
+  sanitizeSavedToolEvidence,
   unresolvedTurnCheckpointCalls,
   withoutSavedToolEvidence,
 } from "../../runs/turn/turn-checkpoint.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
+import { recoverySource, ToolResultRecovery } from "../context/tool-result-recovery.js";
+import { withoutThinkingFrom } from "../thinking-signatures.js";
 import { fallbackSystemPrompt, withInitialSteering } from "../runtime.prompt.js";
 import { sanitizeError } from "./pi-runtime-errors.js";
 import {
@@ -74,6 +77,23 @@ export async function preparePiTurn(
   const restored = request.turnCheckpoint
     ? restoreTurnCheckpoint(request.turnCheckpoint, host.activeModel.model)
     : undefined;
+  if (restored?.quotaWait && restored.toolResultRecovery) {
+    host.toolResultRecovery = new ToolResultRecovery(
+      request.secrets,
+      restored.toolResultRecovery,
+      new Set(toolDefs.map(recoverySource)),
+    );
+    restored.toolResultRecovery = host.toolResultRecovery.snapshot();
+    const retainedIds = new Set(
+      restored.toolResultRecovery.entries.map((entry) => entry.id),
+    );
+    const messages = restored.messages.map((message) =>
+      sanitizeSavedToolEvidence(message, retainedIds),
+    );
+    if (messages.some((message, index) => message !== restored.messages[index])) {
+      restored.messages = withoutThinkingFrom(messages, 0);
+    }
+  }
   if (restored?.foundConnectorTools)
     host.foundConnectorTools = new Map(restored.foundConnectorTools);
   const history =

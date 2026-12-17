@@ -1,3 +1,4 @@
+import type { TurnCheckpoint as RecoveryCheckpoint } from "./turn-checkpoint.js";
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { locationSecrets } from "@rakazo/core";
@@ -473,5 +474,107 @@ describe("turn checkpoint", () => {
     );
     expect(screenshots).toHaveLength(1);
     expect(screenshots[0]).toMatchObject({ toolCallId: "shot-2" });
+  });
+});
+
+
+describe("durable quota recovery evidence", () => {
+  const id = "abcdefghijkl";
+  const notice = `[Rakazo shortened this result. Read it with read_tool_result, id "${id}".]`;
+  const evidence = "Original independent evidence.";
+
+  function recoveryCheckpoint(
+    toolName = "read_note",
+    quotaWait: true | undefined = true,
+  ): RecoveryCheckpoint {
+    return {
+      version: 1,
+      provider: "test",
+      model: "test",
+      systemPrompt: "Test instructions",
+      pendingToolCallId: "",
+      quotaWait,
+      messages: [
+        {
+          role: "toolResult",
+          toolCallId: "call",
+          toolName,
+          content: [{ type: "text", text: notice }],
+          isError: false,
+          timestamp: 1,
+        },
+      ],
+      toolResultRecovery: {
+        version: 1,
+        entries: [
+          { id, text: evidence },
+          { id: "mnopqrstuvwx", text: "Unreferenced evidence" },
+        ],
+      },
+    };
+  }
+
+  it("preserves referenced evidence across consecutive quota suspensions", () => {
+    let checkpoint = recoveryCheckpoint();
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const serialized = serializeTurnCheckpoint(checkpoint);
+      checkpoint = restoreTurnCheckpoint(serialized, {
+        provider: "test",
+        id: "test",
+      });
+
+      expect(checkpoint.toolResultRecovery?.entries).toEqual([
+        { id, text: evidence },
+      ]);
+      expect(checkpoint.messages[0]?.content).toEqual([
+        { type: "text", text: notice },
+      ]);
+      expect(serialized).not.toContain("Unreferenced evidence");
+    }
+  });
+
+  it.each([
+    "read_meeting_transcript",
+    "get_current_location",
+    "read_tool_result",
+  ])("does not persist recovery evidence for %s", (toolName) => {
+    const serialized = serializeTurnCheckpoint(recoveryCheckpoint(toolName));
+    const saved = JSON.parse(serialized);
+
+    expect(saved.toolResultRecovery).toBeUndefined();
+    expect(serialized).not.toContain(evidence);
+  });
+
+  it("does not persist recovery evidence in ordinary checkpoints", () => {
+    const checkpoint = recoveryCheckpoint();
+    delete checkpoint.quotaWait;
+
+    const serialized = serializeTurnCheckpoint(checkpoint);
+    expect(JSON.parse(serialized).toolResultRecovery).toBeUndefined();
+    expect(serialized).not.toContain(evidence);
+    expect(serialized).not.toContain(notice);
+  });
+
+  it("redacts newly discovered secrets from retained evidence", () => {
+    const checkpoint = recoveryCheckpoint();
+    const secret = "51.123456789";
+
+    checkpoint.toolResultRecovery!.entries[0]!.text =
+      `Sensitive coordinate: ${secret}`;
+
+    const serialized = serializeTurnCheckpoint(checkpoint, [secret]);
+    expect(serialized).not.toContain(secret);
+    expect(JSON.parse(serialized).toolResultRecovery?.entries[0]?.id).toBe(id);
+  });
+
+  it("expires references whose recovery evidence is missing", () => {
+    const checkpoint = recoveryCheckpoint();
+    delete checkpoint.toolResultRecovery;
+
+    const serialized = serializeTurnCheckpoint(checkpoint);
+
+    expect(serialized).not.toContain(notice);
+    expect(serialized).toContain("now unavailable");
   });
 });
