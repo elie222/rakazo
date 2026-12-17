@@ -493,19 +493,23 @@ describePostgres("local computer resources (PostgreSQL)", () => {
   });
 
   it.each(["error", "quarantined"])(
-    "charges a retained local VM in %s until cleanup",
+    "charges retained local memory in %s until cleanup",
     async (state) => {
       const host = 8 * 1024 ** 3;
       try {
         await resetMemoryFixtures();
         await setMemory(foreignComputer, state, 6, "local-vm", "vm-retained");
         await memoryRefusal(teamComputer, 2, host);
-        await setMemory(foreignComputer, state, 6);
-        await memoryRefusal(teamComputer, 2, host);
         await setMemory(foreignComputer, "suspended", 6);
         await setMemory(dedicatedComputer, state, null, "local-vm", "vm-no-charge");
-        await setMemory(memberComputer, state, 6, "docker", "other-provider");
+        await setMemory(memberComputer, state, null, "docker", "other-provider");
         await setMemory(archivedComputer, "stopped", 6, "local-vm", "vm-stopped");
+        await assertMemory(teamComputer, 6, host);
+
+        // A failed reclaim keeps its claim after a provider switch changed the row's kind.
+        await setMemory(memberComputer, state, 8, "docker", "other-provider");
+        await memoryRefusal(teamComputer, 2, host);
+        await setMemory(memberComputer, state, null, "docker", "other-provider");
         await assertMemory(teamComputer, 6, host);
       } finally {
         await resetMemoryFixtures();

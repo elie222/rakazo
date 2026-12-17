@@ -29,6 +29,7 @@ import {
   sandboxKindCapabilities,
   scheduleComputerSleep,
   screenLeaseIdForRun,
+  signalComputerStop,
   sleepDeferReason,
   toComputerRef,
   touchRunningComputer,
@@ -347,6 +348,10 @@ export function computerRoutes(ctx: RouterContext) {
             gone || paused ? "gone" : "stopped",
           );
           await endTeachingWithLease(deps, context.actor.spaceId, controlLeaseId);
+          await signalComputerStop(deps.events, {
+            kind: bot.computer.kind,
+            spaceId: context.actor.spaceId,
+          });
         } catch (error) {
           // A failed save, or a stop the provider put off, leaves the computer up: hand it back
           // to idle sleep and metering instead of hiding it as an error.

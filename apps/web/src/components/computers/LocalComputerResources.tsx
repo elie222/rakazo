@@ -7,6 +7,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useId, useState } from "react";
+import { GLOBAL_LOCAL_RESOURCES_KEY } from "../../lib/computers/local-resources";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { Notice } from "../Notice";
@@ -16,9 +17,6 @@ type BotLocalResourcesState = {
   defaults: LocalComputerResources;
   override: LocalComputerResources | null;
 };
-
-const LOCAL_RESOURCES_KEY = "localResources";
-const GLOBAL_KEY = [LOCAL_RESOURCES_KEY, "global"] as const;
 
 /** Warn once local computers reserve, or would reserve after a restart, this much host memory. */
 const CAPACITY_WARNING_RATIO = 0.8;
@@ -91,7 +89,8 @@ function LocalResourcesLoadError({
 export function globalLocalResourcesQuery() {
   const computer = desktopBridge()?.computer;
   return queryOptions({
-    queryKey: GLOBAL_KEY,
+    queryKey: GLOBAL_LOCAL_RESOURCES_KEY,
+    refetchOnWindowFocus: "always",
     queryFn: async (): Promise<LocalComputerResourcesState | null> =>
       (await computer?.localResources?.({})) ?? null,
     enabled: typeof computer?.localResources === "function",
@@ -237,7 +236,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
       await rememberBotResources(queryClient, props.queryKey, resources);
       return { previous, effective };
     },
-    stale: [...(props.scope === "bot" ? [props.queryKey] : []), GLOBAL_KEY],
+    stale: [...(props.scope === "bot" ? [props.queryKey] : []), GLOBAL_LOCAL_RESOURCES_KEY],
     onSaved: async (outcome) => {
       if (
         outcome.effective.memoryGb !== outcome.previous.memoryGb ||

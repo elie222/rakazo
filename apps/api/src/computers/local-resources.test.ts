@@ -338,56 +338,65 @@ describe("native local computer resource defaults", () => {
     expect(await saved.json()).toEqual(expectedState(otherDefaults, counts));
   });
 
-  it("reserves actual snapshots across failed cleanup, suspension and kind-changing boots despite settings changes", async () => {
+  it("reserves actual snapshots across failed cleanup, reclaim and kind-changing boots until cleared", async () => {
     const sizing = { cpus: 3, memoryGb: 2.5 };
     const customOverride: LocalComputerResources = { ...otherDefaults, memoryGb: 2.5 };
-    const f = fixture({
-      sizing,
-      storedDefaults: savedDefaults,
-      computers: [
-        { scope: "team", state: "running", kind: "local-vm", localMemoryGb: 6 },
-        {
-          scope: "team",
-          state: "running",
-          kind: "local-vm",
-          bot: { id: "bot-legacy" },
-        },
-        { scope: "team", state: "booting", kind: "docker", localMemoryGb: 2.5 },
-        {
-          scope: "dedicated",
-          state: "suspending",
-          kind: "local-vm",
-          localMemoryGb: 8,
-          bot: { id: "bot-suspending", localResources: customOverride },
-        },
-        {
-          scope: "dedicated",
-          state: "running",
-          kind: "local-vm",
-          localMemoryGb: 6,
-          bot: { id: "bot-running", localResources: customOverride },
-        },
-        {
-          scope: "team",
-          state: "error",
-          kind: "local-vm",
-          localMemoryGb: 6,
-        },
-        {
-          scope: "dedicated",
-          state: "quarantined",
-          kind: "local-vm",
-          localMemoryGb: 8,
-          bot: { id: "bot-isolated", localResources: customOverride },
-        },
-        { scope: "team", state: "suspended", kind: "local-vm", localMemoryGb: 8 },
-        { scope: "team", state: "running", kind: "docker", localMemoryGb: 8 },
-      ],
-    });
-    const counts = { inheritedCount: 3, overriddenMemoryGb: 3, reservedMemoryGb: 40 };
+    const failedReclaim: ComputerRow = {
+      scope: "team",
+      state: "error",
+      kind: "docker",
+      localMemoryGb: 8,
+    };
+    const computers: ComputerRow[] = [
+      { scope: "team", state: "running", kind: "local-vm", localMemoryGb: 6 },
+      {
+        scope: "team",
+        state: "running",
+        kind: "local-vm",
+        bot: { id: "bot-legacy" },
+      },
+      { scope: "team", state: "booting", kind: "docker", localMemoryGb: 2.5 },
+      {
+        scope: "dedicated",
+        state: "suspending",
+        kind: "local-vm",
+        localMemoryGb: 8,
+        bot: { id: "bot-suspending", localResources: customOverride },
+      },
+      {
+        scope: "dedicated",
+        state: "running",
+        kind: "local-vm",
+        localMemoryGb: 6,
+        bot: { id: "bot-running", localResources: customOverride },
+      },
+      {
+        scope: "team",
+        state: "error",
+        kind: "local-vm",
+        localMemoryGb: 6,
+      },
+      {
+        scope: "dedicated",
+        state: "quarantined",
+        kind: "local-vm",
+        localMemoryGb: 8,
+        bot: { id: "bot-isolated", localResources: customOverride },
+      },
+      failedReclaim,
+      { scope: "team", state: "quarantined", kind: "docker" },
+      { scope: "team", state: "suspended", kind: "local-vm", localMemoryGb: 8 },
+      { scope: "team", state: "running", kind: "docker", localMemoryGb: 8 },
+    ];
+    const f = fixture({ sizing, storedDefaults: savedDefaults, computers });
+    const counts = { inheritedCount: 3, overriddenMemoryGb: 3, reservedMemoryGb: 48 };
     expect(await (await f.request("{}")).json()).toEqual(expectedState(savedDefaults, counts));
     const saved = await f.request(JSON.stringify({ resources: otherDefaults }));
     expect(saved.status).toBe(200);
     expect(await saved.json()).toEqual(expectedState(otherDefaults, counts));
+    failedReclaim.localMemoryGb = null;
+    expect(await (await f.request("{}")).json()).toEqual(
+      expectedState(otherDefaults, { ...counts, reservedMemoryGb: 40 }),
+    );
   });
 });

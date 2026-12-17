@@ -5,6 +5,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { recordComputerRunEnd } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
+import { signalComputerStop } from "../computer-status-events.js";
 import { isSandboxGoneError } from "../sandbox/sandbox-errors.js";
 import { toComputerRef } from "./computer-support.js";
 
@@ -56,7 +57,11 @@ export async function clearInactiveUserComputerControl(
 /** Revoke provider screen control. Gone sandbox ⇒ already released; drop the stranded ref
  * unless clearGoneRef: false (mid-replacement still names that ref for activation CAS). */
 export async function revokeScreenControl(
-  deps: { prisma: PrismaClient; sandbox: SandboxProvider | undefined },
+  deps: {
+    prisma: PrismaClient;
+    sandbox: SandboxProvider | undefined;
+    events?: Pick<ThreadEvents, "publishSpaceChange">;
+  },
   computer: {
     id: string;
     homeKey: string;
@@ -86,7 +91,10 @@ export async function revokeScreenControl(
       },
       data: stoppedComputer({ machine: "gone", control: "keep" }),
     });
-    if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
+    if (cleared.count === 1) {
+      await signalComputerStop(deps.events, { kind: computer.kind, spaceId: context.spaceId });
+      await recordComputerRunEnd(deps.prisma, computer, "gone");
+    }
   }
 }
 

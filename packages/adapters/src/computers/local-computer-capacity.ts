@@ -1,7 +1,12 @@
 import { totalmem } from "node:os";
 import type { LocalComputerSizing } from "@rakazo/adapter-kit";
-import { DEFAULT_LOCAL_COMPUTER_RESOURCES } from "@rakazo/contracts";
-import { assertLocalComputerMemoryAvailable, readLocalComputerResources } from "@rakazo/db";
+import { COMPUTER_HOST_SWITCH_ERROR, DEFAULT_LOCAL_COMPUTER_RESOURCES } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
+import {
+  assertLocalComputerMemoryAvailable,
+  holdsLocalComputerMemory,
+  readLocalComputerResources,
+} from "@rakazo/db";
 import type { ComputerLifecycleDeps } from "./computer-replacement.js";
 import { sandboxKindCapabilities, sandboxKindsWhere } from "./sandbox/sandbox-kind-capabilities.js";
 
@@ -23,6 +28,21 @@ interface ResolvedComputerStartCapacity {
     legacyMemoryGb: number;
     assertMemory: () => Promise<void>;
   };
+}
+
+/** A switch would overwrite the only handle that can save and stop the previous VM. */
+export function assertComputerHostSwitchAllowed(
+  computer: { state: string; kind: string; localMemoryGb: number | null },
+  provisionKind: string,
+): void {
+  if (sandboxKindCapabilities(provisionKind).localResources) return;
+  if (
+    holdsLocalComputerMemory(
+      computer,
+      sandboxKindCapabilities(computer.kind).localResources === true,
+    )
+  )
+    throw new ClientError("CONFLICT", COMPUTER_HOST_SWITCH_ERROR);
 }
 
 /**

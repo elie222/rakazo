@@ -38,7 +38,7 @@ import {
   toComputerRef,
 } from "./computer-lifecycle.js";
 import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
-import { announceComputerStatus } from "./computer-status-events.js";
+import { announceComputerStatus, signalComputerStop } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import {
@@ -637,10 +637,10 @@ export async function sleepComputerIfIdle(
       where: ownClaim,
       data: stoppedComputer({ machine: "gone", control: "release" }),
     });
-    if (cleared.count === 1) {
-      await recordComputerRunEnd(deps.prisma, computer, "gone");
-      await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
-    }
+    if (cleared.count !== 1) return;
+    await signalComputerStop(deps.events, computer);
+    await recordComputerRunEnd(deps.prisma, computer, "gone");
+    await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
   };
   // Read beside the save so the warning and the next run's note show what the last run left,
   // including when the save fails because build output outgrew it.

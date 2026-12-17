@@ -14,26 +14,29 @@ type LocalResourcesDb = Pick<PrismaClient, "deploymentSettings" | "bot">;
 type LocalMemoryDb = Pick<PrismaClient, "computer">;
 type LocalComputerSizing = Pick<LocalComputerResources, "memoryGb" | "cpus">;
 
-const ACTIVE_COMPUTER_STATES = ["running", "booting", "suspending"] as const;
+const ACTIVE_COMPUTER_STATES: readonly string[] = ["running", "booting", "suspending"];
+const RESERVED_COMPUTER_STATES: readonly string[] = ["booting", "error", "quarantined"];
 
-/**
- * Local rows that may still hold host memory: active VMs, suspending guests, booting rows whose
- * kind has not caught up, and failed-cleanup rows with a recorded local guest.
- */
+/** A local start can leave a reservation before the row records its new kind or provider ref. */
+export function holdsLocalComputerMemory(
+  computer: { state: string; localMemoryGb: number | null },
+  localKind: boolean,
+): boolean {
+  return (
+    (localKind && ACTIVE_COMPUTER_STATES.includes(computer.state)) ||
+    (computer.localMemoryGb != null && RESERVED_COMPUTER_STATES.includes(computer.state))
+  );
+}
+
+/** Match the reservations in holdsLocalComputerMemory across all Spaces. */
 export function activeLocalComputerMemoryWhere(
   localKinds: readonly string[],
 ): Prisma.ComputerWhereInput {
   return {
     OR: [
+      // Active rows with no memory snapshot charge the legacy memory by kind.
       { state: { in: [...ACTIVE_COMPUTER_STATES] }, kind: { in: [...localKinds] } },
-      // A booting row may still carry its old kind while its claim reserves local memory.
-      { state: "booting", localMemoryGb: { not: null } },
-      // A crash can leave a guest behind before its provider reference was saved.
-      {
-        state: { in: ["error", "quarantined"] },
-        kind: { in: [...localKinds] },
-        localMemoryGb: { not: null },
-      },
+      { state: { in: [...RESERVED_COMPUTER_STATES] }, localMemoryGb: { not: null } },
     ],
   };
 }

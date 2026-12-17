@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { AdapterContext, ComputerRef, JobPublisher, PortableFile } from "@rakazo/adapter-kit";
 import { SandboxDamagedError, SandboxRateLimitError } from "@rakazo/adapter-kit";
@@ -14,6 +15,7 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  computerScopeKey,
   createDb,
   createThreadEvents,
   reconcileComputerRuns,
@@ -171,8 +173,31 @@ describePostgres("computer stop (PostgreSQL)", () => {
     const staleRead = (change: () => Promise<unknown>) => {
       afterRead = change;
     };
-    return { id, computer, sandbox, enqueue, jobs, stop, boot, staleRead };
+    return { id, computer, sandbox, enqueue, jobs, stop, boot, staleRead, router, actor, bot };
   }
+
+  it.each(["archive", "team"] as const)(
+    "keeps a local VM reservation after failed cleanup when changing the bot (%s)",
+    async (action) => {
+      const { actor, bot, computer, router } = await runningComputer();
+      await system.computer.update({
+        where: { id: computer.id },
+        data: {
+          scopeKey: computerScopeKey({ ...actor, mode: "dedicated", botId: bot.id }),
+          scope: "dedicated",
+          kind: "local-vm",
+          state: "error",
+          localMemoryGb: 8,
+        },
+      });
+      const client = createRouterClient(router, { context: { actor } });
+      if (action === "archive") await client.bots.archive({ botId: bot.id });
+      else await client.bots.setComputer({ botId: bot.id, mode: "team" });
+      const saved = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+      expect(saved).toMatchObject({ state: "error", localMemoryGb: 8 });
+      expect(saved.providerRef).toBeTruthy();
+    },
+  );
 
   it.each([
     { when: "its save fails", saveError: new Error("export failed"), stops: false },

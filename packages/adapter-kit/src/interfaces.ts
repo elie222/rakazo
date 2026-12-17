@@ -163,6 +163,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
       homePath: string;
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
+      /** The provider checked for this start. Refuse a change before creating a guest. */
+      expectedProvisionKind?: string;
       /**
        * When the saved workspace a replacement would restore was read from the computer. A
        * provider that can only bring `providerRef` back from an older snapshot of its own

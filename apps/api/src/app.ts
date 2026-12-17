@@ -436,6 +436,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   // tears down the same bots, computers, meetings and secrets.
   const spaceDeletionDeps: SpaceDeletionDeps = {
     prisma,
+    events,
     sandbox,
     home,
     jobs,

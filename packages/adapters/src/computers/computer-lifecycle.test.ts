@@ -19,10 +19,17 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { LocalComputerResources } from "@rakazo/contracts";
+import { COMPUTER_HOST_SWITCH_ERROR } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type * as Db from "@rakazo/db";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { clearThread, computerLeaseTopic, computerServesBot, planComputerStart } from "@rakazo/db";
+import {
+  clearThread,
+  computerLeaseTopic,
+  computerServesBot,
+  deploymentModelChangesScope,
+  planComputerStart,
+} from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -42,6 +49,7 @@ import {
 } from "./computer-lifecycle.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { assertComputerStartCapacity } from "./local-computer-capacity.js";
+import { HostAwareSandbox } from "./sandbox/host-aware-sandbox.js";
 import {
   SandboxPausedError,
   SandboxUnsafeStopError,
@@ -86,6 +94,7 @@ function localComputerHarness(
     localSizing?: { memoryGb: number; cpus: number };
     activeComputers?: Array<{ localMemoryGb: number | null }>;
     stateful?: boolean;
+    hostAware?: { hostEnabled: () => boolean | Promise<boolean> };
     row?: Partial<{
       state: string;
       scope: string;
@@ -163,27 +172,44 @@ function localComputerHarness(
   const stop = vi.fn().mockResolvedValue(undefined);
   const releaseScreen = vi.fn().mockResolvedValue(undefined);
   const exportWorkspace = vi.fn(async function* () {});
-  const sandbox = {
-    describe: () => ({
-      id: kind,
-      ...(options.localSizing ? { capabilities: { localSizing: options.localSizing } } : {}),
-    }),
-    provision,
-    prepare,
-    async *execute() {
-      yield { type: "exit", code: 0 };
-    },
-    importWorkspace: vi.fn(),
-    exportWorkspace,
-    destroy,
-    stop,
-    releaseScreen,
-  } as unknown as SandboxProvider;
+  const provider = (id: ComputerRef["kind"], provide: ReturnType<typeof vi.fn>) =>
+    ({
+      describe: () => ({
+        id,
+        ...(options.localSizing ? { capabilities: { localSizing: options.localSizing } } : {}),
+      }),
+      provision: provide,
+      prepare,
+      async *execute() {
+        yield { type: "exit", code: 0 };
+      },
+      importWorkspace: vi.fn(),
+      exportWorkspace,
+      destroy,
+      stop,
+      releaseScreen,
+    }) as unknown as SandboxProvider;
+  const hostProvision = vi.fn().mockResolvedValue({
+    ...ref,
+    kind: "desktop",
+    providerRef: "rakazo-host",
+    fresh: true,
+  } satisfies ComputerRef);
+  const hostAware = options.hostAware;
+  const sandbox = hostAware
+    ? new HostAwareSandbox(
+        provider(kind, provision),
+        provider("desktop", hostProvision),
+        async () => hostAware.hostEnabled(),
+      )
+    : provider(kind, provision);
   return {
     prisma,
     sandbox,
     row,
     provision,
+    hostProvision,
+    publishSpaceChange: vi.fn(async () => {}),
     destroy,
     stop,
     releaseScreen,
@@ -205,6 +231,23 @@ function expectMemoryUpdate(
   else expect(harness.updateMany).toHaveBeenLastCalledWith(expected);
 }
 
+async function expectLocalHostSwitchRefused(harness: ReturnType<typeof localComputerHarness>) {
+  const before = { ...harness.row };
+  await expect(runLocalProvision(harness)).rejects.toMatchObject({
+    name: "ClientError",
+    kind: "CONFLICT",
+    message: COMPUTER_HOST_SWITCH_ERROR,
+  });
+  expect(harness.updateMany).not.toHaveBeenCalled();
+  expect(harness.provision).not.toHaveBeenCalled();
+  expect(harness.stop).not.toHaveBeenCalled();
+  expect(harness.destroy).not.toHaveBeenCalled();
+  expect(harness.releaseScreen).not.toHaveBeenCalled();
+  expect(harness.exportWorkspace).not.toHaveBeenCalled();
+  expect(harness.publishSpaceChange).not.toHaveBeenCalled();
+  expect(harness.row).toEqual(before);
+}
+
 async function runLocalProvision(
   harness: ReturnType<typeof localComputerHarness>,
   options: { hostMemoryBytes?: number; mode?: Parameters<typeof replaceComputer>[2] } = {},
@@ -217,7 +260,7 @@ async function runLocalProvision(
       sandbox: harness.sandbox,
       home: new LocalAgentHomeStore(dataDir),
       jobs: jobQueue(),
-      events: {} as ThreadEvents,
+      events: { publishSpaceChange: harness.publishSpaceChange } as unknown as ThreadEvents,
       dataDir,
     };
     return options.mode
@@ -362,6 +405,10 @@ describe("computer provisioning", () => {
     expectMemoryUpdate(harness, "first", "booting", 8);
     expectMemoryUpdate(harness, "last", "stopped", null);
     expect(harness.destroy).not.toHaveBeenCalled();
+    expect(harness.publishSpaceChange.mock.calls).toEqual([
+      [deploymentModelChangesScope, "computerUpdates"],
+      [deploymentModelChangesScope, "computerUpdates"],
+    ]);
   });
 
   it("blocks a local computer at its deployment defaults when active VMs leave no headroom", async () => {
@@ -409,42 +456,75 @@ describe("computer provisioning", () => {
     expectMemoryUpdate(harness, "last", "error", null);
   });
 
-  it("keeps a live local guest's snapshot when switching to a non-local provider fails", async () => {
+  it("refuses a charged running local guest before calling a successful remote provider, then switches after stopping", async () => {
     const harness = localComputerHarness({
       kind: "fake",
       storedKind: "local-vm",
       row: { state: "running", localMemoryGb: 4 },
-      provision: vi.fn().mockRejectedValue(new Error("provider unavailable")),
+      stateful: true,
     });
-    await expect(runLocalProvision(harness)).rejects.toThrow("provider unavailable");
-    expectMemoryUpdate(harness, "first", "booting", 4);
-    expectMemoryUpdate(harness, "last", "running", 4);
+    await expectLocalHostSwitchRefused(harness);
+    harness.row.state = "stopped";
+    await expect(runLocalProvision(harness)).resolves.toMatchObject({ kind: "fake" });
+    expect(harness.provision).toHaveBeenCalledOnce();
+    expectMemoryUpdate(harness, "last", "running", null);
+    expect(harness.row).toMatchObject({ state: "running", kind: "fake", localMemoryGb: null });
   });
 
-  it.each([false, true])(
-    "keeps the local allocation when a remote replacement fails setup (cleanup failed: %s)",
-    async (cleanupFails) => {
-      const setup = new Error("setup failed");
-      const cleanup = new Error("cleanup failed");
+  it("refuses a legacy live local VM with no memory snapshot from switching to a remote provider", async () => {
+    const harness = localComputerHarness({
+      kind: "fake",
+      storedKind: "local-vm",
+      row: { state: "running", localMemoryGb: null },
+      stateful: true,
+    });
+    await expectLocalHostSwitchRefused(harness);
+  });
+
+  it.each([
+    {
+      case: "a failed cleanup error with a local snapshot",
+      storedKind: "local-vm",
+      row: { state: "error", localMemoryGb: 8 },
+    },
+    {
+      case: "an interrupted local claim recorded on a non-local kind",
+      storedKind: "docker",
+      row: { state: "booting", scope: "team", localMemoryGb: 8 },
+    },
+  ])(
+    "refuses to switch $case to a remote provider before claiming",
+    async ({ storedKind, row }) => {
+      const harness = localComputerHarness({
+        kind: "fake",
+        storedKind,
+        row,
+        stateful: true,
+      });
+      await expectLocalHostSwitchRefused(harness);
+    },
+  );
+
+  it.each(["stopped", "suspended"])(
+    "switches a %s local computer with a stale snapshot to a remote provider and clears the snapshot",
+    async (state) => {
       const harness = localComputerHarness({
         kind: "fake",
         storedKind: "local-vm",
-        row: { state: "running", localMemoryGb: 8 },
-        provision: vi.fn().mockResolvedValue({
-          id: "remote",
-          botId: "bot-1",
-          kind: "fake",
-          providerRef: "remote",
-          fresh: true,
-        }),
-        prepare: vi.fn().mockRejectedValue(setup),
+        row: { state, localMemoryGb: 8 },
+        stateful: true,
       });
-      if (cleanupFails) harness.destroy.mockRejectedValue(cleanup);
-      const start = runLocalProvision(harness);
-      if (cleanupFails) await expect(start).rejects.toMatchObject({ errors: [setup, cleanup] });
-      else await expect(start).rejects.toBe(setup);
-      expect(harness.destroy).toHaveBeenCalledOnce();
-      expectMemoryUpdate(harness, "last", "running", 8);
+      await expect(runLocalProvision(harness)).resolves.toMatchObject({ kind: "fake" });
+      expect(harness.provision).toHaveBeenCalledOnce();
+      expectMemoryUpdate(harness, "first", "booting", null);
+      expectMemoryUpdate(harness, "last", "running", null);
+      expect(harness.row).toMatchObject({
+        state: "running",
+        kind: "fake",
+        localMemoryGb: null,
+      });
+      expect(harness.stop).not.toHaveBeenCalled();
+      expect(harness.destroy).not.toHaveBeenCalled();
     },
   );
 
@@ -461,6 +541,23 @@ describe("computer provisioning", () => {
     );
     expect(writes.some((data) => "localMemoryGb" in data)).toBe(false);
   });
+
+  it.each([
+    { first: true, from: "desktop", to: "local-vm" },
+    { first: false, from: "local-vm", to: "desktop" },
+  ])(
+    "refuses to provision when host access switches from $from to $to after the kind check",
+    async ({ first }) => {
+      // provisionKind() sees the initial setting; provision() dispatch sees the changed one.
+      const hostEnabled = vi.fn<() => boolean>().mockReturnValueOnce(first).mockReturnValue(!first);
+      const harness = localComputerHarness({ hostAware: { hostEnabled }, stateful: true });
+
+      await expect(runLocalProvision(harness)).rejects.toBeInstanceOf(ComputerBusyError);
+      expect(harness.provision).not.toHaveBeenCalled();
+      expect(harness.hostProvision).not.toHaveBeenCalled();
+      expect(harness.row).toMatchObject({ state: "stopped", localMemoryGb: null });
+    },
+  );
 
   it("denies a preflight start on a 16 GB host when the provider uses 8 GB and an active row is unrecorded or 8 GB", async () => {
     const hostMemoryBytes = 16 * 1024 ** 3;
