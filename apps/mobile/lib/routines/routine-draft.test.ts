@@ -1,7 +1,7 @@
 import type { Routine } from "@rakazo/contracts";
 import { defaultCronPreset, draftFromRoutine, emptyRoutineDraft, routineCopy } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
-import { routineDraftChanged, routineSaveRequest } from "./routine-draft";
+import { draftWebTriggers, routineDraftChanged, routineSaveRequest } from "./routine-draft";
 
 const routine: Routine = {
   id: "routine-1",
@@ -343,6 +343,27 @@ describe("routineSaveRequest", () => {
         "UTC",
       ),
     ).toEqual({ error: "trigger" });
+  });
+
+  it("keeps the other subscription and its filter when one event is removed", () => {
+    const remaining = {
+      botId: "bot-3",
+      topic: "server.disk.measured",
+      where: { status: ["full"] },
+    };
+    const listening = {
+      ...routine,
+      crons: [],
+      spaceEvents: [{ botId: "bot-2", topic: remaining.topic }, remaining],
+    };
+    const draft = { ...draftFromRoutine(listening), spaceEvents: [remaining] };
+    expect(draftWebTriggers(listening, draft).spaceEvents).toEqual([remaining]);
+    expect(routineSaveRequest(draft, listening, "bot-1", "UTC")).toEqual({
+      update: { routineId: listening.id, spaceEvents: [remaining] },
+    });
+    expect(routineSaveRequest({ ...draft, spaceEvents: [] }, listening, "bot-1", "UTC")).toEqual({
+      error: "trigger",
+    });
   });
 
   it("keeps or removes a bot event trigger set up on web", () => {

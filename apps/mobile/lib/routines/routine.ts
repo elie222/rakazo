@@ -1,5 +1,5 @@
 import { ph, t } from "@lingui/core/macro";
-import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
+import type { Routine, RoutineEventTrigger, RoutineSpaceEvent } from "@rakazo/contracts";
 import { formatCron, formatRoutineEnd } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
@@ -16,7 +16,10 @@ export type RoutineWebTrigger =
 /** The routine's web-only triggers with their names, in the order the routine lists them. */
 export function routineWebTriggers(
   routine: Pick<Routine, RoutineWebTrigger>,
-): Array<{ key: RoutineWebTrigger; label: string }> {
+): Array<
+  | { key: Exclude<RoutineWebTrigger, "spaceEvents">; label: string }
+  | { key: "spaceEvents"; label: string; event: RoutineSpaceEvent }
+> {
   return [
     ...(routine.webhookEnabled ? [{ key: "webhookEnabled" as const, label: t`Webhook` }] : []),
     ...(routine.githubEnabled ? [{ key: "githubEnabled" as const, label: t`Git event` }] : []),
@@ -29,7 +32,11 @@ export function routineWebTriggers(
         ]
       : []),
     ...(routine.watch ? [{ key: "watch" as const, label: t`When something changes` }] : []),
-    ...(routine.spaceEvents?.length ? [{ key: "spaceEvents" as const, label: t`Bot event` }] : []),
+    ...(routine.spaceEvents ?? []).map((event) => ({
+      key: "spaceEvents" as const,
+      label: t`Bot event`,
+      event,
+    })),
   ];
 }
 
@@ -57,7 +64,8 @@ export function routineTriggerNames(routine: Routine): string[] {
   return [
     ...named(["webhookEnabled", "githubEnabled", "messageProvider"]),
     ...(routine.emailSenders ? [narrowed(t`When an email arrives`, "email")] : []),
-    ...named(["watch", "spaceEvents"]),
+    ...named(["watch"]),
+    ...new Set(named(["spaceEvents"])),
   ];
 }
 

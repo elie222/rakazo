@@ -44,7 +44,7 @@ export function routineWithDraftTriggers<R extends Pick<Routine, RoutineWebTrigg
     ...(draft.githubEnabled === false ? { githubEnabled: false } : {}),
     ...(draft.messageProvider !== undefined ? { messageProvider: draft.messageProvider } : {}),
     ...(draft.watch === null ? { watch: null } : {}),
-    ...(draft.spaceEvents?.length === 0 ? { spaceEvents: [] } : {}),
+    ...(draft.spaceEvents !== undefined ? { spaceEvents: draft.spaceEvents } : {}),
   };
 }
 
@@ -109,7 +109,9 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
       ? { messageProvider: draft.messageProvider }
       : {}),
     ...(draft.watch === null && routine.watch ? { watch: null } : {}),
-    ...(draft.spaceEvents?.length === 0 && routine.spaceEvents?.length ? { spaceEvents: [] } : {}),
+    ...(draft.spaceEvents !== undefined && routine.spaceEvents?.length
+      ? { spaceEvents: draft.spaceEvents }
+      : {}),
     ...routineEndUpdate(
       routine,
       draft.endsOn,
