@@ -11,7 +11,14 @@ import {
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
-import { abortableDelay, anySignal, isAbortError, isRetryableError, pollUntil } from "@rakazo/core";
+import {
+  abortableDelay,
+  anySignal,
+  deadlineSignal,
+  isAbortError,
+  isRetryableError,
+  pollUntil,
+} from "@rakazo/core";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -874,14 +881,16 @@ async function rollbackProvisionedComputer(
   renew: () => Promise<boolean>,
 ): Promise<unknown | undefined> {
   // Cancellation during provision must still allow cleanup.
-  const run = context.signal.aborted ? AbortSignal.timeout(ROLLBACK_TIMEOUT_MS) : context.signal;
   const finished = new AbortController();
   const lost = new AbortController();
-  const cleanupContext = { ...context, signal: anySignal([run, lost.signal]) };
+  const signal = context.signal.aborted
+    ? deadlineSignal(ROLLBACK_TIMEOUT_MS, lost.signal)
+    : anySignal([context.signal, lost.signal]);
+  const cleanupContext = { ...context, signal };
   const renewing = keepRollbackClaim(renew, finished.signal, lost);
   try {
     await sandbox.releaseScreen?.(computer, cleanupContext).catch(() => undefined);
-    cleanupContext.signal.throwIfAborted();
+    signal.throwIfAborted();
     if (computer.fresh && !retainForRetry) {
       if (isSandboxDamagedError(cause)) {
         await sandbox.destroy(computer, cleanupContext, { discardUnsaved: true });
@@ -892,7 +901,7 @@ async function rollbackProvisionedComputer(
       try {
         await sandbox.stop(computer, cleanupContext);
       } catch {
-        cleanupContext.signal.throwIfAborted();
+        signal.throwIfAborted();
         await sandbox.destroy(computer, cleanupContext);
       }
     } else {
