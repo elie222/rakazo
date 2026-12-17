@@ -480,14 +480,36 @@ describe("authenticated secret requests", () => {
     expect(JSON.stringify(result).toLowerCase()).not.toContain(lowerEscaped);
   });
 
-  it("redacts before truncating and bounds the response body", async () => {
+  it("pages the redacted body so a secret across a page boundary never shows", async () => {
     const { input, fetch } = await fixture();
-    fetch.mockResolvedValueOnce(new Response("x".repeat(19_990) + secret));
-    const result = await requestWithBotSecret(input);
-    expect(result).toMatchObject({ truncated: true });
-    expect(JSON.stringify(result)).not.toContain("fake-key");
+    const response = "x".repeat(7_990) + secret + "y".repeat(9_000);
+    fetch.mockImplementation(async () => new Response(response));
+    const parts: string[] = [];
+    let offset: number | undefined = 0;
+    while (offset !== undefined) {
+      const result = (await requestWithBotSecret({
+        ...input,
+        request: { ...input.request, offset },
+      })) as { body: string; nextOffset?: number };
+      expect(JSON.stringify(result)).not.toContain("fake-key");
+      parts.push(result.body);
+      offset = result.nextOffset;
+    }
+    expect(parts).toHaveLength(3);
+    expect(parts.join("")).toBe(response.replace(secret, "[redacted]"));
     fetch.mockResolvedValueOnce(new Response("x".repeat(1_000_001)));
     expect(await requestWithBotSecret(input)).toMatchObject({ error: expect.any(String) });
+  });
+
+  it("reads on only by repeating a GET", async () => {
+    const { input, fetch } = await fixture();
+    fetch.mockResolvedValueOnce(new Response("x".repeat(9_000)));
+    const request = { ...input.request, method: "POST", body: "{}" };
+    expect(await requestWithBotSecret({ ...input, request })).not.toHaveProperty("nextOffset");
+    expect(
+      await requestWithBotSecret({ ...input, request: { ...request, offset: 8_000 } }),
+    ).toHaveProperty("error");
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("cancels a stalled response body", async () => {

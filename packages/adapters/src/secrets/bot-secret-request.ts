@@ -1,6 +1,6 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { commandVariableName, isPrivateNetworkHost, SecretHttpRequest } from "@rakazo/contracts";
-import { withAbort } from "@rakazo/core";
+import { sliceWellFormed, withAbort } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { combineSignals, redactConnectorPayload } from "../integrations/connector-safety.js";
@@ -229,6 +229,10 @@ export async function requestWithBotSecret(input: {
       error: `${UNUSABLE_CREDENTIAL}. Command variables are only available to shell commands, as $${commandVariableName(destination.name)}.`,
     };
   }
+  // Reading on sends the request again, which only a GET can do without repeating its effect.
+  if (request.offset > 0 && request.method !== "GET") {
+    return { error: "Only a GET response can be read on with offset; nothing was sent." };
+  }
   const url = new URL(request.url);
   if (url.origin !== destination.origin || url.username || url.password || url.hash) {
     return { error: "This credential cannot be sent to that destination." };
@@ -296,17 +300,33 @@ export async function requestWithBotSecret(input: {
     } catch {
       /* Plain text responses are supported. */
     }
-    // Redact before truncating, so an output boundary cannot expose part of a value.
-    const safe = JSON.stringify(redactConnectorPayload(body, redactions));
+    // Redact before cutting, so a page boundary cannot expose part of a value.
+    const redacted = redactConnectorPayload(body, redactions);
     const paging = redactConnectorPayload(
       responsePaging(response.headers, url.href, redactions),
       redactions,
     ) as Record<string, unknown>;
+    const safe = typeof redacted === "string" ? redacted : JSON.stringify(redacted);
+    if (request.offset === 0 && safe.length <= request.maxChars)
+      return { status: response.status, ...paging, body: redacted, truncated: false };
+    const page = sliceWellFormed(safe.slice(request.offset), request.maxChars);
+    const end = request.offset + page.length;
+    const truncated = end < safe.length;
     return {
       status: response.status,
       ...paging,
-      body: safe.length > 20_000 ? safe.slice(0, 20_000) : JSON.parse(safe),
-      truncated: safe.length > 20_000,
+      body: page,
+      offset: request.offset,
+      totalChars: safe.length,
+      truncated,
+      ...(truncated
+        ? request.method === "GET"
+          ? {
+              nextOffset: end,
+              note: `Part of the response; repeat this request with offset ${end} to read on.`,
+            }
+          : { note: "Part of the response; only a GET can be read on." }
+        : {}),
     };
   } catch (error) {
     // Sent and cut off, redirected, or cancelled or timed out while out: the key may have
