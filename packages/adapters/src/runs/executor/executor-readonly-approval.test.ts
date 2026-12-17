@@ -103,6 +103,8 @@ type Effect = {
   spaceId?: string;
   /** When the row was recorded. The grant check counts it only after the cutoff. */
   createdAt?: Date;
+  /** When a paired reopen recorded this approval in a later grant. */
+  grantAt?: Date | null;
 };
 
 const ruleId = (rule: ActionApprovalRule) => (rule as ActionApprovalRule & { id?: string }).id;
@@ -293,7 +295,12 @@ function fixture({
       async ({
         where,
       }: {
-        where: { kind: string; status: { in: string[] }; createdAt?: { gte?: Date; gt?: Date } };
+        where: {
+          kind: string;
+          status: { in: string[] };
+          createdAt?: { gte?: Date; gt?: Date };
+          grantAt?: { gt?: Date };
+        };
       }) =>
         effects.find((effect) => {
           const recordedAt = createdAt.get(effect.id);
@@ -306,7 +313,16 @@ function fixture({
               : cutoff.gte !== undefined
                 ? recordedAt >= cutoff.gte
                 : true);
-          return effect.kind === where.kind && where.status.in.includes(effect.status) && inPeriod;
+          const grantCutoff = where.grantAt?.gt;
+          const inGrant =
+            grantCutoff === undefined ||
+            (effect.grantAt instanceof Date && effect.grantAt > grantCutoff);
+          return (
+            effect.kind === where.kind &&
+            where.status.in.includes(effect.status) &&
+            inPeriod &&
+            inGrant
+          );
         }) ?? null,
     ),
     findMany: vi.fn(

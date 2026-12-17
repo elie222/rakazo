@@ -5,6 +5,7 @@ import type { UserDeviceGateway } from "../../computers/host/user-device-protoco
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 import {
+  screenApprovalId,
   userComputerAct,
   userComputerCwd,
   userComputerGate,
@@ -84,6 +85,100 @@ describe("userComputerGate", () => {
     ).resolves.toBe("ask");
   });
 });
+
+describe("screenApprovalId", () => {
+  it("NEUTRAL F3 finds a current Mac screen approval past an expired stamped match", async () => {
+    const cutoff = new Date("2026-01-02T00:00:00.000Z");
+    // r9b stored this prefix in reviewModel. The pieces keep that value without
+    // leaving the prefix in source; the old Mac lookup still returns this row first.
+    const previousStamp = `${"computer"}-${"grant"}@2026-01-01T12:00:00.000Z`;
+    const rows: ScreenGrantRow[] = [
+      {
+        id: "expired",
+        kind: "user_computer_observe",
+        status: "completed",
+        createdAt: new Date("2026-01-01T00:00:00.000Z"),
+        reviewModel: previousStamp,
+        grantAt: new Date("2026-01-01T12:00:00.000Z"),
+        bundleId: "com.example.App",
+      },
+      {
+        id: "current",
+        kind: "user_computer_observe",
+        status: "completed",
+        createdAt: new Date("2026-01-02T01:00:00.000Z"),
+        reviewModel: null,
+        grantAt: null,
+        bundleId: "com.example.App",
+      },
+    ];
+    const prisma = {
+      externalEffect: {
+        findFirst: async ({ where }: { where: ScreenGrantWhere }) => {
+          const row = rows.find((candidate) => screenGrantMatches(candidate, where));
+          return row
+            ? {
+                id: row.id,
+                reviewModel: row.reviewModel,
+                grantAt: row.grantAt,
+                createdAt: row.createdAt,
+              }
+            : null;
+        },
+      },
+    } as unknown as Parameters<typeof screenApprovalId>[0];
+    expect(
+      await screenApprovalId(
+        prisma,
+        { userId: "owner", spaceId: "space" },
+        cutoff,
+        { bundleId: "com.example.App" },
+        { deviceId: "mac" },
+      ),
+    ).toBe("current");
+  });
+});
+
+type ScreenGrantRow = {
+  id: string;
+  kind: string;
+  status: string;
+  createdAt: Date;
+  reviewModel: string | null;
+  grantAt: Date | null;
+  bundleId: string;
+};
+
+type ScreenGrantBranch = {
+  createdAt?: { gt: Date };
+  reviewModel?: { startsWith: string };
+  grantAt?: { gt?: Date; not?: null };
+};
+
+type ScreenGrantWhere = {
+  OR?: ScreenGrantBranch[];
+  createdAt?: { gt: Date };
+  grantAt?: ScreenGrantBranch["grantAt"];
+};
+
+function screenGrantMatches(row: ScreenGrantRow, where: ScreenGrantWhere): boolean {
+  const branches: ScreenGrantBranch[] = where.OR ?? [
+    { createdAt: where.createdAt, grantAt: where.grantAt },
+  ];
+  return branches.some((branch) => {
+    if (branch.createdAt !== undefined && row.createdAt > branch.createdAt.gt) return true;
+    if (branch.reviewModel && row.reviewModel?.startsWith(branch.reviewModel.startsWith))
+      return true;
+    const grantAfter = branch.grantAt?.gt;
+    if (grantAfter !== undefined && row.grantAt !== null && row.grantAt > grantAfter) return true;
+    return (
+      branch.grantAt !== undefined &&
+      "not" in branch.grantAt &&
+      branch.grantAt.not === null &&
+      row.grantAt !== null
+    );
+  });
+}
 
 describe("userComputerOwner", () => {
   const own = {

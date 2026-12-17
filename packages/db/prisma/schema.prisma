@@ -2062,6 +2062,9 @@ model ExternalEffect {
   reviewDecision String?
   reviewReason   String?
   reviewModel    String?
+  /// Instant a paired computer approval was reopened into a later grant.
+  /// Null when the row was never reopened; createdAt stays the replay order.
+  grantAt        DateTime?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

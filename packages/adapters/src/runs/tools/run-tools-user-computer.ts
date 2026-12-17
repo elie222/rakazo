@@ -113,10 +113,9 @@ export async function userComputerGate(
 }
 
 const COMPUTER_GRANT_STATUSES = ["approved", "executing", "completed", "uncertain"] as const;
-// These tools are never auto-reviewed, so this column can hold the grant instant. createdAt
-// stays put because it is the approved-effect replay order. updatedAt cannot: answering the
-// card rewrites it, and that clock can sit behind the cutoff.
-const COMPUTER_GRANT_STAMP_PREFIX = "computer-grant@";
+// createdAt is the approved-effect replay order, so a paired reopen records the grant
+// instant in grantAt and leaves createdAt alone. updatedAt cannot: answering the card
+// rewrites it, and that clock can sit behind the cutoff.
 
 function computerApprovalWhere(run: { userId: string; spaceId: string }, pairedSince: Date) {
   return {
@@ -130,41 +129,31 @@ function computerApprovalWhere(run: { userId: string; spaceId: string }, pairedS
 function recordedAfterGrantCutoff(
   createdAt: Date | null | undefined,
   pairedSince: Date | null | undefined,
-  reviewModel?: string | null,
+  grantAt?: Date | null,
 ): boolean {
   if (!pairedSince) return false;
   if (createdAt && createdAt.getTime() > pairedSince.getTime()) return true;
-  return grantStampAfterCutoff(reviewModel, pairedSince);
+  return !!grantAt && grantAt.getTime() > pairedSince.getTime();
 }
 const reopenedComputerApprovalAt = (pairedSince: Date | null | undefined): Date =>
   pairedSince ? new Date(Math.max(Date.now(), pairedSince.getTime() + 1)) : new Date();
-
-function computerGrantStamp(pairedSince: Date): string {
-  return `${COMPUTER_GRANT_STAMP_PREFIX}${reopenedComputerApprovalAt(pairedSince).toISOString()}`;
-}
-
-function grantStampAfterCutoff(reviewModel: string | null | undefined, pairedSince: Date): boolean {
-  if (!reviewModel?.startsWith(COMPUTER_GRANT_STAMP_PREFIX)) return false;
-  const stamped = new Date(reviewModel.slice(COMPUTER_GRANT_STAMP_PREFIX.length));
-  return Number.isFinite(stamped.getTime()) && stamped.getTime() > pairedSince.getTime();
-}
 
 async function reopenedShellGrant(
   prisma: RunContext["deps"]["prisma"],
   run: { userId: string; spaceId: string },
   pairedSince: Date,
 ): Promise<boolean> {
-  const stamped = await prisma.externalEffect.findMany({
+  const granted = await prisma.externalEffect.findFirst({
     where: {
       spaceId: run.spaceId,
       status: { in: [...COMPUTER_GRANT_STATUSES] },
       run: { userId: run.userId },
       kind: USER_COMPUTER_SHELL_TOOL,
-      reviewModel: { startsWith: COMPUTER_GRANT_STAMP_PREFIX },
+      grantAt: { gt: pairedSince },
     },
-    select: { reviewModel: true },
+    select: { id: true },
   });
-  return stamped.some((row) => grantStampAfterCutoff(row.reviewModel, pairedSince));
+  return granted !== null;
 }
 
 export async function reopenComputerApprovalBeforeGrant(
@@ -172,7 +161,7 @@ export async function reopenComputerApprovalBeforeGrant(
   input: {
     name: string;
     plan: "ask" | "allow" | "judge" | "deny";
-    effect: { id: string; createdAt: Date | null; reviewModel?: string | null };
+    effect: { id: string; createdAt: Date | null; grantAt?: Date | null };
     ask: () => Promise<unknown>;
     pause: () => unknown;
     renewLease: () => Promise<boolean>;
@@ -181,7 +170,7 @@ export async function reopenComputerApprovalBeforeGrant(
   // Date past the cutoff while this worker holds the lease. Match id and approved.
   if (!(USER_COMPUTER_TOOLS.has(input.name) && input.plan === "ask")) return undefined;
   const pairedSince = await ctx.deps.userDevices?.pairedSince(ctx.run.userId);
-  if (recordedAfterGrantCutoff(input.effect.createdAt, pairedSince, input.effect.reviewModel))
+  if (recordedAfterGrantCutoff(input.effect.createdAt, pairedSince, input.effect.grantAt))
     return undefined;
   const ownsRun = await input.renewLease();
   if (!ownsRun) return { result: input.pause() };
@@ -189,7 +178,7 @@ export async function reopenComputerApprovalBeforeGrant(
     where: { id: input.effect.id, status: "approved" },
     // No cutoff still dates the row. A paired reopen must not, or replay order moves.
     data: pairedSince
-      ? { status: "intended", reviewModel: computerGrantStamp(pairedSince) }
+      ? { status: "intended", grantAt: reopenedComputerApprovalAt(pairedSince) }
       : { status: "intended", createdAt: reopenedComputerApprovalAt(pairedSince) },
   });
   if (reopened.count === 1) return { result: await input.ask() };
@@ -213,10 +202,7 @@ export async function screenApprovalId(
     status: recorded.status,
     run: recorded.run,
     // A reopened grant keeps createdAt, so the cutoff alone would miss it.
-    OR: [
-      { createdAt: { gt: pairedSince } },
-      { reviewModel: { startsWith: COMPUTER_GRANT_STAMP_PREFIX } },
-    ],
+    OR: [{ createdAt: { gt: pairedSince } }, { grantAt: { gt: pairedSince } }],
     ...(live && {
       // Unattended routines can use this device but cannot establish live chat consent.
       run: {
@@ -239,9 +225,9 @@ export async function screenApprovalId(
         status: "completed",
         AND: [{ result: { path: ["bundleId"], equals: app.bundleId } }],
       },
-      select: { id: true, reviewModel: true },
+      select: { id: true },
     });
-    return match && screenStampStillValid(match.reviewModel, pairedSince) ? match.id : undefined;
+    return match?.id;
   }
   // Every screen action records an effect, so page through them rather than cap the search.
   let cursor: string | undefined;
@@ -251,16 +237,15 @@ export async function screenApprovalId(
         ...where,
         kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] },
       },
-      select: { id: true, request: true, reviewModel: true },
+      select: { id: true, request: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: SCREEN_APPROVAL_PAGE,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     const match = page.find(
       (effect) =>
-        screenStampStillValid(effect.reviewModel, pairedSince) &&
         userComputerAppName((effect.request as { app?: unknown } | null)?.app).toLowerCase() ===
-          app,
+        app,
     );
     if (match || live?.approvalId || page.length < SCREEN_APPROVAL_PAGE) return match?.id;
     cursor = page.at(-1)!.id;
@@ -268,15 +253,6 @@ export async function screenApprovalId(
 }
 
 const SCREEN_APPROVAL_PAGE = 200;
-
-/** Rows the cutoff query already returned have no stamp. A stamp has to be in this grant. */
-function screenStampStillValid(reviewModel: string | null | undefined, pairedSince: Date): boolean {
-  return (
-    typeof reviewModel !== "string" ||
-    !reviewModel.startsWith(COMPUTER_GRANT_STAMP_PREFIX) ||
-    grantStampAfterCutoff(reviewModel, pairedSince)
-  );
-}
 
 /** The working directory on the user's computer: their home or a folder inside it. */
 export function userComputerCwd(environment: HostComputerEnvironment, cwd: unknown): string {
