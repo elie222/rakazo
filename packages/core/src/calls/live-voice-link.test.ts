@@ -5,7 +5,7 @@ import { LiveVoiceLink } from "./live-voice-link.js";
 
 class FakeSocket implements LiveVoiceSocket {
   readyState = 0;
-  bufferedAmount = 0;
+  bufferedAmount?: number = 0;
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onerror = null;
@@ -162,4 +162,15 @@ it("ends with its connection against a server that cannot hold the call", () => 
   newest().break();
   expect(events).toEqual(["ready", "lost"]);
   expect(sockets).toHaveLength(1);
+});
+
+it("uploads on a non-resumable call when the socket omits the buffer size", () => {
+  const socket = newest();
+  delete socket.bufferedAmount;
+  socket.open();
+  socket.receive({ type: "ready", callId: "c", provider: "p" });
+  expect(link.sendAudio("first")).toBe(true);
+  socket.bufferedAmount = 1_000_000;
+  expect(link.sendAudio("second")).toBe(false);
+  expect(socket.sent).toEqual([{ type: "audio", payload: "first" }]);
 });
