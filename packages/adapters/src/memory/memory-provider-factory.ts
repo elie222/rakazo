@@ -158,7 +158,8 @@ export function toStringRecord(value: unknown): Record<string, string> {
 function decodeCredentials(provider: string, plaintext: string): Record<string, string> {
   try {
     const credentials = toStringRecord(JSON.parse(plaintext));
-    if (Object.keys(credentials).length > 0) return credentials;
+    // A server that needs no token is saved with no credentials.
+    if (Object.keys(credentials).length > 0 || provider === "mnemosyne") return credentials;
   } catch {
     // Configurations created before the generic provider boundary stored the API key directly.
   }

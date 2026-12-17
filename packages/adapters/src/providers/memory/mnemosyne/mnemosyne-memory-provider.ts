@@ -14,9 +14,9 @@ import { ClientError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import {
   classifySerenityConnectionSettings,
-  MemoryProviderPrivateEndpointRequiredError,
   normalizeSerenityEndpoint,
 } from "../../../memory/mcp-memory-endpoint.js";
+import { MemoryProviderPrivateEndpointRequiredError } from "../../../memory/private-endpoint-error.js";
 import { parseRecallBanks } from "../../../memory/recall-banks.js";
 import { egressRefused } from "../../../network/network-address.js";
 import type { MnemosyneConnectionConfig, MnemosyneNetwork } from "./mnemosyne-client.js";

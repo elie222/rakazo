@@ -11,10 +11,10 @@ import type {
 } from "@rakazo/adapter-kit";
 import {
   classifySerenityConnectionSettings,
-  MemoryProviderPrivateEndpointRequiredError,
   requiredValue,
   serenityRequiresPrivateEndpoint,
 } from "../../../memory/mcp-memory-endpoint.js";
+import { MemoryProviderPrivateEndpointRequiredError } from "../../../memory/private-endpoint-error.js";
 
 export {
   classifySerenityConnectionSettings,
