@@ -4,6 +4,7 @@ import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
 import { Button, Input } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import { useDismissOnEscape } from "../chat/chat-context";
+import { composerKey } from "./composer-key";
 import type { ArmedQuote } from "./use-composer-actions";
 
 export type QuoteActions = {
@@ -12,18 +13,18 @@ export type QuoteActions = {
   comment: (index: number, comment: string) => void;
 };
 
-/**
- * The passages the next reply quotes, above the message field. Each takes a comment once there
- * are several; with one, the message itself is the comment.
- */
 export function ComposerQuotes({
   quotes,
   actions,
   onCancel,
+  enterToSend,
+  onSend,
 }: {
   quotes: readonly ArmedQuote[];
   actions: QuoteActions;
   onCancel: () => void;
+  enterToSend: boolean;
+  onSend: () => void;
 }) {
   const { t } = useLingui();
   useDismissOnEscape(onCancel);
@@ -56,19 +57,24 @@ export function ComposerQuotes({
                 <X />
               </Button>
             </div>
-            {quotes.length > 1 || quote.comment ? (
-              <Input
-                size="sm"
-                data-testid="quote-comment"
-                value={quote.comment ?? ""}
-                maxLength={REPLY_QUOTE_COMMENT_MAX_LENGTH}
-                placeholder={t`Add a comment`}
-                aria-label={t`Comment on: ${excerpt}`}
-                onChange={(event) => actions.comment(index, event.target.value)}
-                className="mt-1.5 bg-background"
-                dir="auto"
-              />
-            ) : null}
+            <Input
+              autoFocus={index === quotes.length - 1}
+              onKeyDown={(event) => {
+                if (composerKey(event, enterToSend).type === "send") {
+                  event.preventDefault();
+                  onSend();
+                }
+              }}
+              size="sm"
+              data-testid="quote-comment"
+              value={quote.comment ?? ""}
+              maxLength={REPLY_QUOTE_COMMENT_MAX_LENGTH}
+              placeholder={t`Add a comment`}
+              aria-label={t`Comment on: ${excerpt}`}
+              onChange={(event) => actions.comment(index, event.target.value)}
+              className="mt-1.5 scroll-mb-2 bg-background"
+              dir="auto"
+            />
           </li>
         );
       })}

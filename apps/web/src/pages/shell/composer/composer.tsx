@@ -10,7 +10,6 @@ import {
   newClientId,
   replyAttachment,
   resolveComposerMentionEdit,
-  resolveMentionPickerKey,
   serializeComposerPrompt,
   updateComposerMentionBindings,
 } from "@rakazo/core";
@@ -55,6 +54,7 @@ import type { PendingAttachment } from "../chat/chat-shared";
 import { previewMessageText } from "../chat/chat-shared";
 import { isApplePlatform, isEditableTarget, primaryModifier } from "../shell-shortcuts";
 import { ComposerError } from "./composer-error";
+import { composerKey } from "./composer-key";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
   ComposerActions,
@@ -642,14 +642,14 @@ const ComposerBody = memo(function Composer({
       return;
     }
     if (!prev || prev.id !== replyTarget.id) {
-      textareaRef.current?.focus();
+      if (!quoted) textareaRef.current?.focus();
       // Clear-then-set so a switch between same-author targets re-announces —
       // identical live-region text would otherwise be a no-op.
       setReplyAnnouncement("");
       replyAnnouncementKind.current = null;
       setPendingAnnounce({});
     }
-  }, [replyTarget, replyName, t]);
+  }, [replyTarget, replyName, quoted, t]);
   const cancelReply = () => {
     replyAnnouncementKind.current = "cancelled";
     setPendingAnnounce(null);
@@ -683,7 +683,13 @@ const ComposerBody = memo(function Composer({
         textareaRef={textareaRef}
       />
       {quoted && quoteActions ? (
-        <ComposerQuotes quotes={replyQuotes!} actions={quoteActions} onCancel={cancelReply} />
+        <ComposerQuotes
+          quotes={replyQuotes!}
+          actions={quoteActions}
+          onCancel={cancelReply}
+          enterToSend={enterToSend}
+          onSend={() => void send()}
+        />
       ) : replyTarget ? (
         <ComposerReplyPreview
           author={replyName}
@@ -853,17 +859,12 @@ const ComposerBody = memo(function Composer({
                   removeSkill();
                   return;
                 }
-                const action = resolveMentionPickerKey({
-                  key: event.key,
-                  shiftKey: event.shiftKey,
-                  ctrlKey: event.ctrlKey,
-                  metaKey: event.metaKey,
-                  altKey: event.altKey,
+                const action = composerKey(
+                  event,
                   enterToSend,
-                  isComposing: event.nativeEvent.isComposing || event.keyCode === 229,
-                  optionCount: mentionPickerOpen ? mentionOptions.length : slashOptionKeys.length,
-                  highlightedIndex: mentionPickerOpen ? activeMentionIndex : activeSlashIndex,
-                });
+                  mentionPickerOpen ? mentionOptions.length : slashOptionKeys.length,
+                  mentionPickerOpen ? activeMentionIndex : activeSlashIndex,
+                );
                 // An open slash menu only sends once closed, so Ctrl/Cmd+Enter picks the row too.
                 if (showSlashPicker && action.type !== "none") {
                   event.preventDefault();

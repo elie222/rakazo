@@ -390,7 +390,7 @@ function nativeDelete(
   });
 }
 
-function pressEnter(textarea: HTMLTextAreaElement) {
+function pressEnter(textarea: HTMLTextAreaElement | HTMLInputElement) {
   act(() => {
     textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
@@ -1001,6 +1001,28 @@ describe("Composer", () => {
     createdAt: "2026-01-01T00:00:00.000Z",
   };
   const quoted = { replyTarget: reply, replyQuotes: [{ message: reply, text: "original" }] };
+  it("focuses each new passage and respects Enter to send in its comment", async () => {
+    const onSend = vi.fn().mockResolvedValue(true);
+    renderComposer(onSend, {
+      quoteActions: { authorOf: () => "Bot", comment: vi.fn(), remove: vi.fn() },
+      enterToSend: false,
+    });
+    rerenderComposer(quoted);
+    const latest = () =>
+      container?.querySelector<HTMLInputElement>('li:last-child [data-testid="quote-comment"]');
+    expect(document.activeElement).toBe(latest());
+    rerenderComposer({ replyQuotes: [...quoted.replyQuotes, { message: reply, text: "reply" }] });
+    const comment = latest();
+    if (!comment) throw new Error("Missing quote comment");
+    expect(document.activeElement).toBe(comment);
+    pressEnter(comment);
+    expect(onSend).not.toHaveBeenCalled();
+    rerenderComposer({ enterToSend: true });
+    pressEnter(comment);
+    await act(async () => {});
+    expect(onSend).toHaveBeenCalledOnce();
+  });
+
   it("offers voice chat for an empty reply and Send for a sendable quote", () => {
     renderComposer(vi.fn(), {
       phoneCallsEnabled: true,

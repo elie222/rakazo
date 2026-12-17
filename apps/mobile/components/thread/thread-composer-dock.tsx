@@ -5,7 +5,17 @@ import { replyAttachment } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Image, Platform, Pressable, Text, TextInput, View } from "react-native";
+import type { ScrollViewInstance } from "react-native";
+import {
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -71,6 +81,8 @@ export function ThreadComposerDock({
 }) {
   const tokens = mobileTokens();
   const { t } = useLingui();
+  const quoteList = useRef<ScrollViewInstance>(null);
+  const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const rootOwnsBottom = useContext(CallKeyboardContext);
   // An iPhone window that runs the screen's full height, status bar to home indicator, rests the
@@ -145,25 +157,31 @@ export function ThreadComposerDock({
             style={{ display: selectionBar || hidden ? "none" : "flex", flexShrink: 1 }}
           >
             {replyQuotes.length ? (
-              replyQuotes.map((quote, index) => (
-                <ReplySurface key={`${quote.message.id}:${quote.text}`}>
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <ComposerReplyPreview
-                        author={authorOf(quote.message)}
-                        quote={quote.text}
-                        text={quote.text}
-                      />
-                      <ReplyDismissButton onPress={() => onRemoveQuote(index)} />
-                    </View>
-                    {replyQuotes.length > 1 || quote.comment ? (
+              <ScrollView
+                ref={quoteList}
+                style={{ maxHeight: height * 0.3, flexGrow: 0 }}
+                keyboardShouldPersistTaps="handled"
+                onContentSizeChange={() => quoteList.current?.scrollToEnd({ animated: false })}
+              >
+                {replyQuotes.map((quote, index) => (
+                  <ReplySurface key={`${quote.message.id}:${quote.text}`}>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <ComposerReplyPreview
+                          author={authorOf(quote.message)}
+                          quote={quote.text}
+                          text={quote.text}
+                        />
+                        <ReplyDismissButton onPress={() => onRemoveQuote(index)} />
+                      </View>
                       <TextInput
+                        autoFocus={index === replyQuotes.length - 1}
                         value={quote.comment ?? ""}
                         onChangeText={(comment) => onCommentQuote(index, comment)}
                         maxLength={REPLY_QUOTE_COMMENT_MAX_LENGTH}
                         placeholder={t`Add a comment`}
                         placeholderTextColor={tokens.mutedForeground}
-                        accessibilityLabel={t`Add a comment`}
+                        accessibilityLabel={t`Comment on: ${quote.text}`}
                         returnKeyType="done"
                         style={{
                           color: tokens.foreground,
@@ -171,10 +189,10 @@ export function ThreadComposerDock({
                           paddingVertical: 4,
                         }}
                       />
-                    ) : null}
-                  </View>
-                </ReplySurface>
-              ))
+                    </View>
+                  </ReplySurface>
+                ))}
+              </ScrollView>
             ) : replyTarget ? (
               <ReplySurface>
                 <ComposerReplyPreview
