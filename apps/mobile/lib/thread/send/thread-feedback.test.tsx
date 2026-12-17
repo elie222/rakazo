@@ -125,7 +125,7 @@ describe("composer settlement", () => {
   const submitted: ComposerSnapshot = {
     promptText: "Hello",
     mentions: [{ kind: "bot", id: "bot-1", name: "Bot" }],
-    skill: null,
+    skills: [],
     replyTargetId: "reply-1",
     replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
     attachmentIds: ["attachment-1"],
@@ -137,7 +137,9 @@ describe("composer settlement", () => {
   it.each<Partial<ComposerSnapshot>>([
     { promptText: "Edited" },
     { mentions: [{ kind: "bot", id: "bot-2", name: "Bot" }] },
-    { skill: { id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false } },
+    {
+      skills: [{ id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false }],
+    },
     { replyTargetId: "reply-2" },
     { replyQuotes: [{ messageId: "reply-1", text: "Edited quote" }] },
     { attachmentIds: ["attachment-1", "attachment-2"] },
