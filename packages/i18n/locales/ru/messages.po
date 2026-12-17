@@ -774,8 +774,8 @@ msgid "{name}, On"
 msgstr "{name}, вкл."
 
 #: apps/mobile/app/(settings)/account.tsx
-msgid "{name}: account settings, switch or add accounts"
-msgstr "{name}: настройки аккаунта, переключение и добавление аккаунтов"
+msgid "{name}: account settings or add an account"
+msgstr "{name}: настройки аккаунта или добавление аккаунта"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -16343,6 +16343,10 @@ msgstr "Сменить модель"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
 msgstr "Сменить сервер, вы вошли как {0}"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Switch to {account}"
+msgstr "Переключиться на {account}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"

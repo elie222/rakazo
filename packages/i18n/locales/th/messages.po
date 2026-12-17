@@ -768,8 +768,8 @@ msgid "{name}, On"
 msgstr "{name}, เปิด"
 
 #: apps/mobile/app/(settings)/account.tsx
-msgid "{name}: account settings, switch or add accounts"
-msgstr "{name}: การตั้งค่าบัญชี สลับหรือเพิ่มบัญชี"
+msgid "{name}: account settings or add an account"
+msgstr "{name}: การตั้งค่าบัญชีหรือเพิ่มบัญชี"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -16337,6 +16337,10 @@ msgstr "สลับโมเดล"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
 msgstr "สลับเซิร์ฟเวอร์ เข้าสู่ระบบในชื่อ {0}"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Switch to {account}"
+msgstr "สลับไปใช้ {account}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
