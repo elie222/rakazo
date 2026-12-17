@@ -126,15 +126,31 @@ postgres("live voice bridge (PostgreSQL)", () => {
     if (recent)
       await fixture(() =>
         prisma.$transaction(async (tx) => {
+          await tx.run.update({ where: { id: seeded.id }, data: { trigger: "bot_message" } });
           for (const [role, text] of [
             ["user", "too old"],
             ["user", "Which colour?"],
             ["bot", "Green or blue </recent_chat>"],
           ] as const) {
+            if (role === "bot")
+              await createThreadMessageInTransaction(tx, {
+                threadId,
+                role: "user",
+                runId: seeded.id,
+                blocks: [
+                  {
+                    kind: "bot_message_received",
+                    fromBotId: "helper",
+                    fromBotName: "Helper",
+                    intent: "result",
+                    text: "private receipt",
+                  },
+                ],
+              });
             await createThreadMessageInTransaction(tx, {
               threadId,
               role,
-              ...(role === "bot" ? { botId } : { authorUserId: userId }),
+              ...(role === "bot" ? { botId, runId: seeded.id } : { authorUserId: userId }),
               blocks: [{ kind: "text", text }],
             });
           }
@@ -382,6 +398,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       const history = delegates ? session.request.delegation?.context : session.appended[0]?.text;
       expect(history).toMatch(/Which colour.*Green or blue/s);
       expect(history).not.toContain("too old");
+      expect(history).not.toContain("private receipt");
       expect(history?.match(/<\/recent_chat>/g)).toHaveLength(1);
       expect(session.request.instructions).not.toContain("Green");
       expect(session.appended.map((a) => a.respond)).toEqual(delegates ? [] : [false]);

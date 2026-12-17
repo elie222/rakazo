@@ -58,27 +58,41 @@ export async function loadRecentVoiceChat(
       threadId,
       OR: [
         { role: "user", authorUserId: userId },
+        { role: "user", authorUserId: null, runId: { not: null } },
         { role: "bot", botId },
       ],
     },
     orderBy: { seq: "desc" },
     take: 6,
-    select: { id: true, blocks: true, runId: true, role: true, replyToMessageId: true },
+    select: {
+      id: true,
+      authorUserId: true,
+      blocks: true,
+      runId: true,
+      role: true,
+      replyToMessageId: true,
+    },
   });
   const ids = rows.flatMap((row) => (row.runId ? [row.runId] : []));
-  const hidden = ids.length
+  const runs = ids.length
     ? await prisma.run.findMany({
         where: { id: { in: ids }, trigger: { in: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] } },
-        select: { id: true },
+        select: { id: true, trigger: true },
       })
     : [];
   const messages = userVisibleMessages(
     rows
       .reverse()
       .map((row) => ({ ...row, runId: row.runId ?? undefined, blocks: storedMessageBlocks(row) })),
-    { backgroundRunIds: hidden.map((run) => run.id), includeDelegatedReplyText: false },
+    {
+      knownPeerRunIds: runs.filter((run) => run.trigger === "bot_message").map((run) => run.id),
+      backgroundRunIds: runs.filter((run) => run.trigger !== "bot_message").map((run) => run.id),
+      includeDelegatedReplyText: false,
+    },
   );
-  const lines = messages.flatMap(({ role, blocks }) => {
+  const lines = messages.flatMap(({ role, blocks, authorUserId }) => {
+    // Unattributed peer receipts establish visibility but never become caller text.
+    if (role === "user" && authorUserId !== userId) return [];
     const text = blocks
       .flatMap((b) => (b.kind === "text" ? [b.text] : []))
       .join("\n")
