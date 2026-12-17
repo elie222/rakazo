@@ -2,7 +2,7 @@
   "apps/mobile/modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications/RakazoNotificationService.kt": 111,
   "apps/web/src/pages/space/Artifacts.tsx": 124,
   "apps/www/src/components/ProductDemo.tsx": 422,
-  "apps/www/src/styles/global.css": 5052,
+  "apps/www/src/styles/global.css": 5047,
   "infra/sandboxes/supervisor/src/routes.ts": 254,
   "packages/adapters/src/bots/child-bots.ts": 56,
   "packages/adapters/src/computers/computer-idle.ts": 232,

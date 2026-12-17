@@ -155,9 +155,25 @@ export const PluginSubmissionPreviewSchema = z.object({
   logo: HttpsUrlSchema.nullable().optional(),
 });
 
+export const PLUGIN_CATEGORIES = [
+  "productivity",
+  "communication",
+  "sales",
+  "marketing",
+  "finance",
+  "people",
+  "design",
+  "code",
+  "data",
+  "ops",
+] as const;
+
+export const PluginCategorySchema = z.enum(PLUGIN_CATEGORIES);
+
 export const PluginSubmissionInputSchema = z.object({
   email: z.string().trim().max(254).email(),
   name: SubmissionNameSchema,
+  category: PluginCategorySchema.optional(),
   website: HttpsUrlSchema.optional(),
   logo: HttpsUrlSchema.optional(),
   source: HttpsUrlSchema,
