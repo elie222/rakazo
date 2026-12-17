@@ -145,7 +145,7 @@ export function creditAmountChoices(current: HeldCreditAmount): HeldCreditAmount
 }
 
 /** Which native app checkout returns to, when it should leave the browser. */
-export const BillingClientSchema = z.enum(["mobile", "exact"]).optional();
+export const BillingClientSchema = z.enum(["mobile", "exact", "desktop"]).optional();
 export type BillingClient = z.infer<typeof BillingClientSchema>;
 
 /** The deep links the API uses to return checkout to each native app. */
