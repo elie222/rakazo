@@ -612,13 +612,18 @@ Set `PHONE_CALLS_ENABLED=false` on both the API and worker to turn them off. `PH
 When a user connects **OpenAI**, **Google Gemini**, or **xAI** in **Settings → Voice** (either with an
 API key or by reusing their existing connection from **Settings → Models**), web and desktop calls
 stream bidirectional audio over `/api/voice/live` using that provider's realtime speech-to-speech API,
-with automatic tool handoff back to the bot when actions or lookups are needed. Other voice providers
-and mobile calls use turn-based speech recognition and text-to-speech.
+with automatic tool handoff back to the bot when actions or lookups are needed. **Self-hosted** can
+[stream calls through the existing bot](./deployment-voice.md#stream-speech-with-the-existing-bot)
+on web, desktop and mobile. By default, self-hosted calls use turn-based recognition and speech.
 
 - To supply a shared server-wide default voice provider for users without their own key, see
   [Deployment speech](./deployment-voice.md) (`DEPLOYMENT_VOICE`).
 - To point **Settings → Voice → Self-hosted** at a local Kokoro or Whisper server on loopback, LAN, or
-  the Docker network, set `MCP_ALLOW_PRIVATE_ENDPOINT=true` on the API and worker.
+  the Docker network, set `MCP_ALLOW_PRIVATE_ENDPOINT=true` on the API and worker. To let the form
+  fetch models and voices automatically, also list each private speech and transcription host in
+  `RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS`, including private IPs and `.local` names. Use exact hostnames
+  or IPs without ports or paths. If Docker maps loopback through `RAKAZO_LOOPBACK_HOST`, list that
+  destination. Users can still enter model and voice IDs manually.
 - For outbound PSTN phone calls to businesses via Twilio (`TELEPHONY_PROVIDER=twilio`), see
   [Phone calls](./self-host-phone-calls.md).
 - For native mobile ringing and optional APNs VoIP configuration, see

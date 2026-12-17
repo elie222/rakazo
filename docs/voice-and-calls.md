@@ -34,7 +34,9 @@ Then choose a **Voice**, and use **Hear a sample** to check it. **Speech model**
 **Transcription model** let you pick the provider's models.
 
 For **Self-hosted**, Rakazo asks the server for models at `/models` and voices at
-`/audio/voices` for the selected speech model. You can also enter an ID directly.
+`/audio/voices` for the selected speech model. Automatic lists on a private network require
+[operator approval for each host](./self-host-models.md#live-voice-chat-and-calls). You can also
+enter an ID directly.
 Turn on **Stream call audio** before connecting if the server supports
 [streaming transcription and PCM speech](./deployment-voice.md#stream-speech-with-the-existing-bot).
 Leave it off for servers that only accept recorded clips.

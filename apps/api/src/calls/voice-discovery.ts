@@ -1,4 +1,7 @@
 import {
+  isListedPrivateModelHost,
+  isPrivateOpenAiCompatibleHostname,
+  loopbackOnHost,
   OPENAI_COMPATIBLE_VOICE_PROVIDER_ID,
   parseOpenAiCompatibleVoiceSecret,
   probeOpenAiCompatibleModels,
@@ -53,6 +56,15 @@ export async function discoverVoice(
     saved && "id" in saved.cred && saved.cred.id === input.credentialId ? saved.apiKey : undefined;
   const allowPrivate = deps.env?.mcpAllowPrivateEndpoint === true;
   const { plaintext, baseUrl, apiKey } = voiceDiscoveryTarget(input, previous, allowPrivate);
+  // Draft URLs trigger automatic requests before Connect. Require explicit approval for the
+  // private host the transport will actually contact, including Docker's loopback mapping.
+  const url = new URL(baseUrl);
+  if (
+    isPrivateOpenAiCompatibleHostname(url.hostname) &&
+    !isListedPrivateModelHost(loopbackOnHost(url).hostname)
+  ) {
+    return { models: [], voices: [] };
+  }
   const context = voiceContext(actor, signal);
   try {
     if (input.list === "voices") {

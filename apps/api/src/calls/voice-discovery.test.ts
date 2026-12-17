@@ -34,6 +34,7 @@ function deps(streaming = true) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 it("inherits only the key for the matching normalized endpoint and role", () => {
@@ -46,6 +47,43 @@ it("inherits only the key for the matching normalized endpoint and role", () => 
   expect(key("transcription", baseUrl)).toBeUndefined();
   expect(key("voices", "https://other.example.test")).toBeUndefined();
   expect(() => key("transcription", "http://127.0.0.1:8000")).toThrow();
+});
+
+it("only discovers private models and voices on hosts approved by the operator", async () => {
+  const d = deps();
+  d.env = { mcpAllowPrivateEndpoint: true };
+  vi.stubEnv("RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS", " Speech.Local. , 10.0.0.5");
+  const probe = vi.spyOn(adapters, "probeOpenAiCompatibleModels").mockResolvedValue(["local"]);
+  const fetch = vi.fn(async () => Response.json({ voices: ["river"] }));
+  const adapter = new adapters.OpenAiCompatibleVoiceProvider({ allowPrivateEndpoint: true, fetch });
+  vi.spyOn(adapters, "createVoiceProvider").mockReturnValue(adapter);
+  for (const list of ["speech", "transcription", "voices"] as const) {
+    for (const host of ["10.0.0.6", "other.speech.local", "[::1]", "host.docker.internal"]) {
+      const input = { list, baseUrl: `http://${host}:8880/v1`, credentialId: "voice-1" };
+      expect(await discoverVoice(d, actor, input)).toEqual({ models: [], voices: [] });
+    }
+  }
+  expect(probe).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+
+  const input = { list: "transcription" as const, baseUrl: "http://10.0.0.5:8880/v1" };
+  expect((await discoverVoice(d, actor, input)).models).toEqual(["local"]);
+  const voices = await discoverVoice(d, actor, { list: "voices", baseUrl: "http://speech.local" });
+  expect(voices.voices.map((voice) => voice.id)).toEqual(["river"]);
+  await expect(discoverVoice(deps(), actor, input)).rejects.toThrow(/MCP_ALLOW_PRIVATE_ENDPOINT/);
+});
+
+it("checks the operator's Docker host when discovery rewrites loopback", async () => {
+  const d = deps();
+  d.env = { mcpAllowPrivateEndpoint: true };
+  vi.stubEnv("RAKAZO_LOOPBACK_HOST", "host.docker.internal");
+  vi.stubEnv("RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS", "localhost");
+  const probe = vi.spyOn(adapters, "probeOpenAiCompatibleModels").mockResolvedValue(["local"]);
+  const input = { list: "speech" as const, baseUrl: "http://localhost:8880" };
+  expect((await discoverVoice(d, actor, input)).models).toEqual([]);
+  expect(probe).not.toHaveBeenCalled();
+  vi.stubEnv("RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS", "host.docker.internal");
+  expect((await discoverVoice(d, actor, input)).models).toEqual(["local"]);
 });
 
 it("asks the speech endpoint for confirmed voices of the draft model without exposing the saved key", async () => {
