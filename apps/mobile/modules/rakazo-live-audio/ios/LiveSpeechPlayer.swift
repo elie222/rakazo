@@ -4,9 +4,8 @@ import AVFoundation
 /// leaves no gap, and keeps what was not heard yet, so speech survives a restart of the engine.
 /// Every call and callback is on `queue`.
 final class LiveSpeechPlayer {
-  /// Bounds of the lead. Providers send up to 100 ms at a time, so even the shortest lead waits for
-  /// a second chunk; more than that would hold back every reply on a good network.
-  private static let leadRange: ClosedRange<TimeInterval> = 0.15...0.45
+  /// Start conservatively, then allow one 100 ms chunk after several smooth replies.
+  private static let leadRange: ClosedRange<TimeInterval> = 0.09...0.45
   private static let leadStep: TimeInterval = 0.1
   /// Given back after each reply without a gap, so one bad moment does not slow the rest of a call.
   private static let leadRecovery: TimeInterval = 0.02
@@ -15,11 +14,12 @@ final class LiveSpeechPlayer {
 
   let node = AVAudioPlayerNode()
   let format: AVAudioFormat
+  var onStarted: (() -> Void)?
   var onDrained: (() -> Void)?
 
   private let queue: DispatchQueue
   private var unheard: [AVAudioPCMBuffer] = []
-  private var lead = leadRange.lowerBound
+  private var lead: TimeInterval = 0.15
   private var ranDryAt: TimeInterval?
   private var hadGap = false
   /// When the speech handed to the node ends. `heard` comes about 90 ms later, too late to notice
@@ -94,6 +94,7 @@ final class LiveSpeechPlayer {
     playing = true
     playsUntil = ProcessInfo.processInfo.systemUptime + unheard.reduce(0) { $0 + duration(of: $1) }
     node.play()
+    onStarted?()
   }
 
   private func duration(of buffer: AVAudioPCMBuffer) -> TimeInterval {

@@ -54,7 +54,7 @@ export type DesktopSsoEvent = z.infer<typeof DesktopSsoEvent>;
 const voiceMs = z.number().int().min(0).max(86_400_000);
 export const VoiceTiming = z
   .object({
-    mode: z.enum(["live", "regular", "fallback"]),
+    mode: z.enum(["live", "regular", "fallback", "live_turn"]),
     outcome: z.enum([
       "ended",
       "error",
@@ -64,6 +64,7 @@ export const VoiceTiming = z
       "playing",
       "superseded",
     ]),
+    provider: z.enum(["google", "openai", "other"]).optional(),
     elapsedMs: voiceMs,
     readyMs: voiceMs.optional(),
     firstFrameMs: voiceMs.optional(),

@@ -114,6 +114,7 @@ export function openGoogleRealtimeSession(
       onOpen: (handle) => {
         const setup: Record<string, unknown> = {
           model,
+          realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 350 } },
           generationConfig: {
             responseModalities: ["AUDIO"],
             speechConfig: {
