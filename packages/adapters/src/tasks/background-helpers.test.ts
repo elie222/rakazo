@@ -297,7 +297,7 @@ describe("starting a background helper", () => {
     );
   });
 
-  it("refuses a model whose provider the user declined in this Space", async () => {
+  it("runs on the member's own connection even after its service was declined", async () => {
     const h = harness({ providers: ["opencode-go"] });
     const declined = aiRecipient({ provider: "opencode-go", use: "model" })!;
     h.prisma.aiDataDecline.findMany.mockResolvedValue([{ recipientKey: declined.key }]);
@@ -307,8 +307,8 @@ describe("starting a background helper", () => {
         modelProvider: "opencode-go",
         modelId: "claude-haiku-5-5",
       }),
-    ).resolves.toEqual({ error: HELPER_MODEL_DECLINED });
-    expect(h.createRun).not.toHaveBeenCalled();
+    ).resolves.not.toEqual({ error: HELPER_MODEL_DECLINED });
+    expect(h.createRun).toHaveBeenCalled();
   });
 
   it("pins the model it was asked for, and needs both halves of it", async () => {
@@ -319,7 +319,7 @@ describe("starting a background helper", () => {
         modelProvider: "opencode-go",
         modelId: "claude-haiku-5-5",
       }),
-    ).resolves.toEqual({ ok: true, name: "scout", note: startedNote("scout") });
+    ).resolves.toEqual({ ok: true, id: "card", name: "scout", note: startedNote("scout") });
     expect(h.createRun).toHaveBeenCalledWith({
       data: expect.objectContaining({
         modelProvider: "opencode-go",
@@ -344,7 +344,7 @@ describe("starting a background helper", () => {
         modelProvider: "OpenCode Go",
         modelId: "opencode-go/claude-haiku-5-5",
       }),
-    ).resolves.toEqual({ ok: true, name: "scout", note: startedNote("scout") });
+    ).resolves.toEqual({ ok: true, id: "card", name: "scout", note: startedNote("scout") });
     expect(h.createRun).toHaveBeenCalledWith({
       data: expect.objectContaining({
         modelProvider: "opencode-go",
@@ -374,6 +374,7 @@ describe("starting a background helper", () => {
     } as unknown as ToolCall;
     await expect(messagingTools.run_subagent!(h.ctx, call)).resolves.toEqual({
       ok: true,
+      id: "card",
       name: "scout",
       note: startedNote("scout"),
     });

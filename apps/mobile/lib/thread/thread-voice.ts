@@ -275,22 +275,25 @@ export function useThreadVoiceCall({
           forceDevice = choice;
         }
       }
+      // Only the regular voice greeting needs the profile. A live call can connect without it.
+      const profile = loadCallCallerName(() => rpc("me"));
       const {
         autoLanguage,
         autoLanguageChoices,
-        result: [plan, callerName, greet],
-      } = await setupWithCallAutoLanguage((autoLanguage) =>
-        Promise.all([
+        result: { plan, greet, callerName },
+      } = await setupWithCallAutoLanguage(async (autoLanguage) => {
+        const [plan, greet] = await Promise.all([
           resolveVoiceCallPlan({
             autoLanguage,
             loadDeviceVoiceEnabled: forceDevice ? async () => true : loadDeviceVoiceEnabled,
             dictationAvailable,
             loadVoiceStatus,
           }),
-          loadCallCallerName(() => rpc("me")),
           loadCallGreetingEnabled().catch(() => true),
-        ]),
-      );
+        ]);
+        const live = plan.kind === "provider" && plan.realtime;
+        return { plan, greet, callerName: live || !greet ? undefined : await profile };
+      });
       if (!stillHere()) return;
       if (plan.kind === "settings") {
         // The call read the selected Space's own voice when it has one, so open that copy.
@@ -347,6 +350,7 @@ export function useThreadVoiceCall({
         deviceOnly: plan.kind === "device",
         transcribe: plan.transcribe,
         realtime: plan.kind === "provider" && plan.realtime === true,
+        realtimeOnly: plan.kind === "provider" && plan.realtimeOnly === true,
         autoLanguage,
         autoLanguageChoices,
         greeting: greet ? callGreeting(botName, callerName, switchedHere) : undefined,

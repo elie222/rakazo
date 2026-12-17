@@ -268,8 +268,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshThreadRef,
     refreshGroupThreadRef,
     refreshActiveThread,
-    loadOlder,
-    loadingOlder,
+    paging,
     terminalRunReceipts,
   } = useThreadSync({
     rpc,
@@ -501,7 +500,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     clearReadBoundary: read.clearReadBoundary,
     flushPendingBrowserNotifications,
   });
-  const { sending, sendError, stopRun } = composer;
+  const { stopping, sendError, stopRun } = composer;
   const { speakingMessageId, speakMessage, callHoldsSpeaker } = useReadAloud({
     active,
     snapshot,
@@ -817,10 +816,9 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             markedUnreadMessageId={read.markedUnreadMessageId}
             showToolActivity={showToolActivity}
             unreadAfterSeq={read.unreadAfterSeq}
-            loadingOlder={loadingOlder}
+            {...paging}
             userBubble={userBubble}
             onCallBack={onCallBack}
-            onLoadOlder={loadOlder}
             onOpenBot={openBot}
             onAnswer={composer.answerMessage}
             onReply={replyToMessage}
@@ -851,7 +849,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       <LazyIncomingCall
         {...voice}
         bots={!pointAsk && bootstrapMe?.phoneCallsEnabled ? bots : []}
-        transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
         onAnswered={(botId) => navigate(`/app/${botId}`)}
       />
       <ShellSidePanel
@@ -974,7 +971,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           teachBusy={teachBusy}
           hasControl={computerControls.hasControl}
           composerRunning={composerRunning}
-          sending={sending}
+          stopping={stopping}
           sendError={sendError}
           onStopTeaching={stopTeaching}
           onStopRun={() => void stopRun()}

@@ -57,6 +57,8 @@ model User {
   name                        String
   email                       String
   emailVerified               Boolean                      @default(false)
+  /// Granted only from the server CLI. Environment grants are evaluated separately.
+  serverAdmin                 Boolean                      @default(false)
   /// Granted only by the server operator through the messaging CLI.
   canManageMessaging          Boolean                      @default(false)
   signupSurface                String?
@@ -805,6 +807,9 @@ model OrganizationModelConnection {
 }
 
 model BillingAccount {
+  storeAccountId      String?      @unique
+  storePurchaseToken  String?      @unique
+  storeCheckoutUntil  DateTime?
   organizationId      String       @id
   organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   customerId          String       @unique
@@ -928,6 +933,7 @@ model PluginSubmission {
   website      String?
   logo         String?
   claim        String?
+  category     String?
   pageSubmissionId String?
   integrationClaim PluginSubmission? @relation("PluginPageClaim", fields: [pageSubmissionId], references: [id], onDelete: SetNull)
   relatedPlugins PluginSubmission[] @relation("PluginPageClaim")
@@ -2106,6 +2112,7 @@ model Routine {
   emailSenders   String?
   /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
   eventFilters   Json      @default("{}")
+  spaceEvents    Json      @default("[]")
   modelProvider  String?
   modelId        String?
   thinkingLevel  String?

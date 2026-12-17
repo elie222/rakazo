@@ -373,7 +373,7 @@ function toAgentTool(
       }
       return raw as never;
     },
-    execute: async (toolCallId, params): Promise<AgentToolResult<unknown>> =>
+    execute: async (toolCallId, params, signal): Promise<AgentToolResult<unknown>> =>
       withPiTelemetrySpan(
         "pi.agent.tool",
         {
@@ -401,8 +401,8 @@ function toAgentTool(
           // This makes the saved sequential tail safe to resolve on resume.
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
-          if (!host.codeCallId || host.codeCallId !== toolCallId)
-            await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
+          await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
+          signal?.throwIfAborted();
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
           // Checked right before the count goes up, so calls running together cannot all pass.
@@ -510,7 +510,7 @@ function toAgentTool(
                 if (host.request.executeTool) {
                   const result = await host.request.executeTool(tool.name, args, executionId);
                   if (isAgentToolExecutionResult(result)) {
-                    if (isToolPauseResult(result)) host.pausePending = true;
+                    if (isToolPauseResult(result)) pauseForResume(host);
                     return result;
                   }
                   return {
@@ -575,17 +575,18 @@ function toAgentTool(
                   toolResultError(agentResult ? result : { details: result }) === undefined
                     ? host.toolResultRecovery
                     : undefined;
-                const offerRecovery =
-                  recovery &&
-                  ((text: string, shortening: boolean) => {
-                    recovery.offer(toolCallId, text);
-                    return shortening ? recovery.notice(toolCallId, text) : undefined;
-                  });
+                const handling = host.scriptExecution
+                  ? "script"
+                  : recovery &&
+                    ((text: string, shortening: boolean) => {
+                      recovery.offer(toolCallId, text);
+                      return shortening ? recovery.notice(toolCallId, text) : undefined;
+                    });
                 if (agentResult) {
-                  if (isToolPauseResult(result)) host.pausePending = true;
+                  if (isToolPauseResult(result)) pauseForResume(host);
                   return keepToolResultWhole(tool.name, args)
                     ? result
-                    : boundAgentToolResult(result, offerRecovery);
+                    : boundAgentToolResult(result, handling);
                 }
                 const lifted = liftMcpResultImages(result);
                 return {
@@ -598,7 +599,7 @@ function toAgentTool(
                         tool.name,
                         args,
                         host.request.verbatimMcpServers,
-                        offerRecovery,
+                        handling,
                       ),
                     },
                     ...lifted.images,
@@ -740,8 +741,7 @@ export interface ToolHost {
   abortTurn(): void;
   signal: AbortSignal;
   agentNamespace?: string;
-  codeCallId?: string;
-  routineReplay?: import("../pi-runtime-checkpoint.js").RoutineReplay;
+  scriptExecution?: import("../pi-runtime-checkpoint.js").ScriptExecution;
   pausePending: boolean;
   captureCheckpoint?: (toolCallId: string, executionId: string) => Promise<void>;
   /** Shell commands that returned output and are still running. */
@@ -831,6 +831,13 @@ export function redactAskUserDetailInMessage(
       delete args.detail;
     }
   }
+}
+
+function pauseForResume(host: ToolHost) {
+  host.pausePending = true;
+  // The checkpoint predates this call. Count it when it runs after approval,
+  // even when the same worker picks the turn back up.
+  host.toolCallBudget.count--;
 }
 
 export function toolCallBudgetFor(runId: string, savedCount = 0): ToolCallBudget {

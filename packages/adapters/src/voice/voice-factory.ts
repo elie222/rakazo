@@ -12,9 +12,22 @@ export function listVoiceCatalog(options: VoiceProviderOptions = {}): VoiceCatal
   );
 }
 
+export function defaultLiveRate(id: string) {
+  return knownVoiceProvider(id)?.liveRate;
+}
+
 export function voiceCatalogEntry(id: string): VoiceCatalogEntry | undefined {
   const provider = knownVoiceProvider(id);
   return provider && { id, ...provider.catalog };
+}
+
+/** The model provider whose connection calls on this model use instead of the voice connection. */
+export function voiceCallModelProvider(
+  provider: string,
+  realtimeModel: string | null | undefined,
+): string | undefined {
+  const models = voiceCatalogEntry(provider)?.realtimeModels;
+  return models?.find(({ id }) => id === realtimeModel)?.modelProvider;
 }
 
 export function voiceProviderHasModelScopedVoices(id: string): boolean {
@@ -72,6 +85,7 @@ export function voiceDeploymentConnectionSupported(
 ): boolean {
   const definition = knownVoiceProvider(provider);
   if (!definition || (connection.sttApiKey !== undefined && !connection.sttBaseUrl)) return false;
+  if (connection.realtimeModel !== undefined && !definition.customRealtime) return false;
   if (definition.customEndpoints) {
     if (!connection.baseUrl) return false;
   } else if (
@@ -91,13 +105,4 @@ export function voiceTranscriptionUsageUnit(
   model: string,
 ): VoiceUsage["unit"] | undefined {
   return knownVoiceProvider(provider)?.transcriptionUsageUnit?.(model);
-}
-
-/** A custom speech recipient, read from the credential about to be used. */
-export function voiceEndpoint(
-  provider: string,
-  credential: string,
-  operation: "synthesize" | "transcribe",
-): string | undefined {
-  return knownVoiceProvider(provider)?.endpoint?.(credential, operation);
 }

@@ -52,6 +52,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "request_secret",
   "connect_app",
   "run_subagent",
+  "stop_subagent",
   "message_bot",
   "handoff_to_bot",
   "skill_read",
@@ -79,7 +80,14 @@ const FLEET_NAMES: ReadonlySet<string> = new Set(FLEET_TOOL_NAMES);
 const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
   ["secrets", (name) => name.includes("secret") || name.includes("credential")],
   ["approvals", (name) => name.includes("approval")],
-  ["bots", (name) => FLEET_NAMES.has(name) || name.endsWith("_bot") || name === "post_to_group"],
+  [
+    "bots",
+    (name) =>
+      FLEET_NAMES.has(name) ||
+      name.endsWith("_bot") ||
+      name === "post_to_group" ||
+      name === "emit_event",
+  ],
   [
     "tasks",
     (name) =>

@@ -35,7 +35,8 @@ export function lockOwnerComputerApproval(tx: Prisma.TransactionClient, userId: 
 }
 
 /**
- * The bot's routines that outside events start (a webhook, email, git push or chat-app message).
+ * The bot's routines that outside events start (a webhook, email, git push, chat-app message or
+ * bot event).
  * Those runs can leave text the bot's later runs read, so while any is on, no routine of that bot
  * gets its owner's computer.
  */
@@ -47,6 +48,7 @@ function botEventRoutines(botIds: string[]) {
       { githubEnabled: true },
       { messageProvider: { not: null } },
       { emailSenders: { not: null } },
+      { NOT: { spaceEvents: { equals: [] } } },
     ],
   };
 }

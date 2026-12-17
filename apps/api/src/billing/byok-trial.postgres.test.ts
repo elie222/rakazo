@@ -59,13 +59,18 @@ dbTests.each(["desktop", "mobile"] as const)("own-key trial on %s", (client) => 
       cancelUrl: callback,
     });
     provider.completeByokCheckout(customer);
-    await service.syncForActor(actor);
+    await Promise.all([service.syncForActor(actor), service.sync(customer)]);
     await expect(service.status(actor)).resolves.toMatchObject({
       access: true,
       funding: "byok",
+      balanceUsd: 2,
       state: "trialing",
       trialEndsAt: expect.any(String),
       trialAvailable: false,
+    });
+    await expect(service.modelFundingAccess!(actor)).resolves.toMatchObject({
+      starterCredits: true,
+      creditsAvailable: true,
     });
     await expect(spaceHasModelAccess(prisma, spaceId)).resolves.toBe(true);
   });

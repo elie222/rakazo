@@ -18,13 +18,13 @@ import {
   spaceIsShared,
 } from "@rakazo/db";
 import { ZodError } from "zod";
-import { isVerifiedAdmin } from "../auth/admins.js";
+import { adminSelect, isVerifiedAdmin } from "../auth/admins.js";
 import type { RouterContext } from "./context.js";
 
 async function canManageMessaging(deps: RouterContext["deps"], userId: string) {
   const user = await deps.prisma.user.findUnique({
     where: { id: userId },
-    select: { email: true, emailVerified: true, canManageMessaging: true },
+    select: { ...adminSelect, canManageMessaging: true },
   });
   return (
     isVerifiedAdmin(deps.env.adminEmails ?? [], user) ||

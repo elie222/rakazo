@@ -195,6 +195,7 @@ export class T3CodeConnections implements UserCloudAgents {
     return {
       key: `${USER_CLOUD_AGENT_KEY_PREFIX}${server.id}`,
       baseUrl: server.endpoint!,
+      personal: server.userId === actor.userId && !server.organizationId,
       spaceId: actor.spaceId,
       provider: {
         describe: () => {

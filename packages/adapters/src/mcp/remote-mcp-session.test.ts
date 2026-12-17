@@ -538,6 +538,38 @@ describe("run-scoped remote MCP sessions", () => {
     await pool.close();
   });
 
+  it("lets a sibling finish connecting when the first caller cancels", async () => {
+    const pool = new RemoteMcpSessionCache();
+    const base = statefulServer();
+    const started = deferred();
+    const release = deferred();
+    const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await base.fetch(input, init);
+      if (response.headers.has("mcp-session-id")) {
+        started.resolve();
+        await release.promise;
+      }
+      return response;
+    });
+    const server = { ...base, fetch };
+    const caller = new AbortController();
+    try {
+      const first = scopedCall(pool, "run-1 srv", server, caller.signal);
+      await started.promise;
+      const second = scopedCall(pool, "run-1 srv", server);
+      await flush();
+      caller.abort();
+      await expect(first).rejects.toMatchObject({ name: "AbortError" });
+      release.resolve();
+      await expect(second).resolves.toMatchObject({ content: [{ text: "ok:session-1" }] });
+      expect(base.initializations()).toBe(1);
+      expect(base.toolCalls).toHaveLength(1);
+    } finally {
+      release.resolve();
+      await pool.close();
+    }
+  });
+
   it("keeps the session working after one call is aborted", async () => {
     const release = deferred();
     let hangNext = true;

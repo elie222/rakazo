@@ -138,6 +138,19 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "stop_subagent",
+    label: "Stopping a subagent",
+    description:
+      "Stop a working subagent when the user cancels or changes its task. Returns what it had already done. For a change, then start a new one with the corrected task and what is done.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Id run_subagent returned." },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "create_space",
     description:
       "Propose a new space in the current organization when the user asks for a separate data boundary. A space can contain many bots and groups, but its chats, files, memory, tools, and integrations stay isolated from other spaces. Creating the space is the whole action; do not create bots in it unless the user asks later.",
@@ -481,6 +494,27 @@ export const fleetTools: ConnectorTool[] = [
         },
       },
       required: ["message"],
+    },
+  },
+  {
+    name: "emit_event",
+    description:
+      "Announce something that already happened, for any of the user's routines listening for it. Name it as a past-tense fact (server.disk.measured), never a request. Only matching routines of the same owner in this Space receive it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        topic: {
+          type: "string",
+          description:
+            "3 to 6 lower-case parts joined by dots: subject area, thing, what happened. a-z, 0-9 and _.",
+        },
+        data: {
+          type: "object",
+          description:
+            "Facts listeners need, as small JSON. Point to big things (a path, a link) instead of including them.",
+        },
+      },
+      required: ["topic"],
     },
   },
   {

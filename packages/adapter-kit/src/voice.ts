@@ -20,7 +20,20 @@ export interface VoiceModelInfo {
 }
 
 /** Provider evidence only; no transcript, audio or credentials. */
+export interface LiveVoiceUsage {
+  model: string;
+  estimatedMicros: number;
+  inputAudioTokens: number;
+  inputTextTokens: number;
+  inputImageTokens: number;
+  cachedTokens: number;
+  outputAudioTokens: number;
+  outputTextTokens: number;
+  transcriptionMicros: number;
+}
+
 export interface VoiceUsage {
+  live?: LiveVoiceUsage;
   model: string;
   unit: "characters" | "seconds" | "tokens";
   units: number;
@@ -97,8 +110,11 @@ export type RealtimeVoiceEvent =
    * `toolResult`. It follows the `transcript` of those words, when there were any.
    */
   | { type: "delegation"; callId: string }
-  /** The session ended; `error` says why when it was not closed on purpose. */
-  | { type: "closed"; error?: string };
+  /**
+   * The session ended; `error` says why when it was not closed on purpose, and `renewable` that a
+   * new session, told what was said so far in `delegation.context`, can go on with the call.
+   */
+  | { type: "closed"; error?: string; renewable?: boolean };
 
 export interface RealtimeVoiceSessionRequest {
   apiKey: string;
@@ -124,6 +140,8 @@ export interface RealtimeVoiceSessionRequest {
 
 /** A live speech-to-speech session with a realtime model. */
 export interface RealtimeVoiceSession {
+  /** Available after close when the provider reported priced turns. */
+  liveUsage?(): LiveVoiceUsage | undefined;
   /** The model sends `delegation` events, and takes any number of results for each. */
   readonly delegates?: boolean;
   /** Base64 audio in the session's `audioFormat` from the caller. Returns false if dropped. */

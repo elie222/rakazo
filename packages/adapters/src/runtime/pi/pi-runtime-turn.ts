@@ -223,7 +223,7 @@ export async function preparePiTurn(
           timestamp,
         },
       ];
-      host.routineReplay = { id, start: messages, offered: offeredToolNames, completed: [] };
+      host.scriptExecution = { id, start: messages, completed: [] };
       let result: AgentToolResult<unknown>;
       let failed = false;
       try {
@@ -233,7 +233,7 @@ export async function preparePiTurn(
         failed = true;
         result = { content: [{ type: "text", text: savedScriptFailure }], details: undefined };
       } finally {
-        host.routineReplay = undefined;
+        host.scriptExecution = undefined;
       }
       if (host.pausePending) return;
       signal.throwIfAborted();
@@ -246,7 +246,7 @@ export async function preparePiTurn(
         toolCallId: id,
         toolName: tool.name,
         content: result.content,
-        isError: failed,
+        isError: failed || result.isError === true,
         timestamp: Date.now(),
       });
       for (const message of messages) {

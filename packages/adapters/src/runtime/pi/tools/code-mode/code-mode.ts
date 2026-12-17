@@ -37,19 +37,29 @@ export function codeModeAgentTool(
   useTool: AgentTool,
   host: ToolHost,
 ): AgentTool {
+  const resuming = Boolean(host.request.turnCheckpoint || host.request.resumeFromCheckpoint);
   return {
     ...wrapper,
-    ...(host.request.routineScript
+    ...(!resuming && host.request.routineScript
       ? {
           description: routineCodeModeTool.description,
           parameters: routineCodeModeTool.inputSchema as AgentTool["parameters"],
         }
       : {}),
     executionMode: "sequential",
+    prepareArguments(args) {
+      // An unstarted call can still carry the timer's save option after an approval.
+      // Validate the remaining fields against the ordinary one-off script schema.
+      if (resuming && isRecord(args) && typeof args.save === "boolean") {
+        const { save: _save, ...once } = args;
+        return once;
+      }
+      return wrapper.prepareArguments?.(args) ?? args;
+    },
     async execute(parentId, params, signal, update) {
       const deno = codeModeRuntime();
       const { code, save } = params as { code: string; save?: boolean };
-      let reusable = save === true && host.toolCallBudget.count === 1;
+      let reusable = !resuming && save === true && host.toolCallBudget.count === 1;
       if (!deno || typeof code !== "string" || !code || code.length > 16000)
         throw new Error(codeModeErrors.invalidRequest);
       const deadline = deadlineSignal(
@@ -89,7 +99,8 @@ export function codeModeAgentTool(
       deadline.addEventListener("abort", stop, { once: true });
       child.on("error", () => child.stdout.destroy());
       child.stdin.on("error", stop);
-      const replay = host.routineReplay;
+      host.scriptExecution ??= { id: parentId, completed: [] };
+      const script = host.scriptExecution;
       let count = 0;
       let pending = "";
       try {
@@ -103,9 +114,12 @@ export function codeModeAgentTool(
           const data = message.parse(JSON.parse(pending));
           pending = "";
           if ("error" in data)
-            return result(
-              codeModeErrors.scriptFailed(redactSecrets(data.error, host.request.secrets ?? [])),
-            );
+            return {
+              ...result(
+                codeModeErrors.scriptFailed(redactSecrets(data.error, host.request.secrets ?? [])),
+              ),
+              isError: true,
+            };
           if ("value" in data) {
             const text = redactSecrets(JSON.stringify(data.value), host.request.secrets ?? []);
             if (
@@ -120,15 +134,14 @@ export function codeModeAgentTool(
           if (++count > 32) throw new Error(codeModeErrors.toolLimit);
           if (["ask_user", "request_takeover", "request_secret"].includes(data.call.name))
             throw new Error(codeModeErrors.interactiveTool);
-          const id = replay ? `${parentId}_${count}` : JSON.stringify(["code", parentId, count]);
-          if (replay)
-            replay.pending = {
-              name: data.call.name,
-              arguments: data.call.arguments as Record<string, JsonValue>,
-            };
-          else host.codeCallId = id;
+          const id = script.start
+            ? `${parentId}_${count}`
+            : JSON.stringify(["code", parentId, count]);
+          script.pending = {
+            name: data.call.name,
+            arguments: data.call.arguments as Record<string, JsonValue>,
+          };
           const response = await useTool.execute(id, data.call, deadline, update);
-          host.codeCallId = undefined;
           if (
             host.pausePending ||
             response.terminate ||
@@ -138,7 +151,7 @@ export function codeModeAgentTool(
           deadline.throwIfAborted();
           const failed = toolResultError(response) !== undefined;
           if (failed) reusable = false;
-          if (replay) replay.completed.push({ name: data.call.name, failed });
+          script.completed.push({ name: data.call.name, failed });
           const text = response.content
             .filter((part) => part.type === "text")
             .map((part) => part.text)
@@ -156,7 +169,7 @@ export function codeModeAgentTool(
         deadline.throwIfAborted();
         throw new Error(codeModeErrors.stopped);
       } finally {
-        host.codeCallId = undefined;
+        host.scriptExecution = undefined;
         deadline.removeEventListener("abort", stop);
         stop();
         await closed;

@@ -8,6 +8,7 @@ export {
 } from "@rakazo/contracts";
 export * from "./account/ai-consent.js";
 export * from "./account/auth-flow.js";
+export { filterDisposableDomains } from "./account/email-domains.js";
 export * from "./account/email-typo.js";
 export * from "./account/inbox.js";
 export * from "./account/organization-domains.js";
@@ -64,6 +65,7 @@ export * from "./calls/call-session.js";
 export * from "./calls/call-thread-guard.js";
 export * from "./calls/echo.js";
 export * from "./calls/farewell.js";
+export * from "./calls/live-voice-link.js";
 export * from "./calls/pcm-wav.js";
 export * from "./calls/speech-feed.js";
 export * from "./calls/speech-locale.js";
@@ -72,6 +74,7 @@ export * from "./calls/speech-text.js";
 export * from "./calls/transcript-merge.js";
 export * from "./calls/voice-chat-groups.js";
 export * from "./calls/voice-response.js";
+export * from "./calls/voice-timing.js";
 export * from "./changelog/product-changelog.js";
 export * from "./composer/composer-draft-key.js";
 export * from "./composer/composer-mention-bindings.js";
@@ -166,6 +169,7 @@ export * from "./primitives/response-bytes.js";
 export * from "./primitives/retry.js";
 export * from "./primitives/retry-policy.js";
 export * from "./primitives/search.js";
+export * from "./primitives/shell-quote.js";
 export * from "./primitives/text-hash.js";
 export {
   formatShortHistoryDate,

@@ -9,8 +9,15 @@ import {
   clipToolResultText,
   TOOL_RESULT_TEXT_LIMIT,
 } from "../pi-runtime-limits.js";
+import { codeModeErrors } from "./code-mode/code-mode.tool-definition.js";
 
-type OfferRecovery = (text: string, shortening: boolean) => string | undefined;
+type ResultHandling = "script" | ((text: string, shortening: boolean) => string | undefined);
+
+function recoveryNoticeFor(handling: ResultHandling, text: string, shortening: boolean) {
+  if (handling !== "script") return handling(text, shortening);
+  // Scripts cannot follow a recovery notice. A partial page could drive a later write.
+  if (shortening) throw new Error(codeModeErrors.resultTooLarge);
+}
 
 export function serializeToolResult(
   result: unknown,
@@ -18,7 +25,7 @@ export function serializeToolResult(
   name: string,
   args: Record<string, unknown>,
   verbatimMcpServers?: AgentRunRequest["verbatimMcpServers"],
-  offerRecovery?: OfferRecovery,
+  handling?: ResultHandling,
 ) {
   try {
     const text = JSON.stringify(result);
@@ -27,7 +34,7 @@ export function serializeToolResult(
     if (VERBATIM_TOOL_RESULTS.has(name) || isVerbatimMcpResult(name, args, verbatimMcpServers))
       return text;
     const shortening = text.length > TOOL_RESULT_TEXT_LIMIT;
-    const recoveryNotice = offerRecovery?.(text, shortening);
+    const recoveryNotice = handling && recoveryNoticeFor(handling, text, shortening);
     if (!shortening) return text;
     return (strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" && !recoveryNotice
       ? clipToolResultText(text)
@@ -37,24 +44,25 @@ export function serializeToolResult(
           { name, arguments: args },
           { recoveryNotice },
         );
-  } catch {
+  } catch (error) {
+    if (handling === "script") throw error;
     return "ok";
   }
 }
 
 export function boundAgentToolResult<T>(
   result: AgentToolResult<T>,
-  offerRecovery?: OfferRecovery,
+  handling?: ResultHandling,
 ): AgentToolResult<T> {
   if (!result || !Array.isArray(result.content)) return result;
   let notice: string | undefined;
-  if (offerRecovery) {
+  if (handling) {
     const original = result.content
       .filter((part) => part.type === "text")
       .map((part) => String(part.text));
     const shortening =
       original.reduce((length, part) => length + part.length, 0) > TOOL_RESULT_TEXT_LIMIT;
-    notice = offerRecovery(original.join("\n"), shortening);
+    notice = recoveryNoticeFor(handling, original.join("\n"), shortening);
   }
   const content = clipToolResultContent(
     result.content,

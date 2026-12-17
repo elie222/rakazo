@@ -24,7 +24,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: api
-          image: ghcr.io/elie222/rakazo/app@sha256:005b1c1f0aa8db3d3b4ced2be1f3d3b17d19a93538820b40eddf3d320cb1ed62
+          image: ghcr.io/elie222/rakazo/app@sha256:2cac746493c6595746802a68a7ce4d2ccf1f47585930071acd778500194f8fe5
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -87,6 +87,15 @@ spec:
               port: 3100
             timeoutSeconds: 3
             periodSeconds: 5
+          # Same timings as the Compose health check, so a slow start or busy spell is no restart.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3100
+            initialDelaySeconds: 120
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 20
           volumeMounts:
             - name: data
               mountPath: /data
@@ -136,7 +145,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: worker
-          image: ghcr.io/elie222/rakazo/app@sha256:005b1c1f0aa8db3d3b4ced2be1f3d3b17d19a93538820b40eddf3d320cb1ed62
+          image: ghcr.io/elie222/rakazo/app@sha256:2cac746493c6595746802a68a7ce4d2ccf1f47585930071acd778500194f8fe5
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -179,11 +188,14 @@ spec:
           command:
             - node
             - --enable-source-maps
+            - --max-semi-space-size=64
             - dist/index.js
           workingDir: /app/apps/worker
           volumeMounts:
             - name: data
               mountPath: /data
+          # No liveness probe: this check also fails while the database is down, and the worker
+          # exits by itself when its job runner stays down.
           readinessProbe:
             exec:
               command:
@@ -223,7 +235,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: web
-          image: ghcr.io/elie222/rakazo/app@sha256:005b1c1f0aa8db3d3b4ced2be1f3d3b17d19a93538820b40eddf3d320cb1ed62
+          image: ghcr.io/elie222/rakazo/app@sha256:2cac746493c6595746802a68a7ce4d2ccf1f47585930071acd778500194f8fe5
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -269,6 +281,15 @@ spec:
             tcpSocket:
               port: 5173
             periodSeconds: 5
+          # Same timings as the Compose health check, so a slow start or busy spell is no restart.
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 5173
+            initialDelaySeconds: 120
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 20
       volumes:
         - name: web-assets
           persistentVolumeClaim:

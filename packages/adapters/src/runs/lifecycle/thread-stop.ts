@@ -1,10 +1,4 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
-import {
-  cancelComputerRunWork,
-  returnHelperOutcome,
-  screenLeaseIdForRun,
-  toComputerRef,
-} from "@rakazo/adapters";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, parseMessagingCommand, runStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -19,7 +13,14 @@ import {
   transientRunEventsWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import type { ThreadTarget } from "./thread-target.js";
+import { screenLeaseIdForRun } from "../../computers/computer-execution-lease.js";
+import { cancelComputerRunWork } from "../../computers/computer-idle.js";
+import { toComputerRef } from "../../computers/screens/computer-support.js";
+import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+
+type StopTarget =
+  | { kind: "bot"; botId: string; threadId: string }
+  | { kind: "group"; memberBotIds: string[]; threadId: string };
 
 /** A bare "stop" or "stop now" with nothing attached: the owner's Stop, sent as text. */
 export function isStopMessage(input: {
@@ -63,7 +64,7 @@ export async function stopThreadRuns(
     events: ThreadEvents;
   },
   actor: Actor,
-  target: ThreadTarget,
+  target: StopTarget,
   scope?: StopScope,
 ) {
   const stop = await deps.prisma.$transaction(
@@ -81,9 +82,7 @@ export async function stopThreadRuns(
  */
 export function cancelThreadRuns(
   actor: Pick<Actor, "spaceId">,
-  target:
-    | { kind: "bot"; botId: string; threadId: string }
-    | { kind: "group"; memberBotIds: string[]; threadId: string },
+  target: StopTarget,
   note?: { botId: string },
   scope?: StopScope,
 ) {

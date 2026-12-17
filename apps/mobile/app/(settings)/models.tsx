@@ -360,7 +360,11 @@ export default function Models() {
 
   const failure = error ?? loadError;
   const shownError = error ?? (me ? loadError : null);
-  const firstConnection = isFirstModelConnection(target.scope, me?.needsModel, credentials.length);
+  const firstConnection = isFirstModelConnection(
+    target.scope,
+    me?.needsModel || me?.starterCredits,
+    credentials.length,
+  );
   const {
     mainSeesImages,
     roles: moreModelRoles,

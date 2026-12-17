@@ -16,7 +16,15 @@ export function useBotCall({
   openVoiceSettings: () => void;
 }) {
   const call = useCallSession();
-  const voice = useCallVoice(phoneCallsEnabled ? voiceStatus : null);
+  const callVoice = useCallVoice(phoneCallsEnabled ? voiceStatus : null);
+  /** How a call talks, whichever side places it. */
+  const voice = {
+    ...callVoice,
+    transcribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
+    realtime: Boolean(voiceStatus?.realtime && !callVoice.deviceVoice),
+    realtimeOnly: voiceStatus?.realtimeOnly,
+    liveFallbacks: voiceStatus?.liveFallbacks,
+  };
   const settings = useRef(openVoiceSettings);
   useLayoutEffect(() => {
     settings.current = openVoiceSettings;
@@ -33,9 +41,10 @@ export function useBotCall({
       botColor: bot.color,
       botAvatarSet: bot.avatarSet,
       deviceVoice: voice.deviceVoice,
-      transcribe: Boolean(voiceStatus?.transcribe),
-      liveFallbacks: voiceStatus?.liveFallbacks,
-      realtime: Boolean(voiceStatus?.realtime && !voice.deviceVoice),
+      transcribe: Boolean(voice.transcribe),
+      realtime: voice.realtime,
+      realtimeOnly: voice.realtimeOnly,
+      liveFallbacks: voice.liveFallbacks,
       threadId: bot.threadId,
     });
   }, [
@@ -43,9 +52,10 @@ export function useBotCall({
     phoneCallsEnabled,
     voice.ready,
     voice.deviceVoice,
-    voiceStatus?.transcribe,
-    voiceStatus?.liveFallbacks,
-    voiceStatus?.realtime,
+    voice.transcribe,
+    voice.realtime,
+    voice.realtimeOnly,
+    voice.liveFallbacks,
   ]);
   const active = call?.botId === bot?.id;
   const onCallBack = phoneCallsEnabled && bot ? callBot : undefined;

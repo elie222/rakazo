@@ -86,6 +86,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "search_history",
   "request_takeover",
   "run_subagent",
+  "stop_subagent",
   "task_catalog",
   "recall_memory",
   "reflect_memory",
@@ -191,6 +192,7 @@ const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
 /** Delegation stays one level deep; account settings and direct replies remain the parent's. */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
+  "stop_subagent",
   "spawn_bot",
   "message_user",
   "call_user",
@@ -202,6 +204,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "feedback",
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
+  "emit_event",
 ]);
 
 /** Cross-owner agent connections only exist for chat-linked bots, in turns that can talk. */
@@ -234,6 +237,7 @@ export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;
   calendarEnabled?: boolean;
   collectionsEnabled?: boolean;
+  spaceEventsEnabled?: boolean;
   phoneCallsEnabled?: boolean;
   /** place_call: the owner's own chat, with telephony and a realtime voice connection. */
   placeCallsEnabled?: boolean;
@@ -251,7 +255,7 @@ export function selectBuiltinToolsForRun(options: {
     messageLinks?: boolean;
     deleteOwnMessage?: boolean;
   };
-  memoryArchiveAvailable?: boolean;
+  nativeMemoryEnabled?: boolean;
   routineItemsEnabled?: boolean;
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
   computerAvailable?: boolean;
@@ -359,6 +363,7 @@ export function selectBuiltinToolsForRun(options: {
       options.semanticMemoryEnabled,
       Boolean(options.semanticMemoryForgets),
       Boolean(options.semanticMemoryReflects),
+      options.nativeMemoryEnabled,
     ),
     options.cloudAgentEnabled ?? false,
     Boolean(options.cloudAgentCleanupEnabled),
@@ -400,6 +405,10 @@ export function selectBuiltinToolsForRun(options: {
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
       (options.calendarEnabled || tool.name !== "workspace_calendar") &&
       (options.collectionsEnabled || !COLLECTION_TOOL_NAMES.has(tool.name)) &&
+      ((options.spaceEventsEnabled &&
+        ownChatRun &&
+        (options.trigger === "user" || options.trigger === "routine")) ||
+        tool.name !== "emit_event") &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
       (options.voiceCall || tool.name !== "end_call") &&
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&
@@ -426,7 +435,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
       (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
-      (options.memoryArchiveAvailable || tool.name !== "read_memory_archive") &&
+      tool.name !== "read_memory_archive" &&
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&
