@@ -57,7 +57,7 @@ export function useOnboardingModel({
   onConnected: () => void;
 }) {
   const { t } = useLingui();
-  const { status, client } = useBilling();
+  const { status } = useBilling();
   const [refreshed, setRefreshed] = useState<{
     previous: BillingStatus | null;
     current: BillingStatus;
@@ -296,7 +296,7 @@ export function useOnboardingModel({
 
   const funding = useSave({
     save: async (_input: undefined, scopedClient) => {
-      const api = (client ?? scopedClient).billing;
+      const api = scopedClient.billing;
       await api.selectFunding({ funding: "credits", surface: analyticsSurface() });
       // Grants can arrive or expire while the picker is open. Only Subscribe may open checkout.
       const current = await api.status();

@@ -146,6 +146,8 @@ test("an own-key trial can choose monthly AI credits directly in onboarding", as
   );
   await page.route("**/rpc/billing/purchaseCredits", async (route) => {
     expect(route.request().postDataJSON().json).toEqual({ amountCents: 5000, monthly: true });
+    // Another tab changes the shared selection while this tab waits for the checkout URL.
+    await page.evaluate(() => localStorage.setItem("rakazo:space-id", "another-space"));
     await route.fulfill({ json: { json: { url: new URL("/checkout-test", page.url()).href } } });
   });
   await page.route("**/checkout-test", (route) => route.fulfill({ body: "Checkout" }));
