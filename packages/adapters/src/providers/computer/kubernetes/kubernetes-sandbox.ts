@@ -46,6 +46,8 @@ export interface KubernetesSandboxOptions {
   computerImage?: string;
   cpuLimit?: string;
   memoryLimit?: string;
+  /** Kubernetes evicts a pod that writes more than this, losing files not yet saved. */
+  ephemeralStorageLimit?: string;
   podAnnotations?: Record<string, string>;
   podLabels?: Record<string, string>;
   readyTimeoutMs?: number;
@@ -236,6 +238,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   private readonly computerImage: string;
   private readonly cpuLimit: string | undefined;
   private readonly memoryLimit: string | undefined;
+  private readonly ephemeralStorageLimit: string | undefined;
   private readonly podAnnotations: Record<string, string>;
   private readonly podLabels: Record<string, string>;
   private readonly readyTimeoutMs: number;
@@ -251,6 +254,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     this.computerImage = options.computerImage?.trim() || DEFAULT_COMPUTER_IMAGE;
     this.cpuLimit = options.cpuLimit?.trim() || undefined;
     this.memoryLimit = options.memoryLimit?.trim() || undefined;
+    this.ephemeralStorageLimit = options.ephemeralStorageLimit?.trim() || undefined;
     this.podAnnotations = { ...options.podAnnotations };
     this.podLabels = { ...options.podLabels };
     this.readyTimeoutMs = positiveInteger(options.readyTimeoutMs, DEFAULT_READY_TIMEOUT_MS);
@@ -371,6 +375,23 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     return !!pod && podMountsHome(pod, computer.botId, this.homeClaim);
   }
 
+  /** Read from the pod itself, so a limit the namespace's LimitRange set counts too. */
+  async storageCap(computer: ComputerRef, context: AdapterContext) {
+    const pod = await this.readPod(this.podId(computer), context.signal);
+    const limit = pod?.spec?.containers.find((entry) => entry.name === CONTAINER_NAME)?.resources
+      ?.limits?.["ephemeral-storage"];
+    const limitBytes = limit === undefined ? undefined : quantityBytes(limit);
+    if (!pod || !limitBytes) return undefined;
+    // The places the image's user can write. A mounted home is on its own volume, not the pod's.
+    const written = podMountsHome(pod, computer.botId, undefined)
+      ? ["/tmp", "/var/tmp"]
+      : [WORKSPACE, "/tmp", "/var/tmp"];
+    // du exits 1 over a file it may not read or that vanished; its total still stands.
+    const { stdout } = await this.shell.run(computer, ["du", "-skxc", ...written], context);
+    const total = /^(\d+)\s+total$/m.exec(stdout)?.[1];
+    return total === undefined ? undefined : { usedBytes: BigInt(total) * 1024n, limitBytes };
+  }
+
   protected async relayBindHost(computer: ComputerRef, context: AdapterContext) {
     const pod = await this.readPod(this.podId(computer), context.signal);
     return pod?.status?.podIP?.includes(":") ? "::" : "0.0.0.0";
@@ -437,6 +458,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     const limits = {
       ...(this.cpuLimit ? { cpu: this.cpuLimit } : {}),
       ...(this.memoryLimit ? { memory: this.memoryLimit } : {}),
+      ...(this.ephemeralStorageLimit ? { "ephemeral-storage": this.ephemeralStorageLimit } : {}),
     };
     return {
       apiVersion: "v1",
@@ -800,6 +822,16 @@ function isApiStatus(error: unknown, code: number): boolean {
 
 function positiveInteger(value: number | undefined, fallback: number): number {
   return Number.isSafeInteger(value) && (value ?? 0) > 0 ? value! : fallback;
+}
+
+const QUANTITY_UNITS = ["", "k", "M", "G", "T", "P", "E"];
+
+/** A Kubernetes storage quantity such as `8Gi`, `500M` or `1.5Gi` in bytes. */
+function quantityBytes(quantity: string): bigint | undefined {
+  const [, amount, unit, binary] = /^(\d+(?:\.\d+)?)([kKMGTPE]?)(i?)$/.exec(quantity) ?? [];
+  if (amount === undefined || unit === undefined) return undefined;
+  const power = QUANTITY_UNITS.indexOf(unit === "K" ? "k" : unit);
+  return BigInt(Math.floor(Number(amount) * (binary ? 1024 : 1000) ** power));
 }
 
 /** Bound setup as well as transport, including authentication before the HTTP request starts. */

@@ -173,6 +173,7 @@ describe("KubernetesSandboxProvider", () => {
         computerImage: "registry.example.test/computer:v1",
         cpuLimit: "2",
         memoryLimit: "4Gi",
+        ephemeralStorageLimit: "8Gi",
         podAnnotations: { "example.test/policy": "sandbox" },
         podLabels: { "example.test/tier": "computer" },
       },
@@ -203,7 +204,7 @@ describe("KubernetesSandboxProvider", () => {
         containers: [
           {
             image: "registry.example.test/computer:v1",
-            resources: { limits: { cpu: "2", memory: "4Gi" } },
+            resources: { limits: { cpu: "2", memory: "4Gi", "ephemeral-storage": "8Gi" } },
           },
         ],
       },
@@ -617,6 +618,56 @@ describe("KubernetesSandboxProvider", () => {
       allowPrivilegeEscalation: false,
       capabilities: { drop: ["ALL"] },
       seccompProfile: { type: "RuntimeDefault" },
+    });
+  });
+
+  describe("storage counted against the pod's limit", () => {
+    const limited = (limit: string | undefined, mountsHome = false) =>
+      ({
+        ...readyPod,
+        spec: {
+          volumes: [{ name: "home", persistentVolumeClaim: { claimName: "data" } }],
+          containers: [
+            {
+              name: "computer",
+              resources: { limits: limit ? { "ephemeral-storage": limit } : {} },
+              volumeMounts: mountsHome
+                ? [{ name: "home", mountPath: "/home/rakazo", subPath: "homes/bot-a" }]
+                : [],
+            },
+          ],
+        },
+      }) as unknown as V1Pod;
+    const du = "2048\t/tmp\n4\t/var/tmp\n2052\ttotal\n";
+    const measure = async (pod: V1Pod) => {
+      const exec = successfulExec(du, "du: cannot read directory\n", 1);
+      const provider = providerFor({ readNamespacedPod: vi.fn().mockResolvedValue(pod) }, exec);
+      const storage = await provider.storageCap(computer, context);
+      return { storage, command: exec.mock.calls[0]?.[3] };
+    };
+
+    it.each([
+      ["8Gi", 8n * 1024n ** 3n],
+      ["1.5Gi", 1536n * 1024n ** 2n],
+      ["500M", 500_000_000n],
+      ["1000000", 1_000_000n],
+    ])("reads a limit of %s from the running pod", async (limit, limitBytes) => {
+      const { storage, command } = await measure(limited(limit));
+      expect(storage).toEqual({ usedBytes: 2052n * 1024n, limitBytes });
+      expect(command).toContain("/home/rakazo");
+    });
+
+    it("leaves out a mounted home, which is on its own volume", async () => {
+      const { storage, command } = await measure(limited("8Gi", true));
+      expect(storage?.usedBytes).toBe(2052n * 1024n);
+      expect(command).not.toContain("/home/rakazo");
+    });
+
+    it("measures nothing for a pod without a limit", async () => {
+      expect(await measure(limited(undefined))).toEqual({
+        storage: undefined,
+        command: undefined,
+      });
     });
   });
 
