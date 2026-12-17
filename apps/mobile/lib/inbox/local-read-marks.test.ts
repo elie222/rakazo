@@ -52,9 +52,29 @@ it("lets a later mark-unread win over an earlier read still in flight", () => {
   const during = marks.beginLoad();
   marks.endLoad(during, true);
   expect(shown(marks, false)).toBe(true);
+  const raced = marks.beginLoad();
   unread(true);
-  marks.endLoad(during, true);
+  marks.endLoad(raced, true);
   expect(shown(marks, false)).toBe(true);
   marks.endLoad(marks.beginLoad(), true);
+  expect(marks.snapshot().size).toBe(0);
+});
+
+it("returns to the last accepted choice when a newer write fails before any load", () => {
+  const marks = createLocalReadMarks();
+  marks.write("bot", "a", true)(true);
+  const read = marks.write("bot", "a", false);
+  expect(shown(marks, false)).toBe(false);
+  // The rows still hold the old load, which predates the accepted unread.
+  read(false);
+  expect(shown(marks, false)).toBe(true);
+  marks.endLoad(marks.beginLoad(), true);
+  expect(marks.snapshot().size).toBe(0);
+
+  // Once a load has shown the accepted choice, a failed write leaves the rows as loaded.
+  marks.write("bot", "a", true)(true);
+  const during = marks.write("bot", "a", false);
+  marks.endLoad(marks.beginLoad(), true);
+  during(false);
   expect(marks.snapshot().size).toBe(0);
 });

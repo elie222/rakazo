@@ -5,10 +5,12 @@ type ReadMarks = ReadonlyMap<string, { readonly unread: boolean }>;
 
 type Mark = {
   unread: boolean;
-  /** The latest write; only its failure reverts the row. */
+  /** The latest write, or 0 once it failed; only its failure reverts the row. */
   token: number;
   pending: number;
   settledAt: number | null;
+  /** The last write the server took that no load has shown yet; a failed newer one returns to it. */
+  accepted: { unread: boolean; settledAt: number } | null;
   /** An inbox load began while a write was in flight, so its answer may predate the write. */
   staleLoad: boolean;
 };
@@ -41,6 +43,10 @@ export function createLocalReadMarks() {
           token,
           pending: (current?.pending ?? 0) + 1,
           settledAt: null,
+          accepted:
+            current?.settledAt != null
+              ? { unread: current.unread, settledAt: current.settledAt }
+              : (current?.accepted ?? null),
           staleLoad: loading > 0 || (current?.staleLoad ?? false),
         }),
       );
@@ -50,7 +56,9 @@ export function createLocalReadMarks() {
         finished = true;
         const mark = marks.get(key);
         if (!mark) return;
-        if (!accepted && mark.token === token) {
+        const latest = mark.token === token;
+        const lastAccepted = accepted ? { unread, settledAt: ++clock } : mark.accepted;
+        if (!accepted && latest && !lastAccepted) {
           const next = new Map(marks);
           next.delete(key);
           publish(next);
@@ -58,11 +66,16 @@ export function createLocalReadMarks() {
         }
         const pending = mark.pending - 1;
         const settled = pending === 0;
+        const failedLatest = !accepted && latest;
+        const shown = mark.token === 0 || failedLatest ? lastAccepted : null;
         publish(
           new Map(marks).set(key, {
             ...mark,
+            unread: shown?.unread ?? mark.unread,
+            token: failedLatest ? 0 : mark.token,
             pending,
-            settledAt: settled ? ++clock : null,
+            settledAt: settled ? (shown?.settledAt ?? lastAccepted?.settledAt ?? ++clock) : null,
+            accepted: lastAccepted,
             staleLoad: settled ? false : mark.staleLoad,
           }),
         );
@@ -81,6 +94,10 @@ export function createLocalReadMarks() {
     endLoad(stamp: number, applied: boolean) {
       loading -= 1;
       if (!applied) return;
+      // Rows never read `accepted`; a load that began after it already shows it.
+      for (const mark of marks.values()) {
+        if (mark.accepted && mark.accepted.settledAt < stamp) mark.accepted = null;
+      }
       const next = new Map(
         [...marks].filter(
           ([, mark]) => mark.pending > 0 || mark.settledAt === null || mark.settledAt > stamp,
