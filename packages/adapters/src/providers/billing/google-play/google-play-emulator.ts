@@ -3,7 +3,7 @@ import { createSign, generateKeyPairSync, verify } from "node:crypto";
 import { GOOGLE_PLAY_OWN_KEY } from "@rakazo/contracts";
 import type { GooglePlayBillingConfig } from "./google-play-billing.js";
 
-const API_PATH = /^\/androidpublisher\/v3\/applications\/([^/]+)\/purchases\/(.+)$/;
+const API_PATH = /^\/androidpublisher\/v3\/applications\/([^/]+)\/(purchases|orders)\/(.+)$/;
 const GOOGLE_KEY_ID = "google-fake";
 
 interface GooglePlayRecord {
@@ -12,6 +12,8 @@ interface GooglePlayRecord {
   linkedPurchaseToken?: string;
   acknowledged: boolean;
   basePlanId: string;
+  startTime: string;
+  servicePeriodStartTime: string;
   expiryTime: string;
   autoRenewEnabled: boolean;
   freeTrial: boolean;
@@ -48,11 +50,14 @@ export class GooglePlayEmulator {
     token: string,
     input: { accountId?: string; interval?: "month" | "year"; trial?: boolean } = {},
   ) {
+    const startTime = new Date(this.now()).toISOString();
     this.subscriptions.set(token, {
       subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
       accountId: input.accountId,
       acknowledged: false,
       basePlanId: GOOGLE_PLAY_OWN_KEY.basePlans[input.interval ?? "month"],
+      startTime,
+      servicePeriodStartTime: startTime,
       expiryTime: new Date(this.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
       autoRenewEnabled: true,
       freeTrial: input.trial ?? false,
@@ -108,7 +113,20 @@ export class GooglePlayEmulator {
       return Response.json({ error: { code: 401 } }, { status: 401 });
     if (decodeURIComponent(match[1]!) !== this.packageName)
       return Response.json({ error: { code: 404 } }, { status: 404 });
-    return this.purchases(method, decodeURIComponent(match[2]!));
+    const path = decodeURIComponent(match[3]!);
+    if (match[2] === "orders" && method === "GET") {
+      const order = [...this.subscriptions.values()].find((record) => orderId(record) === path);
+      if (!order) return Response.json({}, { status: 404 });
+      return Response.json({
+        lineItems: [
+          {
+            productId: GOOGLE_PLAY_OWN_KEY.productId,
+            subscriptionDetails: { servicePeriodStartTime: order.servicePeriodStartTime },
+          },
+        ],
+      });
+    }
+    return this.purchases(method, path);
   };
 
   private signIn(body: string) {
@@ -149,10 +167,15 @@ export class GooglePlayEmulator {
   }
 }
 
+function orderId(record: GooglePlayRecord) {
+  return `order-${Date.parse(record.servicePeriodStartTime)}`;
+}
+
 function subscriptionPurchaseV2(record: GooglePlayRecord) {
   return {
     kind: "androidpublisher#subscriptionPurchaseV2",
     subscriptionState: record.subscriptionState,
+    startTime: record.startTime,
     ...(record.linkedPurchaseToken ? { linkedPurchaseToken: record.linkedPurchaseToken } : {}),
     acknowledgementState: record.acknowledged
       ? "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED"
@@ -163,6 +186,7 @@ function subscriptionPurchaseV2(record: GooglePlayRecord) {
     lineItems: [
       {
         productId: GOOGLE_PLAY_OWN_KEY.productId,
+        latestSuccessfulOrderId: orderId(record),
         expiryTime: record.expiryTime,
         autoRenewingPlan: { autoRenewEnabled: record.autoRenewEnabled },
         offerDetails: { basePlanId: record.basePlanId },

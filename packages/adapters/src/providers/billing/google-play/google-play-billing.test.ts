@@ -23,6 +23,7 @@ describe("GooglePlayBillingProvider", () => {
     expect(purchase?.snapshot).toMatchObject({
       subscriptionId: expect.stringMatching(/^play_[a-f0-9]{64}$/),
       status: "trialing",
+      currentPeriodStartsAt: new Date(NOW),
       byokPlan: true,
       byokInterval: "year",
       byokTier: "standard",
@@ -31,6 +32,23 @@ describe("GooglePlayBillingProvider", () => {
     expect(purchase?.snapshot?.trialEndsAt).toEqual(purchase?.snapshot?.currentPeriodEndsAt);
     expect(purchase?.snapshot?.paidAt).toBeUndefined();
   });
+
+  it.each(["month", "year"] as const)(
+    "anchors the %s allowance to the latest successful order",
+    async (interval) => {
+      const { play, provider } = setup();
+      play.buy("token", { interval });
+      const start = "2026-11-17T15:30:00Z";
+      play.update("token", {
+        startTime: "2025-11-17T15:30:00Z",
+        servicePeriodStartTime: start,
+        expiryTime: interval === "month" ? "2026-12-17T15:30:00Z" : "2027-11-17T15:30:00Z",
+      });
+      expect((await provider.readPurchase("token"))?.snapshot?.currentPeriodStartsAt).toEqual(
+        new Date(start),
+      );
+    },
+  );
 
   it.each([
     ["SUBSCRIPTION_STATE_ACTIVE", true, "active", true],

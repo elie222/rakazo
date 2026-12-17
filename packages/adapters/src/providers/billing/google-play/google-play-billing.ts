@@ -45,6 +45,7 @@ const certsSchema = z.object({
 });
 const subscriptionSchema = z.object({
   subscriptionState: z.string(),
+  startTime: z.string().optional(),
   linkedPurchaseToken: z.string().optional(),
   acknowledgementState: z.string().optional(),
   externalAccountIdentifiers: z
@@ -54,6 +55,7 @@ const subscriptionSchema = z.object({
     .array(
       z.object({
         productId: z.string(),
+        latestSuccessfulOrderId: z.string().min(1).optional(),
         expiryTime: z.string().optional(),
         autoRenewingPlan: z.object({ autoRenewEnabled: z.boolean().optional() }).optional(),
         offerDetails: z.object({ basePlanId: z.string() }).optional(),
@@ -120,8 +122,26 @@ export class GooglePlayBillingProvider implements StoreBillingProvider {
       accountId: subscription.externalAccountIdentifiers?.obfuscatedExternalAccountId ?? null,
       linkedPurchaseToken: subscription.linkedPurchaseToken ?? null,
       acknowledged: subscription.acknowledgementState === "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
-      snapshot: ownKeySnapshot(purchaseToken, subscription, this.now()),
+      snapshot: await ownKeySnapshot(purchaseToken, subscription, this.now(), (id) =>
+        this.orderStart(id),
+      ),
     };
+  }
+
+  private async orderStart(orderId: string) {
+    const response = await this.api("GET", `orders/${encodeURIComponent(orderId)}`);
+    const order = z
+      .object({
+        lineItems: z.array(
+          z.object({
+            productId: z.string(),
+            subscriptionDetails: z.object({ servicePeriodStartTime: z.string() }).optional(),
+          }),
+        ),
+      })
+      .parse(await this.json(response));
+    const item = order.lineItems.find((line) => line.productId === GOOGLE_PLAY_OWN_KEY.productId);
+    return z.coerce.date().parse(item?.subscriptionDetails?.servicePeriodStartTime);
   }
 
   async acknowledge(purchaseToken: string) {
@@ -272,11 +292,12 @@ export class GooglePlayBillingProvider implements StoreBillingProvider {
 }
 
 /** The own-key plan in a Play subscription, or null when it holds none. */
-function ownKeySnapshot(
+async function ownKeySnapshot(
   purchaseToken: string,
   subscription: GoogleSubscription,
   now: number,
-): BillingSubscriptionSnapshot | null {
+  orderStart: (orderId: string) => Promise<Date>,
+): Promise<BillingSubscriptionSnapshot | null> {
   const item = subscription.lineItems.find(
     (line) => line.productId === GOOGLE_PLAY_OWN_KEY.productId,
   );
@@ -289,7 +310,12 @@ function ownKeySnapshot(
   const status = playStatus(subscription.subscriptionState, unexpired, trial);
   if (!status) return null;
   const access = status === "active" || status === "trialing";
-  // Play reports no charge times; a paid phase with access means its latest charge went through.
+  // The subscription start stays fixed across renewals. Each successful order funds a new period.
+  const currentPeriodStartsAt = !access
+    ? null
+    : trial
+      ? z.coerce.date().parse(subscription.startTime)
+      : await orderStart(z.string().min(1).parse(item.latestSuccessfulOrderId));
   const paid =
     access && !trial && subscription.subscriptionState !== "SUBSCRIPTION_STATE_IN_GRACE_PERIOD";
   return {
@@ -300,13 +326,13 @@ function ownKeySnapshot(
     status,
     seats: 1,
     trialEndsAt: trial ? expiresAt : null,
-    currentPeriodStartsAt: null,
+    currentPeriodStartsAt,
     currentPeriodEndsAt: expiresAt,
     cancelAtPeriodEnd: access && item.autoRenewingPlan?.autoRenewEnabled === false,
     endedAt: status === "canceled" ? expiresAt : null,
-    ...(paid ? { paidAt: new Date(now) } : {}),
+    ...(paid && currentPeriodStartsAt ? { paidAt: currentPeriodStartsAt } : {}),
     byokPlan: true,
-    // Play charges its own local price; the plan is recorded at the price it is sold for in USD.
+    // The USD tier price determines allowances only. Play sets the local charge.
     byokPriceCents: byokTierPriceCents("standard", interval) ?? undefined,
     byokInterval: interval,
     byokTier: "standard",
