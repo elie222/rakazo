@@ -130,6 +130,29 @@ it("syncs the desktop checkout once when focus and visibility return before the 
   act(() => root.unmount());
 });
 
+it("keeps checking the provider after an early return until checkout grants access", async () => {
+  api.me.mockResolvedValue({ billingEnabled: true });
+  api.status.mockResolvedValue({ access: false });
+  api.refresh.mockResolvedValueOnce({ access: false }).mockResolvedValueOnce({ access: true });
+  const { container, root } = await renderGate(true);
+  const focus = () =>
+    act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await flush();
+    });
+  container.querySelector("button")!.click();
+  await focus();
+  expect(container.textContent).toBe("paywall");
+  await focus();
+  expect(container.textContent).toBe("app");
+
+  // Once access is confirmed, ordinary status reads can pick up a later expiry.
+  await focus();
+  expect(api.refresh).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toBe("paywall");
+  act(() => root.unmount());
+});
+
 it("reloads billing for a newly selected Space", async () => {
   api.me.mockResolvedValue({ billingEnabled: true });
   api.status.mockResolvedValue({ access: false });

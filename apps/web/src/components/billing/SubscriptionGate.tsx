@@ -149,13 +149,16 @@ export function SubscriptionGate({
         .refresh()
         .catch(() => client.billing.status())
         .finally(() => {
-          if (checkout.current === pending) checkout.current = null;
+          // Returning to the app does not mean the browser checkout has finished.
+          pending.refresh = undefined;
         });
     }
     const statusRead = pending?.refresh ?? client.billing.status();
     statusRead
       .then((status) => {
-        if (read === latestRead.current) setState(gateFor(status, client));
+        if (read !== latestRead.current) return;
+        if (status.access && checkout.current === pending) checkout.current = null;
+        setState(gateFor(status, client));
       })
       .catch(() => {
         if (read === latestRead.current) onFailure?.();
