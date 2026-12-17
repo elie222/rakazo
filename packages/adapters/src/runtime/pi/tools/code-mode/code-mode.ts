@@ -99,7 +99,8 @@ export function codeModeAgentTool(
       deadline.addEventListener("abort", stop, { once: true });
       child.on("error", () => child.stdout.destroy());
       child.stdin.on("error", stop);
-      const replay = host.routineReplay;
+      host.scriptExecution ??= { id: parentId, completed: [] };
+      const script = host.scriptExecution;
       let count = 0;
       let pending = "";
       try {
@@ -130,15 +131,14 @@ export function codeModeAgentTool(
           if (++count > 32) throw new Error(codeModeErrors.toolLimit);
           if (["ask_user", "request_takeover", "request_secret"].includes(data.call.name))
             throw new Error(codeModeErrors.interactiveTool);
-          const id = replay ? `${parentId}_${count}` : JSON.stringify(["code", parentId, count]);
-          if (replay)
-            replay.pending = {
-              name: data.call.name,
-              arguments: data.call.arguments as Record<string, JsonValue>,
-            };
-          else host.codeCallId = id;
+          const id = script.start
+            ? `${parentId}_${count}`
+            : JSON.stringify(["code", parentId, count]);
+          script.pending = {
+            name: data.call.name,
+            arguments: data.call.arguments as Record<string, JsonValue>,
+          };
           const response = await useTool.execute(id, data.call, deadline, update);
-          host.codeCallId = undefined;
           if (
             host.pausePending ||
             response.terminate ||
@@ -148,7 +148,7 @@ export function codeModeAgentTool(
           deadline.throwIfAborted();
           const failed = toolResultError(response) !== undefined;
           if (failed) reusable = false;
-          if (replay) replay.completed.push({ name: data.call.name, failed });
+          script.completed.push({ name: data.call.name, failed });
           const text = response.content
             .filter((part) => part.type === "text")
             .map((part) => part.text)
@@ -166,7 +166,7 @@ export function codeModeAgentTool(
         deadline.throwIfAborted();
         throw new Error(codeModeErrors.stopped);
       } finally {
-        host.codeCallId = undefined;
+        host.scriptExecution = undefined;
         deadline.removeEventListener("abort", stop);
         stop();
         await closed;
