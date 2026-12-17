@@ -67,6 +67,7 @@ export type CallDeps = {
   ) => Promise<void>;
   /** Steers the run that is still working. */
   followUp: (botId: string, text: string, clientNonce: string) => Promise<void>;
+  finishTurnTiming?: () => void;
   /** Tells the server the caller hung up, so it files the call marker and the wrap-up run. */
   endCall: (botId: string, callId: string) => Promise<void>;
   /** Says `text` immediately, or queues it after the current sentence during a streamed reply. */
@@ -398,6 +399,7 @@ export function endCall(): void {
     activeLive.close();
   }
   if (state) {
+    deps.finishTurnTiming?.();
     deps.waitSound("release");
     // A reply can still be playing when the caller hangs up: cut it with the call.
     deps.stopSpeaking();

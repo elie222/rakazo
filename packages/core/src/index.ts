@@ -73,6 +73,7 @@ export * from "./calls/speech-text.js";
 export * from "./calls/transcript-merge.js";
 export * from "./calls/voice-chat-groups.js";
 export * from "./calls/voice-response.js";
+export * from "./calls/voice-timing.js";
 export * from "./changelog/product-changelog.js";
 export * from "./composer/composer-draft-key.js";
 export * from "./composer/composer-mention-bindings.js";

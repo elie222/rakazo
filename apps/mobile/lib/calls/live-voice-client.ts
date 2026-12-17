@@ -1,8 +1,9 @@
 import { t } from "@lingui/core/macro";
+import type { VoiceTiming } from "@rakazo/contracts";
 import type { LiveVoiceResume } from "@rakazo/contracts/voice-live";
 import { buildLiveVoiceWsUrl, VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { LiveVoiceLinkMessage, LiveVoiceSocket } from "@rakazo/core";
-import { AiConsentBlocked, LiveVoiceLink } from "@rakazo/core";
+import { AiConsentBlocked, LiveVoiceLink, voiceTiming } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ApiRequestContext } from "../api/api";
 import { reportMobileError } from "../platform/monitoring";
@@ -67,6 +68,7 @@ export interface MobileLiveVoiceHost {
 }
 
 interface MobileLiveVoiceDeps {
+  reportTiming?: (event: VoiceTiming) => void;
   loadNative: () => Promise<NativeLiveAudioModule | null>;
   restartStalledCapture?: boolean;
   ensureConsent: (context: ApiRequestContext) => Promise<void>;
@@ -101,6 +103,7 @@ export function startMobileLiveVoiceSession(
   host: MobileLiveVoiceHost,
   deps: MobileLiveVoiceDeps,
 ): LiveVoiceClient {
+  const timing = deps.reportTiming && voiceTiming("live", deps.reportTiming);
   let audio: NativeLiveAudioModule | null = null;
   const ensureConsent = deps.ensureConsent;
   const requestMicPermission = deps.requestMicPermission;
@@ -160,8 +163,12 @@ export function startMobileLiveVoiceSession(
       stopping = bestEffort("live-voice.stop-native-audio", audio.stop());
     }
     link?.end();
-    if (!reason || !host.isActive()) return;
+    if (!reason || !host.isActive()) {
+      timing?.finish("ended");
+      return;
+    }
     if (reason.allowFallback === true || (!stopping && reason.allowFallback !== false)) {
+      timing?.finish(stopping ? "no_audio" : "startup_failed");
       // The regular recorder must not compete with the live audio session.
       if (stopping) {
         void stopping.then(() => {
@@ -170,6 +177,7 @@ export function startMobileLiveVoiceSession(
       } else host.onFallback(reason.error);
       return;
     }
+    timing?.finish(reason.error ? "error" : "ended");
     host.onEnd(reason.error);
   };
 
@@ -249,6 +257,7 @@ export function startMobileLiveVoiceSession(
           link?.beat();
           cueAway();
           if (!audioStarted || userMuted || !host.isActive() || host.isMuted() || !base64) return;
+          timing?.mark("firstFrameMs");
           captured = true;
           if (!link?.sendAudio(base64) || sentAudio) return;
           sentAudio = true;
@@ -293,6 +302,7 @@ export function startMobileLiveVoiceSession(
     } catch (error) {
       if (closed || !host.isActive()) return;
       if (error instanceof AiConsentBlocked) {
+        timing?.finish("consent_blocked");
         closed = true;
         controller.abort();
         host.onConsentBlocked(error);
@@ -323,9 +333,11 @@ export function startMobileLiveVoiceSession(
       if (closed) return;
       switch (msg.type) {
         case "ready":
+          timing?.mark("readyMs");
           void startNativeAudio();
           return;
         case "audio":
+          timing?.mark("firstAudioReceivedMs");
           if (!audioStarted || !audio) return;
           if (!playing) clearCaptureTimer();
           playing = true;
@@ -339,6 +351,7 @@ export function startMobileLiveVoiceSession(
         case "transcript": {
           const trimmed = msg.text.trim();
           if (!host.isActive() || !trimmed) return;
+          if (msg.speaker === "user") timing?.mark("firstTranscriptMs");
           host.onUpdate({
             ...(msg.speaker === "bot" ? { caption: trimmed } : { heard: trimmed }),
             exchange: { role: msg.speaker, text: trimmed },
@@ -362,6 +375,7 @@ export function startMobileLiveVoiceSession(
 
     try {
       link = new LiveVoiceLink({
+        onAudioSent: () => timing?.mark("firstUploadMs"),
         open: (resume) =>
           createWebSocket(
             liveVoiceWsUrl({
