@@ -807,6 +807,9 @@ model OrganizationModelConnection {
 }
 
 model BillingAccount {
+  storeAccountId      String?      @unique
+  storePurchaseToken  String?      @unique
+  storeCheckoutUntil  DateTime?
   organizationId      String       @id
   organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   customerId          String       @unique

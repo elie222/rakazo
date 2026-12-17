@@ -9,7 +9,7 @@ export async function androidInstallSource(): Promise<"play" | "apk" | null> {
   return (await bestEffort("read Android install source", native?.getInstallSource())) ?? null;
 }
 
-/** Google Play allows no payment outside its own billing, so on Android only a sideloaded APK sells plans. */
+/** Only a known sideloaded APK can use web checkout on Android. */
 export async function sellsPlans(os: string): Promise<boolean> {
   return os !== "android" || (await androidInstallSource()) === "apk";
 }

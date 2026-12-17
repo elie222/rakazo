@@ -8,6 +8,7 @@ import type {
   ProductAnalytics,
   RealtimeFanout,
   SandboxProvider,
+  StoreBillingProvider,
 } from "@rakazo/adapter-kit";
 import { BillingCheckoutCompletedError, BillingCustomerNotFoundError } from "@rakazo/adapter-kit";
 import {
@@ -23,7 +24,6 @@ import type {
   BillingClient,
   BillingStatus,
   ByokInterval,
-  ByokPlanQuote,
   ByokTier,
 } from "@rakazo/contracts";
 import {
@@ -68,6 +68,7 @@ import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
 import { activateByokPlan } from "./activate-byok-plan.js";
+import type { BillingService } from "./billing-service.js";
 import { createByokPlanChanger } from "./byok-plan-changes.js";
 import {
   byokTierOffers,
@@ -81,14 +82,13 @@ import {
 } from "./byok-terms.js";
 import type { UnderLease } from "./checkout-lease.js";
 import { withCheckoutLease } from "./checkout-lease.js";
-import type { ComputerSizes } from "./computer-usage.js";
 import { createComputerSizes, readComputerUsage } from "./computer-usage.js";
-import type { CreditCode } from "./credit-codes.js";
 import { changeMonthlyCreditAmount } from "./monthly-credits.js";
 import { createPartnerSales } from "./partner-sales.js";
 import { schedulePlanStartEmails } from "./plan-start-emails.js";
 import { createReferrals } from "./referrals.js";
 import { createSeatReconciliation } from "./seat-count.js";
+import { createStoreBilling, storeCheckoutOpen } from "./store-billing.js";
 import { trialOutcome } from "./trial-outcome.js";
 
 export { TRIAL_DAYS };
@@ -98,80 +98,12 @@ const PRICE_CACHE_MS = 60 * 60 * 1000;
 /** Stripe returns here after checkout; served by the API through the web origin. */
 export const BILLING_RETURN_PATH = "/api/v1/billing/return";
 
-/** Where checkout was opened; the mobile app's in-app browser closes on the return. */
-
-/** Product-side billing: access rules, checkout, and pull-based sync from the provider. */
-export interface BillingService extends ComputerSizes {
-  readonly modelCreditsEnabled: boolean;
-  readonly referralsEnabled: boolean;
-  status(actor: Actor): Promise<BillingStatus>;
-  /** Lightweight credit-access check for `me` / `bootstrap`, avoiding full billing status queries. */
-  modelFundingAccess?(actor: Actor): Promise<{
-    creditsAvailable: boolean;
-    creditPurchasesEnabled: boolean;
-    starterCredits?: boolean;
-  }>;
-  computerUsage(actor: Actor): ReturnType<typeof readComputerUsage>;
-  selectFunding(
-    actor: Actor,
-    funding: "byok" | "credits",
-    client?: BillingClient,
-    interval?: ByokInterval,
-    tier?: ByokTier,
-  ): Promise<{ ok: true; url?: string }>;
-  purchaseCredits(
-    actor: Actor,
-    input: { amountCents: number; monthly: boolean; client?: BillingClient },
-  ): Promise<{ url: string }>;
-  setMonthlyCredits(
-    actor: Actor,
-    amountCents: number,
-    expectedAmountCents?: number,
-  ): Promise<{ ok: true }>;
-  checkout(
-    actor: Actor,
-    client?: BillingClient,
-    interval?: ByokInterval,
-    tier?: ByokTier,
-  ): Promise<{ url: string }>;
-  portal(actor: Actor, client?: BillingClient): Promise<{ url: string }>;
-  /** Ends the organization's trial and bills the first period now. */
-  endTrial(actor: Actor): Promise<void>;
-  switchToYearly(actor: Actor, quote?: ByokPlanQuote): Promise<void>;
-  /** Moves the own-key plan to another tier at the same interval, billing the difference now. */
-  changeTier(actor: Actor, tier: ByokTier, quote?: ByokPlanQuote): Promise<void>;
-  renewTrial(
-    actor: Actor,
-    tier: ByokTier,
-    interval: ByokInterval,
-    quote?: ByokPlanQuote,
-  ): Promise<void>;
-  /** Re-fetches the customer's subscription and bills the member count if it drifted. */
-  sync(customerId: string): Promise<void>;
-  /**
-   * Reports the customer's plan payments to the partner program and withdraws reversed ones, also
-   * for a customer whose organization was deleted. Rejects when a withdrawal failed or the
-   * payments could not be read; a failed sale report is left for the next event.
-   */
-  reportPartnerSales(customerId: string): Promise<void>;
-  /** Syncs the actor's organization, e.g. on return from checkout before the webhook lands. */
-  syncForActor(actor: Actor): Promise<void>;
-  /** Pushes the organization's member count to the provider. Call when members change. */
-  syncSeats(organizationId: string): Promise<void>;
-  drainSeatUpdates(): Promise<void>;
-  cancelForDeletedUser(userId: string): Promise<void>;
-  cancelOrganizationSubscriptions(
-    organizationId: string,
-    expectedCustomerId?: string,
-  ): Promise<void>;
-  claimReferral(actor: Actor, code: string): Promise<void>;
-  /** Owners only: adds a credit code's credits to the organization, once per account. */
-  redeemCreditCode(actor: Actor, code: CreditCode): Promise<void>;
-}
+export type { BillingService } from "./billing-service.js";
 
 export function createBillingService(deps: {
   prisma: PrismaClient;
   provider: BillingProvider;
+  store?: StoreBillingProvider;
   seatBackups?: boolean;
   /** Prices computer time for the monthly allowance; without it none is shown. */
   sandbox?: SandboxProvider;
@@ -255,8 +187,10 @@ export function createBillingService(deps: {
   }
 
   async function pullSnapshot(customerId: string): Promise<void> {
+    const account = modelCredits
+      ? await prisma.billingAccount.findUnique({ where: { customerId } })
+      : null;
     if (modelCredits && provider.listCreditPurchases) {
-      const account = await prisma.billingAccount.findUnique({ where: { customerId } });
       if (account) {
         const listCreditPurchases = provider.listCreditPurchases.bind(provider);
         const added = await syncCreditPurchases(prisma, account.organizationId, () =>
@@ -280,6 +214,7 @@ export function createBillingService(deps: {
           );
       }
     }
+    if (account?.storePurchaseToken) return;
     const result = await syncBillingSnapshot(prisma, customerId, () =>
       provider.getCustomerSubscription(customerId),
     );
@@ -300,16 +235,10 @@ export function createBillingService(deps: {
           "error.message": error instanceof Error ? error.message : String(error),
         });
       }
-    if (modelCredits && live?.byokPlan && hasBillingAccess(live.status))
-      await activateByokPlan(deps, previous, live);
-    if (live && subscriptionStarted(previous, live))
-      await schedulePlanStartEmails(
-        { schedule: deps.scheduleLifecycleEmail, modelCredits, ownerUserId },
-        previous.organizationId,
-        live,
-      );
-    if (live && hasBillingAccess(live.status))
+    if (live && hasBillingAccess(live.status)) {
+      await activatePlan(previous, live);
       await referrals.settle(previous.organizationId, live.cardFingerprint);
+    }
     if (!modelCredits || !live) return;
     // Monthly credits include the own-key plan, even when they will not renew, and a free plan
     // bills nothing.
@@ -322,6 +251,16 @@ export function createBillingService(deps: {
           !live.cancelAtPeriodEnd))
     )
       await provider.endByokPlans(customerId);
+  }
+
+  async function activatePlan(previous: BillingAccount, live: BillingSubscriptionSnapshot) {
+    if (modelCredits && live.byokPlan) await activateByokPlan(deps, previous, live);
+    if (subscriptionStarted(previous, live))
+      await schedulePlanStartEmails(
+        { schedule: deps.scheduleLifecycleEmail, modelCredits, ownerUserId },
+        previous.organizationId,
+        live,
+      );
   }
 
   async function reportCancellation(previous: BillingAccount, live: BillingSubscriptionSnapshot) {
@@ -439,6 +378,7 @@ export function createBillingService(deps: {
           "The billing account changed. Preview the cancellation again.",
         );
       if (!account) return;
+      if (account.storePurchaseToken) await storeProvider().cancel(account.storePurchaseToken);
       await provider.cancelCustomerSubscriptions(account.customerId);
       // A checkout may have completed before expiration. Sync the resulting subscription before
       // releasing the hold, so another organization cannot offer that owner a second trial.
@@ -486,6 +426,9 @@ export function createBillingService(deps: {
         // cancellation cannot see and the organization cannot outlive.
         if (await organizationBeingDeleted(account.organizationId))
           throw new ORPCError("CONFLICT", { message: "Organization is being deleted" });
+        const latest = await billingAccountForOrganization(prisma, account.organizationId);
+        if (latest && (latest.storePurchaseToken || storeCheckoutOpen(latest)))
+          throw new ClientError("CONFLICT", "Finish managing your subscription in the app store.");
         return withLiveCustomer(actor, account, (customerId) => call(customerId, underLease));
       },
       // A cancellation that took the lease over may have run before this session existed, so
@@ -585,6 +528,14 @@ export function createBillingService(deps: {
     }
   }
 
+  const { storeProvider, ...storeBilling } = createStoreBilling({
+    ...deps,
+    managedOrganization,
+    organizationBeingDeleted,
+    billingAccountFor,
+    activatePlan,
+    sync,
+  });
   const changeByokPlan = createByokPlanChanger({
     prisma,
     provider,
@@ -596,6 +547,7 @@ export function createBillingService(deps: {
   return {
     modelCreditsEnabled: modelCredits,
     referralsEnabled: referrals.enabled,
+    ...storeBilling,
     async selectFunding(actor, funding, client, interval, tier) {
       const { organizationId } = await managedOrganization(actor);
       // Choosing credits must see the balance left after any lapsed monthly credits expire.
@@ -738,6 +690,7 @@ export function createBillingService(deps: {
           ]);
         const now = new Date();
         const subscriptionStatus = account?.status ?? null;
+        const canChange = isOwner && !account?.storePurchaseToken;
         const free = activeFreeByokTier(credits, subscriptionStatus, now);
         const freeAccessUntil = byokFreeUntil(credits, now);
         const freeUntil =
@@ -756,6 +709,13 @@ export function createBillingService(deps: {
         const offers = byokTierOffers(Boolean(sized), hourMicros);
         return {
           access,
+          ...(account?.storePurchaseToken && { storeManaged: true as const }),
+          ...(deps.store &&
+            canChange &&
+            !hasBillingAccess(subscriptionStatus) &&
+            !needsBillingPortal(subscriptionStatus) && {
+              storeBilling: deps.store.describe().capabilities.store,
+            }),
           ...(freePeriodEnded && { freePeriodEnded: true as const }),
           funding:
             credits.mode === "byok"
@@ -776,7 +736,8 @@ export function createBillingService(deps: {
                 extraUsd: Number(usage.extraMicros) / MICROS_PER_DOLLAR,
               },
             }),
-          ...(isOwner && provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),
+          ...(canChange &&
+            provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),
           creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
           byokPriceCents:
             BYOK_TIERS.standard.monthlyPriceCents &&
@@ -786,7 +747,7 @@ export function createBillingService(deps: {
           byokInterval: free ? "month" : (subscribed?.interval ?? "month"),
           byokAnnualPriceCents: byokTierPriceCents(tier, "year"),
           byokTier: tier,
-          ...(isOwner &&
+          ...(canChange &&
             provider.changeByokPlan && {
               canChangeByokPlan: true as const,
               canRenewByokTrial: true as const,
@@ -794,7 +755,7 @@ export function createBillingService(deps: {
           ...(offers.length ? { byokTiers: offers } : {}),
           byokFreeUntil: freeUntil?.toISOString() ?? null,
           canManage: isOwner,
-          ...(isOwner && provider.endTrial && { canEndTrial: true as const }),
+          ...(canChange && provider.endTrial && { canEndTrial: true as const }),
           trialAvailable:
             BYOK_TIERS.standard.monthlyPriceCents !== null &&
             byokTrialAvailable(account, credits, hadTrial),
@@ -904,6 +865,7 @@ export function createBillingService(deps: {
       const { organizationId } = await managedOrganization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
       if (!account) throw new ORPCError("NOT_FOUND", { message: "No billing account" });
+      if (account.storePurchaseToken) return { url: storeProvider().manageUrl() };
       return withLiveCustomer(actor, account, (customerId) =>
         provider.createPortal({
           customerId,
@@ -918,6 +880,8 @@ export function createBillingService(deps: {
       const { organizationId } = await managedOrganization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
       if (!account) throw new ORPCError("NOT_FOUND", { message: "No billing account" });
+      if (account.storePurchaseToken)
+        throw new ClientError("CONFLICT", "Manage your subscription in the app store.");
       await endTrial(account.customerId);
       await sync(account.customerId);
     },
@@ -953,7 +917,9 @@ export function createBillingService(deps: {
     async syncForActor(actor) {
       const { organizationId } = await organization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
-      if (account) await sync(account.customerId);
+      if (account?.storePurchaseToken)
+        await storeBilling.syncStorePurchase(account.storePurchaseToken);
+      else if (account) await sync(account.customerId);
     },
 
     syncSeats: (organizationId) => reconcileSeats({ organizationId }),
