@@ -305,11 +305,16 @@ export function ThreadComposer({
         return t`Settings: General`;
       case "settings-usage":
         return t`Settings: Usage`;
+      case "side-chat":
+        return t`Side chat`;
     }
   }
   const { skills: slashSkillOptions, actions: slashActionOptions } =
     slashQuery !== null && mentionQuery === null
-      ? composerSlashOptions(slashQuery, agentSkills, (action) => slashActionLabel(action.id))
+      ? // The side chat is web and desktop only for now.
+        composerSlashOptions(slashQuery, agentSkills, (action) => slashActionLabel(action.id), [
+          "side-chat",
+        ])
       : { skills: [], actions: [] };
   const pickerScroll = useRef<ScrollViewInstance>(null);
   const pickerRowOffsets = useRef<number[]>([]);

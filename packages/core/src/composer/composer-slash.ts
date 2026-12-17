@@ -8,9 +8,17 @@ export const SLASH_ACTIONS = [
   { id: "chat-settings" as const, label: "Chat Settings" },
   { id: "settings-general" as const, label: "Settings: General" },
   { id: "settings-usage" as const, label: "Settings: Usage" },
+  /** `/btw`: a private side chat beside a bot's chat. */
+  { id: "side-chat" as const, label: "btw: Side chat" },
 ] as const;
 
 export type SlashActionId = (typeof SLASH_ACTIONS)[number]["id"];
+
+/** The words after a typed `/btw`, or null when the message is not one. */
+export function sideChatQuestion(text: string): string | null {
+  const match = /^\/btw(?:\s+([\s\S]*))?$/i.exec(text.trim());
+  return match ? (match[1] ?? "").trim() : null;
+}
 
 /** Keep inline mentions in the draft; only a selected skill adds a prefix. */
 export function serializeComposerPrompt(draft: string, skill: { name: string } | null): string {
@@ -64,12 +72,14 @@ export function composerSlashQuery(
 
 /**
  * The rows the slash menu offers. Mid-message only skill names match, since descriptions would
- * match ordinary words, and actions stay at the start of the draft.
+ * match ordinary words, and actions stay at the start of the draft. `hidden` drops actions the
+ * open chat does not support.
  */
 export function composerSlashOptions<S extends { name: string; description: string }>(
   query: ComposerMentionQuery,
   skills: readonly S[],
   actionLabel: (action: (typeof SLASH_ACTIONS)[number]) => string,
+  hidden: readonly SlashActionId[] = [],
 ) {
   const needle = query.query.trim().toLowerCase();
   const matches = (value: string) => value.toLowerCase().includes(needle);
@@ -80,7 +90,9 @@ export function composerSlashOptions<S extends { name: string; description: stri
       .slice(0, 8),
     actions: atStart
       ? SLASH_ACTIONS.filter(
-          (action) => !needle || matches(action.label) || matches(actionLabel(action)),
+          (action) =>
+            !hidden.includes(action.id) &&
+            (!needle || matches(action.label) || matches(actionLabel(action))),
         )
       : [],
   };

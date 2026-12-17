@@ -126,6 +126,7 @@ export * from "./threads/message-blocks.js";
 export * from "./threads/point-sources.js";
 export * from "./threads/reactions.js";
 export * from "./threads/search.js";
+export * from "./threads/side-question.js";
 export * from "./threads/thread.js";
 export * from "./threads/thread-message.js";
 export type { ReplyQuoteInput } from "./threads/thread-send.js";

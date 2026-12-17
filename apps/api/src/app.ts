@@ -173,6 +173,7 @@ import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { desktopSsoRoutes } from "./telemetry/desktop-sso.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
+import { createSideQuestions } from "./threads/side-question.js";
 import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
@@ -651,16 +652,14 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     }),
     (error) => getLogger().error("stalled organization deletion failed", error),
   );
-  const meetingRuntime = new PiAgentRuntime();
+  const answers = { prisma, runtime: new PiAgentRuntime(), resolveModel: executor.resolveModel };
   const meetingMedia =
     meetingMediaConfig &&
     meetingProvider &&
     (await import("./meetings/media/app-meeting-media.js")).appMeetingMedia({
-      prisma,
+      ...answers,
       secrets,
       env,
-      runtime: meetingRuntime,
-      resolveModel: executor.resolveModel,
       config: meetingMediaConfig,
       billingEnabled: modelCreditsEnabled,
       providerId: meetingProvider.describe().id,
@@ -678,12 +677,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetings,
     meetingCalendar,
     meetingAnswers: createMeetingAnswers({
-      prisma,
-      runtime: meetingRuntime,
-      resolveModel: executor.resolveModel,
+      ...answers,
       offline: meetingProvider?.describe().capabilities.offline === true,
       billingEnabled: modelCreditsEnabled,
     }),
+    sideQuestions: createSideQuestions({ ...answers, billingEnabled: modelCreditsEnabled }),
     speechSummary:
       env.voiceSummaryMinChars === undefined
         ? undefined

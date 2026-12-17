@@ -113,6 +113,7 @@ const ComposerBody = memo(function Composer({
   agentSkills,
   onSlashOpen,
   onSlashAction,
+  hiddenSlashActions,
   draftKey,
   pickKeys,
   point,
@@ -164,6 +165,7 @@ const ComposerBody = memo(function Composer({
   agentSkills?: AgentSkillCatalogEntry[];
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
+  hiddenSlashActions?: readonly SlashActionId[];
   draftKey: string;
   pickKeys?: string;
   point?: "pill" | "panel";
@@ -263,6 +265,7 @@ const ComposerBody = memo(function Composer({
     commitComposition,
     onSlashOpen,
     onSlashAction,
+    hiddenSlashActions,
   });
   const onCall = useCallSession() !== null;
   const hasExtras = selectedSkill !== null || Boolean(pickKeys || pendingAttachments.length);
@@ -526,10 +529,9 @@ const ComposerBody = memo(function Composer({
       }
     } catch {
       settleComposerDraftSubmission(draftKey, submission, false);
-      // A rejected callback leaves acceptance unknown; do not restore a possible
-      // send. The saved draft still holds the words; only a recoverable plain
-      // text send keeps its nonce with them, so the retry is not mistaken for
-      // a reply-linked or otherwise different message.
+      // A rejected callback leaves acceptance unknown; do not restore a possible send. The saved
+      // draft still holds the words; only a recoverable plain text send keeps its nonce with
+      // them, so the retry is not mistaken for a reply-linked or otherwise different message.
       if (nonceRecoverable) keepComposerRetryNonce(draftKey, submission, clientNonce);
       return;
     }
@@ -618,10 +620,9 @@ const ComposerBody = memo(function Composer({
     pendingAnnounce,
   );
 
-  // Arming or retargeting a reply unmounts the control that started it, so
-  // focus would drop to <body>; announce on start and when the target changes.
-  // A same-id rerender (e.g. the display name resolving after arming) must not
-  // cancel the pending announcement.
+  // Arming or retargeting a reply unmounts the control that started it, so focus would drop to
+  // <body>; announce on start and when the target changes. A same-id rerender (e.g. the display
+  // name resolving after arming) must not cancel the pending announcement.
   useEffect(() => {
     const prev = prevReplyTarget.current;
     prevReplyTarget.current = replyTarget ?? null;

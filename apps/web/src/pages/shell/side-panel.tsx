@@ -28,6 +28,9 @@ const CreateGroupForm = lazyComponent(() =>
 const GroupSettings = lazyComponent(() =>
   import("../space/GroupPanel").then((module) => module.GroupSettings),
 );
+const SideChatPanel = lazyComponent(() =>
+  import("./side-chat/side-chat-panel").then((module) => module.SideChatPanel),
+);
 const BotSettings = lazyComponent(() =>
   import("./bots/bot-panel").then((module) => module.BotSettings),
 );
@@ -110,7 +113,8 @@ export const ShellSidePanel = memo(function ShellSidePanel({
           {!(botView && active) &&
           panel !== "routine" &&
           panel !== "create-group" &&
-          panel !== "group-settings" ? (
+          panel !== "group-settings" &&
+          panel !== "side-chat" ? (
             <PanelHeader>
               {!active && panel !== "settings" ? (
                 <span className="text-body text-muted-foreground">
@@ -244,6 +248,14 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                     URL.revokeObjectURL(url);
                   }}
                   onClear={() => onClearBot(active)}
+                />
+              ) : null}
+              {panel === "side-chat" && active ? (
+                <SideChatPanel
+                  key={active.id}
+                  rpc={rpc}
+                  bot={active}
+                  onClose={() => setPanel(null)}
                 />
               ) : null}
               {panel === "routine" && routineEditorProps ? (
