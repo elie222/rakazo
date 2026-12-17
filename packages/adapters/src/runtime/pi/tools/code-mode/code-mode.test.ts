@@ -299,7 +299,7 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
         }),
       ).rejects.toThrow(/too large/i);
       expect(execute).toHaveBeenCalledTimes(1);
-      expect(host.requireCompleteResults).toBe(false);
+      expect(host.scriptExecution).toBeUndefined();
     },
   );
   it("redacts run secrets before a script can transform them", async () => {

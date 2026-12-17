@@ -9,7 +9,6 @@ import {
   clipToolResultText,
   TOOL_RESULT_TEXT_LIMIT,
 } from "../pi-runtime-limits.js";
-
 import { codeModeErrors } from "./code-mode/code-mode.tool-definition.js";
 
 type ResultHandling = "script" | ((text: string, shortening: boolean) => string | undefined);
