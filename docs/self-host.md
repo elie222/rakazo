@@ -221,6 +221,8 @@ Compose bot homes mount only their own subdirectory of the application volume us
   limited.
 - [Kubernetes / k3s installation](./self-host-kubernetes.md): a staged single-node recipe,
   computer isolation and login-gate troubleshooting ([한국어](./ko-KR/self-host-kubernetes.md)).
+- [Manage a Kubernetes install from Git](./self-host-gitops.md): the same recipe, synced by Argo CD or
+  Flux.
 - [Storage and encryption](./self-host-storage.md): content encryption, object storage and upload
   limits.
 - [Production deployment](./self-host-production.md): a public single-VM install with automatic

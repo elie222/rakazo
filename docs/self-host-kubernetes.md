@@ -57,6 +57,9 @@ current one uses a newer Debian with different text sorting, so switching an exi
 database also means running `REINDEX DATABASE rakazo;` and then
 `ALTER DATABASE rakazo REFRESH COLLATION VERSION;` before the app starts again.
 
+To have Argo CD or Flux apply this example from a repository instead of running each phase yourself,
+see [manage a Kubernetes install from Git](./self-host-gitops.md).
+
 ## Prepare settings before starting anything
 
 From a checkout of this repository:
