@@ -651,10 +651,14 @@ describe("KubernetesSandboxProvider", () => {
       ["1.5Gi", 1536n * 1024n ** 2n],
       ["500M", 500_000_000n],
       ["1000000", 1_000_000n],
+      ["1e9", 1_000_000_000n],
+      ["2E", 2n * 10n ** 18n],
     ])("reads a limit of %s from the running pod", async (limit, limitBytes) => {
       const { storage, command } = await measure(limited(limit));
       expect(storage).toEqual({ usedBytes: 2052n * 1024n, limitBytes });
       expect(command).toContain("/home/rakazo");
+      // The scan ends in the pod itself, not only for the caller.
+      expect(command).toEqual(expect.arrayContaining(["timeout", "5s", "du"]));
     });
 
     it("leaves out a mounted home, which is on its own volume", async () => {

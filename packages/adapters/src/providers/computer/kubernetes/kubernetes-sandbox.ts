@@ -35,6 +35,8 @@ const DEFAULT_NAMESPACE = "rakazo-sandboxes";
 const DEFAULT_COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer:edge";
 const DEFAULT_READY_TIMEOUT_MS = 120_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+/** Ends the scan in the pod too, so a slow one cannot outlive the caller's wait. */
+const STORAGE_SCAN_TIMEOUT_MS = 5_000;
 const CONTAINER_NAME = "computer";
 // Names the bot that owns a computer pod. A pod carrying another bot's value is
 // never reused or replaced.
@@ -387,7 +389,12 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       ? ["/tmp", "/var/tmp"]
       : [WORKSPACE, "/tmp", "/var/tmp"];
     // du exits 1 over a file it may not read or that vanished; its total still stands.
-    const { stdout } = await this.shell.run(computer, ["du", "-skxc", ...written], context);
+    const { stdout } = await this.shell.run(
+      computer,
+      ["du", "-skxc", ...written],
+      context,
+      STORAGE_SCAN_TIMEOUT_MS,
+    );
     const total = /^(\d+)\s+total$/m.exec(stdout)?.[1];
     return total === undefined ? undefined : { usedBytes: BigInt(total) * 1024n, limitBytes };
   }
@@ -826,8 +833,9 @@ function positiveInteger(value: number | undefined, fallback: number): number {
 
 const QUANTITY_UNITS = ["", "k", "M", "G", "T", "P", "E"];
 
-/** A Kubernetes storage quantity such as `8Gi`, `500M` or `1.5Gi` in bytes. */
+/** A Kubernetes storage quantity such as `8Gi`, `1.5Gi`, `500M` or `1e9` in bytes. */
 function quantityBytes(quantity: string): bigint | undefined {
+  if (/^\d+(?:\.\d+)?[eE][+-]?\d+$/.test(quantity)) return BigInt(Math.floor(Number(quantity)));
   const [, amount, unit, binary] = /^(\d+(?:\.\d+)?)([kKMGTPE]?)(i?)$/.exec(quantity) ?? [];
   if (amount === undefined || unit === undefined) return undefined;
   const power = QUANTITY_UNITS.indexOf(unit === "K" ? "k" : unit);
