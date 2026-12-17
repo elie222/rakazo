@@ -775,8 +775,8 @@ msgid "{name}, On"
 msgstr "{name}，開啟"
 
 #: apps/mobile/app/(settings)/account.tsx
-msgid "{name}: account settings, switch or add accounts"
-msgstr "{name}：帳號設定、切換或新增帳號"
+msgid "{name}: account settings or add an account"
+msgstr "{name}：帳號設定或新增帳號"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -16344,6 +16344,10 @@ msgstr "切換模型"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
 msgstr "切換伺服器，目前登入為 {0}"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Switch to {account}"
+msgstr "切換至 {account}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
