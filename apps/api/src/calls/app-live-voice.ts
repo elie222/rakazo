@@ -22,7 +22,6 @@ import { admitSpeech, runAsTenant, settleSpeech } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
-import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
 import { deploymentSupportsRealtime } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
 import { includedBotVoice } from "./bot-voice.js";
@@ -70,18 +69,6 @@ export async function openInAppRealtime(
         throw new ClientError(
           "FORBIDDEN",
           "Allow voice audio sharing before starting a live call.",
-        );
-      }
-    } else {
-      const consents = await Promise.all(
-        (["synthesize", "transcribe"] as const).map((operation) =>
-          hasCredentialVoiceConsent(deps.prisma, actor, providerId, loaded.apiKey, operation),
-        ),
-      );
-      if (!consents.every(Boolean)) {
-        throw new ClientError(
-          "FORBIDDEN",
-          "Allow voice audio sharing in Voice settings before starting a live call.",
         );
       }
     }

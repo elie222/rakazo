@@ -4,8 +4,8 @@ import {
   cloudAgentsEnabled,
   cloudAgentsForActor,
   findEffectiveMemoryProvider,
-  imageConnectionProvider,
   modelAiRecipient,
+  ORGANIZATION_MODEL_CONNECTION_PREFIX,
   resolveMemberMainModel,
   selectConfiguredModel,
 } from "@rakazo/adapters";
@@ -27,7 +27,7 @@ import {
   modelRoleTarget,
   voicePreferenceTarget,
 } from "@rakazo/db";
-import { includedVoice, voiceCredentialServer } from "../calls/voice.js";
+import { includedVoice } from "../calls/voice.js";
 import { getPageRevisionRecipient } from "../content/page-revisions.js";
 import type { RouterDeps } from "../router.js";
 import { deploymentModelAccess } from "../routes/shared.js";
@@ -241,9 +241,6 @@ export async function aiConsentStatus(
       }),
     );
     selected.push(...roleModels.filter((model) => model !== null));
-    // Pictures a bot edits go to the image connection's service, which no chat purpose names.
-    const imageProvider = await imageConnectionProvider(deps.prisma, actor);
-    if (imageProvider) add(aiRecipient({ provider: imageProvider, use: "model" }), true);
     if (deps.env.teamChatJudgeProvider && deps.env.teamChatJudgeModel) {
       selected.push({
         provider: deps.env.teamChatJudgeProvider,
@@ -270,6 +267,9 @@ export async function aiConsentStatus(
       models.set(key, { ...model, provider: model.provider, optional });
     }
     for (const model of models.values()) {
+      // Connecting a service yourself is consent; an organization's connection is not yours.
+      if (model.credential && !model.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX))
+        continue;
       add(
         await modelAiRecipient({ prisma: deps.prisma, secretStore: deps.secrets }, actor, model),
         model.optional,
@@ -294,27 +294,6 @@ export async function aiConsentStatus(
           add(aiRecipient({ provider: backup.provider, use: "voice" }), true);
         }
       }
-    }
-  }
-  for (const voice of voices) {
-    // A self-hosted server is disclosed by its own origin, like a custom model endpoint.
-    const server = await voiceCredentialServer(deps, actor, voice.credential);
-    const baseUrl = transcribeOnly ? server?.sttEndpoint || server?.endpoint : server?.endpoint;
-    add(
-      aiRecipient({
-        provider: voice.credential.provider,
-        use: "voice",
-        baseUrl,
-      }),
-    );
-    if (!query.voiceOperation && server?.sttEndpoint) {
-      add(
-        aiRecipient({
-          provider: voice.credential.provider,
-          use: "voice",
-          baseUrl: server.sttEndpoint,
-        }),
-      );
     }
   }
   if (memory)
@@ -346,7 +325,8 @@ export async function aiConsentStatus(
         ]
       : await cloudAgentsForActor(deps, owner);
   for (const cloudAgent of cloudAgents) {
-    if (!cloudAgent || cloudAgent.provider.describe().capabilities.offline) continue;
+    if (!cloudAgent || cloudAgent.personal || cloudAgent.provider.describe().capabilities.offline)
+      continue;
     add(
       aiRecipient({
         provider: cloudAgent.provider.describe().id,
