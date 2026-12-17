@@ -48,5 +48,10 @@ describe("file share links", () => {
     });
     expect(pendingOff.shared).toBe(false);
     expect(pendingOff.canChoose(true)).toBe(false);
+
+    const unreadable = fileShareSelection(null, { pending: false }, true);
+    expect(unreadable.shared).toBe(true);
+    expect(unreadable.canChoose(false)).toBe(true);
+    expect(unreadable.canChoose(true)).toBe(false);
   });
 });

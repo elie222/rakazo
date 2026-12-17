@@ -6,8 +6,14 @@ const FILE_SHARE_NAME_MAX_LENGTH = 80;
 
 export const FILE_SHARE_PATH_PREFIX = "/api/v1/files/shared/";
 
-/** The link a file's "Anyone with the link" switch makes, or null while it is off. */
-export const FileShareSchema = z.strictObject({ shareUrl: z.string().nullable() });
+/**
+ * The link a file's "Anyone with the link" switch makes. `shareUrl` is null while it is off.
+ * `unreadable` is a link that is still on but whose token could not be loaded.
+ */
+export const FileShareSchema = z.strictObject({
+  shareUrl: z.string().nullable(),
+  unreadable: z.boolean(),
+});
 
 function trimEdgeSeparators(value: string): string {
   let start = 0;
@@ -49,8 +55,9 @@ export function fileShareToken(segment: string): string | null {
 export function fileShareSelection(
   shareUrl: string | null | undefined,
   save: { pending: boolean; input?: boolean },
+  unreadable = false,
 ): { shared: boolean; canChoose: (next: boolean) => boolean } {
-  const shared = save.pending ? save.input === true : Boolean(shareUrl);
+  const shared = save.pending ? save.input === true : Boolean(shareUrl) || unreadable;
   return {
     shared,
     canChoose: (next: boolean) => !save.pending && next !== shared,

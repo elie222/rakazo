@@ -154,7 +154,10 @@ describePostgres("file download links (PostgreSQL)", () => {
     const second = await upload("report.txt", "v2 newer");
     expect(second.version).toBe(2);
     expect(await share(second.id)).toBe(url);
-    expect(await runAsTenant(actor, () => readFileShare(deps(), actor, second.id))).toBe(url);
+    expect(await runAsTenant(actor, () => readFileShare(deps(), actor, second.id))).toEqual({
+      shareUrl: url,
+      unreadable: false,
+    });
 
     const response = await app().request(new URL(url!).pathname);
     expect(response.status).toBe(200);
@@ -165,7 +168,10 @@ describePostgres("file download links (PostgreSQL)", () => {
     expect(response.headers.get("content-security-policy")).toContain("sandbox");
 
     await share(first.id, false);
-    expect(await runAsTenant(actor, () => readFileShare(deps(), actor, first.id))).toBeNull();
+    expect(await runAsTenant(actor, () => readFileShare(deps(), actor, first.id))).toEqual({
+      shareUrl: null,
+      unreadable: false,
+    });
     const revoked = await app().request(new URL(url!).pathname);
     expect(revoked.status).toBe(404);
     expect(await system.secret.count({ where: { kind: "file_share", spaceId } })).toBe(0);
@@ -188,7 +194,10 @@ describePostgres("file download links (PostgreSQL)", () => {
     const file = await upload("lost.txt", "lost");
     const url = await share(file.id);
     sealed.clear();
-    expect(await runAsTenant(actor, () => readFileShare(deps(), actor, file.id))).toBeNull();
+    expect(await runAsTenant(actor, () => readFileShare(deps(), actor, file.id))).toEqual({
+      shareUrl: null,
+      unreadable: true,
+    });
     expect((await app().request(new URL(url!).pathname)).status).toBe(200);
     const fresh = await share(file.id);
     expect(tokenOf(fresh)).not.toBe(tokenOf(url));
@@ -222,7 +231,10 @@ describePostgres("file download links (PostgreSQL)", () => {
     expect(url).toMatch(/private\.txt$/);
     // A member who can see the file still cannot read or end someone else's link.
     await expect(asMember(false)).rejects.toBeInstanceOf(FileShareForbiddenError);
-    expect(await runAsTenant(actor, () => readFileShare(deps(), actor, file.id))).toBe(url);
+    expect(await runAsTenant(actor, () => readFileShare(deps(), actor, file.id))).toEqual({
+      shareUrl: url,
+      unreadable: false,
+    });
 
     await runAsTenant(owner, () =>
       setFileShare(
@@ -232,7 +244,10 @@ describePostgres("file download links (PostgreSQL)", () => {
         signal,
       ),
     );
-    expect(await runAsTenant(owner, () => readFileShare(deps(), owner, file.id))).toBeNull();
+    expect(await runAsTenant(owner, () => readFileShare(deps(), owner, file.id))).toEqual({
+      shareUrl: null,
+      unreadable: false,
+    });
     expect((await app().request(new URL(url!).pathname)).status).toBe(404);
   });
 

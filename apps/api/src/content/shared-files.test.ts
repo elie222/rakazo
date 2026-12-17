@@ -58,10 +58,16 @@ describe("mountSharedFiles", () => {
     const failed = await firstPromise;
     expect(failed.status).toBe(404);
 
-    // Capacity was released on failure, so another download succeeds now.
+    // Capacity was released on failure, so another download can start. It stays reserved until
+    // that response is read, so a paused client still counts against the cap.
     nextBytes = Promise.resolve(new Uint8Array([9, 8, 7]));
     const recovered = await app.request(`${FILE_SHARE_PATH_PREFIX}${TOKEN}`);
     expect(recovered.status).toBe(200);
+    const held = await app.request(`${FILE_SHARE_PATH_PREFIX}${TOKEN}`);
+    expect(held.status).toBe(503);
     expect(await recovered.arrayBuffer()).toEqual(new Uint8Array([9, 8, 7]).buffer);
+    const after = await app.request(`${FILE_SHARE_PATH_PREFIX}${TOKEN}`);
+    expect(after.status).toBe(200);
+    expect(await after.arrayBuffer()).toEqual(new Uint8Array([9, 8, 7]).buffer);
   });
 });

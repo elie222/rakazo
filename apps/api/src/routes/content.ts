@@ -140,13 +140,13 @@ export function contentRoutes(ctx: RouterContext) {
           familyId: input.artifactId,
         });
       }),
-      share: authed.artifacts.share.handler(async ({ context, input }) => ({
-        shareUrl: await readFileShare(
+      share: authed.artifacts.share.handler(async ({ context, input }) =>
+        readFileShare(
           { prisma: deps.prisma, secrets: deps.secrets, webOrigin: deps.env.webOrigin },
           context.actor,
           input.artifactId,
         ),
-      })),
+      ),
       setShare: authed.artifacts.setShare.handler(async ({ context, input }) => ({
         shareUrl: await setFileShare(
           { prisma: deps.prisma, secrets: deps.secrets, webOrigin: deps.env.webOrigin },
@@ -154,6 +154,7 @@ export function contentRoutes(ctx: RouterContext) {
           input,
           context.signal ?? new AbortController().signal,
         ),
+        unreadable: false,
       })),
     },
     usage: {

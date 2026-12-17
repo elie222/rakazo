@@ -57,7 +57,8 @@ export default function FileShareScreen() {
     );
   }
   const link = share.data.shareUrl;
-  const { shared: shown, canChoose } = fileShareSelection(link, save);
+  const unreadable = share.data.unreadable && !link;
+  const { shared: shown, canChoose } = fileShareSelection(link, save, unreadable);
   const choose = (shared: boolean) => {
     if (!canChoose(shared)) return;
     // Turning the link on again issues a new one, which has not been copied.
@@ -107,7 +108,7 @@ export default function FileShareScreen() {
           accessibilityState={{ checked: shown }}
           disabled={save.pending}
           title={t`Anyone with the link`}
-          detail={t`No sign-in needed`}
+          detail={unreadable ? t`The link can't be shown` : t`No sign-in needed`}
           leading={
             <NativeSymbol ios="globe" android="globe-outline" size={18} color={tokens.foreground} />
           }

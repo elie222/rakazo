@@ -196,6 +196,8 @@ describe("deleteAccountContent private rows", () => {
     page: model(),
     pageImage: model(),
     artifact: model(),
+    artifactShare: model(),
+    secret: model(),
     routine: model(),
     scratchpadItem: model(),
     memberMemoryDocument: model(),
@@ -228,5 +230,16 @@ describe("deleteAccountContent private rows", () => {
     const privateRows = { memberUserId: "user-1", spaceId: { notIn: ["space-1"] } };
     expect(prisma.collection.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: privateRows });
     expect(prisma.taughtSkill.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: privateRows });
+  });
+
+  it("removes download links this account made for files that stay", async () => {
+    await deleteAccountContent(deps, "user-1");
+    const shares = { spaceId: { notIn: ["space-1"] }, secret: { is: { userId: "user-1" } } };
+    expect(prisma.secret.findMany).toHaveBeenCalledExactlyOnceWith({
+      where: { artifactShare: { is: shares } },
+      select: { id: true, ciphertext: true },
+    });
+    expect(prisma.artifactShare.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: shares });
+    expect(prisma.secret.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: { id: { in: [] } } });
   });
 });

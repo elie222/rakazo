@@ -90,6 +90,16 @@ describe("space file tool policy", () => {
   });
 });
 
+function sqlText(value: unknown): string {
+  if (value && typeof value === "object" && "strings" in value && "values" in value) {
+    const sql = value as { strings: readonly string[]; values: readonly unknown[] };
+    return sql.strings
+      .map((part, index) => part + (index < sql.values.length ? sqlText(sql.values[index]) : ""))
+      .join("");
+  }
+  return "";
+}
+
 describe("space file tools without their dependencies", () => {
   const finish = (name: string, args: Record<string, unknown>) =>
     ({ name, args, executionId: "e", finish: (result: unknown) => result }) as never;
@@ -191,6 +201,43 @@ describe("space file tools without their dependencies", () => {
     };
     expect(await prepareFileShare(ctx, request as never)).toEqual(refused);
     expect(request.fleetSummary).toEqual({ title: "should not be asked" });
+  });
+
+  it("lists only files from bots the run's user can see", async () => {
+    const queries: unknown[] = [];
+    const ctx = {
+      deps: {
+        prisma: {
+          spaceMember: { findUnique: async () => ({ role: "member" }) },
+          bot: { findMany: async () => [] },
+          $queryRaw: async (query: unknown) => {
+            queries.push(query);
+            return [];
+          },
+        },
+      },
+      run: { spaceId: "space-1", userId: "member" },
+    } as never;
+    expect(await spaceFileTools.list_space_files!(ctx, finish("list_space_files", {}))).toEqual({
+      files: [],
+    });
+    expect(sqlText(queries[0])).toContain("bot_members");
+    const ownerQueries: unknown[] = [];
+    const owner = {
+      deps: {
+        prisma: {
+          spaceMember: { findUnique: async () => ({ role: "owner" }) },
+          bot: { findMany: async () => [] },
+          $queryRaw: async (query: unknown) => {
+            ownerQueries.push(query);
+            return [];
+          },
+        },
+      },
+      run: { spaceId: "space-1", userId: "owner" },
+    } as never;
+    await spaceFileTools.list_space_files!(owner, finish("list_space_files", { bot_id: "bot-1" }));
+    expect(sqlText(ownerQueries[0])).not.toContain("bot_members");
   });
 
   it("reports a link as unavailable without a web origin", async () => {

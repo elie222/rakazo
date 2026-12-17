@@ -57,16 +57,35 @@ export function mountSharedFiles(
         createAdapterContext(file, file.botId ?? file.id, `file-share:${file.id}`),
       );
     } catch (error) {
+      inFlightBytes = Math.max(0, inFlightBytes - reserve);
       getLogger().error("shared file read", error);
       return c.json({ error: "Not found" }, 404, REFUSAL_HEADERS);
-    } finally {
-      inFlightBytes = Math.max(0, inFlightBytes - reserve);
     }
-    return c.body(
-      Buffer.from(bytes),
-      200,
-      sharedFileHeaders({ name: file.name, size: bytes.byteLength }),
-    );
+    // Count the bytes until the client finishes reading or drops the download. Releasing when
+    // storage returns would let slow responses pile up after the cap had already moved on.
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      inFlightBytes = Math.max(0, inFlightBytes - reserve);
+    };
+    let queued = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!queued) {
+          queued = true;
+          controller.enqueue(bytes);
+          return;
+        }
+        controller.close();
+        release();
+      },
+      cancel() {
+        release();
+      },
+    });
+    c.req.raw.signal.addEventListener("abort", release, { once: true });
+    return c.body(body, 200, sharedFileHeaders({ name: file.name, size: bytes.byteLength }));
   };
   // The file name after the token only labels the link.
   app.get(`${FILE_SHARE_PATH_PREFIX}:token`, serve);

@@ -36,6 +36,7 @@ export function FileSharePopover({ artifactId, name }: { artifactId: string; nam
     stale: [read.queryKey],
   });
   const shareUrl = link.data?.shareUrl ?? null;
+  const unreadable = link.data?.unreadable === true && shareUrl === null;
   // A failed copy keeps the old URL until reset. Drop it when the link rotates, so the
   // fallback never offers a token that was just revoked.
   const copiedFor = useRef<string | null>(null);
@@ -43,7 +44,7 @@ export function FileSharePopover({ artifactId, name }: { artifactId: string; nam
     copiedFor.current = shareUrl;
     resetCopy();
   }
-  const { shared, canChoose } = fileShareSelection(shareUrl, save);
+  const { shared, canChoose } = fileShareSelection(shareUrl, save, unreadable);
   const choose = (value: string) => {
     const next = value === "link";
     if (!canChoose(next)) return;
@@ -90,7 +91,7 @@ export function FileSharePopover({ artifactId, name }: { artifactId: string; nam
             {
               value: "link",
               title: t`Anyone with the link`,
-              detail: t`Can download without signing in`,
+              detail: unreadable ? t`The link can't be shown` : t`Can download without signing in`,
               icon: <Globe className="size-4 text-foreground/70!" strokeWidth={1.5} />,
             },
           ].map((option) => (

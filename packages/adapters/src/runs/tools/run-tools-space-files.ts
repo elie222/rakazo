@@ -1,6 +1,6 @@
 import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
 import { attachmentComputerPath, CARD_TITLE_ESCAPED_CHARACTERS, redactSecrets } from "@rakazo/core";
-import { IsolationError, querySpaceFiles } from "@rakazo/db";
+import { artifactVisibilitySql, IsolationError, querySpaceFiles } from "@rakazo/db";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import {
   FileShareForbiddenError,
@@ -107,6 +107,11 @@ export const spaceFileTools: ToolHandlers = {
       nameContains: query || undefined,
       asOf: new Date(),
       take: SPACE_FILE_LIST_LIMIT + 1,
+      botVisibility: await artifactVisibilitySql(
+        deps.prisma,
+        { spaceId: run.spaceId, userId: run.userId },
+        botId || null,
+      ),
     });
     const shown = rows.slice(0, SPACE_FILE_LIST_LIMIT);
     const botIds = [...new Set(shown.flatMap((row) => (row.botId ? [row.botId] : [])))];

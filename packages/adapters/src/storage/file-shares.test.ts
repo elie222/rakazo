@@ -2,7 +2,12 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import { IsolationError } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import type { FileShareDeps } from "./file-shares.js";
-import { FileShareForbiddenError, readFileShare, setFileShare } from "./file-shares.js";
+import {
+  FileShareForbiddenError,
+  findSpaceFileFamily,
+  readFileShare,
+  setFileShare,
+} from "./file-shares.js";
 
 const signal = new AbortController().signal;
 const spaceId = "space-1";
@@ -54,7 +59,10 @@ describe("file share access", () => {
   const botOwner = { spaceId, userId: "bot-owner" };
 
   it("lets the person who added the file read whether it has a link", async () => {
-    await expect(readFileShare(depsFor({ userId: "owner" }), owner, "file-1")).resolves.toBeNull();
+    await expect(readFileShare(depsFor({ userId: "owner" }), owner, "file-1")).resolves.toEqual({
+      shareUrl: null,
+      unreadable: false,
+    });
   });
 
   it("refuses another member of the same space", async () => {
@@ -73,14 +81,55 @@ describe("file share access", () => {
   it("lets the space owner and the bot's owner", async () => {
     await expect(
       readFileShare(depsFor({ userId: "owner", role: "owner" }), spaceOwner, "file-1"),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ shareUrl: null, unreadable: false });
     await expect(
       readFileShare(depsFor({ userId: "someone", botOwnerId: "bot-owner" }), botOwner, "file-1"),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ shareUrl: null, unreadable: false });
   });
 
   it("still hides a file the space does not list", async () => {
     const deps = depsFor({ userId: "owner", missing: true });
     await expect(readFileShare(deps, owner, "missing")).rejects.toBeInstanceOf(IsolationError);
+  });
+
+  it("limits a file lookup to bots the member can see, and both family reads", async () => {
+    const wheres: unknown[] = [];
+    const deps = depsFor({ userId: "owner", role: "member" });
+    let reads = 0;
+    deps.prisma.artifact.findFirst = (async (args?: { where?: unknown }) => {
+      wheres.push(args?.where);
+      reads += 1;
+      return reads === 1 ? row("owner", "bot-1") : null;
+    }) as unknown as typeof deps.prisma.artifact.findFirst;
+    expect(await findSpaceFileFamily(deps.prisma, spaceId, "file-1", "member")).toBeNull();
+    expect(wheres).toHaveLength(2);
+    for (const where of wheres) {
+      expect(where).toEqual(
+        expect.objectContaining({
+          AND: expect.arrayContaining([
+            expect.objectContaining({
+              OR: expect.arrayContaining([
+                { botId: null },
+                {
+                  bot: {
+                    OR: expect.arrayContaining([{ members: { some: { userId: "member" } } }]),
+                  },
+                },
+              ]),
+            }),
+          ]),
+        }),
+      );
+    }
+    const ownerWheres: unknown[] = [];
+    const ownerDeps = depsFor({ userId: "owner", role: "owner" });
+    ownerDeps.prisma.artifact.findFirst = (async (args?: { where?: unknown }) => {
+      ownerWheres.push(args?.where);
+      return null;
+    }) as unknown as typeof ownerDeps.prisma.artifact.findFirst;
+    expect(
+      await findSpaceFileFamily(ownerDeps.prisma, spaceId, "file-1", "space-owner"),
+    ).toBeNull();
+    expect(JSON.stringify(ownerWheres[0])).not.toContain("botId");
   });
 });

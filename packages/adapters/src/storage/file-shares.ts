@@ -4,12 +4,12 @@ import { fileShareToken, fileShareUrl } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PageShareSecret, Prisma, PrismaClient } from "@rakazo/db";
 import {
+  artifactVisibilityFilters,
   IsolationError,
   isForeignKeyViolation,
   isOwnerRole,
   isUniqueViolation,
   LISTED_ARTIFACT,
-  memberVisibleWhere,
   runAsSystem,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -45,14 +45,15 @@ function hashFileShareToken(token: string): string {
  * file is missing, hidden, or belongs to another Space. Any version names its family.
  */
 export async function findSpaceFileFamily(
-  prisma: Pick<PrismaClient, "artifact">,
+  prisma: Pick<PrismaClient, "artifact"> & Partial<Pick<PrismaClient, "spaceMember">>,
   spaceId: string,
   id: string,
   viewerUserId: string,
 ) {
-  const visible = memberVisibleWhere(viewerUserId);
+  // The same bot visibility the Artifacts tab uses, so a run cannot open a restricted bot's file.
+  const visible = await artifactVisibilityFilters(prisma, { spaceId, userId: viewerUserId });
   const anchor = await prisma.artifact.findFirst({
-    where: { id, spaceId, ...LISTED_ARTIFACT, ...visible },
+    where: { id, spaceId, ...LISTED_ARTIFACT, AND: visible },
     select: { id: true, rootArtifactId: true },
   });
   if (!anchor) return null;
@@ -60,8 +61,8 @@ export async function findSpaceFileFamily(
   const latest = await prisma.artifact.findFirst({
     where: {
       spaceId,
-      AND: [{ OR: [{ id: rootId }, { rootArtifactId: rootId }] }, visible],
       ...LISTED_ARTIFACT,
+      AND: [{ OR: [{ id: rootId }, { rootArtifactId: rootId }] }, ...visible],
     },
     orderBy: { version: "desc" },
     select: {
@@ -146,22 +147,26 @@ async function shareUrlFor(
   return fileShareUrl(deps.webOrigin, name, token);
 }
 
-/** The file's live download link, or null while it is off or its token can't be read. */
+/**
+ * The file's live download link. `unreadable` means a link is still on but its token could not be
+ * loaded, so the screen can turn it off without pretending the file is private.
+ */
 export async function readFileShare(
   deps: FileShareDeps,
   scope: Scope,
   artifactId: string,
-): Promise<string | null> {
+): Promise<{ shareUrl: string | null; unreadable: boolean }> {
   const family = await requireFileShareAccess(deps.prisma, scope, artifactId);
   const share = await deps.prisma.artifactShare.findUnique({
     where: { rootArtifactId: family.rootId },
     select: { secretId: true },
   });
-  if (!share) return null;
-  return shareUrlFor(deps, share, family.name).catch((error: unknown) => {
+  if (!share?.secretId) return { shareUrl: null, unreadable: false };
+  const shareUrl = await shareUrlFor(deps, share, family.name).catch((error: unknown) => {
     getLogger().error("file link token load", error);
     return null;
   });
+  return shareUrl ? { shareUrl, unreadable: false } : { shareUrl: null, unreadable: true };
 }
 
 /**
@@ -266,7 +271,7 @@ export async function setFileShare(
     if (!isUniqueViolation(error)) throw error;
     // Another turn-on won: both callers get the one link that works.
     const winner = await readFileShare(deps, scope, input.artifactId);
-    if (winner) return winner;
+    if (winner.shareUrl) return winner.shareUrl;
     throw new FileShareConflictError();
   }
 }
