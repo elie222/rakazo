@@ -856,7 +856,8 @@ export async function provisionComputer(
       ...(checkingMemory && (existing.state === "stopped" || existing.state === "suspended")
         ? { state: existing.state }
         : {}),
-      ...memorySnapshot(failedMemoryGb),
+      // Rolling back a remote replacement leaves the original local VM running.
+      ...memorySnapshot(data.state === "running" ? heldMemoryGb : failedMemoryGb),
     };
     let released = false;
     try {

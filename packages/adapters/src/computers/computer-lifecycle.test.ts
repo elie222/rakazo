@@ -423,6 +423,33 @@ describe("computer provisioning", () => {
     expectMemoryUpdate(harness, "last", "running", 4);
   });
 
+  it.each([false, true])(
+    "keeps the local allocation when a remote replacement fails setup (cleanup failed: %s)",
+    async (cleanupFails) => {
+      const setup = new Error("setup failed");
+      const cleanup = new Error("cleanup failed");
+      const harness = localComputerHarness({
+        kind: "fake",
+        storedKind: "local-vm",
+        row: { state: "running", localMemoryGb: 8 },
+        provision: vi.fn().mockResolvedValue({
+          id: "remote",
+          botId: "bot-1",
+          kind: "fake",
+          providerRef: "remote",
+          fresh: true,
+        }),
+        prepare: vi.fn().mockRejectedValue(setup),
+      });
+      if (cleanupFails) harness.destroy.mockRejectedValue(cleanup);
+      const start = runLocalProvision(harness);
+      if (cleanupFails) await expect(start).rejects.toMatchObject({ errors: [setup, cleanup] });
+      else await expect(start).rejects.toBe(setup);
+      expect(harness.destroy).toHaveBeenCalledOnce();
+      expectMemoryUpdate(harness, "last", "running", 8);
+    },
+  );
+
   it("leaves providers without local resources untouched", async () => {
     const harness = localComputerHarness({ kind: "fake" });
     await runLocalProvision(harness);
