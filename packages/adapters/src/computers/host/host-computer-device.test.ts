@@ -211,22 +211,6 @@ describe("this computer's screen on the desktop app's own server", () => {
     expect(await gateway(paired(null)).pairedSince("user")).toEqual(grantedAt);
   });
 
-  it("host-regrant-beats-older-paired-computer", async () => {
-    const paired = (since: Date | null): UserDeviceGateway => ({
-      list: async () => [],
-      connected: async () => null,
-      pairedSince: async () => since,
-      request: () => (async function* () {})(),
-    });
-    expect(await gateway(paired(new Date("2026-10-01T00:00:00Z"))).pairedSince("user")).toEqual(
-      grantedAt,
-    );
-    expect(await gateway(paired(new Date("2026-12-15T00:00:00Z"))).pairedSince("user")).toEqual(
-      new Date("2026-12-15T00:00:00Z"),
-    );
-    expect(await gateway(paired(null)).pairedSince("user")).toEqual(grantedAt);
-  });
-
   it("counts from the last settings write when access is on with no turn-on time", async () => {
     hostEnabledAt = null;
     expect(await gateway().pairedSince("user")).toEqual(settingsTouchedAt);

@@ -6138,6 +6138,46 @@ describe("user_computer_shell", () => {
     expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps approved actions in their original order when the earlier computer action is reopened", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([call("hostname")]);
+    await f.run();
+    const computer = f.effects[0]!;
+    const originalCreatedAt = computer.createdAt!;
+    computer.status = "approved";
+    // Ahead of this worker, as when the database clock leads it.
+    gateway.pairedSince.mockResolvedValue(new Date(Date.now() + 60_000));
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
+    expect(requests.map(({ request }) => request.method)).not.toContain("execute");
+    // The owner answers. A later action is approved with a createdAt before the rewritten one.
+    computer.status = "approved";
+    await f.prisma.externalEffect.create({
+      data: {
+        kind: "notes.write",
+        idempotencyKey: "later-action",
+        status: "approved",
+        request: { id: "note-1" },
+        runId: "run-1",
+        spaceId: "space-1",
+      },
+    });
+    // The loader hands approved effects out by createdAt ascending, then id.
+    const replayOrder = f.effects
+      .filter((effect) => effect.status === "approved")
+      .sort((left, right) => {
+        const delta = left.createdAt!.getTime() - right.createdAt!.getTime();
+        if (delta !== 0) return delta;
+        return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+      });
+    expect(computer.createdAt).toEqual(originalCreatedAt);
+    expect(replayOrder.map((effect) => effect.kind)).toEqual([
+      "user_computer_shell",
+      "notes.write",
+    ]);
+  });
+
   it("refuses with a block rule", async () => {
     const f = fixture({
       ...ownRun,
