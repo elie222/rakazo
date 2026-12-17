@@ -173,10 +173,8 @@ export function productionDeps({
           );
         }),
       ),
-    endCall: async (botId, id) => {
-      turn?.finish("ended");
-      await closeCall(botId, id, await callContext());
-    },
+    finishTurnTiming: () => turn?.finish("ended"),
+    endCall: async (botId, id) => closeCall(botId, id, await callContext()),
     speak: (botId, text, queue) => {
       const current = turn;
       current?.mark("replyReadyMs");

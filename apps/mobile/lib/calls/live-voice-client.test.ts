@@ -262,7 +262,8 @@ describe("mobile live voice client", () => {
 
     const onConsentBlocked = vi.fn();
     const consentErr = new AiConsentBlocked("Allow voice sharing.");
-    startMobileLiveVoiceSession(
+    const reportTiming = vi.fn();
+    const blocked = startMobileLiveVoiceSession(
       {
         botId: "bot-1",
         callId: "call-2",
@@ -276,6 +277,7 @@ describe("mobile live voice client", () => {
       },
       {
         loadNative: async () => fakeAudio.native,
+        reportTiming,
         ensureConsent: async () => {
           throw consentErr;
         },
@@ -284,5 +286,11 @@ describe("mobile live voice client", () => {
       },
     );
     await vi.waitFor(() => expect(onConsentBlocked).toHaveBeenCalledWith(consentErr));
+    blocked.close();
+    expect(reportTiming).toHaveBeenCalledExactlyOnceWith({
+      mode: "live",
+      outcome: "consent_blocked",
+      elapsedMs: expect.any(Number),
+    });
   });
 });

@@ -262,6 +262,7 @@ export function startMobileLiveVoiceSession(
     } catch (error) {
       if (closed || !host.isActive()) return;
       if (error instanceof AiConsentBlocked) {
+        timing?.finish("consent_blocked");
         closed = true;
         controller.abort();
         host.onConsentBlocked(error);

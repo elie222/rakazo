@@ -55,7 +55,15 @@ const voiceMs = z.number().int().min(0).max(86_400_000);
 export const VoiceTiming = z
   .object({
     mode: z.enum(["live", "regular", "fallback"]),
-    outcome: z.enum(["ended", "error", "no_audio", "startup_failed", "playing", "superseded"]),
+    outcome: z.enum([
+      "ended",
+      "error",
+      "no_audio",
+      "consent_blocked",
+      "startup_failed",
+      "playing",
+      "superseded",
+    ]),
     elapsedMs: voiceMs,
     readyMs: voiceMs.optional(),
     firstFrameMs: voiceMs.optional(),
