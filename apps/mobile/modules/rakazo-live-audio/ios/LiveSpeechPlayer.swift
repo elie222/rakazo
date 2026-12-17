@@ -126,11 +126,12 @@ final class LiveSpeechPlayer {
     unheard.removeFirst()
     guard unheard.isEmpty else { return }
     reset()
-    ranDryAt = ProcessInfo.processInfo.systemUptime
-    // A gap in the network is not the end of the reply.
-    let current = generation
+    // Restarting the engine does not end this gap. Only new speech or a flush cancels it.
+    let dryAt = ProcessInfo.processInfo.systemUptime
+    ranDryAt = dryAt
     queue.asyncAfter(deadline: .now() + Self.gapLimit) { [weak self] in
-      guard let self, self.generation == current, self.unheard.isEmpty else { return }
+      guard let self, self.ranDryAt == dryAt else { return }
+      self.ranDryAt = nil
       if !self.hadGap {
         self.lead = max(self.lead - Self.leadRecovery, Self.leadRange.lowerBound)
       }
