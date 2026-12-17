@@ -12,7 +12,7 @@ import type { RouterContext } from "./context.js";
 /** Local computer resource settings for a bot's own computer. */
 export function computerLocalResourceRoutes({ deps, authed, repos }: RouterContext) {
   const localComputerStackEnabled = () => Boolean(deps.env.desktopHostChoiceEnabled);
-  const localSizing = () => deps.sandbox.describe?.().capabilities?.localSizing;
+  const localSizing = () => deps.sandbox.describe?.("primary").capabilities?.localSizing;
   return {
     localResources: authed.computer.localResources.handler(async ({ context, input }) => {
       if (!localComputerStackEnabled()) return null;

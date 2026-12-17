@@ -45,7 +45,7 @@ export function blockedHostSwitch(
     error: new ClientError("CONFLICT", COMPUTER_HOST_SWITCH_ERROR),
     memoryGb: localComputerMemoryChargeGb(
       computer.localMemoryGb,
-      deps.sandbox.describe?.().capabilities?.localSizing?.memoryGb,
+      deps.sandbox.describe?.("primary").capabilities?.localSizing?.memoryGb,
     ),
   };
 }
@@ -60,11 +60,10 @@ export async function resolveComputerStartCapacity(
   computer: ComputerStartCapacityTarget,
   offeredKind: string | undefined,
 ): Promise<ResolvedComputerStartCapacity> {
-  const descriptor = deps.sandbox.describe?.();
-  const provisionKind = offeredKind ?? descriptor?.id ?? computer.kind;
+  const provisionKind = offeredKind ?? deps.sandbox.describe?.().id ?? computer.kind;
   if (sandboxKindCapabilities(provisionKind).localResources !== true) return { provisionKind };
-  // Only a local provider declares the sizing its own environment defaults to.
-  const providerSizing = descriptor?.capabilities?.localSizing;
+  // Only the local primary declares the sizing its own environment defaults to.
+  const providerSizing = deps.sandbox.describe?.("primary").capabilities?.localSizing;
   const localResources = await readLocalComputerResources(deps.prisma, computer, providerSizing);
   const configuredSizing = localResources.configured
     ? { memoryGb: localResources.effective.memoryGb, cpus: localResources.effective.cpus }

@@ -582,7 +582,7 @@ describePostgres("computer stop (PostgreSQL)", () => {
     { kind: "fake", localMemoryGb: null },
     { kind: "local-vm", localMemoryGb: 8 },
   ])(
-    "marks a failed $kind stop errored and preserves its legacy memory charge",
+    "keeps the legacy $kind charge on a failed Stop after a provider switch",
     async ({ kind, localMemoryGb }) => {
       const { computer, sandbox, stop } = await runningComputer();
       await system.computer.update({
@@ -595,7 +595,9 @@ describePostgres("computer stop (PostgreSQL)", () => {
         id: kind,
         capabilities: { ...descriptor.capabilities, localSizing: { memoryGb: 7.5, cpus: 2 } },
       };
-      vi.spyOn(sandbox, "describe").mockReturnValue(sized);
+      vi.spyOn(sandbox, "describe").mockImplementation((source?: "primary") =>
+        source === "primary" ? sized : descriptor,
+      );
       sandbox.stopError = new Error("Boat refused the stop");
 
       expect(await stop()).toBe(500);

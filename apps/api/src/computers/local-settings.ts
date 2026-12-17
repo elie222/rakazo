@@ -82,9 +82,16 @@ async function localResourceState(
     let inheritedCount = 0;
     let overriddenMemoryGb = 0;
     let reservedMemoryGb = 0;
+    let retainedMemoryGb = 0;
     for (const computer of computers) {
-      reservedMemoryGb += localComputerMemoryChargeGb(computer.localMemoryGb, sizing?.memoryGb);
-      if (computer.state !== "running" && computer.state !== "booting") continue;
+      const chargeGb = localComputerMemoryChargeGb(computer.localMemoryGb, sizing?.memoryGb);
+      reservedMemoryGb += chargeGb;
+      if (computer.state === "error" || computer.state === "quarantined") {
+        // Only confirmed cleanup releases these reservations. Changing defaults cannot resize them.
+        retainedMemoryGb += chargeGb;
+        continue;
+      }
+      // A checkpoint can return a suspending computer to running without restarting it.
       const override = resolveLocalComputerOverride(computer.scope, computer.bots[0], sizing);
       if (override) overriddenMemoryGb += localComputerMemoryChargeGb(override.memoryGb);
       else inheritedCount += 1;
@@ -95,6 +102,7 @@ async function localResourceState(
       overriddenMemoryGb,
       reservedMemoryGb,
       hostMemoryGb: Math.round(totalmem() / 1024 ** 3),
+      ...(retainedMemoryGb > 0 ? { retainedMemoryGb } : {}),
     };
   });
 }

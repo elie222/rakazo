@@ -36,6 +36,8 @@ export const LocalComputerResourcesStateSchema = z.object({
   overriddenMemoryGb: z.number().nonnegative(),
   hostMemoryGb: z.number().nonnegative(),
   reservedMemoryGb: z.number().int().nonnegative(),
+  /** Rounded memory held by error or quarantined computers; omitted when zero. */
+  retainedMemoryGb: z.number().int().nonnegative().optional(),
 });
 export type LocalComputerResourcesState = z.infer<typeof LocalComputerResourcesStateSchema>;
 

@@ -149,7 +149,7 @@ export function legacyLocalMemoryClaim(
   return {
     localMemoryGb: localComputerMemoryChargeGb(
       null,
-      deps.sandbox.describe?.().capabilities?.localSizing?.memoryGb,
+      deps.sandbox.describe?.("primary").capabilities?.localSizing?.memoryGb,
     ),
   };
 }
