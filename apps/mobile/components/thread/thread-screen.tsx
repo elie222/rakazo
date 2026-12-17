@@ -95,6 +95,7 @@ import {
   useThreadVoiceCall,
 } from "../../lib/thread/thread-voice";
 import { liveEndRunError } from "../../lib/thread/thread-window";
+import { FloatingCall } from "../calls/floating-call";
 import { RunErrorSheet } from "../cards/run-error-sheet";
 import { ThreadComposer } from "../composer/thread-composer";
 import { SelectTextSheet } from "../messages/select-text-sheet";
@@ -136,9 +137,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const nativeHeaderHeight = useHeaderHeight();
   const headerHeight = threadHeaderFloats() ? nativeHeaderHeight : 0;
   const call = useCallSession();
-  const headerClearance = threadHeaderClearance(
-    headerHeight + (call && Platform.OS === "ios" ? 88 : 0),
-  );
+  const showBar = focused && call && Platform.OS === "ios";
+  const barTop = threadHeaderClearance(headerHeight).padding;
+  const headerClearance = threadHeaderClearance(headerHeight + (showBar ? 88 : 0));
   const insets = useSafeAreaInsets();
   // An unfolded or tablet window keeps messages and the composer in a centred reading column.
   const columnInsets = readableGutters(windowWidth, {
@@ -826,6 +827,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           />
         </ThreadComposerDock>
       </View>
+      {showBar ? <FloatingCall top={barTop} /> : null}
       {selectableText !== null ? (
         <SelectTextSheet text={selectableText} onClose={() => setSelectableText(null)} />
       ) : null}

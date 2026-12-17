@@ -37,9 +37,9 @@ import { GlassSurface } from "../native/glass-surface";
 import { ThreadEdgeFade } from "../thread/thread-edge-fade";
 import { SpeechRateButton } from "../voice/speech-rate-button";
 
-export function FloatingCall() {
+export function FloatingCall({ top }: { top: number }) {
   const call = useCallSession();
-  return call ? <CallView key={call.botId} call={call} /> : null;
+  return call ? <CallView top={top} key={call.botId} call={call} /> : null;
 }
 
 function Control({
@@ -220,7 +220,7 @@ function expand() {
   toggleTranscript();
 }
 
-function CallView({ call }: { call: CallState }) {
+function CallView({ call, top }: { call: CallState; top: number }) {
   useKeepAwake("rakazo-call");
   const { t } = useLingui();
   const colors = useMobileTokens();
@@ -233,13 +233,16 @@ function CallView({ call }: { call: CallState }) {
     const reset = () =>
       Animated.spring(drag, { toValue: 0, useNativeDriver: true, overshootClamping: true }).start();
     return PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => g.dy > 7 && g.dy > Math.abs(g.dx),
+      onMoveShouldSetPanResponder: (_, g) => g.dy > 5 && g.dy > Math.abs(g.dx),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => drag.stopAnimation(),
       onPanResponderMove: (_, g) => {
-        if (!reduced) drag.setValue(Math.max(0, Math.min(52, g.dy * 0.5)));
+        if (!reduced) drag.setValue(Math.max(0, Math.min(88, g.dy)));
       },
       onPanResponderRelease: (_, g) => {
         reset();
-        if (g.dy > 38 || g.vy > 0.65) expand();
+        if (g.dy > 16 || (g.dy > 5 && g.vy > 0.45) || (Math.abs(g.dy) < 5 && Math.abs(g.dx) < 5))
+          expand();
       },
       onPanResponderTerminate: reset,
     });
@@ -280,16 +283,16 @@ function CallView({ call }: { call: CallState }) {
     <>
       <Animated.View
         pointerEvents="box-none"
+        {...pan.panHandlers}
         style={[
           styles.position,
           {
-            top: insets.top + 62,
+            top,
             left: insets.left + 16,
             right: insets.right + 16,
             transform: [{ translateY: drag }],
           },
         ]}
-        {...pan.panHandlers}
       >
         <GlassSurface
           style={styles.bar}
@@ -323,11 +326,13 @@ function CallView({ call }: { call: CallState }) {
           {settings}
           {mic}
           {end}
+        </GlassSurface>
+        <View style={styles.grip} {...pan.panHandlers} onStartShouldSetResponder={() => true}>
           <View
             pointerEvents="none"
             style={[styles.handle, { backgroundColor: colors.mutedForeground }]}
           />
-        </GlassSurface>
+        </View>
         {notice ? (
           <Pressable
             onPress={expand}
@@ -426,14 +431,18 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   status: { ...typeScale.caption, flex: 1, textAlign: "center" },
-  handle: {
+  grip: {
     position: "absolute",
+    top: 58,
+    width: 126,
+    height: 32,
+    alignItems: "center",
+    paddingTop: 8,
+  },
+  handle: {
     width: 46,
     height: 4,
     borderRadius: 2,
-    bottom: 6,
-    left: "50%",
-    marginLeft: -8,
     opacity: 0.55,
   },
   notice: { marginTop: 6, padding: 10, borderRadius: 16 },
