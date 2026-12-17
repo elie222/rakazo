@@ -10,9 +10,12 @@ import type {
   PageBrowserCommand,
   PageBrowserResult,
 } from "@rakazo/adapter-kit";
-import { SandboxDamagedError, SandboxUnavailableError } from "@rakazo/adapter-kit";
+import {
+  SandboxDamagedError,
+  SandboxProvisionCleanupError,
+  SandboxUnavailableError,
+} from "@rakazo/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
-import { getLogger } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
 import {
   RawExecChannel,
@@ -173,22 +176,33 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       const existing = await this.inspect(name, signal);
       if (existing) this.assertOwner(existing, name, request.botId);
       if (existing?.status?.state === "running") {
+        const reused: ComputerRef = {
+          id: name,
+          botId: request.botId,
+          kind: KIND,
+          providerRef: name,
+          fresh: false,
+        };
         try {
           await this.lockDown(name, signal);
         } catch (error) {
-          await this.remove(name).catch(() => {});
-          throw error;
+          return this.rollbackProvision(reused, error);
         }
         await this.waitForReady(name, request.botId, context);
-        return { id: name, botId: request.botId, kind: KIND, providerRef: name, fresh: false };
+        return reused;
       }
-      await request.beforeLocalVmCreate?.();
-      if (existing) await this.remove(name).catch(() => {});
-    } else {
-      await request.beforeLocalVmCreate?.();
+      if (existing) await this.remove(name);
     }
     await this.removeOrphans(request.botId, request.providerRef, signal);
+    await request.beforeLocalVmCreate?.();
     const name = `rakazo-${randomUUID()}`;
+    const fresh: ComputerRef = {
+      id: name,
+      botId: request.botId,
+      kind: KIND,
+      providerRef: name,
+      fresh: true,
+    };
     try {
       await this.cliRun(["network", "create", name], signal);
       await this.cliRun(this.runArgs(name, request.botId, request.localResources), signal, {
@@ -197,10 +211,18 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       await this.lockDown(name, signal);
       await this.waitForReady(name, request.botId, context);
     } catch (error) {
-      await this.remove(name).catch(() => {});
-      throw error;
+      return this.rollbackProvision(fresh, error);
     }
-    return { id: name, botId: request.botId, kind: KIND, providerRef: name, fresh: true };
+    return fresh;
+  }
+
+  private async rollbackProvision(ref: ComputerRef, error: unknown): Promise<never> {
+    try {
+      await this.remove(ref.providerRef);
+    } catch (cleanupError) {
+      throw new SandboxProvisionCleanupError(ref, error, cleanupError);
+    }
+    throw error;
   }
 
   /** The `container run` argv: a VM of its own on its own network, running as the image user. */
@@ -271,31 +293,30 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
   }
 
   private async removeOrphans(botId: string, keep: string | undefined, signal: AbortSignal) {
-    let records: ContainerRecord[];
-    try {
-      records = JSON.parse(
-        (await this.cliRun(["ls", "--all", "--format", "json"], signal)).stdout || "[]",
-      );
-    } catch (error) {
-      signal.throwIfAborted();
-      getLogger().warn("list VM computers left by earlier starts", { error });
-      return;
-    }
+    const records = JSON.parse(
+      (await this.cliRun(["ls", "--all", "--format", "json"], signal)).stdout || "[]",
+    ) as ContainerRecord[];
     for (const record of records) {
       const id = record.configuration?.id;
       if (!id || id === keep || record.configuration?.labels?.[BOT_ID_LABEL] !== botId) continue;
-      await this.remove(id).catch((error) =>
-        getLogger().warn("remove VM computer left by an earlier start", { error }),
-      );
+      await this.remove(id);
     }
   }
 
   /** Removes the VM and its network; either may already be gone. */
   private async remove(name: string) {
     try {
-      await this.cliRun(["rm", "--force", name], AbortSignal.timeout(CLI_TIMEOUT_MS), {
-        allowFailure: true,
-      });
+      const result = await this.cliRun(
+        ["rm", "--force", name],
+        AbortSignal.timeout(CLI_TIMEOUT_MS),
+        { allowFailure: true },
+      );
+      if (result.code !== 0) {
+        const existing = await this.inspect(name, AbortSignal.timeout(CLI_TIMEOUT_MS));
+        if (existing) {
+          throw new Error(`container rm failed: ${result.stderr.trim() || `exit ${result.code}`}`);
+        }
+      }
     } finally {
       await this.cliRun(["network", "rm", name], AbortSignal.timeout(CLI_TIMEOUT_MS), {
         allowFailure: true,

@@ -80,7 +80,7 @@ export type LocalComputerSizing = Pick<LocalComputerResources, "memoryGb" | "cpu
 /** Optional local VM sizing and the hook to run before creating or replacing one. */
 export interface LocalVmProvisionOptions {
   localResources?: LocalComputerSizing;
-  /** Await before creating or replacing a local VM. Skip when reusing a running VM. */
+  /** Await after confirming prior VMs are inactive, before creating a VM. Skip on reuse. */
   beforeLocalVmCreate?: () => Promise<void>;
 }
 

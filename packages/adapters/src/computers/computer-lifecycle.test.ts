@@ -14,6 +14,7 @@ import {
   machineCleanupJobKey,
   SandboxAllowanceUsedError,
   SandboxDamagedError,
+  SandboxProvisionCleanupError,
   SandboxSizeUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
@@ -87,6 +88,8 @@ function localComputerHarness(
     stateful?: boolean;
     row?: Partial<{
       state: string;
+      scope: string;
+      providerRef: string | null;
       localMemoryGb: number | null;
     }>;
   } = {},
@@ -152,7 +155,7 @@ function localComputerHarness(
     id: "computer-1",
     botId: "bot-1",
     kind,
-    providerRef: row.providerRef,
+    providerRef: row.providerRef ?? "rakazo-new",
   };
   const provision = options.provision ?? vi.fn().mockResolvedValue(ref);
   const prepare = options.prepare ?? vi.fn().mockResolvedValue(undefined);
@@ -167,6 +170,9 @@ function localComputerHarness(
     }),
     provision,
     prepare,
+    async *execute() {
+      yield { type: "exit", code: 0 };
+    },
     importWorkspace: vi.fn(),
     exportWorkspace,
     destroy,
@@ -216,7 +222,17 @@ async function runLocalProvision(
     };
     return options.mode
       ? await replaceComputer(deps, harness.row.id, options.mode, context)
-      : await provisionComputer(deps, harness.row.id, context);
+      : await provisionComputer(
+          deps,
+          harness.row.id,
+          harness.row.scope === "team"
+            ? {
+                ...context,
+                runId: "reclaim",
+                screenLeaseId: screenLeaseIdForRun(null, "reclaim", 1),
+              }
+            : context,
+        );
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
@@ -344,7 +360,7 @@ describe("computer provisioning", () => {
     await expect(runLocalProvision(harness)).rejects.toMatchObject({ kind: "CONFLICT" });
     expect(harness.provision).not.toHaveBeenCalled();
     expectMemoryUpdate(harness, "first", "booting", 8);
-    expectMemoryUpdate(harness, "last", "error", null);
+    expectMemoryUpdate(harness, "last", "stopped", null);
     expect(harness.destroy).not.toHaveBeenCalled();
   });
 
@@ -355,7 +371,7 @@ describe("computer provisioning", () => {
     });
     await expect(runLocalProvision(harness)).rejects.toMatchObject({ kind: "CONFLICT" });
     expect(harness.provision).not.toHaveBeenCalled();
-    expectMemoryUpdate(harness, "last", "error", null);
+    expectMemoryUpdate(harness, "last", "stopped", null);
   });
 
   it("reconnects to a live guest above the new memory setting and keeps its snapshot", async () => {
@@ -389,7 +405,8 @@ describe("computer provisioning", () => {
     });
     await expect(runLocalProvision(harness)).rejects.toMatchObject({ kind: "CONFLICT" });
     expect(harness.provision).toHaveBeenCalledOnce();
-    expectMemoryUpdate(harness, "last", "running", 4);
+    // The provider only requests capacity after confirming the previous guest is gone.
+    expectMemoryUpdate(harness, "last", "error", null);
   });
 
   it("keeps a live local guest's snapshot when switching to a non-local provider fails", async () => {
@@ -454,7 +471,7 @@ describe("computer provisioning", () => {
       ).rejects.toMatchObject({ kind: "CONFLICT" });
       expect(harness.provision).not.toHaveBeenCalled();
       expectMemoryUpdate(harness, "first", "booting", 8);
-      expectMemoryUpdate(harness, "last", "error", null);
+      expectMemoryUpdate(harness, "last", "stopped", null);
     }
   });
 
@@ -623,6 +640,122 @@ describe("computer provisioning", () => {
           ),
         ).toBe(false);
       }
+    },
+  );
+
+  it.each([
+    { state: "booting", fresh: false, activeMemoryGb: 8 },
+    { state: "booting", fresh: true, activeMemoryGb: 2 },
+    { state: "error", fresh: false, activeMemoryGb: 8 },
+  ])(
+    "holds 8 GB while retrying $state and activates $activeMemoryGb GB (fresh=$fresh)",
+    async ({ state, fresh, activeMemoryGb }) => {
+      const providerRef = fresh ? "replacement" : "rakazo-new";
+      const harness = localComputerHarness({
+        row: { scope: "team", state, localMemoryGb: 8 },
+        provision: vi.fn().mockResolvedValue({
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm",
+          providerRef,
+          fresh,
+        }),
+      });
+      await expect(runLocalProvision(harness)).resolves.toMatchObject({ providerRef });
+      expectMemoryUpdate(harness, "first", "booting", 8);
+      expectMemoryUpdate(harness, "last", "running", activeMemoryGb);
+    },
+  );
+
+  it.each([true, false])(
+    "reclaims a boot without a saved VM reference (cleanup confirmed: %s)",
+    async (cleaned) => {
+      const harness = localComputerHarness({
+        row: { scope: "team", state: "booting", localMemoryGb: 8, providerRef: null },
+        provision: vi.fn(async (request: { beforeLocalVmCreate?: () => Promise<void> }) => {
+          if (cleaned) await request.beforeLocalVmCreate?.();
+          throw new Error("provider offline");
+        }),
+      });
+      await expect(runLocalProvision(harness)).rejects.toThrow("provider offline");
+      expectMemoryUpdate(harness, "first", "booting", 8);
+      expectMemoryUpdate(harness, "last", "error", cleaned ? null : 8);
+    },
+  );
+
+  it("records a VM when creation and removal both fail before provision returns", async () => {
+    const ref: ComputerRef = {
+      id: "new",
+      botId: "bot-1",
+      kind: "local-vm",
+      providerRef: "new",
+      fresh: true,
+    };
+    const error = new SandboxProvisionCleanupError(ref, new Error("not ready"), new Error("busy"));
+    const harness = localComputerHarness({
+      deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      row: { providerRef: null },
+      provision: vi.fn().mockRejectedValue(error),
+    });
+    await expect(runLocalProvision(harness)).rejects.toBe(error);
+    expectMemoryUpdate(harness, "last", "error", 8);
+    expect(harness.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ providerRef: "new", restorePending: true }),
+      }),
+    );
+    expect(harness.destroy).not.toHaveBeenCalled();
+  });
+
+  it("keeps a retained guest charged if the provider cannot answer on retry", async () => {
+    const harness = localComputerHarness({
+      row: { state: "error", localMemoryGb: 8 },
+      provision: vi.fn().mockRejectedValue(new Error("provider offline")),
+    });
+    await expect(runLocalProvision(harness)).rejects.toThrow("provider offline");
+    expectMemoryUpdate(harness, "last", "error", 8);
+  });
+
+  it.each([
+    { state: "stopped", cleanupFails: false, damaged: false },
+    { state: "stopped", cleanupFails: true, damaged: false },
+    { state: "stopped", cleanupFails: true, damaged: true },
+    { state: "running", cleanupFails: true, damaged: false },
+  ])(
+    "charges a fresh VM from $state until cleanup succeeds (failed=$cleanupFails, damaged=$damaged)",
+    async ({ state, cleanupFails, damaged }) => {
+      const setupError = damaged ? new SandboxDamagedError() : new Error("setup failed");
+      const destroyError = new Error("cleanup failed");
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: false },
+        row: { state, localMemoryGb: state === "running" ? 4 : null },
+        provision: vi.fn().mockResolvedValue({
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm",
+          providerRef: "replacement",
+          fresh: true,
+        }),
+        prepare: vi.fn().mockRejectedValue(setupError),
+      });
+      if (cleanupFails) harness.destroy.mockRejectedValue(destroyError);
+      const result = runLocalProvision(harness);
+      if (cleanupFails) {
+        await expect(result).rejects.toMatchObject({ errors: [setupError, destroyError] });
+        expect(harness.updateMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ providerRef: "replacement", restorePending: true }),
+          }),
+        );
+      } else {
+        await expect(result).rejects.toBe(setupError);
+      }
+      expectMemoryUpdate(
+        harness,
+        "last",
+        damaged ? "quarantined" : "error",
+        cleanupFails ? 8 : null,
+      );
     },
   );
 

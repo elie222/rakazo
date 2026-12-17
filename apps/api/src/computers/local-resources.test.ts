@@ -4,7 +4,7 @@ import type { LocalComputerResources } from "@rakazo/contracts";
 import { DEFAULT_LOCAL_COMPUTER_RESOURCES, LOCAL_SETTINGS_TOKEN_HEADER } from "@rakazo/contracts";
 import { LOCAL_COMPUTER_RESOURCES_PATH } from "@rakazo/contracts/local-settings";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import { activeLocalComputerMemoryWhere, Prisma } from "@rakazo/db";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { mountLocalComputerHost } from "./local-settings.js";
@@ -48,6 +48,23 @@ type ComputerRow = {
   bot?: { id?: string; localResources?: unknown };
 };
 
+type MemoryWhereBranch = {
+  state?: string | { in: string[] };
+  kind?: { in: string[] };
+  localMemoryGb?: { not: null };
+};
+
+function matchesMemoryWhere(computer: ComputerRow, branch: MemoryWhereBranch) {
+  if (typeof branch.state === "string") {
+    if (branch.state !== computer.state) return false;
+  } else if (branch.state && !branch.state.in.includes(computer.state)) {
+    return false;
+  }
+  if (branch.kind && !branch.kind.in.includes(computer.kind)) return false;
+  if (branch.localMemoryGb && computer.localMemoryGb == null) return false;
+  return true;
+}
+
 type FixtureOptions = {
   sandboxProvider?: string;
   storedDefaults?: unknown;
@@ -68,33 +85,15 @@ function fixture(options: FixtureOptions = {}) {
     state.storedDefaults = args.update.localResources;
     return { id: "default" };
   });
-  const computerFindMany = vi.fn(
-    async (args: {
-      where: {
-        state: { in: string[] };
-        OR: Array<{
-          kind?: { in: string[] };
-          state?: string;
-          localMemoryGb?: { not: null };
-        }>;
-      };
-    }) =>
-      (options.computers ?? [])
-        .filter(
-          (computer) =>
-            args.where.state.in.includes(computer.state) &&
-            args.where.OR.some((branch) =>
-              branch.kind
-                ? branch.kind.in.includes(computer.kind)
-                : branch.state === computer.state && computer.localMemoryGb != null,
-            ),
-        )
-        .map(({ scope, state, localMemoryGb, bot }) => ({
-          scope,
-          state,
-          localMemoryGb: localMemoryGb ?? null,
-          bots: bot ? [{ id: bot.id ?? "bot-1", localResources: bot.localResources ?? null }] : [],
-        })),
+  const computerFindMany = vi.fn(async (args: { where: { OR: MemoryWhereBranch[] } }) =>
+    (options.computers ?? [])
+      .filter((computer) => args.where.OR.some((branch) => matchesMemoryWhere(computer, branch)))
+      .map(({ scope, state, localMemoryGb, bot }) => ({
+        scope,
+        state,
+        localMemoryGb: localMemoryGb ?? null,
+        bots: bot ? [{ id: bot.id ?? "bot-1", localResources: bot.localResources ?? null }] : [],
+      })),
   );
   const app = new Hono();
   mountLocalComputerHost(app, {
@@ -322,10 +321,7 @@ describe("native local computer resource defaults", () => {
     expect(f.computerFindMany).toHaveBeenCalledOnce();
     expect(f.findUnique).toHaveBeenCalledOnce();
     expect(f.computerFindMany).toHaveBeenCalledWith({
-      where: {
-        state: { in: ["running", "booting", "suspending"] },
-        OR: [{ kind: { in: ["local-vm"] } }, { state: "booting", localMemoryGb: { not: null } }],
-      },
+      where: activeLocalComputerMemoryWhere(["local-vm"]),
       select: {
         scope: true,
         state: true,
@@ -342,7 +338,7 @@ describe("native local computer resource defaults", () => {
     expect(await saved.json()).toEqual(expectedState(otherDefaults, counts));
   });
 
-  it("reserves actual snapshots across suspending and kind-changing boots despite settings changes", async () => {
+  it("reserves actual snapshots across failed cleanup, suspension and kind-changing boots despite settings changes", async () => {
     const sizing = { cpus: 3, memoryGb: 2.5 };
     const customOverride: LocalComputerResources = { ...otherDefaults, memoryGb: 2.5 };
     const f = fixture({
@@ -371,11 +367,24 @@ describe("native local computer resource defaults", () => {
           localMemoryGb: 6,
           bot: { id: "bot-running", localResources: customOverride },
         },
+        {
+          scope: "team",
+          state: "error",
+          kind: "local-vm",
+          localMemoryGb: 6,
+        },
+        {
+          scope: "dedicated",
+          state: "quarantined",
+          kind: "local-vm",
+          localMemoryGb: 8,
+          bot: { id: "bot-isolated", localResources: customOverride },
+        },
         { scope: "team", state: "suspended", kind: "local-vm", localMemoryGb: 8 },
         { scope: "team", state: "running", kind: "docker", localMemoryGb: 8 },
       ],
     });
-    const counts = { inheritedCount: 3, overriddenMemoryGb: 3, reservedMemoryGb: 26 };
+    const counts = { inheritedCount: 3, overriddenMemoryGb: 3, reservedMemoryGb: 40 };
     expect(await (await f.request("{}")).json()).toEqual(expectedState(savedDefaults, counts));
     const saved = await f.request(JSON.stringify({ resources: otherDefaults }));
     expect(saved.status).toBe(200);
