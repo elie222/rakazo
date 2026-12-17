@@ -1861,10 +1861,6 @@ msgstr "Berbagi data AI"
 msgid "AI included"
 msgstr "AI termasuk"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "AI termasuk dengan Rakazo"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "Model AI"
@@ -17609,6 +17605,10 @@ msgstr "Coba lagi."
 msgid "Try it"
 msgstr "Coba"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Coba dengan kredit Rakazo"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "Selasa"
@@ -18077,6 +18077,10 @@ msgstr "Gunakan bot Anda dari skrip dan agen lain"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Gunakan langganan ChatGPT atau Claude Anda, tambahkan kunci API, atau beli kredit AI."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "Gunakan akun AI atau kunci API Anda sendiri. Anda juga bisa mencoba Rakazo dengan kredit awal gratis, lalu hubungkan AI Anda atau beli kredit tambahan."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18769,6 +18773,10 @@ msgstr "Anda dapat menutup jendela ini."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "Anda dapat tetap masuk ke hingga {MAX_SIGNED_IN_ACCOUNTS} akun. Menambahkan akun lain akan mengeluarkan Anda dari akun yang paling lama tidak digunakan."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "Anda bisa mencoba Rakazo dengan kredit Anda. Setelah habis, hubungkan AI Anda sendiri atau beli kredit tambahan."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"
