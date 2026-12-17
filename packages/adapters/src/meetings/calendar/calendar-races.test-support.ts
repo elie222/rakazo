@@ -35,7 +35,7 @@ export async function verifyAutoJoinRaces(
       where: { connectionId_eventId: { connectionId, eventId: another.id } },
     }),
   );
-  expect(booking.seriesId).not.toBeNull();
+  expect(booking.seriesId).toBeNull();
   const event = await emulator.provider.getEvent(another.id, new AbortController().signal);
   const check = () =>
     runAsSystem("check the pending provider admission", () =>
