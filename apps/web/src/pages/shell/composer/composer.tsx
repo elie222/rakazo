@@ -233,8 +233,8 @@ const ComposerBody = memo(function Composer({
     setMentionQuery,
     setMentionHighlightKey,
     setSlashQuery,
-    selectedSkill,
-    setSelectedSkill,
+    selectedSkills,
+    setSelectedSkills,
     updatePickers,
     updateSlashQuery,
     insertMention,
@@ -268,7 +268,7 @@ const ComposerBody = memo(function Composer({
     onSlashAction,
   });
   const onCall = useCallSession() !== null;
-  const hasExtras = selectedSkill !== null || Boolean(pickKeys || pendingAttachments.length);
+  const hasExtras = selectedSkills.length > 0 || Boolean(pickKeys || pendingAttachments.length);
   const hasDraft = draft.trim().length > 0 || hasExtras;
   const talk = useHoldToTalk({
     draftKey,
@@ -371,7 +371,7 @@ const ComposerBody = memo(function Composer({
     composerBarRef,
     composerFieldRef,
     expanded,
-  } = useComposerLayout(draft, selectedSkill !== null);
+  } = useComposerLayout(draft, selectedSkills.length > 0);
   const grid = composerGrid(expanded, docked, Boolean(modelPicker));
   // Cmd/Ctrl+D in the message field dictates hands-free, like a keyboard press on the mic button,
   // and sends once pressed again. The field hides while recording, so the key is heard window-wide.
@@ -509,14 +509,14 @@ const ComposerBody = memo(function Composer({
       newClientId();
     retryNonce.current = null;
     const submitted = compositionRef.current;
-    const text = serializeComposerPrompt(submitted.text, selectedSkill);
-    const mentions = composerMentionsForPrompt(submitted.text, selectedSkill, submitted.bindings);
+    const text = serializeComposerPrompt(submitted.text, selectedSkills);
+    const mentions = composerMentionsForPrompt(submitted.text, selectedSkills, submitted.bindings);
     const submission = beginComposerDraftSubmission(draftKey, draft);
     commitComposition({ text: "", bindings: [] }, false);
     setMentionQuery(null);
     setMentionHighlightKey(null);
     setSlashQuery(null);
-    setSelectedSkill(null);
+    setSelectedSkills([]);
     try {
       const accepted =
         (await (imageHandling
@@ -548,7 +548,7 @@ const ComposerBody = memo(function Composer({
       const restored = { text: `${submitted.text} ${words}`, bindings: submitted.bindings };
       if (mountedRef.current && draftKeyRef.current === draftKey) {
         commitComposition(restored);
-        setSelectedSkill(selectedSkill);
+        setSelectedSkills(selectedSkills);
         return;
       }
       // Once the chat was left, a composer reopened for it owns the saved draft; only a draft
@@ -568,7 +568,7 @@ const ComposerBody = memo(function Composer({
     retryNonce.current = clientNonce;
     if (nonceRecoverable) keepComposerRetryNonce(draftKey, submission, clientNonce);
     commitComposition(submitted, false);
-    setSelectedSkill(selectedSkill);
+    setSelectedSkills(selectedSkills);
   }
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -607,7 +607,7 @@ const ComposerBody = memo(function Composer({
     pendingCaret.current = { start: largePaste.start, end: largePaste.end };
   }
 
-  const showComposerPlaceholder = draft.length === 0 && selectedSkill === null;
+  const showComposerPlaceholder = draft.length === 0 && selectedSkills.length === 0;
 
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
   // A new object restarts the wait; null cancels it.
@@ -621,20 +621,13 @@ const ComposerBody = memo(function Composer({
     pendingAnnounce,
   );
 
-  // Arming or retargeting a reply unmounts the control that started it, so
-  // focus would drop to <body>; announce on start and when the target changes.
-  // A same-id rerender (e.g. the display name resolving after arming) must not
-  // cancel the pending announcement.
+  // Announce a new target once, even when its display name resolves later.
   useEffect(() => {
     const prev = prevReplyTarget.current;
     prevReplyTarget.current = replyTarget ?? null;
     if (!replyTarget) {
-      // Cancel (or send) within the delay must not let a stale "Replying to"
-      // overwrite the cancel announcement — kill the pending timer.
       setPendingAnnounce(null);
-      // A send disarms the reply without touching the region — drop the stale
-      // "Replying to" so it cannot linger or re-announce. An explicit cancel
-      // sets "Reply cancelled" in the same event, so only clear "reply" text.
+      // Keep an explicit cancellation announcement after clearing the reply.
       if (replyAnnouncementKind.current === "reply") {
         replyAnnouncementKind.current = null;
         setReplyAnnouncement("");
@@ -642,14 +635,13 @@ const ComposerBody = memo(function Composer({
       return;
     }
     if (!prev || prev.id !== replyTarget.id) {
-      textareaRef.current?.focus();
-      // Clear-then-set so a switch between same-author targets re-announces —
-      // identical live-region text would otherwise be a no-op.
+      if (!quoted) textareaRef.current?.focus();
+      // Clear first so a second reply to the same author is announced.
       setReplyAnnouncement("");
       replyAnnouncementKind.current = null;
       setPendingAnnounce({});
     }
-  }, [replyTarget, replyName, t]);
+  }, [replyTarget, replyName, quoted, t]);
   const cancelReply = () => {
     replyAnnouncementKind.current = "cancelled";
     setPendingAnnounce(null);
@@ -683,7 +675,14 @@ const ComposerBody = memo(function Composer({
         textareaRef={textareaRef}
       />
       {quoted && quoteActions ? (
-        <ComposerQuotes quotes={replyQuotes!} actions={quoteActions} onCancel={cancelReply} />
+        <ComposerQuotes
+          quotes={replyQuotes!}
+          actions={quoteActions}
+          onCancel={cancelReply}
+          onSave={() => textareaRef.current?.focus()}
+          onSend={() => void send()}
+          disabled={disabled || sending}
+        />
       ) : replyTarget ? (
         <ComposerReplyPreview
           author={replyName}
@@ -789,17 +788,18 @@ const ComposerBody = memo(function Composer({
           data-testid="composer-field"
           className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
-          {selectedSkill ? (
+          {selectedSkills.map((selectedSkill) => (
             <ComposerChip
+              key={selectedSkill.id}
               data-testid="skill-chip"
               icon={
                 <Box size={13} strokeWidth={1.7} className="shrink-0 text-muted-foreground/70" />
               }
               label={selectedSkill.name}
               removeLabel={t`Remove skill ${selectedSkill.name}`}
-              onRemove={removeSkill}
+              onRemove={() => removeSkill(selectedSkill)}
             />
-          ) : null}
+          ))}
           <HoldToTalkStrip talk={talk} />
           <div className="relative min-w-[min(8rem,100%)] flex-1" hidden={talk.recording !== null}>
             <textarea
@@ -848,7 +848,7 @@ const ComposerBody = memo(function Composer({
               onPaste={handlePaste}
               onKeyDown={(event) => {
                 rememberSelection(event.currentTarget);
-                if (event.key === "Backspace" && draft.length === 0 && selectedSkill !== null) {
+                if (event.key === "Backspace" && draft.length === 0 && selectedSkills.length > 0) {
                   event.preventDefault();
                   removeSkill();
                   return;

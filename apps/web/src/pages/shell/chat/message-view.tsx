@@ -247,7 +247,7 @@ export const MessageView = memo(function MessageView({
   const author = message.role === "user" ? otherAuthor(message.author, meId) : undefined;
   const speakerBot = message.botId ? peerBot?.(message.botId) : undefined;
   const quoteWells = message.replyQuotes?.length ? (
-    <QuoteWells quotes={message.replyQuotes} own={!author} onJump={onJumpToMessage} />
+    <QuoteWells quotes={message.replyQuotes} onJump={onJumpToMessage} />
   ) : null;
   const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
   const pointMark = pointPanel ? <pointPanel.Mark blocks={blocks} /> : null;
@@ -317,7 +317,7 @@ export const MessageView = memo(function MessageView({
             <div
               data-testid="message-user-bubble"
               className={cn(
-                "max-w-full rounded-2xl p-2 text-body-lg",
+                "max-w-full rounded-2xl px-4 py-2.5 text-body-lg",
                 author ? "bg-muted text-foreground/90" : "bg-chat-user text-chat-user-foreground",
               )}
             >
