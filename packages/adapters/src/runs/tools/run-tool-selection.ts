@@ -86,6 +86,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "search_history",
   "request_takeover",
   "run_subagent",
+  "stop_subagent",
   "task_catalog",
   "recall_memory",
   "reflect_memory",
@@ -191,6 +192,7 @@ const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
 /** Delegation stays one level deep; account settings and direct replies remain the parent's. */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
+  "stop_subagent",
   "spawn_bot",
   "message_user",
   "call_user",
@@ -251,7 +253,7 @@ export function selectBuiltinToolsForRun(options: {
     messageLinks?: boolean;
     deleteOwnMessage?: boolean;
   };
-  memoryArchiveAvailable?: boolean;
+  nativeMemoryEnabled?: boolean;
   routineItemsEnabled?: boolean;
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
   computerAvailable?: boolean;
@@ -359,6 +361,7 @@ export function selectBuiltinToolsForRun(options: {
       options.semanticMemoryEnabled,
       Boolean(options.semanticMemoryForgets),
       Boolean(options.semanticMemoryReflects),
+      options.nativeMemoryEnabled,
     ),
     options.cloudAgentEnabled ?? false,
     Boolean(options.cloudAgentCleanupEnabled),
@@ -426,7 +429,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
       (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
-      (options.memoryArchiveAvailable || tool.name !== "read_memory_archive") &&
+      tool.name !== "read_memory_archive" &&
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&

@@ -1,4 +1,10 @@
+import type {
+  AnalyticsOnboardingChecklistAction,
+  OnboardingChecklistStepId,
+} from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Platform } from "react-native";
+import { rpc } from "../api/api";
 import { analyticsAppVersion } from "../platform/app-version";
 
 /** Which app this is, as measurement names it. */
@@ -15,4 +21,23 @@ export function analyticsClient(): {
   if (!surface) return {};
   const appVersion = analyticsAppVersion();
   return { surface, ...(appVersion ? { appVersion } : {}) };
+}
+
+/** Report a getting-started checklist interaction without blocking the UI. */
+export function trackOnboardingChecklist(
+  action: AnalyticsOnboardingChecklistAction,
+  step?: OnboardingChecklistStepId,
+): void {
+  const surface = analyticsSurface();
+  if (!surface) return;
+  void bestEffort(
+    "track onboarding checklist",
+    Promise.resolve().then(() =>
+      rpc(
+        "analytics/onboardingChecklist",
+        { action, ...(step ? { step } : {}), surface },
+        { skipSpaceAuthRecovery: true },
+      ),
+    ),
+  );
 }

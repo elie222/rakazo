@@ -14,12 +14,17 @@ import { VoiceProviderUnavailableError, voiceRequestError } from "./voice-http.j
 const OPEN_TIMEOUT_MS = 15_000;
 const CLOSE_TIMEOUT_MS = 5_000;
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
-/** Drop audio writes if the provider socket already has > 1 MiB queued to bound memory/CPU. */
-const MAX_BUFFERED_BYTES = 1024 * 1024;
+/**
+ * Drop audio writes beyond this to bound memory/CPU. It holds the half minute that a caller who
+ * lost their connection can send at once.
+ */
+const MAX_BUFFERED_BYTES = 3 * 1024 * 1024;
+/** An image of the screen is out of date sooner, so it waits behind less. */
+const MAX_BUFFERED_IMAGE_BYTES = 1024 * 1024;
 
 export interface RealtimeSocketHandle {
-  /** Sends a JSON frame; drops `dropIfBackedUp` audio frames when outbound backpressure is high. */
-  send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): boolean;
+  /** Sends a JSON frame; drops `dropIfBackedUp` frames when outbound backpressure is high. */
+  send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean | "image" }): boolean;
   finishInput(payload: Record<string, unknown>): Promise<void>;
   markOpened(): void;
   /** An `Error` reaches the caller as it is; a string stays in the cause, and `status` picks the error. */
@@ -92,7 +97,9 @@ export function openRealtimeSocket<T>(
     const handle: RealtimeSocketHandle = {
       send: (payload, options) => {
         if (ws.readyState !== WebSocket.OPEN) return false;
-        if (options?.dropIfBackedUp && ws.bufferedAmount > MAX_BUFFERED_BYTES) return false;
+        const drop = options?.dropIfBackedUp;
+        const limit = drop === "image" ? MAX_BUFFERED_IMAGE_BYTES : MAX_BUFFERED_BYTES;
+        if (drop && ws.bufferedAmount > limit) return false;
         ws.send(JSON.stringify(payload));
         return true;
       },
@@ -134,6 +141,7 @@ export function openRealtimeSocket<T>(
 
     ws.on("unexpected-response", (req, res) => {
       lastError = `handshake ${res.statusCode ?? 0}`;
+      log.warn(`${config.providerName} refused a realtime socket`, { status: res.statusCode });
       clearTimeout(openTimer);
       reject(voiceRequestError(res.statusCode ?? 0, config.providerName, "starting a call", null));
       res.resume();
@@ -172,6 +180,7 @@ export function openRealtimeSocket<T>(
 }
 
 interface ServerEvent {
+  usage?: unknown;
   response_id?: string;
   item_id?: string;
   audio_start_ms?: number;
@@ -180,6 +189,7 @@ interface ServerEvent {
   transcript?: string;
   error?: { type?: string; code?: string; message?: string };
   response?: {
+    usage?: unknown;
     id?: string;
     status?: string;
     output?: { type?: string; call_id?: string; name?: string; arguments?: string }[];
@@ -202,6 +212,10 @@ interface OpenAiStyleRealtimeConfig {
   url: URL;
   lookup?: LookupFunction;
   apiKey: string;
+  meter?: {
+    record(type: string | undefined, usage: unknown, eventTargetId?: string): void;
+    read: NonNullable<RealtimeVoiceSession["liveUsage"]>;
+  };
   sessionUpdate: Record<string, unknown>;
   onEvent: (event: RealtimeVoiceEvent) => void;
   signal?: AbortSignal;
@@ -270,6 +284,13 @@ export function openOpenAiStyleRealtimeSession(
           log.warn(`${config.providerName} realtime sent an unreadable event`);
           return;
         }
+        config.meter?.record(
+          event.type,
+          event.type === "response.done" ? event.response?.usage : event.usage,
+          event.type?.startsWith("response.")
+            ? (event.response?.id ?? event.response_id)
+            : event.item_id,
+        );
         const item = typeof event.item_id === "string" ? { itemId: event.item_id } : {};
         if (config.screen && event.response_id && (interrupted || event.response_id !== responseId))
           return;
@@ -388,6 +409,7 @@ export function openOpenAiStyleRealtimeSession(
     },
     context,
     (handle) => ({
+      liveUsage: config.meter?.read,
       interrupt: config.screen
         ? () => {
             resetCalls();
@@ -419,7 +441,7 @@ export function openOpenAiStyleRealtimeSession(
                 type: "conversation.item.create",
                 item: { id: nextId, type: "message", role: "user", content: [image] },
               },
-              { dropIfBackedUp: true },
+              { dropIfBackedUp: "image" },
             );
             if (!sent) return;
             if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });
