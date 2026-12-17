@@ -12,7 +12,7 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import { WORKSPACE_APPS } from "@rakazo/contracts";
-import { reorderBotTo } from "@rakazo/core";
+import { inSpaceOrder, reorderBotTo } from "@rakazo/core";
 import type { RosterDropTarget } from "@rakazo/core/bot-sections";
 import { resolveRosterDrop } from "@rakazo/core/bot-sections";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -303,7 +303,11 @@ export function useSpaceRoster({
     [navigate, liveRoute, recoverAccount],
   );
 
-  const { spaces: orderedSpaces, moveSpace } = useSpaceOrder({
+  const {
+    spaces: orderedSpaces,
+    moveSpace,
+    ordersDuringBootstrap,
+  } = useSpaceOrder({
     rpc,
     spaces,
     setSpaces,
@@ -495,6 +499,7 @@ export function useSpaceRoster({
     refreshBots,
     reorderRosterBot,
     moveSpace,
+    ordersDuringBootstrap,
     addCreatedBot,
     botOrderEpochRef,
     savingBotOrderRef,
@@ -627,8 +632,15 @@ export function useSpaceBootstrap({
     const appliedAtStart = botsRefreshApplied.current;
     const botOrderEpochAtStart = roster.botOrderEpochRef.current;
     const otherSpaceEpochsAtStart = new Map(roster.otherSpaceOrderEpochRef.current);
+    const savedOrders: string[][] = [];
+    roster.ordersDuringBootstrap.current = savedOrders;
     void takeInitialBootstrap(botId ?? startChat?.botId, groupId)
-      .then((bootstrap) => {
+      .then((result) => {
+        // A cached shell can save moves before this read returns. Replay only the affected
+        // Spaces so the rest of the incoming roster stays current, including in the cached seed.
+        const bootstrap = savedOrders.length
+          ? { ...result, spaces: savedOrders.reduce(inSpaceOrder<Space>, result.spaces) }
+          : result;
         // Kept for the space it belongs to, so switching back to it can paint at once.
         saveSeed(bootstrap);
         if (cancelled) return;
@@ -714,7 +726,9 @@ export function useSpaceBootstrap({
       // Only the load whose answer was applied lets held re-reads go: one answering for an effect
       // already torn down would let them repair the route before the kept load places its chat.
       .finally(() => {
-        if (!cancelled) rosterSignals.firstLoadSettled();
+        if (cancelled) return;
+        roster.ordersDuringBootstrap.current = null;
+        rosterSignals.firstLoadSettled();
       });
     let refreshTimer: number | undefined;
     refreshRosterRef.current = () => {
@@ -724,6 +738,7 @@ export function useSpaceBootstrap({
     };
     return () => {
       cancelled = true;
+      roster.ordersDuringBootstrap.current = null;
       refreshRosterRef.current = () => {};
       window.clearTimeout(refreshTimer);
     };

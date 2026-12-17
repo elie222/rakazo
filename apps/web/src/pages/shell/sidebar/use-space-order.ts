@@ -26,12 +26,14 @@ export function useSpaceOrder({
 }) {
   const { t } = useLingui();
   const [pendingOrders, setPendingOrders] = useState<PendingOrder[]>([]);
+  const ordersDuringBootstrap = useRef<string[][] | null>(null);
   // useSave drops a second save while one is running, so quick moves queue in a scoped mutation.
   const mutation = useMutation(
     {
       scope: { id: "spaces-reorder" },
       mutationFn: ({ spaceIds }: PendingOrder) => rpc.spaces.reorder({ spaceIds }),
       onSuccess: (_result, { spaceIds }) => {
+        ordersDuringBootstrap.current?.push(spaceIds);
         setSpaces((current) => inSpaceOrder(current, spaceIds));
         void bestEffort("refresh roster after moving a space", refreshBots());
       },
@@ -69,5 +71,5 @@ export function useSpaceOrder({
     },
     [mutate],
   );
-  return { spaces: orderedSpaces, moveSpace };
+  return { spaces: orderedSpaces, moveSpace, ordersDuringBootstrap };
 }
