@@ -113,7 +113,7 @@ final class WatchCall: WatchCallLinkHost {
     if let readyAt, let opened {
       file(
         WatchEndedCall(
-          identity: opened.identity, spaceId: opened.spaceId, botId: bot.id, callId: callId,
+          identity: opened.filingIdentity, spaceId: opened.spaceId, botId: bot.id, callId: callId,
           durationSeconds: max(0, Int(Date.now.timeIntervalSince(readyAt)))))
     }
     opened = nil

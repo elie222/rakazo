@@ -140,15 +140,18 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   /// Empty when signed out; nil when the iPhone cannot tell, as before its first unlock.
   private func publishedCallIdentity() -> String? {
     guard sessionReady else { return signedOut ? "" : nil }
-    do { return callIdentity(try currentSession()) }
+    do {
+      let session = try currentSession()
+      return callIdentity(session, spaceId: session.selectedSpaceId)
+    }
     catch WatchFailure.unlockPhone { return nil }
     catch { return "" }
   }
 
   /// A fingerprint, so the watch can tell that the sign-in, server or Space changed.
-  private func callIdentity(_ session: RakazoSession) -> String {
+  private func callIdentity(_ session: RakazoSession, spaceId: String?) -> String {
     let headers = session.headers.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }
-    let parts = [session.apiBase, session.token, session.selectedSpaceId ?? ""] + headers
+    let parts = [session.apiBase, session.token, spaceId ?? ""] + headers
     return SHA256.hash(data: Data(parts.joined(separator: "\n").utf8))
       .prefix(16).map { String(format: "%02x", $0) }.joined()
   }
@@ -254,7 +257,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   /// Files the call in the chat, as the app does when it hangs up itself.
   private func file(_ call: WatchEndedCall) async throws {
     let session = try currentSession()
-    guard callIdentity(session) == call.identity else { return }
+    guard callIdentity(session, spaceId: call.spaceId) == call.identity else { return }
     let _: WatchAcknowledgement = try await session.rpc(
       "threads/endCall",
       ["botId": call.botId, "callId": call.callId, "durationSeconds": call.durationSeconds],
@@ -545,7 +548,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     guard (200..<300).contains(status) else { throw WatchFailure.unavailable }
     let issued = try JSONDecoder().decode(WatchCallCredential.self, from: data)
     return WatchCallAccess(
-      identity: callIdentity(session), apiBase: session.apiBase, credential: issued.credential,
+      identity: callIdentity(session, spaceId: session.selectedSpaceId),
+      filingIdentity: callIdentity(session, spaceId: spaceId), apiBase: session.apiBase, credential: issued.credential,
       spaceId: spaceId, expiresAt: issued.expiresAt,
       headers: session.headers.filter { $0.key != Self.surfaceHeader })
   }

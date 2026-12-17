@@ -1,6 +1,18 @@
 import AVFoundation
 import OSLog
 
+/// A delayed activation from an ended call must not silence a newer call or recording.
+@MainActor
+enum WatchAudioSession {
+  static weak var owner: AnyObject?
+
+  static func release(_ caller: AnyObject) {
+    guard owner == nil || owner === caller else { return }
+    owner = nil
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+}
+
 /// The microphone and the speaker of one live call, both mono PCM16 at 24 kHz.
 ///
 /// watchOS stops the engine when it changes the sound's route, often right after the start, and
@@ -31,7 +43,7 @@ final class WatchCallAudio {
   private var interrupted = false
   private var interruptedAt = 0.0
   private var awake: DispatchSemaphore?
-  private var starting = false
+  private var retry: Task<Void, Never>?
   private var restart = 0
   private var capturedAt = 0.0
   private var activatedAt = 0.0
@@ -61,6 +73,7 @@ final class WatchCallAudio {
   /// Must come before the connection: watchOS gives a watch app a socket only while it has sound.
   func start() async throws {
     running = true
+    WatchAudioSession.owner = self
     let session = AVAudioSession.sharedInstance()
     // Older versions choose headphones by themselves.
     var options: AVAudioSession.CategoryOptions = []
@@ -70,7 +83,7 @@ final class WatchCallAudio {
     try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
     guard await activate() else { throw Failure.refused }
     // Hung up meanwhile.
-    guard running else { return release() }
+    guard running else { return }
     observe()
     try startEngine()
     ticker = Task { [weak self] in
@@ -85,18 +98,14 @@ final class WatchCallAudio {
     guard running else { return }
     running = false
     restart += 1
+    retry?.cancel()
     ticker?.cancel()
     observers.forEach(NotificationCenter.default.removeObserver)
     observers = []
     flush()
     discardEngine()
     setUninterrupted()
-    release()
-  }
-
-  /// Gives the sound back to what played before.
-  private func release() {
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    WatchAudioSession.release(self)
   }
 
   func play(_ pcm16: Data) {
@@ -159,18 +168,18 @@ final class WatchCallAudio {
   /// Starts the engine again at once, the same one when it still works: without sound, watchOS
   /// takes the network away.
   private func restartEngine() {
-    guard running, !starting else { return }
+    guard running, retry == nil else { return }
     restart += 1
     let planned = restart
     player.engineStopped()
     engine?.stop()
     if !interrupted, (try? startEngine()) != nil { return log("sound resumed") }
-    starting = true
-    Task {
-      defer { starting = false }
+    retry = Task {
+      defer { retry = nil }
       for delay in Self.restartDelays {
         discardEngine()
         try? await Task.sleep(for: delay)
+        guard running, restart == planned else { return }
         let active = await activate()
         guard running, restart == planned else { return }
         if active, (try? startEngine()) != nil {
@@ -188,6 +197,7 @@ final class WatchCallAudio {
   private func interruptionBegan() {
     log("sound interrupted")
     interrupted = true
+    retry?.cancel()
     restart += 1
     interruptedAt = now
     player.engineStopped()
@@ -227,10 +237,10 @@ final class WatchCallAudio {
       }
       return
     }
-    if now - capturedAt > Self.silentMicrophoneLimit, !starting {
+    if now - capturedAt > Self.silentMicrophoneLimit, retry == nil {
       log("microphone went silent")
       restartEngine()
-    } else if now - activatedAt >= Self.activateEvery, !starting {
+    } else if now - activatedAt >= Self.activateEvery, retry == nil {
       Task { await activate() }
     }
   }
@@ -238,6 +248,7 @@ final class WatchCallAudio {
   /// watchOS sometimes never answers an activation, so nothing waits on it without a limit.
   @discardableResult
   private func activate() async -> Bool {
+    guard running, !Task.isCancelled else { return false }
     activatedAt = now
     return await withCheckedContinuation { continuation in
       var answered = false
@@ -247,7 +258,12 @@ final class WatchCallAudio {
         continuation.resume(returning: activated)
       }
       Task { @MainActor in
-        do { answer(try await AVAudioSession.sharedInstance().activate(options: [])) }
+        guard running else { return answer(false) }
+        do {
+          let active = try await AVAudioSession.sharedInstance().activate(options: [])
+          if active, !running { WatchAudioSession.release(self) }
+          answer(active && running)
+        }
         catch {
           log("sound refused (code: \((error as NSError).code))")
           answer(false)

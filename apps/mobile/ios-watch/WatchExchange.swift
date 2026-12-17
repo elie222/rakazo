@@ -84,6 +84,8 @@ struct WatchReply: Codable {
 struct WatchCallAccess: Codable, Equatable {
   /// The sign-in, server and Space it belongs to, as `WatchContext.callIdentity` names them.
   let identity: String
+  /// Bound to the resolved Space even when the phone has no explicit selection.
+  let filingIdentity: String
   let apiBase: String
   /// Opens live calls in one Space and nothing else.
   let credential: String
