@@ -38,7 +38,12 @@ export interface StartCallOptions {
   deviceVoice?: SpeechSynthesisVoice;
   autoLanguage?: boolean;
   /** The bot called and the user picked up: no ringing, and the bot speaks first. */
-  answered?: { callId: string; opening: string };
+  answered?: {
+    callId: string;
+    opening: string;
+    /** Told once whether the call went on from there, or never started. */
+    settle?: (started: boolean) => void;
+  };
   /** The chat the call was placed from; a turn after the bot moves this person elsewhere ends it. */
   threadId?: string;
 }

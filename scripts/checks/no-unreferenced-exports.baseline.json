@@ -104,7 +104,6 @@
   "apps/mobile/lib/board/board.ts:BOARD_COLUMN_STATUSES",
   "apps/mobile/lib/bots/bot-avatar.ts:MobileBotAvatarPresentation",
   "apps/mobile/lib/bots/group-seats.ts:GROUP_SEAT_LIMIT",
-  "apps/mobile/lib/calls/call-session.ts:CallSwitch",
   "apps/mobile/lib/calls/call-sounds.ts:CALL_SOUNDS_KEY",
   "apps/mobile/lib/calls/call-sounds.ts:WAIT_SOUND_KEY",
   "apps/mobile/lib/calls/incoming-calls.ts:finishMobileNativeCall",

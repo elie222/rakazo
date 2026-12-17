@@ -60,6 +60,10 @@ export interface MobileLiveVoiceHost {
     reconnecting?: boolean;
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
+  /** Waits until the system lets the call's sound start, for a call its own screen took. */
+  audioReady?: () => Promise<void>;
+  /** The call can talk: its sound runs and the server is connected. */
+  onStarted: () => void;
   onConsentBlocked: (error: AiConsentBlocked) => void;
   /** Live voice did not start, and why. */
   onFallback: (reason?: string) => void;
@@ -251,6 +255,8 @@ export function startMobileLiveVoiceSession(
       return;
     }
     try {
+      await host.audioReady?.();
+      if (closed) return;
       audioSubs = [
         audio.addListener("onAudio", ({ base64 }) => {
           if (closed) return;
@@ -279,6 +285,10 @@ export function startMobileLiveVoiceSession(
       }
       audioStarted = true;
       syncCapture();
+      if (host.isActive()) {
+        link?.playbackReady();
+        host.onStarted();
+      }
     } catch {
       teardown({ error: t`Could not start live voice audio.` });
       return;
