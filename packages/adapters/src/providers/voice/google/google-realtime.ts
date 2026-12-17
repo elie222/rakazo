@@ -8,6 +8,7 @@ import type {
 import { getLogger } from "@rakazo/logging";
 import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
 import { pcm16ToUlaw, resamplePcm16, ulawToPcm16 } from "./google-audio.js";
+import { googleLiveMeter } from "./realtime-usage.js";
 
 export const GOOGLE_REALTIME_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025";
 const REALTIME_URL =
@@ -17,6 +18,7 @@ const GEMINI_INPUT_RATE = 16_000;
 const GEMINI_OUTPUT_RATE = 24_000;
 
 interface GeminiLiveServerMessage {
+  usageMetadata?: unknown;
   setupComplete?: Record<string, unknown>;
   serverContent?: {
     interrupted?: boolean;
@@ -70,6 +72,8 @@ export function openGoogleRealtimeSession(
   options: { url?: string } = {},
 ): Promise<RealtimeVoiceSession> {
   const model = normalizeModelName(request.model || GOOGLE_REALTIME_MODEL);
+  const meter =
+    model === GOOGLE_REALTIME_MODEL ? googleLiveMeter(request.model || model) : undefined;
   const url = new URL(options.url ?? REALTIME_URL);
   const format: RealtimeAudioFormat = request.audioFormat ?? "pcmu_8k";
   const log = getLogger();
@@ -146,6 +150,13 @@ export function openGoogleRealtimeSession(
           return;
         }
 
+        if (
+          msg.serverContent?.modelTurn?.parts?.length ||
+          msg.serverContent?.outputTranscription?.text ||
+          msg.toolCall?.functionCalls?.length
+        )
+          meter?.started(turn);
+        if (msg.usageMetadata !== undefined) meter?.record(msg.usageMetadata);
         if (msg.setupComplete !== undefined) {
           handle.markOpened();
           return;
@@ -230,6 +241,7 @@ export function openGoogleRealtimeSession(
     },
     context,
     (handle) => ({
+      liveUsage: meter?.read,
       appendAudio: (payload, boundedReplay) => {
         return handle.send(
           {
