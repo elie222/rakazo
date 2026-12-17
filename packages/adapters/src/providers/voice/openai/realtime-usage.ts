@@ -21,19 +21,30 @@ const transcription = z.object({ input_token_details: split, output_tokens: coun
 export function openAiLiveMeter(model: string, mini: boolean) {
   const meter = liveMeter(model);
   // A cancelled reply can finish after its replacement has already started.
-  const pending = new Set<string>();
+  const pendingReplies = new Set<string>();
+  const pendingTranscriptions = new Set<string>();
   return {
-    read: () => (pending.size ? undefined : meter.read()),
-    record(type: string | undefined, raw: unknown, responseId = "") {
+    read: () => (pendingReplies.size || pendingTranscriptions.size ? undefined : meter.read()),
+    record(type: string | undefined, raw: unknown, id = "") {
       if (
         type === "response.created" ||
         type === "response.output_audio.delta" ||
         type === "response.audio.delta"
       ) {
-        pending.add(responseId);
+        pendingReplies.add(id);
         return;
       }
+      if (
+        type === "input_audio_buffer.committed" ||
+        type === "conversation.item.input_audio_transcription.delta"
+      ) {
+        if (!id) return meter.invalidate();
+        pendingTranscriptions.add(id);
+        return;
+      }
+      if (type === "conversation.item.input_audio_transcription.failed") return meter.invalidate();
       if (type === "conversation.item.input_audio_transcription.completed") {
+        pendingTranscriptions.delete(id);
         const t = transcription.safeParse(raw);
         if (!t.success) return meter.invalidate();
         const input = t.data.input_token_details;
@@ -43,7 +54,7 @@ export function openAiLiveMeter(model: string, mini: boolean) {
         return;
       }
       if (type !== "response.done") return;
-      pending.delete(responseId);
+      pendingReplies.delete(id);
       const parsed = usage.safeParse(raw);
       if (!parsed.success) return meter.invalidate();
       const {

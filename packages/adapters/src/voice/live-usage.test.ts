@@ -36,10 +36,11 @@ describe("live call pricing", () => {
     "prices cached inputs once and adds transcription separately (mini: %s)",
     (mini, expected) => {
       const meter = openAiLiveMeter("test", mini);
-      meter.record("conversation.item.input_audio_transcription.completed", {
+      meter.record("input_audio_buffer.committed", undefined, "caller");
+      const transcript = {
         input_token_details: { audio_tokens: 2, text_tokens: 1 },
         output_tokens: 1,
-      });
+      };
       const response = {
         input_tokens: 8,
         output_tokens: 3,
@@ -53,6 +54,8 @@ describe("live call pricing", () => {
         output_token_details: { audio_tokens: 1, text_tokens: 2, reasoning_tokens: 1 },
       };
       meter.record("response.done", response);
+      expect(meter.read()).toBeUndefined();
+      meter.record("conversation.item.input_audio_transcription.completed", transcript, "caller");
       expect(meter.read()).toMatchObject({
         cachedTokens: 5,
         inputAudioTokens: 1,
@@ -67,6 +70,12 @@ describe("live call pricing", () => {
       expect(meter.read()).toBeUndefined();
       meter.record("response.done", response, "third");
       expect(meter.read()?.outputAudioTokens).toBe(3);
+      meter.record("input_audio_buffer.committed", undefined, "a");
+      meter.record("conversation.item.input_audio_transcription.delta", undefined, "b");
+      meter.record("conversation.item.input_audio_transcription.completed", transcript, "a");
+      expect(meter.read()).toBeUndefined();
+      meter.record("conversation.item.input_audio_transcription.completed", transcript, "b");
+      expect(meter.read()?.transcriptionMicros).toBe(36.75);
       meter.record("response.done", { ...response, input_tokens: 9 });
       expect(meter.read()).toBeUndefined();
     },

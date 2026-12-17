@@ -213,7 +213,7 @@ interface OpenAiStyleRealtimeConfig {
   lookup?: LookupFunction;
   apiKey: string;
   meter?: {
-    record(type: string | undefined, usage: unknown, responseId?: string): void;
+    record(type: string | undefined, usage: unknown, eventTargetId?: string): void;
     read: NonNullable<RealtimeVoiceSession["liveUsage"]>;
   };
   sessionUpdate: Record<string, unknown>;
@@ -287,7 +287,9 @@ export function openOpenAiStyleRealtimeSession(
         config.meter?.record(
           event.type,
           event.type === "response.done" ? event.response?.usage : event.usage,
-          event.response?.id ?? event.response_id,
+          event.type?.startsWith("response.")
+            ? (event.response?.id ?? event.response_id)
+            : event.item_id,
         );
         const item = typeof event.item_id === "string" ? { itemId: event.item_id } : {};
         if (config.screen && event.response_id && (interrupted || event.response_id !== responseId))
