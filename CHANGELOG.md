@@ -49,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Bots can read long routine instructions in full, including text previously cut from the middle.
 - **Web and desktop:** Scroll forward to newer messages after opening a search result, pin or quoted reply.
 - **Desktop:** Clicking the sign-in provider again keeps the current browser sign-in open.
 - **Safari and iOS browsers:** Typing in the composer stays responsive in chats with many mentions.
