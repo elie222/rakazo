@@ -935,7 +935,7 @@ const ComposerBody = memo(function Composer({
               autoComplete="off"
               dir="auto"
               rows={1}
-              className={`${fieldText} px-0.5 ${mentionBindings[0]?.start === 0 ? "indent-2.5 forced-colors:indent-0" : ""} block max-h-25 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 disabled:opacity-40 forced-colors:text-[CanvasText] ${imeComposing ? "text-foreground" : "text-transparent selection:text-transparent"}`}
+              className={`${fieldText} px-0.5 ${mentionBindings[0]?.start === 0 ? "indent-1.5 forced-colors:indent-0" : ""} block max-h-25 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 disabled:opacity-40 forced-colors:text-[CanvasText] ${imeComposing ? "text-foreground" : "text-transparent selection:text-transparent"}`}
             />
             <ComposerMentionHighlights
               ref={mirrorRef}

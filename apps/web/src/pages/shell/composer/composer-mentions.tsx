@@ -138,11 +138,7 @@ export function ComposerMentionHighlights({
         // Borrow padding from adjacent spaces without changing where the textarea wraps.
         // A leading chip has its own space reserved by the textarea's first-line indent.
         const start =
-          binding.start === 0
-            ? "ms-1 ps-1.5"
-            : text[binding.start - 1] === " "
-              ? "-ms-1.5 ps-1.5"
-              : "";
+          binding.start === 0 ? "ps-1.5" : text[binding.start - 1] === " " ? "-ms-1.5 ps-1.5" : "";
         const end = text[binding.end] === " " ? "-me-1.5 pe-1.5" : "";
         return (
           // Native IME text stays visible. Cover the raw token beneath the translucent chip.

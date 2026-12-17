@@ -145,9 +145,10 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await page.getByRole("option", { name: "@Research Writer", exact: true }).click();
   const leading = page.getByTestId("mention-chip").filter({ hasText: "Research Writer" });
   await expect(leading).toBeVisible();
+  await expect(leading).toHaveCSS("margin-inline-start", "0px");
   await expect(leading).toHaveCSS("padding-inline-start", "6px");
   await expect(leading).toHaveCSS("padding-inline-end", "6px");
-  await expect(composer).toHaveCSS("text-indent", "10px");
+  await expect(composer).toHaveCSS("text-indent", "6px");
   await composer.pressSequentially("turn the sources into a draft. @Res");
   await page.getByRole("option", { name: "@Researcher", exact: true }).click();
   const mention = page.getByTestId("mention-chip").filter({ hasText: "Researcher" });
@@ -161,7 +162,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
     const mirror = chip.closest<HTMLElement>("[inert]")!;
     const plain = mirror.cloneNode(false) as HTMLElement;
     plain.textContent = mirror.textContent;
-    plain.style.textIndent = "10px";
+    plain.style.textIndent = "6px";
     mirror.after(plain);
     const width = mirror.style.width;
     const end = (node: Node) => {
