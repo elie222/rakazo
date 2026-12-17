@@ -707,6 +707,14 @@ export class LiveVoiceBridge {
 
       model = new LiveVoiceModel({
         request: {
+          onCaption: (speaker, text) => {
+            if (!closed)
+              device.send({
+                type: "caption",
+                speaker: speaker === "party" ? "user" : "bot",
+                text: text.trim().slice(-4096),
+              });
+          },
           voiceId: setup.voiceId,
           instructions: setup.instructions,
           delegation: setup.delegation,

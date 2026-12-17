@@ -18783,6 +18783,7 @@ msgid "year"
 msgstr "tahun"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Yearly"
 msgstr "Tahunan"

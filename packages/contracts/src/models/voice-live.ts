@@ -96,6 +96,8 @@ export type LiveVoiceCallMessage =
   | { type: "audio"; payload: string }
   /** Caller began speaking; flush queued playback audio immediately. */
   | { type: "speech_started" }
+  /** Ephemeral text replaced by later previews or a finished utterance. */
+  | { type: "caption"; speaker: "user" | "bot"; text: string }
   /** A finished spoken utterance from either side. */
   | { type: "transcript"; speaker: "user" | "bot"; text: string }
   /** Live state transition (e.g., while delegating a tool call to the bot). */

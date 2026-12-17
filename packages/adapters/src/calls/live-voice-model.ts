@@ -110,6 +110,10 @@ export class LiveVoiceModel {
     const opened = await this.host.open(
       {
         ...request,
+        onCaption: (speaker, text) => {
+          if (current && !this.closed && !(this.muted && speaker === "agent"))
+            request.onCaption?.(speaker, text);
+        },
         onEvent: (event) => {
           if (!current) return;
           if (event.type === "closed") current = false;

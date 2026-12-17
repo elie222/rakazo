@@ -18789,6 +18789,7 @@ msgid "year"
 msgstr "سنة"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Yearly"
 msgstr "سنويًا"
