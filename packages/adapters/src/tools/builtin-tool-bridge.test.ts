@@ -55,6 +55,7 @@ describe("built-in tool bridge", () => {
       "search_history",
       "shell",
       "skill_read",
+      "stop_subagent",
       "update_bot",
       "update_preferences",
       "use_tool",
@@ -84,8 +85,9 @@ describe("built-in tool bridge", () => {
     // create_child_routine offered, schedule_create says a job in a teammate's area goes on that
     // teammate; find_tool's name index lists show_products; a watch can wait for a product page's
     // restock; handoff_to_bot is listed for a bot that can work in a group, where it is the only
-    // way to start a teammate's turn; web_search says results carry publication dates when known.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_574);
+    // way to start a teammate's turn. Web search describes publication dates, and stop_subagent
+    // sits beside run_subagent so a cancellation needs no lookup.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_930);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",

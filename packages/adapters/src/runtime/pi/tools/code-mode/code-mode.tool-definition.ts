@@ -41,4 +41,4 @@ export const codeModeErrors = {
 };
 
 export const interruptedScript =
-  "Script stopped before the pending call below. Earlier calls are listed in order. Check their status before repeating any action. Continue the remaining work without restarting the script.";
+  "Script stopped at the pending call. Earlier calls are listed in order. Check their status before repeating any action. Continue the remaining work without restarting the script.";

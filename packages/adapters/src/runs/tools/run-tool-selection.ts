@@ -86,6 +86,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "search_history",
   "request_takeover",
   "run_subagent",
+  "stop_subagent",
   "task_catalog",
   "recall_memory",
   "reflect_memory",
@@ -191,6 +192,7 @@ const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
 /** Delegation stays one level deep; account settings and direct replies remain the parent's. */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
+  "stop_subagent",
   "spawn_bot",
   "message_user",
   "call_user",
