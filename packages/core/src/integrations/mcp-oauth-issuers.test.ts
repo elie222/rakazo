@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { mcpOAuthIssuerHint } from "./mcp-oauth-issuers.js";
+import {
+  mcpApprovalProvider,
+  mcpEndpointRequiresOAuthClient,
+  mcpOAuthIssuerHint,
+} from "./mcp-oauth-issuers.js";
+import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
 
 describe("mcpOAuthIssuerHint", () => {
   it("matches known issuers by normalized origin regardless of path, slash, or query", () => {
     const expected = {
       name: "Google",
-      helpUrl:
-        "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true",
+      accountPicker: true,
+      helpUrl: "https://console.cloud.google.com/auth/clients/create",
       requiresClientSecret: true,
       defaultAuthorizationParams: "access_type=offline&prompt=consent",
     };
@@ -25,4 +30,25 @@ describe("mcpOAuthIssuerHint", () => {
     expect(mcpOAuthIssuerHint(null)).toBeUndefined();
     expect(mcpOAuthIssuerHint(undefined)).toBeUndefined();
   });
+});
+
+describe("mcpEndpointRequiresOAuthClient", () => {
+  it("flags every googleapis.com MCP preset as requiring a pre-registered OAuth client", () => {
+    const googlePresets = MCP_SOURCE_PRESETS.filter(
+      (preset) => preset.url && new URL(preset.url).hostname.endsWith(".googleapis.com"),
+    );
+    expect(googlePresets.length).toBeGreaterThan(0);
+    for (const preset of googlePresets) {
+      expect(mcpEndpointRequiresOAuthClient(preset.url), preset.id).toBe(true);
+    }
+    expect(mcpEndpointRequiresOAuthClient("https://mcp.facebook.com/ads")).toBe(false);
+  });
+});
+
+it("attributes approvals only to known secure provider endpoints", () => {
+  expect(mcpApprovalProvider("https://gmailmcp.googleapis.com/mcp/v1")).toBe("Google");
+  expect(mcpApprovalProvider("https://gmailmcp.googleapis.com.example.test")).toBeUndefined();
+  expect(mcpApprovalProvider("https://unlisted.googleapis.com")).toBeUndefined();
+  expect(mcpApprovalProvider("http://gmailmcp.googleapis.com")).toBeUndefined();
+  expect(mcpApprovalProvider("https://gmailmcp.googleapis.com:444")).toBeUndefined();
 });

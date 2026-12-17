@@ -27,6 +27,8 @@ import {
   secretValuesToRedact,
   serializeModelSecret,
 } from "../../../models/model-secret.js";
+import { attachFileWithScreenshot } from "../../../tools/builtin-computer.tool-definition.js";
+import { parametersFor } from "../tools/pi-runtime-tool-parameters.js";
 import { listPiCatalog } from "./pi-models.js";
 import {
   createOpenAiCompatibleFetch,
@@ -1322,7 +1324,7 @@ describe("per-connection wire protocol", () => {
     ).toThrow();
   });
   it.each(["stream", "streamSimple"] as const)(
-    "sends Responses through %s with the existing fetch guard",
+    "sends guarded Responses requests through %s with per-tool strictness",
     async (method) => {
       const models = registerOpenAiCompatibleRuntime(createModels(), {
         ...input,
@@ -1335,7 +1337,27 @@ describe("per-connection wire protocol", () => {
       expect(model.api).toBe("openai-responses");
       let requestUrl = "";
       let body: Record<string, unknown> = {};
-      const result = await provider[method](model, normalizeContext({ messages: [] }), {
+      const context = normalizeContext({
+        messages: [],
+        tools: [
+          {
+            name: attachFileWithScreenshot.name,
+            description: attachFileWithScreenshot.description,
+            parameters: parametersFor(attachFileWithScreenshot),
+          },
+          {
+            name: "lookup",
+            description: "Look up a record",
+            parameters: {
+              type: "object",
+              properties: { id: { type: "string" } },
+              required: ["id"],
+            },
+            constrainedSampling: { type: "json_schema", strict: "prefer" },
+          },
+        ],
+      });
+      const result = await provider[method](model, context, {
         apiKey: "fake-api-key",
         fetch: async (url, init) => {
           requestUrl = String(url);
@@ -1365,6 +1387,10 @@ describe("per-connection wire protocol", () => {
       expect(requestUrl).toBe(`${input.baseUrl}/responses`);
       expect(body).toHaveProperty("input");
       expect(body).not.toHaveProperty("messages");
+      expect(body.tools).toMatchObject([
+        { name: "attach_file", strict: false, parameters: { required: [] } },
+        { name: "lookup", strict: true },
+      ]);
       expect(result.stopReason, JSON.stringify(result)).not.toBe("error");
     },
   );

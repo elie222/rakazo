@@ -51,6 +51,7 @@ import { readJsonColumn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { adminRecipients } from "../auth/admins.js";
 import { readBoundedBody } from "../http/http-body.js";
 import { throttleKey, windowCounter } from "../http/window-counter.js";
 import type { RouterDeps } from "../router.js";
@@ -386,9 +387,9 @@ export function pluginSubmissionRoutes(
   const confirmations = windowCounter(EMAIL_WINDOW_MS);
   const receipts = windowCounter(EMAIL_WINDOW_MS);
   const adminNotices = windowCounter(EMAIL_WINDOW_MS);
-  const notifyAdmins = (row: PluginSubmissionRow) => {
+  const notifyAdmins = async (row: PluginSubmissionRow) => {
     const reviewUrl = new URL("/admin/plugins", deps.env.webOrigin).href;
-    for (const admin of deps.env.adminEmails) {
+    for (const admin of await adminRecipients(deps.prisma, deps.env.adminEmails)) {
       if (adminNotices(admin.trim().toLowerCase()) > ADMIN_NOTICES_PER_EMAIL_PER_DAY) continue;
       sendLater(deps, pluginSubmissionAdminEmail(admin, row, reviewUrl));
     }
@@ -539,7 +540,7 @@ export function pluginSubmissionRoutes(
         sendLater(deps, pluginSubmissionReceivedEmail(email, locale));
       }
     }
-    if (result.plugin && !updated) notifyAdmins(row);
+    if (result.plugin && !updated) await notifyAdmins(row);
     return c.json(
       {
         id: row.id,
@@ -568,7 +569,7 @@ export function pluginSubmissionRoutes(
       where: { id: row.id, status: "unconfirmed", confirmToken: row.confirmToken },
       data: { status: "pending", confirmToken: null, confirmExpiresAt: null },
     });
-    if (confirmed.count > 0) notifyAdmins(row);
+    if (confirmed.count > 0) await notifyAdmins(row);
     return c.redirect(`${integrationPageUrl(row.claim)}claim/?confirmed`, 303);
   });
 
@@ -730,7 +731,8 @@ export async function reviewPluginSubmission(
     where: { id: row.id },
     include: { integrationClaim: submissionRelations.integrationClaim },
   });
-  if (deps.email) {
+  const shouldNotify = input.decision === "approve" || input.notify !== false;
+  if (deps.email && shouldNotify) {
     try {
       const built = await decisionEmail(deps, reviewed);
       void deps.email.send(built).catch((e) => deps.onEmailError?.(e));

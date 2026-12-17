@@ -73,6 +73,7 @@ describe("desktop preload bridge", () => {
       "passkeys",
       "phoneAccess",
       "platform",
+      "pointAskSettings",
       "server",
       "settings",
       "sso",
@@ -240,6 +241,17 @@ describe("desktop preload bridge", () => {
 
     unsubscribe();
     expect(off).toHaveBeenCalledWith("desktop.menu.command", expect.any(Function));
+  });
+
+  it.each([
+    ["darwin", [], false],
+    ["darwin", ["--rakazo-desktop-push"], true],
+    ["win32", ["--rakazo-desktop-push"], false],
+    ["linux", ["--rakazo-desktop-push"], false],
+  ] as const)("offers push only on opted-in macOS builds (%s, %j)", (platform, args, enabled) => {
+    const { exposeInMainWorld } = runPreload("preload.cjs", {}, platform, [...args]);
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    expect(Boolean(bridge.push)).toBe(enabled);
   });
 
   it.each(["win32", "linux"])("offers system speech only on macOS (%s)", (platform) => {

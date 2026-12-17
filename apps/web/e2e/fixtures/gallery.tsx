@@ -11,6 +11,7 @@ import { bootstrapI18n, i18n } from "../../src/lib/locale/i18n";
 import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
+import { toolApproval } from "./tool-approval";
 import "../../src/styles.css";
 import { emailDraftAsk, postDraftAsk } from "./draft-fixtures";
 import { productCards, restockChat } from "./product-fixtures";
@@ -272,6 +273,7 @@ const approvals: Scenario = {
         publicKey: "gallery-key",
       },
     ]),
+    bot([toolApproval]),
     bot([
       {
         kind: "ask",

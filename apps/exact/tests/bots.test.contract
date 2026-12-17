@@ -119,6 +119,25 @@ test "A bot can save an avatar color and shape"
   tap "bot-appearance-open"
   expect disabled "bot-appearance-save"
 
+test "restoring the saved accessory clears the pending edit"
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"#FF781C::wear_mail.none.pilot","avatarSet":"graphic"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  clock settle
+  tap "bot-wardrobe-prop-coffee"
+  clock settle
+  expect enabled "bot-appearance-save"
+  tap "bot-wardrobe-prop-mail"
+  clock settle
+  expect disabled "bot-appearance-save"
+
 test "a bot can choose its own avatar icon set"
   answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"#3EC5A8","avatarSet":"organic"}}
   type "server" "rakazo.test"

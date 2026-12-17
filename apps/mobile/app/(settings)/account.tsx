@@ -14,10 +14,15 @@ import {
   modelCreditsUsd,
   parseLabs,
   planWindowRemainingPercent,
+  SELF_HOST_URL,
   SUPPORT_EMAIL,
 } from "@rakazo/contracts";
 import { accountDisplay, formatCompactCount } from "@rakazo/core";
-import { usageModelCatalog, usageModelLabels } from "@rakazo/core/usage-model-labels";
+import {
+  formatUsageCost,
+  usageModelCatalog,
+  usageModelLabels,
+} from "@rakazo/core/usage-model-labels";
 import { formatResetWait } from "@rakazo/i18n/billing";
 import { useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
@@ -91,7 +96,7 @@ const ACCOUNT_SETTINGS_ACTION = "account-settings";
 type Icon = Pick<ComponentProps<typeof NativeSymbol>, "ios" | "android">;
 type SettingsLink = { title: string; href: Href; icon: Icon };
 
-/** The settings hub: the account, then shortcuts, settings and admin, each one row deep. */
+/** The settings hub: the account, then settings in web nav order, shortcuts, usage/billing and support. */
 export default function Account() {
   useRestoreSpaces();
   const sideInsets = useSideInsets();
@@ -218,14 +223,17 @@ export default function Account() {
     style: "currency",
     currency: "USD",
   });
-  const tokenCount = (value: number | null | undefined) =>
-    value == null ? "—" : formatCompactCount(value, dateLocaleForUi(locale));
-  const cost = (value: number | null | undefined) =>
-    value == null
-      ? undefined
-      : value > 0 && value < 0.01
-        ? `<${usd.format(0.01)}`
-        : usd.format(value);
+  type UsageRow = Pick<UsageSummary, "totalTokens" | "costUsd" | "partial">;
+  // A `+` marks a figure some of the calls did not report.
+  const tokenCount = ({ totalTokens, partial }: UsageRow) =>
+    totalTokens == null
+      ? "—"
+      : `${formatCompactCount(totalTokens, dateLocaleForUi(locale))}${partial?.includes("totalTokens") ? "+" : ""}`;
+  const cost = ({ costUsd, partial }: UsageRow) =>
+    costUsd == null ? undefined : formatUsageCost(usd, costUsd, partial?.includes("costUsd"));
+  const usageFooter = usage?.partial?.some((key) => key === "totalTokens" || key === "costUsd")
+    ? t`+ means some calls did not report this figure.`
+    : undefined;
   const usageBlock = (
     <SettingsRow
       key="usage"
@@ -233,10 +241,10 @@ export default function Account() {
       title={t`Usage`}
       detail={
         usage
-          ? t`${plural(usage.runs, { one: "# run", other: "# runs" })}, ${ph({ tokens: tokenCount(usage.totalTokens) })} tokens`
+          ? t`${plural(usage.runs, { one: "# run", other: "# runs" })}, ${ph({ tokens: tokenCount(usage) })} tokens`
           : undefined
       }
-      value={cost(usage?.costUsd)}
+      value={usage ? cost(usage) : undefined}
     />
   );
   const planReset = planUsage ? formatResetWait(planUsage.resetsAt) : "";
@@ -333,14 +341,14 @@ export default function Account() {
     <SettingsGroup>
       {usage.models.map((row, index) => {
         const label = modelLabels.options[index]!;
-        const counts = t`${plural(row.modelCalls, { one: "# call", other: "# calls" })}, ${ph({ tokens: tokenCount(row.totalTokens) })} tokens`;
+        const counts = t`${plural(row.modelCalls, { one: "# call", other: "# calls" })}, ${ph({ tokens: tokenCount(row) })} tokens`;
         return (
           <SettingsRow
             key={label.key}
             accessible
             title={label.label}
             detail={label.providerLabel ? `${label.providerLabel}, ${counts}` : counts}
-            value={cost(row.costUsd)}
+            value={cost(row)}
           />
         );
       })}
@@ -414,7 +422,7 @@ export default function Account() {
       >
         {focus === "usage" ? (
           <>
-            <SettingsGroup>
+            <SettingsGroup footer={usageFooter}>
               {usageBlock}
               {creditsRow}
               {mediaRow}
@@ -457,12 +465,7 @@ export default function Account() {
               title={account.label}
             />
           </RowMenu>
-          {focus !== "usage" ? usageBlock : null}
-          {focus !== "usage" ? creditsRow : null}
         </SettingsGroup>
-        {focus !== "usage" ? planGroups : null}
-
-        <SettingsGroup>{shortcuts.map(settingsLink)}</SettingsGroup>
 
         <SettingsGroup>
           {[
@@ -603,6 +606,18 @@ export default function Account() {
           ].map(settingsLink)}
         </SettingsGroup>
 
+        <SettingsGroup>{shortcuts.map(settingsLink)}</SettingsGroup>
+
+        {focus !== "usage" ? (
+          <>
+            <SettingsGroup footer={usageFooter}>
+              {usageBlock}
+              {creditsRow}
+            </SettingsGroup>
+            {planGroups}
+          </>
+        ) : null}
+
         {me?.billingEnabled || parseLabs(me?.labsAvailable).length ? (
           <SettingsGroup>
             {me?.billingEnabled
@@ -659,12 +674,19 @@ export default function Account() {
             />
           ) : null}
           {selfHosted() ? (
-            <SettingsRow
-              accessibilityRole="button"
-              leading={icon({ ios: "heart", android: "heart-outline" })}
-              title={t`Support Rakazo`}
-              onPress={showSelfHostedSupport}
-            />
+            <>
+              <SettingsRow
+                accessibilityRole="link"
+                title={t`Self-hosting guide`}
+                onPress={() => void openExternalUrl(`${SELF_HOST_URL}/#configure-and-operate`)}
+              />
+              <SettingsRow
+                accessibilityRole="button"
+                leading={icon({ ios: "heart", android: "heart-outline" })}
+                title={t`Support Rakazo`}
+                onPress={showSelfHostedSupport}
+              />
+            </>
           ) : null}
           {writeReviewUrl() ? (
             <SettingsRow

@@ -1,12 +1,14 @@
 import type { RunErrorKind } from "@rakazo/contracts";
 import {
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_DISK_TOO_LARGE_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   COMPUTER_START_FAILED_ERROR,
   COMPUTER_UNRESPONSIVE_ERROR,
   isComputerAllowanceUsed,
+  isDrainingModelInstance,
   providerQuotaResetAt,
 } from "@rakazo/contracts";
 import { stuckWorkStatusMessages } from "./stuck-work.js";
@@ -160,6 +162,7 @@ const APP_RUN_ERRORS = new Set([
   COMPUTER_UNRESPONSIVE_ERROR,
   COMPUTER_START_FAILED_ERROR,
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_DISK_TOO_LARGE_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   RUN_ORIGIN_UNAUTHORIZED_ERROR,
   ...stuckWorkStatusMessages(),
@@ -326,8 +329,8 @@ export type RunErrorRecovery = "connection" | "model" | "plan";
 
 /**
  * Whether a failed reply the server allows to run again should offer that. A failure with a fix
- * offers only the fix, since the same reply would fail the same way. A garbled or empty answer
- * is the exception and offers both.
+ * offers only the fix, since the same reply would fail the same way. An unusable answer or an overloaded
+ * provider can recover on retry or with another model.
  */
 export function runErrorOffersRetry(error: { recovery?: RunErrorRecovery; retryMayHelp?: true }) {
   return !error.recovery || error.retryMayHelp === true;
@@ -354,7 +357,7 @@ export function normalizeRunError(
   summary: string;
   details: string;
   recovery?: RunErrorRecovery;
-  /** The answer was garbled or empty, which the same model often gets right the second time. */
+  /** Retrying the same model may work even when another recovery action is offered. */
   retryMayHelp?: true;
   resetAt?: number;
   kind?: RunErrorKind;
@@ -522,6 +525,7 @@ export function normalizeRunError(
   let kind: RunErrorKind | undefined;
   let period: "none" | "daily" | "weekly" | "monthly" | undefined;
   let recovery: RunErrorRecovery | undefined;
+  let retryMayHelp = false;
   let summary = translate("The model provider returned an error.");
   const financialQuota =
     /insufficient[_ ](?:quota|balance)|(?<![a-z])current[_ ]quota|credits?|funds|spend|budget|billing|openrouter_key_limit/i.test(
@@ -642,6 +646,7 @@ export function normalizeRunError(
   } else if (
     status === 403 ||
     payload.code === "model_terms_required" ||
+    (status === 400 && /^Model \S+ (?:is not|isn['’]t) included in /i.test(message)) ||
     (!(status !== undefined && status >= 500) &&
       /\b(?:trains?|training) on (?:request|prompt|user|your) data\b/i.test(message))
   ) {
@@ -665,8 +670,11 @@ export function normalizeRunError(
     status === 502 ||
     status === 503 ||
     status === 529 ||
+    (status === undefined && isDrainingModelInstance(signals)) ||
     /overload|over capacity|temporarily unavailable|service unavailable/i.test(signals)
   ) {
+    recovery = "model";
+    retryMayHelp = true;
     summary = translate("{provider} is overloaded right now. Try again in a moment.", { provider });
   } else if (
     // The provider SDKs report a refused or unresolvable host as a bare "Connection error.".
@@ -710,6 +718,7 @@ export function normalizeRunError(
     ...(kind ? { kind } : {}),
     ...(period ? { period } : {}),
     ...(recovery ? { recovery } : {}),
+    ...(retryMayHelp ? { retryMayHelp: true as const } : {}),
     ...(resetAt ? { resetAt } : {}),
     ...(status !== undefined ? { status } : {}),
     providerMessage: message,
@@ -770,9 +779,9 @@ function providerRequestLimit({
 }
 
 function readProviderError(trimmed: string) {
-  // "429: {...}", "429 {...}", or the model runtime's "<provider> API error (429): {...}".
+  // "429: {...}", "HTTP 503 unavailable", or the model runtime's "<provider> API error (429): {...}".
   const prefix = trimmed.match(
-    /^(?:[^\n():]{1,60} API error \((\d{3})\):\s*|(\d{3})(?:\s*:\s*|\s+))/,
+    /^(?:[^\n():]{1,60} API error \((\d{3})\):\s*|(?:HTTP\s+)?(\d{3})(?:\s*:\s*|\s+|$))/i,
   );
   const body = trimmed.slice(prefix?.[0].length ?? 0);
   const record = asRecord(parseJson(body));

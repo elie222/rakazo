@@ -126,6 +126,8 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   const refreshRevisionRef = useRef(0);
   const selectionRevisionRef = useRef(0);
   const formRevisionRef = useRef(0);
+  // Bumped when the user leaves a form, so a save still running there reports no failure.
+  const leftFormRef = useRef(0);
   const selectedLabelRef = useRef<string | undefined>(undefined);
 
   const {
@@ -401,6 +403,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     // in this form still adopt the connection the save creates.
     const form = formRevisionRef.current;
     const stillSelected = () => form === formRevisionRef.current;
+    const left = leftFormRef.current;
     try {
       const saved = await rpc.models.connect({ ...input, surface: analyticsSurface() });
       if (!stillSelected()) {
@@ -421,7 +424,8 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
       // A fresh connection speaks for itself through the Active model row.
       if (isOpenAiCompatible || savingWithoutKey) toast.success(t`Saved`);
     } catch (err) {
-      if (stillSelected()) setError(connectionErrorText(err, t`Could not connect this provider`));
+      if (stillSelected() && left === leftFormRef.current)
+        setError(connectionErrorText(err, t`Could not connect this provider`));
     } finally {
       setPending(null);
     }
@@ -475,9 +479,16 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     });
   }
 
+  /** Drops the form's failure as the user leaves it, including one a running save has yet to report. */
+  function leaveForm() {
+    leftFormRef.current += 1;
+    setError(null);
+  }
+
   return {
     ...form,
     intentRef,
+    leaveForm,
     refresh,
     savedHeaderEndpointMatches,
     acceptsKey,

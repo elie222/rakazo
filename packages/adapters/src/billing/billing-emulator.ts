@@ -278,10 +278,12 @@ export class BillingEmulator implements BillingProvider {
     return { ...snapshot };
   }
 
-  async updateSeats(customerId: string, seats: number) {
+  async updateSeats(customerId: string, seats: number, beforeWrite?: () => Promise<void>) {
     const chosen = pickBillingSubscription(this.forCustomer(customerId));
-    if (chosen && chosen.priceId !== BYOK_PRICE_ID && holdsBillingSubscription(chosen.status))
+    if (chosen && chosen.priceId !== BYOK_PRICE_ID && holdsBillingSubscription(chosen.status)) {
+      await beforeWrite?.();
       chosen.seats = seats;
+    }
   }
 
   async cancelCustomerSubscriptions(customerId: string) {

@@ -12,6 +12,7 @@ import {
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { fitImageSize } from "../../lib/messages/inline-image";
+import { NativeSymbol } from "../native/native-symbol";
 import { useImagePreview } from "./use-image-preview";
 
 const MAX_INLINE_HEIGHT = 360;
@@ -28,7 +29,6 @@ export function InlineImageAttachment({
   mimeType,
   onOpen,
   pressableProps,
-  labelColor,
 }: {
   threadTarget: MobileArtifactTarget;
   artifactId: string;
@@ -36,7 +36,7 @@ export function InlineImageAttachment({
   mimeType: string;
   onOpen: () => void;
   pressableProps?: Omit<PressableProps, "onPress" | "children" | "style">;
-  labelColor: string;
+  labelColor?: string;
 }) {
   const { t } = useLingui();
   const tokens = mobileTokens();
@@ -72,14 +72,21 @@ export function InlineImageAttachment({
       onPress={canOpen ? onOpen : undefined}
     >
       <View style={[styles.placeholder, { backgroundColor: tokens.muted }]}>
-        <Text style={[styles.label, { color: labelColor }]}>🖼 {name}</Text>
         {state.status === "loading" ? (
           <ActivityIndicator
             color={tokens.mutedForeground}
             accessibilityLabel={t`Loading image…`}
           />
         ) : (
-          <Text style={[styles.hint, { color: tokens.mutedForeground }]}>{t`Tap to open`}</Text>
+          <View style={styles.fallback}>
+            <NativeSymbol
+              ios="photo"
+              android="image-outline"
+              size={20}
+              color={tokens.mutedForeground}
+            />
+            <Text style={[styles.hint, { color: tokens.mutedForeground }]}>{t`Tap to open`}</Text>
+          </View>
         )}
       </View>
     </Pressable>
@@ -89,12 +96,17 @@ export function InlineImageAttachment({
 const styles = StyleSheet.create({
   image: { borderRadius: 12, overflow: "hidden" },
   placeholder: {
-    minHeight: 44,
+    minWidth: 140,
+    minHeight: 100,
+    alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
-  label: { fontSize: 15 },
-  hint: { fontSize: 13, marginTop: 2 },
+  fallback: {
+    alignItems: "center",
+    gap: 6,
+  },
+  hint: { fontSize: 13 },
 });

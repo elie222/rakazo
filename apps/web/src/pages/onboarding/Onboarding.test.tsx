@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import { deferred } from "@rakazo/core/test-async";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -13,9 +16,8 @@ const billing = vi.hoisted(() => ({ showPlans: vi.fn() }));
 
 vi.mock("../../components/billing/SubscriptionGate", () => ({ useBilling: () => billing }));
 
-vi.mock("../../lib/query/rpc", () => ({
-  selectedSpaceId: () => null,
-  rpc: {
+vi.mock("../../lib/query/rpc", () => {
+  const rpc = {
     onboarding: { firstBot: vi.fn() },
     billing: {
       selectFunding: vi.fn(async () => ({ ok: true })),
@@ -26,6 +28,7 @@ vi.mock("../../lib/query/rpc", () => ({
       return account.promise;
     }),
     models: {
+      connect: vi.fn(),
       list: vi.fn(async () => [
         {
           provider: "openai-compatible",
@@ -39,8 +42,9 @@ vi.mock("../../lib/query/rpc", () => ({
         models: Array.from({ length: 11 }, (_, index) => `found-${index}`),
       })),
     },
-  },
-}));
+  };
+  return { selectedSpaceId: () => null, rpc, createSpaceRpc: () => rpc, rpcForSpace: () => rpc };
+});
 
 import { rpc } from "../../lib/query/rpc";
 import { OnboardingPage } from "./Onboarding";
@@ -50,7 +54,11 @@ const roots = new Set<Root>();
 function mountRoot(host = document.body.appendChild(document.createElement("div"))) {
   const root = createRoot(host);
   roots.add(root);
-  return root;
+  const client = new QueryClient();
+  return {
+    render: (node: ReactNode) =>
+      root.render(<QueryClientProvider client={client}>{node}</QueryClientProvider>),
+  };
 }
 
 async function cleanup() {
@@ -176,6 +184,66 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
   ]);
   await act(async () => document.querySelector<HTMLElement>("[cmdk-item]")!.click());
   expect(document.querySelector('[aria-label="Models from server"]')?.textContent).toBe("found-10");
+});
+
+it("connects a model once when Continue is clicked again while the first connect runs", async () => {
+  vi.mocked(rpc.models.list).mockResolvedValueOnce([
+    { provider: "openai", providerName: "OpenAI", id: "gpt-test", label: "GPT test" },
+  ] as never);
+  i18n.load("en", {});
+  i18n.activate("en");
+  const connect = deferred<unknown>();
+  vi.mocked(rpc.models.connect).mockReturnValue(connect.promise as never);
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  const button = (text: string) =>
+    [...document.querySelectorAll("button")].find((each) => each.textContent === text)!;
+  await act(async () => button("OpenAI API").click());
+  const key = document.querySelector<HTMLInputElement>('input[type="password"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(key, "sk-test");
+    key.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Continue").click());
+  await act(async () => button("Continue").click());
+  expect(rpc.models.connect).toHaveBeenCalledOnce();
+});
+
+it("offers a retry when the model list fails to load", async () => {
+  vi.mocked(rpc.models.list)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce([
+      { provider: "openai", providerName: "OpenAI", id: "gpt-test", label: "GPT test" },
+    ] as never);
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  const button = (text: string) =>
+    [...document.querySelectorAll("button")].find((each) => each.textContent === text);
+  await act(async () => button("Try again")!.click());
+  expect(button("OpenAI API")).toBeDefined();
+  expect(button("Try again")).toBeUndefined();
 });
 
 it("offers the plans when included AI is chosen with no credits on the account", async () => {
