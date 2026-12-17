@@ -59,9 +59,16 @@ export async function playOffers(trialAvailable: boolean) {
 export async function buyPlayPlan(offerToken: string, send: SaveSend) {
   const iap = await import("expo-iap");
   const owned = (await iap.getAvailablePurchases()).find((p) => p.productId === productId);
-  if (owned?.purchaseToken && owned.purchaseState === "purchased")
-    return send("billing/verifyStorePurchase", { purchaseToken: owned.purchaseToken });
-  if (owned?.purchaseState === "pending") return null;
+  // Send pending tokens too. The server holds checkout until Play confirms or cancels.
+  function verify(item: import("expo-iap").Purchase) {
+    if (
+      !item.purchaseToken ||
+      (item.purchaseState !== "purchased" && item.purchaseState !== "pending")
+    )
+      return null;
+    return send("billing/verifyStorePurchase", { purchaseToken: item.purchaseToken });
+  }
+  if (owned) return verify(owned);
   const { accountId } = await send("billing/startStorePurchase", undefined);
   const listeners: { remove(): void }[] = [];
   try {
@@ -88,8 +95,7 @@ export async function buyPlayPlan(offerToken: string, send: SaveSend) {
           if (first?.productId === productId) resolve(first);
         }, reject);
     });
-    if (!item?.purchaseToken || item.purchaseState !== "purchased") return null;
-    return await send("billing/verifyStorePurchase", { purchaseToken: item.purchaseToken });
+    return await verify(item);
   } catch (error) {
     if (iap.isUserCancelledError(error)) return null;
     throw error;

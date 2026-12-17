@@ -61,13 +61,11 @@ export function createStoreBilling(
       if (await organizationBeingDeleted(account.organizationId)) return;
       // Re-read under the lease. An earlier notification can arrive after a replacement or expiry.
       const current = await store.readPurchase(token);
+      if (!current?.snapshot || current.accountId !== accountId) return;
       if (
-        !current?.snapshot ||
-        current.accountId !== accountId ||
-        current.snapshot.status === "incomplete"
-      )
-        return;
-      if (account.storePurchaseToken !== token && hasBillingAccess(current.snapshot.status)) {
+        account.storePurchaseToken !== token &&
+        (hasBillingAccess(current.snapshot.status) || current.snapshot.status === "incomplete")
+      ) {
         await provider.expireOpenCheckouts(account.customerId);
         await sync(account.customerId);
       }
@@ -124,6 +122,7 @@ export function createStoreBilling(
             where: { organizationId },
             data: {
               storeAccountId: accountId,
+              // Only covers an abandoned sheet. A verified pending token holds checkout until settled.
               storeCheckoutUntil: new Date(Date.now() + 15 * 60_000),
             },
           });

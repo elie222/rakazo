@@ -380,7 +380,15 @@ export async function syncBillingSnapshot(
     if (store) {
       if (previous.storeAccountId !== store.accountId) return null;
       if (previous.storePurchaseToken !== store.token) {
-        if (!snapshot || !hasBillingAccess(snapshot.status)) return null;
+        // A pending first payment reserves the workspace but cannot replace a live plan.
+        if (
+          !snapshot ||
+          !(
+            hasBillingAccess(snapshot.status) ||
+            (snapshot.status === "incomplete" && !previous.storePurchaseToken)
+          )
+        )
+          return null;
         if (
           previous.storePurchaseToken
             ? previous.storePurchaseToken !== store.replaces
@@ -418,7 +426,8 @@ export async function syncBillingSnapshot(
     return { previous, snapshot, applied: written.count > 0 };
   });
   if (!result) return null;
-  if (snapshot) {
+  // A pending or abandoned store purchase has not consumed a trial.
+  if (snapshot && (!store || hasBillingAccess(snapshot.status))) {
     await prisma.billingAccount.updateMany({
       where: { customerId, subscribedAt: null },
       data: { subscribedAt: startedAt },

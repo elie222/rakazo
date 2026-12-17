@@ -80,8 +80,28 @@ dbTests("own-key plan", () => {
       const { accountId } = await billing.startStorePurchase(actor);
       play.buy("foreign", { accountId: "other" });
       await expect(billing.verifyStorePurchase(actor, "foreign")).rejects.toThrow(/workspace/);
+      play.buy("abandoned", { accountId });
+      play.update("abandoned", { subscriptionState: "SUBSCRIPTION_STATE_PENDING" });
+      await billing.verifyStorePurchase(actor, "abandoned");
+      play.update("abandoned", {
+        subscriptionState: "SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED",
+      });
+      await billing.syncStorePurchase("abandoned");
+      await expect(billing.status(actor)).resolves.toMatchObject({ trialAvailable: true });
+      await billing.startStorePurchase(actor);
       play.buy("purchase", { accountId, trial: true });
+      play.update("purchase", { subscriptionState: "SUBSCRIPTION_STATE_PENDING" });
       await billing.verifyStorePurchase(actor, "purchase");
+      await expect(billingAccountForOrganization(prisma, organizationId)).resolves.toMatchObject({
+        storeCheckoutUntil: null,
+        storePurchaseToken: "purchase",
+        subscribedAt: null,
+      });
+      expect(play.subscriptions.get("purchase")?.acknowledged).toBe(false);
+      await expect(billing.status(actor)).resolves.toMatchObject({ access: false, balanceUsd: 0 });
+      await expect(billing.checkout(actor)).rejects.toThrow(/app store/);
+      play.update("purchase", { subscriptionState: "SUBSCRIPTION_STATE_ACTIVE" });
+      await billing.syncStorePurchase("purchase");
       expect(play.subscriptions.get("purchase")?.acknowledged).toBe(true);
       const account = await billingAccountForOrganization(prisma, organizationId);
       await billing.sync(account!.customerId);
