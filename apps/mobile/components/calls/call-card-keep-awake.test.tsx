@@ -161,6 +161,7 @@ const deps: CallDeps = {
   audio: async () => undefined,
   cue: async () => undefined,
   waitSound: vi.fn(),
+  showError: vi.fn(),
 };
 
 describe("CallCard background lifetime", () => {

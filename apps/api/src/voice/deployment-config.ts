@@ -1,9 +1,13 @@
 import {
+  isModelConnectionVoiceSecret,
+  isSpeechModelId,
   isVoiceProviderId,
+  voiceCatalogEntry,
   voiceDeploymentConnectionSupported,
   voiceDeploymentModelSupported,
   voiceTranscriptionUsageUnit,
 } from "@rakazo/adapters";
+import { MIN_VOICE_API_KEY_LENGTH } from "@rakazo/contracts";
 import { z } from "zod";
 
 const price = z
@@ -20,6 +24,15 @@ const price = z
 
 const httpEndpoint = z.url({ protocol: /^https?$/ });
 
+const liveFallback = z
+  .object({
+    provider: z.string().min(1),
+    connection: z.object({ plaintext: z.string().trim().min(MIN_VOICE_API_KEY_LENGTH) }).strict(),
+    voiceId: z.string().trim().min(1),
+    pricing: price.extend({ unit: z.literal("seconds") }),
+  })
+  .strict();
+
 const deploymentVoiceSchema = z
   .object({
     provider: z.string().min(1),
@@ -31,9 +44,11 @@ const deploymentVoiceSchema = z
         sttApiKey: z.string().optional(),
         ttsModel: z.string().trim().min(1).optional(),
         sttModel: z.string().trim().min(1).optional(),
+        realtimeModel: z.string().trim().refine(isSpeechModelId).optional(),
       })
       .strict(),
     voiceId: z.string().min(1),
+    liveFallbacks: z.array(liveFallback).optional(),
     allowUnmeteredUsage: z.boolean().optional(),
     pricing: z.object({ synthesize: price, transcribe: price }).strict(),
   })
@@ -41,10 +56,12 @@ const deploymentVoiceSchema = z
 
 export type DeploymentVoice = z.infer<typeof deploymentVoiceSchema>;
 
-/** True when a deployment voice policy opts into unmetered second-based metering for live calls. */
+/** Use the same capability and metering check for status, dispatch and live fallbacks. */
 export function deploymentSupportsRealtime(deployment: DeploymentVoice): boolean {
   return (
-    deployment.allowUnmeteredUsage === true && deployment.pricing.transcribe.unit === "seconds"
+    deployment.allowUnmeteredUsage === true &&
+    deployment.pricing.transcribe.unit === "seconds" &&
+    Boolean(deployment.connection.realtimeModel || voiceCatalogEntry(deployment.provider)?.realtime)
   );
 }
 
@@ -57,14 +74,11 @@ export function deploymentVoiceStatus<
 ): T {
   return {
     ...status,
+    ...(included.deployment.liveFallbacks?.length ? { liveFallbacks: true } : {}),
     ready: status.ready && included.synthesize,
     transcribe: status.transcribe && included.transcribe,
-    realtime: Boolean(
-      status.realtime &&
-        included.synthesize &&
-        included.transcribe &&
-        deploymentSupportsRealtime(included.deployment),
-    ),
+    realtime:
+      included.synthesize && included.transcribe && deploymentSupportsRealtime(included.deployment),
   };
 }
 
@@ -84,6 +98,7 @@ export function deploymentVoiceFromEnv(
     if (
       !isVoiceProviderId(config.provider) ||
       !voiceDeploymentConnectionSupported(config.provider, connection, { allowPrivateEndpoint }) ||
+      (connection.realtimeModel && !deploymentSupportsRealtime(config)) ||
       !voiceDeploymentModelSupported(config.provider, config.pricing.synthesize.model) ||
       !voiceDeploymentModelSupported(
         config.provider,
@@ -95,6 +110,23 @@ export function deploymentVoiceFromEnv(
       (config.connection.sttModel && config.connection.sttModel !== config.pricing.transcribe.model)
     ) {
       throw new Error("Invalid deployment speech configuration");
+    }
+    if (config.liveFallbacks?.length) {
+      if (!deploymentSupportsRealtime(config)) throw new Error("Live fallbacks require live voice");
+      const seen = new Set<string>([config.provider]);
+      for (const { provider, connection, pricing } of config.liveFallbacks) {
+        if (
+          seen.has(provider) ||
+          !isVoiceProviderId(provider) ||
+          !voiceCatalogEntry(provider)?.realtime ||
+          !voiceDeploymentConnectionSupported(provider, connection) ||
+          isModelConnectionVoiceSecret(connection.plaintext) ||
+          !isSpeechModelId(pricing.model) ||
+          pricing.microsPerUnit > pricing.maxRequestMicros
+        )
+          throw new Error("Invalid live fallback");
+        seen.add(provider);
+      }
     }
     const { synthesize, transcribe } = config.pricing;
     const reported = voiceTranscriptionUsageUnit(config.provider, transcribe.model);

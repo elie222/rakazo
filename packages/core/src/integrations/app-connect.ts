@@ -6,7 +6,7 @@ import type {
 } from "@rakazo/contracts";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { connectionLabelFrom } from "./connection-catalog.js";
-import { featuredConnectorProvidersMatch } from "./featured-connectors.js";
+import { featuredConnectorProvidersMatch, normalizeConnectorKey } from "./featured-connectors.js";
 import { presetAuth } from "./integration-catalog.js";
 import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
 
@@ -120,6 +120,25 @@ export function matchConnectedAppCatalog(catalog: ConnectionCatalogItem[], app: 
       app,
     ) ?? matchAppCatalog(catalog, app)
   );
+}
+
+/** Match a built-in MCP preset to a managed connector catalog entry, preferring a connected one. */
+export function matchManagedCatalogPreset(
+  catalog: readonly ConnectionCatalogItem[],
+  preset: Pick<McpSourcePreset, "id" | "name">,
+): ConnectionCatalogItem | undefined {
+  const idKey = normalizeConnectorKey(preset.id);
+  const nameKey = normalizeConnectorKey(preset.name);
+  const matches = (entry: ConnectionCatalogItem) => {
+    const slugKey = normalizeConnectorKey(entry.slug);
+    return (
+      slugKey === idKey ||
+      slugKey === nameKey ||
+      featuredConnectorProvidersMatch(entry.slug, preset.id) ||
+      featuredConnectorProvidersMatch(entry.slug, preset.name)
+    );
+  };
+  return catalog.find((entry) => entry.connected && matches(entry)) ?? catalog.find(matches);
 }
 
 export function appConnectCard(entry: ConnectionCatalogItem): AppConnectBlock {

@@ -637,3 +637,30 @@ it("allows included speech consent with saved non-default voice preferences", as
   ).toHaveLength(2);
   expect(granted.recipients.filter((recipient) => recipient.allowed)).toHaveLength(2);
 });
+
+it("offers backups only for live calls and allows declining without blocking primary speech", async () => {
+  const { deps, actor, declineUpsert } = includedSpeechSetup();
+  const deployment = deps.env.deploymentVoice!;
+  deployment.provider = "google";
+  deployment.connection = { plaintext: "fake-primary" };
+  deployment.liveFallbacks = [
+    {
+      provider: "openai",
+      connection: { plaintext: "fake-backup" },
+      voiceId: "marin",
+      pricing: { ...deployment.pricing.transcribe, unit: "seconds" },
+    },
+  ];
+  const speech = await aiConsentStatus(deps, actor, { uses: ["voice"] });
+  expect(speech.recipients).toHaveLength(1);
+  const live = await aiConsentStatus(deps, actor, { uses: ["voice"], liveVoice: true });
+  expect(live.recipients).toHaveLength(2);
+  const backup = live.recipients.find((r) => r.optional)!;
+  expect(backup.allowed).toBe(false);
+  await declineAiConsent(deps, actor, {
+    scope: live.scope,
+    version: live.version,
+    keys: [backup.key],
+  });
+  expect(declineUpsert).toHaveBeenCalledTimes(1);
+});

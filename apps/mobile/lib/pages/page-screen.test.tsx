@@ -40,6 +40,7 @@ const host = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   Appearance: { addChangeListener: () => ({ remove() {} }), getColorScheme: () => "light" },

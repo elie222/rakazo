@@ -44,6 +44,7 @@ export {
   settleCallRequest,
 } from "./calls/call-request.js";
 export { LiveVoiceBridge } from "./calls/live-voice-bridge.js";
+export type { OpenedLiveVoice } from "./calls/live-voice-model.js";
 export * from "./cli-models/personal-cli-connections.js";
 export * from "./cloud-agents/cloud-agent-emulator.js";
 export * from "./cloud-agents/cloud-agent-factory.js";
@@ -308,6 +309,7 @@ export * from "./runs/executor/executor.js";
 export * from "./runs/labs-env.js";
 export { notifyMemberMessage, notifyMemorySuggestion } from "./runs/lifecycle/run-notifications.js";
 export { loadRunOrigin } from "./runs/lifecycle/run-origin.js";
+export * from "./runs/lifecycle/thread-stop.js";
 export * from "./runs/lifecycle/work-activity.js";
 export * from "./runs/wakeups/background-job-handlers.js";
 export * from "./runs/wakeups/job-reconciler.js";

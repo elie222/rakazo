@@ -7,6 +7,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const billing = vi.hoisted(() => ({ status: null as Partial<BillingStatus> | null }));
@@ -64,17 +65,19 @@ afterEach(() => {
 function renderHeader({ inGroup = false } = {}) {
   act(() =>
     root.render(
-      <ChatHeader
-        inGroup={inGroup}
-        active={
-          inGroup ? undefined : ({ id: "bot-1", name: "Helper", color: BOT_COLORS[0] } as Bot)
-        }
-        activeGroup={undefined}
-        activeSnapshot={null}
-        panelOpen={false}
-        onOpenNavigation={() => undefined}
-        onTogglePanel={() => undefined}
-      />,
+      <MemoryRouter>
+        <ChatHeader
+          inGroup={inGroup}
+          active={
+            inGroup ? undefined : ({ id: "bot-1", name: "Helper", color: BOT_COLORS[0] } as Bot)
+          }
+          activeGroup={undefined}
+          activeSnapshot={null}
+          panelOpen={false}
+          onOpenNavigation={() => undefined}
+          onTogglePanel={() => undefined}
+        />
+      </MemoryRouter>,
     ),
   );
 }

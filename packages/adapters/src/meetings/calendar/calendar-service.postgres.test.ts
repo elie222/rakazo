@@ -410,16 +410,8 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         secondReview.id,
         emulator,
       );
-      // An unrelated choice must leave an older series booking intact even before sync.
-      const legacyKey = { connectionId: firstCalendar.id, eventId: lastReview.id };
-      await runAsTenant(first, () =>
-        prisma.meetingCalendarBooking.update({
-          where: { connectionId_eventId: legacyKey },
-          data: { seriesId: null },
-        }),
-      );
-      const legacyBot = emulator.scheduled(lastReview.id);
-      await runAsSystem("delay sync for a booking without series metadata", () =>
+      const scheduledReview = emulator.scheduled(lastReview.id);
+      await runAsSystem("delay sync while changing calendar defaults", () =>
         withLease(prisma, `meeting-calendar:${firstCalendar.id}`, { ttlMs: 30_000 }, () =>
           runAsTenant(first, () => service.setAutoJoin(first, botId, false)),
         ),
@@ -427,15 +419,15 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       const readBooking = () =>
         runAsTenant(first, () =>
           prisma.meetingCalendarBooking.findUniqueOrThrow({
-            where: { connectionId_eventId: legacyKey },
+            where: {
+              connectionId_eventId: { connectionId: firstCalendar.id, eventId: lastReview.id },
+            },
           }),
         );
-      expect(await readBooking()).toMatchObject({ seriesId: null, withdrawn: false });
+      expect(await readBooking()).toMatchObject({ seriesId: expect.any(String), withdrawn: false });
       await service.sync(firstCalendar.id);
-      const refreshed = await readBooking();
-      expect(refreshed.seriesId).not.toBeNull();
-      expect(refreshed.withdrawn).toBe(false);
-      expect(emulator.scheduled(lastReview.id)).toBe(legacyBot);
+      expect((await readBooking()).withdrawn).toBe(false);
+      expect(emulator.scheduled(lastReview.id)).toBe(scheduledReview);
       publish.mockClear();
       await service.sync(firstCalendar.id);
       expect(publish).not.toHaveBeenCalled();

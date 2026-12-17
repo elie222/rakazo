@@ -2,13 +2,21 @@
 
 set -Eeuo pipefail
 
-# The Compose files come from the release the images run: a pinned release, or for `latest` (the
-# default) the newest stable release. Like Compose, prefer the shell's tag over .env.
-image_tag="${RAKAZO_IMAGE_TAG-}"
-if [[ -z "${RAKAZO_IMAGE_TAG+x}" && -f .env ]]; then
-  image_tag=$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?RAKAZO_IMAGE_TAG[[:space:]]*=[[:space:]]*[\"']?([^\"'#[:space:]]*).*/\2/p" .env | tail -n 1)
-fi
+# A setting as Compose reads it: the shell's value, even an empty one, over the last one in .env.
+setting() {
+  if [[ -n "${!1+x}" ]]; then
+    printf '%s' "${!1}"
+  elif [[ -f .env ]]; then
+    sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*[\"']?([^\"'#[:space:]]*).*/\2/p" .env | tail -n 1
+  fi
+}
+
+# The Compose files come from the release the images run: a pinned release or commit, or for
+# `latest` (the default) the newest stable release.
+image_tag=$(setting RAKAZO_IMAGE_TAG)
+image=$(setting RAKAZO_IMAGE)
 readonly REPO_URL="https://github.com/elie222/rakazo"
+readonly OFFICIAL_IMAGE="ghcr.io/elie222/rakazo/app"
 # Set on first download, since `latest` needs a network lookup that --local and --offline skip.
 download_base="${RAKAZO_DOWNLOAD_BASE:-}"
 while [[ "$download_base" == */ ]]; do
@@ -249,6 +257,9 @@ resolve_download_base() {
   [[ -z "$download_base" ]] || return 0
   if [[ "$image_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     ref="$image_tag"
+  elif [[ "$image_tag" =~ ^sha-([0-9a-f]{40})$ && "${image:-$OFFICIAL_IMAGE}" == "$OFFICIAL_IMAGE" ]]; then
+    # The updater pins these. A fork's commit is not in this repository.
+    ref="${BASH_REMATCH[1]}"
   elif [[ -z "$image_tag" || "$image_tag" == latest ]]; then
     ref=$(latest_release) ||
       fail "could not find the latest release at ${REPO_URL}. Set HTTP_PROXY/HTTPS_PROXY in the shell or .env, set RAKAZO_IMAGE_TAG to a release such as v0.8.0, or pre-place the files and use --local / --offline."

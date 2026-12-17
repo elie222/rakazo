@@ -113,7 +113,7 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
             onPress={() => void m.retry()}
           />
         </>
-      ) : m.transcribing ? (
+      ) : m.transcribing && !m.waitingToSend ? (
         <Text style={{ color: tokens.mutedForeground }}>{t`Transcribing…`}</Text>
       ) : null}
       {send.error ? (
@@ -127,9 +127,29 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
         </Text>
       ) : null}
       {m.capturing ? (
-        <NativeActionButton label={t`Stop and save`} onPress={() => m.stop()} />
+        <>
+          {m.canStopAndSend ? (
+            <NativeActionButton label={t`Stop and send`} onPress={m.stopAndSend} />
+          ) : null}
+          <NativeActionButton
+            prominence="secondary"
+            label={t`Stop and save`}
+            onPress={() => m.stop()}
+          />
+        </>
       ) : null}
-      {m.phase === "stopped" ? (
+      {m.waitingToSend ? (
+        <>
+          <Text
+            style={{ color: tokens.mutedForeground }}
+          >{t`Sending when transcription finishes…`}</Text>
+          <NativeActionButton
+            prominence="secondary"
+            label={t`Cancel send`}
+            onPress={m.cancelSend}
+          />
+        </>
+      ) : m.phase === "stopped" ? (
         <>
           {m.canSend ? (
             <NativeActionButton

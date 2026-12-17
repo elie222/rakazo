@@ -33,7 +33,7 @@ export function chatMenuLead(
     },
     {
       id: "record-meeting",
-      text: t`Record meeting`,
+      text: t`Record in-person meeting`,
       icon: "waveform",
       onPress: () =>
         router.push({ pathname: "/meetings", params: { botId, threadId, record: "1" } }),

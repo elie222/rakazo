@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { pageKitPalette } from "@rakazo/ui-tokens";
 import type { PressableProps } from "react-native";
 import {
   ActivityIndicator,
@@ -10,7 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { mobileTokens, resolveMobileAppearance } from "../../lib/appearance/appearance";
 import type { ImageArtifactPreviewTarget } from "../../lib/artifacts/artifact-gallery";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { NativeSymbol } from "../native/native-symbol";
@@ -46,6 +47,7 @@ export function ImageAttachmentDeck({
 }) {
   const { t } = useLingui();
   const tokens = mobileTokens();
+  const dark = resolveMobileAppearance() === "dark";
   const { width: windowWidth } = useWindowDimensions();
   const shown = images.slice(0, MAX_CARDS);
   const stackPadding = PEEK * (shown.length - 1) + 24;
@@ -71,7 +73,8 @@ export function ImageAttachmentDeck({
                   width,
                   height,
                   backgroundColor: tokens.muted,
-                  shadowColor: tokens.foreground,
+                  shadowColor: pageKitPalette.shared.mask,
+                  shadowOpacity: dark ? 0.45 : 0.24,
                   transform: [
                     { translateX: PEEK * index },
                     { translateY: PEEK * index },
@@ -80,7 +83,9 @@ export function ImageAttachmentDeck({
                 },
               ]}
             >
-              <DeckCard target={threadTarget} image={image} labelColor={tokens.mutedForeground} />
+              <View style={[styles.cardClip, { borderColor: tokens.border }]}>
+                <DeckCard target={threadTarget} image={image} labelColor={tokens.mutedForeground} />
+              </View>
             </Pressable>
           ))}
       </View>
@@ -113,11 +118,10 @@ function DeckCard({
 
   if (preview.status !== "ready") {
     return (
-      <View>
-        <Text numberOfLines={3} style={[styles.label, { color: labelColor }]}>
-          🖼 {image.name}
-        </Text>
-        {preview.status === "error" ? null : (
+      <View style={styles.placeholder}>
+        {preview.status === "error" ? (
+          <NativeSymbol ios="photo" android="image-outline" size={24} color={labelColor} />
+        ) : (
           <ActivityIndicator color={labelColor} accessibilityLabel={t`Loading image…`} />
         )}
       </View>
@@ -135,19 +139,30 @@ function DeckCard({
 
 const styles = StyleSheet.create({
   group: { gap: 8 },
+  // Shadow lives on the outer card without overflow: "hidden", which would clip it on iOS.
   card: {
     position: "absolute",
     top: 0,
     left: 0,
     borderRadius: 22,
-    overflow: "hidden",
-    shadowOpacity: 0.22,
-    shadowRadius: 10,
+    shadowRadius: 12,
     shadowOffset: { width: 0, height: 6 },
     elevation: 6,
+  },
+  cardClip: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 22,
+    overflow: "hidden",
+    borderWidth: 1,
+  },
+  placeholder: {
+    width: "100%",
+    height: "100%",
+    alignItems: "center",
+    justifyContent: "center",
   },
   filling: { width: "100%", height: "100%" },
   caption: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 2 },
   captionText: { fontSize: 13 },
-  label: { fontSize: 13, padding: 12 },
 });

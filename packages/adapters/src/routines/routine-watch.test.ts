@@ -2162,6 +2162,26 @@ describe("watch tool guard", () => {
     return { deps, routine, execute };
   }
 
+  it("does not rebind a missing watched source to another install with the same operation", async () => {
+    const { deps, routine, execute } = setupTool({ name: "read_note" }, {});
+    const replacement = {
+      name: "installed__other__read_note",
+      readOnly: true,
+      description: "Read",
+      inputSchema: {},
+      route: { connectorId: "installed", resourceId: "other", toolName: "query_readNote" },
+    };
+    vi.mocked(deps.connector!.discoverTools).mockResolvedValue([replacement]);
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/No connected integration/);
+    expect(execute).not.toHaveBeenCalled();
+    routine.watch.tool = replacement.name;
+    await checkRoutineWatch(deps, routine);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: replacement.name, route: replacement.route }),
+      expect.anything(),
+    );
+  });
+
   it("does not resolve a transferred watch against the new owner's same-named tool", async () => {
     const { deps, routine, execute } = setupTool(
       { name: "list_items", readOnly: true },

@@ -347,6 +347,7 @@ export function useThreadVoiceCall({
         deviceOnly: plan.kind === "device",
         transcribe: plan.transcribe,
         realtime: plan.kind === "provider" && plan.realtime === true,
+        realtimeOnly: plan.kind === "provider" && plan.realtimeOnly === true,
         autoLanguage,
         autoLanguageChoices,
         greeting: greet ? callGreeting(botName, callerName, switchedHere) : undefined,

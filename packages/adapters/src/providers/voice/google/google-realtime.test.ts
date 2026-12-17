@@ -20,12 +20,14 @@ describe("Google Gemini realtime session", () => {
   let http: ReturnType<typeof createServer>;
   let wss: WebSocketServer;
   let url: string;
+  let setupError: number | undefined;
   let upgrades: IncomingMessage[];
   let sockets: WebSocket[];
   let received: Record<string, unknown>[];
   let events: RealtimeVoiceEvent[];
 
   beforeEach(async () => {
+    setupError = undefined;
     upgrades = [];
     sockets = [];
     received = [];
@@ -41,7 +43,8 @@ describe("Google Gemini realtime session", () => {
           received.push(event);
           if ("setup" in event) {
             // Gemini Live delivers UTF-8 JSON payloads in binary WebSocket frames.
-            ws.send(Buffer.from(JSON.stringify({ setupComplete: {} })));
+            const reply = setupError ? { error: { code: setupError } } : { setupComplete: {} };
+            ws.send(Buffer.from(JSON.stringify(reply)));
           }
         });
       });
@@ -55,6 +58,22 @@ describe("Google Gemini realtime session", () => {
     wss.close();
     http.closeAllConnections();
     await new Promise<void>((resolve) => http.close(() => resolve()));
+  });
+
+  it.each([
+    [403, "VoiceAccountError"],
+    [429, "VoiceProviderRefusedError"],
+    [503, "VoiceProviderUnavailableError"],
+  ] as const)("preserves setup rejection %i for call routing", async (code, name) => {
+    setupError = code;
+    await expect(
+      openGoogleRealtimeSession(
+        { apiKey: "test", instructions: "", tools: [], onEvent: (event) => events.push(event) },
+        context,
+        { url },
+      ),
+    ).rejects.toMatchObject({ name });
+    expect(events).toEqual([]);
   });
 
   it("starts one screen turn when a transcript follows an interruption", async () => {
