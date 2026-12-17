@@ -6,15 +6,28 @@ import { it } from "vitest";
 
 const mobile = path.join(import.meta.dirname, "..");
 
-// The watch's own copy of the live call protocol. Only a Mac with Xcode can run Swift.
-it.skipIf(process.platform !== "darwin")(
-  "keeps a live call through a lost connection",
-  () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "watch-call-link-"));
+// Only a Mac with Xcode can run Swift.
+it.skipIf(process.platform !== "darwin").each([
+  [
+    "keeps a live call through a lost connection",
+    "6",
+    "ios-watch/WatchCallLink.swift",
+    "watch-call-link",
+  ],
+  [
+    "lowers queued iOS speech during an interruption",
+    "5",
+    "modules/rakazo-live-audio/ios/LiveSpeechPlayer.swift",
+    "voice-overlap",
+  ],
+])(
+  "%s",
+  (_name, version, source, fixture) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), `${fixture}-`));
     try {
       const binary = path.join(directory, "test");
-      const sources = ["ios-watch/WatchCallLink.swift", "native/watch-call-link/main.swift"];
-      execFileSync("xcrun", ["swiftc", "-swift-version", "6", ...sources, "-o", binary], {
+      const sources = [source, `native/${fixture}/main.swift`];
+      execFileSync("xcrun", ["swiftc", "-swift-version", version, ...sources, "-o", binary], {
         cwd: mobile,
       });
       execFileSync(binary, { encoding: "utf8" });

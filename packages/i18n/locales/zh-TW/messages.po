@@ -1868,10 +1868,6 @@ msgstr "AI 資料分享"
 msgid "AI included"
 msgstr "含 AI"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "Rakazo 已含 AI"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "AI 模型"
@@ -8851,6 +8847,7 @@ msgid "Hand back control"
 msgstr "交還控制權"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "結束通話"
@@ -9011,6 +9008,7 @@ msgstr "隱藏側邊欄"
 msgid "Hide sidebar ([)"
 msgstr "隱藏側邊欄 ([)"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -10871,11 +10869,13 @@ msgid "Move up"
 msgstr "上移"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "靜音"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "已靜音"
@@ -13382,6 +13382,7 @@ msgid "Reconnecting will not restore the main model choice that uses this connec
 msgstr "重新連線不會還原使用此連線的主模型選擇。"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Reconnecting…"
 msgstr "重新連線中…"
@@ -15214,6 +15215,7 @@ msgstr "請在網頁版或桌面版應用程式中設定伺服器聊天應用程
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
@@ -16827,6 +16829,7 @@ msgstr "思考：{level}"
 msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "思考：{thinkingLabel}（{name}）"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -17440,6 +17443,7 @@ msgstr "轉錄中…"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -17608,6 +17612,10 @@ msgstr "請重試。"
 msgid "Try it"
 msgstr "試試看"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "使用 Rakazo 額度試用"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "週二"
@@ -17697,6 +17705,7 @@ msgid "Unlisted model"
 msgstr "未列出的模型"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
@@ -18075,6 +18084,10 @@ msgstr "從指令碼和其他代理程式使用你的機器人"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "使用你的 ChatGPT 或 Claude 訂閱、新增 API 金鑰，或購買 AI 額度。"
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "使用你自己的 AI 帳號或 API 金鑰。你也可以先用免費的入門額度試用 Rakazo，之後再連接你的 AI 或購買更多額度。"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18767,6 +18780,10 @@ msgstr "可以關閉此視窗。"
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "你最多可同時登入 {MAX_SIGNED_IN_ACCOUNTS} 個帳號。新增其他帳號時，會登出最久未使用的帳號。"
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "你可以使用額度試用 Rakazo。額度用完後，請連接你自己的 AI 或購買更多額度。"
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"

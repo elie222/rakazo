@@ -1867,10 +1867,6 @@ msgstr "KI-Datenfreigabe"
 msgid "AI included"
 msgstr "KI inklusive"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "KI inklusive bei Rakazo"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "KI-Modelle"
@@ -8850,6 +8846,7 @@ msgid "Hand back control"
 msgstr "Kontrolle zurückgeben"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "Auflegen"
@@ -9010,6 +9007,7 @@ msgstr "Seitenleiste ausblenden"
 msgid "Hide sidebar ([)"
 msgstr "Seitenleiste ausblenden ([)"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -10870,11 +10868,13 @@ msgid "Move up"
 msgstr "Nach oben"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "Stummschalten"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "Stummgeschaltet"
@@ -13381,6 +13381,7 @@ msgid "Reconnecting will not restore the main model choice that uses this connec
 msgstr "Erneutes Verbinden stellt die Auswahl des Hauptmodells, die diese Verbindung nutzt, nicht wieder her."
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Reconnecting…"
 msgstr "Verbindung wird wiederhergestellt …"
@@ -15213,6 +15214,7 @@ msgstr "Richte Server-Chat-Apps in der Web- oder Desktop-App ein."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
@@ -16826,6 +16828,7 @@ msgstr "Denkmodus: {level}"
 msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "Denkmodus: {thinkingLabel} ({name})"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -17439,6 +17442,7 @@ msgstr "Wird transkribiert…"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -17607,6 +17611,10 @@ msgstr "Versuche es erneut."
 msgid "Try it"
 msgstr "Ausprobieren"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Mit Rakazo-Guthaben testen"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "Dienstag"
@@ -17696,6 +17704,7 @@ msgid "Unlisted model"
 msgstr "Nicht gelistetes Modell"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
@@ -18074,6 +18083,10 @@ msgstr "Nutze deine Bots aus Skripten und anderen Agents"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Nutze dein ChatGPT- oder Claude-Abo, füge einen API-Schlüssel hinzu oder kaufe KI-Guthaben."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "Nutze dein eigenes KI-Konto oder deinen eigenen API-Schlüssel. Du kannst Rakazo auch mit kostenlosem Startguthaben testen und danach deine KI verbinden oder weiteres Guthaben kaufen."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18766,6 +18779,10 @@ msgstr "Du kannst dieses Fenster schließen."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "Du kannst bei bis zu {MAX_SIGNED_IN_ACCOUNTS} Konten angemeldet bleiben. Wenn du ein weiteres hinzufügst, wirst du von dem am längsten nicht genutzten abgemeldet."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "Du kannst Rakazo mit deinem Guthaben testen. Wenn es aufgebraucht ist, verbinde deine eigene KI oder kaufe weiteres Guthaben."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"

@@ -351,6 +351,14 @@ describe("shared Linux desktop lifecycle", () => {
     expect(ensureScreenCommand(0, "bot", "view")).not.toMatch(/-wait 5|-defer 5/);
   });
 
+  it("sends keypad keys as digits while a person has control", () => {
+    const control = interactiveScreenCommand(true, "control");
+    expect(control).toMatch(/x11vnc -display [^\n]* -skip_lockkeys /);
+    // A lock an older server left on would turn KP_End into a digit.
+    expect(control).toContain("xdotool key --clearmodifiers Num_Lock");
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain("-skip_lockkeys");
+  });
+
   it("leaves key autorepeat to the process a person types into", () => {
     const view = ensureScreenCommand(0, "bot", "view");
     expect(view).toMatch(/nohup x11vnc [^\n]* -viewonly -repeat /);

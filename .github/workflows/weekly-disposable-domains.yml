@@ -44,7 +44,7 @@ jobs:
           import { readFileSync } from "node:fs";
           const snapshot = () => new Set(JSON.parse(readFileSync(process.env.SNAPSHOT, "utf8")));
           const before = snapshot();
-          await import("./scripts/update-disposable-domains.mjs");
+          await import("./packages/core/scripts/update-disposable-domains.mjs");
           const after = snapshot();
           console.log(`Added ${after.difference(before).size} and removed ${before.difference(after).size}.`);
           JS
