@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { normalizeOpenAiCompatibleBaseUrl } from "@rakazo/contracts";
 import { deadlineSignal, withAbort } from "@rakazo/core";
+import type { prepareOpenAiCompatibleConnect } from "../../../runtime/pi/models/pi-openai-compatible-provider.js";
+import { createOpenAiCompatibleFetch } from "../../../runtime/pi/models/pi-openai-compatible-provider.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
 
 // Only vectors are cached. Every lookup rebuilds candidates from currently readable notes.
@@ -18,22 +19,21 @@ function normalize(vector: unknown) {
 }
 
 export async function memorySimilarities(
-  connection: { model: string; baseUrl: string; apiKey?: string },
+  connection: ReturnType<typeof prepareOpenAiCompatibleConnect>,
   notes: string[],
   query: string,
   context: Pick<AdapterContext, "spaceId" | "botId" | "userId" | "signal">,
-  transport = globalThis.fetch,
+  transport?: typeof globalThis.fetch,
 ) {
   if (notes.length > 2048) throw Error("Too many memory entries");
-  const { model, baseUrl, apiKey } = connection;
-  const base = normalizeOpenAiCompatibleBaseUrl(baseUrl);
+  const { modelId: model, baseUrl: base, apiKey } = connection;
+  const send = createOpenAiCompatibleFetch(transport, undefined, { allowPrivate: true });
   const signal = deadlineSignal(3000, context.signal);
   const prefix = JSON.stringify([base, model, context.spaceId, context.botId, context.userId]);
   const keys = notes.map((note) => createHash("sha256").update(prefix).update(note).digest("hex"));
   async function embed(input: string[]) {
-    const response = await transport(`${base}/embeddings`, {
+    const response = await send(`${base}/embeddings`, {
       method: "POST",
-      redirect: "error",
       signal,
       headers: {
         "Content-Type": "application/json",

@@ -1,6 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { byteLength } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { resolveDeploymentEmbedding } from "../models/deployment-model.js";
 import type { MemoryPromptDocument } from "./memory-context.prompt.js";
 import { withoutStamp } from "./memory-expiry.js";
 
@@ -55,32 +56,33 @@ export async function searchMemoryNotes(
   );
   const lexical = rankedMatches(rows, query).filter((hit) => hit.score > 0);
   let matches = lexical;
-  const model = process.env.RAKAZO_EMBEDDING_MODEL?.trim();
-  const baseUrl = process.env.RAKAZO_EMBEDDING_BASE_URL?.trim();
-  if (model && baseUrl && rows.length) {
+  if (rows.length) {
     try {
-      const { memorySimilarities } = await import(
-        "../providers/model/openai-compatible/memory-embeddings.js"
-      );
-      const scores = await memorySimilarities(
-        { model, baseUrl, apiKey: process.env.RAKAZO_EMBEDDING_API_KEY?.trim() },
-        rows.map((row) => row.fact),
-        query,
-        context,
-        transport,
-      );
-      // Reciprocal rank fusion keeps lexical matches for names and exact codes.
-      const ranks = new Map(lexical.map((hit, i) => [hit.index, 1 / (10 + i)]));
-      scores
-        .map((score, index) => ({ score, index }))
-        .filter((hit) => hit.score >= 0.4)
-        .sort((a, b) => b.score - a.score)
-        .forEach(({ index }, i) => {
-          ranks.set(index, (ranks.get(index) ?? 0) + 1 / (10 + i));
-        });
-      matches = [...ranks]
-        .map(([index, score]) => ({ index, score, row: rows[index]! }))
-        .sort((a, b) => b.score - a.score);
+      const connection = resolveDeploymentEmbedding();
+      if (connection) {
+        const { memorySimilarities } = await import(
+          "../providers/model/openai-compatible/memory-embeddings.js"
+        );
+        const scores = await memorySimilarities(
+          connection,
+          rows.map((row) => row.fact),
+          query,
+          context,
+          transport,
+        );
+        // Reciprocal rank fusion keeps lexical matches for names and exact codes.
+        const ranks = new Map(lexical.map((hit, i) => [hit.index, 1 / (10 + i)]));
+        scores
+          .map((score, index) => ({ score, index }))
+          .filter((hit) => hit.score >= 0.4)
+          .sort((a, b) => b.score - a.score)
+          .forEach(({ index }, i) => {
+            ranks.set(index, (ranks.get(index) ?? 0) + 1 / (10 + i));
+          });
+        matches = [...ranks]
+          .map(([index, score]) => ({ index, score, row: rows[index]! }))
+          .sort((a, b) => b.score - a.score);
+      }
     } catch {
       context.signal?.throwIfAborted();
       getLogger().warn("Memory embeddings unavailable, using keyword search");

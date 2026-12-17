@@ -84,7 +84,13 @@ it("requires an explicit endpoint and keeps the embedding credentials separate f
     );
   expect(await lookup()).toEqual([]);
   expect(requests).toHaveLength(0);
+  vi.stubEnv("RAKAZO_EMBEDDING_BASE_URL", "http://gateway.example/tenant/v1/");
+  expect(await lookup()).toEqual([]);
   vi.stubEnv("RAKAZO_EMBEDDING_BASE_URL", "https://gateway.example/tenant/v1/");
+  vi.stubEnv("RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC", "0");
+  expect(await lookup()).toEqual([]);
+  expect(requests).toHaveLength(0);
+  vi.stubEnv("RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC", "1");
   expect(await lookup()).toMatchObject([{ memory: "subway" }]);
   expect(requests).toHaveLength(2);
   for (const request of requests)

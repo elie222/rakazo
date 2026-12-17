@@ -160,7 +160,8 @@ Memory uses keyword search by default. To add semantic matches to the same
 `recall_memory` tool, set both `RAKAZO_EMBEDDING_MODEL` and
 `RAKAZO_EMBEDDING_BASE_URL` on the API and workers. Set
 `RAKAZO_EMBEDDING_API_KEY` when the endpoint requires bearer authentication.
-The embedding connection is independent of chat models and their credentials.
+Embedding credentials are independent of chat credentials. The same OpenAI-compatible
+endpoint policy applies, including `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC`.
 
 The endpoint receives search queries and current notes the caller can read, including
 private member notes and notes unrelated to the question. Known secrets are redacted
@@ -197,6 +198,8 @@ the API and worker for a local deployment. Leave the embedding key unset.
 ```dotenv
 RAKAZO_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 RAKAZO_EMBEDDING_BASE_URL=http://memory-embeddings:80/v1
+# Append this name to any existing list of private model hosts.
+RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS=memory-embeddings
 ```
 
 The first search embeds current notes in batches. Each process reuses vectors for unchanged
