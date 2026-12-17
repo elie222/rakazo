@@ -226,8 +226,10 @@ export function NativeInboxList<Item>({
           {footer ? hosted(FOOTER_KEY, footer) : null}
         </>
       )}
+      {/* A drag resizes the pane natively before `room` updates, so a new room remounts the
+          spacer to measure the row width against it. */}
       {spacer(
-        "bottom",
+        `bottom:${room}`,
         (floatingHeader ? bottom + 32 : 32) + bottomBar,
         onGeometryChange((frame) => {
           if (frame.width > 0)
