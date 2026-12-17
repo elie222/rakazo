@@ -31,6 +31,7 @@ import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
+import { PageWidgetButton } from "../lib/pages/page-widget";
 import {
   getLatestPage,
   offerPageReply,
@@ -265,6 +266,7 @@ export default function PageScreen() {
         />
         {loaded.status === "ready" ? (
           <View style={styles.actions}>
+            <PageWidgetButton page={loaded.page} />
             <NativeActionButton
               accessibilityLabel={t`Review page`}
               icon={{ ios: "bubble", android: "chatbubble-outline", size: 20 }}

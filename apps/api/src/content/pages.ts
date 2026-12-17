@@ -41,6 +41,7 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { pageWidget, widgetValues } from "@rakazo/page-kit/compile";
 import { MAX_SIDEBAR_PINS, SidebarPinLimitError } from "./sidebar-pins.js";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";
@@ -249,6 +250,23 @@ async function shareUrlFor(
   return pageShareUrl(deps.webOrigin, row.title, token);
 }
 
+// A new tool, arguments or selected live fields need fresh Home Screen consent.
+export function storedWidget(source: string) {
+  try {
+    const widget = pageWidget(source);
+    if (!widget) return;
+    const binding = widget.live
+      ? createHash("sha256")
+          .update(JSON.stringify([widget.live, widget.fields.map((field) => field.path)]))
+          .digest("hex")
+      : "snapshot";
+    return { ...widget, binding };
+  } catch {
+    // Older pages could put arbitrary data under the widget key.
+    return;
+  }
+}
+
 export async function getPage(
   deps: PageDeps,
   actor: Actor,
@@ -260,7 +278,7 @@ export async function getPage(
   const [stored, owner, readerState] = await Promise.all([
     deps.prisma.pageVersion.findUnique({
       where: { pageId_version: { pageId: row.id, version } },
-      select: { id: true, code: true, images: true, abilities: true },
+      select: { id: true, source: true, code: true, images: true, abilities: true },
     }),
     deps.prisma.user.findUnique({
       where: { id: actor.userId },
@@ -273,8 +291,16 @@ export async function getPage(
       : undefined,
   ]);
   if (!stored) throw new IsolationError();
+  const widget = latest && row.visibility === "private" ? storedWidget(stored.source) : undefined;
   return {
     ...pageSummary(row),
+    ...(widget && {
+      widget: {
+        layout: widget.layout,
+        binding: widget.binding,
+        items: widgetValues(widget, widget.snapshot),
+      },
+    }),
     viewerSpaceId: actor.spaceId,
     version,
     code: stored.code,

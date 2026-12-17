@@ -267,6 +267,19 @@ public class RakazoNotificationsModule: Module {
       if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
       self.observer = nil
     }
+    Function("pageWidgetId") { (pageId: String) -> String? in
+      PageWidgetStore.all().first { $0.pageId == pageId }?.appId
+    }
+    AsyncFunction("preparePageWidget") { (json: String) async throws -> String in
+      var page = try JSONDecoder().decode(PageInstallation.self, from: Data(json.utf8))
+      guard let reading = try await page.refresh() else { throw URLError(.userAuthenticationRequired) }
+      page.reading = reading
+      return String(decoding: try JSONEncoder().encode(page), as: UTF8.self)
+    }
+    Function("savePageWidget") { (pageId: String, json: String?) in
+      try PageWidgetStore.save(pageId, json: json)
+    }
+    Function("clearPageWidgets") { PageWidgetStore.clear() }
     Function("setHomeBots") { (json: String?) in
       guard #available(iOS 18.0, *) else { return }
       HomeBotsStore.shared.save(json)
