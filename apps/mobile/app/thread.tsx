@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { isRetryableError } from "@rakazo/core";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
 import { FloatingCall } from "../components/calls/floating-call";
@@ -25,7 +24,6 @@ import {
   threadSpaceSwitchResult,
 } from "../lib/notifications/notification-open";
 import { selectSpaceAcrossOrganizations } from "../lib/spaces/organizations";
-import { threadHeaderClearance } from "../lib/thread/scroll/thread-edges";
 
 type ThreadOwner = { key: string; generation: number; userId: string; apiBase: string };
 
@@ -34,11 +32,10 @@ let confirmedOwner: ThreadOwner | null = null;
 
 export default function ThreadRoute() {
   const focused = useIsFocused();
-  const headerHeight = useHeaderHeight();
   return (
     <>
       <ThreadContent focused={focused} />
-      {focused ? <FloatingCall top={threadHeaderClearance(headerHeight).padding} /> : null}
+      {focused ? <FloatingCall /> : null}
     </>
   );
 }

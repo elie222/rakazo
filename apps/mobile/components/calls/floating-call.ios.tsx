@@ -13,6 +13,7 @@ import { resolvePersonaColorDef } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useKeepAwake } from "expo-keep-awake";
 import { useRouter } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import type { ComponentProps, ComponentRef } from "react";
 import { useEffect, useMemo, useRef } from "react";
 import {
@@ -32,14 +33,15 @@ import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/
 import type { CallState } from "../../lib/calls/call-state";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
+import { threadHeaderClearance } from "../../lib/thread/scroll/thread-edges";
 import { BotAvatar } from "../bots/bot-avatar";
 import { GlassSurface } from "../native/glass-surface";
 import { ThreadEdgeFade } from "../thread/thread-edge-fade";
 import { SpeechRateButton } from "../voice/speech-rate-button";
 
-export function FloatingCall({ top }: { top: number }) {
+export function FloatingCall() {
   const call = useCallSession();
-  return call ? <CallView top={top} key={call.botId} call={call} /> : null;
+  return call ? <CallView key={call.botId} call={call} /> : null;
 }
 
 function Control({
@@ -220,7 +222,8 @@ function expand() {
   toggleTranscript();
 }
 
-function CallView({ call, top }: { call: CallState; top: number }) {
+function CallView({ call }: { call: CallState }) {
+  const top = threadHeaderClearance(useHeaderHeight()).padding;
   useKeepAwake("rakazo-call");
   const { t } = useLingui();
   const colors = useMobileTokens();
