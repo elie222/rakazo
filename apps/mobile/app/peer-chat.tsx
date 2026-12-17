@@ -278,7 +278,10 @@ function createStyles() {
       alignItems: "center",
       gap: 8,
       paddingHorizontal: 16,
-      paddingVertical: 8,
+      // Match the native glass around the leading toolbar button.
+      ...(iosAtLeast(26)
+        ? { height: iosAtLeast(27) ? 48 : HEADER_CONTROL_SIZE }
+        : { paddingVertical: 8 }),
     },
     pillFallback: { borderRadius: 24, backgroundColor: tokens.muted },
     name: { ...typeScale.footnote, fontWeight: "600", flexShrink: 1 },
