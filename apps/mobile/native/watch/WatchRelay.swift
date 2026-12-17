@@ -6,15 +6,22 @@ import UIKit
 import ImageIO
 import WatchConnectivity
 
-/// Uses the phone's existing session and server. Credentials never cross WatchConnectivity.
+/// Uses the phone's existing session and server. The session never crosses WatchConnectivity.
+///
+/// What does cross, for live calls without the iPhone, is in `WatchCallAccess` alone: a credential
+/// that opens live calls in one Space and nothing else, and the headers the user set for their own
+/// server, without which an access proxy would turn the watch away.
 @MainActor
 final class WatchRelay: NSObject, WCSessionDelegate {
   static let shared = WatchRelay()
+  private static let surfaceHeader = "x-rakazo-client-surface"
+  private static let unfiledCallsKey = "rakazo.watch_unfiled_calls"
   private static let logger = Logger(subsystem: "com.rakazo.app", category: "WatchRelay")
   private var scope: UUID?
   private var identityRevision = UUID()
   private var rosterRevision = UUID()
   private var sessionReady = true
+  private var signedOut = false
   private var selectedSpace: String?
   private var scopedSession: RakazoSession?
   private var chats: [WatchChat] = []
@@ -30,10 +37,22 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   private var upload: (id: UUID, scope: UUID, chat: WatchChat, parts: Int, next: Int, audio: Data)?
   /// Where each chat's last read left off, so a wait hears only what came after it.
   private var cursors: [String: Int] = [:]
-  /// Small avatar copies of the listed chats, kept with a fingerprint of the picture they came
-  /// from, so reloads skip decoding.
+  /// Small pictures of the listed chats, or that there is none, kept with a fingerprint of what they
+  /// came from, so reloads skip fetching and decoding.
   private var avatars: [String: (source: Int, picture: WatchPicture?)] = [:]
   private var waiting: Task<(changed: Bool, through: Int), Error>?
+  private var filing = false
+  /// Calls that ended on the watch and are not in the chat yet. The watch hands each over once,
+  /// often as the app starts and has no session or network, so they outlive the process.
+  private var unfiledCalls: [WatchEndedCall] {
+    get {
+      UserDefaults.standard.data(forKey: Self.unfiledCallsKey)
+        .flatMap { try? JSONDecoder().decode([WatchEndedCall].self, from: $0) } ?? []
+    }
+    set {
+      UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.unfiledCallsKey)
+    }
+  }
 
   private enum Change: String { case chat, roster, space, sessionUnavailable, sessionReady }
 
@@ -71,8 +90,18 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       sessionReady = false
       self.selectedSpace = nil
       clearScope()
+      // The app also says this for a moment when it starts or changes accounts, and when it
+      // starts on a locked iPhone and cannot read its session. Over a sign-out the watch ends its
+      // call and forgets its access.
+      Task {
+        try? await Task.sleep(for: .seconds(5))
+        guard !sessionReady, UIApplication.shared.isProtectedDataAvailable else { return }
+        signedOut = true
+        publishRevision()
+      }
     case .sessionReady:
       sessionReady = true
+      signedOut = false
       clearScope()
     case .space:
       // The watch lists every Space, so a new choice on the iPhone only reorders the list.
@@ -86,6 +115,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       break
     }
     publishRevision()
+    Task { await fileEndedCalls() }
   }
 
   /// The watch asks while the iPhone sleeps, so the session items expo-secure-store saved as
@@ -107,6 +137,25 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     }
   }
 
+  /// Empty when signed out; nil when the iPhone cannot tell, as before its first unlock.
+  private func publishedCallIdentity() -> String? {
+    guard sessionReady else { return signedOut ? "" : nil }
+    do {
+      let session = try currentSession()
+      return callIdentity(session, spaceId: session.selectedSpaceId)
+    }
+    catch WatchFailure.unlockPhone { return nil }
+    catch { return "" }
+  }
+
+  /// A fingerprint, so the watch can tell that the sign-in, server or Space changed.
+  private func callIdentity(_ session: RakazoSession, spaceId: String?) -> String {
+    let headers = session.headers.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }
+    let parts = [session.apiBase, session.token, spaceId ?? ""] + headers
+    return SHA256.hash(data: Data(parts.joined(separator: "\n").utf8))
+      .prefix(16).map { String(format: "%02x", $0) }.joined()
+  }
+
   private func clearScope() {
     identityRevision = UUID()
     scope = nil
@@ -123,11 +172,13 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     let session = WCSession.default
     guard session.activationState == .activated, session.isWatchAppInstalled else { return }
     do {
-      try session.updateApplicationContext([
-        "chatRevision": UUID().uuidString,
-        "rosterRevision": rosterRevision.uuidString,
-        "identityRevision": identityRevision.uuidString,
-      ])
+      var context = [
+        WatchContext.chatRevision: UUID().uuidString,
+        WatchContext.rosterRevision: rosterRevision.uuidString,
+        WatchContext.identityRevision: identityRevision.uuidString,
+      ]
+      context[WatchContext.callIdentity] = publishedCallIdentity()
+      try session.updateApplicationContext(context)
     } catch {
       // Only log the error code. The watch re-reads when it reconnects or comes to the foreground.
       Self.logger.warning("Watch revision delivery failed (code: \((error as NSError).code, privacy: .public))")
@@ -173,6 +224,46 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     }
   }
 
+  nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+    guard let data = userInfo[WatchEndedCall.key] as? Data,
+      let call = try? JSONDecoder().decode(WatchEndedCall.self, from: data)
+    else { return }
+    Task { @MainActor in
+      unfiledCalls.append(call)
+      await fileEndedCalls()
+    }
+  }
+
+  private func fileEndedCalls() async {
+    guard sessionReady, !filing, !unfiledCalls.isEmpty else { return }
+    filing = true
+    let background = UIApplication.shared.beginBackgroundTask(withName: "WatchEndedCall")
+    defer {
+      filing = false
+      UIApplication.shared.endBackgroundTask(background)
+    }
+    while let call = unfiledCalls.first {
+      do { try await file(call) }
+      catch MessageBotError.rejected(let status, _) where status != 429 {
+        // The server would refuse it later too, as when the bot is gone.
+      } catch {
+        Self.logger.warning("Filing a watch call failed (code: \((error as NSError).code, privacy: .public))")
+        return
+      }
+      unfiledCalls.removeFirst()
+    }
+  }
+
+  /// Files the call in the chat, as the app does when it hangs up itself.
+  private func file(_ call: WatchEndedCall) async throws {
+    let session = try currentSession()
+    guard callIdentity(session, spaceId: call.spaceId) == call.identity else { return }
+    let _: WatchAcknowledgement = try await session.rpc(
+      "threads/endCall",
+      ["botId": call.botId, "callId": call.callId, "durationSeconds": call.durationSeconds],
+      spaceId: call.spaceId, timeout: 20)
+  }
+
   /// The same account on the same server. The Space the iPhone shows does not matter, since each
   /// chat names its own.
   private func sameSession(_ first: RakazoSession, _ second: RakazoSession) -> Bool {
@@ -197,7 +288,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     }
     return RakazoSession(
       apiBase: session.apiBase, token: session.token, selectedSpaceId: spaceId,
-      headers: session.headers.merging(["x-rakazo-client-surface": "watch"]) { _, surface in surface })
+      headers: session.headers.merging([Self.surfaceHeader: "watch"]) { _, surface in surface })
   }
 
   private func verify(_ session: RakazoSession, revision: UUID) throws {
@@ -221,6 +312,12 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       guard requestedRoster == rosterRevision, pictures[bot]?.key == picture.key else { throw WatchFailure.reload }
       return WatchReply(picture: facePicture(picture.value))
     }
+    if request.action == .callAccess {
+      let access = try await callAccess(session)
+      try verify(session, revision: revision)
+      return WatchReply(callAccess: access)
+    }
+
 
     if request.action == .chats {
       // Paired devices can update independently across many releases. Older watches
@@ -228,7 +325,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       async let voice: WatchVoiceStatus? = request.includeVoiceStatus != false
         ? try? session.rpc("voice/status", [:], spaceId: session.selectedSpaceId, timeout: 8) : nil
       let list = try await roster(session)
-      let transcribe = await voice?.transcribe
+      // Unknown when the status cannot be read: the watch still offers to listen.
+      let status = await voice
       let spaces = ([list.current] + list.spaces.filter { $0.id != list.current.id })
         .filter { $0.paused != true }
       try verify(session, revision: revision)
@@ -253,13 +351,17 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       }
       var listed = Array(sorted.prefix(60))
       if let pinned, !listed.contains(where: { $0.1.id == pinned.1.id }) { listed.append(pinned) }
+      await loadDrawnAvatars(
+        of: listed.filter { $0.0 == .bot }.map { (bot: $0.1, spaceId: $0.2) }, session: session)
+      try verify(session, revision: revision)
+      guard requestedRoster == rosterRevision else { throw WatchFailure.reload }
       var rows = listed
         .map { kind, entry, spaceId, space in
           var row = WatchChatRow(
             chat: WatchChat(kind: kind, id: entry.id, name: entry.name, spaceId: spaceId),
             preview: String(entry.preview?.prefix(100) ?? ""), updatedAt: entry.updatedAt, space: space)
           if let color = entry.color {
-            let picture = avatarBudget > 0 ? cachedAvatar(entry.id, color) : nil
+            let picture = avatarBudget > 0 ? cachedAvatar(entry) : nil
             // A picture that does not fit shows as its main color.
             row.color = watchColor(color) ?? picture?.color
             if let avatar = picture?.data, avatar.count <= avatarBudget {
@@ -283,11 +385,11 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         }
       }
       pictures = updated
-      var bots = listedBots.map { _, entry, _, space in
+      var bots = listedBots.map { _, entry, spaceId, space in
         WatchBot(
           id: entry.id, name: String(entry.name.prefix(60)),
-          color: entry.color.flatMap { watchColor($0) ?? cachedColor(entry.id, $0) },
-          space: space,
+          color: entry.color.flatMap { watchColor($0) ?? cachedColor(entry) },
+          space: space, spaceId: spaceId,
           picture: pictures[entry.id]?.key)
       }
       avatars = avatars.filter { id, _ in rows.contains { $0.id == id } || bots.contains { $0.id == id } }
@@ -307,7 +409,9 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         (order[$0.element.chat.spaceId ?? ""] ?? 0, $0.offset) < (order[$1.element.chat.spaceId ?? ""] ?? 0, $1.offset)
       }.map(\.element)
       chats = rows.map(\.chat)
-      return WatchReply(scope: scope, chats: rows, bots: bots, transcribe: transcribe)
+      return WatchReply(
+        scope: scope, chats: rows, bots: bots, transcribe: status?.transcribe,
+        liveSpace: status.map { $0.realtime == true ? list.current.id : "" })
     }
 
     guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
@@ -408,7 +512,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       input["messageId"] = message.id
       input["answer"] = text
       try await write("threads/answer", input, session: session, spaceId: spaceId, failure: .answerUnconfirmed)
-    case .chats, .thread, .wait, .transcribe, .picture:
+    case .chats, .thread, .wait, .transcribe, .picture, .callAccess:
       throw WatchFailure.rejected
     }
     return WatchReply()
@@ -433,6 +537,21 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     return chats.first {
       $0.kind == chat.kind && $0.id == chat.id && (chat.spaceId == nil || chat.spaceId == $0.spaceId)
     }
+  }
+
+  /// Asks the server for what the watch opens live calls with; nil when the server takes none.
+  private func callAccess(_ session: RakazoSession) async throws -> WatchCallAccess? {
+    let spaceId = try await roster(session).current.id
+    let (status, data) = try await session.post(
+      "/api/voice/live/watch", [:], spaceId: spaceId, timeout: 8)
+    if status == 404 { return nil }
+    guard (200..<300).contains(status) else { throw WatchFailure.unavailable }
+    let issued = try JSONDecoder().decode(WatchCallCredential.self, from: data)
+    return WatchCallAccess(
+      identity: callIdentity(session, spaceId: session.selectedSpaceId),
+      filingIdentity: callIdentity(session, spaceId: spaceId), apiBase: session.apiBase, credential: issued.credential,
+      spaceId: spaceId, expiresAt: issued.expiresAt,
+      headers: session.headers.filter { $0.key != Self.surfaceHeader })
   }
 
   /// Events after which the watch's copy of a chat is out of date.
@@ -510,18 +629,55 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     return "#" + (digits.count == 3 ? digits.map { "\($0)\($0)" }.joined() : String(digits))
   }
 
-  private func cachedAvatar(_ id: String, _ value: String) -> WatchPicture? {
-    // Hashing is seeded per process, which is fine for an in-memory cache.
-    let source = value.hashValue
-    if let cached = avatars[id], cached.source == source { return cached.picture }
+  // Hashing is seeded per process, which is fine for an in-memory cache.
+  private func avatarSource(_ entry: WatchSpace.Chat) -> Int {
+    [entry.color ?? "", entry.avatarSet ?? ""].hashValue
+  }
+
+  private func cachedAvatar(_ entry: WatchSpace.Chat) -> WatchPicture? {
+    let source = avatarSource(entry)
+    if let cached = avatars[entry.id], cached.source == source { return cached.picture }
+    guard let value = entry.color, value.hasPrefix("data:image/") else { return nil }
     let picture = watchAvatar(value)
-    avatars[id] = (source, picture)
+    avatars[entry.id] = (source, picture)
     return picture
   }
 
+  /// The pictures the server draws for the first bots without a photo, about as many as one answer
+  /// to the watch carries. A bot without one, as from an older server, shows as its color and first
+  /// letter. The list waits for them a second at most; the rest come with a later one.
+  private func loadDrawnAvatars(
+    of bots: [(bot: WatchSpace.Chat, spaceId: String)], session: RakazoSession
+  ) async {
+    try? await withThrowingTaskGroup(of: (id: String, source: Int, data: Data?)?.self) { group in
+      var left = 0
+      for (bot, spaceId) in bots.filter({ $0.bot.color?.hasPrefix("data:image/") != true }).prefix(16) {
+        let source = avatarSource(bot)
+        guard avatars[bot.id]?.source != source else { continue }
+        left += 1
+        group.addTask {
+          let path = "/api/v1/bot-avatars/\(spaceId)/\(bot.id)/small"
+          guard let (status, data) = try? await session.get(path, timeout: 3) else { return nil }
+          return status == 200 ? (bot.id, source, data) : status == 404 ? (bot.id, source, nil) : nil
+        }
+      }
+      group.addTask {
+        try await Task.sleep(for: .seconds(1))
+        throw CancellationError()
+      }
+      while left > 0, let answer = try await group.next() {
+        left -= 1
+        if let answer {
+          avatars[answer.id] = (answer.source, answer.data.map { WatchPicture(data: $0, color: nil) })
+        }
+      }
+      group.cancelAll()
+    }
+  }
+
   // Complication-only entries download their own picture. Reuse a row color if available.
-  private func cachedColor(_ id: String, _ value: String) -> String? {
-    guard let cached = avatars[id], cached.source == value.hashValue else { return nil }
+  private func cachedColor(_ entry: WatchSpace.Chat) -> String? {
+    guard let cached = avatars[entry.id], cached.source == avatarSource(entry) else { return nil }
     return cached.picture?.color
   }
 
@@ -550,8 +706,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       width: side, height: side))
   }
 
-  /// A small copy of a picture avatar and its average color; drawn avatars show as their color on
-  /// the watch.
+  /// A small copy of a photo that came with the list, and its average color.
   private func watchAvatar(_ value: String) -> WatchPicture? {
     guard let thumbnail = thumbnail(value, pixels: 64) else { return nil }
     return WatchPicture(
@@ -617,7 +772,15 @@ private struct WatchPicture {
   let color: String?
 }
 
-private struct WatchVoiceStatus: Decodable { let transcribe: Bool }
+private struct WatchVoiceStatus: Decodable {
+  let transcribe: Bool
+  let realtime: Bool?
+}
+
+private struct WatchCallCredential: Decodable {
+  let credential: String
+  let expiresAt: String
+}
 
 private struct WatchTranscript: Decodable {
   let text: String?
@@ -636,6 +799,7 @@ private struct WatchSpace: Decodable {
     let id: String
     let name: String
     let color: String?
+    let avatarSet: String?
     let preview: String?
     let updatedAt: String
     let archivedAt: String?

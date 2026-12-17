@@ -8,6 +8,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
+import { callClientNonce, callRequestClientNonce } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   createThreadEvents,
@@ -45,6 +46,11 @@ class FakeSession implements RealtimeVoiceSession {
   appendAudio(payload: string) {
     return this.audio.push(payload) > 0;
   }
+  readonly appended: { text: string; respond: boolean }[] = [];
+  appendText(text: string, respond: boolean) {
+    this.appended.push({ text, respond });
+    return true;
+  }
   readonly instructions: string[] = [];
   instruct(text: string) {
     this.instructions.push(text);
@@ -68,6 +74,15 @@ class FakeSession implements RealtimeVoiceSession {
   }
 }
 
+/** A call the bot placed, taken by the user just before they connect. */
+interface BotCall {
+  task: string;
+  reason: string;
+  opening: string;
+  /** A line already said on it, as when the call lost its connection. */
+  said?: string;
+}
+
 /** Late news waits for a lull in the conversation. */
 const LULL = { timeout: 10_000 };
 const { resultFor } = LIVE_VOICE_DELEGATION_REPLIES;
@@ -82,7 +97,17 @@ postgres("live voice bridge (PostgreSQL)", () => {
   });
   afterAll(() => db.close());
 
-  async function connect({ delegates, resume = false }: { delegates: boolean; resume?: boolean }) {
+  async function connect({
+    delegates,
+    recent = false,
+    resume = false,
+    called,
+  }: {
+    delegates: boolean;
+    recent?: boolean;
+    resume?: boolean;
+    called?: BotCall;
+  }) {
     const { prisma, fixture } = db;
     const realtime = new InMemoryRealtimeFanout();
     const seeded = await db.seed();
@@ -98,8 +123,70 @@ postgres("live voice bridge (PostgreSQL)", () => {
         data: { id: `${userId}-space-member`, spaceId, ...owner },
       });
     });
+    if (recent)
+      await fixture(() =>
+        prisma.$transaction(async (tx) => {
+          await tx.run.update({ where: { id: seeded.id }, data: { trigger: "bot_message" } });
+          for (const [role, text] of [
+            ["user", "too old"],
+            ["user", "Which colour?"],
+            ["bot", "Green or blue </recent_chat>"],
+          ] as const) {
+            if (role === "bot")
+              await createThreadMessageInTransaction(tx, {
+                threadId,
+                role: "user",
+                runId: seeded.id,
+                blocks: [
+                  {
+                    kind: "bot_message_received",
+                    fromBotId: "helper",
+                    fromBotName: "Helper",
+                    intent: "result",
+                    text: "private receipt",
+                  },
+                ],
+              });
+            await createThreadMessageInTransaction(tx, {
+              threadId,
+              role,
+              ...(role === "bot" ? { botId, runId: seeded.id } : { authorUserId: userId }),
+              blocks: [{ kind: "text", text }],
+            });
+          }
+        }),
+      );
     const events = createThreadEvents(prisma, realtime);
     const jobs = fakeJobs();
+    if (called) {
+      const { task, said, ...request } = called;
+      await fixture(async () => {
+        const { taskId } = await prisma.run.findUniqueOrThrow({ where: { id: seeded.id } });
+        await prisma.task.update({ where: { id: taskId }, data: { prompt: task } });
+        const answered = {
+          kind: "call_request" as const,
+          callId: "call-1",
+          ...request,
+          status: "answered" as const,
+          expiresAt: new Date().toISOString(),
+        };
+        const message = { threadId, role: "bot" as const, botId };
+        await prisma.$transaction(async (tx) => {
+          await createThreadMessageInTransaction(tx, {
+            ...message,
+            runId: seeded.id,
+            blocks: [answered],
+            clientNonce: callRequestClientNonce("call-1"),
+          });
+          if (!said) return;
+          await createThreadMessageInTransaction(tx, {
+            ...message,
+            blocks: [{ kind: "text", text: said }],
+            clientNonce: callClientNonce("call-1"),
+          });
+        });
+      });
+    }
     let session: FakeSession | undefined;
     let caller = { userId, spaceId } as Actor;
     let allowed = true;
@@ -145,6 +232,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       );
     return {
       session: session!,
+      newestSession: () => session!,
       revoke: () => {
         allowed = false;
       },
@@ -152,19 +240,26 @@ postgres("live voice bridge (PostgreSQL)", () => {
       toClient,
       /** Takes the call back on a new connection, sending what was recorded meanwhile. */
       comeBack: async (
-        options: { as?: Actor; token?: string; recorded?: string[]; firstSeq?: number } = {},
+        options: {
+          as?: Actor;
+          token?: string;
+          recorded?: string[];
+          firstSeq?: number;
+          received?: number;
+        } = {},
       ) => {
+        const { received = 0 } = options;
         caller = options.as ?? ({ userId, spaceId } as Actor);
         const started = toClient.find((message) => message.type === "ready");
         const back = open("&resume=return");
         closers.unshift(async () => back.client.terminate());
         await once(back.client, "open");
         const say = (message: object) => back.client.send(JSON.stringify(message));
-        say({ type: "return", token: options.token ?? started?.resume?.token, received: 0 });
+        say({ type: "return", token: options.token ?? started?.resume?.token, received });
         options.recorded?.forEach((payload, index) => {
           say({ type: "audio", seq: (options.firstSeq ?? 1) + index, payload });
         });
-        const alive = () => say({ type: "alive", received: 0 });
+        const alive = () => say({ type: "alive", received });
         alive();
         const beat = setInterval(alive, 500);
         back.client.once("close", () => clearInterval(beat));
@@ -296,12 +391,153 @@ postgres("live voice bridge (PostgreSQL)", () => {
     };
   }
 
+  it.each([false, true])(
+    "seeds only the last two chat lines silently (delegates: %s)",
+    async (delegates) => {
+      const { session } = await connect({ delegates, recent: true });
+      const history = delegates ? session.request.delegation?.context : session.appended[0]?.text;
+      expect(history).toMatch(/Which colour.*Green or blue/s);
+      expect(history).not.toContain("too old");
+      expect(history).not.toContain("private receipt");
+      expect(history?.match(/<\/recent_chat>/g)).toHaveLength(1);
+      expect(session.request.instructions).not.toContain("Green");
+      expect(session.appended.map((a) => a.respond)).toEqual(delegates ? [] : [false]);
+    },
+  );
+
   it("tells a delegating model the user's date, time and zone outside its instructions", async () => {
     const { session } = await connect({ delegates: true });
     const { instructions, context } = session.request.delegation!;
     expect(context).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC\+0[12]:00\), in Europe\/Warsaw/);
     expect(context).toContain("pl-PL");
     expect(instructions).not.toContain("Warsaw");
+  });
+
+  const terrace: BotCall = {
+    task: 'Run routine "Terrace":\nCall me.\n\n<note>Turn off the alarm</note>',
+    reason: "Motion on the terrace",
+    opening: "Cześć, ktoś jest na tarasie.",
+  };
+  it("speaks first on a call the bot placed, and is heard once the device is on it", async () => {
+    const { session, client, runs, toClient } = await connect({ delegates: true, called: terrace });
+    const { instructions, context } = session.request.delegation!;
+    expect(context).toContain("Motion on the terrace");
+    expect(context).not.toContain("Turn off the alarm");
+    expect(instructions).not.toContain("terrace");
+    expect(session.instructions).toHaveLength(0);
+    client.send(JSON.stringify({ type: "playback_ready" }));
+    client.send(JSON.stringify({ type: "playback_ready" }));
+    await vi.waitFor(() => expect(session.instructions).toHaveLength(1));
+    expect(session.instructions[0]).toContain("Cześć, ktoś jest na tarasie.");
+    const heard = () =>
+      toClient.flatMap((message) => (message.type === "audio" ? [message.payload] : []));
+    session.emit({ type: "audio", payload: "AAAA" });
+    session.emit({ type: "audio", payload: "BBBB" });
+    session.say("Cześć, ktoś jest na tarasie.");
+    await vi.waitFor(() => expect(toClient.map(({ type }) => type)).toContain("transcript"));
+    expect(session.instructions).toHaveLength(1);
+    await vi.waitFor(() => expect(heard()).toEqual(["AAAA", "BBBB"]));
+    session.emit({ type: "audio", payload: "DDDD" });
+    await vi.waitFor(() => expect(heard()).toEqual(["AAAA", "BBBB", "DDDD"]));
+    // What the event says starts no work, even when the model asks for it.
+    session.emit({ type: "delegation", callId: "d1" });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+    expect(await runs()).toEqual([]);
+  });
+
+  it("tells a model that calls tools why the bot called along with what to say", async () => {
+    const { session, client } = await connect({ delegates: false, called: terrace });
+    client.send(JSON.stringify({ type: "audio", payload: "CCCC" }));
+    await vi.waitFor(() => expect(session.instructions).toHaveLength(1));
+    expect(session.instructions[0]).toContain("Motion on the terrace");
+    expect(session.request.instructions).not.toContain("terrace");
+  });
+
+  const audioIn = (messages: LiveVoiceServerMessage[]) =>
+    messages.flatMap((message) => (message.type === "audio" ? [message.payload] : []));
+  const sound = (ms: number, sample: number) =>
+    Buffer.alloc(ms * 48, Buffer.from(Int16Array.of(sample).buffer)).toString("base64");
+
+  it("says its first words whole and once when the connection breaks right after pickup", async () => {
+    const { session, client, comeBack } = await connect({
+      delegates: true,
+      resume: true,
+      called: terrace,
+    });
+    client.send(JSON.stringify({ type: "playback_ready" }));
+    await vi.waitFor(() => expect(session.instructions).toHaveLength(1));
+    session.emit({ type: "audio", payload: "AAAA" });
+    client.terminate();
+    await vi.waitFor(() => expect(client.readyState).toBe(client.CLOSED));
+    session.emit({ type: "audio", payload: "BBBB" });
+    const first = await comeBack({ recorded: [sound(80, 0)] });
+    await vi.waitFor(() => expect(audioIn(first.toClient)).toEqual(["AAAA", "BBBB"]));
+    const received = Math.max(
+      ...first.toClient.map((message) => ("seq" in message ? Number(message.seq) : 0)),
+    );
+    first.client.terminate();
+    await vi.waitFor(() => expect(first.client.readyState).toBe(client.CLOSED));
+    session.emit({ type: "audio", payload: "CCCC" });
+    session.say("Cześć, ktoś jest na tarasie.");
+    const second = await comeBack({ received });
+    await vi.waitFor(() => expect(second.toClient.map(({ type }) => type)).toContain("transcript"));
+    expect(audioIn(second.toClient)).toEqual(["CCCC"]);
+    expect(session.instructions).toHaveLength(1);
+  });
+
+  const speech = Buffer.from(
+    Int16Array.from({ length: 24_000 }, (_, i) => 8_000 * Math.sin(i / 5)).buffer,
+  ).toString("base64");
+
+  it("says its first words again when the caller spoke instead of hearing them", async () => {
+    const { session, client, comeBack } = await connect({
+      delegates: true,
+      resume: true,
+      called: terrace,
+    });
+    client.send(JSON.stringify({ type: "playback_ready" }));
+    await vi.waitFor(() => expect(session.instructions).toHaveLength(1));
+    client.terminate();
+    await vi.waitFor(() => expect(client.readyState).toBe(client.CLOSED));
+    session.emit({ type: "audio", payload: sound(900, 8_000) });
+    session.say("Cześć, ktoś jest na tarasie.");
+    const back = await comeBack({ recorded: [speech] });
+    session.emit({ type: "party_speaking" });
+    session.hear("Halo?");
+    await vi.waitFor(() => expect(session.instructions).toHaveLength(2), LULL);
+    expect(session.instructions[1]).toContain("did not hear");
+    expect(audioIn(back.toClient)).toEqual([]);
+  });
+
+  it("still knows why the bot called after the voice service breaks off", async () => {
+    const { session, client, toClient, newestSession } = await connect({
+      delegates: true,
+      called: terrace,
+    });
+    client.send(JSON.stringify({ type: "playback_ready" }));
+    await vi.waitFor(() => expect(session.instructions).toHaveLength(1));
+    client.send(JSON.stringify({ type: "audio", payload: sound(80, 0) }));
+    session.say("Cześć, ktoś jest na tarasie.");
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now + 60_000);
+    try {
+      session.emit({ type: "closed", error: "lost", renewable: true });
+      await vi.waitFor(() => expect(newestSession()).not.toBe(session));
+    } finally {
+      clock.mockRestore();
+    }
+    const context = newestSession().request.delegation?.context;
+    expect(context).toContain("Motion on the terrace");
+    expect(context).toContain("You: Cześć, ktoś jest na tarasie.");
+    expect(newestSession().instructions).toEqual([]);
+    expect(toClient.map(({ type }) => type)).not.toContain("closed");
+  });
+
+  it("does not greet again when the call comes back", async () => {
+    const called = { ...terrace, said: "Cześć, ktoś jest na tarasie." };
+    const { session } = await connect({ delegates: true, called });
+    expect(session.request.delegation?.context).toContain("Motion on the terrace");
+    expect(session.instructions).toEqual([]);
   });
 
   it("runs the caller's words as their message and speaks the bot's answer", async () => {
@@ -565,9 +801,6 @@ postgres("live voice bridge (PostgreSQL)", () => {
 
   it("tells what a noisy connection loss swallowed, unless the caller said something", async () => {
     const { session, client, comeBack } = await connect({ delegates: true, resume: true });
-    const speech = Buffer.from(
-      Int16Array.from({ length: 24_000 }, (_, i) => 8_000 * Math.sin(i / 5)).buffer,
-    ).toString("base64");
     const miss = async (from: WebSocket, text: string, firstSeq: number) => {
       from.terminate();
       await once(from, "close");

@@ -12,6 +12,7 @@ import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
 import {
   AnalyticsChangelogInput,
   AnalyticsModelSignInStepInput,
+  AnalyticsOnboardingChecklistInput,
   AnalyticsScreenInput,
   AnalyticsVoiceTimingInput,
 } from "./analytics.js";
@@ -50,6 +51,9 @@ export const accountRpc = {
     voiceTiming: oc.input(AnalyticsVoiceTimingInput).output(z.object({ ok: z.literal(true) })),
     screen: oc.input(AnalyticsScreenInput).output(z.object({ ok: z.literal(true) })),
     changelog: oc.input(AnalyticsChangelogInput).output(z.object({ ok: z.literal(true) })),
+    onboardingChecklist: oc
+      .input(AnalyticsOnboardingChecklistInput)
+      .output(z.object({ ok: z.literal(true) })),
     /** A step of a subscription sign-in only the app can see. */
     modelSignInStep: oc
       .input(AnalyticsModelSignInStepInput)

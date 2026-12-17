@@ -235,13 +235,14 @@ export const memoryTools: ConnectorTool[] = [
   },
   {
     name: "recall_memory",
-    description: "Semantically search this bot's durable memory for facts relevant to a query.",
+    description:
+      "Look up current saved facts with a short phrase. Set past only to read ended arrangements, never current rules.",
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string" },
+        query: { type: "string", maxLength: 500 },
+        past: { type: "boolean" },
       },
-      required: ["query"],
     },
   },
   {

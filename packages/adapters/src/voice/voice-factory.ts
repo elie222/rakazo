@@ -12,6 +12,10 @@ export function listVoiceCatalog(options: VoiceProviderOptions = {}): VoiceCatal
   );
 }
 
+export function defaultLiveRate(id: string) {
+  return knownVoiceProvider(id)?.liveRate;
+}
+
 export function voiceCatalogEntry(id: string): VoiceCatalogEntry | undefined {
   const provider = knownVoiceProvider(id);
   return provider && { id, ...provider.catalog };

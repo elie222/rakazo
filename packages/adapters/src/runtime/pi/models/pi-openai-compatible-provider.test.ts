@@ -37,6 +37,7 @@ import {
   openAiCompatibleCatalogProvider,
   prepareOpenAiCompatibleConnect,
   probeOpenAiCompatibleModels,
+  readBoundedJson,
   registerOpenAiCompatibleCatalog,
   registerOpenAiCompatibleRuntime,
   verifyOpenAiCompatibleApiKey,
@@ -2019,5 +2020,54 @@ describe("compatible gateway connection reuse", () => {
         expect(connections()).toBe(1);
       },
     );
+  });
+
+  it("releases the response body reader after completion, oversize body, and read error", async () => {
+    const encoder = new TextEncoder();
+
+    const okResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('{"data":[{"id":"local-model"}]}'));
+          controller.close();
+        },
+      }),
+    );
+    await expect(readBoundedJson(okResponse)).resolves.toEqual({
+      data: [{ id: "local-model" }],
+    });
+    expect(okResponse.body?.locked).toBe(false);
+
+    const oversizeCancel = vi.fn();
+    const oversizeResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(2 * 1024 * 1024 + 1));
+        },
+        cancel: oversizeCancel,
+      }),
+    );
+    await expect(readBoundedJson(oversizeResponse)).rejects.toThrow(/too large/);
+    expect(oversizeCancel).toHaveBeenCalledOnce();
+    expect(oversizeResponse.body?.locked).toBe(false);
+
+    const errorResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        pull() {
+          throw new Error("stream read failed");
+        },
+      }),
+    );
+    const body = errorResponse.body!;
+    const originalGetReader = body.getReader.bind(body);
+    let cancelSpy: ReturnType<typeof vi.spyOn> | undefined;
+    vi.spyOn(body, "getReader").mockImplementation(() => {
+      const reader = originalGetReader();
+      cancelSpy = vi.spyOn(reader, "cancel");
+      return reader;
+    });
+    await expect(readBoundedJson(errorResponse)).rejects.toThrow(/stream read failed/);
+    expect(cancelSpy).toHaveBeenCalledOnce();
+    expect(errorResponse.body?.locked).toBe(false);
   });
 });
