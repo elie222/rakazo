@@ -10,6 +10,7 @@ import {
   newClientId,
   replyAttachment,
   resolveComposerMentionEdit,
+  resolveMentionPickerKey,
   serializeComposerPrompt,
   updateComposerMentionBindings,
 } from "@rakazo/core";
@@ -54,7 +55,6 @@ import type { PendingAttachment } from "../chat/chat-shared";
 import { previewMessageText } from "../chat/chat-shared";
 import { isApplePlatform, isEditableTarget, primaryModifier } from "../shell-shortcuts";
 import { ComposerError } from "./composer-error";
-import { composerKey } from "./composer-key";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
   ComposerActions,
@@ -621,20 +621,13 @@ const ComposerBody = memo(function Composer({
     pendingAnnounce,
   );
 
-  // Arming or retargeting a reply unmounts the control that started it, so
-  // focus would drop to <body>; announce on start and when the target changes.
-  // A same-id rerender (e.g. the display name resolving after arming) must not
-  // cancel the pending announcement.
+  // Announce a new target once, even when its display name resolves later.
   useEffect(() => {
     const prev = prevReplyTarget.current;
     prevReplyTarget.current = replyTarget ?? null;
     if (!replyTarget) {
-      // Cancel (or send) within the delay must not let a stale "Replying to"
-      // overwrite the cancel announcement — kill the pending timer.
       setPendingAnnounce(null);
-      // A send disarms the reply without touching the region — drop the stale
-      // "Replying to" so it cannot linger or re-announce. An explicit cancel
-      // sets "Reply cancelled" in the same event, so only clear "reply" text.
+      // Keep an explicit cancellation announcement after clearing the reply.
       if (replyAnnouncementKind.current === "reply") {
         replyAnnouncementKind.current = null;
         setReplyAnnouncement("");
@@ -643,8 +636,7 @@ const ComposerBody = memo(function Composer({
     }
     if (!prev || prev.id !== replyTarget.id) {
       if (!quoted) textareaRef.current?.focus();
-      // Clear-then-set so a switch between same-author targets re-announces —
-      // identical live-region text would otherwise be a no-op.
+      // Clear first so a second reply to the same author is announced.
       setReplyAnnouncement("");
       replyAnnouncementKind.current = null;
       setPendingAnnounce({});
@@ -687,8 +679,9 @@ const ComposerBody = memo(function Composer({
           quotes={replyQuotes!}
           actions={quoteActions}
           onCancel={cancelReply}
-          enterToSend={enterToSend}
+          onSave={() => textareaRef.current?.focus()}
           onSend={() => void send()}
+          disabled={disabled || sending}
         />
       ) : replyTarget ? (
         <ComposerReplyPreview
@@ -859,12 +852,17 @@ const ComposerBody = memo(function Composer({
                   removeSkill();
                   return;
                 }
-                const action = composerKey(
-                  event,
+                const action = resolveMentionPickerKey({
+                  key: event.key,
+                  shiftKey: event.shiftKey,
+                  ctrlKey: event.ctrlKey,
+                  metaKey: event.metaKey,
+                  altKey: event.altKey,
                   enterToSend,
-                  mentionPickerOpen ? mentionOptions.length : slashOptionKeys.length,
-                  mentionPickerOpen ? activeMentionIndex : activeSlashIndex,
-                );
+                  isComposing: event.nativeEvent.isComposing || event.keyCode === 229,
+                  optionCount: mentionPickerOpen ? mentionOptions.length : slashOptionKeys.length,
+                  highlightedIndex: mentionPickerOpen ? activeMentionIndex : activeSlashIndex,
+                });
                 // An open slash menu only sends once closed, so Ctrl/Cmd+Enter picks the row too.
                 if (showSlashPicker && action.type !== "none") {
                   event.preventDefault();

@@ -284,7 +284,7 @@ export const MessageRow = memo(function MessageRow({
       ...(!readOnly ? [{ name: "reply", text: t`Reply`, onPress: reply }] : []),
       ...(includeUnread ? [{ name: "unread", text: t`Mark as unread`, onPress: markUnread }] : []),
       ...(pinAction ? [pinAction] : []),
-      ...(includeQuote ? [{ name: "quote", text: t`Quote`, onPress: quote }] : []),
+      ...(includeQuote ? [{ name: "quote", text: t`Cite`, onPress: quote }] : []),
       ...(includeReact
         ? [
             {
@@ -320,7 +320,7 @@ export const MessageRow = memo(function MessageRow({
         reply: t`Reply`,
         copy: t`Copy`,
         react: t`React`,
-        quote: t`Quote`,
+        quote: t`Cite`,
         speak: t`Speak message`,
         select: t`Select text`,
         selectMessages: t`Select messages`,
@@ -374,7 +374,7 @@ export const MessageRow = memo(function MessageRow({
               ? [
                   {
                     name: "quote",
-                    text: t`Quote`,
+                    text: t`Cite`,
                     icon: "chatbox-ellipses-outline" as const,
                     onPress: quote,
                   },

@@ -1,6 +1,5 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
 import { replyAttachment } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
@@ -12,7 +11,6 @@ import {
   Pressable,
   ScrollView,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -31,6 +29,7 @@ import { ComposerReplyPreview } from "../composer/composer-reply-preview";
 import { ReplyDismissButton } from "../composer/reply-dismiss-button";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { QuoteSheet } from "./quote-sheet";
 import { ThreadEdgeFade } from "./thread-edge-fade";
 
 /**
@@ -81,6 +80,7 @@ export function ThreadComposerDock({
 }) {
   const tokens = mobileTokens();
   const { t } = useLingui();
+  const [editing, setEditing] = useState<ArmedQuote | null>(null);
   const quoteList = useRef<ScrollViewInstance>(null);
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -165,31 +165,44 @@ export function ThreadComposerDock({
               >
                 {replyQuotes.map((quote, index) => (
                   <ReplySurface key={`${quote.message.id}:${quote.text}`}>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                        <ComposerReplyPreview
-                          author={authorOf(quote.message)}
-                          quote={quote.text}
-                          text={quote.text}
-                        />
-                        <ReplyDismissButton onPress={() => onRemoveQuote(index)} />
-                      </View>
-                      <TextInput
-                        autoFocus={index === replyQuotes.length - 1}
-                        value={quote.comment ?? ""}
-                        onChangeText={(comment) => onCommentQuote(index, comment)}
-                        maxLength={REPLY_QUOTE_COMMENT_MAX_LENGTH}
-                        placeholder={t`Add a comment`}
-                        placeholderTextColor={tokens.mutedForeground}
-                        accessibilityLabel={t`Comment on: ${quote.text}`}
-                        returnKeyType="done"
-                        style={{
-                          color: tokens.foreground,
-                          ...typeScale.footnote,
-                          paddingVertical: 4,
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t`Edit citation: ${quote.text}`}
+                      onPress={() => setEditing(quote)}
+                      style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}
+                    >
+                      <NativeSymbol
+                        ios="quote.opening"
+                        android="chatbox-outline"
+                        size={16}
+                        color={tokens.mutedForeground}
+                      />
+                      <Text
+                        numberOfLines={1}
+                        style={{ flex: 1, color: tokens.foreground, ...typeScale.footnote }}
+                      >
+                        {quote.comment?.trim() || quote.text}
+                      </Text>
+                      <NativeSymbol
+                        ios="pencil"
+                        android="pencil"
+                        size={16}
+                        color={tokens.mutedForeground}
+                      />
+                    </Pressable>
+                    <ReplyDismissButton onPress={() => onRemoveQuote(index)} />
+                    {editing === quote ? (
+                      <QuoteSheet
+                        message={quote.message}
+                        editing={quote}
+                        quotes={replyQuotes}
+                        onCancel={() => setEditing(null)}
+                        onQuote={(_, comment) => {
+                          onCommentQuote(index, comment);
+                          setEditing(null);
                         }}
                       />
-                    </View>
+                    ) : null}
                   </ReplySurface>
                 ))}
               </ScrollView>
