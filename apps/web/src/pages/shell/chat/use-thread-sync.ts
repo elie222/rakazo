@@ -417,6 +417,8 @@ export function useThreadSync({
     if (!pin || current?.threadId !== pin.threadId) return;
     resetHistory();
     commitSnapshot(leaveThreadWindow(current, pin.newerCursor));
+    // Both the outgoing window and the live tail predate a send that leaves history.
+    return current.messages;
   }, []);
 
   async function loadOlderMessages() {

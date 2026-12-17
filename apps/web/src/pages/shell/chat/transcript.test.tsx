@@ -707,3 +707,15 @@ it("reads forward from a search hit without following the live tail until reques
   expect(onShowLatest).toHaveBeenCalledOnce();
   expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 3_000 }));
 });
+
+it("follows an attachment send past existing replies when leaving older history", () => {
+  const older = [textMessage("hit", "bot", "Search result")];
+  const latest = history();
+  const onShowLatest = () => [...older, ...latest];
+  render({ ...baseProps(older), onShowLatest });
+  const { size, scrollTo } = measuredTranscript({ m2: 0 });
+  render({ ...baseProps(older), onShowLatest, followRequest: 1 });
+  size.content = 2_000;
+  render({ ...baseProps(latest), followRequest: 1 });
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 2_000, behavior: "auto" });
+});

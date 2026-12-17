@@ -154,7 +154,7 @@ export const Transcript = memo(function Transcript({
   /** Calls the bot back from a missed call in the transcript. */
   onCallBack?: () => void;
   onLoadNewer?: () => Promise<void>;
-  onShowLatest?: () => void;
+  onShowLatest?: () => readonly ThreadMessage[] | undefined;
   onLoadOlder: () => void | Promise<void>;
   onOpenBot: (botId: string) => void;
   onAnswer: (
@@ -602,8 +602,8 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     if (followedRequest.current === followRequest) return;
     followedRequest.current = followRequest;
-    onShowLatest?.();
-    messagesBeforeReply.current = new Set(messages.map((message) => message.id));
+    const before = onShowLatest?.() ?? messages;
+    messagesBeforeReply.current = new Set(before.map((message) => message.id));
     heldAt.current = null;
     snapToEnd();
   }, [followRequest, messages, snapToEnd, onShowLatest]);
