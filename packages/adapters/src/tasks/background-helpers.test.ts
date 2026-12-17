@@ -319,7 +319,7 @@ describe("starting a background helper", () => {
         modelProvider: "opencode-go",
         modelId: "claude-haiku-5-5",
       }),
-    ).resolves.toEqual({ ok: true, name: "scout", note: startedNote("scout") });
+    ).resolves.toEqual({ ok: true, id: "card", name: "scout", note: startedNote("scout") });
     expect(h.createRun).toHaveBeenCalledWith({
       data: expect.objectContaining({
         modelProvider: "opencode-go",
@@ -344,7 +344,7 @@ describe("starting a background helper", () => {
         modelProvider: "OpenCode Go",
         modelId: "opencode-go/claude-haiku-5-5",
       }),
-    ).resolves.toEqual({ ok: true, name: "scout", note: startedNote("scout") });
+    ).resolves.toEqual({ ok: true, id: "card", name: "scout", note: startedNote("scout") });
     expect(h.createRun).toHaveBeenCalledWith({
       data: expect.objectContaining({
         modelProvider: "opencode-go",
@@ -374,6 +374,7 @@ describe("starting a background helper", () => {
     } as unknown as ToolCall;
     await expect(messagingTools.run_subagent!(h.ctx, call)).resolves.toEqual({
       ok: true,
+      id: "card",
       name: "scout",
       note: startedNote("scout"),
     });
