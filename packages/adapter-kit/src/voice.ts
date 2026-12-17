@@ -1,5 +1,13 @@
 import type { VoiceAccountErrorCode } from "@rakazo/contracts";
 
+export interface VoiceListOptions {
+  language?: string;
+  model?: string;
+  realtimeModel?: string;
+  confirmedOnly?: boolean;
+  realtime?: boolean;
+}
+
 export interface VoiceInfo {
   id: string;
   label: string;

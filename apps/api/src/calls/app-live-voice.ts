@@ -87,6 +87,16 @@ export async function openInAppRealtime(
     }
     // Without that connection the call is refused: any other one is billed elsewhere.
     const modelProvider = voiceCallModelProvider(providerId, loaded.cred.realtimeModel);
+    const modelConnection = modelProvider
+      ? await withVoiceConnection(modelProvider, true, () =>
+          resolveModelConnectionKey(
+            { prisma: deps.prisma, secretStore: deps.secrets },
+            { userId: actor.userId, spaceId: actor.spaceId },
+            modelProvider,
+            { signal: request.signal },
+          ),
+        )
+      : undefined;
     const fallbacks =
       modelProvider || request.tools.some((tool) => tool.name === "screen")
         ? []
@@ -96,6 +106,7 @@ export async function openInAppRealtime(
         backup?.provider ?? providerId,
         backup?.pricing.model ?? loaded.cred.realtimeModel ?? "",
         "id" in loaded.cred ? loaded.cred.id : "",
+        modelConnection?.credentialId,
       ]);
     const services = [undefined, ...fallbacks].filter(
       (backup) => expectedAccount === undefined || accountOf(backup) === expectedAccount,
@@ -118,14 +129,16 @@ export async function openInAppRealtime(
       )
         continue;
       const id = backup?.provider ?? providerId;
-      const provider = await voiceProviderFor(deps, id);
+      const realtimeModel = backup ? undefined : deploymentPolicy?.connection.realtimeModel;
+      const provider = await voiceProviderFor(deps, id, realtimeModel);
       if (!provider.openRealtimeSession) {
         throw new ClientError(
           "BAD_REQUEST",
           "Your configured voice provider does not support live speech-to-speech.",
         );
       }
-      const pricing = backup?.pricing ?? deploymentPolicy?.pricing.transcribe;
+      const rate = backup?.pricing ?? deploymentPolicy?.pricing.transcribe;
+      const pricing = realtimeModel && rate ? { ...rate, model: realtimeModel } : rate;
       const maxDurationSeconds =
         pricing &&
         (pricing.microsPerUnit > 0
@@ -164,14 +177,7 @@ export async function openInAppRealtime(
           provider.openRealtimeSession!(
             {
               ...request,
-              apiKey: modelProvider
-                ? await resolveModelConnectionKey(
-                    { prisma: deps.prisma, secretStore: deps.secrets },
-                    { userId: actor.userId, spaceId: actor.spaceId },
-                    modelProvider,
-                    { signal: request.signal },
-                  )
-                : (backup?.connection.plaintext ?? loaded.apiKey),
+              apiKey: modelConnection?.apiKey ?? backup?.connection.plaintext ?? loaded.apiKey,
               voiceId,
               // GPT Live cannot act on the screen. On a key, such a call takes the key's standard
               // model; on a sign-in it is refused, as that model would be billed elsewhere.

@@ -5,7 +5,7 @@ import { LiveVoiceLink } from "./live-voice-link.js";
 
 class FakeSocket implements LiveVoiceSocket {
   readyState = 0;
-  bufferedAmount = 0;
+  bufferedAmount?: number = 0;
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onerror = null;
@@ -39,11 +39,14 @@ class FakeSocket implements LiveVoiceSocket {
 let sockets: FakeSocket[];
 let events: string[];
 let link: LiveVoiceLink;
+const onAudioSent = vi.fn();
 beforeEach(() => {
   vi.useFakeTimers();
   sockets = [];
   events = [];
+  onAudioSent.mockClear();
   link = new LiveVoiceLink({
+    onAudioSent,
     open: (resume) => {
       const socket = new FakeSocket(resume);
       sockets.push(socket);
@@ -75,6 +78,16 @@ function passAlive(ms: number, received = 0) {
   }
 }
 
+it("reports playback readiness after a reconnect with the microphone muted", () => {
+  start();
+  newest().break();
+  link.playbackReady();
+  const back = newest();
+  back.open();
+  back.receive({ type: "returned", received: 0 });
+  expect(back.sent.at(-1)).toEqual({ type: "playback_ready" });
+});
+
 it("takes the call back where it broke off, with the audio the server never got", () => {
   start();
   newest().receive({ type: "audio", payload: "bot", seq: 7 });
@@ -82,10 +95,12 @@ it("takes the call back where it broke off, with the audio the server never got"
   newest().receive({ type: "alive", received: 2 });
   newest().break();
   link.sendAudio("d");
+  expect(onAudioSent).toHaveBeenCalledTimes(3);
   expect(events).toEqual(["audio", "away"]);
   const back = newest();
   expect(back.resume).toBe("return");
   back.open();
+  expect(onAudioSent).toHaveBeenCalledTimes(5);
   link.sendAudio("e");
   expect(back.sent).toEqual([
     { type: "return", token: "t", received: 7 },
@@ -157,4 +172,15 @@ it("ends with its connection against a server that cannot hold the call", () => 
   newest().break();
   expect(events).toEqual(["ready", "lost"]);
   expect(sockets).toHaveLength(1);
+});
+
+it("uploads on a non-resumable call when the socket omits the buffer size", () => {
+  const socket = newest();
+  delete socket.bufferedAmount;
+  socket.open();
+  socket.receive({ type: "ready", callId: "c", provider: "p" });
+  expect(link.sendAudio("first")).toBe(true);
+  socket.bufferedAmount = 1_000_000;
+  expect(link.sendAudio("second")).toBe(false);
+  expect(socket.sent).toEqual([{ type: "audio", payload: "first" }]);
 });

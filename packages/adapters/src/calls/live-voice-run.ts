@@ -34,11 +34,12 @@ interface FollowedRun {
   request: string[];
   late: boolean;
   askedUser: boolean;
-  startedHelpers: boolean;
+  /** A finished child stays known until its parent settles. */
+  childIds: string[];
 }
 
 function followedRun(callId: string, request: string[], late = false): FollowedRun {
-  return { callId, request, late, askedUser: false, startedHelpers: false };
+  return { callId, request, late, askedUser: false, childIds: [] };
 }
 
 const RUN_SELECT = {
@@ -91,7 +92,7 @@ export class LiveVoiceRuns {
 
   /** Whether the caller waits for a first word about something they said. */
   get unanswered(): boolean {
-    return this.words.size > 0;
+    return [...this.words.values()].some((words) => words.longTimer !== undefined);
   }
 
   async follow(sent: LiveVoiceWords): Promise<void> {
@@ -101,7 +102,11 @@ export class LiveVoiceRuns {
     }
     const words: FollowedWords = { ...sent };
     words.longTimer = setTimeout(() => {
-      this.tell(sent.callId, { kind: "long" }, () => this.words.get(sent.callId) === words);
+      this.tell(
+        sent.callId,
+        { kind: "long" },
+        () => words.longTimer !== undefined && this.words.get(sent.callId) === words,
+      );
     }, LONG_WORK_MS);
     this.words.set(sent.callId, words);
     const run = this.runs.get(sent.runId);
@@ -170,7 +175,7 @@ export class LiveVoiceRuns {
       where: {
         delegatedFromRunId: { in: rows.map((row) => row.id) },
         trigger: { in: [BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER] },
-        id: { notIn: [...this.runs.keys()] },
+        id: { notIn: [...this.runs.values()].flatMap((run) => run.childIds) },
       },
       select: RUN_SELECT,
     });
@@ -229,7 +234,7 @@ export class LiveVoiceRuns {
     for (const child of started) {
       if (child.delegatedFromRunId !== row.id) continue;
       this.runs.set(child.id, followedRun(run.callId, run.request, true));
-      run.startedHelpers = true;
+      run.childIds.push(child.id);
       this.changed = true;
     }
     if (helper) {
@@ -254,7 +259,7 @@ export class LiveVoiceRuns {
     if (reply && this.told.has(reply.id)) return this.settleWords(row.id);
     if (reply) this.told.add(reply.id);
     const text = reply ? messageText(reply) : "";
-    if (run.startedHelpers) this.news(row.id, run, { kind: "started", text });
+    if (run.childIds.length) this.news(row.id, run, { kind: "started", text });
     // A result turn may leave its result for a later one; it has nothing to say then.
     else if (text || !run.late) {
       const request = run.request.join(" ");
@@ -291,17 +296,18 @@ export class LiveVoiceRuns {
 
   private news(runId: string, run: FollowedRun, news: LiveVoiceNews): void {
     if (this.callEnded.aborted) return;
-    this.settleWords(runId);
+    this.settleWords(runId, news.kind === "needs_user");
     const askedNow = () => run.askedUser && this.runs.get(runId) === run;
     this.tell(run.callId, news, news.kind === "needs_user" ? askedNow : () => true);
   }
 
-  /** The caller now knows how their words in this run stand. */
-  private settleWords(runId: string): void {
+  /** An approval pause stops reminders, but unread words can still move to a continuation. */
+  private settleWords(runId: string, paused = false): void {
     for (const words of this.words.values()) {
       if (words.runId !== runId) continue;
       clearTimeout(words.longTimer);
-      this.words.delete(words.callId);
+      if (paused) delete words.longTimer;
+      else this.words.delete(words.callId);
     }
   }
 }

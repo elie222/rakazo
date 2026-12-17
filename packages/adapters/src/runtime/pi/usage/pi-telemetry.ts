@@ -2,12 +2,19 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { SpanAttributes, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 
-const current = new AsyncLocalStorage<TelemetryContext>();
+const current = new AsyncLocalStorage<{ span: TelemetryContext; omitContent: boolean }>();
+// A one-time position can recur in later model prompts, answers and tool arguments.
+export function omitRunContent(request: { tools?: readonly { name: string }[] }) {
+  return request.tools?.some((tool) => tool.name === "get_current_location") ?? false;
+}
+
 let exporter: Promise<{ context: TelemetryContext; shutdown(): Promise<void> }> | undefined;
 
 /** Disabled deployments never load or initialize the OTel SDK. */
 export async function withPiTelemetry<T>(
-  request: Pick<AgentRunRequest, "botId" | "runId" | "routineId">,
+  request: Pick<AgentRunRequest, "botId" | "runId" | "routineId"> & {
+    tools?: readonly { name: string }[];
+  },
   work: (span?: TelemetrySpan) => Promise<T>,
 ): Promise<T> {
   if (
@@ -28,6 +35,7 @@ export async function withPiTelemetry<T>(
     // Invalid optional observability configuration must not fail a run or log headers.
     return work();
   }
+  const omitContent = omitRunContent(request);
   return telemetry.startSpan(
     {
       name: "rakazo.agent.run",
@@ -37,7 +45,7 @@ export async function withPiTelemetry<T>(
         "rakazo.routine.id": request.routineId ?? undefined,
       },
     },
-    (span) => current.run(span, () => work(span)),
+    (span) => current.run({ span, omitContent }, () => work(span)),
   );
 }
 
@@ -48,7 +56,9 @@ export function withPiTelemetrySpan<T>(
 ): Promise<T> {
   const parent = current.getStore();
   if (!parent) return work();
-  return parent.startSpan({ name, attributes }, (span) => current.run(span, () => work(span)));
+  return parent.span.startSpan({ name, attributes }, (span) =>
+    current.run({ ...parent, span }, () => work(span)),
+  );
 }
 
 export async function shutdownPiTelemetry(): Promise<void> {
@@ -67,7 +77,8 @@ export function recordPiTelemetryContent(
   key: string,
   value: unknown,
 ): void {
-  if (!span || process.env.OTEL_CAPTURE_CONTENT !== "true") return;
+  if (!span || current.getStore()?.omitContent || process.env.OTEL_CAPTURE_CONTENT !== "true")
+    return;
   try {
     span.setAttributes({ [key]: JSON.stringify(value) });
   } catch {

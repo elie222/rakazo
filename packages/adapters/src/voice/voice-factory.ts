@@ -26,6 +26,10 @@ export function voiceCallModelProvider(
   return models?.find(({ id }) => id === realtimeModel)?.modelProvider;
 }
 
+export function voiceProviderHasModelScopedVoices(id: string): boolean {
+  return Boolean(knownVoiceProvider(id)?.modelScopedVoices);
+}
+
 export function isVoiceProviderId(value: string): value is VoiceProviderId {
   const provider = knownVoiceProvider(value);
   return !!provider && (provider.available?.() ?? true);
@@ -77,6 +81,7 @@ export function voiceDeploymentConnectionSupported(
 ): boolean {
   const definition = knownVoiceProvider(provider);
   if (!definition || (connection.sttApiKey !== undefined && !connection.sttBaseUrl)) return false;
+  if (connection.realtimeModel !== undefined && !definition.customRealtime) return false;
   if (definition.customEndpoints) {
     if (!connection.baseUrl) return false;
   } else if (

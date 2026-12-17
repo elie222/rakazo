@@ -566,6 +566,62 @@ describe("automatic included voice-note consent", () => {
   );
 });
 
+describe("included Google transcription accounting", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function transcribe(details: unknown) {
+    const d = deps();
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(
+      JSON.stringify({ ...config, provider: "google" }),
+    );
+    const recipient = adapters.aiRecipient({ provider: "google", use: "voice" })!;
+    Object.assign(d.prisma, {
+      aiDataConsent: { findMany: async () => [{ recipientKey: recipient.key }] },
+    });
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        responseId: "test-response",
+        candidates: [{ content: { parts: [{ text: " hello " }] } }],
+        usageMetadata: { promptTokenCount: 120, promptTokensDetails: details },
+      }),
+    );
+    vi.mocked(settleSpeech).mockClear();
+    const result = await transcribeVoice(d, actor, {
+      audio: new Uint8Array([1]),
+      mimeType: "audio/webm",
+    });
+    expect(result.text).toBe("hello");
+    expect(settleSpeech).toHaveBeenCalledOnce();
+    return vi.mocked(settleSpeech).mock.calls[0]?.slice(2);
+  }
+
+  it("settles fractional seconds for the priced model from audio alone", async () => {
+    expect(
+      await transcribe([
+        { modality: "TEXT", tokenCount: 40 },
+        { modality: "AUDIO", tokenCount: 80 },
+      ]),
+    ).toEqual([
+      { model: price.model, unit: "seconds", units: 2.5, inputAudioTokens: 80 },
+      "test-response",
+    ]);
+  });
+
+  it("retains the reservation and response ID when duration is unknown", async () => {
+    const audio = { modality: "AUDIO", tokenCount: 32 };
+    for (const details of [
+      undefined,
+      {},
+      [{ modality: "TEXT", tokenCount: 120 }],
+      [audio, audio],
+      [{ ...audio, tokenCount: 0 }],
+      [{ ...audio, tokenCount: "32" }],
+    ]) {
+      expect(await transcribe(details)).toEqual([undefined, "test-response"]);
+    }
+  });
+});
+
 describe("interactive included speech consent", () => {
   afterEach(() => vi.restoreAllMocks());
   it.each(["synthesize", "transcribe"] as const)(
@@ -643,6 +699,11 @@ describe("interactive included speech consent", () => {
 });
 
 describe("included live calls", () => {
+  const compatible = {
+    ...config,
+    provider: "openai-compatible",
+    connection: { ...config.connection, baseUrl: "https://speech.example.test/v1" },
+  };
   const backup = {
     provider: "openai",
     connection: { plaintext: "fake-backup-key" },
@@ -678,6 +739,61 @@ describe("included live calls", () => {
     vi.mocked(settleSpeech).mockClear();
     return { d, open, create };
   }
+  it("opts only the included compatible connection into live calls and charges its live model", async () => {
+    const d = deps();
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify(compatible));
+    expect((await effectiveVoiceStatus(d, actor)).realtime).toBe(false);
+    const connection = { ...compatible.connection, realtimeModel: "local/live" };
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify({ ...compatible, connection }));
+    expect((await effectiveVoiceStatus(d, actor)).realtime).toBe(true);
+    const findMany = vi.fn().mockResolvedValue([]);
+    Object.assign(d.prisma, { aiDataConsent: { findMany } });
+    vi.mocked(admitSpeech).mockClear();
+    await expect(openInAppRealtime(d, actor, request)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(admitSpeech).not.toHaveBeenCalled();
+    const recipient = adapters.aiRecipient({
+      provider: compatible.provider,
+      use: "voice",
+      baseUrl: connection.baseUrl,
+    })!;
+    findMany.mockResolvedValue([{ recipientKey: recipient.key }]);
+    const open = vi.fn().mockResolvedValue({ close: vi.fn() });
+    const create = vi
+      .spyOn(adapters, "createVoiceProvider")
+      .mockReturnValue({ openRealtimeSession: open } as never);
+    const result = await openInAppRealtime(d, actor, request);
+    expect(create).toHaveBeenCalledWith(
+      compatible.provider,
+      expect.objectContaining({ realtimeModel: "local/live" }),
+    );
+    expect(admitSpeech).toHaveBeenCalledWith(d.prisma, actor, compatible.provider, "transcribe", {
+      ...config.pricing.transcribe,
+      model: "local/live",
+    });
+    await result.session.close();
+    expect(settleSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      "speech-call",
+      expect.objectContaining({ model: "local/live", unit: "seconds" }),
+    );
+  });
+
+  it("rejects unsupported realtime overrides, malformed models and non-second pricing", () => {
+    const connection = { ...compatible.connection, realtimeModel: "local/live" };
+    for (const invalid of [
+      {
+        ...config,
+        provider: "openai",
+        connection: { ...config.connection, realtimeModel: "local/live" },
+      },
+      { ...compatible, connection: { ...connection, realtimeModel: "bad model" } },
+      { ...compatible, connection, pricing: { synthesize: price, transcribe: price } },
+    ]) {
+      expect(() => deploymentVoiceFromEnv(JSON.stringify(invalid))).toThrow(
+        "Invalid DEPLOYMENT_VOICE",
+      );
+    }
+  });
   it("rejects duplicate, unsupported or unmeterable backups without exposing keys", () => {
     for (const invalid of [
       { provider: "google" },

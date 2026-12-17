@@ -49,21 +49,6 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
     registry = PKPushRegistry(queue: .main)
     registry.delegate = self
     registry.desiredPushTypes = [.voIP]
-    // Leaving the app comes before the lock, so items saved meanwhile are covered too.
-    _ = NotificationCenter.default.addObserver(
-      forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
-    ) { _ in Self.keepSettingsReadableWhileLocked() }
-  }
-
-  /// Answering on a locked phone starts the app there, which reads its session and settings.
-  /// expo-secure-store saves them as readable only while unlocked, and one it cannot read makes
-  /// the app look signed out, so all of them become readable after the first unlock.
-  private static func keepSettingsReadableWhileLocked() {
-    for service in ["app:no-auth", "app"] {
-      SecItemUpdate(
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary,
-        [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock] as CFDictionary)
-    }
   }
 
   func pushRegistry(_ registry: PKPushRegistry, didUpdate pushCredentials: PKPushCredentials, for type: PKPushType) {
@@ -128,7 +113,8 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
     // Answered in the app, which has already joined.
     if accepted.remove(action.callUUID) != nil { return }
     // Answered from the system UI, possibly on the lock screen. Fulfilled now so CallKit never
-    // times the answer out. The ring deadline still ends a call the app never joins.
+    // times the answer out. A cold launch may need to wait for unlock to read the session.
+    // The ring deadline still ends a call the app never joins.
     pending.append(call.merging(["action": "answer"]) { _, new in new })
     NotificationCenter.default.post(name: Self.changed, object: nil)
     // A URL alone cannot answer: only the pending native action grants that intent.
@@ -226,7 +212,6 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
   }
   private static let credentialKey = "rakazo.incoming-session"
   func configure(_ base: String, headers: [String: String]) {
-    Self.keepSettingsReadableWhileLocked()
     let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: "rakazo.calls", kSecAttrAccount as String: Self.credentialKey]
     SecItemDelete(query as CFDictionary)
@@ -323,6 +308,36 @@ public class RakazoNotificationsModule: Module {
       if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
       self.observer = nil
     }
+    Function("pageWidgetId") { (pageId: String) -> String? in
+      PageWidgetStore.all().first { $0.pageId == pageId }?.appId
+    }
+    Function("pageWidgetSpace") { (pageId: String) -> String? in
+      PageWidgetStore.all().first { $0.pageId == pageId }?.spaceId
+    }
+    AsyncFunction("updatePageWidget") { (pageId: String, spaceId: String, endpoint: String) async throws -> String? in
+      guard var page = PageWidgetStore.all().first(where: { $0.pageId == pageId && $0.spaceId == spaceId }),
+            let url = URL(string: endpoint),
+            page.endpoint.absoluteString.split(separator: "?").first == endpoint.split(separator: "?").first
+      else { return nil }
+      page.endpoint = url
+      do {
+        page.reading = try await page.refresh()
+      } catch URLError.userAuthenticationRequired {
+        return nil
+      }
+      guard page.reading != nil else { throw URLError(.badServerResponse) }
+      return String(decoding: try JSONEncoder().encode(page), as: UTF8.self)
+    }
+    AsyncFunction("preparePageWidget") { (json: String) async throws -> String in
+      var page = try JSONDecoder().decode(PageInstallation.self, from: Data(json.utf8))
+      guard let reading = try await page.refresh() else { throw URLError(.userAuthenticationRequired) }
+      page.reading = reading
+      return String(decoding: try JSONEncoder().encode(page), as: UTF8.self)
+    }
+    Function("savePageWidget") { (pageId: String, json: String?) in
+      try PageWidgetStore.save(pageId, json: json)
+    }
+    Function("clearPageWidgets") { PageWidgetStore.clear() }
     Function("setHomeBots") { (json: String?) in
       guard #available(iOS 18.0, *) else { return }
       HomeBotsStore.shared.save(json)

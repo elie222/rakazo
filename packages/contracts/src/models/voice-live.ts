@@ -66,6 +66,8 @@ export type LiveScreenTarget = {
 
 export type ScreenApproval = { id: string; control: string; value?: string };
 export type LiveVoiceClientMessage =
+  /** Playback is ready even when the caller has muted the microphone. */
+  | { type: "playback_ready" }
   | { type: "decision"; id: string; allow: boolean }
   | { type: "screen"; target: LiveScreenTarget }
   | { type: "text"; text: string }

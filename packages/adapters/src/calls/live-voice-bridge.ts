@@ -41,7 +41,7 @@ import { LiveVoiceFloor } from "./live-voice-floor.js";
 import type { OpenedLiveVoice } from "./live-voice-model.js";
 import { LiveVoiceModel } from "./live-voice-model.js";
 import { liveVoiceNewsText, repeatsLiveModel, repliesToCaller } from "./live-voice-news.js";
-import { HeldOpening, loadLiveVoiceOpening } from "./live-voice-opening.js";
+import { loadLiveVoiceOpening } from "./live-voice-opening.js";
 import { LiveVoiceRuns } from "./live-voice-run.js";
 
 const MAX_CLIENT_MESSAGE_BYTES = 512 * 1024;
@@ -316,7 +316,14 @@ export class LiveVoiceBridge {
     /** When the caller last said words, rather than made a sound. */
     let wordsAt = 0;
     let delegations: LiveVoiceDelegations | undefined;
-    let heldOpening: HeldOpening | undefined;
+    // Wait to request speech instead of buffering audio while microphone permission is pending.
+    let openingInstruction: string | undefined;
+    const playbackReady = () => {
+      if (!openingInstruction || !model) return;
+      const instruction = openingInstruction;
+      openingInstruction = undefined;
+      model.instruct(instruction);
+    };
     const floor = new LiveVoiceFloor();
     /** Chat writes of the call, one after another so they keep the order of the conversation. */
     let transcriptChain = Promise.resolve();
@@ -331,10 +338,13 @@ export class LiveVoiceBridge {
     const device = new LiveVoiceDevice(ws, params.resume === "offer", {
       audio: (payload) => {
         if (params.screen) return takeScreenMessage?.({ type: "audio", payload });
+        playbackReady();
         model?.appendAudio(payload);
-        heldOpening?.deviceHeard();
       },
-      other: (message) => takeScreenMessage?.(message),
+      other: (message) => {
+        if (message.type === "playback_ready") playbackReady();
+        else takeScreenMessage?.(message);
+      },
       away: () => {
         log.info("live voice device out of reach");
         floor.hold();
@@ -373,7 +383,6 @@ export class LiveVoiceBridge {
       const providerClosed = closing && bestEffort("live-voice.close-provider", closing);
       closed = true;
       delegations?.end();
-      heldOpening?.end();
       floor.end();
       if (durationTimer) {
         clearTimeout(durationTimer);
@@ -537,7 +546,7 @@ export class LiveVoiceBridge {
         },
         (callId, farewell) => {
           const stillTrue = () => true;
-          if (farewell && !delegations?.acknowledged) {
+          if (farewell && !delegations?.saidGoodbye) {
             const say = () => answer(callId, farewell, true);
             floor.speak({ say, unprompted: false, stillTrue });
           }
@@ -585,7 +594,7 @@ export class LiveVoiceBridge {
             device.send({ type: "phase", phase: "thinking" });
           }
         },
-        hangUp: () => void cleanup(),
+        hangUp: (error) => void cleanup(error),
         hangUpAfterWords,
       });
 
@@ -632,8 +641,7 @@ export class LiveVoiceBridge {
         switch (event.type) {
           case "audio":
             floor.modelSpoke(event.payload);
-            if (heldOpening) heldOpening.say(event.payload, model?.owesWords);
-            else device.send({ type: "audio", payload: event.payload }, model?.owesWords);
+            device.send({ type: "audio", payload: event.payload }, model?.owesWords);
             return;
           case "speech_partial":
             screen?.preview(event.delta);
@@ -829,11 +837,8 @@ export class LiveVoiceBridge {
         const { context, greeting } = setup.opening;
         // A model without `delegation.context` is told both in one go.
         const told = delegations ? greeting : [context, greeting].filter(Boolean).join("\n\n");
-        if (greeting)
-          heldOpening = new HeldOpening((payload, awaited) =>
-            device.send({ type: "audio", payload }, awaited),
-          );
-        if (told) model.instruct(told);
+        if (greeting) openingInstruction = told;
+        else if (told) model.instruct(told);
       }
 
       this.calls.set(key, { actor, botId: params.botId, device, refusal });

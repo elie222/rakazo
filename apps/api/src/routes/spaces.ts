@@ -730,6 +730,8 @@ async function memberSpaceNavigation(
           runErrorId: bot.runErrorId,
           updatedAt: bot.updatedAt,
           conversationMode: bot.conversationMode,
+          canEdit: bot.canEdit,
+          canManageAccess: bot.canManageAccess,
         })),
         groups: spaceGroups.map((group) => ({
           id: group.id,

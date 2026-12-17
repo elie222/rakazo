@@ -67,3 +67,25 @@ it("drops news that is no longer true, and everything once the call ends", () =>
   vi.advanceTimersByTime(10_000);
   expect(said).toEqual([]);
 });
+
+it("holds a second reply through startup and playback of the first", () => {
+  speak("first", false);
+  speak("second", false);
+  expect(said).toEqual(["first"]);
+  vi.advanceTimersByTime(1_900);
+  floor.modelSpoke(SECOND_OF_AUDIO);
+  vi.advanceTimersByTime(500);
+  expect(said).toEqual(["first"]);
+  vi.advanceTimersByTime(600);
+  expect(said).toEqual(["first", "second"]);
+});
+
+it("waits for missed audio to finish replaying before answering on reconnect", () => {
+  floor.hold();
+  speak("answer", false);
+  floor.release({ catchUpMs: 0, replayMs: 700 });
+  vi.advanceTimersByTime(699);
+  expect(said).toEqual([]);
+  vi.advanceTimersByTime(1);
+  expect(said).toEqual(["answer"]);
+});
