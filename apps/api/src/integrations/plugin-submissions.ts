@@ -282,6 +282,7 @@ function submissionData(body: unknown) {
   try {
     const listing = {
       ...input,
+      category: input.category ?? null,
       website: input.website ?? null,
       logo: input.logo ?? null,
       testing: input.testing || null,

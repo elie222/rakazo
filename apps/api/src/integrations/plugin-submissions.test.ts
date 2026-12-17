@@ -351,11 +351,11 @@ describe("public plugin submissions", () => {
   it("updates a pending submission for the same repository instead of queueing it twice", async () => {
     const { rows, prisma } = fakePrisma();
     const { submit, email } = routes(prisma);
-    await submit(valid);
+    await submit({ ...valid, category: "code" });
     const again = await submit({ ...valid, description: "Better words." });
     expect(again.status).toBe(200);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.description).toBe("Better words.");
+    expect(rows[0]).toMatchObject({ description: "Better words.", category: null });
     // Admins hear about the first one only.
     await vi.waitFor(() => expect(email.sent).toHaveLength(3));
     expect(email.sent.filter((message) => message.to === "admin@example.test")).toHaveLength(1);
