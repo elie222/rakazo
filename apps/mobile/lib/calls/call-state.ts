@@ -17,3 +17,9 @@ export type CallState = {
   heard: string;
   exchanges: CallExchange[];
 };
+
+// A burst of audio chunks can repeat "speaking" faster than React can render.
+export function callStateChanged(state: CallState, patch: Partial<CallState>): boolean {
+  const keys = Object.keys(patch) as (keyof CallState)[];
+  return keys.some((key) => !Object.is(state[key], patch[key]));
+}

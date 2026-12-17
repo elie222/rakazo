@@ -271,6 +271,39 @@ afterEach(() => endCall());
 describe("mobile call session", () => {
   const waitForListening = () => vi.waitFor(() => expect(getSnapshot()?.phase).toBe("listening"));
 
+  it("notifies React once per speaking transition even when audio arrives in a burst", () => {
+    const startLive = vi.fn<NonNullable<CallDeps["startLive"]>>(() => ({
+      close: vi.fn(),
+      setMuted: vi.fn(),
+    }));
+    startCall(
+      {
+        botId: "bot-1",
+        botName: "Ada",
+        realtime: true,
+        requestContext: { apiBase: "https://app.example.com", headers: {} },
+      },
+      { ...fakes().deps, startLive },
+    );
+    const { onUpdate } = startLive.mock.calls[0]![0];
+    const changed = vi.fn();
+    const unsubscribe = subscribe(changed);
+    try {
+      onUpdate({ phase: "speaking" });
+      const speaking = getSnapshot();
+      for (let i = 0; i < 100; i++) onUpdate({ phase: "speaking" });
+      expect(getSnapshot()).toBe(speaking);
+      expect(changed).toHaveBeenCalledTimes(1);
+      onUpdate({ phase: "speaking", caption: "Hello" });
+      onUpdate({ phase: "listening" });
+      onUpdate({ phase: "speaking" });
+      expect(changed).toHaveBeenCalledTimes(4);
+      expect(getSnapshot()).toMatchObject({ phase: "speaking", caption: "Hello" });
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("opens a regular voice turn after silent live capture without replaying the greeting", async () => {
     const fake = fakes({ onDevice: true });
     const startLive = vi.fn<NonNullable<CallDeps["startLive"]>>(() => ({
