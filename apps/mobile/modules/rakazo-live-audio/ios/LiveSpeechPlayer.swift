@@ -29,6 +29,11 @@ final class LiveSpeechPlayer {
   private var playing = false
   /// Bumped when scheduled buffers are dropped, so their late callbacks are ignored.
   private var generation = 0
+  private var overlapStart: TimeInterval?
+  private var lastSpeech: TimeInterval?
+  private var ducked = false
+  private var lowPower = Double.infinity
+  private var highPower = 0.0
 
   init(format: AVAudioFormat, queue: DispatchQueue) {
     self.format = format
@@ -51,6 +56,54 @@ final class LiveSpeechPlayer {
     let first = unheard.isEmpty
     append(buffer)
     if engineRunning, !playing { startOnceBuffered(first: first) }
+  }
+
+  /// A stronger signal is needed for local attenuation than for estimating turn timings.
+  /// This runs after echo cancellation. It never gates the audio sent to the provider.
+  func microphone(_ pcm: Data, at now: TimeInterval) -> (voiced: Bool, duckedMs: Int?) {
+    let power = pcm.withUnsafeBytes { raw -> Double in
+      let samples = raw.bindMemory(to: Int16.self)
+      let energy = samples.reduce(0.0) { $0 + Double($1) * Double($1) }
+      return energy / Double(max(1, samples.count))
+    }
+    return (power > 328 * 328, callerAudio(power: power, at: now))
+  }
+
+  /// Lower the already queued reply locally while the caller talks. Never discard it on
+  /// microphone energy alone. The provider still decides whether the turn was interrupted.
+  private func callerAudio(power: Double, at now: TimeInterval) -> Int? {
+    guard playing else { return nil }
+    if let lastSpeech, now - lastSpeech > (ducked ? 0.18 : 0.13) { restoreVolume() }
+    guard power > 520 * 520 else { return nil }
+    // Require modulation as well as energy. A steady fan should leave the reply alone.
+    lowPower = min(lowPower, power)
+    highPower = max(highPower, power)
+    lastSpeech = now
+    guard let start = overlapStart else {
+      overlapStart = now
+      return nil
+    }
+    guard now - start >= (ducked ? 0.5 : 0.16) else { return nil }
+    if highPower < 1.5 * lowPower {
+      restoreVolume()
+      return nil
+    }
+    overlapStart = now
+    lowPower = power
+    highPower = power
+    guard !ducked else { return nil }
+    ducked = true
+    node.volume = 0.08
+    return Int(((now - start) * 1000).rounded())
+  }
+
+  func restoreVolume() {
+    lastSpeech = nil
+    lowPower = .infinity
+    highPower = 0
+    overlapStart = nil
+    if ducked { node.volume = 1 }
+    ducked = false
   }
 
   /// Drops speech the caller talked over.
@@ -76,6 +129,7 @@ final class LiveSpeechPlayer {
   private func reset() {
     generation &+= 1
     playing = false
+    restoreVolume()
     node.stop()
   }
 

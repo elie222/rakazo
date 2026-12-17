@@ -30,7 +30,7 @@ export interface NativeLiveAudioModule {
   /** Comes all the time the microphone runs, also in the background; empty while muted. */
   addListener(
     event: "onAudio",
-    listener: (payload: { base64: string; voiced?: boolean }) => void,
+    listener: (payload: { base64: string; voiced?: boolean; duckedMs?: number }) => void,
   ): LiveAudioSubscription;
   /** `onFailed`: the system took the sound away and it did not come back. */
   addListener(
@@ -280,7 +280,7 @@ export function startMobileLiveVoiceSession(
       await host.audioReady?.();
       if (closed) return;
       audioSubs = [
-        audio.addListener("onAudio", ({ base64, voiced }) => {
+        audio.addListener("onAudio", ({ base64, voiced, duckedMs }) => {
           if (closed) return;
           link?.beat();
           cueAway();
@@ -293,6 +293,9 @@ export function startMobileLiveVoiceSession(
             !base64
           )
             return;
+          if (duckedMs !== undefined) {
+            deps.reportTiming?.({ mode: "live_turn", outcome: "ducked", elapsedMs: duckedMs });
+          }
           timing?.mark("firstFrameMs");
           captured = true;
           if (!link?.sendAudio(base64)) return;

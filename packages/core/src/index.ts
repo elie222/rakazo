@@ -8,6 +8,7 @@ export {
 } from "@rakazo/contracts";
 export * from "./account/ai-consent.js";
 export * from "./account/auth-flow.js";
+export { filterDisposableDomains } from "./account/email-domains.js";
 export * from "./account/email-typo.js";
 export * from "./account/inbox.js";
 export * from "./account/organization-domains.js";

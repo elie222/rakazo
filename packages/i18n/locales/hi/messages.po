@@ -8850,6 +8850,7 @@ msgid "Hand back control"
 msgstr "नियंत्रण वापस दें"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "कॉल समाप्त करें"
@@ -9010,6 +9011,7 @@ msgstr "साइडबार छिपाएँ"
 msgid "Hide sidebar ([)"
 msgstr "साइडबार छिपाएँ ([)"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -10870,11 +10872,13 @@ msgid "Move up"
 msgstr "ऊपर ले जाएँ"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "म्यूट करें"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "माइक बंद है"
@@ -13381,6 +13385,7 @@ msgid "Reconnecting will not restore the main model choice that uses this connec
 msgstr "फिर से कनेक्ट करने पर इस कनेक्शन का उपयोग करने वाला मुख्य मॉडल विकल्प बहाल नहीं होगा।"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Reconnecting…"
 msgstr "फिर से कनेक्ट हो रहा है…"
@@ -15213,6 +15218,7 @@ msgstr "वेब या डेस्कटॉप ऐप में सर्व�
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
@@ -16826,6 +16832,7 @@ msgstr "सोच: {level}"
 msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "सोच: {thinkingLabel} ({name})"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -17439,6 +17446,7 @@ msgstr "लिप्यंतरण हो रहा है…"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -17696,6 +17704,7 @@ msgid "Unlisted model"
 msgstr "असूचीबद्ध मॉडल"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
