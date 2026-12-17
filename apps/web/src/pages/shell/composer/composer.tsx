@@ -621,20 +621,13 @@ const ComposerBody = memo(function Composer({
     pendingAnnounce,
   );
 
-  // Arming or retargeting a reply unmounts the control that started it, so
-  // focus would drop to <body>; announce on start and when the target changes.
-  // A same-id rerender (e.g. the display name resolving after arming) must not
-  // cancel the pending announcement.
+  // Announce a new target once, even when its display name resolves later.
   useEffect(() => {
     const prev = prevReplyTarget.current;
     prevReplyTarget.current = replyTarget ?? null;
     if (!replyTarget) {
-      // Cancel (or send) within the delay must not let a stale "Replying to"
-      // overwrite the cancel announcement — kill the pending timer.
       setPendingAnnounce(null);
-      // A send disarms the reply without touching the region — drop the stale
-      // "Replying to" so it cannot linger or re-announce. An explicit cancel
-      // sets "Reply cancelled" in the same event, so only clear "reply" text.
+      // Keep an explicit cancellation announcement after clearing the reply.
       if (replyAnnouncementKind.current === "reply") {
         replyAnnouncementKind.current = null;
         setReplyAnnouncement("");
@@ -642,14 +635,13 @@ const ComposerBody = memo(function Composer({
       return;
     }
     if (!prev || prev.id !== replyTarget.id) {
-      textareaRef.current?.focus();
-      // Clear-then-set so a switch between same-author targets re-announces —
-      // identical live-region text would otherwise be a no-op.
+      if (!quoted) textareaRef.current?.focus();
+      // Clear first so a second reply to the same author is announced.
       setReplyAnnouncement("");
       replyAnnouncementKind.current = null;
       setPendingAnnounce({});
     }
-  }, [replyTarget, replyName, t]);
+  }, [replyTarget, replyName, quoted, t]);
   const cancelReply = () => {
     replyAnnouncementKind.current = "cancelled";
     setPendingAnnounce(null);
@@ -683,7 +675,14 @@ const ComposerBody = memo(function Composer({
         textareaRef={textareaRef}
       />
       {quoted && quoteActions ? (
-        <ComposerQuotes quotes={replyQuotes!} actions={quoteActions} onCancel={cancelReply} />
+        <ComposerQuotes
+          quotes={replyQuotes!}
+          actions={quoteActions}
+          onCancel={cancelReply}
+          onSave={() => textareaRef.current?.focus()}
+          onSend={() => void send()}
+          disabled={disabled || sending}
+        />
       ) : replyTarget ? (
         <ComposerReplyPreview
           author={replyName}
