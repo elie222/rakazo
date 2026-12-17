@@ -11476,6 +11476,10 @@ msgstr "कोई पेयर किया गया कंप्यूटर �
 msgid "No password"
 msgstr "कोई पासवर्ड नहीं"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No plan yet"
+msgstr "अभी तक कोई प्लान नहीं"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12807,6 +12811,10 @@ msgstr "प्लान"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "योजना में"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Plans can't be bought in this app."
+msgstr "इस ऐप में प्लान नहीं खरीदे जा सकते।"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx

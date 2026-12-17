@@ -11470,6 +11470,10 @@ msgstr "Tidak ada komputer yang dipasangkan"
 msgid "No password"
 msgstr "Tidak ada kata sandi"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No plan yet"
+msgstr "Belum ada paket"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12801,6 +12805,10 @@ msgstr "Paket"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "Direncanakan"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Plans can't be bought in this app."
+msgstr "Paket tidak dapat dibeli di aplikasi ini."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
