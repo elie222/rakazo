@@ -437,13 +437,14 @@ export default function Account() {
             <SettingsRow
               key={`${other.apiBase}\n${other.userId}`}
               accessibilityLabel={t`Switch to ${ph({ account: accountTitle(other) })}`}
+              detail={other.apiBase === current ? undefined : displaySavedServer(other.apiBase)}
               dimmed={accountSwitching.switching}
               disabled={signingOut}
               onPress={() => {
                 if (signOutStarted.current || !accountSwitching.canAct()) return;
                 void accountSwitching.switchToAccount(other);
               }}
-              title={accountTitle(other)}
+              title={other.email}
             />
           ))}
         </SettingsGroup>
