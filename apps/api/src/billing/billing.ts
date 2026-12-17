@@ -122,8 +122,11 @@ export function createBillingService(deps: {
   const { prisma, provider } = deps;
   const appUrl = `${deps.webOrigin}/app`;
   const returnUrl = `${deps.webOrigin}${BILLING_RETURN_PATH}`;
-  const nativeReturnUrl = (client: BillingClient) =>
-    client ? `${returnUrl}?client=${client}` : null;
+  const nativeReturnUrl = (client: BillingClient) => {
+    // Electron opens the system browser. It may be signed out or signed in as someone else.
+    if (client === "desktop") return `${deps.webOrigin}/integrations/callback`;
+    return client ? `${returnUrl}?client=${client}` : null;
+  };
   const modelCredits = provider.describe().capabilities.modelCredits === true;
   const referrals = createReferrals(deps);
   const partnerSales = createPartnerSales({ ...deps, program: deps.partnerProgram });
