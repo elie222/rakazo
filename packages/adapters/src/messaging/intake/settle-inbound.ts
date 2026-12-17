@@ -59,6 +59,11 @@ export function unavailableFileLine(name: string, reason?: string): string {
   return `[file: ${sanitizeMessagingLabel(name)} (unavailable${reason ? `: ${reason}` : ""})]`;
 }
 
+/** The line that stands in for a file refused because the owner is at their storage limit. */
+export function storageFullFileLine(name: string): string {
+  return `[file: ${sanitizeMessagingLabel(name)} (not saved: storage is full)]`;
+}
+
 /**
  * The type an inbound file is kept as: the type its chat app reported, without parameters (a
  * voice note's "audio/ogg; codecs=opus"), or the one its name implies.

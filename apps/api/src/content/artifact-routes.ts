@@ -121,15 +121,23 @@ export function mountArtifactHttpRoutes(
         const botId = await contextBot(actor, target, expectedThreadId);
         const upload = { ...target, botId, expectedThreadId };
         if (pointSource) await assertPointUpload(deps.prisma, actor, upload);
-        return createOwnedArtifactStream({ ...deps, maxUploadSizeBytes: maxBytes }, actor, {
-          ...upload,
-          name,
-          mimeType,
-          clientNonce,
-          pointSource,
-          bytes: request.body!,
-          signal: request.signal,
-        });
+        return createOwnedArtifactStream(
+          {
+            ...deps,
+            maxUploadSizeBytes: maxBytes,
+            userStorageLimitBytes: deps.env.userStorageLimitBytes,
+          },
+          actor,
+          {
+            ...upload,
+            name,
+            mimeType,
+            clientNonce,
+            pointSource,
+            bytes: request.body!,
+            signal: request.signal,
+          },
+        );
       });
       await deps.events?.publishSpaceChange?.(actor.spaceId, "artifacts");
       return c.json(artifact, 200, { "cache-control": "no-store" });

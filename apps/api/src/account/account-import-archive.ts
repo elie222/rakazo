@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { WriteStream } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,6 +16,7 @@ import {
   attachmentSizeLabel,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { Prisma } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { isAccountHomePath } from "./account-home-path.js";
 import { inflateEntry, parseZipArchive, readExact, ZipFormatError } from "./account-zip-reader.js";
@@ -297,4 +299,20 @@ export class RecordDecoder {
     if (!record.success) throw unreadable();
     await this.onRecord(record.data);
   }
+}
+
+export function importDate(value: string | null): Date | null {
+  return value === null ? null : new Date(value);
+}
+
+export function importJsonValue(value: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  return value === null ? Prisma.DbNull : (value as Prisma.InputJsonValue);
+}
+
+export async function writeImportLine(stream: WriteStream, line: string) {
+  if (stream.write(line)) return;
+  await new Promise<void>((resolve, reject) => {
+    stream.once("drain", resolve);
+    stream.once("error", reject);
+  });
 }

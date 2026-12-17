@@ -30,16 +30,16 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   artifactVisibilityFilters,
   artifactVisibilitySql,
-  assertEditableBotInSpace,
+  assertUserStorageAvailable,
   ChatMovedError,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
   isPrivateBot,
-  isRecordNotFound,
   memberVisibleWhere,
   Prisma,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { matchesIfNoneMatch } from "../http/conditional-request.js";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
@@ -61,6 +61,7 @@ export async function createOwnedArtifact(
     prisma: PrismaClient;
     artifacts: ArtifactStore;
     maxUploadSizeBytes?: number;
+    userStorageLimitBytes?: number;
   },
   actor: Actor,
   input: {
@@ -86,7 +87,12 @@ export async function createOwnedArtifact(
 
 /** Streams an upload to storage, hashing and enforcing the size limit as bytes arrive. */
 export async function createOwnedArtifactStream(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore; maxUploadSizeBytes: number },
+  deps: {
+    prisma: PrismaClient;
+    artifacts: ArtifactStore;
+    maxUploadSizeBytes: number;
+    userStorageLimitBytes?: number;
+  },
   actor: Actor,
   input: {
     botId: string;
@@ -130,6 +136,15 @@ export async function createOwnedArtifactStream(
     { name: storedName, mimeType, bytes: bounded() },
     context,
   );
+  try {
+    await assertUserStorageAvailable(deps.prisma, actor.userId, deps.userStorageLimitBytes, size);
+  } catch (error) {
+    await bestEffort(
+      "remove an upload that does not fit",
+      deps.artifacts.remove(stored.id, context),
+    );
+    throw error;
+  }
   return persistOwnedArtifactRow(
     deps,
     actor,
@@ -155,6 +170,7 @@ export async function storeInboundAttachment(
     maxUploadSizeBytes?: number;
     /** This process's memory for downloads: each reserves its size before it starts. */
     downloadBudget?: DownloadBudget;
+    userStorageLimitBytes?: number;
   },
   owner: ArtifactOwner,
   input: {
@@ -263,7 +279,7 @@ export async function storeInboundAttachment(
 type ArtifactOwner = Pick<Actor, "spaceId" | "userId">;
 
 export async function storeOwnedArtifact(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; userStorageLimitBytes?: number },
   actor: ArtifactOwner,
   input: {
     botId: string;
@@ -281,6 +297,12 @@ export async function storeOwnedArtifact(
   const { mimeType, bytes } = input;
   // An Office file keeps its type's own extension (attachmentStoredName).
   const storedName = attachmentStoredName(input.name, mimeType);
+  await assertUserStorageAvailable(
+    deps.prisma,
+    actor.userId,
+    deps.userStorageLimitBytes,
+    bytes.byteLength,
+  );
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   // A file sent to a private bot belongs to the sender's own chat with it.
   const memberUserId =
@@ -743,6 +765,11 @@ export async function listSpaceArtifacts(
 
 const NOT_STEP_SCREENSHOT = { mimeType: { notIn: STEP_SCREENSHOT_MIME_TYPES } };
 
+export {
+  deleteArtifactFamily,
+  deleteWhollyOwnedArtifactFamily,
+} from "./artifact-removal.js";
+
 export async function listArtifactVersions(
   deps: { prisma: Pick<PrismaClient, "artifact"> & Partial<Pick<PrismaClient, "spaceMember">> },
   actor: Actor,
@@ -765,125 +792,6 @@ export async function listArtifactVersions(
     orderBy: { version: "desc" },
   });
   return rows.map(createdArtifact);
-}
-
-type ArtifactMember = { id: string; storageKey: string; botId: string | null };
-
-// Delete each blob before its row, and the root only while it has no versions.
-export async function deleteArtifactFamily(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
-  actor: Actor,
-  input: { familyId: string },
-) {
-  const visibility = await artifactVisibilityFilters(deps.prisma, actor);
-  const anchor = await deps.prisma.artifact.findFirst({
-    where: { id: input.familyId, spaceId: actor.spaceId, AND: visibility, ...NOT_STEP_SCREENSHOT },
-    select: { id: true, rootArtifactId: true, botId: true, memberUserId: true },
-  });
-  if (!anchor) throw new IsolationError();
-  if (anchor.botId && anchor.memberUserId === null)
-    await assertEditableBotInSpace(deps.prisma, actor, anchor.botId);
-  const rootId = anchor.rootArtifactId ?? anchor.id;
-  for (;;) {
-    const members = await deps.prisma.artifact.findMany({
-      take: 2, // One child even if the root comes first. Recheck visibility after each removal.
-      where: {
-        spaceId: actor.spaceId,
-        AND: visibility,
-        OR: [{ id: rootId }, { rootArtifactId: rootId }],
-      },
-      select: { id: true, storageKey: true, botId: true },
-    });
-    const child = members.find((row) => row.id !== rootId);
-    if (child) {
-      await removeArtifactBlob(deps.artifacts, actor, child);
-      await deleteArtifactRowIfPresent(deps.prisma, child.id);
-      continue;
-    }
-    const [root] = members;
-    if (!root) return { ok: true as const };
-    const outcome = await deleteArtifactRootIfChildless(deps, actor, root);
-    if (outcome === "has-child") continue;
-    return { ok: true as const };
-  }
-}
-
-async function deleteArtifactRootIfChildless(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
-  actor: Actor,
-  root: ArtifactMember,
-): Promise<"deleted" | "gone" | "has-child"> {
-  let outcome: "deleted" | "gone" | "has-child" = "gone";
-  await deps.prisma.$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT id FROM "artifacts" WHERE id = ${root.id} FOR UPDATE
-    `);
-    if (locked.length === 0) {
-      outcome = "gone";
-      return;
-    }
-    const child = await tx.artifact.findFirst({
-      where: { rootArtifactId: root.id },
-      select: { id: true },
-    });
-    if (child) {
-      outcome = "has-child";
-      return;
-    }
-    await removeArtifactBlob(deps.artifacts, actor, root);
-    try {
-      await tx.artifact.delete({ where: { id: root.id } });
-    } catch (error) {
-      if (isRecordNotFound(error)) {
-        outcome = "gone";
-        return;
-      }
-      throw error;
-    }
-    outcome = "deleted";
-  });
-  return outcome;
-}
-
-async function removeArtifactBlob(
-  artifacts: ArtifactStore,
-  actor: Actor,
-  member: ArtifactMember,
-): Promise<void> {
-  try {
-    await artifacts.remove(
-      member.storageKey,
-      createAdapterContext(actor, member.botId ?? member.id, `artifact-delete:${member.id}`),
-    );
-  } catch (error) {
-    if (isAlreadyRemoved(error)) return;
-    throw error;
-  }
-}
-
-function isAlreadyRemoved(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const code = "code" in error ? error.code : undefined;
-  const name = "name" in error ? error.name : undefined;
-  return (
-    code === "ENOENT" ||
-    code === "ENOTDIR" ||
-    code === "NoSuchKey" ||
-    name === "NotFound" ||
-    name === "NoSuchKey"
-  );
-}
-
-async function deleteArtifactRowIfPresent(
-  prisma: Pick<PrismaClient, "artifact">,
-  id: string,
-): Promise<void> {
-  try {
-    await prisma.artifact.delete({ where: { id } });
-  } catch (error) {
-    if (isRecordNotFound(error)) return;
-    throw error;
-  }
 }
 
 type SendAttachmentRow = {

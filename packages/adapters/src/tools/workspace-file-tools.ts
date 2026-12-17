@@ -472,6 +472,7 @@ export async function renderPlotFromTool(
           artifacts: deps.artifacts,
           maxUploadSizeBytes: deps.maxUploadSizeBytes,
           events: deps.events,
+          userStorageLimitBytes: deps.userStorageLimitBytes,
         },
         {
           spaceId: run.spaceId,

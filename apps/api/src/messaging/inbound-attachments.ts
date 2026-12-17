@@ -1,7 +1,11 @@
 import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
-import { unavailableFileLine } from "@rakazo/adapters";
+import { storageFullFileLine, unavailableFileLine } from "@rakazo/adapters";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
-import { AttachmentValidationError, normalizeVoiceTranscript } from "@rakazo/core";
+import {
+  AttachmentValidationError,
+  normalizeVoiceTranscript,
+  StorageFullError,
+} from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 
 type InboundArtifact = { id: string; name: string; mimeType: string; size: number };
@@ -64,7 +68,8 @@ export type InboundAttachmentStore = (input: {
 /**
  * Stores inbound files in order. Files past `limit`, or that the store rejects, become
  * `[file: name (unavailable)]` lines, which say why (`(unavailable: too large)`) with
- * `reasons`; the sender controls the name, so it is sanitized before it can reach a prompt.
+ * `reasons`, or `(not saved: storage is full)` when the owner is at their storage limit;
+ * the sender controls the name, so it is sanitized before it can reach a prompt.
  * The store enforces the download deadline itself, after looking up a file a replayed
  * delivery already saved. Only audio keeps its bytes.
  */
@@ -112,9 +117,11 @@ export async function storeInboundAttachments(
         reason: error instanceof Error ? error.message : String(error),
       });
       unavailable.push(
-        label(
-          error instanceof InboundAttachmentUnavailableError ? error.reason : "download failed",
-        ),
+        error instanceof StorageFullError
+          ? storageFullFileLine(attachment.name)
+          : label(
+              error instanceof InboundAttachmentUnavailableError ? error.reason : "download failed",
+            ),
       );
     }
   }

@@ -60,6 +60,7 @@ interface ComputerRow {
   homeStorageId: string | null;
   homeStorageKey: string | null;
   homeStorageRevision: string | null;
+  homeStorageBytes?: bigint | number | null;
   homeRestoreId: string | null;
   kind: string;
   updatedAt: Date;
@@ -78,6 +79,7 @@ interface VersionRow {
   storageId: string;
   revision: string;
   savedAt: Date;
+  bytes?: bigint | null;
 }
 
 /** The slice of `prisma.computer` and its kept versions the records use, over arrays of rows. */
@@ -177,6 +179,16 @@ function fakeComputers(
           count += 1;
         }
         return { count };
+      },
+      findFirst: async ({
+        where,
+        select,
+      }: {
+        where: Record<string, unknown>;
+        select: Record<string, unknown>;
+      }) => {
+        const version = versions.find((row) => matches(row, where));
+        return version ? pick(version, select) : null;
       },
       updateMany: async ({ where }: { where: Record<string, unknown> }) => ({
         count: versions.filter((version) => matches(version, where)).length,
@@ -324,6 +336,8 @@ describe("ObjectAgentHomeStore", () => {
     expect(object!.bytes.includes(Buffer.from("todo.txt"))).toBe(false);
     expect(rows[0]!.homeStorageRevision).toBe(revision);
     expect(rows[0]!.homeStorageKey).toMatch(/^rkz1:/);
+    // The stored size is what the owner's storage limit counts.
+    expect(rows[0]!.homeStorageBytes).toBe(object!.bytes.byteLength);
   });
 
   it("excludes rebuildable content from a mounted Docker home without deleting it", async () => {
@@ -1378,7 +1392,9 @@ describe("ObjectAgentHomeStore", () => {
   it("restores an earlier version, keeping the one it replaces restorable", async () => {
     const { store, rows, otherHost } = await setup();
     const first = await store.commit("bot-1", await staged({ "a.txt": "good" }), context);
+    const firstBytes = rows[0]!.homeStorageBytes;
     const damaged = await store.commit("bot-1", await staged({ "b.txt": "empty" }), context);
+    expect(rows[0]!.homeStorageBytes).not.toBe(firstBytes);
     expect(await exported(store, "bot-1")).toEqual({ "b.txt": "empty" });
     rows[0]!.state = "suspended";
     rows[0]!.providerRef = "machine-1";
@@ -1388,6 +1404,7 @@ describe("ObjectAgentHomeStore", () => {
     expect(rows[0]).toMatchObject({
       homeStorageRevision: first,
       homeRevision: first,
+      homeStorageBytes: BigInt(firstBytes!),
       restorePending: true,
     });
     expect(await exported(await otherHost(), "bot-1")).toEqual({ "a.txt": "good" });

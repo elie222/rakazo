@@ -69,6 +69,8 @@ export interface AgentHomeRecords {
     from: string | null,
     to: string,
     publication?: HomePublication,
+    /** Stored size of `to`. A recovery leaves the current revision's size alone. */
+    bytes?: number,
   ): Promise<boolean>;
   /** Forgets the versions no longer kept and returns their revisions, never the current one. */
   prune(homeKey: string, storageId: string, now: Date): Promise<string[]>;
@@ -109,6 +111,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
           homeStorageId: true,
           homeStorageKey: true,
           homeStorageRevision: true,
+          homeStorageBytes: true,
           homeRestoreId: true,
           homeRevisionAt: true,
           updatedAt: true,
@@ -131,7 +134,12 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     data: Record<string, unknown>,
     alsoWrite?: (
       tx: Pick<PrismaClient, "computerHomeVersion">,
-      row: { id: string; homeRevisionAt: Date | null; updatedAt: Date },
+      row: {
+        id: string;
+        homeRevisionAt: Date | null;
+        updatedAt: Date;
+        homeStorageBytes: bigint | null;
+      },
     ) => Promise<unknown>,
     lease?: HeldLease,
     isCurrent?: () => Promise<boolean>,
@@ -203,7 +211,12 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
         "create an agent home's storage key",
         homeKey,
         { homeStorageId: null },
-        { homeStorageId: storageId, homeStorageKey: wrapped, homeStorageRevision: null },
+        {
+          homeStorageId: storageId,
+          homeStorageKey: wrapped,
+          homeStorageRevision: null,
+          homeStorageBytes: null,
+        },
       );
     }
     return this.load(homeKey);
@@ -215,6 +228,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     from: string | null,
     to: string,
     publication?: HomePublication,
+    bytes?: number,
   ) {
     const checkpoint = publication?.checkpoint;
     // Prisma can expire a transaction while a filesystem rename is still running.
@@ -249,10 +263,14 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       },
       {
         homeStorageRevision: publication?.recoveryOf ? from : to,
+        ...(bytes === undefined || publication?.recoveryOf ? {} : { homeStorageBytes: bytes }),
         ...(checkpoint && { homeRevision: to, homeRevisionAt: checkpoint.at }),
       },
       async (tx, before) => {
-        await recordHomeVersion(tx, before, storageId, from, to);
+        await recordHomeVersion(tx, before, storageId, from, to, {
+          previous: before.homeStorageBytes,
+          next: bytes === undefined ? null : BigInt(bytes),
+        });
         checkpoint?.lease.signal.throwIfAborted();
       },
       checkpoint?.lease,

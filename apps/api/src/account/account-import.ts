@@ -20,11 +20,12 @@ import type {
 import { resolveBotAvatarSet } from "@rakazo/contracts";
 import { organicAvatarFamily, STOPPED_HELPER_RESULT } from "@rakazo/core";
 import { restoredAvatarColor } from "@rakazo/core/illustrated-avatar";
+import type { Prisma } from "@rakazo/db";
 import {
+  assertUserStorageAvailable,
   createRepos,
   createSpaceForMember,
   InvalidSpaceNameError,
-  Prisma,
   parseComputerMode,
   runAsSystem,
   runAsTenant,
@@ -41,12 +42,15 @@ import type { ArchiveEntry, ArchiveSink } from "./account-import-archive.js";
 import {
   ACCOUNT_IMPORT_LIMITS,
   AccountImportError,
+  importDate,
+  importJsonValue,
   invalidEntry,
   parseExecutables,
   parseManifest,
   RecordDecoder,
   readArchive,
   unreadable,
+  writeImportLine,
 } from "./account-import-archive.js";
 
 const MESSAGE_BATCH_SIZE = 500;
@@ -54,7 +58,10 @@ const MESSAGE_BATCH_SIZE = 500;
 const outOfOrder = () => new AccountImportError("The export's files are out of order.");
 const missingRecord = () => new AccountImportError("The export refers to a missing record.");
 
-export type AccountImportDeps = SpaceDeletionDeps & { maxArtifactBytes: number };
+export type AccountImportDeps = SpaceDeletionDeps & {
+  maxArtifactBytes: number;
+  userStorageLimitBytes?: number;
+};
 
 /**
  * Bots name pages inside their words as `[title](page:id)`, which whole-value ids miss. Any
@@ -189,6 +196,8 @@ class AccountImporter implements ArchiveSink {
   private chunks: Uint8Array[] = [];
   private records: RecordDecoder | null = null;
   private readonly repos;
+  /** Artifact bytes stored for this import but not inserted yet, so the next file counts them. */
+  private pendingArtifactBytes = 0;
 
   constructor(
     private readonly deps: AccountImportDeps,
@@ -403,7 +412,7 @@ class AccountImporter implements ArchiveSink {
             name: record.name,
             pinned: record.pinned,
             sectionId: space.optional(record.sectionId),
-            archivedAt: date(record.archivedAt),
+            archivedAt: importDate(record.archivedAt),
             createdAt: new Date(record.createdAt),
           },
         });
@@ -485,13 +494,13 @@ class AccountImporter implements ArchiveSink {
         newId();
         // Blocks may name records later in the file (artifacts), so messages wait for every id.
         space.messages ??= createWriteStream(space.messagesPath);
-        await writeLine(space.messages, `${JSON.stringify(record)}\n`);
+        await writeImportLine(space.messages, `${JSON.stringify(record)}\n`);
         return;
       }
       case "page": {
         space.pageVersions.set(record.id, 0);
         const pageId = newId();
-        const pinnedAt = date(record.pinnedAt);
+        const pinnedAt = importDate(record.pinnedAt);
         await prisma.page.create({
           data: {
             id: pageId,
@@ -661,7 +670,7 @@ class AccountImporter implements ArchiveSink {
                 : {}),
             },
             ...carriedRoutineModelPin(record),
-            watch: jsonValue(record.watch),
+            watch: importJsonValue(record.watch),
             endsAt: record.endsAt ? new Date(record.endsAt) : null,
             createdAt: new Date(record.createdAt),
           },
@@ -695,7 +704,7 @@ class AccountImporter implements ArchiveSink {
             name: record.name,
             description: record.description,
             content: record.content,
-            files: jsonValue(record.files),
+            files: importJsonValue(record.files),
             source: "user",
             allSpaces: false,
             createdAt: new Date(record.createdAt),
@@ -732,8 +741,8 @@ class AccountImporter implements ArchiveSink {
             createdByUserId: record.createdByExporter ? userId : null,
             createdAt: new Date(record.createdAt),
             updatedAt: new Date(record.updatedAt),
-            completedAt: date(record.completedAt),
-            archivedAt: date(record.archivedAt ?? null),
+            completedAt: importDate(record.completedAt),
+            archivedAt: importDate(record.archivedAt ?? null),
           },
         });
         return;
@@ -779,7 +788,7 @@ class AccountImporter implements ArchiveSink {
             pinned: record.pinned,
             position: record.position,
             sectionId: space.optional(record.sectionId),
-            archivedAt: date(record.archivedAt),
+            archivedAt: importDate(record.archivedAt),
             memoryScope: record.memoryScope,
             voiceId: record.voiceId,
             autoSpeak: record.autoSpeak,
@@ -879,6 +888,13 @@ class AccountImporter implements ArchiveSink {
     const artifact = space.artifacts.get(sourceId)!;
     const { record } = artifact;
     const botId = space.optional(record.botId) ?? undefined;
+    await assertUserStorageAvailable(
+      this.deps.prisma,
+      this.actor.userId,
+      this.deps.userStorageLimitBytes,
+      bytes.byteLength,
+      this.pendingArtifactBytes,
+    );
     const stored = await this.deps.artifacts.put(
       { name: record.name, mimeType: record.mimeType, bytes },
       space.context(botId),
@@ -888,6 +904,7 @@ class AccountImporter implements ArchiveSink {
       hash: createHash("sha256").update(bytes).digest("hex"),
       size: bytes.byteLength,
     };
+    this.pendingArtifactBytes += bytes.byteLength;
   }
 
   private async stageHomeFile(sourceBotId: string, relativePath: string, bytes: Uint8Array) {
@@ -952,28 +969,14 @@ class AccountImporter implements ArchiveSink {
       }
       if (rows.length) await this.deps.prisma.artifact.createMany({ data: rows });
     });
+    // Inserted rows are in the total the next check reads. Files dropped above were not inserted.
+    this.pendingArtifactBytes = 0;
     for (const [homeKey, staging] of space.homes)
       await this.deps.home.commit(homeKey, staging, space.context());
     this.finished.add(space.sourceId);
     this.current = null;
     await rm(space.tempDir, { recursive: true, force: true });
   }
-}
-
-function date(value: string | null): Date | null {
-  return value === null ? null : new Date(value);
-}
-
-function jsonValue(value: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull {
-  return value === null ? Prisma.DbNull : (value as Prisma.InputJsonValue);
-}
-
-async function writeLine(stream: WriteStream, line: string) {
-  if (stream.write(line)) return;
-  await new Promise<void>((resolve, reject) => {
-    stream.once("drain", resolve);
-    stream.once("error", reject);
-  });
 }
 
 export async function importAccount(

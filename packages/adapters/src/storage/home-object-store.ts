@@ -26,6 +26,7 @@ import {
 } from "./home-archive.js";
 import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
 import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-lock.js";
+import { counted } from "./home-object-stream.js";
 import type { AgentHomeRecords, MountedHomeCheckpoint, StoredHome } from "./home-records.js";
 import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion } from "./home-versions.js";
@@ -727,6 +728,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const key = objectKey(stored.storageId, revision);
     const index = teamEntries(key);
     const digest = createHash("sha256");
+    const stream = { bytes: 0 };
     const home = options.source ?? this.pathFor(botId);
     if (!base && !options.source && !options.recovery) await mkdir(home, { recursive: true });
     if ((base || options.recovery) && !options.source && !(await this.hasCache(botId)))
@@ -736,10 +738,17 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     signal?.throwIfAborted();
     await this.storage.put(
       key,
-      sealArtifact(
-        stored.key,
-        sealedId(stored.storageId, revision),
-        hashHomeArchive(packHome(home, this.limits, this.saveLimits, index.record), digest, signal),
+      counted(
+        sealArtifact(
+          stored.key,
+          sealedId(stored.storageId, revision),
+          hashHomeArchive(
+            packHome(home, this.limits, this.saveLimits, index.record),
+            digest,
+            signal,
+          ),
+        ),
+        stream,
       ),
     );
     if (signal?.aborted) {
@@ -778,6 +787,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
                 options.edit ? proposal : super.writeRevision(botId, proposal, !!options.recovery),
               checkpoint: options.checkpoint,
             },
+        stream.bytes,
       )
       .catch(async (error: unknown) => {
         if (error instanceof LeaseLostError) {

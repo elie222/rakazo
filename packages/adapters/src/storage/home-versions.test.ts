@@ -100,6 +100,7 @@ describe("restoreHomeVersion", () => {
       computerHomeVersion: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         createMany: vi.fn().mockResolvedValue({ count: 0 }),
+        findFirst: vi.fn().mockResolvedValue({ bytes: null }),
       },
     };
     return { $transaction: (work: (db: typeof tx) => unknown) => work(tx) } as never;
@@ -203,6 +204,7 @@ describe("restoreHomeVersion", () => {
         computerHomeVersion: {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           createMany: vi.fn().mockResolvedValue({ count: 0 }),
+          findFirst: vi.fn().mockResolvedValue({ bytes: 50n }),
         },
       };
       const db = { $transaction: (work: (db: typeof tx) => unknown) => work(tx) } as never;

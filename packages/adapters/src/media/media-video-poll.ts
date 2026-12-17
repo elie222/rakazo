@@ -34,6 +34,7 @@ export interface MediaVideoDeps extends MediaSourceDeps {
   events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
   artifacts?: ArtifactStore;
   maxUploadSizeBytes?: number;
+  userStorageLimitBytes?: number;
 }
 
 type MediaRun = { id: string; threadId: string; botId: string; userId: string; spaceId: string };
@@ -59,7 +60,10 @@ type Settled = "completed" | "failed";
 
 /** Attach a finished video to the run's chat and post it, once, with the job's completion. */
 export function mediaDelivery(
-  deps: Pick<MediaVideoDeps, "prisma" | "events" | "maxUploadSizeBytes"> & {
+  deps: Pick<
+    MediaVideoDeps,
+    "prisma" | "events" | "maxUploadSizeBytes" | "userStorageLimitBytes"
+  > & {
     artifacts: ArtifactStore;
   },
   run: MediaRun,
@@ -90,6 +94,7 @@ export function mediaDelivery(
           artifacts: deps.artifacts,
           maxUploadSizeBytes: deps.maxUploadSizeBytes,
           events: deps.events,
+          userStorageLimitBytes: deps.userStorageLimitBytes,
         },
         {
           spaceId: run.spaceId,
@@ -308,7 +313,8 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     // Still unfinished after the final check: report it failed.
     settled = await fail();
   // Still running, briefly locked by another check, or a provider error: try again later.
-  if (!settled) await scheduleMediaPoll(deps.jobs, job.id, job.createdAt);
+  // A storage-full video is already failed and its follow-up is queued; another check would miss it.
+  if (!settled && !wakeRunId) await scheduleMediaPoll(deps.jobs, job.id, job.createdAt);
   if (wakeRunId) await wakeRun(deps.jobs, wakeRunId);
 }
 

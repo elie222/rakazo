@@ -159,6 +159,7 @@ export async function recordHomeVersion(
   storageId: string,
   from: string | null,
   to: string,
+  sizes?: { previous: bigint | null; next: bigint | null },
 ): Promise<void> {
   await prisma.computerHomeVersion.createMany({
     data: [
@@ -169,10 +170,17 @@ export async function recordHomeVersion(
               storageId,
               revision: from,
               savedAt: computer.homeRevisionAt ?? computer.updatedAt,
+              bytes: sizes?.previous ?? null,
             },
           ]
         : []),
-      { computerId: computer.id, storageId, revision: to, savedAt: new Date() },
+      {
+        computerId: computer.id,
+        storageId,
+        revision: to,
+        savedAt: new Date(),
+        bytes: sizes?.next ?? null,
+      },
     ],
     skipDuplicates: true,
   });
@@ -245,6 +253,7 @@ export function restoreHomeVersion(
           restorePending: true,
           homeStorageId: true,
           homeStorageRevision: true,
+          homeStorageBytes: true,
           homeRevisionAt: true,
           updatedAt: true,
         },
@@ -262,6 +271,10 @@ export function restoreHomeVersion(
         data: { storageId },
       });
       if (locked.count !== 1) throw new HomeVersionNotFoundError();
+      const kept = await tx.computerHomeVersion.findFirst({
+        where: { computerId: computer.id, storageId, revision },
+        select: { bytes: true },
+      });
       if (current)
         await tx.computerHomeVersion.createMany({
           data: {
@@ -269,6 +282,7 @@ export function restoreHomeVersion(
             storageId,
             revision: current,
             savedAt: computer.homeRevisionAt ?? computer.updatedAt,
+            bytes: computer.homeStorageBytes,
           },
           skipDuplicates: true,
         });
@@ -284,6 +298,8 @@ export function restoreHomeVersion(
           homeStorageRevision: revision,
           homeRestoreId: randomUUID(),
           homeRevision: revision,
+          // A revision saved before sizes were recorded counts again on the next save.
+          homeStorageBytes: kept?.bytes ?? null,
           // A machine that kept its disk gets the restored files on its next start.
           restorePending: computer.restorePending || computer.providerRef !== null,
         },

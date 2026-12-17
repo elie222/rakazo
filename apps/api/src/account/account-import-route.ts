@@ -1,6 +1,7 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { ObjectStorageUnavailableError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { StorageFullError } from "@rakazo/core";
 import { publishRosterChange } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
@@ -66,6 +67,10 @@ export function mountAccountImportRoute(
       if (error instanceof ObjectStorageUnavailableError) {
         markExpectedFailure();
         return c.json({ error: error.message }, 503);
+      }
+      if (error instanceof StorageFullError) {
+        markExpectedFailure();
+        return c.json({ error: error.message }, 403);
       }
       getLogger().error("account import failed", error);
       return c.json({ error: "The import failed." }, 500);
