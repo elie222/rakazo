@@ -142,6 +142,8 @@ answer or **Decline**. A missed call shows **Call back** in the chat.
 A bot's call uses the same voice as the calls you start. With a live voice provider it is a live
 call: the bot speaks first, says why it is calling, and you can go on to ask it for other things.
 
+On iPhone, you may need to unlock the phone before a call can connect.
+
 ## Have a bot phone a business
 
 When phone calls are enabled on your server, a bot can phone US and Canadian businesses on your
