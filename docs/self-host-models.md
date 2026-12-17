@@ -173,6 +173,14 @@ RAKAZO_EMBEDDING_MODEL=text-embedding-3-large
 RAKAZO_EMBEDDING_BASE_URL=https://api.openai.com/v1
 ```
 
+For OpenRouter, set `RAKAZO_EMBEDDING_API_KEY` to an OpenRouter key and use
+the provider-qualified model ID. Review which upstream providers the key allows.
+
+```dotenv
+RAKAZO_EMBEDDING_MODEL=openai/text-embedding-3-large
+RAKAZO_EMBEDDING_BASE_URL=https://openrouter.ai/api/v1
+```
+
 Other OpenAI-compatible servers must support `POST /v1/embeddings` with batches of 32
 strings, indexed float vectors and up to 4,096 dimensions. The client sends raw text
 without model-specific retrieval prefixes. Check retrieval quality when switching models.
