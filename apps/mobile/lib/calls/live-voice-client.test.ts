@@ -192,6 +192,10 @@ describe("mobile live voice client", () => {
         );
         await vi.advanceTimersByTimeAsync(0);
         socket.onmessage?.({ data: JSON.stringify({ type: "ready" }) });
+        if (scenario === "greeting") {
+          socket.onmessage?.({ data: JSON.stringify({ type: "audio", payload: "AAAA" }) });
+          expect(fake.native.play).not.toHaveBeenCalled();
+        }
         await vi.advanceTimersByTimeAsync(0);
         await vi.advanceTimersByTimeAsync(5000);
         expect(fake.native.stop).not.toHaveBeenCalled();
@@ -220,6 +224,9 @@ describe("mobile live voice client", () => {
         else expect(onFallback).not.toHaveBeenCalled();
         client.close();
         expect(reportTiming).toHaveBeenCalledOnce();
+        if (scenario === "greeting") {
+          expect(reportTiming.mock.calls[0]?.[0]).toMatchObject({ firstAudioReceivedMs: 0 });
+        }
         if (scenario === "no frames" || scenario === "greeting") {
           expect(reportTiming.mock.calls[0]?.[0]).toMatchObject({ outcome: "no_audio" });
           expect(reportTiming.mock.calls[0]?.[0]).not.toHaveProperty("firstUploadMs");

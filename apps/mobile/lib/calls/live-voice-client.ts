@@ -317,8 +317,8 @@ export function startMobileLiveVoiceSession(
           void startNativeAudio();
           return;
         case "audio":
-          if (!audioStarted || !audio) return;
           timing?.mark("firstAudioReceivedMs");
+          if (!audioStarted || !audio) return;
           playing = true;
           audio.play(msg.payload);
           if (host.isActive()) host.onUpdate({ phase: "speaking" });
