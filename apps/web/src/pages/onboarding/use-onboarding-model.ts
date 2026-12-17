@@ -50,10 +50,12 @@ export type OnboardingModel = ReturnType<typeof useOnboardingModel>;
 export function useOnboardingModel({
   catalog,
   billingEnabled,
+  starterCredits,
   onConnected,
 }: {
   catalog: ModelCatalogEntry[];
   billingEnabled: boolean;
+  starterCredits: boolean;
   onConnected: () => void;
 }) {
   const { t } = useLingui();
@@ -64,12 +66,13 @@ export function useOnboardingModel({
   }>();
   const billing = refreshed?.previous === status ? refreshed.current : status;
   const [amount, setAmount] = useState<HeldCreditAmount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
-  const needsPlan = needsCreditPlan(billing);
+  const needsPlan = !starterCredits && needsCreditPlan(billing);
   const offerCredits =
-    billingEnabled &&
-    (!billing ||
-      (billing.canManage &&
-        (needsPlan ? billing.creditPurchasesEnabled : (billing.balanceUsd ?? 0) > 0)));
+    starterCredits ||
+    (billingEnabled &&
+      (!billing ||
+        (billing.canManage &&
+          (needsPlan ? billing.creditPurchasesEnabled : (billing.balanceUsd ?? 0) > 0))));
   const [providerAuth, setProviderAuth] = useState<ModelProviderAuth | undefined>();
   const [credits, setCredits] = useState(false);
   const [manualModelId, setManualModelId] = useState(false);
@@ -205,7 +208,7 @@ export function useOnboardingModel({
         ? [
             {
               value: CREDITS_OPTION,
-              label: needsPlan ? t`Rakazo credits` : t`AI included with Rakazo`,
+              label: t`Rakazo credits`,
             },
           ]
         : []),
@@ -230,7 +233,7 @@ export function useOnboardingModel({
       (option) => option.label,
     );
     return { main, rest };
-  }, [needsPlan, offerCredits, providers, t]);
+  }, [offerCredits, providers, t]);
   // Base UI Select.Value only resolves labels when Root gets `items`.
   const providerItems = useMemo(
     () => [...providerOptions.main, ...providerOptions.rest],
@@ -351,6 +354,8 @@ export function useOnboardingModel({
     amount,
     setAmount,
     offerCredits,
+    starterCredits,
+    continueWithCredits: starterCredits ? onConnected : () => funding.run(undefined),
     beginSelectedSubscriptionSignIn,
   };
 }
