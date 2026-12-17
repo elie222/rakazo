@@ -75,7 +75,7 @@ it("reads again on the server's signal, not while hidden or backing off, and sto
   const rpc = { pages: { readSource, followSource } } as unknown as RpcClient;
   let reader: ReturnType<typeof usePageSourceReader>;
   function Probe() {
-    reader = usePageSourceReader(rpc, { id: "p1", version: 1 });
+    reader = usePageSourceReader(rpc, { id: "p1", version: 1, viewerSpaceId: "original" });
     return null;
   }
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -96,6 +96,9 @@ it("reads again on the server's signal, not while hidden or backing off, and sto
     });
     // One follow per source, and the page's own first read is not a signal.
     expect(followed).toBe(1);
+    const bound = expect.objectContaining({ context: { spaceId: "original" } });
+    expect(followSource).toHaveBeenCalledWith(expect.anything(), bound);
+    expect(readSource).toHaveBeenCalledWith(expect.anything(), bound);
     expect(readSource).toHaveBeenCalledTimes(2);
 
     vi.setSystemTime(Date.now() + 60_000);

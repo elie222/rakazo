@@ -27,7 +27,11 @@ import { Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
-import { collectionRecordTitle, formatFieldValue } from "../../components/views/record-format";
+import {
+  collectionRecordTitle,
+  fieldDateKey,
+  formatFieldValue,
+} from "../../components/views/record-format";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
 export function CreateCollectionDialog({
@@ -130,6 +134,10 @@ export function CreateRecordDialog({
   const { t } = useLingui();
   const [values, setValues] = useState<Record<string, unknown>>({});
 
+  useEffect(() => {
+    if (!open) setValues({});
+  }, [open]);
+
   const save = useSave({
     save: async (_: undefined, client) => {
       await client.collections.records.save({
@@ -140,7 +148,6 @@ export function CreateRecordDialog({
     failed: t`Could not save record`,
     onSaved: () => {
       toast.success(t`Saved`);
-      setValues({});
       onOpenChange(false);
       onSaved();
     },
@@ -291,13 +298,14 @@ function RecordFieldEditor({
       </Field>
     );
   }
+  const day = field.type === "date" && typeof value === "string" ? fieldDateKey(value) : null;
   return (
     <Field>
       <FieldLabel htmlFor={id}>{field.name}</FieldLabel>
       <Input
         id={id}
         type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
-        value={value === undefined || value === null ? "" : String(value)}
+        value={value === undefined || value === null ? "" : (day ?? String(value))}
         onChange={(e) =>
           onChange(
             field.type === "number"
@@ -383,7 +391,7 @@ export function RecordDetailSheet({
     },
   });
 
-  const title = collectionRecordTitle(collection.fields, record);
+  const title = collectionRecordTitle(collection.fields, record, t`Untitled`);
   const displayFields = collection.fields.filter((f) => f.type !== "relation");
   const relations = relationsQuery.data ?? [];
   const activities = activitiesQuery.data ?? [];
@@ -419,7 +427,7 @@ export function RecordDetailSheet({
             <div className="flex flex-col gap-5">
               <dl className="divide-y divide-border rounded-xl border border-border bg-card">
                 {displayFields.map((field) => {
-                  const formatted = formatFieldValue(field, record.values[field.id]);
+                  const formatted = formatFieldValue(field, record.values[field.id], t`Yes`, t`No`);
                   return (
                     <div
                       key={field.id}

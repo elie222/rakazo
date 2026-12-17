@@ -7,6 +7,7 @@ import {
   BOT_NAME_MAX_LENGTH,
   hasLab,
   memberLimits,
+  parseWardrobe,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
@@ -27,9 +28,11 @@ import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
 import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { AvatarPackPicker } from "../components/bots/avatar-pack-picker";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
+import { BotSharing } from "../components/bots/bot-sharing";
 import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
@@ -55,6 +58,7 @@ import { loadSpeechRate, speechRate } from "../lib/calls/speech-rate-preference"
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../lib/computers/computer";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
+import { connectableCliChoices, connectableCliHref } from "../lib/models/model-connection-request";
 import { native, useMobileTokens } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { formRead, rpcQuery, useSave } from "../lib/query/query";
@@ -216,11 +220,13 @@ function BotSettings() {
     selectedModel,
     shownKey,
     choices: modelChoices,
+    connectableCliProviders,
     thinkingLevels: thinkingOptions,
     defaultThinkingLevel,
     pickedModelKey,
     savedThinkingLevel,
   } = modelState;
+  const connectChoices = connectableCliChoices(connectableCliProviders);
 
   const lockedModel = memberLimits(useScreenQuery(rpcQuery("spacePolicy/get")).data).model;
   const lockedModelLabel = lockedModel
@@ -241,6 +247,15 @@ function BotSettings() {
   }, [focus]);
 
   function selectModel(key: string) {
+    const connectChoice = connectChoices.find((choice) => choice.key === key);
+    if (connectChoice) {
+      const href = connectableCliHref(connectChoice, {
+        needsModel: me?.needsModel,
+        credentialCount: credentials.length,
+      });
+      if (href) router.push(href);
+      return;
+    }
     const saved = pickedModelKey(key);
     if (saved === undefined) return;
     setModelKey(saved);
@@ -515,6 +530,8 @@ function BotSettings() {
   );
 
   const canEdit = bot?.canEdit ?? true;
+  const visibleModelChoices =
+    canEdit && connectChoices.length ? [...modelChoices, ...connectChoices] : modelChoices;
   return (
     <>
       <Stack.Screen options={glassHeaderOptions(t`Chat settings`)} />
@@ -646,13 +663,13 @@ function BotSettings() {
                 />
               ) : (
                 <MenuPicker
-                  choices={modelChoices}
+                  choices={visibleModelChoices}
                   label={t`Model`}
                   showLabel={false}
                   onChange={selectModel}
                   disabled={!canEdit}
                   onPress={
-                    modelChoices.length > MODEL_SEARCH_THRESHOLD
+                    canEdit && visibleModelChoices.length > MODEL_SEARCH_THRESHOLD
                       ? () =>
                           router.push({
                             pathname: "/bot-model",
@@ -719,6 +736,14 @@ function BotSettings() {
                   value={conversationMode.value}
                 />
               </SettingsGroup>
+            ) : null}
+            {bot?.canManageAccess ? (
+              <BotSharing
+                key={bot.conversationMode}
+                botId={botId}
+                privateChats={conversationMode.value === "private"}
+                onFailed={saveFailed}
+              />
             ) : null}
             {changed?.readAloud || deviceVoiceEnabled ? (
               <SettingsGroup label={t`Voice`}>
@@ -921,6 +946,11 @@ function BotSettings() {
             style={{ backgroundColor: tokens.background }}
           >
             <NativeActionButton label={t`Done`} onPress={() => setAvatarOpen(false)} />
+            {bot ? (
+              <View style={{ alignItems: "center" }}>
+                <BotAvatar color={color} avatarSet={avatarSet} identity={bot.id} size={92} />
+              </View>
+            ) : null}
             {bot && botLookState(color).photo ? (
               <Pressable
                 accessibilityRole="button"
@@ -932,18 +962,15 @@ function BotSettings() {
                 </Text>
               </Pressable>
             ) : null}
-            <MenuPicker
+            <AvatarPackPicker
               label={t`Icon set`}
-              choices={[
-                { key: "organic", label: t`Original` },
-                { key: "rakazo", label: t`Rakazo` },
-              ]}
               value={avatarSet}
               onChange={(next) => {
-                setAvatarSet(resolveBotAvatarSet(next));
-                setColor((current) => botLookState(current).color);
+                setAvatarSet(next);
+                setColor((current) =>
+                  parseWardrobe(current) ? current : botLookState(current).color,
+                );
               }}
-              plain
             />
             {bot ? (
               <BotLookPicker

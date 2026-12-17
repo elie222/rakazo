@@ -281,6 +281,11 @@ it("signs in after saving a client even when the list cannot be read again", asy
   await act(async () => clientId.form!.requestSubmit());
 
   expect(api.mcp.servers.update).toHaveBeenCalledOnce();
-  expect(connectMcpOauth).toHaveBeenCalledWith("mcp-1", "space-1");
+  expect(connectMcpOauth).toHaveBeenCalledWith(
+    "mcp-1",
+    "space-1",
+    undefined,
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
   expect(host.querySelector('[data-testid="mcp-oauth-client-setup"]')).toBeNull();
 });

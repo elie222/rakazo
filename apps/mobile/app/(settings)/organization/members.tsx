@@ -130,14 +130,18 @@ export default function OrganizationMembersScreen() {
   }
 
   function confirmRemove(member: OrganizationMember, label: string) {
-    Alert.alert(t`Remove ${ph({ name: label })}?`, t`Spaces only they use pass to you.`, [
-      { text: t`Cancel`, style: "cancel" },
-      {
-        text: t`Remove`,
-        style: "destructive",
-        onPress: () => change.run({ kind: "remove", member }),
-      },
-    ]);
+    Alert.alert(
+      t`Remove ${ph({ name: label })}?`,
+      t`They lose access to all spaces in this organization. Any spaces they own pass to another member or to you.`,
+      [
+        { text: t`Cancel`, style: "cancel" },
+        {
+          text: t`Remove`,
+          style: "destructive",
+          onPress: () => change.run({ kind: "remove", member }),
+        },
+      ],
+    );
   }
 
   const canManage = members?.canManage === true;
@@ -231,7 +235,7 @@ export default function OrganizationMembersScreen() {
                 <SettingsRow
                   title={display.label}
                   detail={display.label === member.email ? undefined : member.email}
-                  value={member.role === "admin" ? t`Admin` : undefined}
+                  value={member.guest ? t`Guest` : member.role === "admin" ? t`Admin` : undefined}
                   accessibilityActions={[
                     ...(member.roleChangeable ? [{ name: "role", label: roleTitle }] : []),
                     { name: "remove", label: t`Remove` },

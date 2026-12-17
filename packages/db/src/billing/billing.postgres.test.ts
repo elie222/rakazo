@@ -103,11 +103,13 @@ describePostgres("billing accounts (PostgreSQL)", () => {
   });
 
   it("overwrites the snapshot idempotently and records the first subscription and payment once", async () => {
-    await expect(syncBillingSnapshot(prisma, "cus_unknown", async () => snapshot)).resolves.toBe(
-      false,
-    );
+    await expect(
+      syncBillingSnapshot(prisma, "cus_unknown", async () => snapshot),
+    ).resolves.toBeNull();
 
-    await expect(syncBillingSnapshot(prisma, customerId, async () => snapshot)).resolves.toBe(true);
+    await expect(
+      syncBillingSnapshot(prisma, customerId, async () => snapshot),
+    ).resolves.toMatchObject({ applied: true });
     const first = await billingAccountForOrganization(prisma, organizationId);
     expect(first).toMatchObject({ status: "trialing", seats: 2, subscriptionItemId: "si_1" });
     expect(first?.subscribedAt).toBeInstanceOf(Date);

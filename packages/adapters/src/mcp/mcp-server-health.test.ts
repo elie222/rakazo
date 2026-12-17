@@ -92,9 +92,7 @@ describe("recordMcpServerHealth", () => {
     installLogger(createLogger({ service: "rakazo", level: "info", sinks: [sink] }));
     const { prisma } = fakePrisma(vi.fn().mockRejectedValue(new Error("db down")));
 
-    await expect(
-      recordMcpServerHealth(prisma, "server-1", { status: "ok" }),
-    ).resolves.toBeUndefined();
+    await expect(recordMcpServerHealth(prisma, "server-1", { status: "ok" })).resolves.toBe(false);
 
     expect(sink.events.some((event) => event.message === "mcp server health write failed")).toBe(
       true,

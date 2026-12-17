@@ -1533,7 +1533,7 @@ describe("Pi connector tool dispatch", () => {
     expect(prepare({ shared: true, operations })).toEqual({ shared: true, operations });
   });
 
-  it("runs schedule tools, remember and request_secret sequentially", async () => {
+  it("runs schedule tools, remember, request_secret and actions that ask first sequentially", async () => {
     const executeTool = vi.fn(async () => ({ ok: true }));
     const runtime = new PiAgentRuntime();
 
@@ -1550,6 +1550,7 @@ describe("Pi connector tool dispatch", () => {
           scheduleListTool,
           scheduleCancelTool,
           destinationTool,
+          { ...destinationTool, name: "destination_list" },
           builtinAgentTools.find((tool) => tool.name === "remember")!,
           builtinAgentTools.find((tool) => tool.name === "request_secret")!,
           builtinAgentTools.find((tool) => tool.name === "computer_act")!,
@@ -1584,7 +1585,8 @@ describe("Pi connector tool dispatch", () => {
     // Page and desktop actions can change the page a sibling page action would type into.
     expect(modes.get("computer_act")).toBe("sequential");
     expect(modes.get("browser_act")).toBe("sequential");
-    expect(modes.get("destination_write")).toBe("default");
+    expect(modes.get("destination_write")).toBe("sequential");
+    expect(modes.get("destination_list")).toBe("default");
   });
 
   it("does not claim a tool-only turn finished work the model never described", async () => {

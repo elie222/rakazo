@@ -15,8 +15,6 @@ class FakeImage {
   }
 }
 
-const settle = () => flush();
-
 beforeEach(() => {
   loads = [];
   failLoad = false;
@@ -42,7 +40,7 @@ describe("notificationIcon", () => {
     const bot = { id: "drawn", color: "#3366ff" };
     prepareNotificationIcons([bot]);
     expect(notificationIcon(bot)).toBeUndefined();
-    await settle();
+    await flush();
     prepareNotificationIcons([bot]);
     expect(notificationIcon(bot)).toBe("data:image/png;base64,cG5n");
     expect(loads).toHaveLength(1);
@@ -52,6 +50,7 @@ describe("notificationIcon", () => {
     const edited = { ...bot, avatarSet: "rakazo" };
     expect(notificationIcon(edited)).toBeUndefined();
     prepareNotificationIcons([edited]);
+    await flush();
     expect(loads).toHaveLength(2);
   });
 
@@ -73,14 +72,18 @@ describe("notificationIcon", () => {
     failLoad = true;
     const broken = { id: "broken-load", color: "#3366ff" };
     prepareNotificationIcons([broken]);
-    await settle();
+    await flush();
     expect(notificationIcon(broken)).toBeUndefined();
 
     failLoad = false;
+    prepareNotificationIcons([broken]);
+    await flush();
+    expect(notificationIcon(broken)).toBe("data:image/png;base64,cG5n");
+
     context = null;
     const noCanvas = { id: "no-canvas", color: "#3366ff" };
     prepareNotificationIcons([noCanvas]);
-    await settle();
+    await flush();
     expect(notificationIcon(noCanvas)).toBeUndefined();
   });
 });

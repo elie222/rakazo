@@ -1,7 +1,13 @@
 import type { AgentHomeStore, SandboxProvider } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
 import type { Actor, Bot, ComputerMode } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, stoppedComputer } from "@rakazo/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  ClientError,
+  computerUsingRuns,
+  controlAfterPause,
+  stoppedComputer,
+} from "@rakazo/core";
 import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeBot,
@@ -74,18 +80,25 @@ export async function switchBotComputer(
     if (bot.computer.scope === "dedicated" && bot.computer.providerRef) {
       const context = createAdapterContext(actor, bot.id, "computer.switch");
       const ref = toComputerRef(bot.computer);
-      if (bot.computer.state === "running") {
-        await checkpointAndStopComputer(deps, bot.computer, ref, context);
-      }
+      const reason =
+        bot.computer.state === "running"
+          ? await checkpointAndStopComputer(deps, bot.computer, ref, context)
+          : null;
       await expireComputerExecutionLeases(deps.prisma, {
         computerId: bot.computer.id,
         botId: bot.id,
       });
       await deps.prisma.computer.update({
         where: { id: bot.computer.id },
-        data: stoppedComputer({ machine: "kept", control: "release" }),
+        data:
+          reason === "stopped"
+            ? stoppedComputer({ machine: "kept", control: "release" })
+            : {
+                ...stoppedComputer({ machine: "kept", control: "keep" }),
+                ...controlAfterPause(bot.computer.controlLeaseId),
+              },
       });
-      await recordComputerRunEnd(deps.prisma, bot.computer, "stopped");
+      if (reason) await recordComputerRunEnd(deps.prisma, bot.computer, reason);
       await endTeachingWithLease(deps, actor.spaceId, bot.computer.controlLeaseId);
     }
     return { bot: await deps.repos.setBotComputer(actor, bot.id, mode), switched: true };

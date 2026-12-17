@@ -29,6 +29,7 @@ import { useSave } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
+import { AvatarDownloadMenu } from "./avatar-download-menu";
 import { BotLookPicker } from "./avatar-studio-popover";
 
 export interface CreateBotDialogInput {
@@ -87,6 +88,7 @@ export function CreateBotDialog({
     setLook((current) => reseedBotLook(current, targetBots));
   }, [spaceId, targetBots]);
   const identity = newBotPreviewIdentity(avatarSet, look);
+  const appearance = newBotLookInput(avatarSet, look);
   // Creating the bot closes this dialog, so a success keeps it held.
   const save = useSave({ save: onCreate, closesScreen: true });
   const submitting = save.pending;
@@ -98,7 +100,7 @@ export function CreateBotDialog({
     if (!trimmed || submitting || botsLocked) return;
     save.run({
       name: trimmed,
-      ...newBotLookInput(avatarSet, look),
+      ...appearance,
       ...(spaceId && spaceId !== currentSpaceId ? { spaceId } : {}),
     });
   }
@@ -114,7 +116,7 @@ export function CreateBotDialog({
         showCloseButton={false}
         aria-describedby={undefined}
         initialFocus={nameRef}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-md"
         data-testid="create-bot-dialog"
       >
         <form
@@ -130,7 +132,14 @@ export function CreateBotDialog({
             </DialogTitle>
           </DialogHeader>
           <div className="flex justify-center py-2">
-            <BotAvatar color={look.color} identity={identity} size={96} avatarSet={avatarSet} />
+            <AvatarDownloadMenu name={name}>
+              <BotAvatar
+                color={appearance.color}
+                identity={identity}
+                size={96}
+                avatarSet={avatarSet}
+              />
+            </AvatarDownloadMenu>
           </div>
           {spaces.length > 1 ? (
             <Field>
@@ -165,7 +174,7 @@ export function CreateBotDialog({
             </p>
           ) : null}
           <BotLookPicker
-            value={look.color}
+            value={appearance.color}
             identity={identity}
             organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
             avatarSet={avatarSet}

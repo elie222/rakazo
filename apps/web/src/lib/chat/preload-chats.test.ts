@@ -103,4 +103,233 @@ describe("preload-chats", () => {
     ]);
     expect(fetched).toHaveLength(PRELOADED_CHATS);
   });
+
+  it.each([
+    [1, 95, undefined],
+    [2, 95, undefined],
+    [1, 99, 99],
+  ] as const)(
+    "after dismissing 95 percent, cursor %i and reading %i yield warning %s",
+    async (cursor, reading, expectedWarning) => {
+      const pending = deferred<ThreadSnapshot>();
+      const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+      const queries = fakeQueries(`space-disk-${cursor}-${reading}`);
+      const target = { botId: "bot-1" };
+      const key = queries.threads.get.queryKey({ input: target });
+      const initial = {
+        ...snap(target),
+        computer: { botId: target.botId, diskFullPercent: 95 },
+      } as ThreadSnapshot;
+      queryClient.setQueryData(key, initial);
+      const prefetched = prefetchThread(queries, rpc, target);
+      const dismissed = {
+        ...initial,
+        computer: { ...initial.computer!, diskFullPercent: undefined },
+      };
+      queryClient.setQueryData(key, dismissed);
+      const joined = takeInflightThread(key);
+      pending.resolve({
+        ...initial,
+        cursor,
+        computer: { ...initial.computer!, diskFullPercent: reading },
+      });
+      const expected = {
+        ...initial,
+        cursor,
+        computer: { ...initial.computer!, diskFullPercent: expectedWarning },
+      };
+      await expect(joined).resolves.toEqual(expected);
+      await expect(prefetched).resolves.toEqual(expected);
+      expect(queryClient.getQueryData(key)).toEqual(expected);
+    },
+  );
+
+  it("keeps a newly provisioned computer when a pending read returns the placeholder", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-provision");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const initial = {
+      ...snap(target),
+      computer: { ...target, state: "stopped" },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, initial);
+    const prefetched = prefetchThread(queries, rpc, target);
+    const joined = takeInflightThread(key);
+    const provisioned = {
+      ...initial,
+      computer: { ...target, state: "running", computerId: "computer-1" },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, provisioned);
+    pending.resolve(initial);
+    await expect(joined).resolves.toEqual(provisioned);
+    await expect(prefetched).resolves.toEqual(provisioned);
+    expect(queryClient.getQueryData(key)).toEqual(provisioned);
+  });
+
+  it("accepts a remote disk dismissal without reviving a stopped run in an idle chat", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-idle");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const initial = {
+      ...snap(target),
+      computer: { ...target, diskFullPercent: 95, busyBotName: null },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, initial);
+    const prefetched = prefetchThread(queries, rpc, target);
+    queryClient.setQueryData(key, { ...initial, cursor: 10 });
+    pending.resolve({
+      ...initial,
+      cursor: 4,
+      computer: { ...target, busyBotName: "Scout" },
+    } as ThreadSnapshot);
+    await expect(prefetched).resolves.toEqual({
+      ...initial,
+      cursor: 10,
+      computer: { ...target, busyBotName: null },
+    });
+  });
+
+  it("combines a live computer wake with a disk warning dismissed elsewhere", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-wake");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const initial = {
+      ...snap(target),
+      computer: { ...target, state: "suspended", diskFullPercent: 95 },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, initial);
+    const prefetched = prefetchThread(queries, rpc, target);
+    queryClient.setQueryData(key, {
+      ...initial,
+      computer: { ...initial.computer!, state: "running" },
+    });
+    pending.resolve({ ...initial, computer: { ...target, state: "suspended" } } as ThreadSnapshot);
+    await expect(prefetched).resolves.toEqual({
+      ...initial,
+      computer: { ...target, state: "running" },
+    });
+  });
+
+  it("keeps the owner with a replacement lease when prefetch saw the gap between leases", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-lease");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const owner = { ...target, controlHolder: "user", controlBotId: target.botId };
+    const initial = {
+      ...snap(target),
+      computer: { ...owner, controlLeaseId: "first" },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, initial);
+    const prefetched = prefetchThread(queries, rpc, target);
+    const replacement = {
+      ...initial,
+      computer: { ...owner, controlLeaseId: "second" },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, replacement);
+    pending.resolve({
+      ...initial,
+      computer: { ...target, controlHolder: "none", controlBotId: null },
+    } as ThreadSnapshot);
+    await expect(prefetched).resolves.toEqual(replacement);
+  });
+
+  it.each([2, 3])(
+    "keeps a takeover request until a newer response answers it (cursor %i)",
+    async (cursor) => {
+      const pending = deferred<ThreadSnapshot>();
+      const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+      const queries = fakeQueries(`space-takeover-${cursor}`);
+      const target = { botId: "bot-1" };
+      const key = queries.threads.get.queryKey({ input: target });
+      const initial = {
+        ...snap(target),
+        run: { id: "r1", status: "running" },
+        computer: { busyBotName: "Scout", takeoverRequested: false },
+      } as ThreadSnapshot;
+      queryClient.setQueryData(key, initial);
+      const prefetched = prefetchThread(queries, rpc, target);
+      const waiting = {
+        ...initial,
+        cursor: 2,
+        run: { id: "r1", status: "waiting_takeover" },
+        computer: { busyBotName: null, takeoverRequested: true },
+      } as ThreadSnapshot;
+      queryClient.setQueryData(key, waiting);
+      const response = { ...initial, cursor };
+      pending.resolve(response);
+      await expect(prefetched).resolves.toEqual(cursor === 2 ? waiting : response);
+    },
+  );
+
+  it("fills in the run for newer progress when a chat joins a slow prefetch", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-progress");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const prefetched = prefetchThread(queries, rpc, target);
+    const joined = takeInflightThread(key);
+    const messages = [{ id: "progress:r1", runId: "r1" }];
+    queryClient.setQueryData(key, { ...snap(target), cursor: 10, messages } as ThreadSnapshot);
+    const run = { id: "r1", status: "running" };
+    const computer = { busyBotName: "Scout" };
+    pending.resolve({ ...snap(target), cursor: 4, run, computer } as ThreadSnapshot);
+    const expected = { cursor: 10, messages, run, computer };
+    await expect(joined).resolves.toMatchObject(expected);
+    await expect(prefetched).resolves.toBe(queryClient.getQueryData(key));
+  });
+
+  it("refreshes unchanged computer status when only the transcript advanced", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-busy");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const run = { id: "r1", status: "running" };
+    const initial = { ...snap(target), run, computer: { busyBotName: null } } as ThreadSnapshot;
+    queryClient.setQueryData(key, initial);
+    const prefetched = prefetchThread(queries, rpc, target);
+    queryClient.setQueryData(key, { ...initial, cursor: 10 });
+    const computer = { busyBotName: "Scout" };
+    pending.resolve({ ...initial, cursor: 4, computer } as ThreadSnapshot);
+    await expect(prefetched).resolves.toMatchObject({ cursor: 10, computer });
+  });
+
+  it("preserves a newer cached snapshot when a slower prefetch resolves with an older cursor", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: vi.fn(() => pending.promise) } } as unknown as RpcClient;
+    const queries = fakeQueries("space-stale");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+
+    const prefetched = prefetchThread(queries, rpc, target);
+    const joined = takeInflightThread(key);
+    const run = { id: "r1", status: "running" };
+    const newer = {
+      ...snap(target),
+      cursor: 10,
+      run,
+      computer: { busyBotName: "Scout" },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, newer);
+
+    pending.resolve({
+      ...snap(target),
+      cursor: 4,
+      run,
+      computer: { busyBotName: null },
+    } as ThreadSnapshot);
+    await expect(prefetched).resolves.toBe(newer);
+    await expect(joined).resolves.toBe(newer);
+
+    expect(queryClient.getQueryData(key)).toBe(newer);
+  });
 });

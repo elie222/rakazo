@@ -43,6 +43,7 @@ import {
 import { matchesIfNoneMatch } from "../http/conditional-request.js";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
+import { lockPointUpload } from "../threads/point-chat.js";
 
 function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
   const inferredType = inferAttachmentMimeType(name, mimeType);
@@ -95,15 +96,15 @@ export async function createOwnedArtifactStream(
     bytes: AsyncIterable<Uint8Array>;
     clientNonce?: string;
     expectedThreadId?: string;
+    pointSource?: boolean;
     signal: AbortSignal;
   },
 ) {
-  // A file sent to a private bot belongs to the sender's own chat with it.
   const memberUserId = input.groupId
     ? null
     : await privateMemberFor(deps.prisma, actor, input.botId);
   const replayed = await findReplayedArtifact(deps.prisma, actor, input, memberUserId);
-  if (replayed) return createdArtifact(replayed);
+  if (replayed) return { ...createdArtifact(replayed), replayed: true };
   const mimeType = resolveOwnedAttachmentMimeType(input.name, input.mimeType);
   const storedName = attachmentStoredName(input.name, mimeType);
   const context = {
@@ -311,6 +312,7 @@ async function persistOwnedArtifactRow(
     mimeType: string;
     clientNonce?: string;
     expectedThreadId?: string;
+    pointSource?: boolean;
     standalone?: boolean;
   },
   stored: { storageKey: string; size: number; hash: string },
@@ -327,12 +329,10 @@ async function persistOwnedArtifactRow(
       name: input.name,
     },
     async (tx, { rootArtifactId, version }) => {
-      // The bot may have switched between shared and private chats while the bytes were stored:
-      // the file is refused rather than shown to a different audience than the one it was sent to.
+      if (input.pointSource) await lockPointUpload(tx, actor, input, memberUserId);
       if (!input.groupId && (await lockedPrivateMember(tx, actor, input.botId)) !== memberUserId)
         throw new ChatMovedError();
-      // The chat the sender saw must still be the one whose audience the file gets.
-      if (input.expectedThreadId) {
+      if (!input.pointSource && input.expectedThreadId) {
         const shown = await tx.thread.findUnique({
           where: { id: input.expectedThreadId },
           select: { memberUserId: true },
@@ -355,7 +355,7 @@ async function persistOwnedArtifactRow(
           size: stored.size,
           hash: stored.hash,
           storageKey: stored.storageKey,
-          ...(input.standalone
+          ...(input.standalone || input.pointSource
             ? { rootArtifactId: null, version: 1, standalone: true }
             : { rootArtifactId, version }),
           clientNonce: input.clientNonce,
@@ -368,7 +368,7 @@ async function persistOwnedArtifactRow(
     throw error;
   });
   if (replay) await deps.artifacts.remove(stored.storageKey, context).catch(() => undefined);
-  return createdArtifact(row);
+  return replay ? { ...createdArtifact(row), replayed: true } : createdArtifact(row);
 }
 
 export async function privateMemberFor(
@@ -786,6 +786,7 @@ export async function deleteArtifactFamily(
   const rootId = anchor.rootArtifactId ?? anchor.id;
   for (;;) {
     const members = await deps.prisma.artifact.findMany({
+      take: 2, // One child even if the root comes first. Recheck visibility after each removal.
       where: {
         spaceId: actor.spaceId,
         AND: visibility,
@@ -793,15 +794,14 @@ export async function deleteArtifactFamily(
       },
       select: { id: true, storageKey: true, botId: true },
     });
-    if (members.length === 0) return { ok: true as const };
     const child = members.find((row) => row.id !== rootId);
     if (child) {
       await removeArtifactBlob(deps.artifacts, actor, child);
       await deleteArtifactRowIfPresent(deps.prisma, child.id);
       continue;
     }
-    const root = members.find((row) => row.id === rootId);
-    if (!root) throw new IsolationError();
+    const [root] = members;
+    if (!root) return { ok: true as const };
     const outcome = await deleteArtifactRootIfChildless(deps, actor, root);
     if (outcome === "has-child") continue;
     return { ok: true as const };

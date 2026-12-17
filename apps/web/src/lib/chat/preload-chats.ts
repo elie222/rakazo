@@ -1,4 +1,5 @@
 import type { ThreadSnapshot } from "@rakazo/contracts";
+import { reconcileRefreshedThread, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useCallback, useEffect, useRef } from "react";
 import type { ChatTarget, SpaceQueries } from "../query/query";
@@ -34,24 +35,7 @@ export function takeInflightThread(
   signal?: AbortSignal,
 ): Promise<ThreadSnapshot> | undefined {
   const pending = inflightThreads.get(inflightKey(queryKey));
-  if (!pending) return undefined;
-  if (!signal) return pending;
-  if (signal.aborted)
-    return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-  return new Promise<ThreadSnapshot>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-    signal.addEventListener("abort", onAbort, { once: true });
-    pending.then(
-      (snap) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(snap);
-      },
-      (error) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
+  return pending && withAbort(pending, signal);
 }
 
 /** Prefetch a chat's snapshot into the query cache; concurrent callers share one request. */
@@ -72,10 +56,28 @@ export function prefetchThread(
   return bestEffort(
     "prefetch thread snapshot",
     sharedInflight(inflightThreads, key, async () => {
+      const initial = queryClient.getQueryData<ThreadSnapshot>(queryKey);
       const snap = await rpc.threads.get(target, signal ? { signal } : undefined);
-      queryClient.setQueryData(queryKey, snap);
+      // Cold prefetches need no merge. Read the latest cache again after the import.
+      const updates = !queryClient.getQueryData<ThreadSnapshot>(queryKey)?.computer
+        ? undefined
+        : await bestEffort("load computer updates", import("@rakazo/core/reconcile-prefetch"));
+      const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
+        if (!existing || existing.threadId !== snap.threadId) return snap;
+        const inputs = updates?.withComputerUpdates(initial, existing, snap);
+        // Progress can arrive before the request that carries the corresponding run record.
+        const { snapshot, computer } = reconcileRefreshedThread(
+          existing,
+          inputs?.refreshed ?? snap,
+          inputs?.local ?? existing.computer ?? null,
+        );
+        return (snapshot.computer ?? null) === computer
+          ? snapshot
+          : { ...snapshot, computer: computer ?? undefined };
+      });
       cachedAt.set(key, Date.now());
-      return snap;
+      // A chat opened during the fetch shares this result and writes it back to the cache.
+      return latest ?? snap;
     }),
   );
 }

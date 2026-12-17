@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { ClientError } from "@rakazo/core";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { WebContents } from "electron";
 import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
@@ -24,6 +25,7 @@ type Handlers = ReturnType<typeof createSsoHandlers>;
 type Page = ReturnType<typeof fakePage>;
 
 function fakePage(url = `${ORIGIN}/sign-in`) {
+  const get = vi.fn<() => Promise<Record<string, unknown>[]>>(async () => []);
   const set = vi.fn<(cookie: Record<string, unknown>) => Promise<void>>(async () => undefined);
   const remove = vi.fn<(url: string, name: string) => Promise<void>>(async () => undefined);
   const send = vi.fn();
@@ -31,9 +33,10 @@ function fakePage(url = `${ORIGIN}/sign-in`) {
   const webContents = Object.assign(new EventEmitter(), {
     send,
     isDestroyed,
-    session: { cookies: { set, remove } },
+    session: { cookies: { get, set, remove } },
   }) as unknown as WebContents & { send: typeof send };
   return {
+    get,
     set,
     remove,
     send,
@@ -125,6 +128,24 @@ describe("cookieChangeFrom", () => {
   it("ignores a line that names no cookie", () => {
     expect(cookieChangeFrom("")).toBeNull();
     expect(cookieChangeFrom("=v; Path=/")).toBeNull();
+    expect(cookieChangeFrom("   =v; Path=/")).toBeNull();
+  });
+
+  it("ignores non-numeric Max-Age instead of treating the cookie as removed", () => {
+    expect(cookieChangeFrom("better-auth.session_token=v; Max-Age=abc; Path=/")).toMatchObject({
+      set: { name: "better-auth.session_token", value: "v", expirationDate: undefined },
+    });
+    expect(
+      cookieChangeFrom(
+        "better-auth.session_token=v; Max-Age=invalid; Expires=Fri, 01 Jan 2100 00:00:00 GMT",
+      ),
+    ).toMatchObject({
+      set: {
+        name: "better-auth.session_token",
+        value: "v",
+        expirationDate: Date.parse("Fri, 01 Jan 2100 00:00:00 GMT") / 1000,
+      },
+    });
   });
 });
 
@@ -218,9 +239,28 @@ describe("desktop SSO through the browser", () => {
       httpOnly: true,
       sameSite: "lax",
     });
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
+    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
       nonce,
+      signedIn: true,
       url: RETURN,
+    });
+  });
+
+  it("installs the session even if the callback notification fails", async () => {
+    const { handlers } = signedIn();
+    const page = fakePage();
+    const nonce = await prepareAndOpen(handlers, page);
+    page.send.mockImplementationOnce(() => {
+      throw new Error("IPC unavailable");
+    });
+    const returnTo = `${RETURN}?error=installation_declined`;
+    await handlers.complete(link(nonce, { code: "code_1", returnTo }));
+    expect(page.set).toHaveBeenCalled();
+    expect(page.send).toHaveBeenLastCalledWith("desktop.sso.complete", {
+      nonce,
+      url: returnTo,
+      signedIn: true,
     });
   });
 
@@ -233,8 +273,10 @@ describe("desktop SSO through the browser", () => {
 
     expect(exchange).not.toHaveBeenCalled();
     expect(page.set).not.toHaveBeenCalled();
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
+    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
       nonce,
+      signedIn: false,
       url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
     });
   });
@@ -249,8 +291,10 @@ describe("desktop SSO through the browser", () => {
 
     expect(exchange).not.toHaveBeenCalled();
     expect(page.set).not.toHaveBeenCalled();
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
+    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
       nonce,
+      signedIn: false,
       url: `${ORIGIN}/sign-in?error=access_denied`,
     });
   });
@@ -271,24 +315,156 @@ describe("desktop SSO through the browser", () => {
     await handlers.complete(link(nonce, { code: "code_1" }));
 
     expect(page.set).not.toHaveBeenCalled();
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
+    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
       nonce,
+      signedIn: false,
       url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
     });
   });
 
-  it("lands the page with an error and still tells it when the session refuses a cookie", async () => {
-    const { handlers } = signedIn();
+  it.each(["get", "set"] as const)(
+    "reports a local session failure when cookies.%s fails",
+    async (method) => {
+      const { handlers } = signedIn();
+      const page = fakePage();
+      page[method].mockRejectedValue(new Error("The cookie is not allowed"));
+      const nonce = await prepareAndOpen(handlers, page);
+
+      await handlers.complete(link(nonce, { code: "code_1" }));
+
+      expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
+      expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
+        nonce,
+        signedIn: false,
+        url: `${RETURN}?error=SESSION_INSTALL_FAILED`,
+      });
+    },
+  );
+
+  it("ignores duplicate returns and drops cookies from an exchange cancelled while pending", async () => {
+    const pending = deferred<string[]>();
+    const { exchange, handlers } = signedIn(vi.fn<SessionExchange>(() => pending.promise));
     const page = fakePage();
-    page.set.mockRejectedValue(new Error("The cookie is not allowed"));
     const nonce = await prepareAndOpen(handlers, page);
+    const callback = link(nonce, { code: "code_1" });
+    const first = handlers.complete(callback);
+    const duplicate = handlers.complete(callback);
+    expect(exchange).toHaveBeenCalledOnce();
+    handlers.cancel(page.event, nonce);
+    pending.resolve(SIGNED_IN);
+    await Promise.all([first, duplicate]);
+    expect(page.set).not.toHaveBeenCalled();
+    expect(page.remove).not.toHaveBeenCalled();
+    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.callback", nonce);
+  });
 
-    await handlers.complete(link(nonce, { code: "code_1" }));
+  it.each([true, false])(
+    "undoes a cancelled session write only if still current (current=%s)",
+    async (current) => {
+      const { handlers } = signedIn(vi.fn<SessionExchange>(async () => [SESSION_COOKIE]));
+      const page = fakePage();
+      const nonce = await prepareAndOpen(handlers, page);
+      page.set.mockImplementationOnce(async (cookie) => {
+        handlers.cancel(page.event, nonce);
+        page.get.mockResolvedValue([
+          { ...cookie, domain: "rakazo.example", value: current ? cookie.value : "newer" },
+        ]);
+      });
+      await handlers.complete(link(nonce, { code: "code_1" }));
+      if (current) {
+        expect(page.remove).toHaveBeenCalledExactlyOnceWith(
+          ORIGIN,
+          "__Secure-better-auth.session_token",
+        );
+      } else expect(page.remove).not.toHaveBeenCalled();
+      expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.callback", nonce);
+    },
+  );
 
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
-      nonce,
-      url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
+  it("holds email sign-in until a cancelled cookie write is undone", async () => {
+    const { handlers } = signedIn(vi.fn<SessionExchange>(async () => [SESSION_COOKIE]));
+    const page = fakePage();
+    const nonce = await prepareAndOpen(handlers, page);
+    const writing = deferred();
+    const resume = deferred();
+    page.set.mockImplementationOnce(async (cookie) => {
+      writing.resolve();
+      await resume.promise;
+      page.get.mockResolvedValueOnce([{ ...cookie, domain: "rakazo.example" }]);
     });
+    const returned = handlers.complete(link(nonce, { code: "code_1" }));
+    await writing.promise;
+    const email = vi.fn();
+    const switching = Promise.resolve(handlers.cancel(page.event)).then(email);
+    await flush();
+    expect(email).not.toHaveBeenCalled();
+    resume.resolve();
+    await Promise.all([returned, switching]);
+    expect(page.remove).toHaveBeenCalledBefore(email);
+    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.callback", nonce);
+  });
+
+  it("finishes rollback before installing a retry in the same session", async () => {
+    const { handlers, exchange } = signedIn(vi.fn<SessionExchange>(async () => [SESSION_COOKIE]));
+    const page = fakePage();
+    const first = await prepareAndOpen(handlers, page);
+    const removing = deferred();
+    const resume = deferred();
+    page.set.mockImplementationOnce(async (cookie) => {
+      handlers.cancel(page.event, first);
+      page.get.mockResolvedValueOnce([{ ...cookie, domain: "rakazo.example" }]);
+    });
+    page.remove.mockImplementationOnce(async () => {
+      removing.resolve();
+      await resume.promise;
+    });
+    const cancelled = handlers.complete(link(first, { code: "code_1" }));
+    await removing.promise;
+    const second = await prepareAndOpen(handlers, page);
+    const retry = handlers.complete(link(second, { code: "code_2" }));
+    await flush();
+    expect(exchange).toHaveBeenCalledTimes(2);
+    expect(page.set).toHaveBeenCalledOnce();
+    resume.resolve();
+    await Promise.all([cancelled, retry]);
+    expect(page.set).toHaveBeenCalledTimes(2);
+    expect(page.send).toHaveBeenLastCalledWith("desktop.sso.complete", {
+      nonce: second,
+      signedIn: true,
+      url: RETURN,
+    });
+  });
+
+  it("restores the previous session when a later cookie fails", async () => {
+    const { handlers } = signedIn(
+      vi.fn<SessionExchange>(async () => [SESSION_COOKIE, ACCOUNT_COOKIE]),
+    );
+    const page = fakePage();
+    const nonce = await prepareAndOpen(handlers, page);
+    const previous = {
+      value: "previous",
+      path: "/",
+      domain: "rakazo.example",
+      hostOnly: true,
+      httpOnly: true,
+      secure: true,
+    };
+    page.get
+      .mockResolvedValueOnce([previous])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ...previous, value: "tok%2Een%3Dsig" }]);
+    page.set.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("cookie rejected"));
+    await handlers.complete(link(nonce, { code: "code_1" }));
+    expect(page.set).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: "__Secure-better-auth.session_token",
+        value: "previous",
+        domain: undefined,
+        httpOnly: true,
+        secure: true,
+      }),
+    );
   });
 
   it("keeps browser sign-ins independent across server windows", async () => {
@@ -316,8 +492,10 @@ describe("desktop SSO through the browser", () => {
     expect(page.set).not.toHaveBeenCalled();
 
     await handlers.complete(link(second, { code: "code_2" }));
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", second);
+    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
       nonce: second,
+      signedIn: true,
       url: RETURN,
     });
     expect(exchange).toHaveBeenCalledExactlyOnceWith(ORIGIN, "code_2", expect.any(String));

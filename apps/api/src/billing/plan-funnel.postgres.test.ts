@@ -4,6 +4,7 @@ import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/c
 import { BYOK_TIERS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, billingAccountForOrganization, createDb } from "@rakazo/db";
+import { getLogContext, runWithLogContext } from "@rakazo/logging";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBillingService, TRIAL_DAYS } from "./billing.js";
 
@@ -31,6 +32,10 @@ dbTests("plan choice funnel", () => {
   const analytics: ProductAnalytics = {
     capture: (captured, event, identity) => {
       expect(captured).toBe(expectedUser);
+      if (event.name === "subscription_started") {
+        expect(getLogContext()["client.os"]).toBeUndefined();
+        expect(getLogContext()["client.app_version"]).toBeUndefined();
+      }
       events.push(event);
       identities.push(identity?.id);
     },
@@ -115,7 +120,9 @@ dbTests("plan choice funnel", () => {
     provider.setStatus(customer, "incomplete");
     await service.sync(customer);
     provider.setStatus(customer, "trialing");
-    await service.sync(customer);
+    await runWithLogContext({ "client.os": "ios", "client.app_version": "1.2.3" }, () =>
+      service.sync(customer),
+    );
     await service.sync(customer);
     // The trial's charge is collected after the subscription turns active.
     provider.setStatus(customer, "active");

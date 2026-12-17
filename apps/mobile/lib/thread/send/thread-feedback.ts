@@ -73,11 +73,28 @@ export type SendAttempt = {
 
 const UPLOAD_TIMEOUT_MS = 60_000;
 
+type SeedUploadedImagePreview = (
+  target: { botId: string } | { groupId: string },
+  artifactId: string,
+  mimeType: string,
+  source: {
+    previewUri?: string;
+    contentBase64?: string;
+    size?: { width: number; height: number };
+    expectedScope?: {
+      apiBase: string;
+      userId: string;
+      cacheSession: string;
+    };
+  },
+) => Promise<void>;
+
 export async function deliverSend(
   payload: SendPayload,
   attempt: SendAttempt,
   request: typeof rpc,
   foregroundCalendarDeviceKey?: () => string | undefined,
+  seedImagePreview?: SeedUploadedImagePreview,
 ): Promise<number | undefined> {
   const { plan, groupTarget, botTarget, reroutedToGroup, attachments } = payload;
   const target = groupTarget
@@ -92,6 +109,7 @@ export async function deliverSend(
       });
     return undefined;
   }
+  const artifactTarget = groupTarget ? { groupId: groupTarget } : { botId: botTarget! };
   const artifactIds: string[] = [];
   for (const [index, pending] of attachments.entries()) {
     let id = attempt.artifactIds.get(pending.id);
@@ -109,6 +127,28 @@ export async function deliverSend(
       );
       id = artifact.id;
       attempt.artifactIds.set(pending.id, id);
+    }
+    if (
+      seedImagePreview &&
+      pending.mimeType.startsWith("image/") &&
+      (pending.previewUri || pending.contentBase64)
+    ) {
+      void bestEffort(
+        "seed uploaded image preview",
+        seedImagePreview(artifactTarget, id, pending.mimeType, {
+          previewUri: pending.previewUri,
+          contentBase64: pending.contentBase64,
+          size:
+            pending.width && pending.height
+              ? { width: pending.width, height: pending.height }
+              : undefined,
+          expectedScope: {
+            apiBase: attempt.apiBase,
+            userId: attempt.userId,
+            cacheSession: attempt.cacheSession,
+          },
+        }),
+      );
     }
     artifactIds.push(id);
   }
@@ -154,6 +194,7 @@ type Config = {
   ): Promise<unknown>;
   scope(): OutboxScope | null;
   foregroundCalendarDeviceKey?(): string | undefined;
+  seedImagePreview?: SeedUploadedImagePreview;
   serverReachable(): boolean;
   /** True while a password change may have revoked the session before replacing it. */
   passwordChanging(): boolean;
@@ -441,6 +482,7 @@ export function sendWaitingMessages(force = false): Promise<void> {
             attempt,
             request,
             config.foregroundCalendarDeviceKey,
+            config.seedImagePreview,
           );
           // The retry under the new session gets the same seq back for the same nonce.
           if (stale()) {
@@ -516,11 +558,11 @@ export function useThreadFeedback(
   newNonce: () => string,
   echoed?: ReadonlySet<number>,
 ) {
-  const [error, setError] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{ text: string; fetch: boolean } | null>(null);
   const allSends = useSyncExternalStore(subscribe, getUnsentSends, getUnsentSends);
   const activeThread = useRef(threadKey);
   activeThread.current = threadKey;
-  useEffect(() => setError(null), [threadKey]);
+  useEffect(() => setErrorState(null), [threadKey]);
   useEffect(() => {
     if (!threadKey) return;
     screens.set(threadKey, (screens.get(threadKey) ?? 0) + 1);
@@ -542,12 +584,15 @@ export function useThreadFeedback(
     if (threadKey && echoed) confirmEchoes(threadKey, echoed);
   }, [threadKey, echoed]);
   return {
-    error,
-    setError(value: string | null) {
-      if (threadKey === activeThread.current) setError(value);
+    error: errorState?.text ?? null,
+    errorFromFetch: errorState?.fetch ?? false,
+    setError(value: string | null, options?: { fetch?: boolean }) {
+      if (threadKey === activeThread.current) {
+        setErrorState(value ? { text: value, fetch: Boolean(options?.fetch) } : null);
+      }
     },
     refreshed(key = threadKey) {
-      if (key === activeThread.current) setError(null);
+      if (key === activeThread.current) setErrorState(null);
     },
     unsentSends: allSends.filter(
       (a) =>

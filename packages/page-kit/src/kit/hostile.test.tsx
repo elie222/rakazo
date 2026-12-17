@@ -109,6 +109,7 @@ const PLAIN = new Set<PageKitComponentName>([
   "BackToTop",
   "Quote",
   "Equation",
+  "WidgetPreview",
   "Frac",
   "Pow",
   "Sqrt",

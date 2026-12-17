@@ -193,6 +193,7 @@ function FailedAttachmentPreview({
   attachment: SendAttempt["payload"]["attachments"][number];
   textColor: string;
 }) {
+  const { t } = useLingui();
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const previewUri = attachment.previewUri;
   if (previewUri && failedUri !== previewUri) {
@@ -204,5 +205,6 @@ function FailedAttachmentPreview({
       />
     );
   }
-  return <Text style={{ color: textColor, fontSize: 13 }}>{attachment.name}</Text>;
+  const label = attachment.mimeType.startsWith("image/") ? t`Image` : attachment.name;
+  return <Text style={{ color: textColor, fontSize: 13 }}>{label}</Text>;
 }

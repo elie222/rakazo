@@ -58,6 +58,7 @@ import {
   subscribe,
   toggleMute,
 } from "./call-session";
+import type { MobileLiveVoiceHost } from "./live-voice-client";
 
 const device = vi.hoisted(() => ({ languageTag: "en-US", os: "ios" }));
 
@@ -222,6 +223,7 @@ function fakes(opts: { onDevice?: boolean; loadThread?: boolean } = {}) {
     answer,
     followUp,
     endCall: closeCall,
+    showError: vi.fn(),
     speak: (_botId, text, queue) => {
       spoken.push(text);
       queued.push(Boolean(queue));
@@ -269,6 +271,32 @@ afterEach(() => endCall());
 describe("mobile call session", () => {
   const waitForListening = () => vi.waitFor(() => expect(getSnapshot()?.phase).toBe("listening"));
 
+  it("opens a regular voice turn after silent live capture without replaying the greeting", async () => {
+    const fake = fakes({ onDevice: true });
+    const startLive = vi.fn<NonNullable<CallDeps["startLive"]>>(() => ({
+      close: vi.fn(),
+      setMuted: vi.fn(),
+    }));
+    startCall(
+      {
+        botId: "bot-1",
+        botName: "Ada",
+        realtime: true,
+        requestContext: { apiBase: "https://app.example.com", headers: {} },
+        greeting: "Hello",
+      },
+      { ...fake.deps, startLive },
+    );
+    expect(getSnapshot()?.phase).not.toBe("listening");
+    startLive.mock.calls[0]![0].onFallback("Repeat the request");
+    await waitForListening();
+    expect(fake.spoken).toEqual([]);
+    expect(getSnapshot()?.caption).toBeTruthy();
+    fake.hear("Repeat this");
+    await flush();
+    expect(fake.send).toHaveBeenCalledTimes(1);
+  });
+
   it("confirms connection and explicit hang-up once, without buzzing for an absent or aborted call", async () => {
     vi.mocked(hapticImpact).mockClear();
     vi.mocked(hapticSuccess).mockClear();
@@ -289,6 +317,45 @@ describe("mobile call session", () => {
     await flush();
     expect(hapticSuccess).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { realtimeOnly: true, goesOn: false, consentDenied: false },
+    { realtimeOnly: undefined, goesOn: true, consentDenied: false },
+    { realtimeOnly: true, goesOn: false, consentDenied: true },
+  ])(
+    "allows turn-by-turn billing only for eligible calls ($realtimeOnly, $consentDenied)",
+    async ({ realtimeOnly, goesOn, consentDenied }) => {
+      const fake = fakes();
+      let live: MobileLiveVoiceHost | undefined;
+      startCall(
+        {
+          botId: "bot-1",
+          botName: "Ada",
+          realtime: true,
+          realtimeOnly,
+          requestContext: { apiBase: "https://app.rakazo.com", headers: {} },
+        },
+        {
+          ...fake.deps,
+          startLive: (host) => {
+            live = host;
+            return { setMuted: vi.fn(), close: vi.fn() };
+          },
+        },
+      );
+
+      const reason = consentDenied ? "Consent denied." : "No voice time left.";
+      if (consentDenied) {
+        live?.onConsentBlocked(new AiConsentBlocked(reason));
+        toggleMute();
+      } else live?.onFallback(reason);
+      await flush();
+
+      expect(Boolean(getSnapshot())).toBe(goesOn);
+      expect(fake.recordings).toHaveLength(goesOn ? 1 : 0);
+      expect(vi.mocked(fake.deps.showError).mock.calls).toEqual(goesOn ? [] : [[reason]]);
+    },
+  );
 
   it("does not confirm a connection when the remote farewell starts during its opening cue", async () => {
     const fake = fakes();
@@ -3340,6 +3407,35 @@ describe("mobile call on a session change", () => {
     );
   });
 
+  it("reports a pending turn when the bot hangs up without a spoken reply", async () => {
+    const { captureApiRequestContext, rpc } = await import("../api/api");
+    const fake = fakes();
+    const { send: _send, endCall: _endCall, ...deps } = fake.deps;
+    const id = startCall(
+      {
+        botId: "bot-1",
+        botName: "Ada",
+        requestContext: await captureApiRequestContext(),
+      },
+      deps,
+    );
+    await flush();
+    fake.say("hello");
+    await flush();
+    fake.endedCall(id);
+    await flush();
+    expect(vi.mocked(rpc).mock.calls.map(([path]) => path)).toEqual([
+      "threads/send",
+      "analytics/voiceTiming",
+    ]);
+    expect(vi.mocked(rpc).mock.calls[1]?.[1]).toEqual({
+      mode: "regular",
+      outcome: "ended",
+      elapsedMs: expect.any(Number),
+      surface: device.os,
+    });
+  });
+
   it("keeps a call's turns and hang-up on the Space it started in", async () => {
     const { captureApiRequestContext, rpc } = await import("../api/api");
     // The caller pins the Space at call start; the selection then moves to another
@@ -3373,6 +3469,19 @@ describe("mobile call on a session change", () => {
       "Hello back",
       expect.objectContaining({ callId: startedCallId }),
     );
+    const playback = vi.mocked(speakText).mock.calls.at(-1)?.[1]?.onPlaybackStart;
+    playback?.();
+    playback?.();
+    expect(rpc).toHaveBeenCalledWith(
+      "analytics/voiceTiming",
+      expect.objectContaining({
+        mode: "regular",
+        outcome: "playing",
+        replyReadyMs: expect.any(Number),
+        playbackStartMs: expect.any(Number),
+      }),
+      expect.anything(),
+    );
     endCall();
     await flush();
 
@@ -3384,6 +3493,7 @@ describe("mobile call on a session change", () => {
       ]);
     expect(sent).toEqual([
       ["threads/send", "space-a"],
+      ["analytics/voiceTiming", "space-a"],
       ["threads/endCall", "space-a"],
     ]);
   });

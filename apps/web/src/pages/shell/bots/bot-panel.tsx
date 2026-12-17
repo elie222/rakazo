@@ -94,6 +94,7 @@ export function BotSettings({
   onSave,
   onExport,
   onClear,
+  onConnectProvider,
   focusModel = 0,
 }: {
   bot: Bot;
@@ -125,6 +126,8 @@ export function BotSettings({
   }) => Promise<void>;
   onExport: () => Promise<void>;
   onClear: () => void;
+  /** Opens Settings → Models directly on a local CLI provider's setup form. */
+  onConnectProvider?: (provider: string) => void;
 }) {
   const { t } = useLingui();
   const ids = useId();
@@ -305,6 +308,7 @@ export function BotSettings({
     selectedModel,
     shownKey,
     choices: modelChoices,
+    connectableCliProviders,
     thinkingLevels: thinkingOptions,
     defaultThinkingLevel,
     pickedModelKey,
@@ -630,11 +634,13 @@ export function BotSettings({
           <div className="flex justify-center pb-4">
             <AvatarStudioPopover
               value={color}
+              name={name}
               identity={bot.id}
               status={bot.status}
               size={76}
               onGenerate={canGenerateAvatar ? askForPictures : undefined}
               avatarSet={avatarSet}
+              disabled={!canEdit}
               onChange={(newColor, nextAvatarSet) => {
                 setColor(newColor);
                 if (nextAvatarSet !== undefined) setAvatarSet(nextAvatarSet);
@@ -737,6 +743,8 @@ export function BotSettings({
                 containerRef={modelRef}
                 locked={lockedModelLabel}
                 choices={modelChoices}
+                connectProviders={connectableCliProviders}
+                onConnectProvider={onConnectProvider}
                 value={shownKey}
                 onModelChange={(key) => {
                   const picked = pickedModelKey(key);
@@ -873,11 +881,13 @@ export function BotSettings({
               description={description}
               onDescriptionChange={setDescription}
               onCommit={() => void enqueueSave()}
+              disabled={!canEdit}
             />
             {changed.tools ? (
               <ToolsGroup
                 ids={ids}
                 disabledBuiltinTools={disabledBuiltinTools}
+                disabled={!canEdit}
                 onDisable={disableBuiltinTool}
                 onEnable={(toolName) => {
                   const next = disabledBuiltinTools.filter((entry) => entry !== toolName);

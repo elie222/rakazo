@@ -35,10 +35,66 @@ export const AnalyticsSurface = z.enum(["web", "desktop", "ios", "android"]);
 export const AnalyticsAppVersion = z
   .string()
   .max(40)
-  .regex(/^\d+(\.\d+){0,3}(\+[0-9a-f]{8})?$/);
+  .regex(/^\d+(\.\d+){0,3}(-(alpha|beta|rc)\.\d+)?(\+[0-9a-f]{8})?$/);
+export const AnalyticsOS = z.enum(["windows", "macos", "linux", "ios", "android", "chromeos"]);
+export const DesktopSsoEvent = z.enum([
+  "desktop_sso_started",
+  "desktop_sso_callback_received",
+  "desktop_sso_completed",
+  "desktop_sso_timed_out",
+  "desktop_sso_cancelled",
+  "desktop_sso_setup_failed",
+  "desktop_sso_handoff_failed",
+  "desktop_sso_return_failed",
+  "desktop_sso_invalid_code",
+  "desktop_sso_return_ambiguous",
+]);
+export type DesktopSsoEvent = z.infer<typeof DesktopSsoEvent>;
+// Only relative times and fixed categories. No microphone data, words or call identifiers.
+const voiceMs = z.number().int().min(0).max(86_400_000);
+export const VoiceTiming = z
+  .object({
+    mode: z.enum(["live", "regular", "fallback"]),
+    outcome: z.enum([
+      "ended",
+      "error",
+      "no_audio",
+      "consent_blocked",
+      "startup_failed",
+      "playing",
+      "superseded",
+    ]),
+    elapsedMs: voiceMs,
+    readyMs: voiceMs.optional(),
+    firstFrameMs: voiceMs.optional(),
+    firstUploadMs: voiceMs.optional(),
+    firstTranscriptMs: voiceMs.optional(),
+    firstAudioReceivedMs: voiceMs.optional(),
+    replyReadyMs: voiceMs.optional(),
+    playbackStartMs: voiceMs.optional(),
+  })
+  .strict();
+export type VoiceTiming = z.infer<typeof VoiceTiming>;
+export const AnalyticsVoiceTimingInput = VoiceTiming.extend({ surface: AnalyticsSurface });
+
 export const AnalyticsScreenInput = z
   .object({
     screen: AnalyticsScreen,
+    surface: AnalyticsSurface,
+  })
+  .strict();
+export const AnalyticsChangelogAction = z.enum([
+  "viewed",
+  "opened_details",
+  "cta_clicked",
+  "read_more_clicked",
+  "dismissed",
+]);
+export type AnalyticsChangelogAction = z.infer<typeof AnalyticsChangelogAction>;
+export const AnalyticsChangelogInput = z
+  .object({
+    entryId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,119}$/),
+    action: AnalyticsChangelogAction,
     surface: AnalyticsSurface,
   })
   .strict();
@@ -159,7 +215,10 @@ export type LifecycleEmailKind = z.infer<typeof LifecycleEmailKind>;
 export const AnalyticsEvent = z.discriminatedUnion("name", [
   SignupAttribution.extend({ name: z.literal("account_created") }).strict(),
   z.object({ name: z.literal("signed_in") }).strict(),
+  z.object({ name: DesktopSsoEvent }).strict(),
+  AnalyticsVoiceTimingInput.extend({ name: z.literal("voice_timing") }),
   z.object({ name: z.literal("screen_viewed"), ...AnalyticsScreenInput.shape }).strict(),
+  z.object({ name: z.literal("product_changelog"), ...AnalyticsChangelogInput.shape }).strict(),
   z.object({ name: z.literal("message_sent"), trigger: AnalyticsTrigger }).strict(),
   z.object({ name: z.literal("run_started"), trigger: AnalyticsTrigger }).strict(),
   z.object({ name: z.literal("run_completed"), trigger: AnalyticsTrigger }).strict(),

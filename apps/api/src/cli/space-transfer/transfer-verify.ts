@@ -68,6 +68,23 @@ export async function verifyTransfer(input: {
       ).length,
   );
   await check(
+    "team chat",
+    async () =>
+      (
+        await prisma.externalMessage.findMany({
+          where: { externalConversation: inSpaces },
+          take: SAMPLE,
+          select: {
+            externalConversation: { select: { id: true } },
+            content: true,
+            batchContext: true,
+            engagementReason: true,
+            voiceTranscripts: true,
+          },
+        })
+      ).length,
+  );
+  await check(
     "events",
     async () =>
       (await prisma.event.findMany({ where: inSpaces, take: SAMPLE, select: { payload: true } }))

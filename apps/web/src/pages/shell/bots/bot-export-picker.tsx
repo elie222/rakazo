@@ -1,5 +1,5 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, GROK_BOT_EXPORT_PATH, Group } from "@rakazo/contracts";
+import type { Bot, GROK_BOT_EXPORT_PATH } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_MAX_BATCH,
   AGENT_IMPORT_MAX_TOTAL_LENGTH,
@@ -9,9 +9,9 @@ import {
 import type { GrokBotGroup, ResolvedGrokBotGroup } from "@rakazo/core";
 import {
   AGENT_IMPORT_NOT_FOUND,
+  importBotBatch,
   newClientId,
   resolveGrokBotGroups,
-  restoreGrokBotGroups,
 } from "@rakazo/core";
 import { Button, Checkbox, DialogFooter, FieldError, Label, SectionHeading } from "@rakazo/ui-web";
 import { Check, ChevronRight } from "lucide-react";
@@ -71,8 +71,11 @@ export function BotExportPicker({
         available.set(bot.id, { id: bot.id, name: bot.name });
       }
     }
-    return resolveGrokBotGroups(groups, bots, available);
-  }, [groups, bots, importable, batch.created, batch.unpicked]);
+    return resolveGrokBotGroups(groups, bots, available, {
+      bots: batch.created,
+      groups: batch.createdGroups,
+    });
+  }, [groups, bots, importable, batch.created, batch.createdGroups, batch.unpicked]);
   const pickedGroups = previewGroups.filter(
     (group) =>
       group.status === "ready" &&
@@ -103,71 +106,22 @@ export function BotExportPicker({
   };
   const importBots = useSave({
     save: async (request: { sent: ExportedBot[]; selectedGroupKeys: Set<string> }, client) => {
-      const botResults = request.sent.length
-        ? await client.bots.importMany({
-            agents: request.sent.map(({ id, content }) => ({
-              importKey: keyFor(id),
-              files: [{ path, content }],
-            })),
-          })
-        : [];
-      const created = new Map(batch.created);
-      botResults.forEach((result, index) => {
-        if ("bot" in result) created.set(request.sent[index]!.id, result.bot);
+      return importBotBatch({
+        sent: request.sent,
+        path,
+        keyFor,
+        groups,
+        bots,
+        createdBots: batch.created,
+        existingCreatedGroups: batch.createdGroups,
+        selectedGroupKeys: request.selectedGroupKeys,
+        importBots: (input) => client.bots.importMany(input),
+        importGroups: (groups) => client.bots.importGroups({ groups }),
       });
-      if (groups.length === 0 || request.selectedGroupKeys.size === 0) {
-        return {
-          botResults,
-          groupOutcome: {
-            resolvedGroups: [] as ResolvedGrokBotGroup[],
-            createdGroups: new Map<string, Group>(),
-            failedGroups: new Map<
-              string,
-              {
-                kind: "too_few" | "too_many" | "rpc";
-                result?: { error: string; data?: Record<string, unknown> };
-              }
-            >(),
-            hadPartialGroup: false,
-          },
-          groupError: undefined as unknown,
-        };
-      }
-      const createdSummary = new Map(
-        [...created.entries()].map(([rowId, bot]) => [rowId, { id: bot.id, name: bot.name }]),
-      );
-      try {
-        const groupOutcome = await restoreGrokBotGroups({
-          groups,
-          bots,
-          createdBots: createdSummary,
-          existingCreatedGroups: batch.createdGroups,
-          selectedGroupKeys: request.selectedGroupKeys,
-          importGroups: (chunk) => client.bots.importGroups({ groups: chunk }),
-        });
-        return { botResults, groupOutcome, groupError: undefined as unknown };
-      } catch (groupError) {
-        return {
-          botResults,
-          groupOutcome: {
-            resolvedGroups: [] as ResolvedGrokBotGroup[],
-            createdGroups: new Map<string, Group>(),
-            failedGroups: new Map<
-              string,
-              {
-                kind: "too_few" | "too_many" | "rpc";
-                result?: { error: string; data?: Record<string, unknown> };
-              }
-            >(),
-            hadPartialGroup: false,
-          },
-          groupError,
-        };
-      }
     },
-    onSaved: ({ botResults, groupOutcome, groupError }, request) => {
+    onSaved: (groupOutcome, request) => {
       onCreatingChange(false);
-      const created = new Map(batch.created);
+      const { createdBots: created, botResults, createdGroups } = groupOutcome;
       // Bots of this export not in this request keep why they were refused before.
       const reasons = new Map(
         [...batch.reasons].filter(
@@ -180,11 +134,8 @@ export function BotExportPicker({
       }
       botResults.forEach((result, index) => {
         const { id } = request.sent[index]!;
-        if ("bot" in result) created.set(id, result.bot);
-        else reasons.set(id, refusalText(result));
+        if ("error" in result) reasons.set(id, refusalText(result));
       });
-      const createdGroups = new Map(batch.createdGroups);
-      for (const [key, group] of groupOutcome.createdGroups) createdGroups.set(key, group);
       const groupReasons = new Map(
         [...batch.groupReasons].filter(
           ([key]) =>
@@ -198,7 +149,8 @@ export function BotExportPicker({
         else if (failure.result) groupReasons.set(key, refusalText(failure.result));
       }
       setBatch((current) => ({ ...current, created, reasons, createdGroups, groupReasons }));
-      if (groupError) {
+      if (groupOutcome.kind === "interrupted") {
+        const groupError = groupOutcome.error;
         onError(groupError);
         return;
       }

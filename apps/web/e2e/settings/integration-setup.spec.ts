@@ -1,13 +1,36 @@
 import { expect, test } from "@playwright/test";
 import type { McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import {
   captureScreenshot,
   chooseOption,
   completeOnboarding,
   openIntegrationsAdd,
+  openUserSettings,
   signup,
 } from "../helpers/helpers";
+import { searchConsoleServer } from "./mcp-server-fixture";
+
+test("a self-hosted member can find the server admin command without receiving access", async ({
+  page,
+}, testInfo) => {
+  const email = `setup-${Date.now()}@rakazo.test`;
+  await signup(page, email, "password12", "Server setup");
+  await completeOnboarding(page);
+  const settings = await openUserSettings(page);
+  const search = settings.getByRole("searchbox");
+  await search.fill("Server admin");
+  await search.press("Enter");
+  const setup = settings.getByRole("button", { name: "Set up admin", exact: true });
+  await expect(setup).toBeFocused();
+  await setup.click();
+  await expect(settings.locator("code").filter({ hasText: "server-admin grant" })).toContainText(
+    email,
+  );
+  await expect(settings.getByRole("link", { name: "Open admin" })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "server-admin-setup");
+});
 
 test("ordinary accounts can add personal MCP connections without server setup", async ({
   page,
@@ -225,4 +248,36 @@ test("takes an OAuth client in the row of a custom MCP server that cannot regist
   await server.getByRole("button", { name: "Save and sign in", exact: true }).click();
   await expect(server.getByTestId("mcp-oauth-client-setup")).toBeHidden();
   await expect(server.getByRole("button", { name: "Add client", exact: true })).toBeHidden();
+});
+
+test("MCP deletion stays pending until the server is removed", async ({ page }, testInfo) => {
+  await signup(page, `mcp-delete-${Date.now()}@rakazo.test`, "password12", "MCP removal");
+  await completeOnboarding(page);
+  const servers = [searchConsoleServer];
+  await page
+    .context()
+    .route("**/rpc/mcp/servers/list", (route) => route.fulfill({ json: { json: servers } }));
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+
+  const removal = deferred<void>();
+  await page.context().route("**/rpc/mcp/servers/remove", async (route) => {
+    await removal.promise;
+    servers.length = 0;
+    await route.fulfill({ json: { json: null } });
+  });
+  await page.getByRole("button", { name: "Actions for Search Console" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const dialog = page.getByRole("alertdialog");
+  const confirm = dialog.getByRole("button", { name: "Delete" });
+  await confirm.click();
+  try {
+    await expect(confirm).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await captureScreenshot(page, testInfo, "mcp-server-delete-pending");
+  } finally {
+    removal.resolve();
+  }
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("mcp-server")).toHaveCount(0);
 });

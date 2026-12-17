@@ -10,7 +10,7 @@ const COMPUTER_DIR = path.join("infra", "sandboxes", "computer");
 
 let computerDir: string | undefined;
 
-function computerFile(name: string): string {
+export function computerFile(name: string): string {
   if (!computerDir) {
     // Source, tests and the bundled server all sit somewhere below the repository root.
     for (let dir = path.dirname(fileURLToPath(import.meta.url)); ; dir = path.dirname(dir)) {

@@ -123,4 +123,18 @@ describe("calendarOccurrences", () => {
       "2026-11-06T05:00:00.000Z",
     ]);
   });
+
+  it("shows a run in the hour skipped by a clock change when the routine runs", () => {
+    // New York skips 2:00 to 3:00 on March 14, 2027; a 2:30 routine runs at 3:00 that day.
+    const occs = calendarOccurrences(
+      { ...base, crons: ["30 2 * * *"], timezone: "America/New_York" },
+      new Date("2027-03-13T05:00:00Z"),
+      new Date("2027-03-16T04:00:00Z"),
+    );
+    expect(occs.map((occurrence) => occurrence.startsAt.toISOString())).toEqual([
+      "2027-03-13T07:30:00.000Z",
+      "2027-03-14T07:00:00.000Z",
+      "2027-03-15T06:30:00.000Z",
+    ]);
+  });
 });

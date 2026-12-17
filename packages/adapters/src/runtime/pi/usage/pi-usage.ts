@@ -394,8 +394,13 @@ export function observedPiStream(
 ) {
   const stream = createAssistantMessageEventStream();
   const reported: ReportedUsageFields = new Set();
-  // Pi's Google adapters count every prompt token the response does not report as cached as input.
-  if (model.api === "google-generative-ai" || model.api === "google-vertex")
+  // Pi's Google and Mistral adapters count every prompt token the response does not report as
+  // cached as input, and raw usage is not collected for them.
+  if (
+    model.api === "google-generative-ai" ||
+    model.api === "google-vertex" ||
+    model.api === "mistral-conversations"
+  )
     cacheInclusivePrompts.add(reported);
   const callId = randomUUID();
   const emitUsage = async (usage: AgentUsage, operationKind = attribution.operationKind) => {
