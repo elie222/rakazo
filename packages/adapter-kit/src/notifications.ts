@@ -1,4 +1,5 @@
 import type { ChatAlert } from "@rakazo/contracts";
+import type { BackgroundJob, BackgroundJobPayloads } from "./background-jobs.js";
 
 export interface NotificationMessage {
   /**
@@ -38,4 +39,22 @@ export interface TransactionalEmail {
   text: string;
   html?: string;
   headers?: Record<string, string>;
+}
+
+/** One held push per chat and person: a newer reply replaces the one still waiting. */
+export function chatPushJobKey(threadId: string, userId: string): string {
+  return `push.chat:${threadId}:${userId}`;
+}
+
+export function chatPushJob(
+  payload: BackgroundJobPayloads["push.chat"],
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "push.chat",
+    payload,
+    availableAt,
+    replaceKey: chatPushJobKey(payload.threadId, payload.userId),
+    maxAttempts: 3,
+  };
 }

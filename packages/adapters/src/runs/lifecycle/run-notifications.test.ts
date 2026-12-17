@@ -1,4 +1,4 @@
-import type { NotificationMessage } from "@rakazo/adapter-kit";
+import type { BackgroundJob, NotificationMessage } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { notifyMemberMessage, notifyRun } from "./run-notifications.js";
@@ -11,6 +11,7 @@ const snoozing = vi.hoisted(() => new Set<string>());
 vi.mock("@rakazo/db", () => ({
   countUnreadInboxChats: async (_: unknown, { userId }: { userId: string }) =>
     userId === "user-1" ? 2 : 5,
+  contentEncryptionOf: () => undefined,
   membersSnoozing: async (_: unknown, _threadId: string, userIds: string[]) =>
     new Set(userIds.filter((userId) => snoozing.has(userId))),
 }));
@@ -42,7 +43,9 @@ function deps({
   const send = vi.fn(
     async (_notice: NotificationMessage, _context: { userId: string }) => undefined,
   );
+  const enqueue = vi.fn(async (_job: BackgroundJob) => undefined);
   const value = {
+    jobs: { enqueue },
     prisma: {
       spaceMember: {
         findMany: async ({ where }: { where: { spaceId: string } }) =>
@@ -67,7 +70,7 @@ function deps({
     events: { publishChatAlert: publish },
     notifications: { send },
   } as unknown as ExecutorDeps;
-  return { value, publish, send };
+  return { value, publish, send, enqueue };
 }
 
 describe("notifyRun chat alerts", () => {
@@ -122,16 +125,21 @@ describe("notifyRun chat alerts", () => {
     expect(publish).toHaveBeenCalledOnce();
   });
 
-  it("omits messageId on pushes for external team-chat threads while keeping it for direct chats", async () => {
+  it("holds a reply's push until it may have been read; team-chat pushes go at once", async () => {
     const direct = deps();
     await notifyRun(direct.value, run, { ...message, messageId: "msg-1" });
-    expect(direct.send).toHaveBeenCalledWith(
-      expect.objectContaining({ messageId: "msg-1" }),
-      expect.anything(),
+    expect(direct.send).not.toHaveBeenCalled();
+    expect(direct.publish).toHaveBeenCalledOnce();
+    expect(direct.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "push.chat",
+        payload: expect.objectContaining({ userId: "user-1", messageId: "msg-1" }),
+      }),
     );
 
     const teamChat = deps({ externalConversationId: "ext-conv-1" });
     await notifyRun(teamChat.value, run, { ...message, messageId: "msg-2" });
+    expect(teamChat.enqueue).not.toHaveBeenCalled();
     const sent = teamChat.send.mock.calls[0]?.[0];
     expect(sent).toBeDefined();
     expect(sent).not.toHaveProperty("messageId");
