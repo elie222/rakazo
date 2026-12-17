@@ -88,7 +88,6 @@ import {
   waitingTakeoverRun,
   withViewOnly,
 } from "../computers/computer-control.js";
-import type { ComputerStartCapacityCheck } from "../computers/computer-force-restart.js";
 import { restartComputer } from "../computers/computer-force-restart.js";
 import { scrollPoint } from "../computers/computer-input.js";
 import type { RouterContext } from "./context.js";
@@ -153,9 +152,7 @@ async function updatesVisibleTo(
   };
 }
 
-export function computerRoutes(
-  ctx: RouterContext & { assertComputerStartCapacity?: ComputerStartCapacityCheck },
-) {
+export function computerRoutes(ctx: RouterContext) {
   const { deps, taughtSkills, authed } = ctx;
   // Routes that start or change the computer make a member's own on first use; reads do not.
   const computerBot = (actor: Actor, botId: string) =>
@@ -365,14 +362,9 @@ export function computerRoutes(
         return computerStatus(deps, context.actor, input.botId);
       }),
       restart: authed.computer.restart.handler(async ({ context, input }) => {
-        const bot = await computerBot(context.actor, input.botId);
-        return restartComputer(
-          deps,
-          context.actor,
-          bot,
-          input.expectedComputerId,
-          () => bootNow(context.actor, bot),
-          ctx.assertComputerStartCapacity,
+        const bot = await getComputerBot(deps, context.actor, input.botId);
+        return restartComputer(deps, context.actor, bot, input.expectedComputerId, () =>
+          bootNow(context.actor, bot),
         );
       }),
       recover: authed.computer.recover.handler(async ({ context, input }) => {

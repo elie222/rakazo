@@ -1218,7 +1218,12 @@ function stubRestartResponse(answer: () => Promise<Response> | Response) {
 it("starts a running computer with no screen only on explicit Reconnect", async () => {
   const boot = await renderRetryControls();
   await act(async () => {
-    state.commitComputer({ botId: "bot-fixture", state: "running", kind: "browser" } as never);
+    state.commitComputer({
+      botId: "bot-fixture",
+      computerId: "computer-1",
+      state: "running",
+      kind: "browser",
+    } as never);
     state.setScreenUrlLoadedBotId("bot-fixture");
   });
   expect(boot).not.toHaveBeenCalled();
@@ -1229,7 +1234,12 @@ it("starts a running computer with no screen only on explicit Reconnect", async 
 it("offers Recover and Force restart for a computer that failed to boot", async () => {
   const boot = await renderRetryControls();
   await act(async () =>
-    state.commitComputer({ botId: "bot-fixture", state: "error", kind: "browser" } as never),
+    state.commitComputer({
+      botId: "bot-fixture",
+      computerId: "computer-1",
+      state: "error",
+      kind: "browser",
+    } as never),
   );
   const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
   expect(buttons).toEqual(["Restart computer", "Restore last save", "Force restart computer"]);
@@ -1243,7 +1253,9 @@ it.each(["error", "booting"] as const)(
     vi.useRealTimers();
     const boot = await renderRetryControls();
     const requests = stubRestartResponse(() =>
-      Response.json({ json: { botId: "bot-fixture", state: "booting" } }),
+      Response.json({
+        json: { botId: "bot-fixture", computerId: "computer-1", state: "booting" },
+      }),
     );
     await act(async () =>
       state.commitComputer({
@@ -1282,7 +1294,9 @@ it("restarts the shown computer without stranding another bot's booting spinner"
     bots: [fixture, other],
   });
   const requests = stubRestartResponse(() =>
-    Response.json({ json: { botId: "bot-fixture", state: "booting" } }),
+    Response.json({
+      json: { botId: "bot-fixture", computerId: "computer-1", state: "booting" },
+    }),
   );
   let opening!: Promise<boolean>;
   await act(async () => {

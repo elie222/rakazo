@@ -186,6 +186,20 @@ it("hides the actions menu when restart is unavailable or someone else has the c
   expect(requests).toEqual([]);
 });
 
+it.each([
+  { control: "button", variant: undefined },
+  { control: "actions menu", variant: "menu" as const },
+])(
+  "does not offer force restart on a status without a computer id from the $control",
+  async ({ variant }) => {
+    await render(status("bot-1", { computerId: undefined }), { variant });
+    expect(labels()).toEqual([]);
+    expect(actionsTrigger()).toBeNull();
+    expect(dialog()).toBeNull();
+    expect(requests).toEqual([]);
+  },
+);
+
 it("offers Force restart while the computer is booting", async () => {
   await render(status("bot-1", { state: "booting" }));
   expect(labels()).toEqual(["Force restart computer"]);
@@ -209,6 +223,7 @@ it.each([
 it.each([
   { reason: "force restart becomes unavailable", change: { forceRestartUnavailable: true } },
   { reason: "another person takes control", change: { controlledByOther: true } },
+  { reason: "the computer id disappears", change: { computerId: undefined } },
 ])("dismisses the confirmation when $reason", async ({ change }) => {
   await render(status("bot-1"));
   await openConfirmation();

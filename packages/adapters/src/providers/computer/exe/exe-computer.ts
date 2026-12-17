@@ -10,7 +10,7 @@ export const exeComputer: ComputerProviderDefinition = {
     browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
-    forceRestart: true,
+    forceRestart: false,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,

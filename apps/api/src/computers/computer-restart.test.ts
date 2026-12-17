@@ -10,14 +10,12 @@ import {
   InMemoryJobQueue,
   LocalAgentHomeStore,
 } from "@rakazo/adapters";
-import { ClientError, RELEASED_CONTROL } from "@rakazo/core";
+import { RELEASED_CONTROL } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
-import { getComputerBot } from "./computer-control.js";
-import { restartComputer } from "./computer-force-restart.js";
 
 const context = {
   operationId: "restart",
@@ -199,11 +197,13 @@ async function computerRpc(deps: RouterDeps, action: "restart" | "boot") {
   const handler = new RPCHandler(createRouter(deps), {
     clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
   });
+  const json =
+    action === "restart" ? { botId: "bot", expectedComputerId: "computer" } : { botId: "bot" };
   const { response } = await handler.handle(
     new Request(`https://api.example.test/rpc/computer/${action}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ json: { botId: "bot" } }),
+      body: JSON.stringify({ json }),
     }),
     {
       prefix: "/rpc",
@@ -228,6 +228,33 @@ async function restart(deps: RouterDeps) {
 async function boot(deps: RouterDeps) {
   return computerRpc(deps, "boot");
 }
+
+it("keeps the running guest when its replacement would exceed the computer allowance", async () => {
+  const { row, sandbox, deps, prisma, provisioned } = await harness({
+    state: "running",
+    providerRef: null,
+  });
+  row.providerRef = provisioned.providerRef;
+  const stop = vi.spyOn(sandbox, "stop");
+  Object.assign(sandbox, { billsWhileRunning: () => true });
+  Object.assign(prisma, {
+    space: { findUnique: async () => ({ organizationId: "org" }) },
+    deploymentSettings: { findUnique: async () => ({ modelCreditsEnabled: true }) },
+    organization: {
+      findUnique: async () => ({
+        modelCredits: { mode: "credits" },
+        billing: { creditAmountCents: 5000 },
+      }),
+    },
+    computerAllowanceGrant: { aggregate: async () => ({ _sum: { amountCents: null } }) },
+    $queryRaw: async () => [{ kind: row.kind, hours: 100 }],
+  });
+
+  expect((await restart(deps)).status).toBe(403);
+  expect(prisma.computer.updateMany).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
+  expect(sandbox.boxes.get(provisioned.providerRef!)?.running).toBe(true);
+});
 
 it("force-stops a running computer, then boots it again", async () => {
   const { prisma, sandbox, provisioned, row, deps } = await harness({
@@ -541,38 +568,3 @@ it.each(["stopped write failure", "stop aborted at deadline"] as const)(
     expect(sandbox.boxes.get(row.providerRef!)?.running).toBe(true);
   },
 );
-
-it("refuses a force restart when the capacity check rejects, before touching the computer", async () => {
-  const { prisma, sandbox, provisioned, row, deps } = await harness({
-    state: "running",
-    providerRef: null,
-  });
-  row.providerRef = provisioned.providerRef;
-  const originalStamp = row.updatedAt;
-  const actor = {
-    userId: "user",
-    spaceId: "space",
-    email: "user@example.test",
-    isDeploymentOwner: false,
-  };
-  const bot = await getComputerBot(deps, actor, "bot");
-  const bootNow = vi.fn(async () => {
-    throw new Error("boot should not run");
-  });
-  const checkCapacity = vi.fn(async () => {
-    throw new ClientError("CONFLICT", "Computer capacity is full");
-  });
-  const stop = vi.spyOn(sandbox, "stop");
-  const provision = vi.spyOn(sandbox, "provision");
-  await expect(
-    restartComputer(deps, actor, bot, "computer", bootNow, checkCapacity),
-  ).rejects.toMatchObject({ kind: "CONFLICT", message: "Computer capacity is full" });
-  expect(checkCapacity).toHaveBeenCalledOnce();
-  expect(prisma.computer.updateMany).not.toHaveBeenCalled();
-  expect(prisma.computerExecutionLease.updateMany).not.toHaveBeenCalled();
-  expect(stop).not.toHaveBeenCalled();
-  expect(provision).not.toHaveBeenCalled();
-  expect(bootNow).not.toHaveBeenCalled();
-  expect(row.state).toBe("running");
-  expect(row.updatedAt.getTime()).toBe(originalStamp.getTime());
-});

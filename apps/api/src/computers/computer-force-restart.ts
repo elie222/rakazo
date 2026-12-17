@@ -1,5 +1,6 @@
 import { computerControlExpireJobKey } from "@rakazo/adapter-kit";
 import {
+  assertComputerStartAllowance,
   ComputerBusyError,
   endTeachingWithLease,
   hasLiveForeignRunLease,
@@ -36,13 +37,6 @@ import {
   otherActiveRunOnComputer,
 } from "./computer-control.js";
 import { providerAllowsForceRestart } from "./computer-status.js";
-
-export type ComputerStartCapacityCheck = (computer: {
-  id: string;
-  scope: string;
-  kind: string;
-  homeKey: string;
-}) => Promise<void>;
 
 /**
  * Whether a live run of this bot took over the computer while the restart booted it, so the
@@ -93,9 +87,8 @@ export async function restartComputer(
   deps: RouterDeps,
   actor: Actor,
   bot: Awaited<ReturnType<typeof getComputerBot>>,
-  expectedComputerId: string | undefined,
+  expectedComputerId: string,
   bootNow: () => Promise<ComputerStatus>,
-  assertComputerStartCapacity?: ComputerStartCapacityCheck,
 ): Promise<ComputerStatus> {
   if (!bot.computer) throw new IsolationError();
   const computer = bot.computer;
@@ -139,7 +132,8 @@ export async function restartComputer(
         : await hasLiveForeignRunLease(deps.prisma, computer);
     if (provisionStillLive) throw new ClientError("CONFLICT", "Computer is busy");
   }
-  await assertComputerStartCapacity?.(computer);
+  // Check before interrupting the guest. Boot checks again in case the allowance changed.
+  await assertComputerStartAllowance(deps, computer);
   // Advance past the observed stamp so a second claim from the same read cannot also match,
   // even when the clock is still in that millisecond or behind the stored stamp.
   const claimStamp = new Date(Math.max(now.getTime(), previousStamp.getTime() + 1));

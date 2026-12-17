@@ -688,7 +688,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/heartbeat", { botId: "missing-bot" }],
       ["computer/recover"],
       ["computer/reset"],
-      ["computer/restart", { botId: "missing-bot" }],
+      ["computer/restart", { botId: "missing-bot", expectedComputerId: "missing-computer" }],
       ["computer/update"],
       ["computer/updates"],
       ["computer/releaseInterrupted"],
@@ -1077,6 +1077,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
     expect(ownerActor.spaceId).not.toBe(intruderActor.spaceId);
 
     const ownerBot = await rpc<Bot>(app, owner, "bots/create", botInput("Owner Bot"));
+    const ownerComputerId = (await db.bot.findUniqueOrThrow({ where: { id: ownerBot.id } }))
+      .computerId!;
     const intruderBot = await rpc<Bot>(app, intruder, "bots/create", botInput("Intruder Bot"));
     const ownerRoutine = await rpc<{ id: string }>(
       app,
@@ -1213,7 +1215,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/status", { botId: ownerBot.id }],
       ["computer/boot", { botId: ownerBot.id }],
       ["computer/stop", { botId: ownerBot.id }],
-      ["computer/restart", { botId: ownerBot.id }],
+      ["computer/restart", { botId: ownerBot.id, expectedComputerId: ownerComputerId }],
       ["computer/takeover", { botId: ownerBot.id }],
       ["computer/release", { botId: ownerBot.id }],
       ["computer/input", { botId: ownerBot.id, kind: "key", payload: { key: "A" } }],

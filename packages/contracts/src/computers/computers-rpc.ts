@@ -18,6 +18,7 @@ import {
 import { ComputerCommandSchema } from "./computer-command.js";
 
 const repairTarget = botId.extend({ expectedComputerId: Id.optional() });
+const restartTarget = botId.extend({ expectedComputerId: Id });
 
 export const computersRpc = {
   /** Admin choice of where new computers run, with that provider's connection settings. */
@@ -61,7 +62,7 @@ export const computersRpc = {
     recover: oc.input(repairTarget).output(ComputerUpdateSchema),
     reset: oc.input(repairTarget).output(ComputerStatusSchema),
     /** Force-stops the computer without saving, then boots it again; recovers a wedged one. */
-    restart: oc.input(repairTarget).output(ComputerStatusSchema),
+    restart: oc.input(restartTarget).output(ComputerStatusSchema),
     update: oc.input(botId).output(ComputerUpdateSchema),
     updates: oc.output(z.array(ComputerUpdateSchema)),
     releaseInterrupted: oc

@@ -14,7 +14,7 @@ import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ConfirmDialog } from "../ConfirmDialog";
 
-type RestartRequest = { botId: string; expectedComputerId?: string };
+type RestartRequest = { botId: string; expectedComputerId: string };
 
 /** Restart without a checkpoint. The provider may retain the latest disk, but unsaved work can be lost. */
 export function ComputerRestartButton({
@@ -34,17 +34,19 @@ export function ComputerRestartButton({
   // status refresh must not retarget the confirmation at a replacement computer.
   const [target, setTarget] = useState<RestartRequest | null>(null);
   const { t } = useLingui();
-  // The shared status can belong to another bot's open computer; acting on this bot needs its own.
-  const canRestart =
-    computer !== null &&
+  // The shared status may be a first-use placeholder or belong to another bot.
+  const restartTarget =
+    computer?.computerId &&
     computer.botId === botId &&
     !computer.controlledByOther &&
-    !computer.forceRestartUnavailable;
+    !computer.forceRestartUnavailable
+      ? { botId, expectedComputerId: computer.computerId }
+      : null;
   const activeTarget =
     target !== null &&
-    canRestart &&
-    target.botId === botId &&
-    target.expectedComputerId === computer?.computerId
+    restartTarget !== null &&
+    target.botId === restartTarget.botId &&
+    target.expectedComputerId === restartTarget.expectedComputerId
       ? target
       : null;
   useEffect(() => {
@@ -66,13 +68,10 @@ export function ComputerRestartButton({
   });
   const pending = restart.pending;
 
-  if (!canRestart) return null;
+  if (!restartTarget) return null;
 
   const openConfirmation = () => {
-    setTarget({
-      botId,
-      ...(computer.computerId ? { expectedComputerId: computer.computerId } : {}),
-    });
+    setTarget(restartTarget);
     restart.reset();
   };
   const confirmation = activeTarget ? (

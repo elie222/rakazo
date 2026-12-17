@@ -165,13 +165,14 @@ describe("toComputerStatus", () => {
     expect(status({ state: "booting" })).not.toHaveProperty("forceRestartUnavailable");
     expect(ComputerStatusSchema.parse(status())).not.toHaveProperty("forceRestartUnavailable");
 
-    // Kinds whose stop keeps the running guest cannot force-restart a live machine.
-    expect(status({ kind: "e2b" }).forceRestartUnavailable).toBe(true);
     expect(ComputerStatusSchema.parse(status({ kind: "e2b" })).forceRestartUnavailable).toBe(true);
-    // A stale first boot before provisioning has no machine to stop and can start fresh.
-    expect(status({ kind: "e2b", state: "booting", providerRef: null })).not.toHaveProperty(
-      "forceRestartUnavailable",
-    );
+    // A provider that preserves RAM or discards the disk can only retry a first boot.
+    for (const kind of ["e2b", "local-vm"]) {
+      expect(status({ kind }).forceRestartUnavailable).toBe(true);
+      expect(status({ kind, state: "booting", providerRef: null })).not.toHaveProperty(
+        "forceRestartUnavailable",
+      );
+    }
     // A missing reference is unknown, not the confirmed null of a first boot.
     expect(status({ kind: "e2b", providerRef: undefined }).forceRestartUnavailable).toBe(true);
 

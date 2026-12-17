@@ -203,12 +203,12 @@ describePostgres("computer stop (PostgreSQL)", () => {
           context: { actor },
         })
       ).response?.status;
-    const restart = async (expectedComputerId?: string) =>
+    const restart = async (expectedComputerId: string | null = computer.id) =>
       (
         await restartHandler.handle(
           computerRequest("restart", {
             botId: bot.id,
-            ...(expectedComputerId ? { expectedComputerId } : {}),
+            ...(expectedComputerId === null ? {} : { expectedComputerId }),
           }),
           { prefix: "/rpc", context: { actor } },
         )
@@ -360,6 +360,27 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
       state: "running",
     });
+  });
+
+  it.each([
+    { when: "without the computer it saw", target: null, status: 400 },
+    { when: "for a computer that replaced it", target: randomUUID(), status: 409 },
+  ])("refuses Restart $when before stopping the running guest", async ({ target, status }) => {
+    const { computer, sandbox, restart } = await runningComputer();
+    const before = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    const box = sandbox.boxes.get(before.providerRef!);
+    expect(box?.running).toBe(true);
+
+    expect(await restart(target)).toBe(status);
+
+    expect(sandbox.stopped).not.toHaveBeenCalled();
+    expect(box?.running).toBe(true);
+    const after = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    expect(after).toMatchObject({
+      state: "running",
+      providerRef: before.providerRef,
+    });
+    expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
   });
 
   it("does not overwrite or boot a computer another claimant took during Restart's stop", async () => {

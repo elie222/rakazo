@@ -87,17 +87,7 @@ const IN_GUEST_REMOTE_DISK: string[] = [
 ];
 const UNAVAILABLE: string[] = ["none"];
 const DEV_SANDBOXES: string[] = ["boat", "fake"];
-const FORCE_RESTART: string[] = [
-  "boat",
-  "daytona",
-  "docker",
-  "exe",
-  "fake",
-  "incus",
-  "kubernetes",
-  "local-vm",
-  "railway",
-];
+const FORCE_RESTART: string[] = ["boat", "daytona", "docker", "fake"];
 const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false];
 
 function capabilities([
