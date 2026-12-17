@@ -189,7 +189,7 @@ const ComposerBody = memo(function Composer({
   } | null>(null);
   const draft = composition.text;
   const mentionBindings = composition.bindings;
-  const fieldText = `rk-scroll whitespace-pre-wrap break-words py-0.5 text-body-lg ${mentionBindings.length ? "[word-spacing:0.25rem] forced-colors:[word-spacing:normal]" : ""}`;
+  const fieldText = "rk-scroll whitespace-pre-wrap break-words py-0.5 text-body-lg";
   const compositionRef = useRef(composition);
   compositionRef.current = composition;
   const selectedMentions = useMemo(

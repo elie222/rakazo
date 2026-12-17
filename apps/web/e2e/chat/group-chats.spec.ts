@@ -140,6 +140,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   );
 
   const composer = page.getByRole("combobox", { name: "Message Draft team" });
+  const wordSpacing = await composer.evaluate((field) => getComputedStyle(field).wordSpacing);
   await composer.fill("@Res");
   await captureScreenshot(page, testInfo, "group-mention-picker");
   await page.getByRole("option", { name: "@Research Writer", exact: true }).click();
@@ -147,7 +148,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(leading).toBeVisible();
   await expect(leading).toHaveCSS("margin-inline-start", "0px");
   await expect(leading).toHaveCSS("padding-inline-start", "6px");
-  await expect(leading).toHaveCSS("padding-inline-end", "6px");
+  await expect(leading).toHaveCSS("padding-inline-end", "3px");
   await expect(composer).toHaveCSS("text-indent", "6px");
   await composer.pressSequentially("turn the sources into a draft. @Res");
   await page.getByRole("option", { name: "@Researcher", exact: true }).click();
@@ -155,6 +156,8 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(mention).toBeVisible();
   await expect(mention).toHaveCSS("padding-inline-start", "6px");
   await expect(mention).toHaveCSS("padding-inline-end", "6px");
+  await expect(composer).toHaveCSS("word-spacing", wordSpacing);
+  await expect(mention).toHaveCSS("word-spacing", wordSpacing);
   await captureScreenshot(page, testInfo, "group-inline-mentions");
 
   // A multiword chip must wrap like the same plain draft, including the caret after it.
@@ -174,8 +177,12 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
     };
     try {
       mirror.style.width = plain.style.width = "110px";
+      const prefix = plain.firstChild! as Text;
+      prefix.splitText(chip.textContent!.length);
       return {
         lines: chip.getClientRects().length,
+        chipEnd: end(chip.lastChild!),
+        plainEnd: end(prefix),
         actual: end(mirror.lastChild!),
         expected: end(plain.lastChild!),
       };
@@ -185,6 +192,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
     }
   });
   expect(positions.lines).toBeGreaterThan(1);
+  expect(Math.abs(positions.chipEnd.x - positions.plainEnd.x)).toBeLessThan(1);
   expect(positions.actual.y).toBe(positions.expected.y);
   expect(Math.abs(positions.actual.x - positions.expected.x)).toBeLessThan(1);
 
