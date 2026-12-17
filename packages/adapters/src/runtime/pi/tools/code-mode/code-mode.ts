@@ -103,9 +103,12 @@ export function codeModeAgentTool(
           const data = message.parse(JSON.parse(pending));
           pending = "";
           if ("error" in data)
-            return result(
-              codeModeErrors.scriptFailed(redactSecrets(data.error, host.request.secrets ?? [])),
-            );
+            return {
+              ...result(
+                codeModeErrors.scriptFailed(redactSecrets(data.error, host.request.secrets ?? [])),
+              ),
+              isError: true,
+            };
           if ("value" in data) {
             const text = redactSecrets(JSON.stringify(data.value), host.request.secrets ?? []);
             if (

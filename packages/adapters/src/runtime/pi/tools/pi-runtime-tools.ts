@@ -144,8 +144,10 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
               details: { skipped: true },
             };
           try {
+            host.requireCompleteResults = true;
             return await script.execute(...args);
           } finally {
+            host.requireCompleteResults = false;
             endToolCall(host);
           }
         },
@@ -575,12 +577,13 @@ function toAgentTool(
                   toolResultError(agentResult ? result : { details: result }) === undefined
                     ? host.toolResultRecovery
                     : undefined;
-                const offerRecovery =
-                  recovery &&
-                  ((text: string, shortening: boolean) => {
-                    recovery.offer(toolCallId, text);
-                    return shortening ? recovery.notice(toolCallId, text) : undefined;
-                  });
+                const offerRecovery = host.requireCompleteResults
+                  ? "script"
+                  : recovery &&
+                    ((text: string, shortening: boolean) => {
+                      recovery.offer(toolCallId, text);
+                      return shortening ? recovery.notice(toolCallId, text) : undefined;
+                    });
                 if (agentResult) {
                   if (isToolPauseResult(result)) host.pausePending = true;
                   return keepToolResultWhole(tool.name, args)
@@ -747,6 +750,7 @@ export interface ToolHost {
   /** Shell commands that returned output and are still running. */
   pendingShells: Array<Promise<FinishedShellCommand>>;
   toolResultRecovery?: ToolResultRecovery;
+  requireCompleteResults?: boolean;
   /** Model responses started by the main agent. Helpers reset it, so each of their calls counts. */
   modelResponses?: number;
   hasNarrated?: () => boolean;

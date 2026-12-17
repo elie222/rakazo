@@ -1,7 +1,10 @@
 import { Agent } from "@earendil-works/pi-agent-core";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { describe, expect, it, vi } from "vitest";
-import { approvalPausedToolResult } from "../../../../approvals/approval-effect.js";
+import {
+  approvalPausedToolResult,
+  internalAgentToolResult,
+} from "../../../../approvals/approval-effect.js";
 import { routineTimerNonce } from "../../../../routines/routine-coalescing.js";
 import { prepareRoutineScript } from "../../../../routines/routine-script.js";
 import type { RunContext } from "../../../../runs/assembly/run-context.js";
@@ -112,6 +115,24 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     expect(state.routineScript).toBeDefined();
     expect(today.request.routineScript?.code).toBeUndefined();
   });
+  it("reports a script exception as a failed result during saved replay", async () => {
+    const host = hostFor(async () => ({}));
+    const save = vi.fn();
+    host.request.routineScript = { code: 'throw Error("failed to summarize")', save };
+    const tools = mailTools(host);
+    const turn = await preparePiTurn(host, tools);
+    const agent = new Agent({ streamFn: vi.fn() });
+    vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+    await turn.start(agent, createTurnOutput(host), () => tools);
+    expect(agent.state.messages.at(-1)).toMatchObject({
+      role: "toolResult",
+      toolName: "code_mode",
+      isError: true,
+      content: [{ text: expect.stringContaining("failed to summarize") }],
+    });
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("does not promote failed, one-off or later scripts", async () => {
     for (const [save, code] of [
       [true, 'await tools.call({name:"inbox"});throw Error("oops")'],
@@ -180,6 +201,31 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     expect(response.details).toMatchObject({ skipped: true });
     expect(execute).toHaveBeenCalledTimes(1);
   });
+  it.each(["JSON", "text"] as const)(
+    "stops before a write can use a clipped %s result",
+    async (kind) => {
+      const large = "x".repeat(45_000);
+      const execute = vi.fn(async () => {
+        if (kind === "JSON") return { subject: large };
+        return internalAgentToolResult({
+          kind: "agent_tool_result",
+          content: [{ type: "text", text: large }],
+          details: {},
+        });
+      });
+      const host = hostFor(execute);
+      await expect(
+        script(host)!.execute("page", {
+          code: `
+            const page = await tools.call({name:"inbox"});
+            return tools.call({name:"save_draft", arguments:{body:JSON.stringify(page)}});
+          `,
+        }),
+      ).rejects.toThrow(/too large/i);
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(host.requireCompleteResults).toBe(false);
+    },
+  );
   it("redacts run secrets before a script can transform them", async () => {
     const host = hostFor(async () => ({ subject: "fake-sensitive-string" }));
     host.request.secrets = ["fake-sensitive-string"];
