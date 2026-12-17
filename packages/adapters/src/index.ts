@@ -69,6 +69,7 @@ export * from "./computers/computer-workspace.js";
 export * from "./computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 export * from "./computers/dev-sandboxes/dev-sandbox-cleanup.js";
 export * from "./computers/dev-sandboxes/dev-sandbox-service.js";
+export { terminalCommand } from "./computers/dev-sandboxes/dev-terminal.js";
 export * from "./computers/host/host-computer-device.js";
 export * from "./computers/host/user-device-emulator.js";
 export * from "./computers/host/user-device-gateway.js";

@@ -38,6 +38,7 @@ import {
 import { bestEffort } from "@rakazo/logging";
 import { sandboxAllowanceUsedUp } from "../sandbox/sandbox-allowance.js";
 import { observeShellCommand } from "../sandbox/shell-command-stream.js";
+import type { TerminalStep } from "./dev-terminal.js";
 
 /** Max concurrent provisioning + active + deleting dev sandboxes in one Space. */
 export const DEV_SANDBOX_SPACE_CAP = 10;
@@ -173,6 +174,8 @@ interface LockedSandboxRow {
   ownConnection: boolean;
   connectionUserId: string | null;
   state: string;
+  terminalId: string | null;
+  terminalUntil: Date | null;
   activeOperations: number;
   busyUntil: Date | null;
   runningSince: Date | null;
@@ -188,6 +191,7 @@ async function claimSandboxOperation(
   scope: DevSandboxScope,
   sandboxId: string,
   claimDurationMs: number,
+  terminal?: TerminalStep | "snapshot",
   now = new Date(),
 ): Promise<{
   ref: DevSandboxRef;
@@ -201,7 +205,7 @@ async function claimSandboxOperation(
       const rows = await tx.$queryRaw<LockedSandboxRow[]>`
         SELECT id, "spaceId", "botId", "userId", kind, "providerRef", size,
                "ownConnection", "connectionUserId", state, "activeOperations",
-               "busyUntil", "runningSince", "lastUsedAt"
+               "terminalId", "terminalUntil", "busyUntil", "runningSince", "lastUsedAt"
         FROM "dev_sandboxes"
         WHERE id = ${sandboxId}
           AND "spaceId" = ${scope.spaceId}
@@ -213,6 +217,15 @@ async function claimSandboxOperation(
       if (!row?.providerRef) {
         throw new DevSandboxError(`Dev sandbox "${sandboxId}" was not found or is not active.`);
       }
+      const live = row.terminalUntil && row.terminalUntil > now;
+      if (terminal === "snapshot" && row.terminalId)
+        throw new DevSandboxError(
+          "A sandbox used for interactive sign-in cannot become a template.",
+        );
+      const step = terminal === "snapshot" ? undefined : terminal;
+      if (step && isOperationBusy(row, now)) throw new DevSandboxError("Sandbox busy.");
+      if (step && step.action !== "open" ? !live || row.terminalId !== step.id : live)
+        throw new DevSandboxError("Terminal unavailable.");
       const nextActiveOps = isOperationBusy(row, now) ? row.activeOperations + 1 : 1;
       const claimExpiry = new Date(now.getTime() + claimDurationMs);
       const nextBusyUntil =
@@ -234,6 +247,9 @@ async function claimSandboxOperation(
       await tx.devSandbox.update({
         where: { id: row.id },
         data: {
+          ...(step?.action === "open"
+            ? { terminalId: step.id, terminalUntil: new Date(now.getTime() + 600_000) }
+            : {}),
           activeOperations: nextActiveOps,
           busyUntil: nextBusyUntil,
           runningSince,
@@ -472,6 +488,8 @@ export async function execInDevSandbox(
     command: string;
     cwd?: string;
     timeoutSeconds?: number;
+    terminal?: TerminalStep;
+    privateInput?: string;
   },
   context: AdapterContext,
   secrets: string[] = [],
@@ -485,7 +503,13 @@ export async function execInDevSandbox(
     ? boundedSandboxCommandTimeoutMs(Math.round(input.timeoutSeconds * 1000))
     : sandboxCommandTimeoutMs();
 
-  const claimed = await claimSandboxOperation(deps, scope, input.sandboxId, timeoutMs + 60_000);
+  const claimed = await claimSandboxOperation(
+    deps,
+    scope,
+    input.sandboxId,
+    timeoutMs + 60_000,
+    input.terminal,
+  );
   const { ref, row, runningSince, previousStretch, startedNewStretch } = claimed;
 
   try {
@@ -520,6 +544,7 @@ export async function execInDevSandbox(
         ref,
         {
           command: input.command,
+          privateInput: input.privateInput,
           cwd: input.cwd,
           timeoutMs,
           ttlSeconds: DEV_SANDBOX_IDLE_TTL_SECONDS,
@@ -529,6 +554,12 @@ export async function execInDevSandbox(
       { secrets },
     );
     const finished = observed.completion ? await observed.completion : observed.result;
+    if (input.terminal?.action === "close" && finished.code === 0) {
+      await deps.prisma.devSandbox.updateMany({
+        where: { id: row.id, terminalId: input.terminal.id },
+        data: { terminalUntil: null },
+      });
+    }
     const stdout = redactSecrets(finished.stdout, secrets).slice(
       -COMPUTER_COMMAND_OUTPUT_MAX_CHARS,
     );
@@ -607,7 +638,7 @@ export async function deleteDevSandboxForBot(
       const rows = await tx.$queryRaw<LockedSandboxRow[]>`
         SELECT id, "spaceId", "botId", "userId", kind, "providerRef", size,
                "ownConnection", "connectionUserId", state, "activeOperations",
-               "busyUntil", "runningSince", "lastUsedAt"
+               "terminalId", "terminalUntil", "busyUntil", "runningSince", "lastUsedAt"
         FROM "dev_sandboxes"
         WHERE id = ${sandboxId}
           AND "spaceId" = ${scope.spaceId}
@@ -617,7 +648,7 @@ export async function deleteDevSandboxForBot(
         FOR UPDATE`;
       const row = rows[0];
       if (!row) return null;
-      if (isOperationBusy(row, now)) {
+      if (isOperationBusy(row, now) || (row.terminalUntil && row.terminalUntil > now)) {
         throw new DevSandboxError(
           `Dev sandbox "${sandboxId}" has a command or template save in progress. Wait for it to finish before deleting.`,
         );
@@ -706,6 +737,7 @@ export async function saveDevSandboxTemplate(
     scope,
     input.sandboxId,
     DEV_TEMPLATE_SAVE_CLAIM_MS,
+    "snapshot",
   );
   const { ref, row, runningSince, previousStretch, startedNewStretch } = claimed;
 

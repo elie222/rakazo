@@ -17,8 +17,10 @@ import {
   displayBotWorkspacePath,
   endTeachingWithLease,
   ensureComputerWorkspaceLayout,
+  execInDevSandbox,
   isSandboxGoneError,
   isSandboxPausedError,
+  listDevSandboxes,
   provisionComputer,
   queueComputerUpdate,
   rateLimitEnds,
@@ -31,6 +33,7 @@ import {
   scheduleComputerSleep,
   screenLeaseIdForRun,
   sleepDeferReason,
+  terminalCommand,
   toComputerRef,
   touchRunningComputer,
   unwrapObjectAgentHomeStore,
@@ -755,6 +758,39 @@ export function computerRoutes(ctx: RouterContext) {
               : [];
           }),
         );
+      }),
+      devTerminals: authed.computer.devTerminals.handler(
+        async ({ context: { actor }, input: { botId } }) => {
+          await getComputerBot(deps, actor, botId);
+          const { sandboxes } = await listDevSandboxes(deps, {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            botId,
+          });
+          return sandboxes
+            .filter((s) => s.state === "active")
+            .map(({ sandboxId, name }) => ({ sandboxId, name }));
+        },
+      ),
+      devTerminal: authed.computer.devTerminal.handler(async ({ context: { actor }, input }) => {
+        const { botId, sandboxId, id, action } = input;
+        await getComputerBot(deps, actor, botId);
+        const terminal = { id, action };
+        const result = await execInDevSandbox(
+          deps,
+          { spaceId: actor.spaceId, userId: actor.userId, botId },
+          {
+            sandboxId,
+            terminal,
+            command: terminalCommand(terminal, Boolean(input.line)),
+            timeoutSeconds: 10,
+            privateInput: action === "send" ? input.line || undefined : undefined,
+          },
+          computerContext(actor, botId, "dev-terminal"),
+        );
+        if (result.exitCode !== 0)
+          throw new ORPCError("BAD_REQUEST", { message: "Terminal session unavailable." });
+        return { screen: result.stdout.trimEnd() };
       }),
       terminalUrl: authed.computer.terminalUrl.handler(async ({ context, input }) => {
         let bot = await computerBot(context.actor, input.botId);

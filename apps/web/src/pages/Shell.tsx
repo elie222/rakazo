@@ -45,6 +45,7 @@ import { useComposerActions } from "./shell/composer/use-composer-actions";
 import { useComposerMentions } from "./shell/composer/use-composer-mentions";
 import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-shortcuts";
 import { ComputerPanel } from "./shell/computers/computer-panel";
+import { DevTerminal } from "./shell/computers/dev-terminal";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
 import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { usePointAsk } from "./shell/point-ask/use-point-ask";
@@ -873,19 +874,22 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         computerOpen={computerOpen}
         computerPanel={
           active ? (
-            <ComputerPanel
-              {...computerControls.panelProps(active)}
-              sandboxProvider={bootstrapMe?.sandboxProvider}
-              onRecovered={(sandboxProvider) => {
-                setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev));
-                computerControls.holdComputerRecovery();
-              }}
-              onOpenComputerSettings={
-                bootstrapMe?.computerSettingsEnabled === true
-                  ? () => openSettings("computer")
-                  : undefined
-              }
-            />
+            <>
+              <ComputerPanel
+                {...computerControls.panelProps(active)}
+                sandboxProvider={bootstrapMe?.sandboxProvider}
+                onRecovered={(sandboxProvider) => {
+                  setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev));
+                  computerControls.holdComputerRecovery();
+                }}
+                onOpenComputerSettings={
+                  bootstrapMe?.computerSettingsEnabled === true
+                    ? () => openSettings("computer")
+                    : undefined
+                }
+              />
+              <DevTerminal key={active.id} botId={active.id} rpc={rpc} />
+            </>
           ) : null
         }
         routineList={routineList}

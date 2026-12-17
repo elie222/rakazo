@@ -279,6 +279,7 @@ export interface DevSandboxCreateRequest {
 }
 
 export interface DevSandboxCommandRequest {
+  privateInput?: string;
   command: string;
   cwd?: string;
   timeoutMs?: number;
