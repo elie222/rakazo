@@ -3400,6 +3400,7 @@ msgstr "לא ניתן לקרוא תמונות"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4681,6 +4682,10 @@ msgstr "המשך"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "המשך ברקע"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "המשיכו בדפדפן"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -14188,6 +14193,18 @@ msgstr "חידוש ההתראות"
 msgid "Retry"
 msgstr "לנסות שוב"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "{count} לא הצליחו להתחבר. הקישו לניסיון חוזר"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "{count} נכשלו. הקישו לניסיון חוזר"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "{count} ממתינים בתור. הקישו לניסיון חוזר"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14206,6 +14223,10 @@ msgstr "תמלול מחדש"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "שולח שוב את הבקשה למודל…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "מנסה שוב…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -17221,6 +17242,10 @@ msgstr "תוצאת הכלי מהשרת הזה לא נכנסת למודל. יש �
 msgid "This setup link is invalid or expired."
 msgstr "קישור ההגדרה הזה לא תקין או שפג תוקפו."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "שיטת ההתחברות הזו אינה מקושרת. המשיכו עם אימייל והשאירו את הסיסמה ריקה כדי לקבל קוד."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17381,6 +17406,10 @@ msgstr "יותר מדי ניסיונות. כדאי לנסות שוב בעוד כ
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "יותר מדי לייבוא אחד. יש לבטל את הסימון של חלק, ולייבא את השאר אחר כך."
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "יותר מדי ניסיונות התחברות. המתינו רגע ונסו שוב."
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
