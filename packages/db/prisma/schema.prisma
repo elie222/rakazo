@@ -2072,7 +2072,8 @@ model ExternalEffect {
   /// Instant a paired computer approval was reopened into a later grant.
   /// Null when the row was never reopened; createdAt stays the replay order.
   grantAt        DateTime?
-  createdAt      DateTime @default(now())
+  /// Database clock. Prisma now() would store the worker clock and pass a later cutoff.
+  createdAt      DateTime @default(dbgenerated())
   updatedAt      DateTime @updatedAt
 
   @@unique([idempotencyKey])
