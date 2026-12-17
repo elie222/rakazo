@@ -147,6 +147,28 @@ describe("account preferences", () => {
     expect(capture).toHaveBeenCalledTimes(1);
   });
 
+  it("records voice timings without accepting conversation content", async () => {
+    const { deps, actor } = preferencesDeps("robot");
+    const capture = vi.fn();
+    deps.analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+    const event = {
+      surface: "ios",
+      mode: "fallback",
+      outcome: "playing",
+      elapsedMs: 350,
+      playbackStartMs: 350,
+    } as const;
+    await client.analytics.voiceTiming(event);
+    await expect(
+      client.analytics.voiceTiming({ ...event, text: "private" } as never),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(capture).toHaveBeenCalledExactlyOnceWith(actor.userId, {
+      name: "voice_timing",
+      ...event,
+    });
+  });
+
   it("reports model credential store outages as service unavailable", async () => {
     const { deps, actor } = preferencesDeps("robot");
     Object.assign(deps.prisma, {

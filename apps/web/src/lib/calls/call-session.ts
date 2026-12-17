@@ -99,6 +99,13 @@ let liveClient: LiveVoiceClient | null = null;
 let liveMode = false;
 /** This live call must not speak or listen at the expense of the voice provider's key. */
 let liveOnly = false;
+/** Reports what became of a call the bot placed and the user took; null once it has. */
+let settleAnswer: ((started: boolean) => void) | null = null;
+function settleAnswered(started: boolean): void {
+  const settle = settleAnswer;
+  settleAnswer = null;
+  settle?.(started);
+}
 const ending = createCallEnding(() => endCall());
 /** Pending echo guard: the microphone stays shut until it fires. */
 let guardTimer: ReturnType<typeof setTimeout> | null = null;
@@ -167,6 +174,7 @@ export function startCall(call: StartCallOptions): void {
   prepareCallAudio();
   callId = call.answered?.callId ?? newClientId();
   const startedCallId = callId;
+  settleAnswer = call.answered?.settle ?? null;
   // The bot switched between shared and private chats: this call's chat is no longer the
   // person's, so nothing more is said into it.
   callThread = createCallThreadGuard({
@@ -245,32 +253,59 @@ export function startCall(call: StartCallOptions): void {
       }
     });
   };
+  /** The first turn once the call can talk: the bot's opening when it placed the call. */
+  const openTurns = (connectedAt = Date.now(), caption = "") => {
+    settleAnswered(true);
+    const opening = call.answered?.opening.trim();
+    if (!opening) {
+      set({ phase: "listening", connectedAt, caption });
+      void listen();
+      return;
+    }
+    // The bot opens the call; its speech ending hands the turn to the user.
+    set({
+      phase: "thinking",
+      connectedAt,
+      caption,
+      exchanges: [{ role: "bot", text: opening }],
+    });
+    spokenMemory.remember(opening);
+    openingPending = true;
+    void speaker.speak(opening, { botId: call.botId, callId, deviceVoice }).catch(() => {
+      if (callId !== startedCallId) return;
+      openingPending = false;
+      void listen();
+    });
+  };
   watchThread(call.botId);
   emit();
 
   if (!state || callId !== startedCallId) return;
   microphone = new AbortController();
   const { signal } = microphone;
+  const neverStarted = () => {
+    if (signal.aborted) return;
+    settleAnswered(false);
+    endCall();
+  };
   const ready = claimVoiceMicrophone(signal);
   if (ready)
-    void ready.then(
-      () => {
-        if (!signal.aborted) startAudio();
-      },
-      () => {
-        if (!signal.aborted) endCall();
-      },
-    );
+    void ready.then(() => {
+      if (!signal.aborted) startAudio();
+    }, neverStarted);
   else startAudio();
   function startAudio() {
-    if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
+    if (call.realtime && typeof WebSocket !== "undefined") {
       liveMode = true;
       liveOnly = call.realtimeOnly === true;
+      // Already picked up, so it connects rather than rings.
+      if (call.answered) set({ phase: "thinking" });
       const active = () => Boolean(state && callId === startedCallId);
       const end = (error?: string) => {
         if (!active()) return;
         liveMode = false;
         liveClient = null;
+        if (error) settleAnswered(false);
         endCall();
         if (error) toast.error(error);
       };
@@ -283,8 +318,7 @@ export function startCall(call: StartCallOptions): void {
         liveMode = false;
         liveClient = null;
         subscribeLegacyAudio();
-        set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: reason });
-        void listen();
+        openTurns(state.connectedAt ?? undefined, reason);
       };
       const spaceId = selectedSpaceId();
       const connect = () =>
@@ -300,6 +334,7 @@ export function startCall(call: StartCallOptions): void {
               isMuted: () => Boolean(state?.muted || pendingCallSecretAsk(thread)),
               onUpdate: ({ exchange, ...patch }) => {
                 if (!state) return;
+                if (patch.connectedAt) settleAnswered(true);
                 set({
                   ...patch,
                   ...(exchange ? { exchanges: [...state.exchanges, exchange] } : {}),
@@ -315,9 +350,7 @@ export function startCall(call: StartCallOptions): void {
       if (call.liveFallbacks) {
         void ensureVoiceConsent(spaceId, undefined, signal, identity ?? undefined, true).then(
           connect,
-          () => {
-            if (active()) endCall();
-          },
+          neverStarted,
         );
       } else void connect();
       return;
@@ -327,29 +360,10 @@ export function startCall(call: StartCallOptions): void {
 
     const ringing = new AbortController();
     pickup = ringing;
-    const ringingCallId = callId;
-    const opening = call.answered?.opening.trim() ?? "";
     void pickUp(ringing.signal, { ring: !call.answered }).then(() => {
-      if (ringing.signal.aborted || !state || callId !== ringingCallId) return;
+      if (ringing.signal.aborted || !state || callId !== startedCallId) return;
       pickup = null;
-      if (!opening) {
-        set({ phase: "listening", connectedAt: Date.now() });
-        void listen();
-        return;
-      }
-      // The bot opens the call; its speech ending hands the turn to the user.
-      set({
-        phase: "thinking",
-        connectedAt: Date.now(),
-        exchanges: [{ role: "bot", text: opening }],
-      });
-      spokenMemory.remember(opening);
-      openingPending = true;
-      void speaker.speak(opening, { botId: call.botId, callId, deviceVoice }).catch(() => {
-        if (callId !== ringingCallId) return;
-        openingPending = false;
-        void listen();
-      });
+      openTurns();
     });
   }
 }
@@ -359,6 +373,8 @@ export function prepareCallAudio(): void {
 }
 
 export function endCall(): void {
+  // Hanging up while the call still connects is the user's own end to it.
+  settleAnswered(true);
   // A caller hang-up closes the call server-side, which files the marker and the wrap-up
   // run. The bot's own end_call already did that, so only tell the server when it did not.
   if (state && ending.current.kind !== "bot_ended") {
@@ -382,6 +398,7 @@ export function endCall(): void {
 
 /** Stops the call on this device only. */
 function dropCall(): void {
+  settleAnswer = null;
   microphone?.abort();
   microphone = undefined;
   deviceVoice = undefined;

@@ -7,7 +7,7 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
-import type { UserDeviceGateway } from "@rakazo/adapters";
+import type { OpenedLiveVoice, UserDeviceGateway } from "@rakazo/adapters";
 import {
   LiveVoiceBridge,
   resolveModelConnectionKey,
@@ -42,7 +42,9 @@ export async function openInAppRealtime(
   deps: VoiceDeps,
   actor: Actor,
   request: Omit<RealtimeVoiceSessionRequest, "apiKey">,
-): Promise<{ provider: string; session: RealtimeVoiceSession; maxDurationSeconds?: number }> {
+  /** A call that goes on in a new session must not move to another way of paying for it. */
+  expectedAccount?: string,
+): Promise<OpenedLiveVoice> {
   return runAsTenant(actor, async () => {
     const loaded = await loadDefaultVoiceCredential(deps, actor, undefined, request.signal);
     if (!loaded) {
@@ -85,12 +87,38 @@ export async function openInAppRealtime(
     }
     // Without that connection the call is refused: any other one is billed elsewhere.
     const modelProvider = voiceCallModelProvider(providerId, loaded.cred.realtimeModel);
+    const modelConnection = modelProvider
+      ? await withVoiceConnection(modelProvider, true, () =>
+          resolveModelConnectionKey(
+            { prisma: deps.prisma, secretStore: deps.secrets },
+            { userId: actor.userId, spaceId: actor.spaceId },
+            modelProvider,
+            { signal: request.signal },
+          ),
+        )
+      : undefined;
     const fallbacks =
       modelProvider || request.tools.some((tool) => tool.name === "screen")
         ? []
         : (deploymentPolicy?.liveFallbacks ?? []);
+    const accountOf = (backup?: (typeof fallbacks)[number]) =>
+      JSON.stringify([
+        backup?.provider ?? providerId,
+        backup?.pricing.model ?? loaded.cred.realtimeModel ?? "",
+        "id" in loaded.cred ? loaded.cred.id : "",
+        modelConnection?.credentialId,
+      ]);
+    const services = [undefined, ...fallbacks].filter(
+      (backup) => expectedAccount === undefined || accountOf(backup) === expectedAccount,
+    );
+    if (!services.length) {
+      throw new ClientError(
+        "BAD_REQUEST",
+        "Your voice settings changed during the call. Start a new call to use them.",
+      );
+    }
     let lastError: unknown;
-    for (const backup of [undefined, ...fallbacks]) {
+    for (const backup of services) {
       request.signal?.throwIfAborted();
       if (
         backup &&
@@ -149,14 +177,7 @@ export async function openInAppRealtime(
           provider.openRealtimeSession!(
             {
               ...request,
-              apiKey: modelProvider
-                ? await resolveModelConnectionKey(
-                    { prisma: deps.prisma, secretStore: deps.secrets },
-                    { userId: actor.userId, spaceId: actor.spaceId },
-                    modelProvider,
-                    { signal: request.signal },
-                  )
-                : (backup?.connection.plaintext ?? loaded.apiKey),
+              apiKey: modelConnection?.apiKey ?? backup?.connection.plaintext ?? loaded.apiKey,
               voiceId,
               // GPT Live cannot act on the screen. On a key, such a call takes the key's standard
               // model; on a sign-in it is refused, as that model would be billed elsewhere.
@@ -195,16 +216,9 @@ export async function openInAppRealtime(
       }
       if (backup)
         getLogger().info("live voice fallback connected", { primary: providerId, provider: id });
-      if (!speechCostId || !pricing || !maxDurationSeconds) return { provider: id, session };
-      return meteredSession(
-        deps,
-        actor,
-        id,
-        session,
-        speechCostId,
-        pricing.model,
-        maxDurationSeconds,
-      );
+      const opened = { provider: id, session, account: accountOf(backup) };
+      if (!speechCostId || !pricing || !maxDurationSeconds) return opened;
+      return meteredSession(deps, actor, opened, speechCostId, pricing.model, maxDurationSeconds);
     }
     throw lastError;
   });
@@ -213,12 +227,12 @@ export async function openInAppRealtime(
 function meteredSession(
   deps: VoiceDeps,
   actor: Actor,
-  providerId: string,
-  session: RealtimeVoiceSession,
+  opened: OpenedLiveVoice,
   speechCostId: string,
   model: string,
   maxDurationSeconds: number,
-): { provider: string; session: RealtimeVoiceSession; maxDurationSeconds: number } {
+): OpenedLiveVoice {
+  const { session } = opened;
   const startedAt = Date.now();
   let settled = false;
   const settleDeploymentSession = async () => {
@@ -238,7 +252,7 @@ function meteredSession(
     );
   };
   return {
-    provider: providerId,
+    ...opened,
     maxDurationSeconds,
     session: {
       delegates: session.delegates,
@@ -287,7 +301,7 @@ export function apiLiveVoice(
       return target.kind === "bot" ? { botId: target.botId, threadId: target.threadId } : null;
     },
     assertCanSend: (actor, botId) => assertTeachingSendAllowed(deps.prisma, actor, botId),
-    openRealtime: (actor, request) => openInAppRealtime(deps, actor, request),
+    openRealtime: (actor, request, account) => openInAppRealtime(deps, actor, request, account),
   });
   return {
     upgrade: {
