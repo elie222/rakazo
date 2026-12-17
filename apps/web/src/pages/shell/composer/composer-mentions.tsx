@@ -135,14 +135,22 @@ export function ComposerMentionHighlights({
         const binding = segment.binding;
         if (!binding) return <Fragment key={index}>{segment.text}</Fragment>;
         const mention = current.get(mentionChipKey(binding.mention)) ?? binding.mention;
+        // Borrow padding from adjacent spaces without changing where the textarea wraps.
+        // A leading chip has its own space reserved by the textarea's first-line indent.
+        const start =
+          binding.start === 0
+            ? "ms-1 ps-1.5"
+            : text[binding.start - 1] === " "
+              ? "-ms-1.5 ps-1.5"
+              : "";
+        const end = text[binding.end] === " " ? "-me-1.5 pe-1.5" : "";
         return (
           // Native IME text stays visible. Cover the raw token beneath the translucent chip.
           <span key={index} className={mask}>
             <span
               data-testid="mention-chip"
               data-mention-kind={mention.kind}
-              // The textarea reserves the leading chip's margins, padding and gap with indent-6.
-              className={`rounded-full bg-accent ring-1 ring-accent box-decoration-clone ${binding.start === 0 ? "mx-1 inline-flex items-start gap-1 px-1.5" : ""}`}
+              className={`rounded-full bg-accent py-px ring-1 ring-accent ${start} ${end}`}
               style={
                 mention.kind === "bot" && mention.color
                   ? { color: resolvePersonaColorDef(mention.id, mention.color).hex }
@@ -151,7 +159,7 @@ export function ComposerMentionHighlights({
             >
               <span className="relative text-transparent">
                 @
-                <span className="absolute inset-0 grid place-items-center">
+                <span className="absolute inset-0 grid place-items-center -translate-x-0.5 rtl:translate-x-0.5">
                   <MentionCardIcon mention={mention} />
                 </span>
               </span>

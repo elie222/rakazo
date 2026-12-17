@@ -76,7 +76,6 @@ import { useComposerTriggers } from "./use-composer-triggers";
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
 const ATTACHMENT_ACCEPT = attachmentPickerAccept(navigator.userAgent);
-const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
 const ComposerBody = memo(function Composer({
   artifactTarget,
   activeName,
@@ -190,6 +189,7 @@ const ComposerBody = memo(function Composer({
   } | null>(null);
   const draft = composition.text;
   const mentionBindings = composition.bindings;
+  const fieldText = `rk-scroll whitespace-pre-wrap break-words py-0.5 text-body-lg ${mentionBindings.length ? "[word-spacing:0.25rem] forced-colors:[word-spacing:normal]" : ""}`;
   const compositionRef = useRef(composition);
   compositionRef.current = composition;
   const selectedMentions = useMemo(
@@ -935,7 +935,7 @@ const ComposerBody = memo(function Composer({
               autoComplete="off"
               dir="auto"
               rows={1}
-              className={`${COMPOSER_TEXT} ${mentionBindings[0]?.start === 0 ? "indent-6 forced-colors:indent-0" : ""} block max-h-25 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 disabled:opacity-40 forced-colors:text-[CanvasText] ${imeComposing ? "text-foreground" : "text-transparent selection:text-transparent"}`}
+              className={`${fieldText} px-0.5 ${mentionBindings[0]?.start === 0 ? "indent-2.5 forced-colors:indent-0" : ""} block max-h-25 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 disabled:opacity-40 forced-colors:text-[CanvasText] ${imeComposing ? "text-foreground" : "text-transparent selection:text-transparent"}`}
             />
             <ComposerMentionHighlights
               ref={mirrorRef}
@@ -943,7 +943,7 @@ const ComposerBody = memo(function Composer({
               bindings={mentionBindings}
               targets={mentionTargets ?? []}
               mask={imeComposing ? surface : undefined}
-              className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""} ${imeComposing ? "text-transparent *:text-foreground" : "text-foreground"}`}
+              className={`${fieldText} -mx-1.5 px-2 pointer-events-none absolute inset-0 overflow-y-hidden [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""} ${imeComposing ? "text-transparent *:text-foreground" : "text-foreground"}`}
             />
           </div>
         </div>

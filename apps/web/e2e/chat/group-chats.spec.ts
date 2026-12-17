@@ -147,13 +147,45 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(leading).toBeVisible();
   await expect(leading).toHaveCSS("padding-inline-start", "6px");
   await expect(leading).toHaveCSS("padding-inline-end", "6px");
-  await expect(leading).toHaveCSS("column-gap", "4px");
-  await expect(composer).toHaveCSS("text-indent", "24px");
+  await expect(composer).toHaveCSS("text-indent", "10px");
   await composer.pressSequentially("turn the sources into a draft. @Res");
   await page.getByRole("option", { name: "@Researcher", exact: true }).click();
   const mention = page.getByTestId("mention-chip").filter({ hasText: "Researcher" });
   await expect(mention).toBeVisible();
+  await expect(mention).toHaveCSS("padding-inline-start", "6px");
+  await expect(mention).toHaveCSS("padding-inline-end", "6px");
   await captureScreenshot(page, testInfo, "group-inline-mentions");
+
+  // A multiword chip must wrap like the same plain draft, including the caret after it.
+  const positions = await leading.evaluate((chip) => {
+    const mirror = chip.closest<HTMLElement>("[inert]")!;
+    const plain = mirror.cloneNode(false) as HTMLElement;
+    plain.textContent = mirror.textContent;
+    plain.style.textIndent = "10px";
+    mirror.after(plain);
+    const width = mirror.style.width;
+    const end = (node: Node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      range.collapse(false);
+      const { x, y } = range.getBoundingClientRect();
+      return { x, y };
+    };
+    try {
+      mirror.style.width = plain.style.width = "110px";
+      return {
+        lines: chip.getClientRects().length,
+        actual: end(mirror.lastChild!),
+        expected: end(plain.lastChild!),
+      };
+    } finally {
+      mirror.style.width = width;
+      plain.remove();
+    }
+  });
+  expect(positions.lines).toBeGreaterThan(1);
+  expect(positions.actual.y).toBe(positions.expected.y);
+  expect(Math.abs(positions.actual.x - positions.expected.x)).toBeLessThan(1);
 
   // Start browser composition without depending on the runner's OS input method.
   const draft = await composer.inputValue();
