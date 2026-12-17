@@ -18,6 +18,7 @@ import {
   computerScopeKey,
   createDb,
   createThreadEvents,
+  deploymentModelChangesScope,
   reconcileComputerRuns,
   runAsSystem,
   runAsTenant,
@@ -173,8 +174,70 @@ describePostgres("computer stop (PostgreSQL)", () => {
     const staleRead = (change: () => Promise<unknown>) => {
       afterRead = change;
     };
-    return { id, computer, sandbox, enqueue, jobs, stop, boot, staleRead, router, actor, bot };
+    return {
+      id,
+      computer,
+      sandbox,
+      enqueue,
+      jobs,
+      stop,
+      boot,
+      staleRead,
+      router,
+      actor,
+      bot,
+      events,
+    };
   }
+
+  it.each([
+    { scenario: "confirmed", kind: "local-vm", status: 200 },
+    { scenario: "failed", kind: "local-vm", status: 500 },
+    { scenario: "superseded", kind: "local-vm", status: 200 },
+    { scenario: "unidentified", kind: "local-vm", status: 200 },
+    { scenario: "non-local", kind: "docker", status: 200 },
+  ])(
+    "only releases memory after a confirmed quarantined Stop ($scenario)",
+    async ({ scenario, kind, status }) => {
+      const { id, computer, sandbox, stop, staleRead, events } = await runningComputer();
+      const where = { id: computer.id };
+      const { providerRef } = await system.computer.update({
+        where,
+        data: {
+          kind,
+          state: "quarantined",
+          localMemoryGb: 8,
+          ...(scenario === "unidentified" ? { providerRef: null } : {}),
+        },
+      });
+      if (scenario === "failed") sandbox.stopError = new Error("Stop failed");
+      if (scenario === "superseded") {
+        staleRead(() => system.computer.update({ where, data: { providerRef: "replacement-vm" } }));
+      }
+      const signals: [string, string, number | null][] = [];
+      vi.spyOn(events, "publishSpaceChange").mockImplementation(async (scope, change) => {
+        const row = await system.computer.findUniqueOrThrow({ where });
+        signals.push([scope, change, row.localMemoryGb]);
+      });
+
+      expect(await stop()).toBe(status);
+      expect(sandbox.stopped).toHaveBeenCalledTimes(providerRef ? 1 : 0);
+      const confirmed = scenario === "confirmed";
+      expect(await system.computer.findUniqueOrThrow({ where })).toMatchObject({
+        state: "quarantined",
+        providerRef: scenario === "superseded" ? "replacement-vm" : providerRef,
+        localMemoryGb: confirmed ? null : 8,
+      });
+      expect(signals).toEqual(
+        confirmed
+          ? [
+              [id, "computerUpdates", null],
+              [deploymentModelChangesScope, "computerUpdates", null],
+            ]
+          : [],
+      );
+    },
+  );
 
   it.each([
     { kind: "desktop", providerRef: "previous-host" },
@@ -357,15 +420,35 @@ describePostgres("computer stop (PostgreSQL)", () => {
     });
   });
 
-  it("still marks a computer errored when the provider fails its stop", async () => {
-    const { computer, sandbox, stop } = await runningComputer();
-    sandbox.stopError = new Error("Boat refused the stop");
+  it.each([
+    { kind: "fake", localMemoryGb: null },
+    { kind: "local-vm", localMemoryGb: 8 },
+  ])(
+    "marks a failed $kind stop errored and preserves its legacy memory charge",
+    async ({ kind, localMemoryGb }) => {
+      const { computer, sandbox, stop } = await runningComputer();
+      await system.computer.update({
+        where: { id: computer.id },
+        data: { kind, localMemoryGb: null },
+      });
+      const descriptor = sandbox.describe();
+      const sized = {
+        ...descriptor,
+        id: kind,
+        capabilities: { ...descriptor.capabilities, localSizing: { memoryGb: 7.5, cpus: 2 } },
+      };
+      vi.spyOn(sandbox, "describe").mockReturnValue(sized);
+      sandbox.stopError = new Error("Boat refused the stop");
 
-    expect(await stop()).toBe(500);
+      expect(await stop()).toBe(500);
 
-    expect(sandbox.stopped).toHaveBeenCalledOnce();
-    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
-      state: "error",
-    });
-  });
+      expect(sandbox.stopped).toHaveBeenCalledOnce();
+      expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject(
+        {
+          state: "error",
+          localMemoryGb,
+        },
+      );
+    },
+  );
 });

@@ -5745,6 +5745,29 @@ describe("computer replacement", () => {
     expect(harness.row).toMatchObject({ state: "error", localMemoryGb: 8 });
   });
 
+  it("keeps a legacy running local VM's provider-sized charge after a failed destroy", async () => {
+    const harness = localComputerHarness({
+      localSizing: { memoryGb: 7.5, cpus: 2 },
+      row: { state: "running", localMemoryGb: null },
+      stateful: true,
+    });
+    harness.destroy.mockRejectedValue(new Error("provider unavailable"));
+
+    await expect(runLocalProvision(harness, { mode: "reset" })).rejects.toThrow(
+      "provider unavailable",
+    );
+
+    expect(harness.updateMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        data: expect.objectContaining({ state: "suspending", localMemoryGb: 8 }),
+      }),
+    );
+    expect(harness.destroy).toHaveBeenCalledOnce();
+    expect(harness.provision).not.toHaveBeenCalled();
+    expect(harness.row).toMatchObject({ state: "error", localMemoryGb: 8 });
+  });
+
   it("keeps the full charge until local Reset confirms cleanup, then charges the new sizing", async () => {
     const harness = localComputerHarness({
       storedKind: "desktop",

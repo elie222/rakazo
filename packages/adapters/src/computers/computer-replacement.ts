@@ -101,14 +101,14 @@ export async function retireComputer(
   if (blocked) throw blocked.error;
   await local?.assertMemory();
   const { state: previousState, kind, providerRef, localMemoryGb } = existing;
-  // During a failed or interrupted start the saved reference may name an older VM.
-  // Only the local provider's orphan sweep can confirm the new guest is gone.
-  const uncertainMemoryGb =
-    local &&
-    existing.state !== "running" &&
-    holdsLocalComputerMemory(existing, sandboxKindCapabilities(kind).localResources === true)
+  const localKind = sandboxKindCapabilities(kind).localResources === true;
+  // Record the implicit charge too: error and quarantine count only explicit reservations.
+  const claimMemoryGb =
+    local && holdsLocalComputerMemory(existing, localKind)
       ? (localMemoryGb ?? local.legacyMemoryGb)
       : null;
+  // An interrupted start can leave an older VM's name. Only the provider can rule out an orphan.
+  const needsOrphanCleanup = claimMemoryGb !== null && previousState !== "running";
   if (
     !retained &&
     !handBackIdleTakeover &&
@@ -219,7 +219,7 @@ export async function retireComputer(
       data: {
         state: "suspending",
         updatedAt: claimStamp,
-        ...(uncertainMemoryGb !== null ? { localMemoryGb: uncertainMemoryGb } : {}),
+        ...(claimMemoryGb !== null ? { localMemoryGb: claimMemoryGb } : {}),
         ...(handBackIdleTakeover
           ? {
               ...RELEASED_CONTROL,
@@ -387,7 +387,7 @@ export async function retireComputer(
       },
       data: {
         ...stoppedComputer({ machine: "gone", control: "release" }),
-        ...(uncertainMemoryGb !== null ? { state: "error" as const } : {}),
+        ...(needsOrphanCleanup ? { state: "error" as const } : {}),
         // The replacement is a new machine; damage to the old one is no reason to hold it back.
         autoRecoveredAt: null,
         diskUsedBytes: null,

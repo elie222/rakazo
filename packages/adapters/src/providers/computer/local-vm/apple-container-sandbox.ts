@@ -272,6 +272,15 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
   /** Computers are removed when they stop; the saved workspace is the persistence. */
   async stop(computer: ComputerRef): Promise<void> {
     await this.removeOwned(containerName(computer), computer.botId);
+    // An interrupted boot can leave the previous VM's name on the row. Never remove a
+    // different guest here: a concurrent Reset may already have created its replacement.
+    const remaining = await this.ownedContainerIds(
+      computer.botId,
+      AbortSignal.timeout(CLI_TIMEOUT_MS),
+    );
+    if (remaining.length > 0) {
+      throw new Error("A local VM still exists for this computer.");
+    }
   }
 
   async destroy(computer: ComputerRef): Promise<void> {
@@ -293,14 +302,19 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
   }
 
   private async removeOrphans(botId: string, keep: string | undefined, signal: AbortSignal) {
+    for (const id of await this.ownedContainerIds(botId, signal)) {
+      if (id !== keep) await this.remove(id);
+    }
+  }
+
+  private async ownedContainerIds(botId: string, signal: AbortSignal): Promise<string[]> {
     const records = JSON.parse(
       (await this.cliRun(["ls", "--all", "--format", "json"], signal)).stdout || "[]",
     ) as ContainerRecord[];
-    for (const record of records) {
+    return records.flatMap((record) => {
       const id = record.configuration?.id;
-      if (!id || id === keep || record.configuration?.labels?.[BOT_ID_LABEL] !== botId) continue;
-      await this.remove(id);
-    }
+      return id && record.configuration?.labels?.[BOT_ID_LABEL] === botId ? [id] : [];
+    });
   }
 
   /** Removes the VM and its network; either may already be gone. */
