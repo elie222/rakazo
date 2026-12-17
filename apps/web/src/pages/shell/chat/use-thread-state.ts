@@ -1,14 +1,15 @@
-import type { Routine, TaughtSkill, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
-import { withLiveStreamingProgress } from "@rakazo/core";
-import { useEffect, useRef, useState } from "react";
+import type { Routine, TaughtSkill, ThreadSnapshot } from "@rakazo/contracts";
+import { threadWindowMessages, withLiveStreamingProgress } from "@rakazo/core";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 export type PinnedAround = {
   botId?: string;
   groupId?: string;
   messageId: string;
   threadId: string;
-  messages: ThreadMessage[];
-  olderCursor: number | null;
+  newerCursor: number;
+  probeSeq?: number;
+  coveredThroughSeq?: number;
 };
 
 /** The open chat's snapshot, the bot data loaded with it, and where its loaded history stands. */
@@ -79,8 +80,17 @@ export function useThreadState(streamResponses: boolean) {
     );
   }
 
+  // Live events update the full snapshot in the ref. Every rendered view sees only
+  // the contiguous page until the reader catches up or jumps to the latest message.
+  const pin = pinnedAroundRef.current;
+  const newerCursor = pin && pin.threadId === snapshot?.threadId ? pin.newerCursor : null;
+  const visibleSnapshot = useMemo(() => {
+    if (!snapshot || newerCursor === null) return snapshot;
+    return { ...snapshot, messages: [...threadWindowMessages(snapshot.messages, newerCursor)] };
+  }, [snapshot, newerCursor]);
+
   return {
-    snapshot,
+    snapshot: visibleSnapshot,
     snapshotRef,
     commitSnapshot,
     updateSnapshot,
