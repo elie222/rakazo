@@ -214,9 +214,7 @@ describe("native local computer resource defaults", () => {
       deploymentModelChangesScope,
       "localResources",
     );
-    expect(f.publishSpaceChange.mock.invocationCallOrder[0]).toBeGreaterThan(
-      f.upsert.mock.invocationCallOrder[0],
-    );
+    expect(f.upsert).toHaveBeenCalledBefore(f.publishSpaceChange);
 
     expect((await f.request(JSON.stringify({ resources: null }))).status).toBe(200);
     expect(f.publishSpaceChange).toHaveBeenCalledTimes(2);
