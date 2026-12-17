@@ -398,6 +398,23 @@ export async function provisionComputer(
     },
   });
   if (claimed.count !== 1) throw busy("claim_lost");
+  let bootClaim = {
+    id: computerId,
+    state: "booting" as const,
+    updatedAt: claimStamp,
+    ...previousRef,
+    maintenanceId: existing.maintenanceId ?? null,
+  };
+  const renewBootClaim = async () => {
+    const updatedAt = new Date(Math.max(Date.now(), bootClaim.updatedAt.getTime() + 1));
+    const renewed = await deps.prisma.computer.updateMany({
+      where: bootClaim,
+      data: { updatedAt },
+    });
+    if (!renewed.count) return false;
+    bootClaim = { ...bootClaim, updatedAt };
+    return true;
+  };
   let provisioned: ComputerRef | undefined;
   let recoverySpent = false;
   let incomplete = false;
@@ -451,7 +468,7 @@ export async function provisionComputer(
             context,
           ),
       );
-    const provision = async () => {
+    const requestMachine = async () => {
       const start = performance.now();
       try {
         return await provisionAt(size, trial);
@@ -463,6 +480,13 @@ export async function provisionComputer(
       } finally {
         providerReadyMs += performance.now() - start;
       }
+    };
+    const provision = async () => {
+      const machine = await requestMachine();
+      // A slow provider may have returned the same guest a successor has already resumed.
+      if (isAbandonedLifecycleClaim(bootClaim.updatedAt) && !(await renewBootClaim()))
+        throw busy("boot_claim_lost");
+      return machine;
     };
     // A new machine under the stored name, or any machine of a reclaimed boot, is incomplete until
     // restored. Mark it as soon as the provider returns it, so a start that fails or dies after that
@@ -477,14 +501,8 @@ export async function provisionComputer(
         return;
       incomplete = true;
       const claim = await deps.prisma.computer.updateMany({
-        where: {
-          id: computerId,
-          state: "booting",
-          updatedAt: claimStamp,
-          ...previousRef,
-          maintenanceId: existing.maintenanceId ?? null,
-        },
-        data: { restorePending: true, updatedAt: claimStamp },
+        where: bootClaim,
+        data: { restorePending: true, updatedAt: bootClaim.updatedAt },
       });
       if (claim.count !== 1) throw busy("restore_claim_lost");
     };
@@ -547,7 +565,7 @@ export async function provisionComputer(
       const recovery = damageRecovery(existing, ref);
       if (
         recovery === "quarantine" ||
-        !(await claimAutoRecovery(deps.prisma, existing, claimStamp))
+        !(await claimAutoRecovery(deps.prisma, existing, bootClaim.updatedAt))
       ) {
         recoverySpent = true;
         throw error;
@@ -614,11 +632,7 @@ export async function provisionComputer(
     const activated = await deps.prisma.$transaction(async (tx) => {
       const stored = await tx.computer.updateMany({
         where: {
-          id: computerId,
-          state: "booting",
-          updatedAt: claimStamp,
-          ...previousRef,
-          maintenanceId: existing.maintenanceId ?? null,
+          ...bootClaim,
           ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
         },
         data: {
@@ -698,6 +712,9 @@ export async function provisionComputer(
       provisioned?.fresh === true &&
       !isSandboxDamagedError(error);
     const rollback = provisionRollback(provisioned, keepLive, damaged);
+    // Fence the provider side effects too. A stale failure must never stop the new owner's
+    // guest, and a claim near expiry needs time to finish cleanup before another boot.
+    if (rollback && !(await renewBootClaim())) throw error;
     const rollbackError = rollback
       ? await rollbackProvisionedComputer(deps.sandbox, rollback, context, error, retainForRetry)
       : undefined;
@@ -716,13 +733,7 @@ export async function provisionComputer(
     try {
       await deps.prisma.$transaction(async (tx) => {
         const recorded = await tx.computer.updateMany({
-          where: {
-            id: computerId,
-            state: "booting",
-            updatedAt: claimStamp,
-            ...previousRef,
-            maintenanceId: existing.maintenanceId ?? null,
-          },
+          where: bootClaim,
           data,
         });
         released = releaseControl && recorded.count === 1;
