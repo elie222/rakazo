@@ -125,6 +125,12 @@ export function SubscriptionGate({
   if (!billed && state.kind !== "loading" && state.status !== undefined) setBilled(true);
   // Numbered, so an older read (say, for the Space just left) never replaces a newer one.
   const latestRead = useRef(0);
+  // Focus and visibility can fire together. Both must wait for the same provider sync
+  // so a stale status read cannot win while the checkout webhook is still in flight.
+  const checkout = useRef<{ refresh?: Promise<BillingStatus> } | null>(null);
+  const onDesktopCheckout = () => {
+    checkout.current = {};
+  };
   useEffect(
     () => () => {
       latestRead.current += 1;
@@ -137,8 +143,17 @@ export function SubscriptionGate({
     if (document.visibilityState === "hidden") return;
     const read = ++latestRead.current;
     const client = createSpaceRpc(tabSpaceId.current);
-    client.billing
-      .status()
+    const pending = checkout.current;
+    if (pending && !pending.refresh) {
+      pending.refresh = client.billing
+        .refresh()
+        .catch(() => client.billing.status())
+        .finally(() => {
+          if (checkout.current === pending) checkout.current = null;
+        });
+    }
+    const statusRead = pending?.refresh ?? client.billing.status();
+    statusRead
       .then((status) => {
         if (read === latestRead.current) setState(gateFor(status, client));
       })
@@ -153,6 +168,7 @@ export function SubscriptionGate({
   // If the new Space's read fails, nothing of the previous one stays: the app opens without a
   // status, as on any failed lookup, since the API enforces access.
   useEventListener<EventTarget, string>(billed ? window : null, SPACE_SELECTED_EVENT, () => {
+    checkout.current = null;
     tabSpaceId.current = selectedSpaceId();
     setState((current) =>
       current.kind !== "loading" && current.status
@@ -177,7 +193,12 @@ export function SubscriptionGate({
         {showSurvey ? (
           <PrePaymentSignupSurvey onDone={() => setSurveyBeforePayment(false)} />
         ) : (
-          <PaywallPage status={state.status} client={state.client} {...selection} />
+          <PaywallPage
+            onDesktopCheckout={onDesktopCheckout}
+            status={state.status}
+            client={state.client}
+            {...selection}
+          />
         )}
       </Suspense>
     );
@@ -195,7 +216,13 @@ export function SubscriptionGate({
             className="inset-0 top-0 left-0 block h-dvh max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none bg-background p-0 ring-0 sm:max-w-none"
           >
             <Suspense fallback={fallback}>
-              <PaywallPage status={state.status} client={state.client} dismissible {...selection} />
+              <PaywallPage
+                onDesktopCheckout={onDesktopCheckout}
+                status={state.status}
+                client={state.client}
+                dismissible
+                {...selection}
+              />
             </Suspense>
           </DialogContent>
         </Dialog>

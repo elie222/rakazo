@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ me: vi.fn(), status: vi.fn() }));
+const api = vi.hoisted(() => ({ me: vi.fn(), status: vi.fn(), refresh: vi.fn() }));
 const space = vi.hoisted(() => ({ selected: null as string | null, reads: [] as unknown[] }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: { me: api.me, billing: { status: api.status } },
@@ -13,6 +13,7 @@ vi.mock("../../lib/query/rpc", () => ({
     spaceId,
     me: api.me,
     billing: {
+      refresh: api.refresh,
       status: (...args: unknown[]) => {
         space.reads.push(spaceId);
         return api.status(...args);
@@ -24,8 +25,16 @@ vi.mock("../../lib/query/rpc", () => ({
 }));
 vi.mock("../../lib/bootstrap", () => ({ peekInitialBootstrap: () => undefined }));
 vi.mock("../../pages/auth/Paywall", () => ({
-  PaywallPage: ({ client }: { client?: { spaceId?: string | null } }) => (
-    <div>{client?.spaceId ? `paywall ${client.spaceId}` : "paywall"}</div>
+  PaywallPage: ({
+    client,
+    onDesktopCheckout,
+  }: {
+    client?: { spaceId?: string | null };
+    onDesktopCheckout: () => void;
+  }) => (
+    <button type="button" onClick={onDesktopCheckout}>
+      {client?.spaceId ? `paywall ${client.spaceId}` : "paywall"}
+    </button>
   ),
 }));
 
@@ -99,6 +108,24 @@ it("shows the paywall without access and opens once a recheck finds access", asy
     window.dispatchEvent(new Event("focus"));
     await flush();
   });
+  expect(container.textContent).toBe("app");
+  act(() => root.unmount());
+});
+
+it("syncs the desktop checkout once when focus and visibility return before the webhook", async () => {
+  api.me.mockResolvedValue({ billingEnabled: true });
+  api.status.mockResolvedValue({ access: false });
+  const synced = deferred<{ access: boolean }>();
+  api.refresh.mockReturnValueOnce(synced.promise);
+  const { container, root } = await renderGate(true);
+  await act(async () => {
+    container.querySelector("button")!.click();
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    synced.resolve({ access: true });
+    await flush();
+  });
+  expect(api.refresh).toHaveBeenCalledTimes(1);
   expect(container.textContent).toBe("app");
   act(() => root.unmount());
 });
