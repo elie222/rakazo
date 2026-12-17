@@ -7,7 +7,6 @@ import {
   hasHostedModelCredits,
   hostCredentialSource,
   mcpStdioAvailable,
-  memberHoldsUnspentCreditGrant,
   resolveMemberMainModel,
   sandboxKindCapabilities,
   selectConfiguredModel,
@@ -87,6 +86,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     isAdmin: admin,
     serverAdminSetup: deps.billing ? undefined : serverAdminSetup(user, admins, configured),
     needsModel: setup.needsModel,
+    starterCredits: setup.starterCredits,
     defaultProvider: canonicalPiProviderId(setup.model?.provider ?? deps.env.defaultProvider),
     defaultModel: setup.model?.modelId ?? deps.env.defaultModel,
     defaultCredentialId: setup.main?.credential?.id ?? null,
@@ -156,10 +156,12 @@ export async function deploymentModelAccess(
   actor: Actor,
   settings: SavedDeploymentModel | null,
 ) {
+  let starterCredits = false;
   let creditsAvailable = false;
   let creditPurchasesEnabled = false;
   if (deps.billing?.modelFundingAccess) {
     const access = await deps.billing.modelFundingAccess(actor);
+    starterCredits = Boolean(access.starterCredits);
     creditsAvailable = access.creditsAvailable;
     creditPurchasesEnabled = access.creditPurchasesEnabled;
   } else if (deps.billing) {
@@ -168,6 +170,7 @@ export async function deploymentModelAccess(
     creditPurchasesEnabled = Boolean(funding?.creditPurchasesEnabled);
   }
   return {
+    starterCredits,
     creditsAvailable,
     hasDeployment:
       (Boolean(deps.env.deploymentModelConfigured) || Boolean(adminDeploymentModel(settings))) &&
@@ -189,21 +192,20 @@ export async function modelSetup(deps: RouterDeps, actor: Actor) {
         (await hasHostedModelCredits(deps.prisma, actor, member.provider))))
       ? member
       : null;
-  const deploymentAccess = await deploymentModelAccess(deps, actor, settings);
+  const { starterCredits, ...access } = await deploymentModelAccess(deps, actor, settings);
   return {
+    starterCredits: !main && access.hasDeployment && starterCredits,
     main,
     model:
       main ??
       deploymentModelRole("main", {
         settings,
         deployment: { provider: deps.env.defaultProvider, model: deps.env.defaultModel },
-        unspentCreditGrant:
-          deps.billing?.modelCreditsEnabled === true &&
-          (await memberHoldsUnspentCreditGrant(deps.prisma, actor)),
+        unspentCreditGrant: starterCredits,
       }).primary,
     settings,
-    ...deploymentAccess,
-    needsModel: deps.env.agentRuntime !== "scripted" && !main && !deploymentAccess.hasDeployment,
+    ...access,
+    needsModel: deps.env.agentRuntime !== "scripted" && !main && !access.hasDeployment,
   };
 }
 
