@@ -815,7 +815,8 @@ export class TeamChat {
     batch: { prompt: string; messageIds: string[] } | undefined,
   ): Promise<string> {
     const conversation = message.externalConversation;
-    if (!batch) return teamChatPrompt(conversation.provider, message.senderName, said(message));
+    if (!batch)
+      return teamChatPrompt(conversation.provider, message.senderName, said(message), message.kind);
     if (batch.messageIds.length === 0) return batch.prompt;
     const rows = await this.deps.prisma.externalMessage.findMany({
       where: { id: { in: batch.messageIds } },

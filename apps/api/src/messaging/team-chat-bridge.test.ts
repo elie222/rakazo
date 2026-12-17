@@ -15,7 +15,7 @@ import {
   updateUnderLease,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
-import { promptTextForAttachments, userTurnMessageForRun } from "@rakazo/core";
+import { promptTextForAttachments, teamChatPrompt, userTurnMessageForRun } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@rakazo/db";
 import { LeaseLostError, SendClaimLostError, withLease } from "@rakazo/db";
@@ -488,7 +488,7 @@ describe("TeamChatBridge.receive", () => {
       chat.sendUserMessage.mock.calls.map(([input]) => [input.clientNonce, input.prompt]),
     ).toEqual([
       ["teamchat-transcript:slack:Ev-1", "Review the launch plan"],
-      ["teamchat:slack:Ev-1", "Slack message from Ada:\n\nReview the launch plan"],
+      ["teamchat:slack:Ev-1", teamChatPrompt("slack", "Ada", "Review the launch plan", "mention")],
     ]);
     expect(chat.upsertConversation).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -617,7 +617,10 @@ describe("TeamChatBridge.receive", () => {
     expect(chat.runSends()).toEqual([
       expect.objectContaining({
         blocks: [
-          { kind: "text", text: "Slack message from Ada:\n\nReview the launch plan" },
+          {
+            kind: "text",
+            text: teamChatPrompt("slack", "Ada", "Review the launch plan", "mention"),
+          },
           fileBlock,
         ],
       }),
@@ -773,7 +776,9 @@ describe("TeamChatBridge voice notes", () => {
       voiceTranscripts: kept,
     });
     expect(chat.runSends()).toEqual([
-      expect.objectContaining({ prompt: `Slack message from Ada:\n\n${said("Ship it Friday")}` }),
+      expect.objectContaining({
+        prompt: teamChatPrompt("slack", "Ada", said("Ship it Friday"), "mention"),
+      }),
     ]);
     expect(target.files).toEqual({
       artifacts: [{ ...voiceArtifact, transcript: "Ship it Friday" }],
@@ -794,7 +799,7 @@ describe("TeamChatBridge voice notes", () => {
     await chat.teamChat.startAgentRun(row.id, ["received"]);
 
     expect(chat.runSends().at(-1)).toMatchObject({
-      prompt: `Slack message from Ada:\n\n${said("Ship it Friday")}`,
+      prompt: teamChatPrompt("slack", "Ada", said("Ship it Friday"), "mention"),
     });
   });
 
@@ -820,7 +825,9 @@ describe("TeamChatBridge voice notes", () => {
     expect(chat.transcripts()).toHaveLength(1);
     expect(chat.row(target.externalMessageId)?.voiceTranscripts).toEqual(kept);
     expect(chat.runSends()).toEqual([
-      expect.objectContaining({ prompt: `Slack message from Ada:\n\n${said("Ship it Friday")}` }),
+      expect.objectContaining({
+        prompt: teamChatPrompt("slack", "Ada", said("Ship it Friday"), "mention"),
+      }),
     ]);
   });
 
@@ -896,7 +903,9 @@ describe("TeamChatBridge voice notes", () => {
     expect(transcribe).toHaveBeenCalledTimes(2);
     expect(chat.row(target.externalMessageId)?.voiceTranscripts).toEqual(kept);
     expect(chat.runSends()).toEqual([
-      expect.objectContaining({ prompt: `Slack message from Ada:\n\n${said("Ship it Friday")}` }),
+      expect.objectContaining({
+        prompt: teamChatPrompt("slack", "Ada", said("Ship it Friday"), "mention"),
+      }),
     ]);
   });
 
@@ -1165,7 +1174,12 @@ describe("TeamChatBridge thread history", () => {
       unavailable: [],
     });
     expect(chat.runSends().at(-1)).toMatchObject({
-      prompt: `Slack message from David:\n\n${promptTextForAttachments("message 100.1", [{ ...words, transcript: "Ship it Friday" }])}`,
+      prompt: teamChatPrompt(
+        "slack",
+        "David",
+        promptTextForAttachments("message 100.1", [{ ...words, transcript: "Ship it Friday" }]),
+        "mention",
+      ),
     });
     // Its words are kept, so another delivery does not transcribe it again.
     await chat.bridge.receive({ ...voiceNote, kind: "mention" });
