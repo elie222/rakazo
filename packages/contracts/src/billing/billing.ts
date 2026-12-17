@@ -303,17 +303,25 @@ export function isCancelledTrial(status: BillingStatus): boolean {
   return status.state === "trialing" && status.cancelAtPeriodEnd;
 }
 
+/** Store subscriptions are changed in the store, even when the owner can open its portal. */
+function canChangeOwnKeyPlan(status: BillingStatus): boolean {
+  return (
+    status.canManage &&
+    !status.storeManaged &&
+    status.funding === "byok" &&
+    !status.byokFreeUntil &&
+    !status.monthlyAmountCents
+  );
+}
+
 /**
  * Whether an owner can keep a cancelled own-key trial by picking the plan it continues on. Other
  * cancelled trials are renewed in the billing portal.
  */
 export function byokTrialRenewalOffered(status: BillingStatus): boolean {
   return Boolean(
-    status.canManage &&
+    canChangeOwnKeyPlan(status) &&
       isCancelledTrial(status) &&
-      status.funding === "byok" &&
-      !status.byokFreeUntil &&
-      !status.monthlyAmountCents &&
       status.byokPriceCents &&
       status.byokTiers?.length,
   );
@@ -336,11 +344,8 @@ export function byokYearlySavingsPercent(monthlyCents: number, annualCents: numb
  */
 export function byokYearlySwitchSavings(status: BillingStatus): number | null {
   if (
-    !status.canManage ||
-    status.funding !== "byok" ||
+    !canChangeOwnKeyPlan(status) ||
     status.byokInterval === "year" ||
-    status.byokFreeUntil ||
-    status.monthlyAmountCents ||
     status.cancelAtPeriodEnd ||
     (status.state !== "active" && status.state !== "trialing") ||
     !status.byokPriceCents ||
@@ -357,10 +362,7 @@ export function byokYearlySwitchSavings(status: BillingStatus): number | null {
  */
 export function byokTierChangeOffered(status: BillingStatus): boolean {
   return Boolean(
-    status.canManage &&
-      status.funding === "byok" &&
-      !status.byokFreeUntil &&
-      !status.monthlyAmountCents &&
+    canChangeOwnKeyPlan(status) &&
       !status.cancelAtPeriodEnd &&
       (status.state === "active" || status.state === "trialing") &&
       status.byokPriceCents &&
