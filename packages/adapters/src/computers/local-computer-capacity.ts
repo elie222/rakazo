@@ -5,6 +5,7 @@ import { ClientError } from "@rakazo/core";
 import {
   assertLocalComputerMemoryAvailable,
   holdsLocalComputerMemory,
+  localComputerMemoryChargeGb,
   readLocalComputerResources,
 } from "@rakazo/db";
 import type { ComputerLifecycleDeps } from "./computer-replacement.js";
@@ -31,18 +32,22 @@ interface ResolvedComputerStartCapacity {
 }
 
 /** A switch would overwrite the only handle that can save and stop the previous VM. */
-export function assertComputerHostSwitchAllowed(
+export function blockedHostSwitch(
+  deps: Pick<CapacityDeps, "sandbox">,
   computer: { state: string; kind: string; localMemoryGb: number | null },
   provisionKind: string,
-): void {
+) {
   if (sandboxKindCapabilities(provisionKind).localResources) return;
-  if (
-    holdsLocalComputerMemory(
-      computer,
-      sandboxKindCapabilities(computer.kind).localResources === true,
-    )
-  )
-    throw new ClientError("CONFLICT", COMPUTER_HOST_SWITCH_ERROR);
+  const localKind = sandboxKindCapabilities(computer.kind).localResources === true;
+  if (!holdsLocalComputerMemory(computer, localKind)) return;
+  // A reclaimed legacy boot needs an explicit reservation once it leaves the active states.
+  return {
+    error: new ClientError("CONFLICT", COMPUTER_HOST_SWITCH_ERROR),
+    memoryGb: localComputerMemoryChargeGb(
+      computer.localMemoryGb,
+      deps.sandbox.describe?.().capabilities?.localSizing?.memoryGb,
+    ),
+  };
 }
 
 /**

@@ -54,10 +54,7 @@ import {
   removeDeletedBotWorkspaces,
   restoreComputerWorkspace,
 } from "./computer-workspace.js";
-import {
-  assertComputerHostSwitchAllowed,
-  resolveComputerStartCapacity,
-} from "./local-computer-capacity.js";
+import { blockedHostSwitch, resolveComputerStartCapacity } from "./local-computer-capacity.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import {
   isSandboxDamagedError,
@@ -364,10 +361,11 @@ export async function provisionComputer(
   // Providers that choose their kind at provision time may differ from the stored kind.
   // Offered kind is already read for the allowance check above.
   const { provisionKind, local } = await resolveComputerStartCapacity(deps, existing, offeredKind);
-  assertComputerHostSwitchAllowed(existing, provisionKind);
+  const blocked = blockedHostSwitch(deps, existing, provisionKind);
+  if (blocked && existing.state !== "booting") throw blocked.error;
   const provisionCapabilities = sandboxKindCapabilities(provisionKind);
   const autoRecovery = local?.autoRecovery !== false;
-  const previousLocalMemoryGb = existing.localMemoryGb ?? null;
+  const previousLocalMemoryGb = blocked?.memoryGb ?? existing.localMemoryGb ?? null;
   const memorySnapshot = (localMemoryGb: number | null) =>
     local || previousLocalMemoryGb !== null ? { localMemoryGb } : {};
   // A worker may have died while reconnecting, or cleanup may have failed on the last attempt.
@@ -430,9 +428,10 @@ export async function provisionComputer(
       ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
     },
     data: {
-      state: "booting",
+      // A fenced abandoned boot must become repairable even when this host cannot resume it.
+      state: blocked ? "error" : "booting",
       updatedAt: claimStamp,
-      ...(browser ? { hasOptionalBrowser: true } : {}),
+      ...(browser && !blocked ? { hasOptionalBrowser: true } : {}),
       ...memorySnapshot(claimLocalMemoryGb),
     },
   });
@@ -441,6 +440,10 @@ export async function provisionComputer(
     claimLocalMemoryGb !== null
       ? deps.events?.publishSpaceChange?.(deploymentModelChangesScope, "computerUpdates")
       : undefined;
+  if (blocked) {
+    await signalReservation();
+    throw blocked.error;
+  }
   let provisioned: ComputerRef | undefined;
   let recoverySpent = false;
   let incomplete = false;
