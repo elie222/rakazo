@@ -41,7 +41,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotDeletionProgress } from "../components/bots/bot-deletion-progress";
 import { CallCard } from "../components/calls/CallCard";
 import { CallKeyboardFrame } from "../components/calls/call-keyboard-frame";
-import { FloatingCall } from "../components/calls/floating-call";
 import { IncomingCall } from "../components/calls/IncomingCall";
 import { VoicePlayerBar } from "../components/calls/voice-player-bar";
 import { ComputerUpdateProgress } from "../components/computers/computer-update-progress";
@@ -822,7 +821,6 @@ function LayoutContent() {
                       {!floatingCall ? <CallCard /> : null}
                       <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
                     </ScrollView>
-                    {floatingCall ? <FloatingCall /> : null}
                   </CallKeyboardFrame>
                 </CallKeyboardContext.Provider>
               </SplitFrame>
