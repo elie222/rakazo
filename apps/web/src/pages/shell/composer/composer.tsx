@@ -6,6 +6,7 @@ import {
   composerMentionQuery,
   composerMentionsForPrompt,
   composerSelectedMentions,
+  continueComposerListOnNewline,
   mentionChipKey,
   newClientId,
   replyAttachment,
@@ -69,6 +70,7 @@ import { ComposerQuotes } from "./composer-quotes";
 import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
 import type { ArmedQuote } from "./use-composer-actions";
+import { noDock, useComposerDockHost } from "./use-composer-dock-host";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
@@ -898,15 +900,28 @@ const ComposerBody = memo(function Composer({
                   void send();
                   return;
                 }
+                const isComposing = event.nativeEvent.isComposing || event.keyCode === 229;
+                const hasModifier = event.ctrlKey || event.metaKey || event.altKey;
+                if (event.key === "Enter" && !hasModifier && !isComposing) {
+                  const field = event.currentTarget;
+                  const continued = continueComposerListOnNewline(
+                    field.value,
+                    field.selectionStart,
+                    field.selectionEnd,
+                  );
+                  if (continued) {
+                    event.preventDefault();
+                    pendingCaret.current = { start: continued.caret, end: continued.caret };
+                    updateDraft(continued.text, continued.caret, continued.caret);
+                    return;
+                  }
+                }
                 if (
                   event.key !== "Escape" ||
                   event.repeat ||
-                  event.nativeEvent.isComposing ||
-                  event.keyCode === 229 ||
+                  isComposing ||
                   event.shiftKey ||
-                  event.ctrlKey ||
-                  event.metaKey ||
-                  event.altKey
+                  hasModifier
                 )
                   return;
                 if (pickKeys === undefined && running && !sending && !talk.recording?.locked) {
@@ -966,34 +981,16 @@ const ComposerBody = memo(function Composer({
   );
 });
 
-const noDockState = { node: null, page: null };
-const noDock = { subscribe: () => () => {}, get: () => noDockState };
-
 /**
  * The chat's composer, floated over the open page while one is open. It stays one mount: its
  * element moves between the chat and the page, so a draft's chips, focus and dictation carry over.
  */
 export function Composer(props: Omit<ComponentProps<typeof ComposerBody>, "docked">) {
-  const dock = usePageSession()?.dock ?? noDock;
-  const { node: dockNode } = useSyncExternalStore(dock.subscribe, dock.get);
-  const [host] = useState(() => {
-    const element = document.createElement("div");
-    element.style.display = "contents";
-    return element;
-  });
-  const slot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const target = dockNode ?? slot.current;
-    if (!target || host.parentNode === target) return;
-    const focused = host.contains(document.activeElement) ? document.activeElement : null;
-    target.append(host);
-    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
-  }, [dockNode, host]);
-  useEffect(() => () => host.remove(), [host]);
+  const { slot, host, docked } = useComposerDockHost();
   return (
     <>
       <div ref={slot} className="contents" />
-      {createPortal(<ComposerBody {...props} docked={dockNode !== null} />, host)}
+      {createPortal(<ComposerBody {...props} docked={docked} />, host)}
     </>
   );
 }

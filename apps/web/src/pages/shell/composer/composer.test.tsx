@@ -3081,3 +3081,49 @@ describe("composer growth motion", () => {
     expect(animate).not.toHaveBeenCalled();
   });
 });
+
+describe("composer list continuation", () => {
+  it("continues a bulleted line on Shift+Enter without sending", () => {
+    const onSend = vi.fn(async () => true);
+    const textarea = renderComposer(onSend);
+    type(textarea, "- first");
+    act(() => textarea.setSelectionRange(7, 7));
+    act(() => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(textarea.value).toBe("- first\n- ");
+    expect(textarea.selectionStart).toBe(10);
+    expect(textarea.selectionEnd).toBe(10);
+  });
+
+  it("continues and exits a numbered list on plain Enter when enterToSend is off", () => {
+    const onSend = vi.fn(async () => true);
+    const textarea = renderComposer(onSend, { enterToSend: false });
+    type(textarea, "1. first");
+    act(() => textarea.setSelectionRange(8, 8));
+    act(() => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(textarea.value).toBe("1. first\n2. ");
+    expect(textarea.selectionStart).toBe(12);
+
+    act(() => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(textarea.value).toBe("1. first\n");
+    expect(textarea.selectionStart).toBe(9);
+  });
+});
