@@ -116,6 +116,9 @@ const DATA_IMAGE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,
 export const BOT_AVATAR_FILE_PATH = "/api/v1/bot-avatars";
 const AVATAR_FILE_URL = new RegExp(`^${BOT_AVATAR_FILE_PATH}/[\\w-]+/[\\w-]+/[a-f0-9]{32}$`);
 
+/** In place of the version: any bot's picture, drawn ones too, small and for a watch's black page. */
+export const SMALL_BOT_AVATAR = "small";
+
 export function botAvatarFileUrl(spaceId: string, botId: string, version: string): string | null {
   const url = `${BOT_AVATAR_FILE_PATH}/${spaceId}/${botId}/${version}`;
   return isBotAvatarFileUrl(url) ? url : null;
