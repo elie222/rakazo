@@ -57,6 +57,7 @@ export type MobileBot = Pick<
 export type MobileBotSection = BotSection;
 export type MobileMe = Pick<
   Me,
+  | "serverAdminSetup"
   | "userId"
   | "name"
   | "email"

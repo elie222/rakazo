@@ -21,6 +21,12 @@ export function approvalRuleTitle(rule: ActionApprovalRule): string {
   return approvalRuleLabel(rule);
 }
 
+export function toolApprovalSource(source: string, provider?: string) {
+  return provider
+    ? t`${source} · Approval required by ${provider}`
+    : t`Approval requested by ${source}`;
+}
+
 /** Keep broad grants and denial unmistakable even when a server supplies misleading labels. */
 export function toolApprovalLabel(value: ToolApprovalValue) {
   switch (value) {

@@ -44,6 +44,7 @@ const deploymentVoiceSchema = z
         sttApiKey: z.string().optional(),
         ttsModel: z.string().trim().min(1).optional(),
         sttModel: z.string().trim().min(1).optional(),
+        realtimeModel: z.string().trim().refine(isSpeechModelId).optional(),
       })
       .strict(),
     voiceId: z.string().min(1),
@@ -55,10 +56,12 @@ const deploymentVoiceSchema = z
 
 export type DeploymentVoice = z.infer<typeof deploymentVoiceSchema>;
 
-/** True when a deployment voice policy opts into unmetered second-based metering for live calls. */
+/** Use the same capability and metering check for status, dispatch and live fallbacks. */
 export function deploymentSupportsRealtime(deployment: DeploymentVoice): boolean {
   return (
-    deployment.allowUnmeteredUsage === true && deployment.pricing.transcribe.unit === "seconds"
+    deployment.allowUnmeteredUsage === true &&
+    deployment.pricing.transcribe.unit === "seconds" &&
+    Boolean(deployment.connection.realtimeModel || voiceCatalogEntry(deployment.provider)?.realtime)
   );
 }
 
@@ -74,12 +77,8 @@ export function deploymentVoiceStatus<
     ...(included.deployment.liveFallbacks?.length ? { liveFallbacks: true } : {}),
     ready: status.ready && included.synthesize,
     transcribe: status.transcribe && included.transcribe,
-    realtime: Boolean(
-      status.realtime &&
-        included.synthesize &&
-        included.transcribe &&
-        deploymentSupportsRealtime(included.deployment),
-    ),
+    realtime:
+      included.synthesize && included.transcribe && deploymentSupportsRealtime(included.deployment),
   };
 }
 
@@ -99,6 +98,7 @@ export function deploymentVoiceFromEnv(
     if (
       !isVoiceProviderId(config.provider) ||
       !voiceDeploymentConnectionSupported(config.provider, connection, { allowPrivateEndpoint }) ||
+      (connection.realtimeModel && !deploymentSupportsRealtime(config)) ||
       !voiceDeploymentModelSupported(config.provider, config.pricing.synthesize.model) ||
       !voiceDeploymentModelSupported(
         config.provider,
@@ -112,8 +112,7 @@ export function deploymentVoiceFromEnv(
       throw new Error("Invalid deployment speech configuration");
     }
     if (config.liveFallbacks?.length) {
-      if (!deploymentSupportsRealtime(config) || !voiceCatalogEntry(config.provider)?.realtime)
-        throw new Error("Live fallbacks require live voice");
+      if (!deploymentSupportsRealtime(config)) throw new Error("Live fallbacks require live voice");
       const seen = new Set<string>([config.provider]);
       for (const { provider, connection, pricing } of config.liveFallbacks) {
         if (

@@ -57,6 +57,8 @@ model User {
   name                        String
   email                       String
   emailVerified               Boolean                      @default(false)
+  /// Granted only from the server CLI. Environment grants are evaluated separately.
+  serverAdmin                 Boolean                      @default(false)
   /// Granted only by the server operator through the messaging CLI.
   canManageMessaging          Boolean                      @default(false)
   signupSurface                String?
