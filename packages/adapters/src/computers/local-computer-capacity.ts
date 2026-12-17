@@ -93,19 +93,3 @@ export async function resolveComputerStartCapacity(
     },
   };
 }
-
-/**
- * Refuses a computer start that would exceed the host's memory. Call before destroying or
- * replacing an existing local computer so a refused start leaves its current machine untouched.
- */
-export async function assertComputerStartCapacity(
-  deps: CapacityDeps,
-  computer: ComputerStartCapacityTarget,
-): Promise<void> {
-  const { local } = await resolveComputerStartCapacity(
-    deps,
-    computer,
-    await deps.sandbox.provisionKind?.(computer.homeKey),
-  );
-  await local?.assertMemory();
-}
