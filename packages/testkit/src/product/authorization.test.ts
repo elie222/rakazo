@@ -899,6 +899,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["voice/setSpeechModel"],
       ["voice/setRealtimeModel"],
       ["analytics/screen"],
+      ["analytics/voiceTiming"],
       ["analytics/changelog"],
       ["analytics/modelSignInStep"],
       ["aiConsent/status"],

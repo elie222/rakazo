@@ -32,9 +32,9 @@ function systemLink(path: string, screen: string): string {
   const query = new URLSearchParams(
     path.slice(queryStart + 1, hashStart < 0 ? undefined : hashStart),
   );
-  const widget = screen === "thread" && query.get("widget") === "1";
+  const widget = (screen === "thread" || screen === "page") && query.get("widget") === "1";
   if (!widget && !query.has("fromSettings")) return path;
-  // Expo Router can reuse the focused chat for another tap on the same tile.
+  // Expo Router can reuse the focused screen for another tap on the same tile.
   if (widget) query.set("widgetOpen", String(++widgetOpen));
   // The Settings return marker belongs to navigation inside this app.
   query.delete("fromSettings");

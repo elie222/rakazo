@@ -3407,6 +3407,35 @@ describe("mobile call on a session change", () => {
     );
   });
 
+  it("reports a pending turn when the bot hangs up without a spoken reply", async () => {
+    const { captureApiRequestContext, rpc } = await import("../api/api");
+    const fake = fakes();
+    const { send: _send, endCall: _endCall, ...deps } = fake.deps;
+    const id = startCall(
+      {
+        botId: "bot-1",
+        botName: "Ada",
+        requestContext: await captureApiRequestContext(),
+      },
+      deps,
+    );
+    await flush();
+    fake.say("hello");
+    await flush();
+    fake.endedCall(id);
+    await flush();
+    expect(vi.mocked(rpc).mock.calls.map(([path]) => path)).toEqual([
+      "threads/send",
+      "analytics/voiceTiming",
+    ]);
+    expect(vi.mocked(rpc).mock.calls[1]?.[1]).toEqual({
+      mode: "regular",
+      outcome: "ended",
+      elapsedMs: expect.any(Number),
+      surface: device.os,
+    });
+  });
+
   it("keeps a call's turns and hang-up on the Space it started in", async () => {
     const { captureApiRequestContext, rpc } = await import("../api/api");
     // The caller pins the Space at call start; the selection then moves to another
@@ -3440,6 +3469,19 @@ describe("mobile call on a session change", () => {
       "Hello back",
       expect.objectContaining({ callId: startedCallId }),
     );
+    const playback = vi.mocked(speakText).mock.calls.at(-1)?.[1]?.onPlaybackStart;
+    playback?.();
+    playback?.();
+    expect(rpc).toHaveBeenCalledWith(
+      "analytics/voiceTiming",
+      expect.objectContaining({
+        mode: "regular",
+        outcome: "playing",
+        replyReadyMs: expect.any(Number),
+        playbackStartMs: expect.any(Number),
+      }),
+      expect.anything(),
+    );
     endCall();
     await flush();
 
@@ -3451,6 +3493,7 @@ describe("mobile call on a session change", () => {
       ]);
     expect(sent).toEqual([
       ["threads/send", "space-a"],
+      ["analytics/voiceTiming", "space-a"],
       ["threads/endCall", "space-a"],
     ]);
   });

@@ -1,6 +1,10 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  CALL_CLIENT_NONCE_PREFIX,
+  HELPER_RESULT_TRIGGER,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsTenant, storedMessageBlocks } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -71,9 +75,11 @@ export class LiveVoiceRuns {
   constructor(
     private readonly deps: { prisma: PrismaClient; realtime: Pick<RealtimeFanout, "subscribe"> },
     private readonly actor: Actor,
-    private readonly chat: { threadId: string; botId: string },
+    private readonly chat: { threadId: string; botId: string; voiceCallId: string },
     /** `stillTrue` says whether the news holds at the moment it is spoken. */
     private readonly tell: (callId: string, news: LiveVoiceNews, stillTrue: () => boolean) => void,
+    /** The bot ended the call, with the goodbye it wrote; what it still does is for the chat. */
+    private readonly hangUp: (callId: string, farewell: string) => void,
     private readonly callEnded: AbortSignal,
   ) {
     callEnded.addEventListener("abort", () => this.stop(), { once: true });
@@ -161,8 +167,9 @@ export class LiveVoiceRuns {
       orderBy: { createdAt: "asc" },
       select: RUN_SELECT,
     });
-    // Read after the runs, so a run seen as ended has already passed on what it did not read
-    // and has started every subagent and result turn it ever will.
+    // Read after the runs, so a run seen as ended has already passed on what it did not read,
+    // has started every subagent and result turn it ever will, and has ended the call if it does.
+    if (await this.endedByBot()) return;
     await this.followMovedWords();
     const started = await prisma.run.findMany({
       where: {
@@ -176,6 +183,26 @@ export class LiveVoiceRuns {
       const run = this.runs.get(row.id);
       if (run) await this.settle(row, run, started);
     }
+  }
+
+  /** A watch has only this call, so it cannot learn from the chat that the bot ended it. */
+  private async endedByBot(): Promise<boolean> {
+    const { threadId, voiceCallId } = this.chat;
+    const marker = await this.deps.prisma.message.findUnique({
+      where: {
+        threadId_clientNonce: {
+          threadId,
+          clientNonce: `${CALL_CLIENT_NONCE_PREFIX}${voiceCallId}:marker`,
+        },
+      },
+      select: { id: true, runId: true, blocks: true },
+    });
+    const run = marker?.runId ? this.runs.get(marker.runId) : undefined;
+    if (!marker || !run || this.callEnded.aborted) return false;
+    const call = storedMessageBlocks(marker).find((block) => block.kind === "voice_call");
+    this.stop();
+    this.hangUp(run.callId, call?.farewell?.trim() ?? "");
+    return true;
   }
 
   private async followMovedWords(): Promise<void> {

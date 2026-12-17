@@ -5,7 +5,7 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
-import { ClientError, deadlineSignal } from "@rakazo/core";
+import { ClientError, deadlineSignal, retry } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   CODEX_RESIDENCY_HEADER,
@@ -26,6 +26,8 @@ const CALL_URL =
   "https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas";
 const SESSION_URL = "wss://api.openai.com/v1/live/";
 const CALL_TIMEOUT_MS = 15_000;
+/** The service now and then fails a call at once and takes the next one. */
+const QUICK_FAILURE_MS = 5_000;
 /** The service refuses longer pieces of text. */
 const MAX_TEXT_BYTES = 500;
 
@@ -80,6 +82,16 @@ function textPieces(text: string): string[] {
   return pieces;
 }
 
+/** Trying again does not help a network that blocks the audio. */
+class AudioConnectionLostError extends VoiceProviderUnavailableError {}
+
+/** Tests point these at a local server. */
+interface ChatGptLiveOptions {
+  callUrl?: string;
+  sessionUrl?: string;
+  openAudio?: typeof openWebRtcAudio;
+}
+
 /**
  * Opens a GPT Live session on a ChatGPT sign-in, the way OpenAI's own apps do. OpenAI does not
  * document this route. Audio travels over WebRTC, which this server holds so that callers need
@@ -88,8 +100,25 @@ function textPieces(text: string): string[] {
 export async function openChatGptLiveSession(
   request: RealtimeVoiceSessionRequest,
   context: AdapterContext,
-  /** Tests point these at a local server. */
-  options: { callUrl?: string; sessionUrl?: string; openAudio?: typeof openWebRtcAudio } = {},
+  options: ChatGptLiveOptions = {},
+): Promise<RealtimeVoiceSession> {
+  const startedAt = Date.now();
+  return retry(() => openSession(request, context, options), {
+    attempts: 2,
+    delayMs: 0,
+    signal: request.signal ?? context.signal,
+    retryable: (error) =>
+      error instanceof VoiceProviderUnavailableError &&
+      !(error instanceof AudioConnectionLostError) &&
+      Date.now() - startedAt < QUICK_FAILURE_MS,
+    onRetry: () => getLogger().warn("ChatGPT live call failed to start, trying once more"),
+  });
+}
+
+async function openSession(
+  request: RealtimeVoiceSessionRequest,
+  context: AdapterContext,
+  options: ChatGptLiveOptions,
 ): Promise<RealtimeVoiceSession> {
   const { delegation, onEvent } = request;
   if (!delegation || request.audioFormat !== "pcm16_24k") {
@@ -134,7 +163,7 @@ export async function openChatGptLiveSession(
       openWhenReady();
     },
     onLost: () => {
-      lost = new VoiceProviderUnavailableError(
+      lost = new AudioConnectionLostError(
         "This server couldn't keep an audio connection to ChatGPT. Its network may block outgoing UDP traffic.",
       );
       socket?.failBeforeOpen(lost);
