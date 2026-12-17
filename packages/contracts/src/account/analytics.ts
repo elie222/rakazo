@@ -21,6 +21,10 @@ export const AnalyticsScreen = z.enum([
   "onboarding",
   "settings",
   "integrations",
+  "skills",
+  "templates",
+  "import",
+  "mcp",
   "artifacts",
   "board",
   "computer",
@@ -98,6 +102,31 @@ export const AnalyticsChangelogInput = z
     surface: AnalyticsSurface,
   })
   .strict();
+export const AnalyticsOnboardingChecklistAction = z.enum([
+  "viewed",
+  "step_clicked",
+  "collapsed",
+  "expanded",
+  "dismissed",
+]);
+export type AnalyticsOnboardingChecklistAction = z.infer<typeof AnalyticsOnboardingChecklistAction>;
+export const AnalyticsOnboardingChecklistInput = z
+  .object({
+    action: AnalyticsOnboardingChecklistAction,
+    step: OnboardingChecklistStepIdSchema.optional(),
+    surface: AnalyticsSurface,
+  })
+  .strict();
+const AnalyticsBotCreateSource = z.enum(["custom", "template", "duplicate", "import"]);
+const AnalyticsRoutineTriggerKind = z.enum([
+  "schedule",
+  "webhook",
+  "github",
+  "email",
+  "watch",
+  "message",
+  "manual",
+]);
 export const AnalyticsBotSetting = z.enum([
   "name",
   "description",
@@ -219,6 +248,32 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   AnalyticsVoiceTimingInput.extend({ name: z.literal("voice_timing") }),
   z.object({ name: z.literal("screen_viewed"), ...AnalyticsScreenInput.shape }).strict(),
   z.object({ name: z.literal("product_changelog"), ...AnalyticsChangelogInput.shape }).strict(),
+  z
+    .object({
+      name: z.literal("onboarding_checklist_interacted"),
+      ...AnalyticsOnboardingChecklistInput.shape,
+    })
+    .strict(),
+  z
+    .object({
+      name: z.literal("bot_created"),
+      source: AnalyticsBotCreateSource,
+      templateId: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+        .optional(),
+    })
+    .strict(),
+  z.object({ name: z.literal("bot_archived") }).strict(),
+  z.object({ name: z.literal("bot_deleted") }).strict(),
+  z
+    .object({
+      name: z.literal("routine_created"),
+      triggerKind: AnalyticsRoutineTriggerKind,
+    })
+    .strict(),
+  z.object({ name: z.literal("routine_toggled"), active: z.boolean() }).strict(),
+  z.object({ name: z.literal("routine_deleted") }).strict(),
   z.object({ name: z.literal("message_sent"), trigger: AnalyticsTrigger }).strict(),
   z.object({ name: z.literal("run_started"), trigger: AnalyticsTrigger }).strict(),
   z.object({ name: z.literal("run_completed"), trigger: AnalyticsTrigger }).strict(),
@@ -266,11 +321,30 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
       errorKind: AnalyticsErrorKind,
     })
     .strict(),
-  // An app connection turning connected. Only an id from the fixed integrations catalog, checked
-  // by the caller; never the account or its name.
+  // An app connection starting, turning connected, or being disconnected. Only an id from the
+  // fixed integrations catalog, checked by the caller; never the account or its name.
+  z
+    .object({
+      name: z.literal("tool_connect_started"),
+      app: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+        .optional(),
+      reconnect: z.boolean(),
+    })
+    .strict(),
   z
     .object({
       name: z.literal("tool_connected"),
+      app: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+        .optional(),
+    })
+    .strict(),
+  z
+    .object({
+      name: z.literal("tool_disconnected"),
       app: z
         .string()
         .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
