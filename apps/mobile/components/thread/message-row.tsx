@@ -604,7 +604,7 @@ export const MessageRow = memo(function MessageRow({
                           : (userBubble?.foreground ?? tokens.chatUserForeground)
                       }
                       onJump={actions.jump}
-                      onLongPress={actionProps.onLongPress}
+                      actionProps={actionProps}
                       hasBody={Boolean(blockText(ownMessage))}
                     />
                   ) : undefined

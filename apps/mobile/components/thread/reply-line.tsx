@@ -3,12 +3,12 @@ import type { ReplyPreview, ReplyQuote } from "@rakazo/contracts";
 import { isPageOriginReply, replyLineLabel } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
-import type { GestureResponderEvent } from "react-native";
 import { Pressable, Text, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { ReplyThumbnail } from "../composer/reply-thumbnail";
 import { NativeSymbol } from "../native/native-symbol";
+import type { MessageActionProps } from "./message-bubble";
 
 export function ReplyLine({
   targetId,
@@ -72,7 +72,7 @@ export function ReplyLine({
 type QuoteProps = {
   color: string;
   onJump: (id: string) => void;
-  onLongPress?: (event: GestureResponderEvent) => void;
+  actionProps: MessageActionProps;
 };
 
 export function QuoteLines({
@@ -89,7 +89,7 @@ export function QuoteLines({
   );
 }
 
-function QuoteLine({ quote, color, onJump, onLongPress }: QuoteProps & { quote: ReplyQuote }) {
+function QuoteLine({ quote, color, onJump, actionProps }: QuoteProps & { quote: ReplyQuote }) {
   const [expanded, setExpanded] = useState(false);
   const preview = quote.quote.replace(/\s+/gu, " ");
   const excerpt = preview.slice(0, 120);
@@ -101,7 +101,7 @@ function QuoteLine({ quote, color, onJump, onLongPress }: QuoteProps & { quote: 
           accessibilityState={{ expanded }}
           accessibilityLabel={expanded ? quote.quote : excerpt}
           onPress={() => setExpanded((value) => !value)}
-          onLongPress={onLongPress}
+          {...actionProps}
           style={{
             flexDirection: "row",
             alignItems: "flex-start",

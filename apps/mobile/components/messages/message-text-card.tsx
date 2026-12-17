@@ -45,8 +45,7 @@ export function MessageTextCard({
   const { t } = useLingui();
   const userMentions = useContext(UserMentionsContext);
   if (!contentText && !quoteLines) return null;
-  // The surface is one accessibility element, so the bots a message names are offered as its
-  // actions too; a tap on the name still opens the chat for everyone else.
+  // Offer mentioned bots alongside message actions on the element that reads the caption.
   const bots =
     message.role === "user" && userMentions
       ? mentionedBots(textWithMentions(contentText, userMentions.targets))
@@ -60,19 +59,31 @@ export function MessageTextCard({
         })),
       ]
     : actionProps.accessibilityActions;
-  // The menu wrapper owns surface gestures; links and code controls remain responders.
+  const actions: MessageActionProps = {
+    accessibilityActions,
+    onAccessibilityAction: (event) => {
+      const actionName = event.nativeEvent.actionName;
+      const bot = bots.find((candidate) => `${OPEN_BOT_ACTION}${candidate.id}` === actionName);
+      if (bot) userMentions?.onOpenBot(bot.id, bot.name);
+      else actionProps.onAccessibilityAction?.(event);
+    },
+  };
+  const caption = contentText ? (
+    <MessageCaption
+      role={message.role}
+      received={!outgoing}
+      text={contentText}
+      tokens={tokens}
+      colorScheme={colorScheme}
+      streaming={message.id.startsWith("progress:")}
+    />
+  ) : null;
+  // Keep the quote buttons independently focusable. Each also carries the message actions.
   const Surface = surfaceGestures ? View : Pressable;
   return (
     <Surface
-      {...actionProps}
+      {...(quoteLines ? {} : actions)}
       accessible={!quoteLines}
-      accessibilityActions={accessibilityActions}
-      onAccessibilityAction={(event) => {
-        const actionName = event.nativeEvent.actionName;
-        const bot = bots.find((candidate) => `${OPEN_BOT_ACTION}${candidate.id}` === actionName);
-        if (bot) userMentions?.onOpenBot(bot.id, bot.name);
-        else actionProps.onAccessibilityAction?.(event);
-      }}
       onLongPress={surfaceGestures ? undefined : actionProps.onLongPress}
       style={{
         flexShrink: 1,
@@ -96,16 +107,13 @@ export function MessageTextCard({
         </Text>
       ) : null}
       {quoteLines}
-      {contentText ? (
-        <MessageCaption
-          role={message.role}
-          received={!outgoing}
-          text={contentText}
-          tokens={tokens}
-          colorScheme={colorScheme}
-          streaming={message.id.startsWith("progress:")}
-        />
-      ) : null}
+      {quoteLines && caption ? (
+        <View accessible {...actions}>
+          {caption}
+        </View>
+      ) : (
+        caption
+      )}
     </Surface>
   );
 }
