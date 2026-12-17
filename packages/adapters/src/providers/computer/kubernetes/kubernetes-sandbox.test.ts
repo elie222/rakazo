@@ -8,6 +8,7 @@ import { PassThrough } from "node:stream";
 import type { V1Pod } from "@kubernetes/client-node";
 import { Exec, KubeConfig } from "@kubernetes/client-node";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
+import { SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { shellQuote } from "@rakazo/core/node/desktop-runtime";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -643,19 +644,77 @@ describe("KubernetesSandboxProvider", () => {
     },
   );
 
-  it("times out readiness and deletes a newly created pod", async () => {
+  it.each([
+    {
+      name: "an image that cannot be pulled",
+      status: {
+        containerStatuses: [
+          {
+            name: "computer",
+            state: { waiting: { reason: "ImagePullBackOff", message: "Back-off pulling image" } },
+          },
+        ],
+      },
+      reason: "ImagePullBackOff: Back-off pulling image",
+    },
+    {
+      name: "no node with room",
+      status: {
+        conditions: [
+          {
+            type: "PodScheduled",
+            status: "False",
+            reason: "Unschedulable",
+            message: "0/1 nodes are available: 1 Insufficient memory.",
+          },
+        ],
+      },
+      reason: "Unschedulable: 0/1 nodes are available: 1 Insufficient memory.",
+    },
+  ])("times out on $name, says why and deletes the new pod", async ({ status, reason }) => {
     const read = vi
       .fn()
       .mockRejectedValueOnce(Object.assign(new Error("missing"), { code: 404 }))
-      .mockResolvedValue({ ...readyPod, status: { phase: "Pending" } });
+      .mockResolvedValue({ ...readyPod, status: { phase: "Pending", ...status } });
     const del = vi.fn().mockResolvedValue({ status: "Success" });
     const provider = providerFor({ readNamespacedPod: read, deleteNamespacedPod: del }, vi.fn(), {
       readyTimeoutMs: 1,
     });
+    const failure = await provider
+      .provision({ botId: "bot-a", homePath: "/unused" }, context)
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SandboxUnavailableError);
+    expect(((failure as Error).cause as Error).message).toMatch(
+      new RegExp(`did not become ready within 1 ms: ${reason}$`),
+    );
+    expect(del).toHaveBeenCalledOnce();
+  });
+
+  it("keeps waiting for a pod through a brief API outage", async () => {
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("missing"), { code: 404 }))
+      .mockRejectedValueOnce(Object.assign(new Error("etcd leader changed"), { code: 500 }))
+      .mockResolvedValue(readyPod);
+    const del = vi.fn();
+    const provider = providerFor({ readNamespacedPod: read, deleteNamespacedPod: del });
     await expect(
       provider.provision({ botId: "bot-a", homePath: "/unused" }, context),
-    ).rejects.toThrow("did not become ready");
-    expect(del).toHaveBeenCalledOnce();
+    ).resolves.toMatchObject({ fresh: true });
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting at once when the API refuses the read", async () => {
+    const refusal = Object.assign(new Error("forbidden"), { code: 403 });
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("missing"), { code: 404 }))
+      .mockRejectedValue(refusal);
+    const provider = providerFor({ readNamespacedPod: read });
+    await expect(provider.provision({ botId: "bot-a", homePath: "/unused" }, context)).rejects.toBe(
+      refusal,
+    );
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("rejects when a pod disappears while waiting for readiness", async () => {
@@ -685,6 +744,7 @@ describe("KubernetesSandboxProvider", () => {
       restartPolicy: "Never",
     });
     expect(spec?.containers[0]?.securityContext).toEqual({
+      runAsNonRoot: true,
       allowPrivilegeEscalation: false,
       capabilities: { drop: ["ALL"] },
       seccompProfile: { type: "RuntimeDefault" },
