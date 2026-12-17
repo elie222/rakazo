@@ -1,5 +1,5 @@
 import { AiConsentBlocked } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NativeLiveAudioModule } from "./live-voice-client";
 import { liveVoiceWsUrl, startMobileLiveVoiceSession } from "./live-voice-client";
@@ -75,6 +75,8 @@ describe("mobile live voice client", () => {
     const updates: unknown[] = [];
     const onFallback = vi.fn();
     const onEnd = vi.fn();
+    const systemSound = deferred<void>();
+    const onStarted = vi.fn();
 
     const client = startMobileLiveVoiceSession(
       {
@@ -90,6 +92,8 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: (patch) => updates.push(patch),
+        audioReady: () => systemSound.promise,
+        onStarted,
         onConsentBlocked: vi.fn(),
         onFallback,
         onEnd,
@@ -117,10 +121,17 @@ describe("mobile live voice client", () => {
     fakeWs.socket.onmessage?.({
       data: JSON.stringify({ type: "ready", callId: "call-1", provider: "google" }),
     });
+    await flush();
+    expect(fakeAudio.native.start).not.toHaveBeenCalled();
+    expect(onStarted).not.toHaveBeenCalled();
+    expect(fakeWs.sent).toEqual([]);
+    systemSound.resolve();
     await vi.waitFor(() => {
       expect(fakeAudio.native.start).toHaveBeenCalledWith(24_000);
       expect(fakeAudio.native.setMuted).toHaveBeenCalledWith(false);
     });
+    expect(onStarted).toHaveBeenCalledOnce();
+    expect(fakeWs.sent.shift()).toBe(JSON.stringify({ type: "playback_ready" }));
 
     expect(updates).toEqual([]);
     fakeAudio.emitAudio("AAAA");
@@ -177,6 +188,7 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: vi.fn(),
+        onStarted: vi.fn(),
         onConsentBlocked: vi.fn(),
         onFallback,
         onEnd,
@@ -217,6 +229,7 @@ describe("mobile live voice client", () => {
             requestContext: { apiBase: "https://app.example.com", headers: {} },
             isActive: () => true,
             isMuted: () => false,
+            onStarted: vi.fn(),
             onUpdate: vi.fn(),
             onConsentBlocked: vi.fn(),
             onFallback,
@@ -255,7 +268,10 @@ describe("mobile live voice client", () => {
         if (scenario === "rejected") expect(onFallback).toHaveBeenCalledOnce();
         if (scenario === "recovered") {
           fake.emitAudio("BBBB");
-          expect(sent).toEqual([JSON.stringify({ type: "audio", payload: "BBBB" })]);
+          expect(sent).toEqual([
+            JSON.stringify({ type: "playback_ready" }),
+            JSON.stringify({ type: "audio", payload: "BBBB" }),
+          ]);
         }
         await vi.advanceTimersByTimeAsync(1900);
         expect(onFallback).toHaveBeenCalledTimes(
@@ -290,6 +306,7 @@ describe("mobile live voice client", () => {
             isActive: () => active,
             isMuted: () => held,
             onUpdate: vi.fn(),
+            onStarted: vi.fn(),
             onConsentBlocked: vi.fn(),
             onFallback,
             onEnd: vi.fn(),
@@ -364,6 +381,7 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: vi.fn(),
+        onStarted: vi.fn(),
         onConsentBlocked: vi.fn(),
         onFallback,
         onEnd: vi.fn(),
@@ -392,6 +410,7 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: vi.fn(),
+        onStarted: vi.fn(),
         onConsentBlocked,
         onFallback: vi.fn(),
         onEnd: vi.fn(),
@@ -435,6 +454,7 @@ describe("mobile live voice client", () => {
           isActive: () => true,
           isMuted: () => false,
           onUpdate: (patch) => updates.push(patch),
+          onStarted: vi.fn(),
           onConsentBlocked: vi.fn(),
           onFallback: vi.fn(),
           onEnd,

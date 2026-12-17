@@ -78,6 +78,16 @@ function passAlive(ms: number, received = 0) {
   }
 }
 
+it("reports playback readiness after a reconnect with the microphone muted", () => {
+  start();
+  newest().break();
+  link.playbackReady();
+  const back = newest();
+  back.open();
+  back.receive({ type: "returned", received: 0 });
+  expect(back.sent.at(-1)).toEqual({ type: "playback_ready" });
+});
+
 it("takes the call back where it broke off, with the audio the server never got", () => {
   start();
   newest().receive({ type: "audio", payload: "bot", seq: 7 });
