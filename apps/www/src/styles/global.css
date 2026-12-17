@@ -3433,8 +3433,7 @@ td:last-child .pricing-hint__tip {
   font-weight: 500;
 }
 
-.plugin-form input,
-.plugin-form textarea {
+.plugin-form :is(input, select, textarea) {
   width: 100%;
   box-sizing: border-box;
   padding: 12px 14px;
@@ -3454,23 +3453,19 @@ td:last-child .pricing-hint__tip {
   line-height: 1.5;
 }
 
-.plugin-form input::placeholder,
-.plugin-form textarea::placeholder {
+.plugin-form :is(input, select, textarea)::placeholder {
   color: var(--muted);
 }
 
-.plugin-form input:focus,
-.plugin-form textarea:focus {
+.plugin-form :is(input, select, textarea):focus {
   border-color: var(--blue);
 }
 
-.plugin-form input[aria-invalid="true"],
-.plugin-form textarea[aria-invalid="true"] {
+.plugin-form :is(input, select, textarea)[aria-invalid="true"] {
   border-color: var(--destructive);
 }
 
-.plugin-form input[aria-invalid="true"]:focus-visible,
-.plugin-form textarea[aria-invalid="true"]:focus-visible {
+.plugin-form :is(input, select, textarea)[aria-invalid="true"]:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--destructive) 20%, transparent);
 }
 

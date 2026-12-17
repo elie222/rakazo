@@ -37,9 +37,7 @@ the API and worker, for models that have no stored credential.
 
 ### Default for everyone
 
-Admins (`RAKAZO_ADMIN_EMAILS`) can set the deployment model in **Settings → Models → Default for
-everyone** instead: choose a provider that connects with an API key, paste the key and pick the
-model. It replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
+[Server admins](./self-host-accounts.md#server-admin-setup) can set the deployment model in **Settings → General → Open admin → Server defaults**. Choose a provider that connects with an API key, paste the key and pick the model. It replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
 their own, from their next run and without a restart; **Default** goes back to the environment's.
 The key is stored encrypted, is never shown again, and is redacted from run output like the
 environment's. Each change is recorded in the security audit log.
@@ -155,6 +153,61 @@ bots run, or firewall / block that path. Linux does not get `host.docker.interna
 way by default.
 Only configure an endpoint you control: prompts, attachments, and tool results sent to that model
 leave Rakazo through this URL. Leave `RAKAZO_LOCAL_MODELS` blank to disable the provider.
+
+## Optional memory embeddings
+
+Memory uses keyword search by default. To add semantic matches to the same
+`recall_memory` tool, set both `RAKAZO_EMBEDDING_MODEL` and
+`RAKAZO_EMBEDDING_BASE_URL` on the API and workers. Set
+`RAKAZO_EMBEDDING_API_KEY` when the endpoint requires bearer authentication.
+Embedding credentials are independent of chat credentials. The same OpenAI-compatible
+endpoint policy applies, including `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC`.
+
+The endpoint receives search queries and current notes the caller can read, including
+private member notes and notes unrelated to the question. Known secrets are redacted
+first. Choose a trusted endpoint and review its retention settings before enabling it.
+Use HTTPS for hosted services. For example, to use a hosted embedding API, supply
+the corresponding key through your deployment's secret store and set
+
+```dotenv
+RAKAZO_EMBEDDING_MODEL=text-embedding-3-large
+RAKAZO_EMBEDDING_BASE_URL=https://api.openai.com/v1
+```
+
+For OpenRouter, set `RAKAZO_EMBEDDING_API_KEY` to an OpenRouter key and use
+the provider-qualified model ID. Review which upstream providers the key allows.
+
+```dotenv
+RAKAZO_EMBEDDING_MODEL=openai/text-embedding-3-large
+RAKAZO_EMBEDDING_BASE_URL=https://openrouter.ai/api/v1
+```
+
+Other OpenAI-compatible servers must support `POST /v1/embeddings` with batches of 32
+strings, indexed float vectors and up to 4,096 dimensions. The client sends raw text
+without model-specific retrieval prefixes. Check retrieval quality when switching models.
+
+For the x86-64 Linux images stack, add
+[`docker-compose.embeddings.yml`](../infra/compose/docker-compose.embeddings.yml)
+as an additional Compose file. For example, from `infra/compose` use
+`docker compose -f docker-compose.images.yml -f docker-compose.embeddings.yml up -d`
+with your usual project and environment options. Keep both files on subsequent updates.
+The optional service downloads the pinned multilingual MiniLM weights on first start,
+keeps them in a Docker volume and publishes no host port. Set these values before starting
+the API and worker for a local deployment. Leave the embedding key unset.
+
+```dotenv
+RAKAZO_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+RAKAZO_EMBEDDING_BASE_URL=http://memory-embeddings:80/v1
+# Append this name to any existing list of private model hosts.
+RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS=memory-embeddings
+```
+
+The first search embeds current notes in batches. Each process reuses vectors for unchanged
+notes in the same Space, bot and user context. A restart or eviction requires re-embedding.
+Queries are embedded on demand. The server falls back to keyword search on errors, after
+three seconds or above 2,048 note lines. Only the first 500 characters of each line go to
+the embedding server. The model may truncate further. To disable this, unset the embedding
+settings and restart the API and workers.
 
 ## Claude Code CLI
 

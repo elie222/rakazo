@@ -17,12 +17,19 @@ import {
 } from "@rakazo/contracts";
 import { deadlineSignal, isAbortError, isTimeoutError, redactSecrets } from "@rakazo/core";
 import {
+  assertAllowedOpenAiCompatibleRequestUrl,
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
+  loopbackOnHost,
   normalizeOpenAiCompatibleBaseUrl,
   openAiCompatAllowPublicHosts,
 } from "../../../models/endpoints/openai-compatible-url.js";
-import { createOpenAiCompatibleFetch } from "../../../runtime/pi/models/pi-openai-compatible-provider.js";
+import {
+  createOpenAiCompatibleFetch,
+  createOpenAiCompatibleLookup,
+} from "../../../runtime/pi/models/pi-openai-compatible-provider.js";
+import { OPENAI_VOICES } from "../../../voice/openai-voices.js";
+import { openRealtimeAudioSession } from "../../../voice/realtime-audio-session.js";
 import {
   readVoiceAudio,
   readVoiceJson,
@@ -33,8 +40,10 @@ import {
   voiceLanguageHint,
   voiceRequestError,
 } from "../../../voice/voice-http.js";
-import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
-import { OPENAI_VOICES } from "../openai/openai-voice.js";
+import type {
+  VoiceProviderDefinition,
+  VoiceProviderOptions,
+} from "../../../voice/voice-provider-descriptor.js";
 
 export { DEFAULT_COMPATIBLE_STT_MODEL, DEFAULT_COMPATIBLE_TTS_MODEL };
 export const OPENAI_COMPATIBLE_VOICE_PROVIDER_ID = OPENAI_COMPATIBLE_PROVIDER_ID;
@@ -426,11 +435,33 @@ function endpoint(secret: OpenAiCompatibleVoiceSecret, path: string, baseUrl = s
  */
 export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
   private readonly fetch: typeof globalThis.fetch;
+  private readonly realtimeModel?: string;
+  readonly openRealtimeSession?: VoiceProvider["openRealtimeSession"];
 
-  constructor(options: { fetch?: typeof globalThis.fetch; allowPrivateEndpoint?: boolean } = {}) {
-    this.fetch = createOpenAiCompatibleFetch(options.fetch, undefined, {
-      allowPrivate: options.allowPrivateEndpoint,
-    });
+  constructor(options: VoiceProviderOptions & { fetch?: typeof globalThis.fetch } = {}) {
+    const policy = { allowPrivate: options.allowPrivateEndpoint };
+    this.fetch = createOpenAiCompatibleFetch(options.fetch, undefined, policy);
+    const model = options.realtimeModel;
+    if (model) {
+      this.realtimeModel = model;
+      this.openRealtimeSession = async (request, context) => {
+        const secret = parseOpenAiCompatibleVoiceSecret(request.apiKey);
+        const base = assertAllowedOpenAiCompatibleUrl(secret.baseUrl, policy);
+        const url = assertAllowedOpenAiCompatibleRequestUrl(loopbackOnHost(base).href, policy);
+        assertHttpsForKeyedOpenAiCompatibleUrl(url, secret.apiKey);
+        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+        url.pathname += "/realtime";
+        return openRealtimeAudioSession({ ...request, apiKey: secret.apiKey ?? "" }, context, {
+          providerName: PROVIDER_NAME,
+          url,
+          lookup: createOpenAiCompatibleLookup(url, undefined, policy),
+          model,
+          voice: request.voiceId,
+          transcriptionModel: secret.sttModel,
+          turnDetection: "server_vad",
+        });
+      };
+    }
   }
 
   describe(): AdapterDescriptor<VoiceCapabilities> {
@@ -438,7 +469,12 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
       id: OPENAI_COMPATIBLE_VOICE_PROVIDER_ID,
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { catalog: true, synthesize: true, transcribe: true },
+      capabilities: {
+        catalog: true,
+        synthesize: true,
+        transcribe: true,
+        realtime: Boolean(this.openRealtimeSession),
+      },
     };
   }
 
@@ -485,10 +521,12 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
     options?: Parameters<VoiceProvider["listVoices"]>[2],
   ): Promise<VoiceInfo[]> {
     const secret = parseOpenAiCompatibleVoiceSecret(apiKey);
-    const fallback = () => (options?.confirmedOnly ? [] : fallbackVoices(secret.ttsModel));
+    const model = options?.realtime ? this.realtimeModel : secret.ttsModel;
+    if (!model) return [];
+    const fallback = () => (options?.confirmedOnly ? [] : fallbackVoices(model));
     try {
       const res = await this.fetch(
-        `${endpoint(secret, "audio/voices")}?model=${encodeURIComponent(secret.ttsModel)}`,
+        `${endpoint(secret, "audio/voices")}?model=${encodeURIComponent(model)}`,
         {
           headers: headers(secret),
           signal: deadlineSignal(LIST_VOICES_DEADLINE_MS, context.signal),
@@ -652,10 +690,7 @@ function isNetworkError(error: Error): boolean {
 
 export const openAiCompatibleVoice: VoiceProviderDefinition = {
   customEndpoints: true,
-  endpoint: (credential, operation) => {
-    const server = openAiCompatibleVoiceServer(credential);
-    return (operation === "transcribe" ? server?.sttEndpoint : undefined) || server?.endpoint;
-  },
+  customRealtime: true,
   validateConnection: ({ plaintext, baseUrl, ...connection }, { allowPrivateEndpoint }) => {
     serializeOpenAiCompatibleVoiceSecret(
       { ...connection, baseUrl: baseUrl ?? "", apiKey: plaintext },
@@ -673,5 +708,5 @@ export const openAiCompatibleVoice: VoiceProviderDefinition = {
   },
   listed: ({ allowPrivateEndpoint }) =>
     allowPrivateEndpoint === true || openAiCompatAllowPublicHosts(),
-  create: ({ allowPrivateEndpoint }) => new OpenAiCompatibleVoiceProvider({ allowPrivateEndpoint }),
+  create: (options) => new OpenAiCompatibleVoiceProvider(options),
 };

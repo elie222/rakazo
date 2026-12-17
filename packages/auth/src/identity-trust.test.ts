@@ -59,6 +59,7 @@ function fixture({
 } & Pick<
   AuthEnv,
   | "admitsSignup"
+  | "blockDisposableEmails"
   | "afterDeleteSession"
   | "afterReplaceSession"
   | "beforeDeleteUser"
@@ -972,6 +973,26 @@ describe("email code sign-in", () => {
     }
     expect((await f.codeSignIn(code)).status).toBeGreaterThanOrEqual(400);
     expect(f.data.user).toHaveLength(0);
+  });
+
+  it("blocks disposable signups without sending codes or locking out existing users", async () => {
+    const email = "signup@Mailinator.com";
+    const f = fixture({ blockDisposableEmails: true });
+    expect(await (await f.signup(email)).json()).toMatchObject({ code: "EMAIL_NOT_ALLOWED" });
+    expect((await f.sendCode(email)).status).toBe(200);
+    expect(f.messages).toHaveLength(0);
+    expect(f.data.verification).toHaveLength(0);
+    expect(f.data.user).toHaveLength(0);
+
+    await f.legacyAccount(email.toLowerCase());
+    await f.sendCode(email);
+    expect((await f.codeSignIn(f.lastCode(), email)).status).toBe(200);
+  });
+
+  it("keeps filtering opt-in and allows privacy relays when enabled", async () => {
+    expect((await fixture().signup("signup@mailinator.com")).status).toBe(200);
+    const f = fixture({ blockDisposableEmails: true });
+    expect((await f.signup("signup@privaterelay.appleid.com")).status).toBe(200);
   });
 
   it("applies the signup policy before a code can create an account", async () => {

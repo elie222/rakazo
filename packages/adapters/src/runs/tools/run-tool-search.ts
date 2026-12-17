@@ -12,6 +12,7 @@ import { searchToolSources } from "../../tools/tool-search/tool-search.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
+import { locationInputRefusal } from "../turn/tool-refusal.js";
 
 /**
  * find_tool's search beyond the listed tools, over what this run was offered: a connector's held
@@ -23,6 +24,7 @@ export async function searchRunTools(
   ctx: RunContext,
   request: ToolSearchRequest,
 ): Promise<ToolSearchResult> {
+  if (locationInputRefusal(ctx, request)) return { hits: [] };
   const sources = await runSearchSources(ctx, request.source);
   if (request.source === "paid_services" && !sources.length)
     return { hits: [], unavailableSources: ["paid services"] };

@@ -1,13 +1,16 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import type { RakazoDesktopPointAskPrefs } from "@rakazo/contracts";
+import type { RakazoDesktopPointAskPrefs, RakazoDesktopPointAskSettings } from "@rakazo/contracts";
 import { isPointAccelerator } from "@rakazo/contracts";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import type { Point } from "./point-geometry.js";
 
 const FILE_NAME = "point-ask.json";
 
-export type PointAskPrefs = RakazoDesktopPointAskPrefs & { panel?: Point };
+export type PointAskPrefs = RakazoDesktopPointAskPrefs & {
+  panel?: Point;
+  setup?: RakazoDesktopPointAskSettings["setup"];
+};
 
 export function defaultPointPrefs(platform: NodeJS.Platform): PointAskPrefs {
   return {
@@ -31,11 +34,14 @@ export function parsePointPrefs(raw: string | null, fallback: PointAskPrefs): Po
     return fallback;
   }
   if (!value || typeof value !== "object") return fallback;
-  const { shortcut, accelerator, tray, panel } = value as Record<string, unknown>;
+  const { shortcut, accelerator, tray, panel, setup } = value as Record<string, unknown>;
   return {
     shortcut: typeof shortcut === "boolean" ? shortcut : fallback.shortcut,
     accelerator: isPointAccelerator(accelerator) ? accelerator : fallback.accelerator,
     tray: typeof tray === "boolean" ? tray : fallback.tray,
+    ...(setup === "dismissed" || setup === "intro" || setup === "permissions" || setup === "done"
+      ? { setup }
+      : {}),
     ...(isPoint(panel) ? { panel: { x: panel.x, y: panel.y } } : {}),
   };
 }
@@ -63,6 +69,13 @@ export function pointShortcut(
   return {
     get active() {
       return active;
+    },
+    needsRebind(source: "setup" | "settings", current: PointAskPrefs, next: PointAskPrefs) {
+      return (
+        next.shortcut !== current.shortcut ||
+        next.accelerator !== current.accelerator ||
+        (source === "setup" && next.shortcut && !active)
+      );
     },
     bind({ shortcut, accelerator }: PointAskPrefs): boolean {
       if (held) keys.unregister(held);

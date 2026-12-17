@@ -22,6 +22,7 @@ import {
 } from "../../computers/screens/computer-support.js";
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
+import { stopBackgroundHelper } from "../../tasks/running-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   canPostLongTaskHeadsUp,
@@ -304,6 +305,9 @@ export const messagingTools: ToolHandlers = {
         effectKey: call.effectKey,
       }),
     );
+  },
+  async stop_subagent(ctx, call) {
+    return call.finish(await stopBackgroundHelper(ctx, String(call.args.id ?? "").trim()));
   },
   async message_user(ctx, call) {
     const { args } = call;

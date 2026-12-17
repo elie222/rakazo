@@ -5,6 +5,7 @@ import * as db from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { openInAppRealtime } from "./app-live-voice.js";
 import type { VoiceDeps } from "./voice.js";
 import {
   mountVoiceHttpRoutes,
@@ -168,6 +169,86 @@ describe("synthesizeVoice through a model connection", () => {
   });
 });
 
+describe("live calls on a ChatGPT sign-in", () => {
+  const request = { instructions: "", tools: [], onEvent: () => undefined };
+
+  function callDeps(modelCredentials: (typeof xaiModelCredential)[]) {
+    const open = vi.fn().mockResolvedValue({ delegates: true });
+    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({
+      openRealtimeSession: open,
+    } as never);
+    vi.spyOn(db, "runAsTenant").mockImplementation(async (_actor, run) => run());
+    const signIn = adapters.serializeModelSecret({
+      kind: "oauth",
+      credential: {
+        type: "oauth",
+        access: "chatgpt-access-token",
+        refresh: "chatgpt-refresh-token",
+        expires: Date.now() + 60 * 60_000,
+      },
+    });
+    const deps = modelConnectionDeps(
+      { "voice-secret": "sk-paid-openai-key", "model-secret": signIn },
+      {
+        aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
+        spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+        userVoicePreference: {
+          findFirst: vi.fn().mockResolvedValue({
+            isDefault: true,
+            voiceId: "cove",
+            speechModel: null,
+            realtimeModel: "gpt-live-chatgpt",
+            credential: { id: "cred-1", provider: "openai", secretId: "voice-secret" },
+          }),
+        },
+      },
+      modelCredentials,
+    ) as unknown as VoiceDeps;
+    return { deps, open };
+  }
+
+  it("uses the sign-in, not the voice connection's key", async () => {
+    const { deps, open } = callDeps([{ ...xaiModelCredential, provider: "openai-codex" }]);
+    await openInAppRealtime(deps, actor, request);
+    expect(open.mock.calls[0]?.[0]).toMatchObject({
+      apiKey: "chatgpt-access-token",
+      model: "gpt-live-chatgpt",
+    });
+  });
+
+  it("refuses renewal after the preferred subscription changes", async () => {
+    const credentials = [{ ...xaiModelCredential, provider: "openai-codex" }];
+    const { deps, open } = callDeps(credentials);
+    const { account } = await openInAppRealtime(deps, actor, request);
+    await openInAppRealtime(deps, actor, request, account);
+    credentials[0] = { ...xaiModelCredential, provider: "openai-codex", id: "another-sign-in" };
+    await expect(openInAppRealtime(deps, actor, request, account)).rejects.toThrow(
+      "voice settings changed",
+    );
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries neither the key nor a backup when the service is down", async () => {
+    const { deps, open } = callDeps([{ ...xaiModelCredential, provider: "openai-codex" }]);
+    const price = { unit: "seconds", microsPerUnit: 1, maxRequestMicros: 600 };
+    const backup = { provider: "xai", connection: { plaintext: "backup-key" }, voiceId: "eve" };
+    const liveFallbacks = [{ ...backup, pricing: { ...price, model: "backup-model" } }];
+    Object.assign(deps, { env: { deploymentVoice: { provider: "google", liveFallbacks } } });
+    const outage = new adapters.VoiceProviderUnavailableError();
+    open.mockRejectedValueOnce(outage);
+    await expect(openInAppRealtime(deps, actor, request)).rejects.toBe(outage);
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("refuses the call without a sign-in instead of spending the key", async () => {
+    const { deps, open } = callDeps([]);
+    await expect(openInAppRealtime(deps, actor, request)).rejects.toThrow(
+      "Connect OpenAI Codex in Models settings.",
+    );
+    expect(open).not.toHaveBeenCalled();
+  });
+});
+
 describe("voiceCredentialDetails", () => {
   const linked = { provider: "xai", secretId: "voice-secret" };
   it("batches account secrets, preserves order and skips unrelated keys", async () => {
@@ -291,10 +372,16 @@ describe("accountVoiceCatalog", () => {
   it("offers neither connections nor a sign-in for a model provider the deployment refuses", async () => {
     vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "openrouter");
     for (const credentials of [[], [xaiModelCredential]]) {
-      const xai = (await catalogFor(credentials)).find((entry) => entry.id === "xai");
+      const catalog = await catalogFor(credentials);
+      const xai = catalog.find((entry) => entry.id === "xai");
       expect(xai).toBeDefined();
       expect(xai).not.toHaveProperty("modelConnections");
       expect(xai).not.toHaveProperty("modelSignIn");
+      const openai = catalog.find((entry) => entry.id === "openai");
+      expect(openai?.realtimeModels?.map((model) => model.id)).toEqual([
+        "gpt-realtime",
+        "gpt-live",
+      ]);
     }
   });
 });

@@ -79,3 +79,47 @@ export const QuoteSelectionButton = memo(function QuoteSelectionButton({
     document.body,
   );
 });
+
+export function useQuoteSelectionEvents(
+  evaluateSelection: () => void,
+  followIfNearEnd: () => void,
+  clearSelection: () => void,
+) {
+  const selectingWithMouse = useRef(false);
+  // Keyboard and assistive-tech selections never reach a mouseup, so the pill
+  // lifecycle listens on selectionchange; the mouse flag keeps it hidden while
+  // a drag is still in flight.
+  useEventListener(
+    document,
+    "mousedown",
+    (event) => {
+      selectingWithMouse.current = true;
+      if ((event.target as Element | null)?.closest?.("[data-quote-selection]")) return;
+      clearSelection();
+    },
+    true,
+  );
+  useEventListener(
+    document,
+    "mouseup",
+    () => {
+      selectingWithMouse.current = false;
+      // Clicks and selection drags end here even when released over the composer.
+      followIfNearEnd();
+      evaluateSelection();
+    },
+    true,
+  );
+  useEventListener(document, "selectionchange", () => {
+    if (!selectingWithMouse.current) evaluateSelection();
+  });
+  // On window, so a handler on document (the phone drawer closing) consumes the key first.
+  useEventListener(window, "keydown", (event) => {
+    if (event.key === "Escape" && !event.defaultPrevented) clearSelection();
+  });
+  // A drag that ends outside the window never fires document mouseup; reset
+  // the flag on blur so keyboard selections keep working afterwards.
+  useEventListener(window, "blur", () => {
+    selectingWithMouse.current = false;
+  });
+}

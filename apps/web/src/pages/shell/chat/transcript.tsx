@@ -67,7 +67,6 @@ import {
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
-import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { isEditableTarget } from "../shell-shortcuts";
@@ -76,7 +75,7 @@ import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
-import { QuoteSelectionButton } from "./quote-selection-button";
+import { QuoteSelectionButton, useQuoteSelectionEvents } from "./quote-selection-button";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
 
@@ -111,6 +110,8 @@ export const Transcript = memo(function Transcript({
   userBubble,
   onCallBack,
   onLoadOlder,
+  onLoadNewer,
+  onShowLatest,
   onOpenBot,
   onAnswer,
   onReply,
@@ -160,6 +161,8 @@ export const Transcript = memo(function Transcript({
   userBubble?: { background: string; foreground: string };
   /** Calls the bot back from a missed call in the transcript. */
   onCallBack?: () => void;
+  onLoadNewer?: () => Promise<void>;
+  onShowLatest?: () => readonly ThreadMessage[] | undefined;
   onLoadOlder: () => void | Promise<void>;
   onOpenBot: (botId: string) => void;
   onAnswer: (
@@ -201,7 +204,8 @@ export const Transcript = memo(function Transcript({
 }) {
   const { t } = useLingui();
   const replySwipe = useReplySwipe(scrollRef, onReply);
-  const [atEnd, setAtEnd] = useState(true);
+  const [nearLatest, setAtEnd] = useState(true);
+  const atEnd = nearLatest && !onLoadNewer;
   const following = useRef(true);
   // The messages loaded when the reader last sent: following stops at the first reply row after them.
   const messagesBeforeReply = useRef<ReadonlySet<string> | null>(null);
@@ -215,13 +219,14 @@ export const Transcript = memo(function Transcript({
     const element = scrollRef.current;
     if (
       element &&
+      !onLoadNewer &&
       !jumpScrolling.current &&
       !isHeld(element, heldAt.current) &&
       transcriptIsNearEnd(element)
     ) {
       following.current = true;
     }
-  }, [scrollRef]);
+  }, [scrollRef, onLoadNewer]);
 
   const handoffs = useMemo(trackHandoffResizes, []);
   const touchScrollTop = useRef<number | null>(null);
@@ -344,10 +349,16 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     committedSeparateAnswers.current = separateAnswers;
   }, [separateAnswers]);
-  // A reply made only of quotes has no blocks of its own to show.
-  const shown = (message: ThreadMessage) =>
-    messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
-  const visibleReceipts = reactionView.visibleMessages.filter(shown);
+  const { visibleReceipts, items } = useMemo(() => {
+    // A reply made only of quotes has no blocks of its own to show.
+    const shown = (message: ThreadMessage) =>
+      messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
+    const visibleReceipts = reactionView.visibleMessages.filter(shown);
+    const items = groupVoiceChats(reactionView.visibleMessages).filter(
+      (item) => item.kind === "voiceChat" || shown(item.message),
+    );
+    return { visibleReceipts, items };
+  }, [reactionView.visibleMessages, showToolActivity]);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
@@ -362,9 +373,6 @@ export const Transcript = memo(function Transcript({
   useEffect(() => startTransition(() => setTailOnly(false)), []);
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
-  const items = groupVoiceChats(reactionView.visibleMessages).filter(
-    (item) => item.kind === "voiceChat" || shown(item.message),
-  );
   const exchangeItems = pointPanel
     ? items.filter((item) =>
         (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
@@ -391,7 +399,6 @@ export const Transcript = memo(function Transcript({
     /** The range's text when armed: a rewrite that removes one endpoint moves it without collapsing. */
     rangeText: string;
   } | null>(null);
-  const selectingWithMouse = useRef(false);
   const applyQuote = useCallback(() => {
     const selection = window.getSelection();
     if (
@@ -477,42 +484,7 @@ export const Transcript = memo(function Transcript({
     });
   }, [messageById]);
 
-  // Keyboard and assistive-tech selections never reach a mouseup, so the pill
-  // lifecycle listens on selectionchange; the mouse flag keeps it hidden while
-  // a drag is still in flight.
-  useEventListener(
-    document,
-    "mousedown",
-    (event) => {
-      selectingWithMouse.current = true;
-      if ((event.target as Element | null)?.closest?.("[data-quote-selection]")) return;
-      setQuoteDraft(null);
-    },
-    true,
-  );
-  useEventListener(
-    document,
-    "mouseup",
-    () => {
-      selectingWithMouse.current = false;
-      // Clicks and selection drags end here even when released over the composer.
-      followIfNearEnd();
-      evaluateSelection();
-    },
-    true,
-  );
-  useEventListener(document, "selectionchange", () => {
-    if (!selectingWithMouse.current) evaluateSelection();
-  });
-  // On window, so a handler on document (the phone drawer closing) consumes the key first.
-  useEventListener(window, "keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented) setQuoteDraft(null);
-  });
-  // A drag that ends outside the window never fires document mouseup; reset
-  // the flag on blur so keyboard selections keep working afterwards.
-  useEventListener(window, "blur", () => {
-    selectingWithMouse.current = false;
-  });
+  useQuoteSelectionEvents(evaluateSelection, followIfNearEnd, () => setQuoteDraft(null));
   const snapToEnd = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -549,6 +521,7 @@ export const Transcript = memo(function Transcript({
   const jumpToLatest = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
+    onShowLatest?.();
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     clearNestedWheel();
     handoffs.resume();
@@ -563,7 +536,7 @@ export const Transcript = memo(function Transcript({
     });
     // Fallback only: onScroll clears autoScrolling once near-end is reached.
     setAutoScrollFallback({ ms: reducedMotion ? 0 : 2_000 });
-  }, [scrollRef, handoffs]);
+  }, [scrollRef, handoffs, onShowLatest]);
   useTimeout(
     () => {
       autoScrolling.current = false;
@@ -615,15 +588,28 @@ export const Transcript = memo(function Transcript({
     onScrollRequestHandled();
   }, [messages, scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
 
+  const pageNearEnd = useCallback(() => {
+    const element = scrollRef.current;
+    if (!element || !onLoadNewer || jumpScrolling.current || scrollRequest) return;
+    if (element.scrollHeight - element.scrollTop < 2 * element.clientHeight) {
+      following.current = false;
+      void onLoadNewer();
+    }
+  }, [scrollRef, onLoadNewer, scrollRequest]);
+  useEffect(() => {
+    if (jumpScroll === null) pageNearEnd();
+  }, [jumpScroll, pageNearEnd]);
+
   const followedRequest = useRef(followRequest);
   useLayoutEffect(() => {
     if (followedRequest.current === followRequest) return;
     followedRequest.current = followRequest;
     handoffs.resume();
-    messagesBeforeReply.current = new Set(messages.map((message) => message.id));
+    const before = onShowLatest?.() ?? messages;
+    messagesBeforeReply.current = new Set(before.map((message) => message.id));
     heldAt.current = null;
     snapToEnd();
-  }, [followRequest, messages, snapToEnd, handoffs]);
+  }, [followRequest, messages, snapToEnd, handoffs, onShowLatest]);
 
   const scrollPaddingTopRef = useRef<{
     element: HTMLDivElement;
@@ -772,6 +758,10 @@ export const Transcript = memo(function Transcript({
             // A jump scroll owns the viewport until its animation settles; its
             // own near-end crossings must not re-arm tail-following.
             if (jumpScrolling.current || held) return;
+            if (onLoadNewer) {
+              pageNearEnd();
+              return;
+            }
             if (nearEnd) {
               if (scrolledDown) following.current = true;
               if (autoScrolling.current) {

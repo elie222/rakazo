@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { mcpEndpointRequiresOAuthClient, mcpOAuthIssuerHint } from "./mcp-oauth-issuers.js";
+import {
+  mcpApprovalProvider,
+  mcpEndpointRequiresOAuthClient,
+  mcpOAuthIssuerHint,
+} from "./mcp-oauth-issuers.js";
 import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
 
 describe("mcpOAuthIssuerHint", () => {
@@ -37,6 +41,25 @@ describe("mcpEndpointRequiresOAuthClient", () => {
     for (const preset of googlePresets) {
       expect(mcpEndpointRequiresOAuthClient(preset.url), preset.id).toBe(true);
     }
-    expect(mcpEndpointRequiresOAuthClient("https://mcp.facebook.com/ads")).toBe(false);
   });
+
+  it("limits the app ID requirement to the Ads endpoint and issuer", () => {
+    expect(mcpEndpointRequiresOAuthClient("https://mcp.facebook.com/ads")).toBe(true);
+    expect(mcpOAuthIssuerHint("https://www.facebook.com/ads")).toMatchObject({
+      requiresClientSecret: false,
+      restrictedRegistration: true,
+    });
+    for (const path of ["devtools", "whatsapp_business_tools", "ads-other"]) {
+      expect(mcpEndpointRequiresOAuthClient(`https://mcp.facebook.com/${path}`)).toBe(false);
+      expect(mcpOAuthIssuerHint(`https://www.facebook.com/${path}`)).toBeUndefined();
+    }
+  });
+});
+
+it("attributes approvals only to known secure provider endpoints", () => {
+  expect(mcpApprovalProvider("https://gmailmcp.googleapis.com/mcp/v1")).toBe("Google");
+  expect(mcpApprovalProvider("https://gmailmcp.googleapis.com.example.test")).toBeUndefined();
+  expect(mcpApprovalProvider("https://unlisted.googleapis.com")).toBeUndefined();
+  expect(mcpApprovalProvider("http://gmailmcp.googleapis.com")).toBeUndefined();
+  expect(mcpApprovalProvider("https://gmailmcp.googleapis.com:444")).toBeUndefined();
 });

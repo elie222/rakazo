@@ -8,7 +8,12 @@ import {
   pendingVoiceConsent,
 } from "./voice-consent";
 
-const api = vi.hoisted(() => ({ status: vi.fn(), allow: vi.fn(), client: vi.fn() }));
+const api = vi.hoisted(() => ({
+  status: vi.fn(),
+  allow: vi.fn(),
+  decline: vi.fn(),
+  client: vi.fn(),
+}));
 vi.mock("../query/rpc", () => ({ createSpaceRpc: api.client }));
 const recipient = {
   key: "speech-example",
@@ -23,7 +28,9 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 function setup() {
-  api.client.mockReturnValue({ aiConsent: { status: api.status, allow: api.allow } });
+  api.client.mockReturnValue({
+    aiConsent: { status: api.status, allow: api.allow, decline: api.decline },
+  });
   api.status.mockResolvedValue({
     scope: "account-space",
     version: AI_DISCLOSURE_VERSION,
@@ -132,4 +139,22 @@ it("reuses successful consent briefly per Space and copy, and clears it on inval
   invalidateVoiceConsent();
   await ensureVoiceConsent("space-a");
   expect(api.status).toHaveBeenCalledTimes(5);
+});
+
+it("lets a live call continue when the caller declines a backup", async () => {
+  setup();
+  api.status.mockResolvedValueOnce({
+    scope: "account-space",
+    version: AI_DISCLOSURE_VERSION,
+    recipients: [{ ...recipient, optional: true }],
+  });
+  const call = ensureVoiceConsent("space-a", undefined, undefined, undefined, true);
+  await flush();
+  pendingVoiceConsent()!.finish(false);
+  await call;
+  expect(api.decline).toHaveBeenCalledWith(
+    { scope: "account-space", version: AI_DISCLOSURE_VERSION, keys: [recipient.key] },
+    { signal: undefined },
+  );
+  expect(api.allow).not.toHaveBeenCalled();
 });

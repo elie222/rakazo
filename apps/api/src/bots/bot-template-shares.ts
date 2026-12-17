@@ -34,6 +34,7 @@ import {
   runAsSystem,
 } from "@rakazo/db";
 import { redactSensitiveText } from "@rakazo/logging";
+import { hasServerAdmin } from "../auth/admins.js";
 
 /** A bot can have no name or instructions yet; sharing it is refused until it has both. */
 type ShareDraft = Omit<BotTemplateContent, "summary" | "sample" | "apps">;
@@ -286,7 +287,7 @@ export async function shareBotTemplate(
   actor: Actor,
   input: { botId: string; fingerprint: string; summary: string },
 ): Promise<BotTemplateShare> {
-  if (deps.adminEmails.length === 0) {
+  if (!(await hasServerAdmin(deps.prisma, deps.adminEmails))) {
     throw new ClientError("CONFLICT", "This server has no admins to review shared bots.");
   }
   await ownBot(deps.prisma, actor, input.botId);

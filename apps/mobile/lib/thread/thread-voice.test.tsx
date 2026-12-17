@@ -11,13 +11,13 @@ import type { MobileBot, MobileMessage, MobileSnapshot } from "../api/mobile-typ
 import { blockText } from "../api/mobile-types";
 import { clearSessionToken, currentSessionGeneration, saveSessionToken } from "../api/session";
 import { saveCallAutoLanguage } from "../calls/call-language-preference";
-import type { CallState } from "../calls/call-session";
 import {
   getSnapshot as getCallSnapshot,
   setCallProviderTranscribe,
   startCall,
 } from "../calls/call-session";
 import { loadCallGreetingEnabled } from "../calls/call-sounds";
+import type { CallState } from "../calls/call-state";
 import { takeShortcutVoiceChat } from "../calls/voice-chat-intent";
 import {
   DEVICE_VOICE_KEY,

@@ -9,6 +9,41 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
+msgid "Get permission to record. Everyone in this space can read the transcript."
+msgstr "ขออนุญาตบันทึก ทุกคนในสเปซนี้สามารถอ่านบทถอดเสียงได้"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Auto-join calendar meetings"
+msgstr "เข้าร่วมการประชุมในปฏิทินอัตโนมัติ"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Set up calendar access so your bot can join upcoming meetings automatically."
+msgstr "ตั้งค่าการเข้าถึงปฏิทินเพื่อให้บอทของคุณเข้าร่วมการประชุมที่กำลังจะมาถึงโดยอัตโนมัติ"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Join by link"
+msgstr "เข้าร่วมด้วยลิงก์"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "A meeting provider is connected. Ask the server administrator to enable this Space."
+msgstr "เชื่อมต่อผู้ให้บริการการประชุมแล้ว ให้ขอผู้ดูแลเซิร์ฟเวอร์เปิดใช้งานสเปซนี้"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Connect a meeting provider on the server to join Google Meet, Zoom or Microsoft Teams calls."
+msgstr "เชื่อมต่อผู้ให้บริการการประชุมบนเซิร์ฟเวอร์เพื่อเข้าร่วมการโทร Google Meet, Zoom หรือ Microsoft Teams"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Joining meetings by link is off for this Space."
+msgstr "การเข้าร่วมการประชุมด้วยลิงก์ถูกปิดอยู่สำหรับสเปซนี้"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "ยืนยันความเป็นส่วนตัวของแชทไม่ได้ ขออนุญาตก่อนบันทึกเสียงและถอดเสียง สำเนาเสียงจะบันทึกไว้ในอุปกรณ์นี้ ปิดการส่งไปยังแชทอยู่"
 
@@ -31,6 +66,11 @@ msgstr "หยุดถอดเสียงชั่วคราว อ่า�
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "ตรวจสอบการแชร์ข้อมูลกับ AI ในการตั้งค่าบัญชีเพื่อถอดเสียงต่อ"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "หยุดถอดเสียงชั่วคราว {reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -288,8 +328,8 @@ msgid "{0}: {1}"
 msgstr "{0}: {1}"
 
 #. placeholder {0}: dayLabel(point.date)
-#. placeholder {1}: number(point.totalTokens)
-#. placeholder {2}: cost(point.costUsd)
+#. placeholder {1}: figure(point, "totalTokens")
+#. placeholder {2}: figure(point, "costUsd")
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "{0}: {1} tokens, {2}"
 msgstr "{0}: {1} token, {2}"
@@ -728,8 +768,8 @@ msgid "{name}, On"
 msgstr "{name}, เปิด"
 
 #: apps/mobile/app/(settings)/account.tsx
-msgid "{name}: account settings, switch or add accounts"
-msgstr "{name}: การตั้งค่าบัญชี สลับหรือเพิ่มบัญชี"
+msgid "{name}: account settings or add an account"
+msgstr "{name}: การตั้งค่าบัญชีหรือเพิ่มบัญชี"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -979,6 +1019,10 @@ msgstr "วันนี้ใช้ไป {shown}"
 msgid "{size} B"
 msgstr "{size} B"
 
+#: packages/i18n/src/approval-action.ts
+msgid "{source} · Approval required by {provider}"
+msgstr "{source} · ต้องได้รับการอนุมัติจาก {provider}"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "{summary} Backup models failed or were unavailable for this request."
@@ -1144,6 +1188,11 @@ msgstr "**วันพฤหัสบดี**\n"
 msgid "/ month"
 msgstr "/ เดือน"
 
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/web/src/pages/settings/UsageSettingsPanel.tsx
+msgid "+ means some calls did not report this figure."
+msgstr "+ หมายถึงบางการโทรไม่ได้รายงานตัวเลขนี้"
+
 #. placeholder {0}: nextStep.rewardCents
 #. placeholder {0}: step.rewardCents
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
@@ -1272,6 +1321,10 @@ msgstr "Access key secret"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Access token (optional)"
 msgstr "Access token (ไม่บังคับ)"
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Accessibility"
+msgstr "การช่วยการเข้าถึง"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -1496,6 +1549,10 @@ msgstr "เพิ่มผู้ให้บริการเสียงใน
 #: apps/web/src/lib/calls/tts.ts
 msgid "Add a voice provider key and pick a voice in Voice settings."
 msgstr "เพิ่ม key ของผู้ให้บริการเสียงและเลือกเสียงในการตั้งค่าเสียง"
+
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Add a widget"
+msgstr "เพิ่มวิดเจ็ต"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
@@ -1804,10 +1861,6 @@ msgstr "การแบ่งปันข้อมูลกับ AI"
 msgid "AI included"
 msgstr "รวม AI"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "รวม AI กับ Rakazo"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "โมเดล AI"
@@ -1899,6 +1952,7 @@ msgstr "อนุญาต"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/mobile/components/integrations/tool-permissions.tsx
+#: apps/mobile/lib/pages/page-widget.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
@@ -1967,6 +2021,7 @@ msgstr "อนุญาตผู้เยี่ยมชมใหม่"
 #: apps/mobile/lib/cards/ask-action-label.ts
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Allow once"
 msgstr "อนุญาตครั้งเดียว"
 
@@ -1990,6 +2045,10 @@ msgstr "อนุญาตปลั๊กอินส่วนตัว"
 msgid "Allow phones to connect"
 msgstr "อนุญาตให้โทรศัพท์เชื่อมต่อ"
 
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Allow Rakazo to identify the text and controls you point to in other apps."
+msgstr "อนุญาตให้ Rakazo ระบุข้อความและตัวควบคุมที่คุณชี้ไปในแอปอื่น"
+
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Allow Rakazo to use Speech Recognition and the microphone in System Settings."
 msgstr "อนุญาตให้ Rakazo ใช้การจดจำเสียงพูดและไมโครโฟนในการตั้งค่าระบบ"
@@ -1999,6 +2058,10 @@ msgstr "อนุญาตให้ Rakazo ใช้การจดจำเส�
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "อนุญาตการจดจำเสียงพูดในการตั้งค่า หรือเชื่อมต่อผู้ให้บริการเสียงที่ถอดเสียงเป็นข้อความได้"
+
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
+msgstr "อนุญาตให้หน้านี้อ่านข้อมูลที่เชื่อมต่อในเบื้องหลังและแสดงค่าเหล่านี้บนหน้าจอโฮมของคุณไหม"
 
 #: apps/mobile/app/(settings)/this-phone.tsx
 msgid "Allow usage access"
@@ -2074,6 +2137,18 @@ msgstr "ลงมือทำเสมอ"
 msgid "Always allow"
 msgstr "อนุญาตเสมอ"
 
+#: packages/i18n/src/approval-action.ts
+msgid "Always allow for these items"
+msgstr "อนุญาตเสมอสำหรับรายการเหล่านี้"
+
+#: packages/i18n/src/approval-action.ts
+msgid "Always allow for these owners"
+msgstr "อนุญาตเสมอสำหรับเจ้าของเหล่านี้"
+
+#: packages/i18n/src/approval-action.ts
+msgid "Always allow for these recipients"
+msgstr "อนุญาตเสมอสำหรับผู้รับเหล่านี้"
+
 #: packages/i18n/src/routine-approval.ts
 msgid "Always allow routine updates"
 msgstr "อนุญาตการอัปเดตรูทีนเสมอ"
@@ -2106,6 +2181,10 @@ msgstr "เปิด {site} เสมอ"
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "Amount"
 msgstr "จำนวนเงิน"
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "An admin can set up chat apps and the default model for everyone."
+msgstr "ผู้ดูแลสามารถตั้งค่าแอปแชทและโมเดลเริ่มต้นสำหรับทุกคนได้"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "An external memory service for storing and recalling context across chats."
@@ -2170,7 +2249,9 @@ msgid "Answer"
 msgstr "รับสาย"
 
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/mobile/components/cards/ToolQuestionCard.tsx
 #: apps/web/src/components/messages/AskCard.tsx
+#: apps/web/src/components/messages/ToolQuestionCard.tsx
 msgid "Answered"
 msgstr "ตอบแล้ว"
 
@@ -2205,6 +2286,10 @@ msgstr "ทุกคนใน @{ownerDomain}"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Anyone can view. Removes people you added."
 msgstr "ทุกคนดูได้ และจะนำคนที่คุณเพิ่มไว้ออก"
+
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Anyone who can see your Home Screen can see these values and future page updates."
+msgstr "ทุกคนที่มองเห็นหน้าจอโฮมของคุณจะเห็นค่าเหล่านี้และการอัปเดตหน้าในอนาคตได้"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -2310,6 +2395,10 @@ msgstr "โหมดการอนุมัติ"
 msgid "Approval model"
 msgstr "รูปแบบการอนุมัติ"
 
+#: packages/i18n/src/approval-action.ts
+msgid "Approval requested by {source}"
+msgstr "{source} ขออนุมัติ"
+
 #: apps/mobile/components/cards/AskTitle.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Approval settings…"
@@ -2351,8 +2440,10 @@ msgstr "อนุมัติเซิร์ฟเวอร์นี้เพื
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/mobile/components/cards/ToolQuestionCard.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
+#: apps/web/src/components/messages/ToolQuestionCard.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Approved"
@@ -2460,10 +2551,23 @@ msgstr "ถามคำถามบอท"
 msgid "Ask this Bot in chat to set up a routine."
 msgstr "ขอให้บอทนี้ตั้งค่ารูทีนในแชท"
 
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Ask your bot about anything on your screen."
+msgstr "ถามบอทของคุณเกี่ยวกับสิ่งใดก็ได้บนหน้าจอ"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
 msgstr "ขอความช่วยเหลือจากผู้ดูแลเซิร์ฟเวอร์ หรือตั้งค่าผู้ให้บริการอีเมลบนเซิร์ฟเวอร์เพื่อเปิดใช้การรีเซ็ตรหัสผ่าน"
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "Ask your server operator for access to shared settings."
+msgstr "ขอสิทธิ์เข้าถึงการตั้งค่าที่ใช้ร่วมกันจากผู้ดูแลเซิร์ฟเวอร์ของคุณ"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Ask your server operator to enable these apps."
+msgstr "ขอให้ผู้ดูแลเซิร์ฟเวอร์ของคุณเปิดใช้งานแอปเหล่านี้"
 
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -2556,6 +2660,7 @@ msgstr "พารามิเตอร์การให้สิทธิ์ (�
 msgid "Authorization server"
 msgstr "เซิร์ฟเวอร์การให้สิทธิ์"
 
+#: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Authorize"
 msgstr "ให้สิทธิ์"
@@ -2571,10 +2676,13 @@ msgstr "อัตโนมัติ"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-calendar.tsx
-#: apps/mobile/app/meetings.tsx
-#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Auto-join"
 msgstr "เข้าร่วมอัตโนมัติ"
+
+#: apps/mobile/app/meetings.tsx
+#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
+msgid "Auto-join calendar meetings"
+msgstr "เข้าร่วมการประชุมในปฏิทินอัตโนมัติ"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -2618,6 +2726,10 @@ msgstr "อวตาร"
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Avatar"
 msgstr "อวตาร"
+
+#: apps/web/src/pages/shell/bots/avatar-download-menu.tsx
+msgid "Avatar actions"
+msgstr "การดำเนินการของอวตาร"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Avatar Studio"
@@ -3129,6 +3241,10 @@ msgstr "โทรไม่สำเร็จ"
 msgid "Call greeting"
 msgstr "คำทักทายสำหรับการโทร"
 
+#: apps/web/src/pages/settings/voice-call-model-row.tsx
+msgid "Call model"
+msgstr "โมเดลสำหรับการโทร"
+
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call sounds"
 msgstr "เสียงในการโทร"
@@ -3272,11 +3388,13 @@ msgstr "อ่านรูปภาพไม่ได้"
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/mobile/lib/models/model-disconnect.ts
 #: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/mobile/lib/pages/page-widget.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -3302,7 +3420,7 @@ msgstr "อ่านรูปภาพไม่ได้"
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
-#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/PointShortcut.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
@@ -3343,6 +3461,11 @@ msgstr "ยกเลิกการจับคู่ แก้ไขให้�
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Cancel reply"
 msgstr "ยกเลิกการตอบกลับ"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Cancel send"
+msgstr "ยกเลิกการส่ง"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Canceled"
@@ -3409,7 +3532,7 @@ msgstr "สำเนา"
 msgid "Cc:"
 msgstr "สำเนา:"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/PointShortcut.tsx
 msgid "Change"
 msgstr "เปลี่ยน"
 
@@ -3550,6 +3673,11 @@ msgstr "แชท"
 msgid "Chats and other work"
 msgstr "แชทและงานอื่น ๆ"
 
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Check"
+msgstr "ตรวจสอบ"
+
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Check again"
@@ -3614,10 +3742,12 @@ msgstr "กำลังตรวจสอบ CLI ในเครื่อง…"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/server.tsx
 #: apps/mobile/components/models/cli-connection-section.tsx
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 #: apps/web/src/components/DesktopUpdates.tsx
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Checking…"
 msgstr "กำลังตรวจสอบ…"
@@ -4538,6 +4668,7 @@ msgstr "ขีดจำกัดคอนเท็กซ์"
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Continue"
 msgstr "ดำเนินการต่อ"
 
@@ -4545,6 +4676,10 @@ msgstr "ดำเนินการต่อ"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "ดำเนินการต่อในเบื้องหลัง"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "ดำเนินการต่อในเบราว์เซอร์"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -4614,6 +4749,7 @@ msgstr "การสนทนา ชื่อ ความจำ การค้
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
+#: apps/web/src/pages/settings/ServerAdminRow.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -4672,7 +4808,9 @@ msgstr "คัดลอกโค้ด"
 msgid "Copy code and open"
 msgstr "คัดลอกรหัสและเปิด"
 
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
+#: apps/web/src/pages/settings/ServerAdminRow.tsx
 msgid "Copy command"
 msgstr "คัดลอกคำสั่ง"
 
@@ -4939,10 +5077,6 @@ msgstr "เชื่อมต่อผู้ให้บริการนี้
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Could not connect this voice provider"
 msgstr "เชื่อมต่อผู้ให้บริการเสียงนี้ไม่สำเร็จ"
-
-#: apps/mobile/lib/calls/live-voice-client.ts
-msgid "Could not connect to live voice."
-msgstr "เชื่อมต่อเสียงแบบสดไม่สำเร็จ"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
@@ -5238,6 +5372,11 @@ msgstr "ส่งออกแชทไม่สำเร็จ"
 msgid "Could not export the log."
 msgstr "ส่งออกบันทึกไม่สำเร็จ"
 
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Could not find a voice with that ID"
+msgstr "ไม่พบเสียงที่มี ID นั้น"
+
 #: apps/mobile/lib/auth/use-subscription-sign-in.ts
 msgid "Could not finish sign-in"
 msgstr "เข้าสู่ระบบไม่สำเร็จ"
@@ -5249,6 +5388,10 @@ msgstr "ให้สิทธิ์การเข้าถึงไม่สำ
 #: apps/mobile/lib/calls/call-session.ts
 msgid "Could not hear that."
 msgstr "ไม่ได้ยินเสียง"
+
+#: apps/mobile/lib/calls/live-voice-client.ts
+msgid "Could not hear that. Please say it again."
+msgstr "ไม่ได้ยินเสียงนั้น กรุณาพูดอีกครั้ง"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -5712,6 +5855,10 @@ msgstr "เชื่อมต่อเซิร์ฟเวอร์ไม่ส
 msgid "Could not reach this model server"
 msgstr "เชื่อมต่อเซิร์ฟเวอร์โมเดลนี้ไม่สำเร็จ"
 
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
+msgid "Could not read the server update status"
+msgstr "ไม่สามารถอ่านสถานะการอัปเดตเซิร์ฟเวอร์ได้"
+
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 #: packages/i18n/src/import-need.ts
@@ -5974,6 +6121,10 @@ msgstr "บันทึกสกิลไม่สำเร็จ"
 msgid "Could not save spending limit"
 msgstr "บันทึกวงเงินใช้จ่ายไม่สำเร็จ"
 
+#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+msgid "Could not save that call model"
+msgstr "ไม่สามารถบันทึกโมเดลสำหรับการโทรนั้นได้"
+
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Could not save that choice"
 msgstr "บันทึกตัวเลือกนั้นไม่สำเร็จ"
@@ -6186,7 +6337,11 @@ msgstr "เริ่มเข้าสู่ระบบไม่สำเร็
 msgid "Could not start teaching"
 msgstr "เริ่มการสอนไม่สำเร็จ"
 
+#: apps/mobile/lib/calls/call-session.ts
+#: apps/mobile/lib/calls/live-voice-client.ts
 #: apps/mobile/lib/thread/thread-voice.ts
+#: apps/web/src/lib/calls/call-session.ts
+#: apps/web/src/lib/calls/live-voice-client.ts
 msgid "Could not start the call"
 msgstr "เริ่มการโทรไม่สำเร็จ"
 
@@ -6357,6 +6512,10 @@ msgstr "อัปเดตการแชร์ไม่สำเร็จ"
 msgid "Could not update the default memory scope"
 msgstr "อัปเดตขอบเขตความจำเริ่มต้นไม่สำเร็จ"
 
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Could not update the widget"
+msgstr "ไม่สามารถอัปเดตวิดเจ็ตได้"
+
 #: apps/mobile/app/(settings)/wallet.tsx
 msgid "Could not update wallet"
 msgstr "อัปเดตวอลเล็ตไม่สำเร็จ"
@@ -6384,6 +6543,10 @@ msgstr "เปลี่ยนไอคอนแอปไม่สำเร็จ
 msgid "Couldn’t confirm the routine started"
 msgstr "ยืนยันไม่ได้ว่ารูทีนเริ่มทำงานแล้ว"
 
+#: apps/mobile/app/(settings)/general.tsx
+msgid "Couldn't copy command"
+msgstr "คัดลอกคำสั่งไม่ได้"
+
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Couldn’t copy the draft"
 msgstr "คัดลอกฉบับร่างไม่สำเร็จ"
@@ -6399,6 +6562,10 @@ msgstr "สร้างป้ายกำกับไม่ได้"
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't delete label"
 msgstr "ลบป้ายกำกับไม่ได้"
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Couldn't finish setup. Try again."
+msgstr "ตั้งค่าไม่เสร็จสมบูรณ์ ลองอีกครั้ง"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Couldn't install this app. Try again."
@@ -6435,6 +6602,10 @@ msgstr "โหลดการตั้งค่าข้อความไม่
 msgid "Couldn't load pages."
 msgstr "โหลดหน้าไม่สำเร็จ"
 
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Couldn't load server chat apps"
+msgstr "โหลดแอปแชทของเซิร์ฟเวอร์ไม่ได้"
+
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Couldn't load shared bots"
 msgstr "โหลดบอทที่แชร์ไม่สำเร็จ"
@@ -6458,10 +6629,6 @@ msgstr "เปิด {app} ไม่ได้ โปรดส่งรหัส�
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
 msgstr "เตรียม URL ของ Webhook ไม่สำเร็จ"
-
-#: apps/mobile/components/thread/thread-error-notice.tsx
-msgid "Couldn't refresh. Showing the last loaded messages."
-msgstr "รีเฟรชไม่สำเร็จ กำลังแสดงข้อความที่โหลดล่าสุด"
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Couldn't remove messaging settings"
@@ -6919,7 +7086,7 @@ msgstr "ปฏิเสธแล้ว"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
-#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/computer-usage.ts
 msgid "Default"
 msgstr "ค่าเริ่มต้น"
@@ -6928,6 +7095,14 @@ msgstr "ค่าเริ่มต้น"
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Default ({0})"
 msgstr "ค่าเริ่มต้น ({0})"
+
+#: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+msgid "Default ({defaultLabel})"
+msgstr "ค่าเริ่มต้น ({defaultLabel})"
+
+#: apps/mobile/app/(settings)/voice.tsx
+msgid "Default ({defaultSpeechModelLabel})"
+msgstr "ค่าเริ่มต้น ({defaultSpeechModelLabel})"
 
 #: packages/i18n/src/import-need.ts
 msgid "Default from Hermes"
@@ -7216,6 +7391,7 @@ msgstr "ปฏิเสธแล้ว"
 #: apps/mobile/lib/cards/ask-action-label.ts
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/auth/McpConsent.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Deny"
 msgstr "ปฏิเสธ"
 
@@ -7435,7 +7611,6 @@ msgstr "กำลังตัดการเชื่อมต่อ…"
 #: apps/mobile/components/cards/ChoiceCard.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
-#: apps/mobile/components/inbox/product-changelog-card.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
@@ -7446,6 +7621,7 @@ msgstr "กำลังตัดการเชื่อมต่อ…"
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Dismiss"
 msgstr "ปิด"
 
@@ -7567,6 +7743,10 @@ msgstr "ดาวน์โหลด {name}"
 #: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 msgid "Download audio"
 msgstr "ดาวน์โหลดเสียง"
+
+#: apps/web/src/pages/shell/bots/avatar-download-menu.tsx
+msgid "Download avatar"
+msgstr "ดาวน์โหลดอวตาร"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Download CSV"
@@ -8324,10 +8504,6 @@ msgstr "เชื่อมต่อให้เสร็จในเบราว
 msgid "Finish connecting in the browser. If the connection stays pending, select Reconnect."
 msgstr "เชื่อมต่อให้เสร็จในเบราว์เซอร์ หากการเชื่อมต่อยังรอดำเนินการ ให้เลือกเชื่อมต่อใหม่"
 
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-msgid "Finish MCP authorization in the web app."
-msgstr "ทำการอนุญาต MCP ให้เสร็จในเว็บแอป"
-
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 msgid "Finish setting up"
@@ -8488,13 +8664,13 @@ msgstr "ทั่วไป"
 msgid "Generate"
 msgstr "สร้าง"
 
-#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
-msgid "Generate a matching set"
-msgstr "สร้างชุดที่เข้าชุดกัน"
-
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Generate a portrait"
 msgstr "สร้างภาพพอร์ตเทรต"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Generate a set"
+msgstr "สร้างชุด"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
@@ -8521,11 +8697,6 @@ msgstr "รับที่อยู่อีเมล"
 #: apps/mobile/app/bot-profile.tsx
 msgid "Get notified when this Bot finishes or needs input"
 msgstr "รับการแจ้งเตือนเมื่อบอทนี้ทำงานเสร็จหรือต้องการข้อมูลเพิ่มเติม"
-
-#: apps/mobile/app/meetings.tsx
-#: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
-msgid "Get permission to record and share the transcript with this Space."
-msgstr "ขออนุญาตบันทึกการประชุมและแชร์บทถอดเสียงกับสเปซนี้"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
@@ -8674,6 +8845,7 @@ msgid "Hand back control"
 msgstr "คืนการควบคุม"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "วางสาย"
@@ -8834,6 +9006,7 @@ msgstr "ซ่อนแถบด้านข้าง"
 msgid "Hide sidebar ([)"
 msgstr "ซ่อนแถบด้านข้าง ([)"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -8876,6 +9049,10 @@ msgstr "กดค้างเพื่อพูด ปล่อยเพื่�
 msgid "Home"
 msgstr "บ้าน"
 
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Home Screen widget"
+msgstr "วิดเจ็ตหน้าจอโฮม"
+
 #: packages/i18n/src/cron.ts
 msgid "hour"
 msgstr "ชั่วโมง"
@@ -8911,6 +9088,10 @@ msgstr "ความถี่"
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "How other bots see it"
 msgstr "บอทอื่นมองเห็นอย่างไร"
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "How to get access"
+msgstr "วิธีขอสิทธิ์เข้าถึง"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "How to know it worked"
@@ -8966,6 +9147,10 @@ msgstr "ชุดไอคอน"
 msgid "If something goes wrong"
 msgstr "หากเกิดปัญหา"
 
+#: packages/i18n/src/voice.ts
+msgid "If the main voice service can’t connect, this backup receives your audio and call context. You can decline and still call."
+msgstr "หากบริการเสียงหลักเชื่อมต่อไม่ได้ ระบบสำรองนี้จะรับเสียงและบริบทการโทรของคุณ คุณปฏิเสธได้และยังโทรได้ตามปกติ"
+
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "If the shortcut doesn't work on Wayland, have your desktop run this command. On GNOME, add it under Settings, Keyboard, Custom shortcuts."
 msgstr "หากแป้นพิมพ์ลัดใช้งานบน Wayland ไม่ได้ ให้ตั้งเดสก์ท็อปให้รันคำสั่งนี้ บน GNOME ให้เพิ่มไว้ที่ การตั้งค่า, แป้นพิมพ์, แป้นพิมพ์ลัดที่กำหนดเอง"
@@ -8984,7 +9169,9 @@ msgid "Ignore"
 msgstr "ไม่สนใจ"
 
 #: apps/mobile/app/(settings)/models.tsx
+#: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/thread-composer-dock.tsx
 #: apps/mobile/components/thread/thread-pins.ts
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
@@ -9628,6 +9815,10 @@ msgstr "อนุญาตให้บอทอ่านข้อมูลกา
 msgid "Let bots use this computer"
 msgstr "อนุญาตให้บอทใช้คอมพิวเตอร์เครื่องนี้"
 
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Let Rakazo include a picture when you select an area. You can still pick text without this permission."
+msgstr "ให้ Rakazo แนบรูปภาพเมื่อคุณเลือกพื้นที่ คุณยังเลือกข้อความได้แม้ไม่มีสิทธิ์นี้"
+
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
@@ -9739,10 +9930,6 @@ msgstr "เสียงแบบสด"
 #: apps/mobile/lib/calls/live-voice-client.ts
 msgid "Live voice audio is unavailable on this device."
 msgstr "เสียงแบบสดใช้ไม่ได้บนอุปกรณ์นี้"
-
-#: apps/mobile/lib/calls/live-voice-client.ts
-msgid "Live voice connection lost."
-msgstr "การเชื่อมต่อเสียงแบบสดขาดหาย"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live working status"
@@ -10237,7 +10424,6 @@ msgid "Meeting failed"
 msgstr "การประชุมล้มเหลว"
 
 #: apps/mobile/app/meetings.tsx
-#: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Meeting joins are unavailable."
 msgstr "ไม่สามารถเข้าร่วมการประชุมได้"
 
@@ -10681,11 +10867,13 @@ msgid "Move up"
 msgstr "ย้ายขึ้น"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "ปิดเสียง"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "ปิดเสียงแล้ว"
@@ -11044,10 +11232,6 @@ msgstr "บอทถัดไปหรือก่อนหน้า"
 msgid "Next page"
 msgstr "หน้าถัดไป"
 
-#: apps/mobile/components/media/image-artifact-viewer.tsx
-msgid "Next picture"
-msgstr "รูปภาพถัดไป"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "สินค้าถัดไป"
@@ -11065,7 +11249,6 @@ msgstr "ส่วนการตั้งค่าถัดไป"
 msgid "Next thinking level"
 msgstr "ระดับการคิดถัดไป"
 
-#: apps/mobile/components/inbox/product-changelog-card.tsx
 #: apps/web/src/components/account/ProductChangelogCard.tsx
 msgid "Next update"
 msgstr "อัปเดตถัดไป"
@@ -11292,6 +11475,10 @@ msgstr "ไม่มีคอมพิวเตอร์ที่จับคู
 msgid "No password"
 msgstr "ไม่มีรหัสผ่าน"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No plan yet"
+msgstr "ยังไม่มีแผน"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -11351,6 +11538,10 @@ msgstr "ยังไม่มีการรัน"
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "ไม่มีฟิลด์ตัวเลือกสำหรับมุมมองกระดาน"
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "No server admin configured"
+msgstr "ยังไม่ได้กำหนดผู้ดูแลเซิร์ฟเวอร์"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "No session"
@@ -11730,6 +11921,10 @@ msgstr "จำนวนเงินบนปุ่ม"
 msgid "On your computer, open Settings → Computers & phones. Turn on Phone access and choose Pair phone. Scan the QR code with your camera or paste the link below."
 msgstr "บนคอมพิวเตอร์ของคุณ เปิด การตั้งค่า → คอมพิวเตอร์และโทรศัพท์ เปิด การเข้าถึงจากโทรศัพท์ แล้วเลือก จับคู่โทรศัพท์ สแกนโค้ด QR ด้วยกล้องหรือวางลิงก์ด้านล่าง"
 
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "On your Home Screen, touch and hold, then choose Edit → Add Widget → Rakazo → Page. Edit the widget to select this page."
+msgstr "บนหน้าจอโฮม ให้แตะค้างไว้ แล้วเลือก แก้ไข → เพิ่มวิดเจ็ต → Rakazo → Page จากนั้นแก้ไขวิดเจ็ตเพื่อเลือกหน้านี้"
+
 #: packages/i18n/src/cron.ts
 msgid "One-time"
 msgstr "ครั้งเดียว"
@@ -11864,6 +12059,10 @@ msgstr "เปิด issue บน GitHub"
 msgid "Open a GitHub issue or email {SUPPORT_EMAIL}."
 msgstr "เปิด issue บน GitHub หรือส่งอีเมลถึง {SUPPORT_EMAIL}"
 
+#: apps/web/src/pages/settings/ServerAdminRow.tsx
+msgid "Open admin"
+msgstr "เปิดหน้าผู้ดูแล"
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open bot"
 msgstr "เปิดบอท"
@@ -11951,6 +12150,10 @@ msgstr "เปิด Rakazo"
 msgid "Open settings"
 msgstr "เปิดการตั้งค่า"
 
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Open System Settings"
+msgstr "เปิดการตั้งค่าระบบ"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Open tasks"
@@ -12000,6 +12203,7 @@ msgstr "เปิดกล่องโต้ตอบการพิมพ์ข
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Optional"
 msgstr "ไม่บังคับ"
@@ -12027,6 +12231,11 @@ msgstr "หรือเชื่อมต่อ API key"
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Or paste an API key"
 msgstr "หรือวาง API key"
+
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Or use a voice ID"
+msgstr "หรือใช้ ID เสียง"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -12377,6 +12586,11 @@ msgstr "เกินกำหนดชำระ"
 msgid "Paste a replacement key"
 msgstr "วาง key ใหม่เพื่อใช้แทน"
 
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Paste a voice ID"
+msgstr "วาง ID เสียง"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Paste code"
@@ -12597,6 +12811,10 @@ msgstr "แผน"
 msgid "Planned"
 msgstr "วางแผนไว้"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Plans can't be bought in this app."
+msgstr "ไม่สามารถซื้อแผนในแอปนี้ได้"
+
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
 msgid "Play"
@@ -12651,6 +12869,7 @@ msgstr "ปลั๊กอิน"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Point and Ask"
 msgstr "ชี้แล้วถาม"
 
@@ -12701,13 +12920,17 @@ msgstr "การตั้งค่า"
 msgid "Preparing transcript…"
 msgstr "กำลังเตรียมบทถอดความ…"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/PointShortcut.tsx
 msgid "Press keys…"
 msgstr "กดปุ่ม…"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/PointShortcut.tsx
 msgid "Press the new shortcut, or Esc to cancel"
 msgstr "กดแป้นพิมพ์ลัดใหม่ หรือกด Esc เพื่อยกเลิก"
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Press the shortcut in another app, click what you want to ask about, then type your question."
+msgstr "กดทางลัดในแอปอื่น คลิกสิ่งที่คุณต้องการถาม แล้วพิมพ์คำถามของคุณ"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/skills.tsx
@@ -12763,10 +12986,6 @@ msgstr "เดือนก่อนหน้า"
 msgid "Previous page"
 msgstr "หน้าก่อนหน้า"
 
-#: apps/mobile/components/media/image-artifact-viewer.tsx
-msgid "Previous picture"
-msgstr "รูปภาพก่อนหน้า"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
 msgstr "สินค้าก่อนหน้า"
@@ -12775,7 +12994,6 @@ msgstr "สินค้าก่อนหน้า"
 msgid "Previous settings sections"
 msgstr "ส่วนการตั้งค่าก่อนหน้า"
 
-#: apps/mobile/components/inbox/product-changelog-card.tsx
 #: apps/web/src/components/account/ProductChangelogCard.tsx
 msgid "Previous update"
 msgstr "อัปเดตก่อนหน้า"
@@ -12983,6 +13201,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "เครดิต Rakazo"
 
@@ -13160,6 +13379,12 @@ msgstr "การเชื่อมต่อใหม่จะไม่กู้
 msgid "Reconnecting will not restore the main model choice that uses this connection."
 msgstr "การเชื่อมต่อใหม่จะไม่กู้คืนตัวเลือกโมเดลหลักที่ใช้การเชื่อมต่อนี้"
 
+#: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
+#: apps/web/src/components/call/CallCard.tsx
+msgid "Reconnecting…"
+msgstr "กำลังเชื่อมต่อใหม่…"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Record"
@@ -13169,8 +13394,8 @@ msgstr "แผ่นเสียง"
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 #: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
-msgid "Record meeting"
-msgstr "บันทึกการประชุม"
+msgid "Record in-person meeting"
+msgstr "บันทึกการประชุมแบบพบหน้า"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13371,6 +13596,7 @@ msgstr "เซิร์ฟเวอร์ MCP ระยะไกล"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/login-fields-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/mobile/lib/pages/page-widget.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -13526,6 +13752,10 @@ msgstr "นำอีเวนต์ Git ออก"
 msgid "Remove header"
 msgstr "นำส่วนหัวออก"
 
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Remove Home Screen widget?"
+msgstr "ลบวิดเจ็ตหน้าจอโฮมไหม"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove message trigger"
 msgstr "นำทริกเกอร์ข้อความออก"
@@ -13630,6 +13860,10 @@ msgstr "ต่ออายุวันที่ {day}"
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Reopen"
 msgstr "เปิดอีกครั้ง"
+
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Reopen the page and try again."
+msgstr "เปิดหน้านี้อีกครั้งแล้วลองใหม่"
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
@@ -13953,6 +14187,18 @@ msgstr "เปิดการแจ้งเตือนอีกครั้ง
 msgid "Retry"
 msgstr "ลองอีกครั้ง"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "ลองใหม่ครั้งที่ {count} เชื่อมต่อไม่ได้ แตะเพื่อลองอีกครั้ง"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "ลองใหม่ครั้งที่ {count} ไม่สำเร็จ แตะเพื่อลองอีกครั้ง"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "ลองใหม่ครั้งที่ {count} อยู่ในคิว แตะเพื่อลองอีกครั้ง"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -13971,6 +14217,10 @@ msgstr "ลองถอดเสียงอีกครั้ง"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "กำลังลองส่งคำขอไปยังโมเดลอีกครั้ง…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "กำลังลองอีกครั้ง…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -14131,6 +14381,10 @@ msgstr "รันในแชท"
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 msgid "Run now"
 msgstr "รันทันที"
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "Run this in the API container and reload Settings."
+msgstr "เรียกใช้คำสั่งนี้ใน API container แล้วโหลดการตั้งค่าใหม่"
 
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
@@ -14504,6 +14758,10 @@ msgstr "ขอบเขต (ไม่บังคับ)"
 msgid "Screen not connected"
 msgstr "ยังไม่ได้เชื่อมต่อหน้าจอ"
 
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Screen Recording"
+msgstr "การบันทึกหน้าจอ"
+
 #: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "Screen selections need a private chat. Click a bot’s name in Rakazo, then choose Settings → Conversations → Private per member."
 msgstr "การเลือกหน้าจอต้องใช้แชทส่วนตัว คลิกชื่อบอทใน Rakazo แล้วเลือก การตั้งค่า → การสนทนา → ส่วนตัวสำหรับแต่ละสมาชิก"
@@ -14699,6 +14957,11 @@ msgstr "คนที่เลือก"
 msgid "Self-hosted"
 msgstr "โฮสต์เอง"
 
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Self-hosted setup"
+msgstr "การตั้งค่าแบบโฮสต์เอง"
+
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/paywall.tsx
 msgid "Self-hosting guide"
 msgstr "คู่มือการโฮสต์เอง"
@@ -14811,6 +15074,15 @@ msgstr "ส่งด้วย Enter"
 msgid "sender"
 msgstr "ผู้ส่ง"
 
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Sending timed out. Check your connection and try again."
+msgstr "การส่งหมดเวลา ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Sending when transcription finishes…"
+msgstr "จะส่งเมื่อถอดเสียงเสร็จ…"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -14818,15 +15090,14 @@ msgstr "ผู้ส่ง"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 msgid "Sending…"
 msgstr "กำลังส่ง…"
 
 #: apps/mobile/app/mail/index.tsx
-#: apps/mobile/components/cards/ToolQuestionCard.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
-#: apps/web/src/components/messages/ToolQuestionCard.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Sent"
 msgstr "ส่งแล้ว"
@@ -14846,6 +15117,15 @@ msgstr "เซิร์ฟเวอร์"
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Server address"
 msgstr "ที่อยู่เซิร์ฟเวอร์"
+
+#: apps/web/src/pages/settings/ServerAdminRow.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Server admin"
+msgstr "ผู้ดูแลเซิร์ฟเวอร์"
+
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Server admin settings"
+msgstr "การตั้งค่าผู้ดูแลเซิร์ฟเวอร์"
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Server chat apps"
@@ -14934,12 +15214,22 @@ msgstr "ตั้งค่า"
 msgid "Set up {0}"
 msgstr "ตั้งค่า {0}"
 
+#: apps/web/src/pages/settings/settings-search.ts
+#: packages/i18n/src/account/server-admin.ts
+msgid "Set up admin"
+msgstr "ตั้งค่าผู้ดูแล"
+
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
 msgstr "ตั้งค่า Rakazo"
 
+#: apps/mobile/app/(settings)/messaging.tsx
+msgid "Set up server chat apps in the web or desktop app."
+msgstr "ตั้งค่าแอปแชทของเซิร์ฟเวอร์ในเว็บแอปหรือแอปเดสก์ท็อป"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
@@ -14986,9 +15276,12 @@ msgstr "การตั้งค่า: การใช้งาน"
 msgid "Setup complete"
 msgstr "ตั้งค่าเสร็จสิ้น"
 
+#: apps/mobile/app/meetings.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+#: apps/web/src/pages/settings/ServerAdminRow.tsx
+#: apps/web/src/pages/shell/meetings/meeting-setup.tsx
 msgid "Setup guide"
 msgstr "คู่มือการตั้งค่า"
 
@@ -15262,6 +15555,10 @@ msgstr "แสดง webhook key"
 msgid "Showing last reading"
 msgstr "กำลังแสดงค่าที่อ่านได้ล่าสุด"
 
+#: apps/mobile/components/thread/thread-error-notice.tsx
+msgid "Showing the last loaded messages."
+msgstr "กำลังแสดงข้อความที่โหลดล่าสุด"
+
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Sidebar density"
@@ -15319,6 +15616,10 @@ msgstr "เข้าสู่ระบบ {0}"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Sign in to {0} again"
 msgstr "เข้าสู่ระบบ {0} อีกครั้ง"
+
+#: apps/mobile/components/cards/McpApprovalCard.tsx
+msgid "Sign in to let this bot use the server’s tools."
+msgstr "ลงชื่อเข้าใช้เพื่อให้บอทนี้ใช้เครื่องมือของเซิร์ฟเวอร์ได้"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -15495,6 +15796,10 @@ msgstr "ข้าม"
 #: packages/i18n/src/image-skip.ts
 msgid "Skip {name} for the model"
 msgstr "ข้าม {name} สำหรับโมเดล"
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Skip for now"
+msgstr "ข้ามไปก่อน"
 
 #: apps/web/src/lib/models/localized-provider-hint.ts
 msgid "Skip or deploy key"
@@ -15699,6 +16004,7 @@ msgstr "ผู้ส่งที่ระบุ"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 msgid "Speech model"
 msgstr "โมเดลเสียงพูด"
 
@@ -15873,6 +16179,11 @@ msgstr "หยุดเพิ่มสมาชิกใหม่ใน {spaceNa
 msgid "Stop and save"
 msgstr "หยุดและบันทึก"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Stop and send"
+msgstr "หยุดและส่ง"
+
 #: apps/mobile/components/composer/dictation-bar.tsx
 msgid "Stop dictating"
 msgstr "หยุดพิมพ์ด้วยเสียง"
@@ -15959,6 +16270,7 @@ msgstr "เสนอปลั๊กอิน"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "สมัครใช้งาน"
 
@@ -15998,6 +16310,10 @@ msgstr "บทสรุป"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Summaries and facts"
 msgstr "บทสรุปและข้อเท็จจริง"
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Summarize this"
+msgstr "สรุปเรื่องนี้"
 
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
@@ -16052,6 +16368,10 @@ msgstr "สลับโมเดล"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
 msgstr "สลับเซิร์ฟเวอร์ เข้าสู่ระบบในชื่อ {0}"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Switch to {account}"
+msgstr "สลับไปใช้ {account}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
@@ -16221,6 +16541,10 @@ msgstr "ลิงก์นี้ดูเหมือนจะไม่ใช่
 msgid "That doesn’t look like a URL"
 msgstr "ดูเหมือนจะไม่ใช่ URL"
 
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "That group is busy. Try again in a moment."
+msgstr "กลุ่มนั้นไม่ว่างในขณะนี้ โปรดลองอีกครั้งในอีกสักครู่"
+
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
 msgstr "นี่ไม่ใช่ไฟล์ส่งออกบอทจาก Rakazo"
@@ -16232,6 +16556,10 @@ msgstr "นี่ไม่ใช่ข้อมูลส่งออกของ
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
 msgstr "นี่ไม่ใช่ไฟล์ส่งออกของ Grok Bot ให้วางคำตอบทั้งหมดของบอท"
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "That shortcut is unavailable. Choose another one."
+msgstr "ใช้ทางลัดนั้นไม่ได้ โปรดเลือกทางลัดอื่น"
 
 #: apps/mobile/lib/api/endpoint.ts
 msgid "That URL did not look like a Rakazo server"
@@ -16279,6 +16607,10 @@ msgstr "เบราว์เซอร์ของบอทจะยังเข
 msgid "The browser keeps dropping the microphone. Start dictation again to retry."
 msgstr "เบราว์เซอร์หลุดไมโครโฟนเรื่อยๆ ให้เริ่มพิมพ์ด้วยเสียงอีกครั้งเพื่อลองใหม่"
 
+#: apps/mobile/lib/calls/live-voice-client.ts
+msgid "The call ended because its sound was interrupted."
+msgstr "การโทรสิ้นสุดลงเพราะเสียงถูกขัดจังหวะ"
+
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "The caller needs:"
@@ -16296,6 +16628,11 @@ msgstr "คอมพิวเตอร์จะได้รับไฟล์เ
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "The computer goes back to its last saved workspace. Unsaved work is lost."
 msgstr "คอมพิวเตอร์จะกลับไปยังพื้นที่ทำงานที่บันทึกไว้ล่าสุด งานที่ยังไม่ได้บันทึกจะสูญหาย"
+
+#: apps/mobile/lib/calls/live-voice-client.ts
+#: apps/web/src/lib/calls/live-voice-client.ts
+msgid "The connection to the call was lost"
+msgstr "การเชื่อมต่อกับการโทรขาดหายไป"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "The group {names} will be deleted too, including its messages, files, and pages."
@@ -16506,6 +16843,7 @@ msgstr "การคิด: {level}"
 msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "การคิด: {thinkingLabel} ({name})"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -16898,6 +17236,10 @@ msgstr "ผลลัพธ์เครื่องมือของเซิร
 msgid "This setup link is invalid or expired."
 msgstr "ลิงก์ตั้งค่านี้ไม่ถูกต้องหรือหมดอายุแล้ว"
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "ยังไม่ได้เชื่อมต่อวิธีเข้าสู่ระบบนี้ ให้ดำเนินการต่อด้วยอีเมลและเว้นช่องรหัสผ่านไว้ เพื่อรับรหัส"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17059,6 +17401,10 @@ msgstr "พยายามหลายครั้งเกินไป ลอ�
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "มากเกินไปสำหรับการนำเข้าครั้งเดียว ยกเลิกการเลือกบางรายการ แล้วนำเข้าส่วนที่เหลือภายหลัง"
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "พยายามเข้าสู่ระบบหลายครั้งเกินไป รอสักครู่แล้วลองอีกครั้ง"
+
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
 msgstr "มีข้อความที่ยังไม่ได้ส่งมากเกินไป"
@@ -17119,6 +17465,7 @@ msgstr "กำลังถอดเสียง…"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -17283,8 +17630,13 @@ msgid "Try again."
 msgstr "ลองอีกครั้ง"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Try it"
 msgstr "ลองใช้"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "ลองใช้ด้วยเครดิต Rakazo"
 
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
@@ -17375,6 +17727,7 @@ msgid "Unlisted model"
 msgstr "โมเดลที่ไม่อยู่ในรายการ"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
@@ -17482,6 +17835,7 @@ msgstr "การประชุมที่กำลังจะมาถึง
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/lib/api/client-update.ts
+#: apps/mobile/lib/pages/page-widget.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Update"
 msgstr "อัปเดต"
@@ -17739,6 +18093,11 @@ msgstr "ใช้คำหรือวลีได้สูงสุด {ROUTINE
 msgid "Use up to 512 letters, digits, _ or -."
 msgstr "ใช้ตัวอักษร ตัวเลข _ หรือ - ได้สูงสุด 512 ตัว"
 
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Use voice"
+msgstr "ใช้เสียง"
+
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 msgid "Use your bots from scripts and other agents"
 msgstr "ใช้บอทของคุณจากสคริปต์และเอเจนต์อื่น"
@@ -17747,6 +18106,10 @@ msgstr "ใช้บอทของคุณจากสคริปต์แล
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "ใช้การสมัครใช้งาน ChatGPT หรือ Claude ของคุณ เพิ่ม API key หรือซื้อเครดิต AI"
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "ใช้บัญชี AI หรือ API key ของคุณเอง หรือจะลองใช้ Rakazo ด้วยเครดิตเริ่มต้นฟรีก่อน แล้วค่อยเชื่อมต่อ AI ของคุณหรือซื้อเครดิตเพิ่มก็ได้"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -17876,6 +18239,14 @@ msgstr "ยืนยัน"
 msgid "Verify and add"
 msgstr "ยืนยันและเพิ่ม"
 
+#: packages/i18n/src/account/server-admin.ts
+msgid "Verify your email first. Then run this in the API container and reload Settings."
+msgstr "ยืนยันอีเมลของคุณก่อน จากนั้นเรียกใช้คำสั่งนี้ในคอนเทนเนอร์ API แล้วโหลดการตั้งค่าใหม่"
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "Verify your email to activate server admin access."
+msgstr "ยืนยันอีเมลของคุณเพื่อเปิดใช้สิทธิ์ผู้ดูแลเซิร์ฟเวอร์"
+
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Verifying…"
 msgstr "กำลังตรวจสอบ…"
@@ -17964,6 +18335,11 @@ msgstr "แชทด้วยเสียง"
 #: apps/web/src/components/call/IncomingCall.tsx
 msgid "Voice chat isn’t ready on this device."
 msgstr "แชทด้วยเสียงยังไม่พร้อมบนอุปกรณ์นี้"
+
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Voice ID"
+msgstr "Voice ID"
 
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Voice provider"
@@ -18427,6 +18803,10 @@ msgstr "ปิดหน้าต่างนี้ได้"
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "คุณเข้าสู่ระบบค้างไว้ได้สูงสุด {MAX_SIGNED_IN_ACCOUNTS} บัญชี การเพิ่มบัญชีใหม่จะออกจากระบบบัญชีที่คุณไม่ได้ใช้นานที่สุด"
 
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "คุณลองใช้ Rakazo ด้วยเครดิตของคุณได้ เมื่อเครดิตหมด ให้เชื่อมต่อ AI ของคุณเองหรือซื้อเครดิตเพิ่ม"
+
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"
 msgstr "คุณปฏิเสธ"
@@ -18444,9 +18824,17 @@ msgstr "ได้รับฟรี 1 เดือนเมื่อเพื่
 msgid "You need an active Space in this organization to view integrations."
 msgstr "คุณต้องมีสเปซที่ใช้งานอยู่ในองค์กรนี้จึงจะดูการเชื่อมต่อได้"
 
+#: packages/i18n/src/account/server-admin.ts
+msgid "You're a server admin"
+msgstr "คุณเป็นผู้ดูแลเซิร์ฟเวอร์"
+
 #: apps/mobile/app/paywall.tsx
 msgid "You're all set"
 msgstr "พร้อมใช้งานแล้ว"
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "You're not a server admin"
+msgstr "คุณไม่ได้เป็นผู้ดูแลเซิร์ฟเวอร์"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
@@ -18592,6 +18980,10 @@ msgstr "เมื่อช่วงทดลองใช้สิ้นสุด
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "แผนของคุณไม่รวมขนาดนี้"
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "แพ็กเกจของคุณต้องใช้ AI ของคุณเอง เครดิต Rakazo จะถูกเรียกเก็บเงินทันที และแพ็กเกจปัจจุบันของคุณจะไม่ต่ออายุ"
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx

@@ -976,6 +976,16 @@ describe("OIDC callbacks", () => {
     expect(rows("user")).toHaveLength(0);
     expect(rows("account")).toHaveLength(0);
   });
+  it("rejects new disposable identities even with a verified provider email", async () => {
+    setup({ blockDisposableEmails: true });
+    const response = await signIn({
+      sub: "subject-1",
+      email: "signup@mailinator.com",
+      email_verified: true,
+    });
+    expect(response.headers.get("location")).toContain("error=EMAIL_NOT_ALLOWED");
+    expect(rows("user")).toHaveLength(0);
+  });
   it("admits allowlisted verified identities", async () => {
     setup({ signupAllowlist: "sso@example.test" });
     expect((await signIn()).headers.get("location")).toBe(`${origin}/app`);

@@ -1,5 +1,3 @@
-import type { ThreadMessage } from "@rakazo/contracts";
-
 export const NESTED_SCROLL = "[data-page-preview-scroll], .rk-table-scroll";
 
 // Preserve the reply anchor for sorting and nested scrolling, but pause for cell selection.
@@ -109,7 +107,7 @@ export function replyStartScrollTop(
 /** The first reply row shown after the last of the messages in `before`; older history never counts. */
 export function firstReplyRow(
   element: HTMLElement,
-  messages: ThreadMessage[],
+  messages: readonly { id: string; role: string }[],
   before: ReadonlySet<string> | null,
 ): HTMLElement | null {
   if (!before) return null;

@@ -39,6 +39,35 @@ describe("withHeartbeats", () => {
     await stream.return(undefined);
   });
 
+  it("adds no more waiters to the same read on idle heartbeats", async () => {
+    vi.useFakeTimers();
+    const release = deferred();
+    async function* follow() {
+      await release.promise;
+      yield "event";
+    }
+    const source = follow();
+    const reads = vi.spyOn(source, "next");
+    const stream = withHeartbeats({}, () => source);
+    const first = stream.next();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    await expect(first).resolves.toMatchObject({ value: HEARTBEAT });
+
+    const read = reads.mock.results[0]!.value;
+    const attached = vi.spyOn(read, "then");
+    for (let i = 0; i < 5; i++) {
+      const frame = stream.next();
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+      await expect(frame).resolves.toMatchObject({ value: HEARTBEAT });
+    }
+    expect(reads).toHaveBeenCalledOnce();
+    expect(attached).not.toHaveBeenCalled();
+    release.resolve();
+    await read;
+    await expect(stream.next()).resolves.toMatchObject({ value: "event" });
+    await stream.return(undefined);
+  });
+
   it("holds no abort listener once each event is delivered", async () => {
     const request = new AbortController();
     const stream = withHeartbeats({ signal: request.signal }, async function* () {

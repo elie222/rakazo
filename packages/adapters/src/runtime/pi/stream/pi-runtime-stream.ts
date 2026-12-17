@@ -15,7 +15,7 @@ import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js";
 import { fetchPairedWithDispatcher, isNodeFetch } from "../../../network/undici-fetch.js";
-import { codexComputeResidency } from "../models/pi-oauth.js";
+import { CODEX_RESIDENCY_HEADER, codexComputeResidency } from "../models/model-auth-resolution.js";
 import {
   modelStreamIdleTimeoutMs,
   modelStreamMaxRetries,
@@ -296,8 +296,6 @@ export function reliableModelStream(
     throw error;
   }
 }
-
-const CODEX_RESIDENCY_HEADER = "x-openai-internal-codex-residency";
 
 /** Header names are case-insensitive: any caller-set casing counts as explicit. */
 function hasHeader(headers: ProviderHeaders | undefined, name: string): boolean {
