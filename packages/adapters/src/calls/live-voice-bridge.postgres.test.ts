@@ -246,6 +246,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       );
     return {
       session: session!,
+      realtime,
       newestSession: () => session!,
       revoke: () => {
         allowed = false;
@@ -507,6 +508,34 @@ postgres("live voice bridge (PostgreSQL)", () => {
     },
   );
 
+  it("recovers the reply after a second handoff finishes between notifications", async () => {
+    const speak = vi.fn(async (_text: string) => {});
+    const { session, newestRun, steered, finish, waitForAnswer, realtime, threadId } =
+      await connect({ delegates: false, speak });
+    session.hear("What is the forecast?");
+    const first = await newestRun(1);
+    session.hear("And tomorrow?");
+    await vi.waitFor(async () => expect((await steered())?.runId).toBe(first.id));
+    const unread = (await steered())!;
+    await finish(first.id, "Sunny today.", unread);
+    const second = await newestRun(2);
+    await waitForAnswer(second.id);
+    await vi.waitFor(() =>
+      expect(speak.mock.calls.map(([line]) => line)).toEqual([
+        LIVE_VOICE_TOOL_REPLIES.needsApproval,
+      ]),
+    );
+
+    // The next notification arrives after the last run has already cleaned up the queue.
+    const quiet = vi.spyOn(realtime, "publish").mockResolvedValue(undefined);
+    await finish(second.id, "Still checking.", unread);
+    await finish((await newestRun(3)).id, "Rain tomorrow.");
+    quiet.mockRestore();
+    await realtime.publish(`thread:${threadId}`, "1");
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledTimes(2));
+    expect(speak.mock.calls[1]?.[0]).toBe("Rain tomorrow.");
+  });
+
   it.each([false, true])(
     "keeps speaking after a chat approval (queued turn: %s)",
     async (queued) => {
@@ -702,6 +731,29 @@ postgres("live voice bridge (PostgreSQL)", () => {
     reason: "Motion on the terrace",
     opening: "Cześć, ktoś jest na tarasie.",
   };
+  it("streams the saved opening once after pickup without asking the bot for another reply", async () => {
+    const speak = vi.fn<StreamingVoiceSession["speak"]>((text, _signal, writeAudio) =>
+      writeAudio(Buffer.from(text).toString("base64")),
+    );
+    const { client, toClient, runs, chat } = await connect({
+      delegates: false,
+      called: terrace,
+      speak,
+    });
+    expect(speak).not.toHaveBeenCalled();
+    client.send(JSON.stringify({ type: "playback_ready" }));
+    client.send(JSON.stringify({ type: "audio", payload: "CCCC" }));
+    await vi.waitFor(() =>
+      expect(audioIn(toClient)).toEqual([Buffer.from(terrace.opening).toString("base64")]),
+    );
+    expect(toClient.filter(({ type }) => type === "transcript")).toMatchObject([
+      { speaker: "bot", text: terrace.opening },
+    ]);
+    await vi.waitFor(async () => expect(await chat()).toContain(`bot: ${terrace.opening}`));
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(await runs()).toEqual([]);
+  });
+
   it("speaks first on a call the bot placed, and is heard once the device is on it", async () => {
     const { session, client, runs, toClient } = await connect({ delegates: true, called: terrace });
     const { instructions, context } = session.request.delegation!;

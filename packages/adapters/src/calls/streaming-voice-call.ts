@@ -29,7 +29,7 @@ interface CallHost {
   ): Promise<QueuedVoiceRunOutcome>;
   thinking(): void;
   allowed(): Promise<boolean>;
-  transcript(text: string): void;
+  transcript(text: string, opening: boolean): void;
   failed(): void;
   writeAudio(payload: string): Promise<void>;
 }
@@ -106,12 +106,20 @@ export class StreamingVoiceCall {
     });
   }
 
+  greet(opening: string) {
+    return this.play({ opening });
+  }
+
   async speakLatest() {
     const pending = this.pending;
     if (!pending) return;
     this.pending = undefined;
-    this.interrupt();
     this.host.thinking();
+    await this.play({ pending });
+  }
+
+  private async play(source: { opening: string } | { pending: Promise<SentTurn | null> }) {
+    this.interrupt();
     this.current = new AbortController();
     const { signal } = this.current;
     const { host } = this;
@@ -119,12 +127,16 @@ export class StreamingVoiceCall {
       for (const utterance of toUtterances(text)) {
         if (signal.aborted || !(await host.allowed())) return;
         signal.throwIfAborted();
-        host.transcript(utterance);
+        host.transcript(utterance, "opening" in source);
         await this.session.speak(utterance, signal, host.writeAudio);
       }
     };
     try {
-      const sent = await pending;
+      if ("opening" in source) {
+        await say(source.opening);
+        return;
+      }
+      const sent = await source.pending;
       if (!sent || signal.aborted) return;
       // A busy run may be writing an earlier answer, or hand the message to a continuation.
       if (!sent.taskId) {

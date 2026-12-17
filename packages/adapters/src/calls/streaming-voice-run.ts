@@ -48,7 +48,7 @@ export async function followQueuedVoiceRun(
   const check = async () => {
     const run = await prisma.run.findFirst({
       where: { id: runId },
-      select: { status: true, sourceMessageId: true },
+      select: { status: true, createdAt: true },
     });
     // Read after the run, so a run seen as ended has already passed on what it did not read.
     const joined = await prisma.steeringMessage.findUnique({
@@ -57,10 +57,16 @@ export async function followQueuedVoiceRun(
     });
     if (joined?.runId === null) return;
     let owner = joined?.runId;
-    // A continuation can finish and lose its steering row before the first notification arrives.
-    if (!joined && runId === input.runId && run?.sourceMessageId !== input.messageId) {
+    // Any handoff can finish between notifications. Only follow newer owners, since an earlier
+    // run may also have used this message as its source before handing it on.
+    if (!joined) {
       const continuation = await prisma.run.findFirst({
-        where: { threadId: input.threadId, botId: input.botId, sourceMessageId: input.messageId },
+        where: {
+          threadId: input.threadId,
+          botId: input.botId,
+          sourceMessageId: input.messageId,
+          ...(run ? { createdAt: { gt: run.createdAt } } : {}),
+        },
         orderBy: { createdAt: "desc" },
         select: { id: true },
       });

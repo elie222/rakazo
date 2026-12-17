@@ -29,6 +29,7 @@ import { LiveScreenDenied, liveScreenApprovalId, liveScreenSession } from "./liv
 import {
   LIVE_VOICE_DELEGATION_REPLIES,
   LIVE_VOICE_TOOL_REPLIES,
+  liveVoiceBotCallOpening,
   liveVoiceCallContext,
   liveVoiceDelegationInstructions,
   liveVoiceInstructions,
@@ -320,12 +321,11 @@ export class LiveVoiceBridge {
     let wordsAt = 0;
     let delegations: LiveVoiceDelegations | undefined;
     // Wait to request speech instead of buffering audio while microphone permission is pending.
-    let openingInstruction: string | undefined;
+    let startOpening: (() => void) | undefined;
     const playbackReady = () => {
-      if (!openingInstruction || !model) return;
-      const instruction = openingInstruction;
-      openingInstruction = undefined;
-      model.instruct(instruction);
+      const start = startOpening;
+      startOpening = undefined;
+      start?.();
     };
     const floor = new LiveVoiceFloor();
     /** Chat writes of the call, one after another so they keep the order of the conversation. */
@@ -801,7 +801,11 @@ export class LiveVoiceBridge {
             }),
           thinking: () => device.send({ type: "phase", phase: "thinking" }),
           allowed,
-          transcript: (text) => device.send({ type: "transcript", speaker: "bot", text }, true),
+          transcript: (text, opening) => {
+            device.send({ type: "transcript", speaker: "bot", text }, true);
+            // Regular answers already exist in chat. Record the greeting to avoid replay on rejoin.
+            if (opening) persistTranscript("bot", text);
+          },
           failed: () => void cleanup("Could not play the bot’s reply. Check the chat."),
           writeAudio: (payload) => device.writeAudio(payload),
         });
@@ -927,12 +931,27 @@ export class LiveVoiceBridge {
         device.selectScreen();
         return;
       }
-      if (setup.opening && !streaming) {
+      if (setup.opening) {
         const { context, greeting } = setup.opening;
-        // A model without `delegation.context` is told both in one go.
-        const told = delegations ? greeting : [context, greeting].filter(Boolean).join("\n\n");
-        if (greeting) openingInstruction = told;
-        else if (told) model.instruct(told);
+        const call = streaming;
+        if (call) {
+          if (greeting)
+            startOpening = () => {
+              if (!hasUserSpoken && !closed)
+                void bestEffort(
+                  "live-voice.greeting",
+                  runAsTenant(actor, () => call.greet(greeting)),
+                );
+            };
+        } else {
+          const instruction = greeting ? liveVoiceBotCallOpening(greeting) : undefined;
+          // A model without `delegation.context` is told both in one go.
+          const told = delegations
+            ? instruction
+            : [context, instruction].filter(Boolean).join("\n\n");
+          if (told && greeting) startOpening = () => model?.instruct(told);
+          else if (told) model.instruct(told);
+        }
       }
 
       this.calls.set(key, { actor, botId: params.botId, device, refusal });
