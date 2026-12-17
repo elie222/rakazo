@@ -177,7 +177,8 @@ function SplitFrame({ children }: { children: ReactNode }) {
   useEffect(() => {
     paneSpace.current = pathname === "/" ? null : selectedSpaceId();
   }, [routeKey]);
-  const { split, inboxShown, inboxWidth, foldGap, foldActive, windowWidth } = useSplitView();
+  const { split, inboxShown, inboxWidth, foldGap, foldActive, windowWidth, edgeInset } =
+    useSplitView();
   const tokens = useMobileTokens();
   // iOS presents settings as a sheet over the window; Android pushes them as a page, which
   // takes the whole window rather than sitting beside the chat list.
@@ -215,6 +216,7 @@ function SplitFrame({ children }: { children: ReactNode }) {
         dragStart.current,
         event.translationX,
         rtl,
+        edgeInset,
       );
     })
     .onEnd((_event, success) => {
