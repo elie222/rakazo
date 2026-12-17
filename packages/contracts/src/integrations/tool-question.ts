@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { decodeHtmlEntities } from "../text/markdown-text.js";
 
 /**
  * A small form a tool's server asks the person in the middle of a call (MCP elicitation, form
@@ -57,6 +58,8 @@ export type ToolQuestionField = z.infer<typeof ToolQuestionFieldSchema>;
 export const ToolQuestionSchema = z.object({
   /** The integration that asked, by the name the person gave it. */
   source: z.string().max(200),
+  /** Set from the configured endpoint, never from the server's form. */
+  requestedBy: z.string().max(80).optional(),
   message: z.string().max(TOOL_QUESTION_MESSAGE_MAX),
   fields: z.array(ToolQuestionFieldSchema).max(TOOL_QUESTION_FIELDS_MAX),
 });
@@ -251,10 +254,23 @@ export function toolApprovalText(message: string) {
       return `\n${items.join("\n")}\n\n`;
     },
   );
-  return parts.split(/(\*\*[^*\n]+\*\*)/).map((text, index) => ({
-    text: index % 2 ? text.slice(2, -2) : text,
-    strong: index % 2 === 1,
-  }));
+  // Parse emphasis before unescaping snippets so escaped stars stay literal.
+  const runs: { text: string; strong: boolean }[] = [];
+  function add(raw: string, strong: boolean) {
+    if (!raw) return;
+    const text = decodeHtmlEntities(raw.replace(/\\([\\!"#$%&'()*+,\-./:;<=>?@[\]^_{|}~])/g, "$1"));
+    // A numeric entity must not be able to reverse an address or hide text.
+    runs.push({ text: text.replace(/(?![\n\t])[\p{Cc}\p{Bidi_Control}]/gu, ""), strong });
+  }
+  let start = 0;
+  for (const match of parts.matchAll(/\\.|(\*{2,3})([^*\n]+?)\1/g)) {
+    if (!match[2]) continue;
+    add(parts.slice(start, match.index), false);
+    add(match[2], true);
+    start = match.index + match[0].length;
+  }
+  add(parts.slice(start), false);
+  return runs;
 }
 
 /** Answers are sealed to the waiting call. A reloaded card only knows the form

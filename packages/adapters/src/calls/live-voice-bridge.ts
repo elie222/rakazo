@@ -546,7 +546,7 @@ export class LiveVoiceBridge {
         },
         (callId, farewell) => {
           const stillTrue = () => true;
-          if (farewell && !delegations?.acknowledged) {
+          if (farewell && !delegations?.saidGoodbye) {
             const say = () => answer(callId, farewell, true);
             floor.speak({ say, unprompted: false, stillTrue });
           }

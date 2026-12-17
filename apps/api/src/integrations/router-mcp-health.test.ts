@@ -110,6 +110,7 @@ describe("MCP server health", () => {
         findUnique: vi.fn(async () => ({ email: "owner@rakazo.test", emailVerified: true })),
         findUniqueOrThrow: vi.fn(async () => ({
           email: "owner@rakazo.test",
+          emailVerified: true,
           name: "Owner",
           secrets: [],
         })),

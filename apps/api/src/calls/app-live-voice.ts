@@ -129,14 +129,16 @@ export async function openInAppRealtime(
       )
         continue;
       const id = backup?.provider ?? providerId;
-      const provider = await voiceProviderFor(deps, id);
+      const realtimeModel = backup ? undefined : deploymentPolicy?.connection.realtimeModel;
+      const provider = await voiceProviderFor(deps, id, realtimeModel);
       if (!provider.openRealtimeSession) {
         throw new ClientError(
           "BAD_REQUEST",
           "Your configured voice provider does not support live speech-to-speech.",
         );
       }
-      const pricing = backup?.pricing ?? deploymentPolicy?.pricing.transcribe;
+      const rate = backup?.pricing ?? deploymentPolicy?.pricing.transcribe;
+      const pricing = realtimeModel && rate ? { ...rate, model: realtimeModel } : rate;
       const maxDurationSeconds =
         pricing &&
         (pricing.microsPerUnit > 0

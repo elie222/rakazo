@@ -36,6 +36,8 @@ export async function prepareRoutineScript(
       JSON.stringify([
         1,
         scope,
+        // Clearing history keeps the thread ID but retires scripts from that conversation.
+        ctx.thread.historyCompactionGeneration,
         basePrompt,
         ctx.bot.instructions,
         request.model.provider,

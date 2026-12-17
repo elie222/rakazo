@@ -178,7 +178,7 @@ export class LiveVoiceDevice {
   /** Runs at once, or after the rest of a sentence the connection broke off in the middle of. */
   whenHeardOut(run: () => void): void {
     const cutOff = this.resumable && this.endedLoud && Date.now() - this.messageAt >= CUT_OFF_MS;
-    if (cutOff) this.heardOutWaiters.push(run);
+    if (cutOff || this.returning || Date.now() < this.heardOutAt) this.heardOutWaiters.push(run);
     else run();
   }
 

@@ -67,6 +67,7 @@ const { element, account } = vi.hoisted(() => ({
       string,
       unknown
     >,
+    copy: vi.fn(async () => true),
     push: vi.fn(),
     dismissTo: vi.fn(),
     focused: true,
@@ -91,6 +92,7 @@ vi.mock("../thread/send/thread-feedback", async (importOriginal) => ({
 vi.mock("../../components/composer/composer-keyboard", () => ({
   supportsComposerHardwareEnter: false,
 }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: account.copy }));
 vi.mock("expo-notifications", () => ({
   getPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
 }));
@@ -492,6 +494,22 @@ afterEach(() => {
   container = undefined;
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("copies a standalone admin command only after the operator chooses Copy", async () => {
+  account.me.serverAdminSetup = {
+    role: "unconfigured",
+    standalone: true,
+    needsVerification: false,
+  };
+  const { press } = await renderAccount(General);
+  await press("No server admin configured");
+  expect(account.copy).not.toHaveBeenCalled();
+  const buttons = vi.mocked(Alert.alert).mock.lastCall?.[2];
+  await act(async () => buttons?.find((button) => button.text === "Copy command")?.onPress?.());
+  expect(account.copy).toHaveBeenCalledWith(
+    "sh /run/rakazo-secrets/start node dist/cli/admin.js server-admin grant 'tester@example.test'",
+  );
 });
 
 it("keeps bot style visible when the account has no saved style", async () => {
