@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MobileMessage } from "../api/mobile-types";
+import { applyReadMarks, localReadMarks } from "../inbox/local-read-marks";
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -238,6 +239,42 @@ it("keeps the last rendered read when switching chats with one-second RPC latenc
     await advance(2000);
     expect(seen.get("b")).toBe(5);
     expect(seen.get("a")).toBe(11);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("clears inbox dots on rapid chat switches before any read is acknowledged", async () => {
+  vi.useFakeTimers();
+  try {
+    state.rpc.mockImplementation(async (_, { botId }) => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (botId === "switch-c") throw new Error("offline");
+      return { unreadAfterSeq: null };
+    });
+    const dots = () =>
+      applyReadMarks(
+        localReadMarks.snapshot(),
+        "bot",
+        ["switch-a", "switch-b", "switch-c"].map((id) => ({ id, unread: true })),
+      ).map((chat) => chat.unread);
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    render({ botId: "switch-a", focused: true, displayedSeq: 3 });
+    await advance(100);
+    render({ botId: "switch-b", focused: true, displayedSeq: 4 });
+    await advance(100);
+    expect(dots()).toEqual([false, false, true]);
+
+    // Marking a message unread shows the dot again at once; a failed read puts it back.
+    act(() => latest.markUnreadFrom(message));
+    expect(dots()).toEqual([false, true, true]);
+    render({ botId: "switch-c", focused: true, displayedSeq: 5 });
+    expect(dots()).toEqual([false, true, false]);
+    await advance(3000);
+    expect(dots()).toEqual([false, true, true]);
   } finally {
     vi.useRealTimers();
   }

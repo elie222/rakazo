@@ -82,7 +82,6 @@ import {
   retryInboxSpaceFallback,
   selectInboxSpace,
 } from "../lib/inbox/inbox-spaces";
-import { applyUnreadOverrides, withoutArchiving } from "../lib/inbox/inbox-swipe";
 import { inboxChats, preloadChats } from "../lib/inbox/preload-chats";
 import { loadSavedInbox } from "../lib/inbox/saved-chats";
 import type { OrganizeTarget } from "../lib/inbox/sections/organize-target";
@@ -94,6 +93,7 @@ import { useInboxChatActions } from "../lib/inbox/use-inbox-chat-actions";
 import { useInboxDay } from "../lib/inbox/use-inbox-day";
 import { useInboxHeader } from "../lib/inbox/use-inbox-header";
 import { useInboxView } from "../lib/inbox/use-inbox-view";
+import { useShownChats } from "../lib/inbox/use-shown-chats";
 import { useSnoozeClock } from "../lib/inbox/use-snooze-clock";
 import { useSpaceActivity } from "../lib/inbox/use-space-activity";
 import { readableGutters } from "../lib/layout/adaptive-layout";
@@ -322,26 +322,19 @@ function Home({
       spaceActionRef,
     });
 
-  const visible = useMemo(
-    () => withoutArchiving("bot", applyUnreadOverrides("bot", bots, unreadOverrides), archiving),
-    [bots, unreadOverrides, archiving],
-  );
-  const visibleGroups = useMemo(
-    () =>
-      withoutArchiving("group", applyUnreadOverrides("group", groups, unreadOverrides), archiving),
-    [groups, unreadOverrides, archiving],
-  );
-  const shownSpaces = useMemo(
-    () =>
-      archiving.size === 0
-        ? spaces
-        : spaces.map((space) => ({
-            ...space,
-            bots: withoutArchiving("bot", space.bots, archiving),
-            groups: withoutArchiving("group", space.groups, archiving),
-          })),
-    [spaces, archiving],
-  );
+  const {
+    shownBots: visible,
+    shownGroups: visibleGroups,
+    shownSpaces,
+  } = useShownChats({
+    bots,
+    groups,
+    spaces,
+    unreadOverrides,
+    archiving,
+    reload: loadBots,
+    visible: inboxShown,
+  });
   const inboxSpaces = useMemo(
     () =>
       shownSpaces.length > 0

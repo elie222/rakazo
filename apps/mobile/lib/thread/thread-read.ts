@@ -8,7 +8,7 @@ import { rpc, selectedSpaceId } from "../api/api";
 import type { MobileMessage } from "../api/mobile-types";
 import { currentSessionGeneration } from "../api/session";
 import { errorText } from "../api/user-error";
-import { notifyInboxChanged } from "../inbox/inbox-changes";
+import { localReadMarks } from "../inbox/local-read-marks";
 import { dismissThreadNotifications } from "../notifications/live-notifications";
 
 /**
@@ -78,6 +78,7 @@ export function useThreadRead({
     const target = groupId ?? botId;
     if (!target) return;
     heldUnread.current = visit;
+    const shown = localReadMarks.write(groupId ? "group" : "bot", target, true);
     // Through the chat's read queue, so a read already sent lands first and this one wins.
     void readInOrder(target, () =>
       rpc("threads/markUnread", {
@@ -86,11 +87,13 @@ export function useThreadRead({
       }),
     )
       .then(() => {
+        shown(true);
         if (readVisit.current.visit === visit) {
           setMarkedUnread({ visit, messageId: message.id });
         }
       })
       .catch((err) => {
+        shown(false);
         if (heldUnread.current === visit) heldUnread.current = null;
         Alert.alert(t`Could not update chat`, errorText(err, t`Try again.`));
       });
@@ -124,6 +127,7 @@ export function useThreadRead({
     // A rendered cap is safe to send after navigation. Never read to latest off screen.
     const session = currentSessionGeneration();
     const space = selectedSpaceId();
+    const shown = localReadMarks.write(groupId ? "group" : "bot", target, false);
     void readInOrder(target, () =>
       session === currentSessionGeneration() &&
       space === selectedSpaceId() &&
@@ -139,13 +143,14 @@ export function useThreadRead({
         : Promise.resolve(null),
     )
       .then((answer) => {
+        const sameContext = session === currentSessionGeneration() && space === selectedSpaceId();
+        shown(Boolean(answer) && sameContext);
         if (!answer) {
           if (readVisibleTarget.current === target) readVisibleTarget.current = null;
           if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
           return;
         }
-        if (session !== currentSessionGeneration() || space !== selectedSpaceId()) return;
-        if (readVisit.current.visit !== visit || !navigation.isFocused()) notifyInboxChanged();
+        if (!sameContext) return;
         setReadBoundary((current) =>
           settleReadBoundary(current, readVisit.current.visit, {
             visit,
@@ -154,6 +159,7 @@ export function useThreadRead({
         );
       })
       .catch(() => {
+        shown(false);
         if (readVisibleTarget.current === target) readVisibleTarget.current = null;
         if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
       });

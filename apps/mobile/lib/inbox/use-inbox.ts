@@ -29,6 +29,7 @@ import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { ensureOrganizations, organizationSwitchEpoch } from "../spaces/organizations";
 import { askFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
+import { localReadMarks } from "./local-read-marks";
 import { beginHomeBotsRead } from "./publish-home-bots";
 import { saveInbox } from "./saved-chats";
 
@@ -114,6 +115,8 @@ export function useInbox(
     const isCurrent = () => requestId === inboxRequestId.current && sameSession();
     setError(null);
     setInboxLoading(true);
+    const readStamp = localReadMarks.beginLoad();
+    let applied = false;
     try {
       const [navigation, nextMe] = await Promise.all([
         rpc("spaces/list", { inbox: true }),
@@ -159,6 +162,7 @@ export function useInbox(
       setGroups((current) => retainInboxValue(current, navigation.current.groups));
       setSpaces((current) => retainInboxValue(current, navigation.spaces));
       setMe((current) => retainInboxValue(current, nextMe));
+      applied = true;
       // Seed shared React Query caches so opening chats or settings avoids redundant fetches.
       queryClient.setQueryData(rpcQuery("me").queryKey, nextMe);
       queryClient.setQueryData(accountRpcQuery("me").queryKey, nextMe);
@@ -215,6 +219,7 @@ export function useInbox(
       // False when the server refused rather than failed: asking again only polls it.
       return isRetryableError(err);
     } finally {
+      localReadMarks.endLoad(readStamp, applied);
       if (requestId === inboxRequestId.current) setInboxLoading(false);
     }
   }, []);
