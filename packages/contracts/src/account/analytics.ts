@@ -66,6 +66,7 @@ export const VoiceTiming = z
       "consent_blocked",
       "startup_failed",
       "playing",
+      "ducked",
       "superseded",
     ]),
     provider: z.enum(["google", "openai", "other"]).optional(),
