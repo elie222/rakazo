@@ -1299,8 +1299,12 @@ describe("scoped mobile outbox", () => {
         Object.assign(new Error("Slow down"), { status: 429, retryAfterMs: 2_000 }),
       );
       const attempt = feedback.sendAttempt({ ...payload("First"), attachments: [] });
-      await act(async () => void (await feedback.send(attempt)));
       reachable = false;
+      await act(async () => {
+        await feedback.send(attempt);
+        await feedback.send(attempt, true);
+      });
+      expect(container.textContent).toContain("Retry 1 queued");
       await sendWaitingMessages(true);
       expect(request).toHaveBeenCalledOnce();
 
