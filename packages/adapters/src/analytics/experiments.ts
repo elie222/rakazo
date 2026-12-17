@@ -32,7 +32,7 @@ export function createExperiments<C extends ExperimentCatalog = typeof EXPERIMEN
 
 export type Experiments = ReturnType<typeof createExperiments<typeof EXPERIMENTS>>;
 
-const surveyOrderEvents = new Set<AnalyticsEvent["name"]>([
+const walkthroughEvents = new Set<AnalyticsEvent["name"]>([
   "account_created",
   "screen_viewed",
   "signup_survey_answered",
@@ -63,27 +63,15 @@ export function addExperimentTags(
   analytics: ProductAnalytics | undefined,
   experiments: Experiments,
 ): ProductAnalytics | undefined {
-  const surveyOrder = experiments.running("signup-survey-order");
   const walkthrough = experiments.running("onboarding-walkthrough");
   const replyMode = experiments.running("first-bot-reply-mode");
   const trialModelPicker = experiments.running("trial-model-picker");
-  if (!analytics || (!surveyOrder && !walkthrough && !replyMode && !trialModelPicker))
-    return analytics;
+  if (!analytics || (!walkthrough && !replyMode && !trialModelPicker)) return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
       let extra: Record<string, string> | undefined;
-      if (surveyOrder) {
-        // Outcomes join to this signup cohort. Accounts outside it are never enrolled by an outcome.
-        const eligibleSignup =
-          event.name !== "account_created" ||
-          event.surface === "web" ||
-          event.surface === "desktop";
-        if (eligibleSignup && surveyOrderEvents.has(event.name)) {
-          extra = { ...extra, ...experiments.tags("signup-survey-order", userId) };
-        }
-      }
-      if (walkthrough && surveyOrderEvents.has(event.name)) {
+      if (walkthrough && walkthroughEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("onboarding-walkthrough", userId) };
       }
       if (replyMode && (event.name === "account_created" || event.name === "message_sent")) {
