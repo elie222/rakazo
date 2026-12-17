@@ -1,9 +1,11 @@
-import { emailAllowed, signupPolicyFromEnv } from "@rakazo/core";
+import { emailAllowed, filterDisposableDomains, signupPolicyFromEnv } from "@rakazo/core";
 import type { AuthEnv } from "../index.js";
 import disposableDomains from "./disposable-domains.json" with { type: "json" };
 
 export function signupAdmission(env: AuthEnv) {
-  const blockedDomains = env.blockDisposableEmails ? new Set(disposableDomains) : undefined;
+  const blockedDomains = env.blockDisposableEmails
+    ? new Set(filterDisposableDomains(disposableDomains))
+    : undefined;
   const signupEmailAllowed = (email: string, allowlist: string[]) =>
     emailAllowed(email, allowlist) &&
     !blockedDomains?.has(

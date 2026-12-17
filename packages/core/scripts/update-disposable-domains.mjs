@@ -1,4 +1,5 @@
 import { writeFile } from "node:fs/promises";
+import { filterDisposableDomains } from "../src/account/email-domains.ts";
 
 // Check the diff and upstream licenses before committing a refreshed snapshot.
 const sources = [
@@ -19,26 +20,10 @@ for (const source of sources) {
   if (!domains.has("mailinator.com")) throw new Error(`Unexpected list from ${source}`);
   for (const domain of domains) counts.set(domain, (counts.get(domain) ?? 0) + 1);
 }
-// Forwarding aliases keep delivering to a private inbox.
-for (const relay of [
-  "privaterelay.appleid.com",
-  "duck.com",
-  "mozmail.com",
-  "simplelogin.com",
-  "simplelogin.co",
-  "simplelogin.fr",
-  "slmail.me",
-  "aleeas.com",
-  "passmail.net",
-  "passinbox.com",
-  "passfwd.com",
-  "addy.io",
-  "anonaddy.me",
-  "anonaddy.com",
-])
-  counts.delete(relay);
-const domains = [...counts.keys()].filter((domain) => counts.get(domain) >= 2).sort();
+const domains = filterDisposableDomains(
+  [...counts.keys()].filter((domain) => counts.get(domain) >= 2),
+).sort();
 await writeFile(
-  new URL("../packages/auth/src/signup/disposable-domains.json", import.meta.url),
+  new URL("../../auth/src/signup/disposable-domains.json", import.meta.url),
   `${JSON.stringify(domains, null, 2)}\n`,
 );

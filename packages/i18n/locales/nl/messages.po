@@ -1867,10 +1867,6 @@ msgstr "AI-gegevensdeling"
 msgid "AI included"
 msgstr "AI inbegrepen"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "AI inbegrepen bij Rakazo"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "AI-modellen"
@@ -3404,6 +3400,7 @@ msgstr "Kan afbeeldingen niet lezen"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4685,6 +4682,10 @@ msgstr "Doorgaan"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "Doorgaan op de achtergrond"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "Doorgaan in je browser"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -8850,6 +8851,7 @@ msgid "Hand back control"
 msgstr "Controle teruggeven"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "Ophangen"
@@ -9010,6 +9012,7 @@ msgstr "Zijbalk verbergen"
 msgid "Hide sidebar ([)"
 msgstr "Zijbalk verbergen ([)"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -10870,11 +10873,13 @@ msgid "Move up"
 msgstr "Omhoog"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "Dempen"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "Gedempt"
@@ -13381,6 +13386,7 @@ msgid "Reconnecting will not restore the main model choice that uses this connec
 msgstr "Opnieuw verbinden herstelt de keuze voor het hoofdmodel die deze verbinding gebruikt niet."
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Reconnecting…"
 msgstr "Opnieuw verbinden…"
@@ -14187,6 +14193,18 @@ msgstr "Meldingen hervatten"
 msgid "Retry"
 msgstr "Opnieuw proberen"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "Poging {count} kon geen verbinding maken. Tik om het opnieuw te proberen"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "Poging {count} is mislukt. Tik om het opnieuw te proberen"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "Poging {count} staat in de wachtrij. Tik om het opnieuw te proberen"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14205,6 +14223,10 @@ msgstr "Transcriptie opnieuw proberen"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "Modelverzoek opnieuw proberen…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "Opnieuw proberen…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -15213,6 +15235,7 @@ msgstr "Stel server-chatapps in via de web- of desktopapp."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
@@ -16826,6 +16849,7 @@ msgstr "Denkt: {level}"
 msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "Denkt: {thinkingLabel} ({name})"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -17218,6 +17242,10 @@ msgstr "Het toolresultaat van deze server past niet in het model. Zet Toolresult
 msgid "This setup link is invalid or expired."
 msgstr "Deze installatielink is ongeldig of verlopen."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "Deze aanmeldmethode is niet gekoppeld. Ga verder met e-mail en laat het wachtwoord leeg om een code te ontvangen."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17379,6 +17407,10 @@ msgstr "Te veel pogingen. Probeer het over een paar minuten opnieuw."
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "Te veel voor één import. Vink er een paar uit en importeer de rest daarna."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "Te veel aanmeldpogingen. Wacht even voordat je het opnieuw probeert."
+
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
 msgstr "Te veel onverzonden berichten"
@@ -17439,6 +17471,7 @@ msgstr "Bezig met transcriberen…"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -17607,6 +17640,10 @@ msgstr "Probeer het opnieuw."
 msgid "Try it"
 msgstr "Proberen"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Proberen met Rakazo-tegoed"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "dinsdag"
@@ -17696,6 +17733,7 @@ msgid "Unlisted model"
 msgstr "Niet-vermeld model"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
@@ -18074,6 +18112,10 @@ msgstr "Gebruik je bots vanuit scripts en andere agents"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Gebruik je ChatGPT- of Claude-abonnement, voeg een API-sleutel toe of koop AI-tegoed."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "Gebruik je eigen AI-account of API-sleutel. Je kunt Rakazo ook proberen met gratis starttegoed en daarna je eigen AI verbinden of meer tegoed kopen."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18766,6 +18808,10 @@ msgstr "Je kunt dit venster sluiten."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "Je kunt bij maximaal {MAX_SIGNED_IN_ACCOUNTS} accounts aangemeld blijven. Als je er nog een toevoegt, word je uitgelogd bij het account dat je het langst niet hebt gebruikt."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "Je kunt Rakazo proberen met je tegoed. Als dat op is, verbind je je eigen AI of koop je meer tegoed."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"

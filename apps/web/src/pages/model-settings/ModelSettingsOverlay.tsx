@@ -165,7 +165,11 @@ export function ModelSettingsOverlay({
     if (open) setMoreModelsMounted(true);
   };
   const mainRole = useModelRole(me, scope, "main");
-  const firstConnection = isFirstModelConnection(scope, me?.needsModel, credentials.length);
+  const firstConnection = isFirstModelConnection(
+    scope,
+    me?.needsModel || me?.starterCredits,
+    credentials.length,
+  );
   const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
   const connectionIds = credentials.map((credential) => credential.id);
   const mainModelKey = mainChoice ? modelRoleChoiceKey(mainChoice) : undefined;

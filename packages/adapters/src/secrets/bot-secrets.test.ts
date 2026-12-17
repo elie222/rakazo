@@ -480,14 +480,56 @@ describe("authenticated secret requests", () => {
     expect(JSON.stringify(result).toLowerCase()).not.toContain(lowerEscaped);
   });
 
-  it("redacts before truncating and bounds the response body", async () => {
+  it("pages the redacted body so a secret across a page boundary never shows", async () => {
     const { input, fetch } = await fixture();
-    fetch.mockResolvedValueOnce(new Response("x".repeat(19_990) + secret));
-    const result = await requestWithBotSecret(input);
-    expect(result).toMatchObject({ truncated: true });
-    expect(JSON.stringify(result)).not.toContain("fake-key");
+    const response = "x".repeat(7_990) + secret + "y".repeat(9_000);
+    fetch.mockImplementation(async () => new Response(response));
+    const parts: string[] = [];
+    let offset: number | undefined = 0;
+    while (offset !== undefined) {
+      const result = (await requestWithBotSecret({
+        ...input,
+        request: { ...input.request, offset },
+      })) as { body: string; nextOffset?: number };
+      expect(JSON.stringify(result)).not.toContain("fake-key");
+      parts.push(result.body);
+      offset = result.nextOffset;
+    }
+    expect(parts).toHaveLength(3);
+    expect(parts.join("")).toBe(response.replace(secret, "[redacted]"));
+    // A JSON body's escapes count toward the result limit, and the next page starts where it stops.
+    const json = JSON.stringify({ items: Array.from({ length: 2_000 }, (_, i) => `"${i}"`) });
+    fetch.mockImplementation(async () => new Response(json));
+    const first = (await requestWithBotSecret(input)) as { body: string; nextOffset: number };
+    expect(JSON.stringify(first).length).toBeLessThanOrEqual(12_000);
+    expect(first.nextOffset).toBe(first.body.length);
     fetch.mockResolvedValueOnce(new Response("x".repeat(1_000_001)));
     expect(await requestWithBotSecret(input)).toMatchObject({ error: expect.any(String) });
+  });
+
+  it("saves the whole redacted body to a file instead of returning it", async () => {
+    const { input, fetch } = await fixture();
+    const response = "x".repeat(30_000) + secret + "y".repeat(30_000);
+    fetch.mockImplementation(async () => new Response(response));
+    const request = { ...input.request, saveTo: "docs/page.md" };
+    expect(await requestWithBotSecret({ ...input, request })).toHaveProperty("error");
+    expect(fetch).not.toHaveBeenCalled();
+    const saveFile = vi.fn(async () => {});
+    const result = await requestWithBotSecret({ ...input, request, saveFile });
+    const saved = response.replace(secret, "[redacted]");
+    expect(saveFile).toHaveBeenCalledWith("docs/page.md", saved);
+    expect(result).toEqual({ status: 200, savedTo: "docs/page.md", totalChars: saved.length });
+  });
+
+  it("reads on only by repeating a GET", async () => {
+    const { input, fetch } = await fixture();
+    fetch.mockResolvedValueOnce(new Response("x".repeat(9_000)));
+    const request = { ...input.request, method: "POST", body: "{}" };
+    expect(await requestWithBotSecret({ ...input, request })).not.toHaveProperty("nextOffset");
+    expect(
+      await requestWithBotSecret({ ...input, request: { ...request, offset: 8_000 } }),
+    ).toHaveProperty("error");
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("cancels a stalled response body", async () => {

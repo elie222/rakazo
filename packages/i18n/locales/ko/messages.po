@@ -1867,10 +1867,6 @@ msgstr "AI 데이터 공유"
 msgid "AI included"
 msgstr "AI 포함"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "Rakazo에 AI 포함"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "AI 모델"
@@ -3404,6 +3400,7 @@ msgstr "이미지를 읽을 수 없음"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4685,6 +4682,10 @@ msgstr "계속"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "백그라운드에서 계속"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "브라우저에서 계속하기"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -8850,6 +8851,7 @@ msgid "Hand back control"
 msgstr "제어권 돌려주기"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "통화 종료"
@@ -9010,6 +9012,7 @@ msgstr "사이드바 숨기기"
 msgid "Hide sidebar ([)"
 msgstr "사이드바 숨기기 ([)"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -10870,11 +10873,13 @@ msgid "Move up"
 msgstr "위로 이동"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "음소거"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "음소거됨"
@@ -13381,6 +13386,7 @@ msgid "Reconnecting will not restore the main model choice that uses this connec
 msgstr "다시 연결해도 이 연결을 사용하는 기본 모델 선택은 복원되지 않습니다."
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Reconnecting…"
 msgstr "다시 연결하는 중…"
@@ -14187,6 +14193,18 @@ msgstr "알림 다시 켜기"
 msgid "Retry"
 msgstr "다시 시도"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "{count}번째 재시도에서 연결하지 못했습니다. 탭하여 다시 시도하세요"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "{count}번째 재시도에 실패했습니다. 탭하여 다시 시도하세요"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "{count}번째 재시도가 대기 중입니다. 탭하여 다시 시도하세요"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14205,6 +14223,10 @@ msgstr "텍스트 변환 다시 시도"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "모델 요청을 다시 시도하는 중…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "다시 시도하는 중…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -15213,6 +15235,7 @@ msgstr "서버 채팅 앱은 웹 또는 데스크톱 앱에서 설정하세요."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
@@ -16826,6 +16849,7 @@ msgstr "생각 깊이: {level}"
 msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "생각 깊이: {thinkingLabel} ({name})"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -17218,6 +17242,10 @@ msgstr "이 서버의 도구 결과가 모델에 맞지 않습니다. 해당 서
 msgid "This setup link is invalid or expired."
 msgstr "이 설정 링크는 유효하지 않거나 만료되었습니다."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "이 로그인 방법은 연결되어 있지 않습니다. 이메일로 계속하고 비밀번호를 비워 두면 코드를 받을 수 있습니다."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17379,6 +17407,10 @@ msgstr "시도 횟수가 너무 많습니다. 몇 분 후 다시 시도하세요
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "한 번에 가져오기에는 너무 많습니다. 일부 선택을 해제하고 나머지는 나중에 가져오세요."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "로그인 시도가 너무 많습니다. 잠시 기다린 후 다시 시도하세요."
+
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
 msgstr "보내지 않은 메시지가 너무 많습니다"
@@ -17439,6 +17471,7 @@ msgstr "텍스트로 변환 중…"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -17607,6 +17640,10 @@ msgstr "다시 시도하세요."
 msgid "Try it"
 msgstr "사용해 보기"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Rakazo 크레딧으로 체험하기"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "화요일"
@@ -17696,6 +17733,7 @@ msgid "Unlisted model"
 msgstr "목록에 없는 모델"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
@@ -18074,6 +18112,10 @@ msgstr "스크립트와 다른 에이전트에서 봇 사용"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "ChatGPT 또는 Claude 구독을 사용하거나, API 키를 추가하거나, AI 크레딧을 구매하세요."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "보유한 AI 계정이나 API 키를 사용하세요. 무료 체험 크레딧으로 Rakazo를 먼저 사용해 본 다음, AI를 연결하거나 크레딧을 추가로 구매할 수도 있습니다."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18766,6 +18808,10 @@ msgstr "이 창을 닫아도 됩니다."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "최대 {MAX_SIGNED_IN_ACCOUNTS}개 계정에 로그인된 상태를 유지할 수 있습니다. 계정을 더 추가하면 가장 오래전에 사용한 계정에서 로그아웃됩니다."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "보유한 크레딧으로 Rakazo를 체험할 수 있습니다. 크레딧을 모두 사용하면 자체 AI를 연결하거나 크레딧을 추가로 구매하세요."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"

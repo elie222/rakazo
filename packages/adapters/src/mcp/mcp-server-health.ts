@@ -18,16 +18,27 @@ export function needsMcpOAuthClient(error: unknown, depth = 0): boolean {
   return needsMcpOAuthClient(error.cause, depth + 1);
 }
 
-export type FailedOAuthRequest = { href: string; method: string; status: number };
+export type FailedOAuthRequest = {
+  href: string;
+  method: string;
+  status: number;
+  registrationUnavailable?: boolean;
+};
 
 /** Whether the authorization server turned away our client registration as not allowed
- * (401 or 403 at its registration endpoint): it accepts only clients registered with it
+ * (401, 403 or an explicit registration refusal): it accepts only clients registered with it
  * out of band, so the user must enter one. */
 export function refusedRegistration(
   failed: FailedOAuthRequest | undefined,
   discovery: OAuthDiscoveryState | undefined,
 ): boolean {
-  if (failed?.method !== "POST" || (failed.status !== 401 && failed.status !== 403)) return false;
+  if (
+    failed?.method !== "POST" ||
+    (failed.status !== 401 &&
+      failed.status !== 403 &&
+      !(failed.status === 400 && failed.registrationUnavailable))
+  )
+    return false;
   const endpoint = discovery?.authorizationServerMetadata?.registration_endpoint;
   return endpoint !== undefined && new URL(endpoint).href === failed.href;
 }

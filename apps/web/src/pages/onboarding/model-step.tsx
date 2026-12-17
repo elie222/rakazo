@@ -47,6 +47,8 @@ export function ModelStep({
     compatibleKeyRequired,
     chooseProvider,
     credits,
+    starterCredits,
+    continueWithCredits,
     endpointPreset,
     error,
     funding,
@@ -90,6 +92,14 @@ export function ModelStep({
       <h1 className="text-display font-medium text-foreground">
         <Trans>Connect a model</Trans>
       </h1>
+      {starterCredits ? (
+        <p className="mt-3 text-body text-muted-foreground">
+          <Trans>
+            Use your own AI account or API key. You can also try Rakazo with free starter credits,
+            then connect your AI or buy more credits.
+          </Trans>
+        </p>
+      ) : null}
       {onRetryCatalog ? (
         <Notice tone="error" className="mt-8">
           <Trans>Could not load models.</Trans>{" "}
@@ -316,7 +326,7 @@ export function ModelStep({
       <Button
         className="mt-6"
         disabled={funding.pending || (credits ? !offerCredits : !canSaveModel)}
-        onClick={() => (credits ? funding.run(undefined) : saveModel())}
+        onClick={() => (credits ? continueWithCredits() : saveModel())}
       >
         {credits && needsPlan ? <Trans>Subscribe</Trans> : <Trans>Continue</Trans>}
       </Button>
