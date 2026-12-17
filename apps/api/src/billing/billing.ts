@@ -88,7 +88,7 @@ import { createPartnerSales } from "./partner-sales.js";
 import { schedulePlanStartEmails } from "./plan-start-emails.js";
 import { createReferrals } from "./referrals.js";
 import { createSeatReconciliation } from "./seat-count.js";
-import { createStoreBilling } from "./store-billing.js";
+import { createStoreBilling, storeCheckoutOpen } from "./store-billing.js";
 import { trialOutcome } from "./trial-outcome.js";
 
 export { TRIAL_DAYS };
@@ -427,10 +427,7 @@ export function createBillingService(deps: {
         if (await organizationBeingDeleted(account.organizationId))
           throw new ORPCError("CONFLICT", { message: "Organization is being deleted" });
         const latest = await billingAccountForOrganization(prisma, account.organizationId);
-        if (
-          latest?.storePurchaseToken ||
-          (latest?.storeCheckoutUntil && latest.storeCheckoutUntil > new Date())
-        )
+        if (latest && (latest.storePurchaseToken || storeCheckoutOpen(latest)))
           throw new ClientError("CONFLICT", "Finish managing your subscription in the app store.");
         return withLiveCustomer(actor, account, (customerId) => call(customerId, underLease));
       },

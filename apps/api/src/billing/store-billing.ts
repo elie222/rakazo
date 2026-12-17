@@ -18,6 +18,10 @@ import {
 } from "@rakazo/db";
 import { withCheckoutLease } from "./checkout-lease.js";
 
+export function storeCheckoutOpen(account: BillingAccount): boolean {
+  return account.storeCheckoutUntil !== null && account.storeCheckoutUntil > new Date();
+}
+
 export function createStoreBilling(deps: {
   prisma: PrismaClient;
   activatePlan: (previous: BillingAccount, live: BillingSubscriptionSnapshot) => Promise<void>;
@@ -110,6 +114,7 @@ export function createStoreBilling(deps: {
         if ((await managedOrganization(actor)).organizationId !== organizationId)
           throw new ClientError("FORBIDDEN", "Open billing again.");
         const account = await billingAccountFor(actor, organizationId);
+        const retrying = storeCheckoutOpen(account);
         await creditAccount(prisma, organizationId);
         await provider.expireOpenCheckouts(account.customerId);
         await sync(account.customerId);
@@ -121,6 +126,8 @@ export function createStoreBilling(deps: {
             needsBillingPortal(latest.status)
           )
             throw new ClientError("CONFLICT", "Manage your existing subscription in Billing.");
+          // A retry keeps the original deadline, even if it passed during the provider sync.
+          if (retrying && latest.storeAccountId) return { accountId: latest.storeAccountId };
           const accountId = latest.storeAccountId ?? randomUUID();
           await tx.billingAccount.update({
             where: { organizationId },

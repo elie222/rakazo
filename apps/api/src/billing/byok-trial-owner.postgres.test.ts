@@ -100,8 +100,7 @@ dbTests("own-key trial across organizations", () => {
     return owner;
   }
 
-  it("grants only one simultaneous Play trial per owner and still accepts paid access", async () => {
-    const { first, second } = await ownerWith("play");
+  function playBilling() {
     const play = new GooglePlayEmulator();
     const billing = createBillingService({
       prisma,
@@ -109,6 +108,30 @@ dbTests("own-key trial across organizations", () => {
       store: new GooglePlayBillingProvider(play.config()),
       webOrigin: "https://example.test",
     });
+    return { billing, play };
+  }
+
+  it("keeps the original Play checkout deadline on retry and releases web checkout at expiry", async () => {
+    const {
+      first: { actor, organizationId },
+    } = await ownerWith("play-retry");
+    const { billing } = playBilling();
+    const start = await billing.startStorePurchase(actor);
+    const deadline = new Date(Date.now() + 60_000);
+    const where = { organizationId };
+    await prisma.billingAccount.update({ where, data: { storeCheckoutUntil: deadline } });
+    await expect(billing.startStorePurchase(actor)).resolves.toEqual(start);
+    await expect(billingAccountForOrganization(prisma, organizationId)).resolves.toMatchObject({
+      storeCheckoutUntil: deadline,
+    });
+    await expect(billing.checkout(actor)).rejects.toThrow(/app store/);
+    await prisma.billingAccount.update({ where, data: { storeCheckoutUntil: new Date(0) } });
+    await expect(billing.checkout(actor)).resolves.toMatchObject({ url: expect.any(String) });
+  });
+
+  it("grants only one simultaneous Play trial per owner and still accepts paid access", async () => {
+    const { first, second } = await ownerWith("play");
+    const { billing, play } = playBilling();
     const purchases = [first, second].map(({ actor }, index) => ({
       actor,
       token: `purchase-${index}`,
