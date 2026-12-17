@@ -250,6 +250,7 @@ export type LifecycleEmailKind = z.infer<typeof LifecycleEmailKind>;
 
 export const AnalyticsEvent = z.discriminatedUnion("name", [
   SignupAttribution.extend({ name: z.literal("account_created") }).strict(),
+  z.object({ name: z.literal("trial_model_picker_assigned") }).strict(),
   z.object({ name: z.literal("signed_in") }).strict(),
   z.object({ name: DesktopSsoEvent }).strict(),
   AnalyticsVoiceTimingInput.extend({ name: z.literal("voice_timing") }),

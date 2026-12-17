@@ -25,6 +25,21 @@ describe("experiments", () => {
     });
   });
 
+  it("links trial enrollment to connection attempts and successes without enrolling at signup", () => {
+    const capture = vi.fn();
+    const experiments = createExperiments("trial-model-picker");
+    const tagged = addExperimentTags(
+      { capture, setPersonProperties: vi.fn(), flush: async () => {} },
+      experiments,
+    );
+    const tags = experiments.tags("trial-model-picker", "user-1");
+    tagged?.capture("user-1", { name: "account_created", surface: "web" });
+    tagged?.capture("user-1", { name: "trial_model_picker_assigned" });
+    tagged?.capture("user-1", { name: "model_connect_started", method: "oauth" });
+    tagged?.capture("user-1", { name: "model_connected", method: "oauth" });
+    expect(capture.mock.calls.map((call) => call[3])).toEqual([undefined, tags, tags, tags]);
+  });
+
   it("links mobile signup and return messages even when reply mode is the only test", () => {
     const capture = vi.fn();
     const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => {} };

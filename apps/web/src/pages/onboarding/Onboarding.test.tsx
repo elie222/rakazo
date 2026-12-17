@@ -249,37 +249,51 @@ it("offers a retry when the model list fails to load", async () => {
   expect(button("Try again")).toBeUndefined();
 });
 
-it("uses starter credits without switching plans or opening checkout", async () => {
-  vi.clearAllMocks();
-  vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
-  const root = mountRoot();
-  await act(async () =>
-    root.render(
-      <MemoryRouter initialEntries={["/onboarding"]}>
-        <Routes>
-          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-        </Routes>
-      </MemoryRouter>,
-    ),
-  );
-  await act(async () =>
-    account.resolve({
-      needsModel: false,
-      starterCredits: true,
-      needsSignupSurvey: false,
-      billingEnabled: true,
-    }),
-  );
-  for (const label of ["Rakazo credits", "Continue"])
+it.each([false, true])(
+  "uses starter credits without checkout (classic picker %s)",
+  async (classicModelPicker) => {
+    vi.clearAllMocks();
+    vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
+    const root = mountRoot();
     await act(async () =>
-      [...document.querySelectorAll("button")]
-        .find((button) => button.textContent === label)!
-        .click(),
+      root.render(
+        <MemoryRouter initialEntries={["/onboarding"]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          </Routes>
+        </MemoryRouter>,
+      ),
     );
-  expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
-  expect(rpc.billing.selectFunding).not.toHaveBeenCalled();
-  expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
-});
+    await act(async () =>
+      account.resolve({
+        needsModel: false,
+        starterCredits: true,
+        classicModelPicker,
+        needsSignupSurvey: false,
+        billingEnabled: true,
+      }),
+    );
+    if (classicModelPicker) {
+      await act(async () =>
+        document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click(),
+      );
+      await act(async () =>
+        [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+          .find((option) => option.textContent === "Rakazo credits")!
+          .click(),
+      );
+    }
+    for (const label of classicModelPicker ? ["Continue"] : ["Rakazo credits", "Continue"])
+      await act(async () =>
+        [...document.querySelectorAll("button")]
+          .find((button) => button.textContent === label)!
+          .click(),
+      );
+    expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
+    expect(rpc.billing.selectFunding).not.toHaveBeenCalled();
+    expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   [0, 0],
