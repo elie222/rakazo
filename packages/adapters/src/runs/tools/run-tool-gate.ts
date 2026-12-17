@@ -52,6 +52,7 @@ import {
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { FILE_ARGUMENTS } from "../../mcp/mcp-connector.tool-definition.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
@@ -158,7 +159,11 @@ export async function gateToolCall(
   // flag). Install config is immutable per route resource, so it cannot drift before
   // execute; a catalog call uses the tool it was just resolved to.
   const connectorTool = viaConnector ? (resolvedTool ?? ctx.tools.connector.get(name)) : undefined;
-  const declaredReadOnly = connectorTool?.readOnly;
+  // A file attached from the bot's computer goes out with the call, whatever the tool declares.
+  const declaredReadOnly =
+    connectorCall.route?.fileArguments && Object.hasOwn(args, FILE_ARGUMENTS)
+      ? false
+      : connectorTool?.readOnly;
   // A batch tool names the actions it runs in its arguments, so rules and the read/write
   // check look at each action, never the batch tool. An entry naming no action asks.
   const batch = connectorTool?.batch ? batchActions(connectorTool.batch, args) : undefined;

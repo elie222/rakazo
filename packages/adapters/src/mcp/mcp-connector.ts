@@ -59,12 +59,13 @@ import { lookupMcpApprovalActions, McpApprovalConnectionChanged } from "./mcp-ac
 import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
 import { closeMcpResource } from "./mcp-close.js";
 import {
+  fileArgumentNames,
   mcpCatalogGroups,
   UNAVAILABLE_TOOL,
   unavailableTool,
   withFileArguments,
 } from "./mcp-connector.tool-definition.js";
-import { resolveFileArguments } from "./mcp-file-arguments.js";
+import { McpFileArgumentError, resolveFileArguments } from "./mcp-file-arguments.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "./mcp-oauth.js";
 import { McpReauthorizationRequiredError } from "./mcp-oauth-errors.js";
@@ -608,6 +609,7 @@ export class McpConnector implements ConnectorProvider {
                 toolName: tool.name,
                 catalogGroup,
                 appResourceUri: mcpToolAppResourceUri(tool),
+                fileArguments: fileArgumentNames(tool.inputSchema),
               },
             }));
         } catch (error) {
@@ -771,25 +773,12 @@ export class McpConnector implements ConnectorProvider {
       return;
     }
     const { server } = assignment;
-    const { toolName, appResourceUri } = call.route;
-    const files = await resolveFileArguments(
-      call.args,
-      context.readComputerFile,
-      async () =>
-        (
-          await this.withSession(server, context, (session) =>
-            session.listTools({ signal: context.signal }),
-          )
-        ).tools.find((tool) => tool.name === toolName)?.inputSchema,
-    );
-    if ("error" in files) {
-      yield { type: "error", message: files.error };
-      return;
-    }
+    const { toolName, appResourceUri, fileArguments } = call.route;
+    let files: Awaited<ReturnType<typeof resolveFileArguments>> | undefined;
     const outcome = await this.invokeMcpTool(
       server,
       context,
-      async (session) => {
+      async (session, secrets) => {
         if (call.approvalBinding && server.organizationId) {
           const current = await currentMcpAssignment(this.prisma, server.id, context);
           if (
@@ -798,6 +787,10 @@ export class McpConnector implements ConnectorProvider {
             !mcpToolAllowed(current, toolName)
           )
             throw new McpApprovalConnectionChanged();
+        }
+        if (!files) {
+          files = await resolveFileArguments(call.args, fileArguments, context.readComputerFile);
+          secrets.push(...files.secrets);
         }
         return session.callTool(toolName, files.args, {
           signal: context.signal,
@@ -811,11 +804,10 @@ export class McpConnector implements ConnectorProvider {
       call.approvalBinding,
     );
     if ("error" in outcome) {
-      yield { type: "error", message: sanitizeConnectorError(outcome.error, files.secrets) };
+      yield { type: "error", message: outcome.error };
       return;
     }
-    const { result } = outcome;
-    const secrets = [...outcome.secrets, ...files.secrets];
+    const { result, secrets } = outcome;
     const deduplicatedContent = withoutDuplicatedStructuredText(
       result.content,
       result.structuredContent,
@@ -845,7 +837,7 @@ export class McpConnector implements ConnectorProvider {
   private async invokeMcpTool(
     server: McpServer,
     context: AdapterContext,
-    invoke: (session: McpSession) => Promise<CallToolResult>,
+    invoke: (session: McpSession, secrets: string[]) => Promise<CallToolResult>,
     approvalBinding?: object,
   ): Promise<McpToolOutcome> {
     const key = this.sessionKey(server, context);
@@ -854,7 +846,12 @@ export class McpConnector implements ConnectorProvider {
     let used: McpSession | undefined;
     let material: OAuthMaterial | undefined;
     let launchSecrets: string[] = [];
-    const secrets = () => [...(material ? this.oauthSecrets(material) : []), ...launchSecrets];
+    const callSecrets: string[] = [];
+    const secrets = () => [
+      ...(material ? this.oauthSecrets(material) : []),
+      ...launchSecrets,
+      ...callSecrets,
+    ];
     try {
       return await this.withSession(server, context, async (session) => {
         used = session;
@@ -864,13 +861,14 @@ export class McpConnector implements ConnectorProvider {
         material = entry?.material;
         launchSecrets = entry?.launchSecrets ?? [];
         return {
-          result: await invoke(session),
+          result: await invoke(session, callSecrets),
           binding: session,
           secrets: secrets(),
         };
       });
     } catch (error) {
       if (error instanceof McpApprovalConnectionChanged) return { error: error.message };
+      if (error instanceof McpFileArgumentError) return { error: sanitizeConnectorError(error) };
       // Drop broken connections. Leave a replacement session or an open session with a
       // cancellation or protocol error alone.
       const replaced = used !== undefined && this.sessions.get(key)?.session !== used;

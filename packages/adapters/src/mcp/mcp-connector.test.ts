@@ -4933,22 +4933,24 @@ it("refuses dispatch when an organization connection changes during session sele
       ...assignment,
       server: { ...assignment.server, endpoint: "https://changed.example.test/mcp", revision: 2 },
     });
+    const readComputerFile = vi.fn();
     const events = [];
     for await (const event of connector.execute(
       {
         tool: wrapper.name,
-        route: wrapper.route,
-        args: { calls: { path, input: {} } },
+        route: { ...wrapper.route!, fileArguments: ["note"] },
+        args: { calls: { path, input: {} }, note: "note.txt", rakazo_file_arguments: ["note"] },
         executionId: "dispatch",
         approvalBinding,
       },
-      context,
+      { ...context, readComputerFile },
     ))
       events.push(event);
     expect(events).toEqual([
       { type: "error", message: "MCP connection changed before the call could run" },
     ]);
     expect(toolResult).not.toHaveBeenCalled();
+    expect(readComputerFile).not.toHaveBeenCalled();
   } finally {
     await connector.close();
   }
@@ -5271,11 +5273,13 @@ describe("MCP file arguments", () => {
           inputSchema: {
             type: "object",
             properties: { path: { type: "string" }, content: { type: "string" } },
+            required: ["path", "content"],
           },
         },
       ],
       toolResult: (_name: string | undefined, args: unknown) => {
         seen.push(args);
+        if (seen.length > 1) throw new Error(`${"x".repeat(1_990)} ${JSON.stringify(args)}`);
         return { content: [{ type: "text", text: JSON.stringify(args) }] };
       },
     };
@@ -5306,12 +5310,16 @@ describe("MCP file arguments", () => {
     expect(Object.keys((tool!.inputSchema as { properties: object }).properties)).toContain(
       "rakazo_file_arguments",
     );
+    const args = { path: "/a.pdf", content: "invoice.pdf", rakazo_file_arguments: ["content"] };
+    await expect(
+      connector.resolveCall({ tool: tool!.name, args, executionId: "check" }, contextWith()),
+    ).resolves.toMatchObject({ call: { args } });
     const content = Buffer.from("invoice bytes that are long enough to redact");
     const encoded = content.toString("base64");
     const run = async (readComputerFile: () => Promise<unknown>) => {
       const call = {
         tool: tool!.name,
-        args: { path: "/a.pdf", rakazo_file_arguments: { content: "invoice.pdf" } },
+        args,
         executionId: "file",
         route: tool!.route,
       };
@@ -5324,10 +5332,7 @@ describe("MCP file arguments", () => {
     const sent = await run(async () => ({ name: "invoice.pdf", mimeType: "", content }));
     expect(seen).toEqual([{ path: "/a.pdf", content: encoded }]);
     expect(JSON.stringify(sent.events)).not.toContain(encoded);
-    expect(sent.call.args).toEqual({
-      path: "/a.pdf",
-      rakazo_file_arguments: { content: "invoice.pdf" },
-    });
+    expect(sent.call.args).toEqual(args);
 
     const missing = await run(async () => {
       throw new Error("invoice.pdf was not found on your computer or could not be read");
@@ -5336,6 +5341,11 @@ describe("MCP file arguments", () => {
       { type: "error", message: expect.stringContaining("invoice.pdf") },
     ]);
     expect(seen).toHaveLength(1);
+
+    const failed = await run(async () => ({ name: "invoice.pdf", mimeType: "", content }));
+    expect(seen).toHaveLength(2);
+    expect(failed.events).toMatchObject([{ type: "error" }]);
+    expect(JSON.stringify(failed.events)).not.toContain(encoded.slice(0, 8));
     await connector.close();
   });
 });

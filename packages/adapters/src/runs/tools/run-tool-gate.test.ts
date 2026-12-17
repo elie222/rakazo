@@ -265,6 +265,64 @@ describe("MCP resume explicit approval", () => {
   );
 });
 
+it.each([
+  [false, "allow"],
+  [true, "ask"],
+])(
+  "lets a trusted MCP read run, but asks when it attaches a computer file (attached: %s)",
+  async (attached, plan) => {
+    plans.length = 0;
+    const name = "mcp__docs__search";
+    const args = {
+      query: "invoices",
+      ...(attached && { rakazo_file_arguments: ["query"] }),
+    };
+    const executionId = JSON.stringify(["pi-tool", "main", "call-search"]);
+    const route = {
+      connectorId: "mcp",
+      resourceId: "server-1",
+      toolName: "search",
+      fileArguments: ["query"],
+    };
+    const request = {
+      name,
+      args,
+      executionId,
+      connectorCall: { tool: name, args, executionId, route },
+      effectRequest: args,
+      resolvedTool: {
+        name,
+        description: "Search",
+        inputSchema: { type: "object" },
+        readOnly: true,
+      },
+    } as unknown as ToolRequest;
+    const ctx = {
+      deps: { prisma: {} },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: {
+        tainted: false,
+        earlierAttempt: Promise.resolve(false),
+        effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
+      },
+      trust: {
+        loadApprovalRules: async () => [],
+        receivedOutsideMessage: async () => false,
+        loadTrustedConnectors: async () => new Set(["mcp:server-1"]),
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+    await gateToolCall(ctx as never, request, undefined).catch(() => undefined);
+    expect(plans).toEqual([plan]);
+  },
+);
+
 it("pauses a scoped batch when action verification is interrupted", async () => {
   const controller = new AbortController();
   const name = "mcp__notes__call";

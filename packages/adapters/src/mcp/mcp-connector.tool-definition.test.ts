@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { MAX_GROUP_LENGTH } from "../tools/lazy-tool-catalog.tool-definition.js";
 import {
   FILE_ARGUMENTS,
+  fileArgumentNames,
   mcpCatalogGroup,
   mcpCatalogGroups,
   unavailableTool,
@@ -86,4 +87,16 @@ it("offers file attachment only on a tool with a string argument, and never over
   expect(withFileArguments({ type: "object" })).toEqual({ type: "object" });
   const own = { type: "object" as const, properties: { [FILE_ARGUMENTS]: { type: "string" } } };
   expect(withFileArguments(own)).toBe(own);
+});
+
+it("lets the model name only the tool's string arguments", () => {
+  const schema = {
+    type: "object" as const,
+    properties: { content: { type: "string" }, count: { type: "number" } },
+    required: ["content", "count"],
+  };
+  expect(fileArgumentNames(schema)).toEqual(["content"]);
+  const offered = withFileArguments(schema);
+  expect(offered.required).toEqual(["content", "count"]);
+  expect(offered.properties?.[FILE_ARGUMENTS]).toMatchObject({ items: { enum: ["content"] } });
 });

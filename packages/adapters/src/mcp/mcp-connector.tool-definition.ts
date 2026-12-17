@@ -65,32 +65,30 @@ export function unavailableTool(
   };
 }
 
-/** Argument through which the model attaches a file from its computer to a string argument. */
+/** Argument through which the model marks string arguments that hold a file from its computer. */
 export const FILE_ARGUMENTS = "rakazo_file_arguments";
 
-/** Whether a tool carries the file argument: it has a string argument and no argument of that name. */
-export function offersFileArguments(schema: Tool["inputSchema"]): boolean {
+/** The string arguments a file can be attached to, unless the tool has an argument of that name. */
+export function fileArgumentNames(schema: Tool["inputSchema"]): string[] | undefined {
   const properties = schema.properties as Record<string, { type?: unknown }> | undefined;
-  return (
-    !!properties &&
-    !(FILE_ARGUMENTS in properties) &&
-    Object.values(properties).some((property) => property?.type === "string")
-  );
+  if (!properties || FILE_ARGUMENTS in properties) return undefined;
+  const names = Object.keys(properties).filter((name) => properties[name]?.type === "string");
+  return names.length > 0 ? names : undefined;
 }
 
-/** Offers file attachment on a tool that has a string argument to carry one. */
+/** Offers file attachment on a tool's string arguments: the model sets one to a file's path. */
 export function withFileArguments(schema: Tool["inputSchema"]): Tool["inputSchema"] {
-  if (!offersFileArguments(schema)) return schema;
-  const properties = schema.properties as Record<string, unknown>;
+  const names = fileArgumentNames(schema);
+  if (!names) return schema;
   return {
     ...schema,
     properties: {
-      ...properties,
+      ...schema.properties,
       [FILE_ARGUMENTS]: {
-        type: "object",
+        type: "array",
         description:
-          "Optional. Maps a string argument's name to the path of a file on your computer. The file's base64 is sent as that argument, so do not also set it.",
-        additionalProperties: { type: "string" },
+          "Optional. Names the string arguments you set to the path of a file on your computer. Each file's base64 is sent in place of its path.",
+        items: { type: "string", enum: names },
       },
     },
   };
