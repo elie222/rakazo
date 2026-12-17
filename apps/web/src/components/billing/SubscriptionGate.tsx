@@ -30,12 +30,11 @@ type GateState =
   | { kind: "open"; status?: BillingStatus; client?: RpcClient }
   | { kind: "paywall"; status: BillingStatus; client: RpcClient };
 
-const BillingContext = createContext<{ status: BillingStatus | null; showPlans: () => void }>({
+const BillingContext = createContext<{ status: BillingStatus | null; client?: RpcClient }>({
   status: null,
-  showPlans: () => undefined,
 });
 
-/** The latest billing status (`null` when the deployment does not bill) and the plan choice. */
+/** The latest billing status (`null` when the deployment does not bill) and its space-bound client. */
 export function useBilling() {
   return useContext(BillingContext);
 }
@@ -183,9 +182,7 @@ export function SubscriptionGate({
     );
   }
   return (
-    <BillingContext.Provider
-      value={{ status: state.status ?? null, showPlans: () => setPlansOpen(true) }}
-    >
+    <BillingContext.Provider value={{ status: state.status ?? null, client: state.client }}>
       {children}
       {state.status && state.client ? (
         // Over the app rather than replacing it, so closing keeps its state.
