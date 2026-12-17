@@ -1862,10 +1862,6 @@ msgstr "Обмін даними з AI"
 msgid "AI included"
 msgstr "AI включено"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "AI включено в Rakazo"
-
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "AI-моделі"
@@ -17610,6 +17606,10 @@ msgstr "Спробуйте ще раз."
 msgid "Try it"
 msgstr "Спробувати"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Спробувати з кредитами Rakazo"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "Вівторок"
@@ -18078,6 +18078,10 @@ msgstr "Використовуйте ботів зі скриптів та ін�
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Використовуйте підписку ChatGPT або Claude, додайте ключ API чи купіть кредити на AI."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "Використовуйте власний обліковий запис AI або ключ API. Також можна спробувати Rakazo з безкоштовними стартовими кредитами, а потім під'єднати свій AI або придбати більше кредитів."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18770,6 +18774,10 @@ msgstr "Можете закрити це вікно."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "Ви можете залишатися в системі щонайбільше в {MAX_SIGNED_IN_ACCOUNTS} облікових записах. Якщо додати ще один, буде виконано вихід з того, яким ви користувалися найдавніше."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "Ви можете спробувати Rakazo за свої кредити. Коли вони закінчаться, під'єднайте власний AI або придбайте більше кредитів."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"
