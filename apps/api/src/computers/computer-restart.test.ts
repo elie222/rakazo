@@ -5,6 +5,7 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import {
+  EXECUTION_LEASE_MS,
   expireComputerControl,
   FakeSandboxProvider,
   InMemoryJobQueue,
@@ -66,6 +67,9 @@ async function harness(
     controlUserId: seed.controlUserId ?? null,
     maintenanceId: null,
     screenGeneration: 1,
+    controlFence: 0,
+    homeRevision: "empty",
+    diskDismissedPercent: null as number | null,
     updatedAt: new Date(),
   };
   const matches = (where: Record<string, unknown>) => {
@@ -77,6 +81,7 @@ async function harness(
       "kind",
       "updatedAt",
       "maintenanceId",
+      "controlFence",
       "controlHolder",
       "controlLeaseId",
       "controlLeaseExpiresAt",
@@ -92,6 +97,10 @@ async function harness(
         if (typed.equals !== undefined && typed.equals !== row.state) return false;
       } else if (expected instanceof Date) {
         if (!(actual instanceof Date) || actual.getTime() !== expected.getTime()) return false;
+      } else if (key === "updatedAt" && expected && typeof expected === "object") {
+        const range = expected as { gte?: Date; lt?: Date };
+        if (range.gte && row.updatedAt < range.gte) return false;
+        if (range.lt && row.updatedAt >= range.lt) return false;
       } else if (expected === null) {
         if (actual !== null && actual !== undefined) return false;
       } else if (actual !== expected) {
@@ -141,7 +150,9 @@ async function harness(
           // Prisma's @updatedAt moves the stamp on every write unless the caller set it.
           const nextUpdatedAt =
             "updatedAt" in data ? data.updatedAt : new Date(row.updatedAt.getTime() + 1);
-          Object.assign(row, data, { updatedAt: nextUpdatedAt });
+          const fence = data.controlFence as { increment?: number } | undefined;
+          const controlFence = row.controlFence + (fence?.increment ?? 0);
+          Object.assign(row, data, { controlFence, updatedAt: nextUpdatedAt });
           return { count: 1 };
         },
       ),
@@ -420,7 +431,11 @@ it("does not roll back a newer restart claim when the stop is refused", async ()
   let newerStamp: Date | undefined;
   vi.spyOn(sandbox, "stop").mockImplementation(async () => {
     newerStamp = new Date(row.updatedAt.getTime() + 1_000);
-    Object.assign(row, { state: "suspending", updatedAt: newerStamp });
+    Object.assign(row, {
+      state: "suspending",
+      updatedAt: newerStamp,
+      controlFence: row.controlFence + 1,
+    });
     throw new Error("provider refused stop");
   });
   const response = await restart(deps);
@@ -429,6 +444,77 @@ it("does not roll back a newer restart claim when the stop is refused", async ()
   expect(row.state).toBe("suspending");
   expect(row.updatedAt.getTime()).toBe(newerStamp!.getTime());
 });
+
+it("restores a claim whose stamp advanced through metadata writes before the stop is refused", async () => {
+  const originalExpiry = new Date(Date.now() + 60_000);
+  const { prisma, sandbox, provisioned, row, deps } = await harness({
+    state: "running",
+    providerRef: null,
+    controlHolder: "user",
+    controlLeaseId: "lease-1",
+    controlLeaseExpiresAt: originalExpiry,
+    controlBotId: "bot",
+    controlUserId: "user",
+  });
+  row.providerRef = provisioned.providerRef;
+  const originalStamp = row.updatedAt;
+  let advancedStamp: Date | undefined;
+  vi.spyOn(sandbox, "stop").mockImplementation(async () => {
+    const written = await prisma.computer.updateMany({
+      where: { id: "computer", state: "suspending", controlFence: 1 },
+      data: { homeRevision: "rev-during-stop", diskDismissedPercent: 82 },
+    });
+    expect(written.count).toBe(1);
+    advancedStamp = row.updatedAt;
+    throw new Error("provider refused stop");
+  });
+  const response = await restart(deps);
+  expect(response.status).not.toBe(200);
+  expect(advancedStamp!.getTime()).toBeGreaterThan(originalStamp.getTime());
+  expect(row.state).toBe("running");
+  expect(row.updatedAt.getTime()).toBe(originalStamp.getTime());
+  expect(row.controlHolder).toBe("user");
+  expect(row.controlLeaseId).toBe("lease-1");
+  expect(row.controlLeaseExpiresAt?.getTime()).toBe(originalExpiry.getTime());
+  expect(row.controlBotId).toBe("bot");
+  expect(row.controlUserId).toBe("user");
+  expect(row.homeRevision).toBe("rev-during-stop");
+  expect(row.diskDismissedPercent).toBe(82);
+  expect(sandbox.boxes.get(row.providerRef!)?.running).toBe(true);
+});
+
+it.each([
+  { when: "half a lease", offset: EXECUTION_LEASE_MS / 2 },
+  { when: "a full lease", offset: EXECUTION_LEASE_MS },
+])(
+  "refuses to finish a restart whose claim stamp moved $when during the stop",
+  async ({ offset }) => {
+    const { prisma, sandbox, provisioned, row, deps } = await harness({
+      state: "running",
+      providerRef: null,
+    });
+    row.providerRef = provisioned.providerRef;
+    const provision = vi.spyOn(sandbox, "provision");
+    const realStop = sandbox.stop.bind(sandbox);
+    let movedStamp: Date | undefined;
+    vi.spyOn(sandbox, "stop").mockImplementation(async (ref, ctx) => {
+      movedStamp = new Date(row.updatedAt.getTime() + offset);
+      const moved = await prisma.computer.updateMany({
+        where: { id: "computer", state: "suspending", controlFence: 1 },
+        data: { updatedAt: movedStamp, homeRevision: "rev-later" },
+      });
+      expect(moved.count).toBe(1);
+      return realStop(ref, ctx);
+    });
+    const response = await restart(deps);
+    expect(response.status).toBe(409);
+    expect(provision).not.toHaveBeenCalled();
+    expect(row.state).toBe("suspending");
+    expect(row.updatedAt.getTime()).toBe(movedStamp!.getTime());
+    expect(row.homeRevision).toBe("rev-later");
+    expect(sandbox.boxes.get(row.providerRef!)?.running).toBe(false);
+  },
+);
 
 it("restores a running computer and idle sleep when the provider refuses the stop", async () => {
   const { sandbox, provisioned, row, deps } = await harness({

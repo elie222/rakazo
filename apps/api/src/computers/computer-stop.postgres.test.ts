@@ -393,7 +393,11 @@ describePostgres("computer stop (PostgreSQL)", () => {
       newerStamp = new Date(claimed.updatedAt.getTime() + 1_000);
       await system.computer.update({
         where: { id: computer.id },
-        data: { state: "suspending", updatedAt: newerStamp },
+        data: {
+          state: "suspending",
+          updatedAt: newerStamp,
+          controlFence: { increment: 1 },
+        },
       });
     };
 
@@ -408,8 +412,35 @@ describePostgres("computer stop (PostgreSQL)", () => {
       state: "suspending",
       kind: before.kind,
       providerRef: before.providerRef,
+      controlFence: before.controlFence + 2,
     });
     expect(after.updatedAt.getTime()).toBe(newerStamp!.getTime());
+  });
+
+  it("finishes Restart when metadata writes advance the computer stamp during the provider stop", async () => {
+    const { computer, sandbox, restart } = await runningComputer();
+    const provision = vi.spyOn(sandbox, "provision");
+    sandbox.onStop = async () => {
+      const claimed = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+      expect(claimed.state).toBe("suspending");
+      // Model the stamp from a concurrent workspace save without relying on wall-clock timing.
+      await system.computer.update({
+        where: { id: computer.id },
+        data: {
+          homeRevision: "rev-during-stop",
+          updatedAt: new Date(claimed.updatedAt.getTime() + 1_000),
+        },
+      });
+    };
+
+    expect(await restart()).toBe(200);
+    expect(sandbox.stopped).toHaveBeenCalledOnce();
+    expect(provision).toHaveBeenCalled();
+    const after = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    expect(after).toMatchObject({
+      state: "running",
+      homeRevision: "rev-during-stop",
+    });
   });
 
   it("refuses Restart before changing state, leases or the provider for a memory-preserving kind", async () => {

@@ -2,6 +2,7 @@ import { computerControlExpireJobKey } from "@rakazo/adapter-kit";
 import {
   assertComputerStartAllowance,
   ComputerBusyError,
+  EXECUTION_LEASE_MS,
   endTeachingWithLease,
   hasLiveForeignRunLease,
   isAbandonedLifecycleClaim,
@@ -105,6 +106,7 @@ export async function restartComputer(
   }
   const previousState = computer.state;
   const previousStamp = computer.updatedAt;
+  const previousFence = computer.controlFence;
   const previousControl = {
     controlHolder: computer.controlHolder,
     controlLeaseId: computer.controlLeaseId,
@@ -136,7 +138,8 @@ export async function restartComputer(
   await assertComputerStartAllowance(deps, computer);
   // Advance past the observed stamp so a second claim from the same read cannot also match,
   // even when the clock is still in that millisecond or behind the stored stamp.
-  const claimStamp = new Date(Math.max(now.getTime(), previousStamp.getTime() + 1));
+  const claimStamp = new Date(Math.max(Date.now(), previousStamp.getTime() + 1));
+  const parkedControl = { ...previousControl, ...controlAfterPause(controlLeaseId) };
   const claimed = await deps.prisma.computer.updateMany({
     where: {
       id: computer.id,
@@ -146,6 +149,7 @@ export async function restartComputer(
       // An update, recovery or reset reserves the computer; forcing a restart over it would
       // stop the machine out from under that operation and boot into its reservation.
       maintenanceId: null,
+      controlFence: previousFence,
       controlHolder: previousControl.controlHolder,
       controlLeaseId,
       // The bot may have moved off this computer since the read above; never stop a machine
@@ -162,24 +166,36 @@ export async function restartComputer(
     data: {
       state: "suspending",
       updatedAt: claimStamp,
+      // Advance the control fence so a later restart is distinct even at the same stamp.
+      controlFence: { increment: 1 },
       // Park any old screen control with the claim. Otherwise an ordinary expiry job for that
       // lease can clear the row (and move updatedAt) while the provider stop is running,
       // stranding the already-stopped guest behind a failed final write. Rollback restores it
       // if the stop is refused before the guest is stopped; the final write releases it.
-      ...controlAfterPause(controlLeaseId),
+      ...parkedControl,
     },
   });
   if (claimed.count !== 1) {
     throw new ClientError("CONFLICT", "Computer is busy");
   }
+  // A workspace save can advance updatedAt during the stop. Allow half a lease like idle sleep
+  // does for clock skew. The control fence distinguishes concurrent restarts within that window.
+  const ownClaim = {
+    id: computer.id,
+    state: "suspending" as const,
+    updatedAt: {
+      gte: claimStamp,
+      lt: new Date(claimStamp.getTime() + EXECUTION_LEASE_MS / 2),
+    },
+    providerRef: computer.providerRef,
+    kind: computer.kind,
+    maintenanceId: null,
+    controlFence: previousFence + 1,
+    ...parkedControl,
+  };
   const restoreClaim = () =>
     deps.prisma.computer.updateMany({
-      where: {
-        id: computer.id,
-        state: "suspending",
-        updatedAt: claimStamp,
-        maintenanceId: null,
-      },
+      where: ownClaim,
       data: {
         state: previousState,
         updatedAt: previousStamp,
@@ -229,14 +245,7 @@ export async function restartComputer(
       }
     }
     const stopped = await deps.prisma.computer.updateMany({
-      where: {
-        id: computer.id,
-        state: "suspending",
-        updatedAt: claimStamp,
-        providerRef: computer.providerRef,
-        kind: computer.kind,
-        maintenanceId: null,
-      },
+      where: ownClaim,
       // Only a provider-confirmed loss clears the reference: a normal stop keeps the machine
       // (paused, or archived by the provider), and the boot below resumes it with its latest disk
       // instead of restoring the older saved home over files the stop just archived.
