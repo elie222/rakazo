@@ -36,6 +36,7 @@ const context = {
   botId: "bot",
   signal: new AbortController().signal,
 } satisfies AdapterContext;
+const rollbackContext = { ...context, signal: expect.objectContaining({ aborted: false }) };
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -339,7 +340,7 @@ describe("computer recovery preserves live work", () => {
     ).rejects.toThrow("Computer host changed while it was starting");
     expect(stop).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: "docker", fresh: false }),
-      context,
+      rollbackContext,
     );
     expect(destroy).not.toHaveBeenCalled();
     expect(row).toMatchObject({ state: "error", providerRef: first.providerRef });
@@ -368,7 +369,10 @@ describe("computer recovery preserves live work", () => {
     );
     expect(provision).toHaveBeenCalledTimes(2);
     expect(hydrate).not.toHaveBeenCalled();
-    expect(stop).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "docker" }), context);
+    expect(stop).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "docker" }),
+      rollbackContext,
+    );
     expect(row.state).toBe("error");
   });
 

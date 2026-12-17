@@ -52,7 +52,7 @@
     "test": "vitest run --root ../.. packages/i18n/src"
   },
   "dependencies": {
-    "@lingui/core": "6.12.0",
+    "@lingui/core": "6.13.0",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*"
   },
