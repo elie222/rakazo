@@ -150,6 +150,12 @@ export function openGoogleRealtimeSession(
           return;
         }
 
+        if (
+          msg.serverContent?.modelTurn?.parts?.length ||
+          msg.serverContent?.outputTranscription?.text ||
+          msg.toolCall?.functionCalls?.length
+        )
+          meter?.started(turn);
         if (msg.usageMetadata !== undefined) meter?.record(msg.usageMetadata);
         if (msg.setupComplete !== undefined) {
           handle.markOpened();

@@ -17,6 +17,9 @@ describe("live call pricing", () => {
       responseTokensDetails: [{ modality: "AUDIO", tokenCount: 4 }],
     };
     meter.record(usage);
+    meter.started(1);
+    meter.started(1);
+    expect(meter.read()).toBeUndefined();
     meter.record(usage);
     expect(meter.read()).toMatchObject({
       estimatedMicros: 131,
@@ -57,6 +60,13 @@ describe("live call pricing", () => {
         inputImageTokens: 1,
         estimatedMicros: expected,
       });
+      meter.record("response.created", undefined, "second");
+      expect(meter.read()).toBeUndefined();
+      meter.record("response.output_audio.delta", undefined, "third");
+      meter.record("response.done", response, "second");
+      expect(meter.read()).toBeUndefined();
+      meter.record("response.done", response, "third");
+      expect(meter.read()?.outputAudioTokens).toBe(3);
       meter.record("response.done", { ...response, input_tokens: 9 });
       expect(meter.read()).toBeUndefined();
     },

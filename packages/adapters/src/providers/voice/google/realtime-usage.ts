@@ -14,9 +14,15 @@ const usage = z.object({
 });
 export function googleLiveMeter(model: string) {
   const meter = liveMeter(model);
+  let pendingTurn: number | undefined;
   return {
-    read: meter.read,
+    started(turn: number) {
+      if (pendingTurn !== undefined && pendingTurn !== turn) meter.invalidate();
+      pendingTurn = turn;
+    },
+    read: () => (pendingTurn === undefined ? meter.read() : undefined),
     record(raw: unknown) {
+      pendingTurn = undefined;
       const parsed = usage.safeParse(raw);
       if (!parsed.success) return meter.invalidate();
       const {
