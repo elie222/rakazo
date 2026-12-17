@@ -1197,8 +1197,8 @@ it("lets a one-bot Space limit a new server to that bot, and waits for the bots 
   mocks.create.mockReset();
   mocks.createForBots.mockReset().mockResolvedValue(created);
   mocks.test.mockReset().mockResolvedValue(created);
-  let releaseBots: (bots: unknown[]) => void = () => {};
-  access.bots.mockReturnValue(new Promise((resolve) => (releaseBots = resolve)));
+  const bots = deferred<unknown[]>();
+  access.bots.mockReturnValue(bots.promise);
   access.all.mockResolvedValue([]);
   const host = document.createElement("div");
   const root = createRoot(host);
@@ -1209,7 +1209,7 @@ it("lets a one-bot Space limit a new server to that bot, and waits for the bots 
     await vi.waitFor(() => expect(host.querySelector("#mcp-name")).not.toBeNull());
     // Saving now would give every bot access before the choice can be made.
     expect(addServer()?.disabled).toBe(true);
-    await act(async () => releaseBots([{ id: "bot_1", name: "Ada", color: "#F97316" }]));
+    await act(async () => bots.resolve([{ id: "bot_1", name: "Ada", color: "#F97316" }]));
     await vi.waitFor(() => expect(addServer()?.disabled).toBe(false));
     expect(host.textContent).toContain("All bots");
   } finally {
