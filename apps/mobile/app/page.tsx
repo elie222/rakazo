@@ -31,6 +31,7 @@ import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
+import { openWidgetSpace, PageWidgetButton } from "../lib/pages/page-widget";
 import {
   getLatestPage,
   offerPageReply,
@@ -48,7 +49,7 @@ type Loaded =
 
 /** A page full screen: the page itself under a close button and a share button. */
 export default function PageScreen() {
-  const { pageId } = useLocalSearchParams<{ pageId: string }>();
+  const { pageId, widgetOpen } = useLocalSearchParams<{ pageId: string; widgetOpen?: string }>();
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -89,7 +90,12 @@ export default function PageScreen() {
     // A tap on the page before it reloads is not one on the new page.
     tappedAt.current = null;
     setLoaded({ status: "loading" });
-    void getLatestPage(pageId, { refresh: true })
+    const load = async () => {
+      if (widgetOpen) await openWidgetSpace(pageId, controller.signal);
+      controller.signal.throwIfAborted();
+      return getLatestPage(pageId, { refresh: true });
+    };
+    void load()
       .then(async (page) => {
         const document = await pageDocument(
           currentApiBase(),
@@ -114,7 +120,7 @@ export default function PageScreen() {
       active = false;
       controller.abort();
     };
-  }, [pageId, theme, t, attempt]);
+  }, [pageId, widgetOpen, theme, t, attempt]);
 
   const openLink = useNativeLinkConfirm();
   // The app sees every touch on the WebView too (React Native's root handler, on iOS and Android),
@@ -265,6 +271,7 @@ export default function PageScreen() {
         />
         {loaded.status === "ready" ? (
           <View style={styles.actions}>
+            <PageWidgetButton page={loaded.page} />
             <NativeActionButton
               accessibilityLabel={t`Review page`}
               icon={{ ios: "bubble", android: "chatbubble-outline", size: 20 }}
