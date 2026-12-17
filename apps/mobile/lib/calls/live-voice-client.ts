@@ -411,6 +411,10 @@ export function startMobileLiveVoiceSession(
           audio?.flush();
           finishPlayback();
           return;
+        case "caption":
+          if (host.isActive())
+            host.onUpdate(msg.speaker === "user" ? { heard: msg.text } : { caption: msg.text });
+          return;
         case "transcript": {
           const trimmed = msg.text.trim();
           if (!host.isActive() || !trimmed) return;

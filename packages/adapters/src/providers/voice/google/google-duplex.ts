@@ -34,6 +34,7 @@ export function openGoogleDuplex(
   const flush = (id: string) => {
     const line = captions.get(id);
     captions.delete(id);
+    if (line && !line.text.trim()) request.onCaption?.(line.speaker, "");
     if (line?.text.trim())
       emit({ type: "transcript", speaker: line.speaker, text: line.text.trim() });
   };
@@ -102,7 +103,10 @@ export function openGoogleDuplex(
             return;
           case "output.transcript.delta": {
             const line = captions.get(e.transcript_id);
-            if (line && e.transcription_type === "final" && e.text) line.text += e.text;
+            if (!line || !e.text) return;
+            const preview = line.text + e.text;
+            if (e.transcription_type === "final") line.text = preview;
+            request.onCaption?.(line.speaker, preview);
             return;
           }
           case "output.transcript.stop":

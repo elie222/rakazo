@@ -61,11 +61,18 @@ describe("OpenAI realtime session", () => {
     await new Promise<void>((resolve) => http.close(() => resolve()));
   });
 
-  function open(overrides: { voiceId?: string; screen?: boolean } = {}) {
+  function open(
+    overrides: {
+      voiceId?: string;
+      screen?: boolean;
+      onCaption?: (speaker: string, text: string) => void;
+    } = {},
+  ) {
     return openOpenAIRealtimeSession(
       {
         apiKey: "sk-test",
         instructions: "Call the bank.",
+        onCaption: overrides.onCaption,
         voiceId: overrides.voiceId,
         language: "fr-FR",
         tools: [
@@ -92,6 +99,24 @@ describe("OpenAI realtime session", () => {
   async function until(predicate: () => boolean) {
     while (!predicate()) await new Promise((resolve) => setImmediate(resolve));
   }
+
+  it("previews words without saving partial replies", async () => {
+    const onCaption = vi.fn();
+    const session = await open({ onCaption });
+    const socket = sockets[0]!;
+    for (const delta of ["one", " two"])
+      socket.send(JSON.stringify({ type: "response.output_audio_transcript.delta", delta }));
+    socket.send(
+      JSON.stringify({ type: "response.output_audio_transcript.done", transcript: "one two." }),
+    );
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    expect(onCaption.mock.calls).toEqual([
+      ["agent", "one"],
+      ["agent", "one two"],
+    ]);
+    expect(events[0]).toMatchObject({ type: "transcript", text: "one two." });
+    await session.close();
+  });
 
   it("uses short pauses for live control and ignores late transcript deltas", async () => {
     const session = await open({ screen: true });

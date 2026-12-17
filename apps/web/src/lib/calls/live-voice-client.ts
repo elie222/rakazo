@@ -77,6 +77,10 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
     onPhase: (phase) => {
       if (host.isActive()) host.onUpdate({ phase });
     },
+    onCaption: (role, text) => {
+      if (host.isActive())
+        host.onUpdate(role === "user" ? { heard: text, caption: "" } : { caption: text });
+    },
     onTranscript: (role, text) => {
       const trimmed = text.trim();
       if (!host.isActive() || !trimmed) return;
@@ -115,6 +119,7 @@ interface LiveVoiceClientOptions {
   isMuted: () => boolean;
   onReady: () => void;
   onPhase: (phase: "listening" | "thinking" | "speaking") => void;
+  onCaption?: (speaker: "user" | "bot", text: string) => void;
   onTranscript: (speaker: "user" | "bot", text: string) => void;
   onReconnecting: (reconnecting: boolean) => void;
   onClosed: (reason?: {
@@ -442,6 +447,9 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         options.onHighlight?.("");
         flushPlayback();
         options.onPhase("listening");
+        return;
+      case "caption":
+        options.onCaption?.(msg.speaker, msg.text);
         return;
       case "transcript":
         if (msg.speaker === "user" && msg.text.trim()) timing?.mark("firstTranscriptMs");

@@ -150,6 +150,11 @@ describe("mobile live voice client", () => {
     fakeWs.socket.onmessage?.({ data: JSON.stringify({ type: "speech_started" }) });
     expect(fakeAudio.native.flush).toHaveBeenCalledTimes(1);
 
+    for (const text of ["Hel", "Hello"])
+      fakeWs.socket.onmessage?.({
+        data: JSON.stringify({ type: "caption", speaker: "bot", text }),
+      });
+    expect(updates.slice(-2)).toEqual([{ caption: "Hel" }, { caption: "Hello" }]);
     fakeWs.socket.onmessage?.({
       data: JSON.stringify({ type: "transcript", speaker: "bot", text: "Hello there" }),
     });

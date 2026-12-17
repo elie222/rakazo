@@ -5,6 +5,7 @@ import type {
   RealtimeAudioFormat,
   RealtimeVoiceEvent,
   RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { newClientId, settleWithTimeout } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
@@ -218,6 +219,7 @@ interface OpenAiStyleRealtimeConfig {
   };
   sessionUpdate: Record<string, unknown>;
   onEvent: (event: RealtimeVoiceEvent) => void;
+  onCaption?: RealtimeVoiceSessionRequest["onCaption"];
   signal?: AbortSignal;
 }
 
@@ -239,6 +241,8 @@ export function openOpenAiStyleRealtimeSession(
   const log = getLogger();
   const emit = (event: RealtimeVoiceEvent) => config.onEvent(event);
   let speechItem: string | undefined;
+  let inputCaption = "";
+  let outputCaption = "";
   const pendingCalls = new Set<string>();
   let needsResponse = false;
   function resetCalls() {
@@ -321,6 +325,8 @@ export function openOpenAiStyleRealtimeSession(
             responseActive = false;
             responseId = undefined;
             resetCalls();
+            inputCaption = "";
+            outputCaption = "";
             speechItem = event.item_id;
             if (config.waitForView && speechItem)
               spoken = { id: speechItem, committed: false, view: false };
@@ -332,14 +338,26 @@ export function openOpenAiStyleRealtimeSession(
               replyWhenReady(handle);
             }
             return;
+          case "response.output_audio_transcript.delta":
+          case "response.audio_transcript.delta":
+            if (!interrupted && event.delta && config.onCaption) {
+              outputCaption = (outputCaption + event.delta).slice(-4096);
+              config.onCaption("agent", outputCaption);
+            }
+            return;
           case "response.output_audio_transcript.done":
           case "response.audio_transcript.done": {
             if (interrupted) return;
+            outputCaption = "";
             const text = event.transcript?.trim();
             if (text) emit({ type: "transcript", speaker: "agent", text, ...item });
             return;
           }
           case "conversation.item.input_audio_transcription.delta":
+            if (speechItem && event.item_id === speechItem && event.delta && config.onCaption) {
+              inputCaption = (inputCaption + event.delta).slice(-4096);
+              config.onCaption("party", inputCaption);
+            }
             if (config.screen && speechItem && speechItem === event.item_id && event.delta)
               emit({ type: "speech_partial", delta: event.delta });
             return;
