@@ -144,14 +144,17 @@ callAutoLanguage.subscribe(() => {
 
 export function subscribe(watcher: () => void): () => void {
   watchers.add(watcher);
-  return () => {
-    watchers.delete(watcher);
-  };
+  return () => watchers.delete(watcher);
 }
 
 export function getSnapshot(): CallState | null {
   return state;
 }
+
+export const callClock = {
+  subscribe,
+  startedAt: (id: string) => (id === callId ? (state?.connectedAt ?? null) : null),
+};
 
 export function useCallSession(): CallState | null {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
