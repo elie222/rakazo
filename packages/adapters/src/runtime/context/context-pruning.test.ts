@@ -365,7 +365,7 @@ describe("context pruning on rebuild", () => {
     );
   });
 
-  it("drops older images a connected tool returned, as it does screenshots", () => {
+  it("preserves independent tool images within the model limit", () => {
     const toolImage = (name: string): Message => ({
       role: "toolResult",
       toolCallId: name,
@@ -382,13 +382,9 @@ describe("context pruning on rebuild", () => {
 
     const pruned = pruneComputerScreenshotContext(messages, 3);
 
-    expect(kept(pruned)).toEqual([true, false, true, true]);
-    expect(pruned[1]).toMatchObject({
-      content: [
-        { type: "text", text: "p1 preview" },
-        { type: "text", text: TOOL_IMAGE_REMOVED_NOTE },
-      ],
-    });
+    expect(kept(pruned)).toEqual([true, true, false, true]);
+    expect(pruned[1]).toBe(messages[1]);
+    expect(pruned[3]).toBe(messages[3]);
     expect(() => pruneComputerScreenshotContext(messages, 0)).toThrow("image limit is 0.");
   });
 
@@ -511,4 +507,68 @@ describe("context pruning on rebuild", () => {
       ],
     });
   });
+
+  it("retains independent visual evidence across a rebuild", () => {
+    const evidence = Array.from({ length: 20 }, (_, index): Message => ({
+      role: "toolResult",
+      toolCallId: `evidence-${index}`,
+      toolName: "mcp__example__read_image",
+      content: [
+        { type: "image", data: `image-${index}`, mimeType: "image/png" },
+      ],
+      isError: false,
+      timestamp: index,
+    }));
+    const messages = [...evidence, ...["a", "b", "c"].map(screenshot)];
+    const pruned = pruneForRebuild(messages);
+
+    expect(pruned.slice(0, 20)).toEqual(evidence);
+    expect(kept(pruned.slice(20))).toEqual([false, true, true]);
+  });
+
+  it("rejects an image limit that cannot fit unread independent evidence", () => {
+    const evidence: Message = {
+      role: "toolResult",
+      toolCallId: "evidence",
+      toolName: "mcp__example__read_images",
+      content: Array.from({ length: 3 }, (_, index) => ({
+        type: "image" as const,
+        data: `image-${index}`,
+        mimeType: "image/png" as const,
+      })),
+      isError: false,
+      timestamp: 1,
+    };
+
+    expect(requiredRebuildImageCount([evidence])).toBe(3);
+    expect(() => pruneForRebuild([evidence], 2)).toThrow("image limit is 2.");
+    expect(pruneForRebuild([evidence], 3)).toEqual([evidence]);
+  });
+
+
+  it("retains a large collection of independent visual evidence across rebuilds", () => {
+    const evidence: ToolResultMessage[] = Array.from(
+      { length: 119 },
+      (_, index) => ({
+        role: "toolResult",
+        toolCallId: `evidence-${index}`,
+        toolName: "mcp__visual__read_image",
+        content: [
+          { type: "text", text: `Image ${index}` },
+          {
+            type: "image",
+            data: `image-${index}`,
+            mimeType: "image/png",
+          },
+        ],
+        isError: false,
+        timestamp: index,
+      }),
+    );
+
+    expect(pruneForRebuild(evidence)).toEqual(evidence);
+    expect(pruneForRebuild(evidence, 119)).toEqual(evidence);
+    expect(() => pruneForRebuild(evidence, 118)).toThrow();
+  });
+
 });

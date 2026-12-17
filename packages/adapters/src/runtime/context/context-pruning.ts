@@ -72,38 +72,56 @@ function textLength(message: ToolResultMessage): number {
 }
 
 /**
- * Keep the latest tool images (screenshots, and images a connected tool returned) within an
- * optional model image budget. The runtime context policy applies this only when it rebuilds a
- * run's transcript; between rebuilds they accumulate up to the model's limit, so a rebuild keeps
- * at most the default two to leave room for more. An older one keeps its result text and gains a
- * one-line note. A user's images are never dropped: a tool can produce its image again, a user's
- * cannot.
+ * Keep transient screenshots bounded, while retaining independent visual
+ * evidence until the model's image or context budget requires its removal.
  */
 export function pruneComputerScreenshotContext(
   messages: Message[],
   maxImagesPerPrompt?: number,
 ): Message[] {
   const imageLimit = normalizedImageLimit(maxImagesPerPrompt);
-  let remaining = DEFAULT_COMPUTER_SCREENSHOTS_TO_KEEP;
-  if (imageLimit !== undefined) {
-    const userImages = userImageCount(messages);
-    if (userImages > imageLimit) {
-      throw new ModelImageLimitError(modelImageLimitError(imageLimit));
-    }
-    remaining = Math.min(remaining, imageLimit - userImages);
+  const userImages = userImageCount(messages);
+  if (imageLimit !== undefined && userImages > imageLimit) {
+    throw new ModelImageLimitError(modelImageLimitError(imageLimit));
   }
+
+  let remaining = imageLimit === undefined
+    ? Number.POSITIVE_INFINITY
+    : imageLimit - userImages;
+  let screenshotsRemaining = DEFAULT_COMPUTER_SCREENSHOTS_TO_KEEP;
+  const unread = new Set(unreadToolResults(messages));
+
+  // Unread independent evidence must fit whole. Do not silently remove
+  // images before the model has had an opportunity to examine them.
+  const unreadEvidenceImages = [...unread].reduce(
+    (count, message) =>
+      count + (isComputerScreenshot(message) ? 0 : imagePartCount(message)),
+    0,
+  );
+  if (unreadEvidenceImages > remaining && imageLimit !== undefined) {
+    throw new ModelImageLimitError(modelImageLimitError(imageLimit));
+  }
+  remaining -= unreadEvidenceImages;
+
   let transformed: Message[] | undefined;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (!isToolImageMessage(message)) continue;
+
+    const screenshot = isComputerScreenshot(message);
+    if (!screenshot && unread.has(message)) continue;
+
     const images = imagePartCount(message);
-    if (remaining >= images) {
-      remaining -= images;
-      continue;
-    }
-    // Keep this result's latest images that still fit the budget, then close it: every older
-    // result is pruned.
-    const keepFromImage = images - remaining;
+    const keep = Math.min(
+      images,
+      remaining,
+      screenshot ? screenshotsRemaining : Number.POSITIVE_INFINITY,
+    );
+    remaining -= keep;
+    if (screenshot) screenshotsRemaining -= keep;
+    if (keep === images) continue;
+
+    const keepFromImage = images - keep;
     let imagesSeen = 0;
     transformed ??= [...messages];
     transformed[index] = {
@@ -116,16 +134,15 @@ export function pruneComputerScreenshotContext(
         }),
         {
           type: "text",
-          text: isComputerScreenshot(message) ? SCREENSHOT_REMOVED_NOTE : TOOL_IMAGE_REMOVED_NOTE,
+          text: screenshot ? SCREENSHOT_REMOVED_NOTE : TOOL_IMAGE_REMOVED_NOTE,
         },
       ],
     };
-    remaining = 0;
   }
   return transformed ?? messages;
 }
 
-/** What a rebuild drops: stale page state, and tool images over the default or model limit. */
+/** Remove stale page state and screenshots, respecting the model image limit. */
 export function pruneForRebuild(messages: Message[], maxImagesPerPrompt?: number): Message[] {
   return pruneComputerScreenshotContext(pruneStalePageStateContext(messages), maxImagesPerPrompt);
 }
@@ -154,13 +171,20 @@ function userImageCount(messages: Message[]): number {
   );
 }
 
-/** Keep the unread tool images the ordinary rebuild would retain in addition to user images. */
+/** Count the images required to preserve unread independent evidence. */
 export function requiredRebuildImageCount(messages: Message[]): number {
-  const unreadImages = unreadToolResults(pruneStalePageStateContext(messages)).reduce(
-    (count, message) => count + imagePartCount(message),
-    0,
+  const unread = unreadToolResults(pruneStalePageStateContext(messages));
+  let screenshots = 0;
+  let evidence = 0;
+  for (const message of unread) {
+    if (isComputerScreenshot(message)) screenshots += imagePartCount(message);
+    else evidence += imagePartCount(message);
+  }
+  return (
+    userImageCount(messages) +
+    evidence +
+    Math.min(screenshots, DEFAULT_COMPUTER_SCREENSHOTS_TO_KEEP)
   );
-  return userImageCount(messages) + Math.min(unreadImages, DEFAULT_COMPUTER_SCREENSHOTS_TO_KEEP);
 }
 
 function isToolImageMessage(message: Message | undefined): message is ToolResultMessage {

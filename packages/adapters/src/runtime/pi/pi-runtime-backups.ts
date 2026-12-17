@@ -5,6 +5,7 @@ import { estimateModelContextTokens } from "../../models/model-context.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import {
   imagePartCount,
+  ModelImageLimitError,
   normalizedImageLimit,
   pruneStalePageStateContext,
   requiredRebuildImageCount,
@@ -41,10 +42,11 @@ function fallbackSeesImages(candidate: RuntimeModelTarget): boolean {
   );
 }
 
-function unreadText(messages: TranscriptContext["messages"]) {
+function unreadEvidence(messages: TranscriptContext["messages"]) {
   return unreadToolResults(messages).map((message) => ({
     id: message.toolCallId,
     text: message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
+    images: message.content.filter((part) => part.type === "image"),
   }));
 }
 
@@ -68,7 +70,7 @@ function backupFit(
     candidate.model.contextWindow,
     operatorMaxTokens(candidate.model),
   );
-  const before = unreadText(pruneStalePageStateContext(context.messages));
+  const before = unreadEvidence(pruneStalePageStateContext(context.messages));
   try {
     const prepared = state.prepareForTarget(candidate, context, output);
     context = prepared.context;
@@ -79,6 +81,8 @@ function backupFit(
     )
       return { reason: "Conversation exceeds the backup model's context limit." };
   } catch (error) {
+    if (error instanceof ModelImageLimitError)
+      return { reason: "The request exceeds the backup model's image limit." };
     if (error instanceof ContextBudgetError)
       return { reason: "Conversation exceeds the backup model's context limit." };
     throw error;
@@ -92,11 +96,17 @@ function backupFit(
   ) {
     return { reason: "The backup model cannot use the images required by this request." };
   }
-  const after = unreadText(context.messages);
+  const after = unreadEvidence(context.messages);
   return before.every((result, index) => {
     const retained = after[index];
     return (
       retained?.id === result.id &&
+      retained.images.length === result.images.length &&
+      retained.images.every(
+        (image, index) =>
+          image.data === result.images[index]?.data &&
+          image.mimeType === result.images[index]?.mimeType,
+      ) &&
       (result.text === "" ||
         retained.text === result.text ||
         retained.text.startsWith(`${result.text}\n`))
