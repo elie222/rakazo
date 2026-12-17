@@ -3440,6 +3440,19 @@ describe("mobile call on a session change", () => {
       "Hello back",
       expect.objectContaining({ callId: startedCallId }),
     );
+    const playback = vi.mocked(speakText).mock.calls.at(-1)?.[1]?.onPlaybackStart;
+    playback?.();
+    playback?.();
+    expect(rpc).toHaveBeenCalledWith(
+      "analytics/voiceTiming",
+      expect.objectContaining({
+        mode: "regular",
+        outcome: "playing",
+        replyReadyMs: expect.any(Number),
+        playbackStartMs: expect.any(Number),
+      }),
+      expect.anything(),
+    );
     endCall();
     await flush();
 
@@ -3451,6 +3464,7 @@ describe("mobile call on a session change", () => {
       ]);
     expect(sent).toEqual([
       ["threads/send", "space-a"],
+      ["analytics/voiceTiming", "space-a"],
       ["threads/endCall", "space-a"],
     ]);
   });

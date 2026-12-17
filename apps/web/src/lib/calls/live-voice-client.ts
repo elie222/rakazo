@@ -5,8 +5,10 @@ import type {
   ScreenApproval,
 } from "@rakazo/contracts/voice-live";
 import { buildLiveVoiceWsUrl, VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
-import { bytesToBase64 } from "@rakazo/core";
+import { bytesToBase64, voiceTiming } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { analyticsSurface } from "../platform/desktop.js";
+import { createSpaceRpc } from "../query/rpc.js";
 import { speechRate } from "./speech-rate-preference.js";
 
 const FAREWELL_DRAIN_MS = 4_000;
@@ -170,6 +172,17 @@ function liveVoiceWsUrl(params: {
  * Handles continuous mic capture, jitter-free playback scheduling, and instant barge-in flush.
  */
 function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
+  const timing = options.screen
+    ? undefined
+    : voiceTiming("live", (event) => {
+        void bestEffort(
+          "report voice timing",
+          createSpaceRpc(options.spaceId ?? null).analytics.voiceTiming({
+            ...event,
+            surface: analyticsSurface(),
+          }),
+        );
+      });
   let closed = false;
   let ready = false;
   let userMuted = false;
@@ -187,6 +200,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     if (closed || !ws || ws.readyState !== WebSocket.OPEN) return;
     if (msg.type === "audio" && ws.bufferedAmount > MAX_UPLOAD_BUFFERED_BYTES) return;
     ws.send(JSON.stringify(msg));
+    if (msg.type === "audio") timing?.mark("firstUploadMs");
   };
 
   const stopCapture = () => {
@@ -216,6 +230,9 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   const teardown = (reason?: { error?: string; refusal?: string; farewell?: string }) => {
     if (closed) return;
     closed = true;
+    timing?.finish(
+      !reason ? "ended" : !ready ? "startup_failed" : reason.error ? "error" : "ended",
+    );
     drainingReason = null;
     if (drainTimer) {
       clearTimeout(drainTimer);
@@ -331,6 +348,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
           audioCtx?.sampleRate ?? VOICE_LIVE_SAMPLE_RATE,
           VOICE_LIVE_SAMPLE_RATE,
         );
+        timing?.mark("firstFrameMs");
         send({ type: "audio", payload: bytesToBase64(pcm) });
       };
       sourceNode.connect(processor);
@@ -366,6 +384,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         options.onApproval?.(msg.action);
         return;
       case "ready":
+        timing?.mark("readyMs");
         if (options.screen && !msg.screen)
           return teardown({ error: "Live control is unavailable on this server." });
         if (options.screen) {
@@ -387,6 +406,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         });
         return;
       case "audio":
+        timing?.mark("firstAudioReceivedMs");
         schedulePlayback(msg.payload);
         return;
       case "highlight":
@@ -398,6 +418,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         options.onPhase("listening");
         return;
       case "transcript":
+        if (msg.speaker === "user" && msg.text.trim()) timing?.mark("firstTranscriptMs");
         options.onTranscript(msg.speaker, msg.text);
         return;
       case "phase":
