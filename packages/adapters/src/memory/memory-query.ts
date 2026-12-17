@@ -51,7 +51,7 @@ export async function searchMemoryNotes(
   const rows = documents.flatMap(({ scope, content, path }) =>
     hide(content)
       .split("\n")
-      .filter((line) => line.trim() && !line.startsWith("#"))
+      .filter((line) => line.trim())
       .map((line) => ({ scope, path, fact: withoutStamp(line), line })),
   );
   const lexical = rankedMatches(rows, query).filter((hit) => hit.score > 0);
