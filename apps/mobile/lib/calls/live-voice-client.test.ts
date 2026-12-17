@@ -63,6 +63,7 @@ describe("mobile live voice client", () => {
   });
 
   it("streams native PCM audio, handles playback and barge-in, and tears down cleanly", async () => {
+    const reportTiming = vi.fn();
     const fakeAudio = createFakeNative();
     const fakeWs = createFakeSocket();
     let capturedHeaders: Record<string, string> | undefined;
@@ -89,6 +90,7 @@ describe("mobile live voice client", () => {
         onEnd,
       },
       {
+        reportTiming,
         loadNative: async () => fakeAudio.native,
         ensureConsent: async () => undefined,
         requestMicPermission: async () => ({ granted: true }),
@@ -140,6 +142,15 @@ describe("mobile live voice client", () => {
     expect(fakeWs.sent).toHaveLength(1);
 
     client.close();
+    expect(reportTiming).toHaveBeenCalledExactlyOnceWith({
+      mode: "live",
+      outcome: "ended",
+      readyMs: expect.any(Number),
+      firstFrameMs: expect.any(Number),
+      firstUploadMs: expect.any(Number),
+      firstAudioReceivedMs: expect.any(Number),
+      elapsedMs: expect.any(Number),
+    });
     expect(fakeWs.sent).toContain(JSON.stringify({ type: "end" }));
     expect(fakeAudio.native.stop).toHaveBeenCalledTimes(1);
     expect(onFallback).not.toHaveBeenCalled();
@@ -219,6 +230,7 @@ describe("mobile live voice client", () => {
       try {
         const fake = createFakeNative();
         const { socket } = createFakeSocket();
+        const reportTiming = vi.fn();
         const stopped = deferred<void>();
         fake.native.stop = vi.fn(() => stopped.promise);
         const onFallback = vi.fn();
@@ -237,6 +249,7 @@ describe("mobile live voice client", () => {
             onEnd: vi.fn(),
           },
           {
+            reportTiming,
             loadNative: async () => fake.native,
             ensureConsent: async () => undefined,
             requestMicPermission: async () => ({ granted: true }),
@@ -245,6 +258,10 @@ describe("mobile live voice client", () => {
         );
         await vi.advanceTimersByTimeAsync(0);
         socket.onmessage?.({ data: JSON.stringify({ type: "ready" }) });
+        if (scenario === "greeting") {
+          socket.onmessage?.({ data: JSON.stringify({ type: "audio", payload: "AAAA" }) });
+          expect(fake.native.play).not.toHaveBeenCalled();
+        }
         await vi.advanceTimersByTimeAsync(0);
         await vi.advanceTimersByTimeAsync(5000);
         expect(fake.native.stop).not.toHaveBeenCalled();
@@ -272,6 +289,14 @@ describe("mobile live voice client", () => {
           expect(onFallback).toHaveBeenCalledWith(expect.any(String));
         else expect(onFallback).not.toHaveBeenCalled();
         client.close();
+        expect(reportTiming).toHaveBeenCalledOnce();
+        if (scenario === "greeting") {
+          expect(reportTiming.mock.calls[0]?.[0]).toMatchObject({ firstAudioReceivedMs: 0 });
+        }
+        if (scenario === "no frames" || scenario === "greeting") {
+          expect(reportTiming.mock.calls[0]?.[0]).toMatchObject({ outcome: "no_audio" });
+          expect(reportTiming.mock.calls[0]?.[0]).not.toHaveProperty("firstUploadMs");
+        }
         expect(fake.native.stop).toHaveBeenCalledTimes(1);
       } finally {
         vi.useRealTimers();
@@ -310,7 +335,8 @@ describe("mobile live voice client", () => {
 
     const onConsentBlocked = vi.fn();
     const consentErr = new AiConsentBlocked("Allow voice sharing.");
-    startMobileLiveVoiceSession(
+    const reportTiming = vi.fn();
+    const blocked = startMobileLiveVoiceSession(
       {
         botId: "bot-1",
         callId: "call-2",
@@ -324,6 +350,7 @@ describe("mobile live voice client", () => {
       },
       {
         loadNative: async () => fakeAudio.native,
+        reportTiming,
         ensureConsent: async () => {
           throw consentErr;
         },
@@ -332,5 +359,11 @@ describe("mobile live voice client", () => {
       },
     );
     await vi.waitFor(() => expect(onConsentBlocked).toHaveBeenCalledWith(consentErr));
+    blocked.close();
+    expect(reportTiming).toHaveBeenCalledExactlyOnceWith({
+      mode: "live",
+      outcome: "consent_blocked",
+      elapsedMs: expect.any(Number),
+    });
   });
 });
