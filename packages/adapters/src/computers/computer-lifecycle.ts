@@ -11,7 +11,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
-import { abortableDelay, isAbortError, isRetryableError, pollUntil } from "@rakazo/core";
+import { abortableDelay, anySignal, isAbortError, isRetryableError, pollUntil } from "@rakazo/core";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -411,7 +411,7 @@ export async function provisionComputer(
       where: bootClaim,
       data: { updatedAt },
     });
-    if (!renewed.count) return false;
+    if (!renewed.count || Date.now() - updatedAt.getTime() >= BOOT_CLAIM_STALE_MS / 2) return false;
     bootClaim = { ...bootClaim, updatedAt };
     return true;
   };
@@ -716,7 +716,14 @@ export async function provisionComputer(
     // guest, and a claim near expiry needs time to finish cleanup before another boot.
     if (rollback && !(await renewBootClaim())) throw error;
     const rollbackError = rollback
-      ? await rollbackProvisionedComputer(deps.sandbox, rollback, context, error, retainForRetry)
+      ? await rollbackProvisionedComputer(
+          deps.sandbox,
+          rollback,
+          context,
+          error,
+          retainForRetry,
+          renewBootClaim,
+        )
       : undefined;
     const { kept, releaseControl, data } = failedProvision(existing, {
       provisioned,
@@ -864,13 +871,17 @@ async function rollbackProvisionedComputer(
   context: AdapterContext,
   cause: unknown,
   retainForRetry: boolean,
+  renew: () => Promise<boolean>,
 ): Promise<unknown | undefined> {
-  // Never pass an already-aborted run signal to rollback; otherwise a cancelled provision leaks the sandbox.
-  const cleanupContext = context.signal.aborted
-    ? { ...context, signal: AbortSignal.timeout(ROLLBACK_TIMEOUT_MS) }
-    : context;
+  // Cancellation during provision must still allow cleanup.
+  const run = context.signal.aborted ? AbortSignal.timeout(ROLLBACK_TIMEOUT_MS) : context.signal;
+  const finished = new AbortController();
+  const lost = new AbortController();
+  const cleanupContext = { ...context, signal: anySignal([run, lost.signal]) };
+  const renewing = keepRollbackClaim(renew, finished.signal, lost);
   try {
     await sandbox.releaseScreen?.(computer, cleanupContext).catch(() => undefined);
+    cleanupContext.signal.throwIfAborted();
     if (computer.fresh && !retainForRetry) {
       if (isSandboxDamagedError(cause)) {
         await sandbox.destroy(computer, cleanupContext, { discardUnsaved: true });
@@ -881,6 +892,7 @@ async function rollbackProvisionedComputer(
       try {
         await sandbox.stop(computer, cleanupContext);
       } catch {
+        cleanupContext.signal.throwIfAborted();
         await sandbox.destroy(computer, cleanupContext);
       }
     } else {
@@ -894,6 +906,34 @@ async function rollbackProvisionedComputer(
     return undefined;
   } catch (error) {
     return error;
+  } finally {
+    // Join an in-flight renewal before recording failure against the final stamp.
+    finished.abort();
+    await renewing;
+  }
+}
+
+async function keepRollbackClaim(
+  renew: () => Promise<boolean>,
+  finished: AbortSignal,
+  lost: AbortController,
+) {
+  try {
+    while (!finished.aborted) {
+      await abortableDelay(BOOT_CLAIM_STALE_MS / 5, finished);
+      if (finished.aborted) return;
+      // A stalled database must not leave provider calls running on an expired stamp.
+      const expire = () => lost.abort(new ComputerBusyError());
+      const timer = setTimeout(expire, BOOT_CLAIM_STALE_MS / 4);
+      try {
+        if (!(await renew())) expire();
+      } finally {
+        clearTimeout(timer);
+      }
+      if (lost.signal.aborted) return;
+    }
+  } catch (error) {
+    lost.abort(error);
   }
 }
 

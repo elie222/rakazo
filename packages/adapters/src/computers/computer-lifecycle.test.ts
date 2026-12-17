@@ -2443,6 +2443,45 @@ describe("Team Computer wake", () => {
     expect(destroy).not.toHaveBeenCalled();
   });
 
+  it("renews a long Team rollback and stops cleanup if another start takes over", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const released = deferred();
+    try {
+      const harness = wakeHarness("stopped");
+      const releasing = deferred<AbortSignal>();
+      const stop = vi.fn();
+      const destroy = vi.fn();
+      Object.assign(harness.sandbox, {
+        releaseScreen: async (_ref: ComputerRef, cleanup: AdapterContext) => {
+          releasing.resolve(cleanup.signal);
+          await released.promise;
+        },
+        stop,
+        destroy,
+      });
+      vi.mocked(harness.sandbox.prepare).mockRejectedValue(new Error("setup failed"));
+      const writes = vi.mocked(harness.prisma.computer.updateMany);
+      const booting = boot(harness);
+      const signal = await releasing.promise;
+      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS + 1);
+      const stamp = writes.mock.calls.at(-1)?.[0].data.updatedAt;
+      expect(stamp).toBeInstanceOf(Date);
+      expect((stamp as Date).getTime()).toBeGreaterThan(Date.now() - EXECUTION_LEASE_MS);
+      expect(signal.aborted).toBe(false);
+
+      writes.mockResolvedValue({ count: 0 });
+      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS);
+      expect(signal.aborted).toBe(true);
+      released.resolve();
+      await expect(booting).rejects.toThrow();
+      expect(stop).not.toHaveBeenCalled();
+      expect(destroy).not.toHaveBeenCalled();
+    } finally {
+      released.resolve();
+      vi.useRealTimers();
+    }
+  });
+
   function activation(harness: ReturnType<typeof wakeHarness>) {
     const calls = vi.mocked(harness.prisma.computer.updateMany).mock.calls;
     return calls.map(([args]) => args).find((args) => args.data.state === "running")?.data;
