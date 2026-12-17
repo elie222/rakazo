@@ -50,11 +50,6 @@ msgstr "Das Beitreten zu Besprechungen per Link ist für diesen Space deaktivier
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
-msgid "Transcription paused. {reason}"
-msgstr "Transkription pausiert. {reason}"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "Die Privatsphäre des Chats konnte nicht überprüft werden. Hol dir die Erlaubnis zum Aufnehmen und Transkribieren. Eine Kopie des Audios wird auf diesem Gerät gespeichert. Das Senden an den Chat ist deaktiviert."
 
@@ -77,6 +72,11 @@ msgstr "Transkription pausiert. Gespeichertes Audio konnte nicht gelesen oder Un
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "Prüfe die KI-Datenfreigabe in den Kontoeinstellungen, um die Transkription fortzusetzen."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "Transkription pausiert. {reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13194,6 +13194,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "Rakazo-Guthaben"
 
@@ -16244,6 +16245,7 @@ msgstr "Plugin einreichen"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "Abonnieren"
 
@@ -18926,6 +18928,10 @@ msgstr "Nach dem Testzeitraum kostet dein Plan {tierTargetLabel}."
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "Dein Tarif umfasst diese Größe nicht."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "Dein Tarif erfordert deine eigene KI. Rakazo-Guthaben werden sofort abgerechnet und dein aktueller Tarif wird nicht verlängert."
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx

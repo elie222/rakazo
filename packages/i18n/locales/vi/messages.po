@@ -50,11 +50,6 @@ msgstr "Tham gia cuộc họp bằng liên kết đang tắt cho Không gian nà
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
-msgid "Transcription paused. {reason}"
-msgstr "Đã tạm dừng chép lời. {reason}"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "Không xác minh được quyền riêng tư của hội thoại. Hãy xin phép trước khi ghi âm và phiên âm. Một bản sao âm thanh được lưu trên thiết bị này. Đã tắt gửi vào hội thoại."
 
@@ -77,6 +72,11 @@ msgstr "Đã tạm dừng phiên âm. Không đọc được âm thanh đã lưu
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "Xem lại mục chia sẻ dữ liệu AI trong Cài đặt tài khoản để tiếp tục phiên âm."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "Đã tạm dừng chép lời. {reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13194,6 +13194,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "Tín dụng Rakazo"
 
@@ -16244,6 +16245,7 @@ msgstr "Gửi một tiện ích mở rộng"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "Đăng ký gói"
 
@@ -18926,6 +18928,10 @@ msgstr "Gói của bạn sẽ là {tierTargetLabel} khi hết dùng thử."
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "Gói của bạn không bao gồm kích thước này."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "Gói của bạn yêu cầu AI của riêng bạn. Tín dụng Rakazo sẽ được tính phí ngay lập tức và gói hiện tại của bạn sẽ không được gia hạn."
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
