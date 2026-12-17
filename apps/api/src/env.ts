@@ -100,6 +100,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   clientIpHeader: string;
   signupsEnabled: string | undefined;
   signupAllowlist: string | undefined;
+  blockDisposableEmails?: boolean;
   encryptionKey: string;
   contentEncryption: boolean;
   dataDir: string;
@@ -289,6 +290,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     "RAKAZO_FIRST_ACCOUNT_SETUP",
     "AUTH_PASSWORD_ENABLED",
     "AUTH_BREACHED_PASSWORD_CHECK_ENABLED",
+    "BLOCK_DISPOSABLE_EMAILS",
     "OIDC_ALLOW_SIGNUP_BYPASS",
   ]) {
     const value = source[key];
@@ -394,6 +396,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     firstAccountSetup,
     signupsEnabled: source.SIGNUPS_ENABLED,
     signupAllowlist: source.SIGNUP_ALLOWLIST,
+    blockDisposableEmails: source.BLOCK_DISPOSABLE_EMAILS === "true",
     encryptionKey: resolveEncryptionKey(source),
     contentEncryption: resolveContentEncryption(source),
     dataDir: source.DATA_DIR ?? "./data",

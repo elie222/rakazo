@@ -11476,6 +11476,10 @@ msgstr "אין מחשבים מצומדים"
 msgid "No password"
 msgstr "אין סיסמה"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No plan yet"
+msgstr "עדיין אין מנוי"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12807,6 +12811,10 @@ msgstr "תוכנית"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "מתוכנן"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Plans can't be bought in this app."
+msgstr "אי אפשר לרכוש מנויים באפליקציה הזו."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx

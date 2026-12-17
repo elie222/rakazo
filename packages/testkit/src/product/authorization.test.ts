@@ -901,6 +901,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["analytics/screen"],
       ["analytics/voiceTiming"],
       ["analytics/changelog"],
+      ["analytics/onboardingChecklist"],
       ["analytics/modelSignInStep"],
       ["aiConsent/status"],
       ["aiConsent/allow"],

@@ -9,6 +9,7 @@ import type {
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { OpenedLiveVoice, UserDeviceGateway } from "@rakazo/adapters";
 import {
+  defaultLiveRate,
   LiveVoiceBridge,
   resolveModelConnectionKey,
   VoiceProviderRefusedError,
@@ -22,7 +23,6 @@ import { admitSpeech, runAsTenant, settleSpeech } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
-import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
 import {
   deploymentSupportsRealtime,
   MAX_DEPLOYMENT_LIVE_SECONDS,
@@ -74,18 +74,6 @@ export async function openInAppRealtime(
           "Allow voice audio sharing before starting a live call.",
         );
       }
-    } else {
-      const consents = await Promise.all(
-        (["synthesize", "transcribe"] as const).map((operation) =>
-          hasCredentialVoiceConsent(deps.prisma, actor, providerId, loaded.apiKey, operation),
-        ),
-      );
-      if (!consents.every(Boolean)) {
-        throw new ClientError(
-          "FORBIDDEN",
-          "Allow voice audio sharing in Voice settings before starting a live call.",
-        );
-      }
     }
     // Without that connection the call is refused: any other one is billed elsewhere.
     const modelProvider = voiceCallModelProvider(providerId, loaded.cred.realtimeModel);
@@ -99,10 +87,8 @@ export async function openInAppRealtime(
           ),
         )
       : undefined;
-    const fallbacks =
-      modelProvider || request.tools.some((tool) => tool.name === "screen")
-        ? []
-        : (deploymentPolicy?.liveFallbacks ?? []);
+    const screen = request.tools.some((tool) => tool.name === "screen");
+    const fallbacks = modelProvider || screen ? [] : (deploymentPolicy?.liveFallbacks ?? []);
     const accountOf = (backup?: (typeof fallbacks)[number]) =>
       JSON.stringify([
         backup?.provider ?? providerId,
@@ -131,7 +117,11 @@ export async function openInAppRealtime(
       )
         continue;
       const id = backup?.provider ?? providerId;
-      const realtimeModel = backup ? undefined : deploymentPolicy?.connection.realtimeModel;
+      const override = backup ? undefined : deploymentPolicy?.connection.realtimeModel;
+      // Screen control needs silent text input. Use the provider's standard model and
+      // its matching rate, retaining the operator's cap. Custom endpoints have no default.
+      const screenRate = screen && override ? defaultLiveRate(id) : undefined;
+      const realtimeModel = screenRate ? undefined : override;
       const provider = await voiceProviderFor(deps, id, realtimeModel);
       if (!provider.openRealtimeSession) {
         throw new ClientError(
@@ -139,7 +129,8 @@ export async function openInAppRealtime(
           "Your configured voice provider does not support live speech-to-speech.",
         );
       }
-      const pricing = backup?.pricing ?? deploymentPolicy?.pricing.live;
+      const configured = backup?.pricing ?? deploymentPolicy?.pricing.live;
+      const pricing = configured && screenRate ? { ...configured, ...screenRate } : configured;
       const maxDurationSeconds =
         pricing &&
         (pricing.microsPerUnit > 0
@@ -184,7 +175,10 @@ export async function openInAppRealtime(
               // model; on a sign-in it is refused, as that model would be billed elsewhere.
               model:
                 backup?.pricing.model ??
-                (((request.delegation || modelProvider) && loaded.cred.realtimeModel) || undefined),
+                realtimeModel ??
+                ((((request.delegation && !screen) || modelProvider) &&
+                  loaded.cred.realtimeModel) ||
+                  undefined),
             },
             voiceContext(actor, request.signal),
           );
