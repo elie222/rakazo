@@ -244,14 +244,25 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     // Only a registration this client is about to make has to match the server; a
     // pre-registered client was given its method out of band, and this document is
     // then read for its scope alone.
-    const authMethod =
-      this.material.oauthClient || this.deploymentClient()
-        ? undefined
-        : registrationAuthMethod(this.material.oauth?.discoveryState);
+    const discovery = this.discoveryState();
+    const registering =
+      !this.material.oauthClient &&
+      !this.material.oauth?.clientInformation &&
+      !this.deploymentClient();
+    if (
+      registering &&
+      mcpOAuthIssuerHint(discovery?.authorizationServerUrl)?.restrictedRegistration
+    )
+      throw new Error(MCP_DYNAMIC_REGISTRATION_UNSUPPORTED);
+    const authMethod = registering ? registrationAuthMethod(discovery) : undefined;
+    const grants = discovery?.authorizationServerMetadata?.grant_types_supported;
     return {
       redirect_uris: [redirectUri],
       client_name: "Rakazo",
-      grant_types: ["authorization_code", "refresh_token"],
+      grant_types:
+        grants?.length && !grants.includes("refresh_token")
+          ? ["authorization_code"]
+          : ["authorization_code", "refresh_token"],
       response_types: ["code"],
       ...(authMethod ? { token_endpoint_auth_method: authMethod } : {}),
       application_type: applicationType,
