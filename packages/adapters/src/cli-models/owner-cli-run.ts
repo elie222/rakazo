@@ -63,7 +63,7 @@ export async function ownerCliRun(
 ) {
   const resource = request.auxiliaryResource;
   const space = { memberships: { some: { userId: ownerId } } };
-  if (resource?.kind === "speechSummary") {
+  if (resource?.kind === "speechSummary" || resource?.kind === "meeting") {
     if (resource.requesterId !== ownerId) return false;
     return Boolean(
       await prisma.bot.findFirst({

@@ -120,9 +120,8 @@ describe("consent grants", () => {
         vi.mocked(deps.prisma.bot.findMany).mockResolvedValue([
           { modelProvider: "antigravity-cli", modelId: "chosen", modelCredentialId: null },
         ] as never);
-        vi.mocked(deps.prisma.userModelPreference.findMany).mockResolvedValue([
-          { modelId: "helper", credential: { provider: "anthropic", secretId: "fixture" } },
-        ] as never);
+        deps.env.teamChatJudgeProvider = "anthropic";
+        deps.env.teamChatJudgeModel = "fixture-judge";
         const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
         expect(status.recipients.map((recipient) => recipient.name)).toEqual(["Anthropic"]);
       } finally {

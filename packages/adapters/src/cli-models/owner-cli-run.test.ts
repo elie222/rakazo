@@ -631,22 +631,25 @@ it("requires a child bot's parent and a member-authorized turn for a spawn", asy
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });
 
-it("authorizes a speech summary only for the requesting member and an available bot", async () => {
-  const summary = {
-    ...request,
-    auxiliaryResource: {
-      kind: "speechSummary" as const,
-      requesterId: run.userId,
-      spaceId: run.spaceId,
-    },
-  };
-  const bot = vi.fn().mockResolvedValue({ id: request.botId });
-  const db = { bot: { findFirst: bot } } as unknown as PrismaClient;
-  expect(await ownerCliRun(db, summary, "other")).toBe(false);
-  expect(await ownerCliRun(db, summary, run.userId)).toBe(true);
-  bot.mockResolvedValue(null);
-  expect(await ownerCliRun(db, summary, run.userId)).toBe(false);
-});
+it.each(["speechSummary", "meeting"] as const)(
+  "authorizes %s only for the requesting member and an available bot",
+  async (kind) => {
+    const summary = {
+      ...request,
+      auxiliaryResource: {
+        kind,
+        requesterId: run.userId,
+        spaceId: run.spaceId,
+      },
+    };
+    const bot = vi.fn().mockResolvedValue({ id: request.botId });
+    const db = { bot: { findFirst: bot } } as unknown as PrismaClient;
+    expect(await ownerCliRun(db, summary, "other")).toBe(false);
+    expect(await ownerCliRun(db, summary, run.userId)).toBe(true);
+    bot.mockResolvedValue(null);
+    expect(await ownerCliRun(db, summary, run.userId)).toBe(false);
+  },
+);
 
 it("checks the completed manual source of a deleted routine before compacting", async () => {
   const source = {

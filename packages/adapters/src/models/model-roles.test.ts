@@ -136,6 +136,7 @@ it.skipIf(process.platform !== "linux")(
     const target = { botId: "bot", spaceId: scope.spaceId };
     let following = true;
     let privateChat = false;
+    const spaceEvents: { botId: string; topic: string }[] = [];
     const connected = new Set([scope.userId]);
     const owner = "member";
     const organization = vi.fn().mockResolvedValue(null);
@@ -147,6 +148,7 @@ it.skipIf(process.platform !== "linux")(
             ? [
                 {
                   userId: owner,
+                  spaceEvents,
                   messageProvider: "chat",
                   modelProvider: null,
                   bot: {
@@ -179,6 +181,11 @@ it.skipIf(process.platform !== "linux")(
     } as unknown as PrismaClient;
     try {
       await expect(assertInboundBotModel(tx, target, undefined)).resolves.toBeUndefined();
+      spaceEvents.push({ botId: "sender", topic: "update" });
+      await expect(assertInboundBotModel(tx, target, personal)).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+      spaceEvents.pop();
       privateChat = true;
       await expect(assertInboundBotModel(tx, target, undefined)).rejects.toMatchObject({
         code: "BAD_REQUEST",

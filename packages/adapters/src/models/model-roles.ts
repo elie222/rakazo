@@ -342,6 +342,7 @@ function activeInbound(userId?: string) {
   return {
     active: true,
     OR: [
+      { NOT: { spaceEvents: { equals: [] } } },
       { webhookEnabled: true },
       { githubEnabled: true },
       {
@@ -372,6 +373,7 @@ async function spaceInboundChoices(
       modelProvider: true,
       modelId: true,
       messageProvider: true,
+      spaceEvents: true,
       webhookEnabled: true,
       githubEnabled: true,
       emailSenders: true,
@@ -381,6 +383,7 @@ async function spaceInboundChoices(
   return choices.filter(
     (row) =>
       !row.messageProvider ||
+      (Array.isArray(row.spaceEvents) && row.spaceEvents.length > 0) ||
       row.webhookEnabled ||
       row.githubEnabled ||
       row.emailSenders != null ||

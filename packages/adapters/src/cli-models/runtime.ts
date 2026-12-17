@@ -77,8 +77,7 @@ export function cliModelRuntime(
           });
 
         const resource = request.auxiliaryResource;
-        const auxiliary =
-          resource?.kind === "compaction" || resource?.kind === "speechSummary" ? resource : null;
+        const auxiliary = resource && "requesterId" in resource ? resource : null;
         if (auxiliary && auxiliary.requesterId !== profile.ownerId)
           throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
         const asOwner = <T>(fn: () => Promise<T>) =>

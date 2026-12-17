@@ -177,7 +177,7 @@ export interface AgentRunRequest {
   runLease?: { owner: string; fence: number };
   /** Server-authorized resource for model work performed outside a persisted chat run. */
   auxiliaryResource?:
-    | { kind: "speechSummary"; requesterId: string; spaceId: string }
+    | { kind: "speechSummary" | "meeting"; requesterId: string; spaceId: string }
     | { kind: "compaction"; requesterId: string; spaceId: string; sourceRunId?: string }
     | { kind: "pageRevision"; requestId: string };
   routineScript?: { code?: string; save: (code: string) => void };
