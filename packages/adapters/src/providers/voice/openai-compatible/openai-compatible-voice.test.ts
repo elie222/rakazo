@@ -17,6 +17,7 @@ import {
   serializeOpenAiCompatibleVoiceSecret,
   suggestedVoices,
 } from "./openai-compatible-voice.js";
+import { streamPcm } from "./streaming-speech.js";
 
 /** Fixtures save as the deployment owner, who may use local speech servers. */
 const serializeAsOwner = (
@@ -63,6 +64,9 @@ it("keeps clip servers turn-based and rechecks private access before opening a l
   expect(new OpenAiCompatibleVoiceProvider().openRealtimeSession).toBeUndefined();
   const live = new OpenAiCompatibleVoiceProvider({ realtimeModel: "local-live" });
   await expect(
+    live.openStreamingSession({ apiKey: keyed, voiceId: "local", onEvent: vi.fn() }, ctx),
+  ).rejects.toThrow(PRIVATE_MODEL_ENDPOINT_MESSAGE);
+  await expect(
     live.openRealtimeSession!(
       { apiKey: keyed, instructions: "", tools: [], onEvent: vi.fn() },
       ctx,
@@ -83,6 +87,180 @@ it("confirms bot voice overrides against the model that will speak", async () =>
     (await live.listVoices(keyed, ctx, { realtime, confirmedOnly: true })).map((voice) => voice.id);
   expect(await ids(false)).toEqual(["clip-only"]);
   expect(await ids(true)).toEqual(["live-only"]);
+});
+
+it("cancels a pending speech body read on interruption and rejects partial samples", async () => {
+  const cancelled = vi.fn();
+  const source = new ReadableStream<Uint8Array>({ cancel: cancelled });
+  const emit = vi.fn();
+  const turn = new AbortController();
+  const speaking = streamPcm(new Response(source), turn.signal, emit);
+  turn.abort();
+  await expect(speaking).rejects.toMatchObject({ name: "AbortError" });
+  expect(cancelled).toHaveBeenCalledOnce();
+  await expect(
+    streamPcm(new Response(Uint8Array.of(1)), new AbortController().signal, emit),
+  ).rejects.toThrow("Incomplete voice audio");
+  expect(emit).not.toHaveBeenCalled();
+});
+
+it("waits for each audio write and can interrupt a stalled client", async () => {
+  const pcm = Buffer.alloc(600 * 1024, 42);
+  const first = deferred<void>();
+  const drain = deferred<void>();
+  const frames: Buffer[] = [];
+  const speaking = streamPcm(new Response(pcm), ctx.signal, async (payload) => {
+    frames.push(Buffer.from(payload, "base64"));
+    first.resolve();
+    await drain.promise;
+  });
+  await first.promise;
+  expect(frames).toHaveLength(1);
+  drain.resolve();
+  await speaking;
+  expect(Buffer.concat(frames).equals(pcm)).toBe(true);
+
+  const turn = new AbortController();
+  const stalled = deferred<void>();
+  const started = deferred<void>();
+  const write = vi.fn(() => {
+    started.resolve();
+    return stalled.promise;
+  });
+  const interrupted = streamPcm(new Response(pcm), turn.signal, write);
+  await started.promise;
+  turn.abort();
+  await expect(interrupted).rejects.toMatchObject({ name: "AbortError" });
+  stalled.resolve();
+  expect(write).toHaveBeenCalledOnce();
+});
+
+it("streams independent recognition and speech without forwarding a conversation or tools", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  try {
+    const apiKey = serializeAsOwner({
+      baseUrl: "http://127.0.0.1:8400/speech/v1",
+      apiKey: "test-synthesis-key",
+      sttBaseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/listen/v1`,
+      sttApiKey: "test-recognition-key",
+      ttsModel: "local-tts",
+      sttModel: "local-asr",
+    });
+    const received: unknown[] = [];
+    server.on("connection", (socket, request) => {
+      received.push(request.url, request.headers.authorization);
+      socket.on("message", (raw) => {
+        const event = JSON.parse(raw.toString());
+        received.push(event);
+        const emit = (data: unknown) => socket.send(JSON.stringify(data));
+        if (event.type === "session.update") emit({ type: "session.updated" });
+        if (event.type !== "input_audio_buffer.append") return;
+        emit({ type: "input_audio_buffer.speech_started", item_id: "a" });
+        emit({ type: "input_audio_buffer.committed", item_id: "a" });
+        emit({ type: "input_audio_buffer.speech_started", item_id: "b" });
+        emit({ type: "input_audio_buffer.committed", item_id: "b" });
+        // A transcription service cannot invoke application tools or supply an answer.
+        emit({
+          type: "response.done",
+          response: {
+            output: [
+              { type: "function_call", name: "ask_bot", call_id: "unsafe", arguments: "{}" },
+            ],
+          },
+        });
+        emit({ type: "response.output_audio.delta", delta: "AQI=" });
+        const type = "conversation.item.input_audio_transcription.completed";
+        emit({ type, item_id: "b", transcript: "second" });
+        emit({ type, item_id: "a", transcript: " first " });
+        emit({ type, item_id: "a", transcript: "duplicate" });
+        emit({ type: "input_audio_buffer.speech_started", item_id: "c" });
+        emit({ type: "input_audio_buffer.committed", item_id: "c" });
+        emit({ type: "input_audio_buffer.speech_started", item_id: "d" });
+        emit({ type, item_id: "c", transcript: "late" });
+        emit({ type: "input_audio_buffer.committed", item_id: "d" });
+        emit({ type, item_id: "d", transcript: "  " });
+      });
+    });
+    const body = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = body.writable.getWriter();
+    const fetch = vi.fn(
+      async (_url: RequestInfo | URL, _options?: RequestInit) =>
+        new Response(body.readable, { headers: { "content-type": "audio/pcm" } }),
+    );
+    const live = new OpenAiCompatibleVoiceProvider({ allowPrivateEndpoint: true, fetch });
+    const events: string[] = [];
+    const receivedFinals = deferred<void>();
+    const firstAudio = deferred<void>();
+    const session = await live.openStreamingSession(
+      {
+        apiKey,
+        voiceId: "local-voice",
+        language: "en-US",
+        onEvent(event) {
+          events.push(event.type === "transcript" ? event.text : event.type);
+          if (event.type === "transcription_idle" && events.includes("late"))
+            receivedFinals.resolve();
+        },
+      },
+      ctx,
+    );
+    session.appendAudio("AQI=");
+    await receivedFinals.promise;
+    expect(events).toEqual([
+      "speech_started",
+      "speech_started",
+      "first",
+      "second",
+      "transcription_idle",
+      "speech_started",
+      "speech_started",
+      "late",
+      "transcription_idle",
+    ]);
+    expect(received).toEqual([
+      "/listen/v1/realtime?intent=transcription",
+      "Bearer test-recognition-key",
+      {
+        type: "session.update",
+        session: {
+          type: "transcription",
+          audio: {
+            input: {
+              format: { type: "audio/pcm", rate: 24000 },
+              transcription: { model: "local-asr", language: "en" },
+              turn_detection: { type: "server_vad" },
+            },
+          },
+        },
+      },
+      { type: "input_audio_buffer.append", audio: "AQI=" },
+    ]);
+    const speaking = session.speak("Hello.", new AbortController().signal, async (payload) => {
+      events.push(payload);
+      firstAudio.resolve();
+    });
+    await writer.write(Uint8Array.of(1, 2, 3));
+    await firstAudio.promise;
+    expect(events.at(-1)).toBe("AQI=");
+    await writer.write(Uint8Array.of(4));
+    await writer.close();
+    await speaking;
+    expect(events.at(-1)).toBe("AwQ=");
+    const [url, options] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe("http://127.0.0.1:8400/speech/v1/audio/speech");
+    expect(new Headers(options?.headers).get("authorization")).toBe("Bearer test-synthesis-key");
+    expect(JSON.parse(String(options?.body))).toEqual({
+      model: "local-tts",
+      input: "Hello.",
+      voice: "local-voice",
+      response_format: "pcm",
+    });
+    await session.close();
+  } finally {
+    for (const socket of server.clients) socket.terminate();
+    server.close();
+  }
 });
 
 it("streams audio through the main server with its own key and custom voice", async () => {

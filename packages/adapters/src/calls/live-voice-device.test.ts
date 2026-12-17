@@ -15,8 +15,10 @@ class FakeSocket extends EventEmitter {
   readyState = 1;
   bufferedAmount = 0;
   readonly got: Record<string, unknown>[] = [];
-  send(data: string) {
+  written?: () => void;
+  send(data: string, onWrite?: () => void) {
     this.got.push(JSON.parse(data));
+    if (onWrite) this.written = onWrite;
   }
   close(code = 1005) {
     this.readyState = 3;
@@ -75,6 +77,21 @@ const say = (text: string, length: number, awaited = false) => {
   device.send({ type: "audio", payload: speech(length) });
   device.send({ type: "transcript", speaker: "bot", text }, awaited);
 };
+
+it("waits for synthesized audio on a busy socket and numbers it for replay", async () => {
+  socket.bufferedAmount = 1024 * 1024;
+  const done = vi.fn();
+  const writing = device.writeAudio(ms(80)).then(done);
+  await Promise.resolve();
+  expect(socket.heard()).toEqual([80]);
+  expect(done).not.toHaveBeenCalled();
+  socket.written?.();
+  await writing;
+  socket.terminate();
+  await device.writeAudio(ms(40));
+  comeBack(1);
+  expect(socket.heard()).toEqual([40]);
+});
 
 it("plays what a silent caller missed, once, and hears recorded audio once", () => {
   socket.say({ type: "audio", seq: 1, payload: ms(80) });

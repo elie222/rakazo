@@ -50,7 +50,7 @@ import type { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { readBoundedBody } from "../http/http-body.js";
 import { crossSiteCookieRequest } from "../http/rpc-route.js";
 import type { DeploymentVoice } from "../voice/deployment-config.js";
-import { deploymentVoiceStatus } from "../voice/deployment-config.js";
+import { deploymentCallPrice, deploymentVoiceStatus } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
 import {
   decodeAudioBase64,
@@ -270,9 +270,10 @@ export async function includedVoice(
   if (target.scope !== "account") return undefined;
   const remaining = await remainingSpeechAllowance(deps.prisma, actor.spaceId);
   const affords = (micros: number) => remaining === null || remaining >= BigInt(micros);
+  const live = deploymentCallPrice(deployment);
   return {
     deployment,
-    live: Boolean(deployment.pricing.live && affords(deployment.pricing.live.maxRequestMicros)),
+    live: Boolean(live && affords(live.maxRequestMicros)),
     synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
     transcribe:
       Boolean(voiceCatalogEntry(deployment.provider)?.transcribe) &&

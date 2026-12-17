@@ -124,8 +124,14 @@ describe("mobile live voice client", () => {
     });
 
     fakeWs.socket.onmessage?.({
-      data: JSON.stringify({ type: "ready", callId: "call-1", provider: "google" }),
+      data: JSON.stringify({
+        type: "ready",
+        callId: "call-1",
+        provider: "openai-compatible",
+        clientFarewell: true,
+      }),
     });
+    expect(client.clientFarewell).toBe(true);
     await flush();
     expect(fakeAudio.native.start).not.toHaveBeenCalled();
     expect(onStarted).not.toHaveBeenCalled();
@@ -173,7 +179,14 @@ describe("mobile live voice client", () => {
     fakeAudio.emitAudio("CCCC");
     expect(fakeWs.sent).toHaveLength(1);
 
-    client.close();
+    const stopped = deferred<void>();
+    vi.mocked(fakeAudio.native.stop).mockReturnValueOnce(stopped.promise);
+    const released = vi.fn();
+    const closing = Promise.resolve(client.close()).then(released);
+    await flush();
+    expect(released).not.toHaveBeenCalled();
+    stopped.resolve();
+    await closing;
     expect(reportTiming).toHaveBeenCalledExactlyOnceWith({
       mode: "live",
       outcome: "ended",

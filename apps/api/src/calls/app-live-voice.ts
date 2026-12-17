@@ -1,9 +1,9 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type {
+  InAppVoiceSession,
   JobPublisher,
   RealtimeFanout,
-  RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
@@ -24,10 +24,12 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import {
+  deploymentCallPrice,
   deploymentSupportsRealtime,
   MAX_DEPLOYMENT_LIVE_SECONDS,
 } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
+import { withSpeechCost } from "../voice/operator-cost.js";
 import { includedBotVoice } from "./bot-voice.js";
 import type { VoiceDeps } from "./voice.js";
 import {
@@ -96,8 +98,10 @@ export async function openInAppRealtime(
         "id" in loaded.cred ? loaded.cred.id : "",
         modelConnection?.credentialId,
       ]);
+    const streaming = deploymentPolicy?.connection.streaming;
     const services = [undefined, ...fallbacks].filter(
-      (backup) => expectedAccount === undefined || accountOf(backup) === expectedAccount,
+      (backup) =>
+        expectedAccount === undefined || (!streaming && accountOf(backup) === expectedAccount),
     );
     if (!services.length) {
       throw new ClientError(
@@ -123,13 +127,17 @@ export async function openInAppRealtime(
       const screenRate = screen && override ? defaultLiveRate(id) : undefined;
       const realtimeModel = screenRate ? undefined : override;
       const provider = await voiceProviderFor(deps, id, realtimeModel);
-      if (!provider.openRealtimeSession) {
+      if (streaming && screen) {
+        throw new ClientError("BAD_REQUEST", "Screen control is unavailable.");
+      }
+      if (streaming ? !provider.openStreamingSession : !provider.openRealtimeSession) {
         throw new ClientError(
           "BAD_REQUEST",
           "Your configured voice provider does not support live speech-to-speech.",
         );
       }
-      const configured = backup?.pricing ?? deploymentPolicy?.pricing.live;
+      const configured =
+        backup?.pricing ?? (deploymentPolicy && deploymentCallPrice(deploymentPolicy));
       const pricing = configured && screenRate ? { ...configured, ...screenRate } : configured;
       const maxDurationSeconds =
         pricing &&
@@ -154,19 +162,31 @@ export async function openInAppRealtime(
               provider,
               loaded.apiKey,
               voiceContext(actor, request.signal),
-              "realtime",
+              streaming ? "speech" : "realtime",
             )
           : (request.voiceId ?? loaded.cred.voiceId));
       request.signal?.throwIfAborted();
       const speechCostId = pricing
-        ? await admitSpeech(deps.prisma, actor, id, "live", pricing)
+        ? await admitSpeech(deps.prisma, actor, id, streaming ? "transcribe" : "live", pricing)
         : undefined;
       const cancelledBeforeDispatch = request.signal?.aborted;
-      let session: RealtimeVoiceSession;
+      let session: InAppVoiceSession;
       try {
         request.signal?.throwIfAborted();
-        const openSession = async () =>
-          provider.openRealtimeSession!(
+        const openSession = async () => {
+          if (streaming) {
+            return provider.openStreamingSession!(
+              {
+                apiKey: loaded.apiKey,
+                voiceId,
+                language: request.language,
+                onEvent: request.onEvent,
+                signal: request.signal,
+              },
+              voiceContext(actor, request.signal),
+            );
+          }
+          return provider.openRealtimeSession!(
             {
               ...request,
               apiKey: modelConnection?.apiKey ?? backup?.connection.plaintext ?? loaded.apiKey,
@@ -182,6 +202,7 @@ export async function openInAppRealtime(
             },
             voiceContext(actor, request.signal),
           );
+        };
         session = await withVoiceConnection(
           modelProvider ?? id,
           Boolean(modelProvider) || loaded.linked,
@@ -235,7 +256,7 @@ function meteredSession(
     settled = true;
     const elapsed = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
     const seconds = Math.min(maxDurationSeconds, elapsed);
-    const live = session.liveUsage?.();
+    const live = "liveUsage" in session ? session.liveUsage?.() : undefined;
     await bestEffort(
       "live-voice.settle-deployment-speech",
       runAsTenant(actor, () =>
@@ -248,24 +269,49 @@ function meteredSession(
       ),
     );
   };
+  const audio = {
+    appendAudio: (payload: string) => session.appendAudio(payload),
+    close: async () => {
+      try {
+        await session.close();
+      } finally {
+        await settleDeploymentSession();
+      }
+    },
+  };
+  if ("speak" in session) {
+    return {
+      ...opened,
+      maxDurationSeconds,
+      session: {
+        ...audio,
+        speak: (text, signal, writeAudio) =>
+          runAsTenant(actor, async () => {
+            await withSpeechCost(
+              deps,
+              actor,
+              { deployment: true, cred: { provider: opened.provider } },
+              { operation: "synthesize", text, signal },
+              async () => {
+                await session.speak(text, signal, writeAudio);
+                return {};
+              },
+            );
+          }),
+      },
+    };
+  }
   return {
     ...opened,
     maxDurationSeconds,
     session: {
+      ...audio,
       delegates: session.delegates,
       interrupt: session.interrupt?.bind(session),
       appendImage: session.appendImage?.bind(session),
       appendText: session.appendText?.bind(session),
-      appendAudio: (payload) => session.appendAudio(payload),
       instruct: (text) => session.instruct(text),
       toolResult: (callId, output, respond) => session.toolResult(callId, output, respond),
-      close: async () => {
-        try {
-          await session.close();
-        } finally {
-          await settleDeploymentSession();
-        }
-      },
     },
   };
 }

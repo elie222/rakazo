@@ -5,6 +5,7 @@ import type {
   RealtimeVoiceEvent,
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
+  StreamingVoiceSession,
 } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
@@ -40,6 +41,7 @@ class FakeSession implements RealtimeVoiceSession {
   constructor(
     readonly request: Omit<RealtimeVoiceSessionRequest, "apiKey">,
     readonly delegates: boolean,
+    readonly streaming: boolean,
   ) {}
 
   readonly audio: string[] = [];
@@ -68,6 +70,7 @@ class FakeSession implements RealtimeVoiceSession {
   }
   hear(text: string) {
     this.emit({ type: "transcript", speaker: "party", text });
+    if (this.streaming) this.emit({ type: "transcription_idle" });
   }
   say(text: string, relayed = false) {
     this.emit({ type: "transcript", speaker: "agent", text, relayed });
@@ -102,11 +105,13 @@ postgres("live voice bridge (PostgreSQL)", () => {
     recent = false,
     resume = false,
     called,
+    speak,
   }: {
     delegates: boolean;
     recent?: boolean;
     resume?: boolean;
     called?: BotCall;
+    speak?: StreamingVoiceSession["speak"];
   }) {
     const { prisma, fixture } = db;
     const realtime = new InMemoryRealtimeFanout();
@@ -199,7 +204,16 @@ postgres("live voice bridge (PostgreSQL)", () => {
       trustedOrigin: () => true,
       resolveBotThread: async () => (allowed ? { botId, threadId } : null),
       openRealtime: async (_actor, request) => {
-        session = new FakeSession(request, delegates);
+        session = new FakeSession(request, delegates, Boolean(speak));
+        if (speak)
+          return {
+            provider: "fake",
+            session: {
+              appendAudio: session.appendAudio.bind(session),
+              speak,
+              close: session.close.bind(session),
+            },
+          };
         return { provider: "fake", session };
       },
     });
@@ -267,6 +281,24 @@ postgres("live voice bridge (PostgreSQL)", () => {
         return back;
       },
       runs,
+      progress: (runId: string, payload: Record<string, unknown>) =>
+        fixture(() =>
+          events.append({ threadId, botId, spaceId, runId, type: "thread.progress", payload }),
+        ),
+      waitForAnswer: async (runId: string) => {
+        await fixture(async () => {
+          await prisma.run.update({ where: { id: runId }, data: { status: "waiting_input" } });
+          await events.append({
+            threadId,
+            botId,
+            spaceId,
+            runId,
+            type: "run.waiting_input",
+            payload: {},
+          });
+        });
+        await realtime.publish(`thread:${threadId}`, "1");
+      },
       newestRun: async (count: number) => {
         await vi.waitFor(async () => expect(await runs()).toHaveLength(count), { timeout: 5_000 });
         return (await runs()).at(-1)!;
@@ -331,7 +363,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       /** Ends a run the way the worker does: the bot's message, then the status. */
       finish: async (runId: string, text: string, unread?: { messageId: string }) => {
         await fixture(async () => {
-          await prisma.$transaction((tx) =>
+          const message = await prisma.$transaction((tx) =>
             createThreadMessageInTransaction(tx, {
               threadId,
               role: "bot",
@@ -340,6 +372,15 @@ postgres("live voice bridge (PostgreSQL)", () => {
               blocks: [{ kind: "text", text }],
             }),
           );
+          if (speak)
+            await events.append({
+              threadId,
+              spaceId,
+              botId,
+              runId,
+              type: "thread.message.created",
+              payload: { role: "bot", messageId: message.id, blocks: [{ kind: "text", text }] },
+            });
           if (unread) {
             const task = await prisma.task.create({
               data: { spaceId, userId, botId, threadId, prompt: "Continue", status: "queued" },
@@ -361,7 +402,19 @@ postgres("live voice bridge (PostgreSQL)", () => {
               data: { runId: next.id },
             });
           }
-          await prisma.run.update({ where: { id: runId }, data: { status: "completed" } });
+          await prisma.$transaction(async (tx) => {
+            await tx.run.update({ where: { id: runId }, data: { status: "completed" } });
+            await tx.steeringMessage.deleteMany({ where: { runId } });
+          });
+          if (speak)
+            await events.append({
+              threadId,
+              spaceId,
+              botId,
+              runId,
+              type: "run.completed",
+              payload: {},
+            });
         });
         await realtime.publish(`thread:${threadId}`, "1");
       },
@@ -390,6 +443,237 @@ postgres("live voice bridge (PostgreSQL)", () => {
         ),
     };
   }
+
+  it("streams only the bot's visible sentences, without a delegation or duplicate chat writes", async () => {
+    const speak = vi.fn(async (_text: string, _signal: AbortSignal) => {});
+    const { session, newestRun, progress, finish, chat, toClient } = await connect({
+      delegates: false,
+      speak,
+    });
+    session.hear("What is the forecast?");
+    const run = await newestRun(1);
+    await progress(run.id, { thinkingDelta: "Private. Never spoken." });
+    await progress(run.id, { text: "Checking. Still private.", streaming: true });
+    await progress(run.id, {
+      text: "It is sunny. Expect",
+      streaming: true,
+      shown: true,
+    });
+    await vi.waitFor(() =>
+      expect(speak.mock.calls.map(([text]) => text)).toEqual(["It is sunny."]),
+    );
+    expect(await chat()).toEqual(["user: What is the forecast?"]);
+    const answer = "It is sunny. Expect showers tonight.";
+    await finish(run.id, answer);
+    await vi.waitFor(() =>
+      expect(speak.mock.calls.map(([text]) => text)).toEqual([
+        "It is sunny.",
+        "Expect showers tonight.",
+      ]),
+    );
+    expect(await chat()).toEqual(["user: What is the forecast?", `bot: ${answer}`]);
+    await vi.waitFor(() =>
+      expect(
+        toClient.flatMap((event) => (event.type === "transcript" ? [event.text] : [])),
+      ).toEqual(["What is the forecast?", "It is sunny.", "Expect showers tonight."]),
+    );
+  });
+
+  it.each([false, true])(
+    "speaks only the follow-up answer after queue cleanup (already finished: %s)",
+    async (alreadyFinished) => {
+      const speak = vi.fn(async (_text: string) => {});
+      const { session, newestRun, steered, finish, chat } = await connect({
+        delegates: false,
+        speak,
+      });
+      session.hear("What is the forecast?");
+      const first = await newestRun(1);
+      session.emit({ type: "speech_started", itemId: "b" });
+      session.emit({ type: "transcript", speaker: "party", itemId: "b", text: "And tomorrow?" });
+      if (!alreadyFinished) session.emit({ type: "transcription_idle" });
+      await vi.waitFor(async () => expect((await steered())?.runId).toBe(first.id));
+      await finish(first.id, "Sunny today.", (await steered())!);
+      await finish((await newestRun(2)).id, "Rain tomorrow.");
+      if (alreadyFinished) session.emit({ type: "transcription_idle" });
+      await vi.waitFor(() => expect(speak).toHaveBeenCalled());
+      expect(speak.mock.calls.map(([text]) => text)).toEqual(["Rain tomorrow."]);
+      expect(await chat()).toEqual([
+        "user: What is the forecast?",
+        "user: And tomorrow?",
+        "bot: Sunny today.",
+        "bot: Rain tomorrow.",
+      ]);
+    },
+  );
+
+  it.each([false, true])(
+    "keeps speaking after a chat approval (queued turn: %s)",
+    async (queued) => {
+      const speak = vi.fn(
+        async (
+          text: string,
+          _signal: AbortSignal,
+          writeAudio: (payload: string) => Promise<void>,
+        ) => {
+          await writeAudio(Buffer.from(text).toString("base64"));
+        },
+      );
+      const { session, newestRun, waitForAnswer, steered, finish, toClient } = await connect({
+        delegates: false,
+        speak,
+      });
+      session.hear("Start the export.");
+      const run = await newestRun(1);
+      if (queued) {
+        session.hear("Include this week.");
+        await vi.waitFor(async () => expect((await steered())?.runId).toBe(run.id));
+      }
+      await waitForAnswer(run.id);
+      await vi.waitFor(() =>
+        expect(speak.mock.calls.map(([line]) => line)).toEqual([
+          LIVE_VOICE_TOOL_REPLIES.needsApproval,
+        ]),
+      );
+      const answer = "The export is ready.";
+      await finish(run.id, answer);
+      await vi.waitFor(() =>
+        expect(
+          toClient.flatMap((event) =>
+            event.type === "audio" ? [Buffer.from(event.payload, "base64").toString()] : [],
+          ),
+        ).toEqual([LIVE_VOICE_TOOL_REPLIES.needsApproval, answer]),
+      );
+    },
+  );
+
+  it("streams the reply to the device that took the call back", async () => {
+    const { session, client, newestRun, finish, comeBack } = await connect({
+      delegates: false,
+      resume: true,
+      speak: (text, _signal, writeAudio) => writeAudio(Buffer.from(text).toString("base64")),
+    });
+    session.hear("Is it ready?");
+    const run = await newestRun(1);
+    client.terminate();
+    await once(client, "close");
+    const { toClient } = await comeBack({ recorded: ["AAAA"] });
+    const answer = "It is ready.";
+    await finish(run.id, answer);
+    await vi.waitFor(() =>
+      expect(toClient.filter((event) => event.type === "audio")).toEqual([
+        { type: "audio", payload: Buffer.from(answer).toString("base64"), seq: expect.any(Number) },
+      ]),
+    );
+    expect(session.audio).toEqual(["AAAA"]);
+  });
+
+  it("withholds both spoken words and captions if chat access was revoked", async () => {
+    const speak = vi.fn(async () => {});
+    const { session, newestRun, finish, revoke, client, toClient } = await connect({
+      delegates: false,
+      speak,
+    });
+    session.hear("Read my calendar.");
+    const run = await newestRun(1);
+    revoke();
+    await finish(run.id, "Private meeting.");
+    await vi.waitFor(() => expect(client.readyState).toBe(client.CLOSED));
+    expect(speak).not.toHaveBeenCalled();
+    expect(toClient).not.toContainEqual(expect.objectContaining({ speaker: "bot" }));
+  });
+
+  it("keeps a late transcript in chat without restarting playback over the caller", async () => {
+    const speak = vi.fn(async () => {});
+    const { session, newestRun, finish, chat, toClient } = await connect({
+      delegates: false,
+      speak,
+    });
+    expect(toClient).toContainEqual(
+      expect.objectContaining({ type: "ready", clientFarewell: true }),
+    );
+    session.emit({ type: "speech_started", itemId: "b" });
+    session.emit({
+      type: "transcript",
+      speaker: "party",
+      itemId: "a",
+      text: "One.",
+    });
+    await finish((await newestRun(1)).id, "First reply.");
+    session.emit({
+      type: "transcript",
+      speaker: "party",
+      itemId: "b",
+      text: "Two.",
+    });
+    session.emit({ type: "transcription_idle" });
+    await finish((await newestRun(2)).id, "Second reply.");
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledOnce());
+    expect(speak).toHaveBeenCalledWith(
+      "Second reply.",
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(await chat()).toEqual([
+      "user: One.",
+      "bot: First reply.",
+      "user: Two.",
+      "bot: Second reply.",
+    ]);
+  });
+
+  it("speaks a completed answer once when the following sound yields no words", async () => {
+    const speak = vi.fn(async () => {});
+    const { session, newestRun, finish, chat } = await connect({ delegates: false, speak });
+    session.emit({ type: "speech_started", itemId: "noise" });
+    session.emit({ type: "transcript", speaker: "party", itemId: "a", text: "Hello." });
+    await finish((await newestRun(1)).id, "Good morning.");
+    expect(speak).not.toHaveBeenCalled();
+    session.emit({ type: "transcription_idle" });
+    session.emit({ type: "transcription_idle" });
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledOnce());
+    expect(speak).toHaveBeenCalledWith(
+      "Good morning.",
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(await chat()).toEqual(["user: Hello.", "bot: Good morning."]);
+  });
+
+  it("speaks the saved answer when a run does not stream public text", async () => {
+    const speak = vi.fn(async (_text: string, _signal: AbortSignal) => {});
+    const { session, newestRun, progress, finish } = await connect({ delegates: false, speak });
+    session.hear("Are you there?");
+    const run = await newestRun(1);
+    await progress(run.id, {
+      text: "Private notes. Do not say.",
+      streaming: true,
+    });
+    const text = "Yes, I am here.";
+    await finish(run.id, text);
+    await vi.waitFor(() => expect(speak.mock.calls.map(([line]) => line)).toEqual([text]));
+  });
+
+  it("stops an in-flight utterance immediately when the caller starts talking", async () => {
+    const speak = vi.fn(async (_text: string, signal: AbortSignal) => {
+      await new Promise<void>((resolve) =>
+        signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+    });
+    const { session, newestRun, progress } = await connect({ delegates: false, speak });
+    session.hear("Hello");
+    const run = await newestRun(1);
+    await progress(run.id, {
+      text: "Good morning. How",
+      streaming: true,
+      shown: true,
+    });
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledTimes(1));
+    const signal = speak.mock.calls[0]![1];
+    expect(signal.aborted).toBe(false);
+    session.emit({ type: "speech_started" });
+    expect(signal.aborted).toBe(true);
+  });
 
   it.each([false, true])(
     "seeds only the last two chat lines silently (delegates: %s)",

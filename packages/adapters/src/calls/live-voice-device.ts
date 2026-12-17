@@ -124,7 +124,11 @@ export class LiveVoiceDevice {
     this.transmit({ type: "select_screen" });
   }
 
-  start(callId: string, provider: string, screen = false): void {
+  start(
+    callId: string,
+    provider: string,
+    { screen, clientFarewell }: { screen?: boolean; clientFarewell?: boolean } = {},
+  ): void {
     this.ready = true;
     this.messageAt = Date.now();
     const token = this.token.toString("base64url");
@@ -133,23 +137,39 @@ export class LiveVoiceDevice {
       callId,
       provider,
       ...(screen ? { screen } : {}),
+      ...(clientFarewell ? { clientFarewell } : {}),
       ...(this.resumable ? { resume: { token, holdMs: HOLD_MS } } : {}),
     });
     if (this.resumable) this.beatTimer = setInterval(() => this.beat(), BEAT_MS);
   }
 
   send(message: LiveVoiceCallMessage, awaited = false): void {
+    const outgoing = this.prepare(message, awaited);
+    if (outgoing) this.transmit(outgoing);
+  }
+
+  /** HTTP speech can outrun the device. Wait for each write instead of dropping frames. */
+  async writeAudio(payload: string): Promise<void> {
+    const outgoing = this.prepare({ type: "audio", payload }, true);
+    const { ws } = this;
+    if (!outgoing || ws.readyState !== ws.OPEN) return;
+    await new Promise<void>((resolve, reject) => {
+      ws.send(JSON.stringify(outgoing), (error) => {
+        if (error && (!this.resumable || (ws === this.ws && ws.readyState === ws.OPEN)))
+          reject(error);
+        else resolve();
+      });
+    });
+  }
+
+  private prepare(message: LiveVoiceCallMessage, awaited: boolean) {
     if (this.ended) return;
     // Don't let transient captions evict audio or final words from the reconnect buffer.
     if (message.type === "caption") {
-      if (!this.returning && this.ws.bufferedAmount <= MAX_CLIENT_BUFFERED_BYTES)
-        this.transmit(message);
+      if (!this.returning && this.ws.bufferedAmount <= MAX_CLIENT_BUFFERED_BYTES) return message;
       return;
     }
-    if (!this.resumable) {
-      this.transmit(message);
-      return;
-    }
+    if (!this.resumable) return message;
     if (message.type === "speech_started") {
       this.unconfirmed = this.unconfirmed.filter(({ message: { type } }) => type !== "audio");
     }
@@ -157,7 +177,7 @@ export class LiveVoiceDevice {
     const numbered = { ...message, seq: this.sent };
     this.unconfirmed.push({ message: numbered, awaited });
     if (this.unconfirmed.length > MAX_UNCONFIRMED) this.unconfirmed.shift();
-    if (!this.returning) this.transmit(numbered);
+    if (!this.returning) return numbered;
   }
 
   accepts(token: unknown): boolean {

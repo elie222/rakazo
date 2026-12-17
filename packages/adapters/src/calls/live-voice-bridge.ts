@@ -43,6 +43,8 @@ import { LiveVoiceModel } from "./live-voice-model.js";
 import { liveVoiceNewsText, repeatsLiveModel, repliesToCaller } from "./live-voice-news.js";
 import { loadLiveVoiceOpening, loadRecentVoiceChat } from "./live-voice-opening.js";
 import { LiveVoiceRuns } from "./live-voice-run.js";
+import { StreamingVoiceCall } from "./streaming-voice-call.js";
+import { followQueuedVoiceRun } from "./streaming-voice-run.js";
 
 const MAX_CLIENT_MESSAGE_BYTES = 512 * 1024;
 const AUTH_TIMEOUT_MS = 10_000;
@@ -304,6 +306,7 @@ export class LiveVoiceBridge {
     const log = getLogger();
     const controller = new AbortController();
     let model: LiveVoiceModel | undefined;
+    let streaming: StreamingVoiceCall | undefined;
     let durationTimer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
     let hasUserSpoken = false;
@@ -339,7 +342,8 @@ export class LiveVoiceBridge {
       audio: (payload) => {
         if (params.screen) return takeScreenMessage?.({ type: "audio", payload });
         playbackReady();
-        model?.appendAudio(payload);
+        if (streaming) streaming.session.appendAudio(payload);
+        else model?.appendAudio(payload);
       },
       other: (message) => {
         if (message.type === "playback_ready") playbackReady();
@@ -353,7 +357,7 @@ export class LiveVoiceBridge {
         const missed = replayMs ? "replayed" : unheard === undefined ? "nothing" : "to tell";
         log.info("live voice device back", { missed, missedMs, catchUpMs });
         floor.release({ catchUpMs, replayMs });
-        if (unheard === undefined) return;
+        if (unheard === undefined || streaming) return;
         const backAt = Date.now();
         const tell = (lines: string) => model?.instruct(LIVE_VOICE_TOOL_REPLIES.missedWords(lines));
         floor.speak({
@@ -379,7 +383,8 @@ export class LiveVoiceBridge {
     const cleanup = async (error?: string, farewell?: string) => {
       if (closed) return;
       // Reports the last unfinished lines before it returns, so they still reach the chat.
-      const closing = model?.close();
+      streaming?.interrupt();
+      const closing = streaming?.session.close() ?? model?.close();
       const providerClosed = closing && bestEffort("live-voice.close-provider", closing);
       closed = true;
       delegations?.end();
@@ -520,6 +525,49 @@ export class LiveVoiceBridge {
         }
       };
 
+      const send = async (text: string) => {
+        const sending = transcriptChain.then(async () => {
+          const refused = await refusal();
+          if (refused) return { refused };
+          return runAsTenant(actor, async () => {
+            // Message sequence numbers and event cursors are independent. Capture the
+            // cursor before dispatch in case the bot answers during wakeRun.
+            const head =
+              streaming &&
+              (await this.deps.prisma.event.findFirst({
+                where: { threadId: setup.threadId },
+                orderBy: { seq: "desc" },
+                select: { seq: true },
+              }));
+            const sent = await this.deps.events.sendUserMessage({
+              spaceId: actor.spaceId,
+              threadId: setup.threadId,
+              botId: setup.bot.id,
+              userId: actor.userId,
+              authorUserId: actor.userId,
+              blocks: [{ kind: "text", text }],
+              prompt: text,
+              trigger: "user",
+              clientNonce: callClientNonce(params.callId, { live: !streaming }),
+            });
+            if (sent.taskId && sent.runId) await wakeRun(this.deps.jobs, sent.runId);
+            return { ...sent, cursor: head?.seq ?? -1 };
+          });
+        });
+        transcriptChain = bestEffort("live-voice.send-words", sending).then(() => undefined);
+        const sent = await sending;
+        if ("refused" in sent) {
+          await cleanup(sent.refused);
+          return null;
+        }
+        return sent;
+      };
+
+      const allowed = async () => {
+        if (!(await refusal())) return true;
+        await cleanup("Check the chat before continuing this call.");
+        return false;
+      };
       const answer = (callId: string, text: string, speak: boolean) =>
         model?.answer(callId, text, speak);
       const hangUpAfterWords = (stillTrue: () => boolean) =>
@@ -546,8 +594,7 @@ export class LiveVoiceBridge {
             say: () => {
               delivery = delivery.then(async () => {
                 if (closed || !stillTrue()) return;
-                const denied = await refusal();
-                if (denied) return cleanup("Check the chat before continuing this call.");
+                if (!(await allowed())) return;
                 if (!closed && stillTrue()) answer(callId, text, true);
               });
             },
@@ -572,16 +619,9 @@ export class LiveVoiceBridge {
         sendingWords += 1;
         device.send({ type: "phase", phase: "thinking" });
         try {
-          const sending = transcriptChain.then(async () => {
-            const refused = await refusal();
-            if (refused) return { refused };
-            return this.sendToBot(actor, setup.bot.id, setup.threadId, params.callId, words);
-          });
-          transcriptChain = bestEffort("live-voice.send-words", sending).then(() => undefined);
-          const sent = await sending;
-          if ("refused" in sent) {
-            await cleanup(sent.refused);
-          } else if (sent.runId) {
+          const sent = await send(words);
+          if (!sent) return;
+          if (sent.runId) {
             const { messageId, runId, taskId } = sent;
             await runs.follow({ callId, text: words, messageId, runId, joined: !taskId });
           } else {
@@ -658,11 +698,21 @@ export class LiveVoiceBridge {
             screen?.preview(event.delta);
             return;
           case "speech_started":
+            streaming?.interrupt();
             screen?.begin();
             hasUserSpoken = true;
             floor.callerStarted();
             device.send({ type: "speech_started" });
             return;
+          case "transcription_idle": {
+            const call = streaming;
+            if (call)
+              void bestEffort(
+                "live-voice.stream",
+                runAsTenant(actor, () => call.speakLatest()),
+              );
+            return;
+          }
           case "party_speaking":
             wordsAt = Date.now();
             floor.callerSpoke();
@@ -683,7 +733,9 @@ export class LiveVoiceBridge {
             // A model that takes tools does not mark which lines are results.
             const awaited = speaker === "bot" && (event.relayed ?? !delegations);
             device.send({ type: "transcript", speaker, text: event.text }, awaited);
-            if (!delegations) persistTranscript(speaker, event.text);
+            if (streaming) {
+              if (speaker === "user") streaming.heard(event.text);
+            } else if (!delegations) persistTranscript(speaker, event.text);
             else if (speaker === "user") delegations.heard(event.text);
             else delegations.said(event.text, event.relayed ?? false);
             return;
@@ -731,7 +783,29 @@ export class LiveVoiceBridge {
       });
       const opened = await model.open();
       if (closed) return;
-      if (model.delegates) delegations = delegated;
+      if ("speak" in opened.session) {
+        streaming = new StreamingVoiceCall(opened.session, {
+          threadId: setup.threadId,
+          events: this.deps.events,
+          send: async (words) => {
+            const sent = await send(words);
+            return sent?.runId ? { ...sent, runId: sent.runId } : null;
+          },
+          followQueued: (sent, signal, pastNeedsUser) =>
+            followQueuedVoiceRun(this.deps, actor, {
+              ...sent,
+              threadId: setup.threadId,
+              botId: setup.bot.id,
+              signal,
+              pastNeedsUser,
+            }),
+          thinking: () => device.send({ type: "phase", phase: "thinking" }),
+          allowed,
+          transcript: (text) => device.send({ type: "transcript", speaker: "bot", text }, true),
+          failed: () => void cleanup("Could not play the bot’s reply. Check the chat."),
+          writeAudio: (payload) => device.writeAudio(payload),
+        });
+      } else if (model.delegates) delegations = delegated;
       else if (setup.chat) model.session?.appendText?.(setup.chat, false);
 
       if (opened.maxDurationSeconds && opened.maxDurationSeconds > 0) {
@@ -812,7 +886,7 @@ export class LiveVoiceBridge {
               );
               if (closed) return;
               screen = candidate;
-              device.start(params.callId, opened.provider, true);
+              device.start(params.callId, opened.provider, { screen: true });
             }).catch((error) =>
               cleanup(
                 error instanceof ClientError ? error.message : "Screen control is unavailable.",
@@ -853,7 +927,7 @@ export class LiveVoiceBridge {
         device.selectScreen();
         return;
       }
-      if (setup.opening) {
+      if (setup.opening && !streaming) {
         const { context, greeting } = setup.opening;
         // A model without `delegation.context` is told both in one go.
         const told = delegations ? greeting : [context, greeting].filter(Boolean).join("\n\n");
@@ -862,35 +936,11 @@ export class LiveVoiceBridge {
       }
 
       this.calls.set(key, { actor, botId: params.botId, device, refusal });
-      device.start(params.callId, opened.provider);
+      device.start(params.callId, opened.provider, { clientFarewell: Boolean(streaming) });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not start live voice.";
       log.warn("live voice session failed to start", { reason: message });
       await cleanup(message);
     }
-  }
-
-  private async sendToBot(
-    actor: Actor,
-    botId: string,
-    threadId: string,
-    callId: string,
-    text: string,
-  ) {
-    const sent = await runAsTenant(actor, () =>
-      this.deps.events.sendUserMessage({
-        spaceId: actor.spaceId,
-        threadId,
-        botId,
-        userId: actor.userId,
-        authorUserId: actor.userId,
-        blocks: [{ kind: "text", text }],
-        prompt: text,
-        trigger: "user",
-        clientNonce: callClientNonce(callId, { live: true }),
-      }),
-    );
-    if (sent.taskId && sent.runId) await wakeRun(this.deps.jobs, sent.runId);
-    return sent;
   }
 }

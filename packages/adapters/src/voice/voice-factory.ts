@@ -86,6 +86,8 @@ export function voiceDeploymentConnectionSupported(
   const definition = knownVoiceProvider(provider);
   if (!definition || (connection.sttApiKey !== undefined && !connection.sttBaseUrl)) return false;
   if (connection.realtimeModel !== undefined && !definition.customRealtime) return false;
+  if (connection.streaming && (!definition.streamingSpeech || connection.realtimeModel))
+    return false;
   if (definition.customEndpoints) {
     if (!connection.baseUrl) return false;
   } else if (
