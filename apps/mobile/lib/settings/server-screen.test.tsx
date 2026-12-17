@@ -165,7 +165,7 @@ beforeEach(() => {
   server.mode = undefined;
   server.headers = {};
   saved.list = [];
-  saved.remove.mockResolvedValue(true);
+  saved.remove.mockResolvedValue("removed");
   api.probe.mockImplementation(async (draft: string) => ({ ok: true, url: draft }));
   api.save.mockResolvedValue({ ok: true, url: "" });
   api.reset.mockResolvedValue({ ok: true, url: "" });
@@ -383,7 +383,7 @@ it("removes a saved server from the list", async () => {
   saved.list = [{ apiBase: "https://two.example.test", headers: {} }];
   saved.remove.mockImplementation(async () => {
     saved.list = [];
-    return true;
+    return "removed" as const;
   });
   await renderServer();
   await pressButton("Remove two.example.test");
@@ -393,22 +393,31 @@ it("removes a saved server from the list", async () => {
 
 it("keeps a saved server listed and says so when it cannot be removed", async () => {
   saved.list = [{ apiBase: "https://two.example.test", headers: {} }];
-  saved.remove.mockResolvedValue(false);
+  saved.remove.mockResolvedValue("failed");
   await renderServer();
   await pressButton("Remove two.example.test");
   expect(container?.textContent).toContain("Could not remove the server");
   expect(container?.textContent).toContain("two.example.test");
 });
 
+it("says the server's sign-ins are gone when only its listing could not be removed", async () => {
+  saved.list = [{ apiBase: "https://two.example.test", headers: {} }];
+  saved.remove.mockResolvedValue("signedOut");
+  await renderServer();
+  await pressButton("Remove two.example.test");
+  expect(container?.textContent).toContain("You were signed out of it");
+  expect(container?.textContent).toContain("two.example.test");
+});
+
 it("clears the failure message once a retried removal works", async () => {
   saved.list = [{ apiBase: "https://two.example.test", headers: {} }];
-  saved.remove.mockResolvedValueOnce(false);
+  saved.remove.mockResolvedValueOnce("failed");
   await renderServer();
   await pressButton("Remove two.example.test");
   expect(container?.textContent).toContain("Could not remove the server");
   saved.remove.mockImplementationOnce(async () => {
     saved.list = [];
-    return true;
+    return "removed" as const;
   });
   await pressButton("Remove two.example.test");
   expect(container?.textContent).not.toContain("Could not remove the server");
@@ -419,7 +428,7 @@ it("does not switch to a server whose removal is still running, so it is not lis
     { apiBase: "https://two.example.test", headers: {} },
     { apiBase: "https://three.example.test", headers: {} },
   ];
-  const removal = deferred<boolean>();
+  const removal = deferred<"removed" | "signedOut" | "failed">();
   saved.remove.mockReturnValueOnce(removal.promise);
   await renderServer();
   await pressButton("Remove two.example.test");
@@ -430,14 +439,14 @@ it("does not switch to a server whose removal is still running, so it is not lis
   await pressButton("three.example.test");
   expect(api.save).toHaveBeenCalledWith("https://three.example.test", {});
   await act(async () => {
-    removal.resolve(true);
+    removal.resolve("removed");
     await flush();
   });
 });
 
 it("lets a switch run after a removal that failed", async () => {
   saved.list = [{ apiBase: "https://two.example.test", headers: {} }];
-  saved.remove.mockResolvedValueOnce(false);
+  saved.remove.mockResolvedValueOnce("failed");
   await renderServer();
   await pressButton("Remove two.example.test");
   expect(container?.textContent).toContain("Could not remove the server");
@@ -483,7 +492,7 @@ it("announces a failed return to the default server", async () => {
 
 it("announces a failed removal of a recent server", async () => {
   saved.list = [{ apiBase: "https://two.example.test", headers: {} }];
-  saved.remove.mockResolvedValueOnce(false);
+  saved.remove.mockResolvedValueOnce("failed");
   await renderServer();
   await pressButton("Remove two.example.test");
   expect(container?.textContent).toContain("Could not remove the server");

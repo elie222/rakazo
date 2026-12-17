@@ -117,8 +117,15 @@ export default function ServerScreen() {
     if (removing.current.has(apiBase)) return;
     removing.current.add(apiBase);
     try {
-      if (!(await forgetSavedServer(apiBase))) {
-        if (active.current) fail(t`Could not remove the server`);
+      const outcome = await forgetSavedServer(apiBase);
+      if (outcome !== "removed") {
+        if (active.current) {
+          fail(
+            outcome === "signedOut"
+              ? t`Could not remove the server. You were signed out of it, so using it again needs a new sign-in.`
+              : t`Could not remove the server`,
+          );
+        }
         return;
       }
       if (active.current) {

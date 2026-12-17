@@ -7,6 +7,7 @@ import {
   accountSwitchActions,
   accountToDropForNew,
   otherAccounts,
+  REMOVE_SERVER_PREFIX,
   serverMenuActions,
   serverMenuEntries,
   serverMenuTarget,
@@ -15,7 +16,7 @@ import {
 import type { ParkedAccount } from "./server-sessions";
 
 describe("server menu", () => {
-  const titles = { addServer: "Add server…" };
+  const titles = { addServer: "Add server…", removeServer: "Remove server" };
   const saved: SavedServer[] = [
     { apiBase: "https://rakazo.example.com", headers: {} },
     { apiBase: "https://other.example.net", headers: { "x-a": "1" } },
@@ -50,7 +51,24 @@ describe("server menu", () => {
       ["other.example.net", "off"],
       [displaySavedServer(defaultApiBase()), "off"],
     ]);
-    expect(actions.slice(1)).toMatchObject([{ id: "add-server", title: "Add server…" }]);
+    expect(actions.slice(1)).toMatchObject([
+      { id: "add-server", title: "Add server…" },
+      { id: "remove-servers", title: "Remove server" },
+    ]);
+  });
+
+  it("offers removing saved servers other than the one in use and the default", () => {
+    const current = "https://rakazo.example.com";
+    const actions = serverMenuActions(current, serverMenuEntries(current, saved), titles);
+    expect(actions.find((action) => action.id === "remove-servers")?.subactions).toEqual([
+      {
+        id: `${REMOVE_SERVER_PREFIX}https://other.example.net`,
+        title: "other.example.net",
+        attributes: { destructive: true },
+      },
+    ]);
+    const alone = serverMenuActions(current, serverMenuEntries(current, saved.slice(0, 1)), titles);
+    expect(alone.map((action) => action.id)).not.toContain("remove-servers");
   });
 
   const me = { userId: "u1", email: "me@example.com" };

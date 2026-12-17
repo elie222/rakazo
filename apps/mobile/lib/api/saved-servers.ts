@@ -9,6 +9,7 @@ export const MAX_SAVED_SERVERS = 5;
 export type SavedServer = { apiBase: string; headers: Record<string, string> };
 
 let saved: SavedServer[] = [];
+const listeners = new Set<() => void>();
 /** False until the stored list has been read, and while it could not be: an unread list is not an empty one. */
 let readable = false;
 let writes: Promise<unknown> = Promise.resolve();
@@ -16,6 +17,17 @@ let writes: Promise<unknown> = Promise.resolve();
 /** Servers used before, most recent first; empty until `loadSavedServers` has read the device. */
 export function savedServers(): SavedServer[] {
   return saved;
+}
+
+/** Calls `listener` whenever the list changes, for screens that show it. */
+export function subscribeSavedServers(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function publish(next: SavedServer[]) {
+  saved = next;
+  for (const listener of listeners) listener();
 }
 
 /** Keeps only entries that can be switched to as they are: an exact normalized origin and valid headers. */
@@ -57,7 +69,7 @@ async function readSavedServers(): Promise<void> {
     readable = false;
     console.warn("Saved servers could not be read", error);
   }
-  saved = parseSavedServers(stored);
+  publish(parseSavedServers(stored));
 }
 
 async function persist(next: SavedServer[]): Promise<boolean> {
@@ -93,7 +105,7 @@ function change(update: (current: SavedServer[]) => SavedServer[]): Promise<bool
     if (!readable) return false;
     const next = update(saved);
     if (!(await persist(next))) return false;
-    saved = next;
+    publish(next);
     return true;
   });
 }

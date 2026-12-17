@@ -8,6 +8,7 @@ import {
   recordSavedServer,
   removeSavedServer,
   savedServers,
+  subscribeSavedServers,
 } from "./saved-servers";
 
 vi.mock("expo-secure-store", () => ({
@@ -73,6 +74,25 @@ describe("saved servers", () => {
     expect(store.get(KEY)).not.toContain(ONE);
     await removeSavedServer(TWO);
     expect(store.has(KEY)).toBe(false);
+  });
+
+  it("tells subscribers when the list changes, and not when a write fails", async () => {
+    await recordSavedServer(ONE, ACCESS);
+    const seen: string[][] = [];
+    const unsubscribe = subscribeSavedServers(() =>
+      seen.push(savedServers().map((entry) => entry.apiBase)),
+    );
+    try {
+      vi.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error("locked"));
+      expect(await removeSavedServer(ONE)).toBe(false);
+      expect(seen).toEqual([]);
+      expect(await removeSavedServer(ONE)).toBe(true);
+      expect(seen).toEqual([[]]);
+    } finally {
+      unsubscribe();
+    }
+    await recordSavedServer(TWO, ACCESS);
+    expect(seen).toEqual([[]]);
   });
 
   it("matches the exact address, not a prefix or another port", async () => {
