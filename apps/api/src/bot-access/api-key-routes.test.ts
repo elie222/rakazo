@@ -38,7 +38,7 @@ function setup({
   const deps = {
     prisma: {
       $queryRaw: async (sql: TemplateStringsArray, key: string) => {
-        if (sql[0].includes("DELETE")) {
+        if (sql[0]?.includes("DELETE")) {
           held.delete(key);
           return [];
         }
