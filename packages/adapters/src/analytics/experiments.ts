@@ -49,7 +49,8 @@ export function addExperimentTags(
 ): ProductAnalytics | undefined {
   const surveyOrder = experiments.running("signup-survey-order");
   const walkthrough = experiments.running("onboarding-walkthrough");
-  if (!analytics || (!surveyOrder && !walkthrough)) return analytics;
+  const replyMode = experiments.running("first-bot-reply-mode");
+  if (!analytics || (!surveyOrder && !walkthrough && !replyMode)) return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
@@ -66,6 +67,9 @@ export function addExperimentTags(
       }
       if (walkthrough && surveyOrderEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("onboarding-walkthrough", userId) };
+      }
+      if (replyMode && (event.name === "account_created" || event.name === "message_sent")) {
+        extra = { ...extra, ...experiments.tags("first-bot-reply-mode", userId) };
       }
       analytics.capture(userId, event, identity, extra ? { ...tags, ...extra } : tags);
     },
