@@ -270,7 +270,9 @@ async function prepareChildRoutine(
   const timing = compactScheduleInput(scheduleTimingArgs(args));
   const on = argumentGiven(args.on) ? toolEventsFromArg(args.on) : undefined;
   if (on && "error" in on) return refuse(on.error);
-  const asksEvents = Boolean(on && (on.on.webhook || on.on.git || on.on.chat || on.on.email));
+  const asksEvents = Boolean(
+    on && (on.on.webhook || on.on.git || on.on.chat || on.on.email || on.on.bots.length),
+  );
   const eventsOnly = asksEvents && Object.keys(timing).length === 0;
   const resolved = eventsOnly ? undefined : resolveScheduleTiming(timing, timezone);
   if (resolved && !resolved.ok) return refuse(resolved.error);
@@ -293,7 +295,7 @@ async function prepareChildRoutine(
   // Checked before the card too, so the owner is never asked to approve what cannot be saved.
   const checked =
     on && asksEvents
-      ? await resolveRoutineEvents(deps, child, run.userId, on.on)
+      ? await resolveRoutineEvents(deps, { ...child, spaceId: run.spaceId }, run.userId, on.on)
       : { ok: true as const, events: NO_ROUTINE_EVENTS };
   if ("error" in checked) return refuse(checked.error);
   const events = routineEventsView(checked.events);
@@ -602,6 +604,7 @@ export async function createChildRoutine(
       messageProvider: chatProvider,
       emailSenders: approved?.email ?? null,
       eventFilters: { equals: approved?.filters ?? {} },
+      spaceEvents: { equals: approved?.bots ?? [] },
     },
     select: {
       id: true,
@@ -613,6 +616,7 @@ export async function createChildRoutine(
       messageProvider: true,
       emailSenders: true,
       eventFilters: true,
+      spaceEvents: true,
       timezone: true,
       endsAt: true,
     },
