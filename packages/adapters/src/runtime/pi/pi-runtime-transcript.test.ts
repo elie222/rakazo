@@ -1,5 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   historyReplaysOutsideContent,
   historyToolResults,
@@ -77,10 +77,15 @@ const marked = (blocks: Block[]) =>
   blocks.flatMap((block, index) => (block.cache_control ? [index] : []));
 
 /** Runs each turn in one thread, giving the next turn the history the app would store. */
-async function conversation(turns: Array<{ ask: string; steps: Step[] }>) {
+async function conversation(
+  turns: Array<{ ask: string; steps: Step[]; delay?: number; instructions?: string }>,
+  resultSize = 1,
+  cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"],
+) {
   const bodies: Body[][] = [];
   const history: AgentRunRequest["history"] = [];
-  for (const [turn, { ask, steps }] of turns.entries()) {
+  for (const [turn, { ask, steps, delay, instructions }] of turns.entries()) {
+    if (delay) vi.advanceTimersByTime(delay);
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
       modelFetch: async (_input, init) => {
@@ -97,7 +102,7 @@ async function conversation(turns: Array<{ ask: string; steps: Step[] }>) {
         sourceMessageId: `ask-${turn}`,
         // Notes that change every turn ride on the prompt, as the app's current time does.
         prompt: `${ask}\n\n<current_time>\nTurn ${turn}\n</current_time>`,
-        instructions: "Save notes when asked.",
+        instructions: instructions ?? "Save notes when asked.",
         history: [...history, { id: `ask-${turn}`, role: "user", content: ask }],
         tools: [
           {
@@ -110,11 +115,15 @@ async function conversation(turns: Array<{ ask: string; steps: Step[] }>) {
             },
           },
         ],
-        executeTool: async (_name, args) => ({ ok: true, saved: args.file }),
+        executeTool: async (_name, args) => ({
+          ok: true,
+          saved: String(args.file).repeat(resultSize),
+        }),
         onTranscript: (value) => {
           transcript = value;
         },
         model: {
+          cacheCapabilities,
           provider: "anthropic",
           id: "claude-sonnet-4-5",
           apiKey: "fixture-key",
@@ -191,6 +200,43 @@ describe("Pi turn transcript", () => {
           0,
         );
       expect(added).toBeLessThanOrEqual(20);
+    }
+  });
+
+  it("keeps large results across warm turns until expiry or an instruction change", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const turns = Array.from({ length: 8 }, (_, i) => ({
+        ask: `Save note ${i}`,
+        steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+        delay: 60_000,
+      }));
+      const { bodies } = await conversation(
+        [...turns, { ask: "Any updates?", steps: ["None."], delay: 300_000 }],
+        9500,
+      );
+      const extendsPrevious = (b: Body[][], i: number) => {
+        const prior = b[i - 1]!.at(-1)!.messages;
+        return content(b[i]![0]!.messages.slice(0, prior.length)) === content(prior);
+      };
+      for (let i = 1; i < turns.length; i++) expect(extendsPrevious(bodies, i)).toBe(true);
+      expect(extendsPrevious(bodies, turns.length)).toBe(false);
+      const changed = await conversation(
+        [
+          ...turns,
+          { ask: "Any updates?", steps: ["None."], instructions: "Use the updated notebook." },
+        ],
+        9500,
+      );
+      const expensiveReads = await conversation(
+        [...turns, { ask: "Any updates?", steps: ["None."] }],
+        9500,
+        { scope: "connection", readCostPerMillion: 1, writeCostPerMillion: 1 },
+      );
+      expect(extendsPrevious(expensiveReads.bodies, turns.length)).toBe(false);
+      expect(extendsPrevious(changed.bodies, turns.length)).toBe(false);
+    } finally {
+      vi.useRealTimers();
     }
   });
 
