@@ -41,7 +41,7 @@ import { LiveVoiceFloor } from "./live-voice-floor.js";
 import type { OpenedLiveVoice } from "./live-voice-model.js";
 import { LiveVoiceModel } from "./live-voice-model.js";
 import { liveVoiceNewsText, repeatsLiveModel, repliesToCaller } from "./live-voice-news.js";
-import { loadLiveVoiceOpening } from "./live-voice-opening.js";
+import { loadLiveVoiceOpening, loadRecentVoiceChat } from "./live-voice-opening.js";
 import { LiveVoiceRuns } from "./live-voice-run.js";
 
 const MAX_CLIENT_MESSAGE_BYTES = 512 * 1024;
@@ -417,27 +417,38 @@ export class LiveVoiceBridge {
           select: { id: true, name: true, instructions: true, voiceId: true },
         });
         if (!bot) throw new Error("Bot not found.");
-        const user = await this.deps.prisma.user.findUnique({
-          where: { id: actor.userId },
-          select: { timezone: true },
-        });
+        const [user, opening, recent] = await Promise.all([
+          this.deps.prisma.user.findUnique({
+            where: { id: actor.userId },
+            select: { timezone: true },
+          }),
+          loadLiveVoiceOpening(this.deps.prisma, {
+            threadId: target.threadId,
+            callId: params.callId,
+          }),
+          params.screen
+            ? ""
+            : bestEffort(
+                "live-voice.recent-chat",
+                loadRecentVoiceChat(this.deps.prisma, target.threadId, actor.userId, target.botId),
+              ),
+        ]);
+        const chat = opening ? "" : (recent ?? "");
         const prompt = {
           screen: params.screen,
           botName: bot.name,
           botInstructions: bot.instructions,
         };
-        const opening = await loadLiveVoiceOpening(this.deps.prisma, {
-          threadId: target.threadId,
-          callId: params.callId,
-        });
+
         const caller = { timeZone: user?.timezone, language: params.language };
         /** The facts of the call, for its first session or for one that takes over. */
         const callContext = (goingOn?: { said: string; working: boolean }) =>
-          [liveVoiceCallContext(new Date(), caller, goingOn), opening?.context]
+          [liveVoiceCallContext(new Date(), caller, goingOn), chat, opening?.context]
             .filter(Boolean)
             .join("\n\n");
         return {
           callContext,
+          chat,
           bot,
           threadId: target.threadId,
           voiceId: bot.voiceId || undefined,
@@ -713,6 +724,7 @@ export class LiveVoiceBridge {
       const opened = await model.open();
       if (closed) return;
       if (model.delegates) delegations = delegated;
+      else if (setup.chat) model.session?.appendText?.(setup.chat, false);
 
       if (opened.maxDurationSeconds && opened.maxDurationSeconds > 0) {
         durationTimer = setTimeout(() => {
