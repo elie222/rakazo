@@ -50,11 +50,6 @@ msgstr "Подключение к встречам по ссылке отклю�
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
-msgid "Transcription paused. {reason}"
-msgstr "Транскрипция приостановлена. {reason}"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "Не удалось проверить конфиденциальность чата. Получите разрешение на запись и транскрипцию. Копия аудио сохраняется на этом устройстве. Отправка в чат отключена."
 
@@ -77,6 +72,11 @@ msgstr "Транскрипция приостановлена. Не удалос
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "Проверьте передачу данных ИИ в настройках аккаунта, чтобы возобновить транскрипцию."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "Транскрипция приостановлена. {reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13194,6 +13194,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "Кредиты Rakazo"
 
@@ -16244,6 +16245,7 @@ msgstr "Предложить плагин"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "Оформить подписку"
 
@@ -18926,6 +18928,10 @@ msgstr "После пробного периода тариф будет сто�
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "Ваш тариф не включает этот размер."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "Ваш тариф предполагает использование собственного ИИ. Кредиты Rakazo оплачиваются сразу, а текущий тариф не будет продлён."
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx

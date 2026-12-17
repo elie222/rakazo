@@ -45,11 +45,6 @@ msgstr "Приєднання до зустрічей за посиланням �
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
-msgid "Transcription paused. {reason}"
-msgstr "Транскрипцію призупинено. {reason}"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "Не вдалося перевірити приватність чату. Отримайте дозвіл на запис і транскрибування. Копія аудіо зберігається на цьому пристрої. Надсилання в чат вимкнено."
 
@@ -72,6 +67,11 @@ msgstr "Транскрипцію призупинено. Не вдалося п�
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "Перегляньте обмін даними з AI в налаштуваннях облікового запису, щоб відновити транскрипцію."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "Транскрипцію призупинено. {reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13189,6 +13189,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "Кредити Rakazo"
 
@@ -16239,6 +16240,7 @@ msgstr "Надіслати плагін"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "Підписатися"
 
@@ -18921,6 +18923,10 @@ msgstr "Коли пробний період завершиться, ваш та
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "Ваш тариф не включає цей розмір."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "Ваш тариф передбачає використання власного ШІ. Кредити Rakazo оплачуються одразу, а поточний тариф не буде подовжено."
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx

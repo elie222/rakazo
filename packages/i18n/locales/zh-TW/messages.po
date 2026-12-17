@@ -51,11 +51,6 @@ msgstr "此空間已關閉透過連結加入會議。"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
-msgid "Transcription paused. {reason}"
-msgstr "轉錄已暫停。{reason}"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "無法確認聊天的隱私設定。請先取得錄音和轉錄的許可。音訊副本會儲存在此裝置上。已停用傳送到聊天。"
 
@@ -78,6 +73,11 @@ msgstr "轉錄已暫停。無法讀取已儲存的音訊，或無法在此裝置
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "請到帳號設定中檢查 AI 資料分享，以繼續轉錄。"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "轉錄已暫停。{reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13195,6 +13195,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "Rakazo 額度"
 
@@ -16245,6 +16246,7 @@ msgstr "提交外掛"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "訂閱"
 
@@ -18927,6 +18929,10 @@ msgstr "試用結束後，你的方案將變為 {tierTargetLabel}。"
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "你的方案不包含此規格。"
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "你的方案需要自備 AI。Rakazo 點數將立即扣款，且你目前的方案不會續訂。"
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx

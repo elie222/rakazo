@@ -44,11 +44,6 @@ msgstr "การเข้าร่วมการประชุมด้วย
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
-msgid "Transcription paused. {reason}"
-msgstr "หยุดถอดเสียงชั่วคราว {reason}"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "ยืนยันความเป็นส่วนตัวของแชทไม่ได้ ขออนุญาตก่อนบันทึกเสียงและถอดเสียง สำเนาเสียงจะบันทึกไว้ในอุปกรณ์นี้ ปิดการส่งไปยังแชทอยู่"
 
@@ -71,6 +66,11 @@ msgstr "หยุดถอดเสียงชั่วคราว อ่า�
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "ตรวจสอบการแชร์ข้อมูลกับ AI ในการตั้งค่าบัญชีเพื่อถอดเสียงต่อ"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "หยุดถอดเสียงชั่วคราว {reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13188,6 +13188,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "เครดิต Rakazo"
 
@@ -16238,6 +16239,7 @@ msgstr "เสนอปลั๊กอิน"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "สมัครใช้งาน"
 
@@ -18920,6 +18922,10 @@ msgstr "เมื่อช่วงทดลองใช้สิ้นสุด
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "แผนของคุณไม่รวมขนาดนี้"
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "แพ็กเกจของคุณต้องใช้ AI ของคุณเอง เครดิต Rakazo จะถูกเรียกเก็บเงินทันที และแพ็กเกจปัจจุบันของคุณจะไม่ต่ออายุ"
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx

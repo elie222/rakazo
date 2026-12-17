@@ -44,11 +44,6 @@ msgstr "Bergabung ke rapat lewat tautan dinonaktifkan untuk Ruang ini."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
-msgid "Transcription paused. {reason}"
-msgstr "Transkripsi dijeda. {reason}"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "Privasi obrolan tidak dapat diverifikasi. Minta izin untuk merekam dan mentranskripsi. Salinan audio disimpan di perangkat ini. Pengiriman ke obrolan dinonaktifkan."
 
@@ -71,6 +66,11 @@ msgstr "Transkripsi dijeda. Tidak dapat membaca audio tersimpan atau menyimpan t
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "Tinjau berbagi data AI di Pengaturan akun untuk melanjutkan transkripsi."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "Transkripsi dijeda. {reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13188,6 +13188,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "Kredit Rakazo"
 
@@ -16238,6 +16239,7 @@ msgstr "Kirim plugin"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "Berlangganan"
 
@@ -18920,6 +18922,10 @@ msgstr "Paket Anda menjadi {tierTargetLabel} saat uji coba berakhir."
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "Paket Anda tidak mencakup ukuran ini."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "Paket Anda mengharuskan AI milik Anda sendiri. Kredit Rakazo ditagih segera dan paket Anda saat ini tidak akan diperpanjang."
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx

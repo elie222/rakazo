@@ -50,11 +50,6 @@ msgstr "इस स्पेस के लिए लिंक से मीटि
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
-msgid "Transcription paused. {reason}"
-msgstr "ट्रांसक्रिप्शन रुका हुआ है। {reason}"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "चैट की गोपनीयता की पुष्टि नहीं हो सकी। रिकॉर्ड और ट्रांसक्राइब करने की अनुमति लें। ऑडियो की एक कॉपी इस डिवाइस पर सहेजी जाती है। चैट में भेजना बंद है।"
 
@@ -77,6 +72,11 @@ msgstr "ट्रांसक्रिप्शन रुका हुआ है
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "ट्रांसक्रिप्शन फिर से शुरू करने के लिए खाता सेटिंग्स में AI डेटा शेयरिंग की समीक्षा करें।"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "ट्रांसक्रिप्शन रुका हुआ है। {reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13194,6 +13194,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "Rakazo क्रेडिट"
 
@@ -16244,6 +16245,7 @@ msgstr "प्लगइन सबमिट करें"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "सदस्यता लें"
 
@@ -18926,6 +18928,10 @@ msgstr "ट्रायल खत्म होने पर आपका प्�
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "आपके प्लान में यह साइज़ शामिल नहीं है।"
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "आपके प्लान के लिए आपका अपना AI ज़रूरी है। Rakazo क्रेडिट का बिल तुरंत बनेगा और आपका मौजूदा प्लान रिन्यू नहीं होगा।"
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
