@@ -229,6 +229,7 @@ describe("mobile live voice client", () => {
             requestContext: { apiBase: "https://app.example.com", headers: {} },
             isActive: () => true,
             isMuted: () => false,
+            onStarted: vi.fn(),
             onUpdate: vi.fn(),
             onConsentBlocked: vi.fn(),
             onFallback,
@@ -267,7 +268,10 @@ describe("mobile live voice client", () => {
         if (scenario === "rejected") expect(onFallback).toHaveBeenCalledOnce();
         if (scenario === "recovered") {
           fake.emitAudio("BBBB");
-          expect(sent).toEqual([JSON.stringify({ type: "audio", payload: "BBBB" })]);
+          expect(sent).toEqual([
+            JSON.stringify({ type: "playback_ready" }),
+            JSON.stringify({ type: "audio", payload: "BBBB" }),
+          ]);
         }
         await vi.advanceTimersByTimeAsync(1900);
         expect(onFallback).toHaveBeenCalledTimes(
