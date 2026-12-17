@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { createAdapterContext, MessagingInstallRefusedError } from "@rakazo/adapter-kit";
 import { deploymentMessagingDescriptor } from "@rakazo/adapters";
-import { ClientError, displayName } from "@rakazo/core";
+import { ClientError, displayName, messagingProviderName } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertCanChangeBot,
@@ -18,8 +18,23 @@ import {
   spaceIsShared,
 } from "@rakazo/db";
 import { ZodError } from "zod";
-import { isAdmin, requireAdmin } from "../auth/admins.js";
+import { adminSelect, isVerifiedAdmin } from "../auth/admins.js";
 import type { RouterContext } from "./context.js";
+
+async function canManageMessaging(deps: RouterContext["deps"], userId: string) {
+  const user = await deps.prisma.user.findUnique({
+    where: { id: userId },
+    select: { ...adminSelect, canManageMessaging: true },
+  });
+  return (
+    isVerifiedAdmin(deps.env.adminEmails ?? [], user) ||
+    Boolean(user?.emailVerified && user.canManageMessaging)
+  );
+}
+
+async function requireMessagingAccess(deps: RouterContext["deps"], userId: string) {
+  if (!(await canManageMessaging(deps, userId))) throw new ORPCError("FORBIDDEN");
+}
 
 export function messagingRoutes(ctx: RouterContext) {
   const { deps, repos, authed } = ctx;
@@ -143,8 +158,17 @@ export function messagingRoutes(ctx: RouterContext) {
         }
         const personalLinqAvailable = Boolean(deps.personalLinq);
         const canManageDeployment = deps.deploymentMessagingSettings
-          ? await isAdmin(deps, userId)
+          ? await canManageMessaging(deps, userId)
           : false;
+        const availableApps = new Set(providers.map(messagingProviderName));
+        if (workspaceProvider) availableApps.add(messagingProviderName(workspaceProvider));
+        if (personalLinqAvailable) {
+          availableApps.add(messagingProviderName("linq"));
+          availableApps.add(messagingProviderName("linq-whatsapp"));
+        }
+        const setupApps = [
+          ...new Set(deps.deploymentMessagingSettings?.providers().map(messagingProviderName)),
+        ].filter((name) => !availableApps.has(name));
         const baseEnabled = deps.messaging?.resolveProviders
           ? providers.length > 0 || Boolean(deps.messagingInstallations)
           : (deps.messaging?.enabled ?? false);
@@ -159,6 +183,7 @@ export function messagingRoutes(ctx: RouterContext) {
           openSignup: deps.messaging?.openSignup ?? false,
           ...(personalLinqAvailable && { personalLinqAvailable }),
           ...(canManageDeployment && { canManageDeployment }),
+          ...(setupApps.length && { setupApps }),
           identities: await Promise.all(
             identities.map((identity) => messagingIdentityDto(deps.prisma, userId, identity)),
           ),
@@ -520,7 +545,7 @@ export function messagingRoutes(ctx: RouterContext) {
       },
       deployment: {
         list: authed.messaging.deployment.list.handler(async ({ context }) => {
-          await requireAdmin(deps, context.actor.userId);
+          await requireMessagingAccess(deps, context.actor.userId);
           if (!deps.deploymentMessagingSettings) return { available: false, providers: [] };
           const workspaceProvider = deps.messagingInstallations?.provider.provider;
           const [loaded, activeProviders] = await Promise.all([
@@ -569,7 +594,7 @@ export function messagingRoutes(ctx: RouterContext) {
           return { available: true, providers };
         }),
         save: authed.messaging.deployment.save.handler(async ({ context, input }) => {
-          await requireAdmin(deps, context.actor.userId);
+          await requireMessagingAccess(deps, context.actor.userId);
           if (!deps.deploymentMessagingSettings) throw new ORPCError("BAD_REQUEST");
           if (
             !deps.deploymentMessagingSettings.has(input.provider) ||
@@ -617,7 +642,7 @@ export function messagingRoutes(ctx: RouterContext) {
           };
         }),
         setEnabled: authed.messaging.deployment.setEnabled.handler(async ({ context, input }) => {
-          await requireAdmin(deps, context.actor.userId);
+          await requireMessagingAccess(deps, context.actor.userId);
           if (!deps.deploymentMessagingSettings) throw new ORPCError("BAD_REQUEST");
           if (input.provider === deps.messagingInstallations?.provider.provider) {
             throw new ClientError("BAD_REQUEST", "Unknown messaging provider");
@@ -645,7 +670,7 @@ export function messagingRoutes(ctx: RouterContext) {
           };
         }),
         remove: authed.messaging.deployment.remove.handler(async ({ context, input }) => {
-          await requireAdmin(deps, context.actor.userId);
+          await requireMessagingAccess(deps, context.actor.userId);
           if (!deps.deploymentMessagingSettings) throw new ORPCError("BAD_REQUEST");
           if (input.provider === deps.messagingInstallations?.provider.provider) {
             throw new ClientError("BAD_REQUEST", "Unknown messaging provider");

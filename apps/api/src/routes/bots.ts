@@ -315,6 +315,7 @@ export function botsRoutes(ctx: RouterContext) {
         // Older apps always send Original, which would pin every new bot to it.
         const { avatarSet: _ignored, ...request } = input;
         const bot = await repos.createBot(context.actor, request);
+        deps.analytics?.capture(context.actor.userId, { name: "bot_created", origin: "custom" });
         await enqueueBotIntroRun(deps, context.actor, bot).catch((error) => {
           getLogger().error("bot intro run enqueue", error);
         });
@@ -324,12 +325,33 @@ export function botsRoutes(ctx: RouterContext) {
         previewAgentImport(agentImportServices as AgentImportServices, context.actor, input),
       ),
       // An imported bot starts inert: no intro run, paused routines, unapproved servers.
-      importCreate: authed.bots.importCreate.handler(async ({ context, input }) =>
-        createImportedBot(agentImportServices, context.actor, input, context.signal),
-      ),
-      importMany: authed.bots.importMany.handler(async ({ context, input }) =>
-        createImportedBots(agentImportServices, context.actor, input, context.signal),
-      ),
+      importCreate: authed.bots.importCreate.handler(async ({ context, input }) => {
+        const result = await createImportedBot(
+          agentImportServices,
+          context.actor,
+          input,
+          context.signal,
+        );
+        deps.analytics?.capture(context.actor.userId, { name: "bot_created", origin: "import" });
+        return result;
+      }),
+      importMany: authed.bots.importMany.handler(async ({ context, input }) => {
+        const result = await createImportedBots(
+          agentImportServices,
+          context.actor,
+          input,
+          context.signal,
+        );
+        for (const item of result) {
+          if ("bot" in item) {
+            deps.analytics?.capture(context.actor.userId, {
+              name: "bot_created",
+              origin: "import",
+            });
+          }
+        }
+        return result;
+      }),
       importGroups: authed.bots.importGroups.handler(async ({ context, input }) =>
         createImportedGroups(
           agentImportServices as AgentImportServices,
@@ -378,6 +400,7 @@ export function botsRoutes(ctx: RouterContext) {
             })),
           });
         }
+        deps.analytics?.capture(context.actor.userId, { name: "bot_created", origin: "duplicate" });
         return duplicate;
       }),
       reorder: authed.bots.reorder.handler(async ({ context, input }) => {
@@ -587,6 +610,7 @@ export function botsRoutes(ctx: RouterContext) {
           { actor: context.actor },
         );
         await templateListingChanged(await anySharedAsTemplate(deps.prisma, [bot.id]));
+        deps.analytics?.capture(context.actor.userId, { name: "bot_archived" });
         return { ok: true as const };
       }),
       restore: authed.bots.restore.handler(async ({ context, input }) => {
@@ -603,6 +627,7 @@ export function botsRoutes(ctx: RouterContext) {
           deleteMemories: input.deleteMemories,
         });
         await templateListingChanged(shared);
+        deps.analytics?.capture(context.actor.userId, { name: "bot_deleted" });
         return { ok: true as const, ...result };
       }),
       removePreview: authed.bots.removePreview.handler(async ({ context, input }) => {

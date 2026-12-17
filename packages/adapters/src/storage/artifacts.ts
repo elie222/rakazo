@@ -26,6 +26,19 @@ const HEAD_BYTES = 512;
 const BOUNDED_READ_CHUNK = 64 * 1024;
 const LOCAL_ARTIFACT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+export function assertLocalArtifactLocation(spaceId: string, id: string) {
+  if (
+    !LOCAL_ARTIFACT_ID.test(id) ||
+    !spaceId ||
+    spaceId === "." ||
+    spaceId === ".." ||
+    /[/\\:]/.test(spaceId) ||
+    spaceId.includes("\0") ||
+    (process.platform === "win32" && /[. ]$/.test(spaceId))
+  )
+    throw new Error("Invalid local artifact location");
+}
+
 export type ArtifactKeys = Pick<ContentKeyRing, "current" | "byId" | "encryptWrites">;
 
 async function* once(bytes: Uint8Array) {
@@ -188,16 +201,7 @@ export class LocalArtifactStore implements ArtifactStore {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 0)
       throw new RangeError("Invalid artifact read limit");
     const { spaceId, signal } = context;
-    if (
-      !LOCAL_ARTIFACT_ID.test(id) ||
-      !spaceId ||
-      spaceId === "." ||
-      spaceId === ".." ||
-      /[/\\:]/.test(spaceId) ||
-      spaceId.includes("\0") ||
-      (process.platform === "win32" && /[. ]$/.test(spaceId))
-    )
-      throw new Error("Invalid local artifact location");
+    assertLocalArtifactLocation(spaceId, id);
     signal.throwIfAborted();
     const handle = await open(
       this.file(spaceId, id),

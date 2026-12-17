@@ -191,10 +191,12 @@ export function composerSelectedMentions(
 /** Only action tokens need prompt offsets; bot routing remains deduplicated metadata. */
 export function composerMentionsForPrompt(
   draft: string,
-  skill: { name: string } | null,
+  skills: readonly { name: string }[],
   bindings: readonly ComposerMentionBinding[],
 ): ComposerMention[] {
-  const offset = (skill ? skill.name.length + 2 : 0) - (draft.length - draft.trimStart().length);
+  // Each skill is a `/name` line before the draft.
+  const prefix = skills.reduce((length, skill) => length + skill.name.length + 2, 0);
+  const offset = prefix - (draft.length - draft.trimStart().length);
   return composerSelectedMentions(bindings).map((mention) => {
     if (mention.kind === "bot" || mention.kind === "everyone") return mention;
     return {

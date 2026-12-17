@@ -24,6 +24,7 @@ import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
+import type { ReactNode } from "react";
 import { memo, Suspense, use, useCallback, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
@@ -31,7 +32,6 @@ import { ComputerCard } from "../../../components/computers/ComputerCard";
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
 import { AskCard } from "../../../components/messages/AskCard";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
-import { McpAppCard } from "../../../components/messages/McpAppCard";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
@@ -43,7 +43,6 @@ import {
   ToolOnlyNarration,
   ToolSteps,
 } from "../../../components/messages/ToolActivityDisclosure";
-import { ToolQuestionCard } from "../../../components/messages/ToolQuestionCard";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import {
@@ -79,6 +78,14 @@ import {
 import { MessageHoverActions } from "./message-hover-actions";
 import { ProductsBlockView } from "./products-block";
 import { RoutineEventRow } from "./routine-event-row";
+
+const McpAppCard = lazyComponent(() =>
+  import("../../../components/messages/McpAppCard").then((module) => module.McpAppCard),
+);
+
+const ToolQuestionCard = lazyComponent(() =>
+  import("../../../components/messages/ToolQuestionCard").then((module) => module.ToolQuestionCard),
+);
 
 const PhoneCallCard = lazyComponent(() =>
   import("../../../components/phone-calls/PhoneCallCard").then((module) => module.PhoneCallCard),
@@ -242,7 +249,7 @@ export const MessageView = memo(function MessageView({
   const author = message.role === "user" ? otherAuthor(message.author, meId) : undefined;
   const speakerBot = message.botId ? peerBot?.(message.botId) : undefined;
   const quoteWells = message.replyQuotes?.length ? (
-    <QuoteWells quotes={message.replyQuotes} own={!author} onJump={onJumpToMessage} />
+    <QuoteWells quotes={message.replyQuotes} onJump={onJumpToMessage} />
   ) : null;
   const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
   const pointMark = pointPanel ? <pointPanel.Mark blocks={blocks} /> : null;
@@ -310,7 +317,7 @@ export const MessageView = memo(function MessageView({
             <div
               data-testid="message-user-bubble"
               className={cn(
-                "max-w-full rounded-2xl p-2 text-body-lg",
+                "max-w-full rounded-2xl px-4 py-2.5 text-body-lg",
                 author ? "bg-muted text-foreground/90" : "bg-chat-user text-chat-user-foreground",
               )}
             >
@@ -614,19 +621,23 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "app") {
             return (
               <div key={i} className="flex justify-start">
-                <McpAppCard block={block} target={artifactTarget} />
+                <Suspense fallback={null}>
+                  <McpAppCard block={block} target={artifactTarget} />
+                </Suspense>
               </div>
             );
           }
           if (block.kind === "tool_question") {
             return (
               <div key={i} className="flex justify-start">
-                <ToolQuestionCard
-                  block={block}
-                  messageId={message.id}
-                  target={artifactTarget}
-                  canAnswer={canAnswer}
-                />
+                <Suspense fallback={null}>
+                  <ToolQuestionCard
+                    block={block}
+                    messageId={message.id}
+                    target={artifactTarget}
+                    canAnswer={canAnswer}
+                  />
+                </Suspense>
               </div>
             );
           }
@@ -745,9 +756,18 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "text" && message.role === "user") {
-            // Match the complete first line written by serializeComposerPrompt.
-            const name = i === firstTextIndex && /^\/([^\n]+)(?:\n|$)/.exec(block.text)?.[1];
-            const skill = name && agentSkills?.find((skill) => skill.name === name);
+            // serializeComposerPrompt writes one leading line per selected skill.
+            const chips: ReactNode[] = [];
+            let offset = 0;
+            while (i === firstTextIndex && agentSkills?.length && block.text[offset] === "/") {
+              const newline = block.text.indexOf("\n", offset);
+              const end = newline === -1 ? block.text.length : newline;
+              const name = block.text.slice(offset + 1, end);
+              if (!agentSkills.some((skill) => skill.name === name)) break;
+              chips.push(<SkillChip key={offset} name={name} />);
+              if (newline !== -1) chips.push("\n");
+              offset = end + 1;
+            }
             return (
               <div
                 key={i}
@@ -767,7 +787,7 @@ export const MessageView = memo(function MessageView({
                   dir="auto"
                 >
                   {i === firstTextIndex ? quoteWells : null}
-                  {skill && <SkillChip name={skill.name} />}
+                  {chips}
                   <LinkifiedText
                     onOpenPage={openPage}
                     renderText={
@@ -788,7 +808,7 @@ export const MessageView = memo(function MessageView({
                         : undefined
                     }
                   >
-                    {skill ? block.text.slice(skill.name.length + 1) : block.text}
+                    {block.text.slice(offset)}
                   </LinkifiedText>
                 </div>
                 {i === hoverAnchorIndex ? hoverActions : null}

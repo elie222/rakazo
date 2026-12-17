@@ -191,9 +191,8 @@ a new `(qodo N)` item. Apply the triage above even then.
 
 The `qodo reviewed` line names the commit Qodo last covered; if it is not the head,
 Qodo has not produced a signal on that SHA yet. A Qodo summary, in-progress
-review, or blocked notice keeps the watch active. If the PR is routed to
-CodeRabbit or Greptile, the watch waits for that reviewer's result on the head.
-The handoff workflow requests Greptile review as soon as it applies the label.
+review, or blocked notice keeps the watch active. When Greptile or CodeRabbit
+is reviewing the PR, the watch waits for that reviewer's result on the head.
 
 Review summaries block only while that reviewer has an active change request;
 a later approval or dismissal clears it. A general comment does not override

@@ -87,8 +87,34 @@ export const PageSummarySchema = z.strictObject({
 });
 export type PageSummary = z.infer<typeof PageSummarySchema>;
 
+export const WidgetLayoutSchema = z.strictObject({
+  layout: z.enum(["metrics", "list"]),
+  fields: z
+    .array(
+      z.strictObject({
+        label: z.string().trim().min(1).max(32),
+        path: z.array(z.string().min(1).max(100)).max(8),
+      }),
+    )
+    .min(1)
+    .max(6),
+});
+
+export type PageWidgetLayout = z.infer<typeof WidgetLayoutSchema>;
+
+const PageWidgetSchema = z.strictObject({
+  layout: WidgetLayoutSchema.shape.layout,
+  items: z
+    .array(z.strictObject({ label: z.string(), value: z.string() }))
+    .min(1)
+    .max(6),
+  binding: z.string(),
+});
+export type PageWidget = z.infer<typeof PageWidgetSchema>;
+
 export const PageDetailSchema = z.strictObject({
   ...PageSummarySchema.shape,
+  widget: PageWidgetSchema.optional(),
   /** Keep source reads in the Space where the signed-in viewer opened the page. */
   viewerSpaceId: Id.optional(),
   /** The version shown; `currentVersion` is the newest. */

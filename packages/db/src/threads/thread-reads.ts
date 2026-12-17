@@ -85,9 +85,8 @@ export async function clearThreadReads(tx: Prisma.TransactionClient, threadId: s
 
 /**
  * Marks the chat read up to the client's displayed sequence (or the latest
- * message when no cap is given) for one person. Returns the seq they had read up
- * to before, or null when the chat wasn't unread for them or nothing new arrived;
- * the first answer of a visit places the "New" divider. The thread row is held so
+ * message when no cap is given) for one person. Returns the remaining unread flag and the
+ * previous read position for the "New" divider. The thread row is held so
  * a message cannot land between reading the latest seq and writing it.
  *
  * `displayedSeq` caps the advance so a cached transcript behind the server cannot
@@ -98,12 +97,12 @@ export function markThreadReadFor(
   prisma: PrismaClient,
   reader: Reader,
   options: { displayedSeq?: number } = {},
-): Promise<number | null> {
+) {
   const { threadId, userId } = reader;
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       const thread = await lockThread(tx, reader);
-      if (!thread) return null;
+      if (!thread) return { unreadAfterSeq: null };
       const latestSeq = thread.nextMessageSeq - 1;
       // Held until commit, so a Mark as Unread from another tab lands before or after, not lost.
       const [read] = await tx.$queryRaw<
@@ -117,7 +116,11 @@ export function markThreadReadFor(
         read: read ? { unread: read.unread, woke: read.woke, lastReadSeq: read.lastReadSeq } : null,
         displayedSeq: options.displayedSeq,
       });
-      if (advance.noop) return advance.unreadAfterSeq;
+      const result = {
+        unreadAfterSeq: advance.unreadAfterSeq,
+        unread: !!read?.unread && !advance.clearUnread,
+      };
+      if (advance.noop) return result;
       await tx.threadRead.update({
         where: { threadId_userId: { threadId, userId } },
         // A partial acknowledgement advances the cursor but keeps the unread flag set so the
@@ -128,8 +131,7 @@ export function markThreadReadFor(
           ...(read?.woke ? { snoozedUntil: null } : {}),
         },
       });
-      // A chat only gets a divider when its unread dot was on, so replies seen live never do.
-      return advance.unreadAfterSeq;
+      return result;
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
 }

@@ -1,14 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RakazoDesktopPointAskPrefs } from "@rakazo/contracts";
-import {
-  isPointAccelerator,
-  POINT_ASK_EVENT,
-  POINT_ASK_PID,
-  pointAskChord,
-} from "@rakazo/contracts";
-import { Button, Kbd, KbdGroup, toast } from "@rakazo/ui-web";
+import { POINT_ASK_EVENT, POINT_ASK_PID, pointAskChord } from "@rakazo/contracts";
+import { Button, toast } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+
 import { CopyButton } from "../../components/CopyButton";
 import { useThisComputer } from "../../components/computers/ComputerDeviceSettings";
 import {
@@ -20,24 +15,7 @@ import type { RakazoDesktop } from "../../lib/platform/desktop";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
-const POINT_SETTINGS_KEY = ["desktop", "pointAskSettings"] as const;
-
-export function acceleratorFromKey(
-  event: Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">,
-  apple: boolean,
-): string | null {
-  const key = /^(?:Key|Digit)(\w)$/.exec(event.code)?.[1] ?? event.code.replace(/^Arrow/, "");
-  const accelerator = [
-    event.metaKey && (apple ? "Command" : "Super"),
-    event.ctrlKey && "Control",
-    event.altKey && "Alt",
-    event.shiftKey && "Shift",
-    key,
-  ]
-    .filter(Boolean)
-    .join("+");
-  return isPointAccelerator(accelerator) ? accelerator : null;
-}
+import { keyLabels, POINT_SETTINGS_KEY, PointShortcut } from "./PointShortcut";
 
 function luaString(text: string) {
   return `"${text.replace(/[\\"]/g, "\\$&")}"`;
@@ -56,23 +34,6 @@ export function bindLines(accelerator: string, command: string) {
     { name: "Hyprland", line: `bind = ${keys}, exec, ${command}` },
     { name: "Sway", line: `bindsym ${sway} exec ${command}` },
   ];
-}
-
-function keyLabels(accelerator: string, apple: boolean) {
-  const mac: Record<string, string> = {
-    Command: "⌘",
-    Control: "⌃",
-    CommandOrControl: "⌘",
-    Alt: "⌥",
-    Option: "⌥",
-    Shift: "⇧",
-  };
-  const other: Record<string, string> = {
-    Control: "Ctrl",
-    CommandOrControl: "Ctrl",
-    Option: "Alt",
-  };
-  return accelerator.split("+").map((part) => (apple ? mac : other)[part] ?? part);
 }
 
 type SetupProps = {
@@ -141,7 +102,7 @@ function DesktopPointAskSettings({
 }) {
   const { t } = useLingui();
   const queryClient = useQueryClient();
-  const [recording, setRecording] = useState(false);
+
   const { data: saved } = useQuery({ queryKey: POINT_SETTINGS_KEY, queryFn: () => bridge.get() });
   const change = useSave({
     save: async (prefs: RakazoDesktopPointAskPrefs) => {
@@ -196,36 +157,12 @@ function DesktopPointAskSettings({
         <SettingsRow
           label={<Trans>Shortcut keys</Trans>}
           control={
-            <>
-              <KbdGroup aria-hidden={recording}>
-                {recording ? (
-                  <Kbd>{t`Press keys…`}</Kbd>
-                ) : (
-                  keys.map((key) => <Kbd key={key}>{key}</Kbd>)
-                )}
-              </KbdGroup>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={change.pending}
-                aria-label={recording ? t`Press the new shortcut, or Esc to cancel` : undefined}
-                onBlur={() => setRecording(false)}
-                onClick={() => setRecording((on) => !on)}
-                onKeyDown={(event) => {
-                  if (!recording || event.key === "Tab") return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (event.key === "Escape") return setRecording(false);
-                  const accelerator = acceleratorFromKey(event.nativeEvent, apple);
-                  if (!accelerator) return;
-                  setRecording(false);
-                  save({ accelerator });
-                }}
-                data-testid="point-ask-shortcut-change"
-              >
-                {recording ? <Trans>Cancel</Trans> : <Trans>Change</Trans>}
-              </Button>
-            </>
+            <PointShortcut
+              apple={apple}
+              accelerator={shown.accelerator}
+              pending={change.pending}
+              onChange={(accelerator) => save({ accelerator })}
+            />
           }
         />
       )}

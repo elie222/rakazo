@@ -137,6 +137,15 @@ it("shows known prompt chips without changing user text or splitting links", () 
   expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.org/@Writer");
 });
 
+it("shows consecutive selected skills up to the first unknown line", () => {
+  const text = "/dream\n/review\n/tmp\n/dream";
+  renderView("user", [{ kind: "text", text }], {
+    agentSkills: [{ name: "dream" }, { name: "review" }],
+  });
+  expect(container.querySelectorAll('[data-testid="sent-skill"]')).toHaveLength(2);
+  expect(container.textContent).toContain(text);
+});
+
 it("leaves unknown commands and inline skill names literal", () => {
   renderView("user", [{ kind: "text", text: "/tmp\n/dream" }], {
     agentSkills: [{ name: "dream" }],

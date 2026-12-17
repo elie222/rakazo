@@ -34,7 +34,7 @@ export type SavedInbox = {
 };
 
 export const SAVED_CHAT_MESSAGES = 100;
-export const SAVED_CHATS = 40;
+export const SAVED_CHATS = 200;
 export const SAVED_INBOXES = 10;
 const LEGACY_ROOT = "saved-chats-v1";
 const ROOT = "saved-chats-v2";

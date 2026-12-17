@@ -18,12 +18,14 @@ import {
   mediaHttpError,
 } from "../../../media/images-api.js";
 import { mediaPromptSchema } from "../../../media/media-generation-provider.js";
-import { codexComputeResidency } from "../../../runtime/pi/models/model-auth-resolution.js";
+import {
+  CODEX_RESIDENCY_HEADER,
+  codexComputeResidency,
+} from "../../../runtime/pi/models/model-auth-resolution.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
 import { CODEX_IMAGE_GENERATION_INSTRUCTIONS } from "./openai-codex-media.prompt.js";
 
 const DEFAULT_CODEX_BASE_URL = "https://chatgpt.com/backend-api";
-const CODEX_RESIDENCY_HEADER = "x-openai-internal-codex-residency";
 const IMAGE_DEADLINE_MS = 180_000;
 /**
  * Room for two copies of an attachment-sized base64 image (output_item.done plus response.completed)

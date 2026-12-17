@@ -17,7 +17,7 @@
   "apps/api/src/integrations/mcp-approval.test.ts": 1,
   "apps/api/src/integrations/persist-memory-provider-config.test.ts": 1,
   "apps/api/src/integrations/plugin-submissions.test.ts": 1,
-  "apps/api/src/meetings/media/meeting-media.test.ts": 5,
+  "apps/api/src/meetings/media/meeting-media.test.ts": 4,
   "apps/api/src/messaging/messaging-runtime.test.ts": 1,
   "apps/api/src/messaging/team-chat-inbound.test.ts": 1,
   "apps/api/src/models/model-connect-analytics.test.ts": 1,

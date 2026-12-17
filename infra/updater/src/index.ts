@@ -63,6 +63,7 @@ import type { UpdaterConfig } from "./updater-logic.js";
 import {
   missingSecretAssignments,
   readTagState,
+  refusedRecord,
   resolveUpdaterConfig,
   scheduledImageEnvironment,
   UpdateRefused,
@@ -200,27 +201,12 @@ export function createUpdaterApp(
       if (c.req.query("async") === "1") {
         if (running) throw new UpdateRefused("An update is already running.");
         running = true;
+        const startedAt = new Date().toISOString();
         const job = apply(request)
           .catch((error) => {
-            const message = error instanceof Error ? error.message : String(error);
-            options.logger?.error("background update failed", { error: message });
-            const now = new Date().toISOString();
-            rememberRun({
-              startedAt: now,
-              finishedAt: now,
-              ok: false,
-              fromCommit: null,
-              toCommit: null,
-              fromTag: null,
-              toTag: null,
-              strategy: null,
-              repoUrl: request.repoUrl,
-              branch: request.branch,
-              restart: "not-required",
-              restartAdvice: message,
-              error: message,
-              steps: [],
-            });
+            const record = refusedRecord(request, startedAt, error);
+            options.logger?.error("background update failed", { error: record.error });
+            rememberRun(record);
           })
           .finally(() => {
             running = false;
@@ -250,15 +236,25 @@ export function createUpdaterApp(
     // In-process entry point: scheduled work cannot weaken its safeguards or choose a fork.
     applyScheduledUpdate: () =>
       withRunLock(async () => {
-        if (config.autoUpdateDisabledReason)
-          throw new UpdateRefused(config.autoUpdateDisabledReason);
-        if (config.image !== OFFICIAL_SERVER_IMAGE) {
-          throw new UpdateRefused("Scheduled updates require the official stable release image.");
+        const request = {
+          repoUrl: OFFICIAL_REPO_URL,
+          branch: "main",
+          official: true,
+          channel: "stable",
+        } as const;
+        const startedAt = new Date().toISOString();
+        try {
+          if (config.autoUpdateDisabledReason)
+            throw new UpdateRefused(config.autoUpdateDisabledReason);
+          if (config.image !== OFFICIAL_SERVER_IMAGE) {
+            throw new UpdateRefused("Scheduled updates require the official stable release image.");
+          }
+          return await apply(request, true);
+        } catch (error) {
+          // No one is watching a scheduled run, so /admin reads its failure from lastRun.
+          rememberRun(refusedRecord(request, startedAt, error));
+          throw error;
         }
-        return apply(
-          { repoUrl: OFFICIAL_REPO_URL, branch: "main", official: true, channel: "stable" },
-          true,
-        );
       }),
   });
 
