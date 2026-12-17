@@ -16,6 +16,9 @@ export const ArtifactSchema = z.object({
 
 export type Artifact = z.infer<typeof ArtifactSchema>;
 
+/** `artifacts.get` refuses a file too large for a JSON reply. Download it instead. */
+export const ARTIFACT_TOO_LARGE = "ARTIFACT_TOO_LARGE";
+
 export const ArtifactWithContentSchema = ArtifactSchema.extend({
   contentBase64: z.string(),
 });

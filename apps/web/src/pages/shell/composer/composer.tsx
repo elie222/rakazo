@@ -70,7 +70,7 @@ import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
 import type { ArmedQuote } from "./use-composer-actions";
 import { useComposerFileDrop } from "./use-composer-file-drop";
-import { useComposerLayout } from "./use-composer-layout";
+import { useComposerLayout, useDockedComposerHost } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
@@ -96,6 +96,7 @@ const ComposerBody = memo(function Composer({
   onDismissError,
   onRetryRun,
   sending,
+  uploadProgress,
   fileInputRef,
   onAttachmentPick,
   onRemoveAttachment,
@@ -140,6 +141,7 @@ const ComposerBody = memo(function Composer({
   /** Present while the failed reply on screen can run again. */
   onRetryRun?: () => void;
   sending: boolean;
+  uploadProgress?: ReadonlyMap<string, number | null>;
   fileInputRef: RefObject<HTMLInputElement | null>;
   onAttachmentPick: (files: FileList | readonly File[] | null) => boolean;
   onRemoveAttachment: (attachment: PendingAttachment) => void;
@@ -717,6 +719,7 @@ const ComposerBody = memo(function Composer({
       ) : null}
       <PendingAttachmentChips
         attachments={pendingAttachments}
+        uploadProgress={uploadProgress}
         onRemove={(attachment) => {
           markEdited();
           onRemoveAttachment(attachment);
@@ -976,20 +979,7 @@ const noDock = { subscribe: () => () => {}, get: () => noDockState };
 export function Composer(props: Omit<ComponentProps<typeof ComposerBody>, "docked">) {
   const dock = usePageSession()?.dock ?? noDock;
   const { node: dockNode } = useSyncExternalStore(dock.subscribe, dock.get);
-  const [host] = useState(() => {
-    const element = document.createElement("div");
-    element.style.display = "contents";
-    return element;
-  });
-  const slot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const target = dockNode ?? slot.current;
-    if (!target || host.parentNode === target) return;
-    const focused = host.contains(document.activeElement) ? document.activeElement : null;
-    target.append(host);
-    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
-  }, [dockNode, host]);
-  useEffect(() => () => host.remove(), [host]);
+  const { host, slot } = useDockedComposerHost(dockNode);
   return (
     <>
       <div ref={slot} className="contents" />

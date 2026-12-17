@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
-import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
+import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger, Spinner } from "@rakazo/ui-web";
 import { ArrowUp, AudioLines, Box, Paperclip, Plus, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -65,17 +65,25 @@ function AttachmentImageThumb({
   );
 }
 
+/**
+ * One file waiting to go with the next message. While it uploads, the chip shows a spinner
+ * and, once known, the share sent. A picture otherwise opens a preview.
+ */
 function PendingAttachmentChip({
   attachment,
+  progress,
   onRemove,
 }: {
   attachment: PendingAttachment;
+  /** Set while this file is uploading. `null` means the share sent is not known yet. */
+  progress?: number | null;
   onRemove: (attachment: PendingAttachment) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
+  const uploading = progress !== undefined;
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const previewUrl = attachment.previewUrl;
-  if (previewUrl && failedUrl !== previewUrl) {
+  if (!uploading && previewUrl && failedUrl !== previewUrl) {
     return (
       <div className="relative">
         <AttachmentImageThumb
@@ -95,19 +103,34 @@ function PendingAttachmentChip({
     );
   }
   return (
-    <div className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-body-sm text-foreground/75">
-      <Paperclip size={14} strokeWidth={1.8} />
+    <div className="flex min-w-0 items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-body-sm text-foreground/75">
+      {uploading ? (
+        <Spinner
+          aria-label={t`Uploading ${attachment.file.name}`}
+          className="size-3.5 motion-reduce:animate-none"
+        />
+      ) : (
+        <Paperclip size={14} strokeWidth={1.8} />
+      )}
       <span className="max-w-[180px] truncate" dir="auto">
         {attachment.file.name}
       </span>
-      <button
-        type="button"
-        aria-label={t`Remove ${attachment.file.name}`}
-        onClick={() => onRemove(attachment)}
-        className="text-muted-foreground hover:text-foreground"
-      >
-        <X size={13} strokeWidth={2} />
-      </button>
+      {uploading ? (
+        progress === null ? null : (
+          <span className="text-muted-foreground tabular-nums">
+            {new Intl.NumberFormat(i18n.locale, { style: "percent" }).format(progress)}
+          </span>
+        )
+      ) : (
+        <button
+          type="button"
+          aria-label={t`Remove ${attachment.file.name}`}
+          onClick={() => onRemove(attachment)}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <X size={13} strokeWidth={2} />
+        </button>
+      )}
     </div>
   );
 }
@@ -115,16 +138,27 @@ function PendingAttachmentChip({
 /** The files waiting to go with the next message, each with its remove button. */
 export function PendingAttachmentChips({
   attachments,
+  uploadProgress,
   onRemove,
 }: {
   attachments: PendingAttachment[];
+  uploadProgress?: ReadonlyMap<string, number | null>;
   onRemove: (attachment: PendingAttachment) => void;
 }) {
   if (!attachments.length) return null;
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2">
+    <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2">
       {attachments.map((attachment) => (
-        <PendingAttachmentChip key={attachment.id} attachment={attachment} onRemove={onRemove} />
+        <PendingAttachmentChip
+          key={attachment.id}
+          attachment={attachment}
+          progress={
+            uploadProgress?.has(attachment.id)
+              ? (uploadProgress.get(attachment.id) ?? null)
+              : undefined
+          }
+          onRemove={onRemove}
+        />
       ))}
     </div>
   );

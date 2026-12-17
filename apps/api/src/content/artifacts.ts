@@ -5,6 +5,7 @@ import { inboundAttachmentMimeType, inboundAttachmentRefusal } from "@rakazo/ada
 import type { Actor } from "@rakazo/contracts";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
+  ARTIFACT_TOO_LARGE,
   ATTACHMENT_MAX_BYTES,
   attachmentMaxCount,
   attachmentSizeLabel,
@@ -45,7 +46,7 @@ import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachme
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { lockPointUpload } from "../threads/point-chat.js";
 
-function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
+export function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
   const inferredType = inferAttachmentMimeType(name, mimeType);
   const resolved =
     inferredType &&
@@ -82,62 +83,6 @@ export async function createOwnedArtifact(
   const mimeType = resolveOwnedAttachmentMimeType(input.name, input.mimeType);
   const bytes = decodeAttachmentBase64(input.contentBase64, deps.maxUploadSizeBytes);
   return storeOwnedArtifact(deps, actor, { ...input, mimeType, bytes });
-}
-
-/** Streams an upload to storage, hashing and enforcing the size limit as bytes arrive. */
-export async function createOwnedArtifactStream(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore; maxUploadSizeBytes: number },
-  actor: Actor,
-  input: {
-    botId: string;
-    groupId?: string;
-    name: string;
-    mimeType: string;
-    bytes: AsyncIterable<Uint8Array>;
-    clientNonce?: string;
-    expectedThreadId?: string;
-    pointSource?: boolean;
-    signal: AbortSignal;
-  },
-) {
-  const memberUserId = input.groupId
-    ? null
-    : await privateMemberFor(deps.prisma, actor, input.botId);
-  const replayed = await findReplayedArtifact(deps.prisma, actor, input, memberUserId);
-  if (replayed) return { ...createdArtifact(replayed), replayed: true };
-  const mimeType = resolveOwnedAttachmentMimeType(input.name, input.mimeType);
-  const storedName = attachmentStoredName(input.name, mimeType);
-  const context = {
-    ...createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`),
-    signal: input.signal,
-  };
-  let size = 0;
-  const hasher = createHash("sha256");
-  const bounded = async function* () {
-    for await (const chunk of input.bytes) {
-      size += chunk.byteLength;
-      if (size > deps.maxUploadSizeBytes)
-        throw new AttachmentValidationError(
-          `Attachment exceeds the ${attachmentSizeLabel(deps.maxUploadSizeBytes)} limit`,
-        );
-      hasher.update(chunk);
-      yield chunk;
-    }
-    // Failing the stream itself makes the store discard what it wrote.
-    if (size === 0) throw new AttachmentValidationError("Attachment content is empty");
-  };
-  const stored = await deps.artifacts.putStream(
-    { name: storedName, mimeType, bytes: bounded() },
-    context,
-  );
-  return persistOwnedArtifactRow(
-    deps,
-    actor,
-    { ...input, name: storedName, mimeType },
-    { storageKey: stored.id, size, hash: hasher.digest("hex") },
-    context,
-    memberUserId,
-  );
 }
 
 /** Pauses after the first and second failed download tries; the last repeats. */
@@ -277,6 +222,8 @@ export async function storeOwnedArtifact(
     expectedMemberUserId?: string | null;
     standalone?: boolean;
   },
+  /** A file the store already holds, from a direct upload; `bytes` is then unused. */
+  held?: { id: string; size: number; sha256: string },
 ) {
   const { mimeType, bytes } = input;
   // An Office file keeps its type's own extension (attachmentStoredName).
@@ -289,19 +236,23 @@ export async function storeOwnedArtifact(
       : input.groupId
         ? null
         : await privateMemberFor(deps.prisma, actor, input.botId);
-  const stored = await deps.artifacts.put({ name: storedName, mimeType, bytes }, context);
-  const hash = createHash("sha256").update(bytes).digest("hex");
+  const saved = held ?? (await deps.artifacts.put({ name: storedName, mimeType, bytes }, context));
+  const hash = held?.sha256 ?? createHash("sha256").update(bytes).digest("hex");
   return persistOwnedArtifactRow(
     deps,
     actor,
     { ...input, name: storedName },
-    { storageKey: stored.id, size: bytes.byteLength, hash },
+    {
+      storageKey: held?.id ?? saved.id,
+      size: held?.size ?? bytes.byteLength,
+      hash,
+    },
     context,
     memberUserId,
   );
 }
 
-async function persistOwnedArtifactRow(
+export async function persistOwnedArtifactRow(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   actor: ArtifactOwner,
   input: {
@@ -469,24 +420,26 @@ export async function getOwnedArtifact(
   deps: {
     prisma: PrismaClient;
     artifacts: ArtifactStore;
+    maxUploadSizeBytes?: number;
   },
   actor: Actor,
   input: { botId: string; artifactId: string },
 ) {
   const row = await findClientArtifact(deps.prisma, actor, input);
-  return readArtifact(deps.artifacts, actor, row, input.botId);
+  return readArtifact(deps, actor, row, input.botId);
 }
 
 export async function getSpaceArtifact(
   deps: {
     prisma: PrismaClient;
     artifacts: ArtifactStore;
+    maxUploadSizeBytes?: number;
   },
   actor: Actor,
   input: { artifactId: string; groupId: string; contextBotId: string },
 ) {
   const row = await findClientArtifact(deps.prisma, actor, input);
-  return readArtifact(deps.artifacts, actor, row, input.contextBotId);
+  return readArtifact(deps, actor, row, input.contextBotId);
 }
 
 /** Opens a file for a person's client, scoped to the bot or group named, else to the space. */
@@ -523,16 +476,17 @@ export async function getSpaceArtifactById(
   deps: {
     prisma: PrismaClient;
     artifacts: ArtifactStore;
+    maxUploadSizeBytes?: number;
   },
   actor: Actor,
   input: { artifactId: string },
 ) {
   const row = await findClientArtifact(deps.prisma, actor, input);
-  return readArtifact(deps.artifacts, actor, row, row.botId ?? row.groupId ?? row.id);
+  return readArtifact(deps, actor, row, row.botId ?? row.groupId ?? row.id);
 }
 
 async function readArtifact(
-  artifacts: ArtifactStore,
+  deps: { artifacts: ArtifactStore; maxUploadSizeBytes?: number },
   actor: Actor,
   row: {
     id: string;
@@ -549,7 +503,14 @@ async function readArtifact(
   },
   contextBotId: string,
 ) {
-  const bytes = await artifacts.get(
+  // A direct upload can be far larger than a JSON reply can carry. Download that file instead.
+  if (row.size > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES))
+    throw new ClientError(
+      "BAD_REQUEST",
+      "This file is too large to open here. Download it instead.",
+      ARTIFACT_TOO_LARGE,
+    );
+  const bytes = await deps.artifacts.get(
     row.storageKey,
     createAdapterContext(actor, contextBotId, `artifact-get:${row.id}`),
   );

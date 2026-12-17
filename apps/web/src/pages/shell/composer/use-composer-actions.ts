@@ -178,6 +178,10 @@ export function useComposerActions({
     const shown = withPendingSends(messages, pendingSends, activeThreadKey, threadId, meId);
     return shown === messages ? null : foldPeerReplies(shown, { includePeerReceipts: true });
   }, [activeSnapshot, activeThreadKey, meId, pendingSends]);
+  // Attachment id to the share uploaded, or null while sending one whose progress is unknown.
+  const [uploadProgress, setUploadProgress] = useState<ReadonlyMap<string, number | null>>(
+    () => new Map(),
+  );
   const [sentCount, setSentCount] = useState(0);
   useEffect(() => {
     setComposerUnsavedWork({ sending, attachments: pendingAttachments.length > 0 });
@@ -446,10 +450,12 @@ export function useComposerActions({
           continue;
         }
         // Raster photos get a chance to shrink before server-side size validation.
-        if (file.size > attachmentMaxBytes(bootstrapMe) && !canPrepareImage(file)) {
-          skipped.push(
-            t`${file.name} (over ${attachmentSizeLabel(attachmentMaxBytes(bootstrapMe))})`,
-          );
+        const fileLimit = Math.max(
+          attachmentMaxBytes(bootstrapMe),
+          bootstrapMe?.largeUploadMaxBytes ?? 0,
+        );
+        if (file.size > fileLimit && !canPrepareImage(file)) {
+          skipped.push(t`${file.name} (over ${attachmentSizeLabel(fileLimit)})`);
           continue;
         }
         const mimeType = inferAttachmentMimeType(file.name, file.type);
@@ -672,23 +678,53 @@ export function useComposerActions({
           if (!mimeType) {
             throw new Error(t`Unsupported file type: ${pending.file.name}`);
           }
+          const showProgress = (fraction: number | null) =>
+            setUploadProgress((current) => {
+              if (current.has(pending.id) && current.get(pending.id) === fraction) return current;
+              return new Map(current).set(pending.id, fraction);
+            });
+          showProgress(null);
           const file = await prepareImage(pending.file);
           // Stable per pending attachment, so a retry under a new send nonce
           // (an edited draft) gets back the artifact this upload already made.
           // Scoped to the target: a retry rerouted to a group uploads afresh
           // rather than replaying another chat's artifact.
           const uploadNonce = `attachment:${groupTarget ?? botTarget}:${pending.id}`;
-          const artifact = await uploadArtifactFile(
-            groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
-            file,
-            {
-              name: pending.file.name,
-              mimeType,
-              clientNonce: uploadNonce,
-              ...(groupTarget || !expectedThreadId ? {} : { expectedThreadId }),
-            },
-            spaceId,
-          );
+          const target = groupTarget ? { groupId: groupTarget } : { botId: botTarget! };
+          let artifact: { id: string };
+          if (file.size > attachmentMaxBytes(bootstrapMe)) {
+            // Too big for the request body: the browser sends it to storage itself.
+            const directUpload = await import("../../../lib/composer/put-file-with-progress");
+            try {
+              artifact = await directUpload.uploadFileDirect(
+                file,
+                {
+                  name: pending.file.name,
+                  mimeType,
+                  size: file.size,
+                  clientNonce: uploadNonce,
+                  target,
+                },
+                rpc.artifacts,
+                (fraction) => showProgress(Math.floor(fraction * 100) / 100),
+              );
+            } catch (error) {
+              if (!(error instanceof directUpload.FileUploadError)) throw error;
+              throw new Error(t`Could not upload ${pending.file.name}. Try again.`);
+            }
+          } else {
+            artifact = await uploadArtifactFile(
+              target,
+              file,
+              {
+                name: pending.file.name,
+                mimeType,
+                clientNonce: uploadNonce,
+                ...(groupTarget || !expectedThreadId ? {} : { expectedThreadId }),
+              },
+              spaceId,
+            );
+          }
           uploaded.set(pending.file, artifact.id);
           artifactIds.push(artifact.id);
         }
@@ -788,6 +824,7 @@ export function useComposerActions({
         setPendingSendBotId(undefined);
         sendingRef.current = false;
         setSending(false);
+        setUploadProgress(new Map());
       }
     },
     [
@@ -900,6 +937,7 @@ export function useComposerActions({
     sentRunIds,
     pendingSendBotId,
     pendingSends,
+    uploadProgress,
     sentCount,
     /** Laid over the transcript's own props: scroll on send, and the sends not stored yet. */
     transcriptProps: {
