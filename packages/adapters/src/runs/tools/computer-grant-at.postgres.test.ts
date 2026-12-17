@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@rakazo/db";
 import { bootstrapUserSpace, createDb, runAsSystem, runAsTenant } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
@@ -119,7 +119,7 @@ describe.skipIf(!databaseUrl)("computer approval grant instant", () => {
     return runAsTenant({ spaceId: run.spaceId, userId: run.userId }, fn);
   }
 
-  function computer(since: Date): RunContext {
+  function computer(since: Date, client: typeof prisma = prisma): RunContext {
     const gateway: UserDeviceGateway = {
       connected: async () => null,
       list: async () => [],
@@ -127,9 +127,26 @@ describe.skipIf(!databaseUrl)("computer approval grant instant", () => {
       request: () => (async function* () {})(),
     };
     return {
-      deps: { prisma, userDevices: gateway },
+      deps: { prisma: client, userDevices: gateway },
       run: { userId: run.userId, spaceId: run.spaceId, trigger: "user" },
     } as unknown as RunContext;
+  }
+
+  async function utcNow(client: Pick<typeof prisma, "$queryRaw">): Promise<Date> {
+    const [row] = await client.$queryRaw<Array<{ utc: string }>>`
+      SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS utc
+    `;
+    const utc = new Date(row?.utc ?? "");
+    if (Number.isNaN(utc.getTime())) throw new Error(`unreadable database clock ${row?.utc}`);
+    return utc;
+  }
+
+  function asNumber(value: unknown): number {
+    if (typeof value === "number") return value;
+    if (typeof value === "bigint") return Number(value);
+    const parsed = Number(typeof value === "string" ? value : String(value));
+    if (Number.isNaN(parsed)) throw new Error(`expected a number, received ${String(value)}`);
+    return parsed;
   }
 
   function record(data: {
@@ -260,5 +277,129 @@ describe.skipIf(!databaseUrl)("computer approval grant instant", () => {
       asOwner(() => screenApprovalId(prisma, run, cutoff, { bundleId: app }, { deviceId }));
     expect(await lookup(bundleId)).toBe(current);
     expect(await lookup(onlyStale)).toBeUndefined();
+  });
+
+  it("counts an answered shell grant when the cutoff is ahead of the database clock", async () => {
+    const id = await runAsSystem("shell approved before a future cutoff", () =>
+      record({
+        kind: USER_COMPUTER_SHELL_TOOL,
+        status: "approved",
+        createdAt: recordedAt,
+        request: { command: "hostname" },
+      }),
+    );
+    try {
+      const before = await asOwner(() =>
+        prisma.externalEffect.findUniqueOrThrow({
+          where: { id },
+          select: { createdAt: true, grantAt: true },
+        }),
+      );
+      const dbUtc = await asOwner(() => utcNow(prisma));
+      const ahead = new Date(Math.max(Date.now(), dbUtc.getTime()) + 60_000);
+      const reopened = await asOwner(() =>
+        reopenComputerApprovalBeforeGrant(computer(ahead), {
+          name: USER_COMPUTER_SHELL_TOOL,
+          plan: "ask",
+          effect: { id, createdAt: before.createdAt, grantAt: before.grantAt },
+          ask: async () => "asked",
+          pause: () => "paused",
+          renewLease: async () => true,
+        }),
+      );
+      expect(reopened).toEqual({ result: "asked" });
+      const stored = await asOwner(() =>
+        prisma.externalEffect.findUniqueOrThrow({
+          where: { id },
+          select: { status: true, createdAt: true, grantAt: true },
+        }),
+      );
+      expect(stored.status).toBe("intended");
+      expect(stored.createdAt).toEqual(before.createdAt);
+      if (stored.grantAt === null) throw new Error("paired reopen did not record a grant instant");
+      expect(stored.grantAt.getTime()).toBeGreaterThan(ahead.getTime());
+      expect(stored.grantAt.getTime() - ahead.getTime()).toBeLessThan(1_000);
+      await asOwner(() =>
+        prisma.externalEffect.update({ where: { id }, data: { status: "approved" } }),
+      );
+      expect(await shellGate(ahead)).toBe("allow");
+      expect(await shellGate(stored.grantAt)).toBe("ask");
+    } finally {
+      await asOwner(() => prisma.externalEffect.deleteMany({ where: { id } }));
+    }
+  });
+
+  it("asks again after a later grant when the worker clock was ahead of the database", async () => {
+    const id = await runAsSystem("shell approved before the worker clock ran ahead", () =>
+      record({
+        kind: USER_COMPUTER_SHELL_TOOL,
+        status: "approved",
+        createdAt: recordedAt,
+        request: { command: "hostname" },
+      }),
+    );
+    try {
+      const before = await asOwner(() =>
+        prisma.externalEffect.findUniqueOrThrow({
+          where: { id },
+          select: { createdAt: true, grantAt: true },
+        }),
+      );
+      expect(before.grantAt).toBeNull();
+      const realNow = Date.now;
+      const reopened = await asOwner(() =>
+        prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SET LOCAL TIME ZONE 'Pacific/Auckland'`;
+          const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + 60_000);
+          try {
+            return await reopenComputerApprovalBeforeGrant(computer(cutoff, tx as typeof prisma), {
+              name: USER_COMPUTER_SHELL_TOOL,
+              plan: "ask",
+              effect: { id, createdAt: before.createdAt, grantAt: before.grantAt },
+              ask: async () => "asked",
+              pause: () => "paused",
+              renewLease: async () => true,
+            });
+          } finally {
+            clock.mockRestore();
+          }
+        }),
+      );
+      expect(reopened).toEqual({ result: "asked" });
+      const stored = await asOwner(() =>
+        prisma.externalEffect.findUniqueOrThrow({
+          where: { id },
+          select: { status: true, createdAt: true, grantAt: true },
+        }),
+      );
+      expect(stored.status).toBe("intended");
+      expect(stored.createdAt).toEqual(before.createdAt);
+      if (stored.grantAt === null) throw new Error("paired reopen did not record a grant instant");
+      const [row] = await asOwner(
+        () =>
+          prisma.$queryRaw<Array<{ skew: unknown; localSkew: unknown }>>`
+          SELECT extract(epoch FROM ("grantAt" - (clock_timestamp() AT TIME ZONE 'UTC'))) AS skew,
+                 extract(epoch FROM ("grantAt" - (clock_timestamp() AT TIME ZONE 'Pacific/Auckland'))) AS "localSkew"
+          FROM "external_effects"
+          WHERE id = ${id}
+        `,
+      );
+      if (!row) throw new Error("reopened grant row is missing");
+      const skewSeconds = asNumber(row.skew);
+      const localSkewSeconds = asNumber(row.localSkew);
+      const laterGrant = new Date((await asOwner(() => utcNow(prisma))).getTime() + 30_000);
+      await asOwner(() =>
+        prisma.externalEffect.update({ where: { id }, data: { status: "approved" } }),
+      );
+      const decision = await shellGate(laterGrant);
+      expect(
+        decision,
+        `new grant should ask again; grantAt is ${skewSeconds.toFixed(3)}s from the database clock and ${localSkewSeconds.toFixed(3)}s from Auckland`,
+      ).toBe("ask");
+      expect(Math.abs(skewSeconds)).toBeLessThan(5);
+      expect(Math.abs(localSkewSeconds)).toBeGreaterThan(60 * 60);
+    } finally {
+      await asOwner(() => prisma.externalEffect.deleteMany({ where: { id } }));
+    }
   });
 });
