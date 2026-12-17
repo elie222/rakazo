@@ -3,28 +3,17 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AccountMenu } from "../../components/account/AccountMenu";
 import { SignupSurvey } from "../../components/account/SignupSurvey";
-import { useBilling } from "../../components/billing/SubscriptionGate";
 import { PageLoading } from "../../components/PageLoading";
 import { useSignOut } from "../../lib/auth/sign-out";
 import { linkedPlanSearch } from "../../lib/billing/plan-selection";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { rpc } from "../../lib/query/rpc";
-import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { FirstBotRetry } from "./first-bot";
 import { ModelStep } from "./model-step";
 import { useOnboardingModel } from "./use-onboarding-model";
 
 export function OnboardingPage() {
-  const { spaceId } = useBilling();
-  return (
-    <SpaceRpcProvider spaceId={spaceId}>
-      <Onboarding />
-    </SpaceRpcProvider>
-  );
-}
-
-function Onboarding() {
   const { t } = useLingui();
   const navigate = useNavigate();
   const { search } = useLocation();

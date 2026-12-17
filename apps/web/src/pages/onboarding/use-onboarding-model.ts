@@ -57,7 +57,7 @@ export function useOnboardingModel({
   onConnected: () => void;
 }) {
   const { t } = useLingui();
-  const { status } = useBilling();
+  const { status, spaceId } = useBilling();
   const [refreshed, setRefreshed] = useState<{
     previous: BillingStatus | null;
     current: BillingStatus;
@@ -295,6 +295,7 @@ export function useOnboardingModel({
   }
 
   const funding = useSave({
+    spaceId,
     save: async (_input: undefined, scopedClient) => {
       const api = scopedClient.billing;
       await api.selectFunding({ funding: "credits", surface: analyticsSurface() });
