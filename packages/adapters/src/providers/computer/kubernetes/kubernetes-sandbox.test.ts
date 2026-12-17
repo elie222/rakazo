@@ -523,6 +523,77 @@ describe("KubernetesSandboxProvider", () => {
       expect(result.fresh).toBe(false);
     });
 
+    describe("when a computer stops", () => {
+      const mounted = {
+        ...readyPod,
+        spec: {
+          volumes: [{ name: "home", persistentVolumeClaim: { claimName: "data-claim" } }],
+          containers: [
+            {
+              name: "computer",
+              volumeMounts: [{ name: "home", mountPath: "/home/rakazo", subPath: "homes/bot-a" }],
+            },
+          ],
+        },
+      } as V1Pod;
+      const missing = Object.assign(new Error("missing"), { code: 404 });
+      const cancelled = { ...context, signal: AbortSignal.abort(new Error("run cancelled")) };
+
+      it.each(["stop", "destroy"] as const)(
+        "closes browsers, then waits for the pod to leave (%s)",
+        async (operation) => {
+          const steps: string[] = [];
+          let deleting = false;
+          let readsLeft = 2;
+          const read = vi.fn(async () => {
+            if (!deleting) return mounted;
+            if (readsLeft-- === 0) {
+              steps.push("gone");
+              throw missing;
+            }
+            return { ...mounted, metadata: { ...mounted.metadata, deletionTimestamp: new Date() } };
+          });
+          const del = vi.fn(async (_request: { gracePeriodSeconds?: number }) => {
+            steps.push("delete");
+            deleting = true;
+            return mounted;
+          });
+          const exec = successfulExec();
+          const provider = providerFor(
+            { readNamespacedPod: read, deleteNamespacedPod: del as never },
+            vi.fn((...args: Parameters<Exec["exec"]>) => {
+              steps.push("close browsers");
+              return exec(...args);
+            }),
+            home,
+          );
+          await provider[operation](computer, cancelled);
+          expect(steps).toEqual(["close browsers", "delete", "gone"]);
+          expect(del.mock.calls[0]?.[0]).toMatchObject({ gracePeriodSeconds: 10 });
+        },
+      );
+
+      it("still stops a pod whose browsers cannot be closed", async () => {
+        const del = vi.fn().mockResolvedValue(mounted);
+        const read = vi.fn().mockResolvedValueOnce(mounted).mockRejectedValue(missing);
+        const provider = providerFor(
+          { readNamespacedPod: read, deleteNamespacedPod: del },
+          vi.fn().mockRejectedValue(new Error("connection refused")),
+          home,
+        );
+        await provider.stop(computer, context);
+        expect(del).toHaveBeenCalledOnce();
+      });
+
+      it("removes a pod without a mounted home at once", async () => {
+        const del = vi.fn().mockResolvedValue(readyPod);
+        const exec = vi.fn();
+        await providerFor({ deleteNamespacedPod: del }, exec, home).stop(computer, context);
+        expect(exec).not.toHaveBeenCalled();
+        expect(del.mock.calls[0]?.[0]).toMatchObject({ gracePeriodSeconds: 0 });
+      });
+    });
+
     it("requires the pod-affinity target", () => {
       expect(() => new KubernetesSandboxProvider({ homeClaim: "data-claim" })).toThrow(
         "pod-affinity",

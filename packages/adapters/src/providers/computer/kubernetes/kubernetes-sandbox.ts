@@ -35,6 +35,9 @@ const DEFAULT_NAMESPACE = "rakazo-sandboxes";
 const DEFAULT_COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer:edge";
 const DEFAULT_READY_TIMEOUT_MS = 120_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+const POD_GRACE_SECONDS = 10;
+/** Covers the grace period and the kubelet reporting the container gone. */
+const MOUNTED_STOP_TIMEOUT_MS = 30_000;
 const CONTAINER_NAME = "computer";
 // Names the bot that owns a computer pod. A pod carrying another bot's value is
 // never reused or replaced.
@@ -340,7 +343,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
         await deleteUnreferencedMachine(
           undefined,
           { provider: "kubernetes", machineId: podName },
-          (signal) => this.deletePod(podName, signal),
+          (signal) => this.deletePod(podName, signal, this.homeClaim !== undefined),
         );
       }
       throw error;
@@ -398,12 +401,41 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     return computerGoneError("Kubernetes", this.podId(computer), error);
   }
 
-  async stop(computer: ComputerRef, _context: AdapterContext): Promise<void> {
-    await this.deletePod(this.podId(computer));
+  async stop(computer: ComputerRef, context: AdapterContext): Promise<void> {
+    await this.shutDown(computer, context);
   }
 
-  async destroy(computer: ComputerRef, _context: AdapterContext): Promise<void> {
-    await this.deletePod(this.podId(computer));
+  async destroy(computer: ComputerRef, context: AdapterContext): Promise<void> {
+    await this.shutDown(computer, context);
+  }
+
+  /**
+   * A mounted home is live server data, so its browsers close first and the pod keeps its name
+   * until the container has stopped: a replacement waits for it instead of writing beside it.
+   */
+  private async shutDown(computer: ComputerRef, context: AdapterContext): Promise<void> {
+    const name = this.podId(computer);
+    const pod = await this.readPod(name, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+    if (!pod) return;
+    if (!podMountsHome(pod, computer.botId, undefined)) {
+      await this.deletePod(name);
+      return;
+    }
+    if (pod.status?.phase === "Running" && !pod.metadata?.deletionTimestamp) {
+      await bestEffort(
+        "close browsers before stopping a Kubernetes computer",
+        this.desktops.stopBrowsers(computer, {
+          ...context,
+          signal: AbortSignal.timeout(MOUNTED_STOP_TIMEOUT_MS),
+        }),
+      );
+    }
+    await this.deletePod(name, undefined, true);
+    // The delete is accepted, so a slow node does not fail the stop; the next start waits too.
+    await bestEffort(
+      "wait for a stopped Kubernetes computer",
+      this.waitForDeletion(name, AbortSignal.timeout(MOUNTED_STOP_TIMEOUT_MS)),
+    );
   }
 
   /**
@@ -455,7 +487,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
         automountServiceAccountToken: false,
         enableServiceLinks: false,
         restartPolicy: "Never",
-        terminationGracePeriodSeconds: 10,
+        terminationGracePeriodSeconds: POD_GRACE_SECONDS,
         ...(this.homeClaim ? this.homeSpec(botId) : {}),
         ...(this.runtimeClassName ? { runtimeClassName: this.runtimeClassName } : {}),
         containers: [
@@ -589,10 +621,14 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     }
   }
 
-  /** Cancellation must not skip cleanup, so a caller passes only a deadline of its own. */
+  /**
+   * Cancellation must not skip cleanup, so a caller passes only a deadline of its own. Without
+   * `graceful` the pod's name is free at once, even while its container is still stopping.
+   */
   private async deletePod(
     name: string,
     signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    graceful = false,
   ): Promise<void> {
     try {
       await this.request(signal, (core, options) =>
@@ -600,7 +636,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
           {
             name,
             namespace: this.namespace,
-            gracePeriodSeconds: 0,
+            gracePeriodSeconds: graceful ? POD_GRACE_SECONDS : 0,
             propagationPolicy: "Background",
           },
           options,
