@@ -455,6 +455,26 @@ describe("current-turn media on the wire", () => {
     expect(JSON.stringify(body.input?.at(-1))).toContain("input_audio");
     expect(JSON.stringify(body.input?.slice(0, -1))).not.toContain("input_audio");
   });
+  it("keeps audio when retrying with a larger output budget", async () => {
+    let calls = 0;
+    const body = await wireBody(
+      { provider: "google", id: "gemini-4-hydrogen", apiKey: "fixture-key", billing: "api_key" },
+      () => {
+        const limited = ++calls === 1;
+        const parts = limited ? [{ text: "Thinking", thought: true }] : [{ text: "Ok." }];
+        return new Response(
+          `data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts }, finishReason: limited ? "MAX_TOKENS" : "STOP" }] })}\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+      {
+        prompt: "Listen.",
+        loadTurnMedia: async () => [{ mimeType: "audio/wav", data: new Uint8Array([1]) }],
+      },
+    );
+    expect(calls).toBe(2);
+    expect(JSON.stringify(body)).toContain("AQ==");
+  });
   it("keeps oversized inline media out of a constrained context", async () => {
     const body = await wireBody(
       { ...astra, contextWindow: 16000, maxTokens: 1024 },

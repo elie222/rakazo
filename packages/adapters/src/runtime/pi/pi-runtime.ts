@@ -219,8 +219,6 @@ export class PiAgentRuntime implements AgentRuntime {
           return;
         }
         const { models, model, apiKey } = selectedModel;
-        const media =
-          request.loadTurnMedia && turnMedia(request.loadTurnMedia, model, request.model);
         const toolDefs = request.tools;
         const completionModel = modelForCompletion(
           model,
@@ -232,6 +230,7 @@ export class PiAgentRuntime implements AgentRuntime {
           typeof saved?.toolCallCount === "number" ? saved.toolCallCount : 0,
         );
         const initialModelTarget: RuntimeModelTarget = {
+          media: request.loadTurnMedia && turnMedia(request.loadTurnMedia, model, request.model),
           config: request.model,
           models,
           model: completionModel,
@@ -383,8 +382,8 @@ export class PiAgentRuntime implements AgentRuntime {
                     target.models,
                     target.model,
                     preparedContext,
-                    media && target.config === request.model && prepared.currentPrompt
-                      ? media(
+                    target.media && prepared.currentPrompt
+                      ? target.media(
                           preparedOptions,
                           prepared.currentPrompt,
                           contextPolicy.remainingInputTokens(
