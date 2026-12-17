@@ -63,6 +63,7 @@ vi.mock("expo-clipboard", () => ({
     return true;
   },
 }));
+vi.mock("../layout/floating-header", () => ({ useTopBarInset: () => 0 }));
 vi.mock("expo-router", () => ({
   useFocusEffect: () => {},
   useLocalSearchParams: () => ({ pageId: "page-1" }),
