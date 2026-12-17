@@ -68,7 +68,7 @@ export type CallDeps = {
   followUp: (botId: string, text: string, clientNonce: string) => Promise<void>;
   finishTurnTiming?: () => void;
   /** Tells the server the caller hung up, so it files the call marker and the wrap-up run. */
-  endCall: (botId: string, callId: string) => Promise<void>;
+  endCall: (botId: string, callId: string, durationSeconds: number) => Promise<void>;
   /** Says `text` immediately, or queues it after the current sentence during a streamed reply. */
   speak: (botId: string, text: string, queue?: boolean) => Promise<void>;
   /** Cuts the reply off when the call ends. */
@@ -213,6 +213,11 @@ function getCallActiveSnapshot(): boolean {
 export function useCallActive(): boolean {
   return useSyncExternalStore(subscribe, getCallActiveSnapshot, getCallActiveSnapshot);
 }
+
+export const callClock = {
+  subscribe,
+  startedAt: (id: string) => (id === callId ? (state?.startedAt ?? null) : null),
+};
 
 export function useCallSession(): CallState | null {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
@@ -377,7 +382,10 @@ export function endCall(): void {
     const { botId } = state;
     const closingCallId = callId;
     const closeServerCall = deps.endCall;
-    void callSends.closeAfterSends(closingCallId, () => closeServerCall(botId, closingCallId));
+    const durationSeconds = Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000));
+    void callSends.closeAfterSends(closingCallId, () =>
+      closeServerCall(botId, closingCallId, durationSeconds),
+    );
   }
   const wasLive = liveMode;
   liveMode = false;
