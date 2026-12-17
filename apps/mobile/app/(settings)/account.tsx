@@ -42,8 +42,8 @@ import {
   useStackedSettings,
 } from "../../components/settings/settings-group";
 import { SpendingLimitRow, useSpendingStatus } from "../../components/settings/spending-limit-row";
+import { AccountInitial } from "../../components/ui/account-initial";
 import { AppMark } from "../../components/ui/app-mark";
-import { Checkmark } from "../../components/ui/row-accessories";
 import { RowMenu } from "../../components/ui/row-menu";
 import { currentApiBase, rpc } from "../../lib/api/api";
 import { displaySavedServer } from "../../lib/api/endpoint";
@@ -429,8 +429,10 @@ export default function Account() {
               detail={me?.email && account.label !== me.email ? me.email : undefined}
               dimmed={accountSwitching.switching}
               prominent
+              leading={
+                severalAccounts ? <AccountInitial initial={account.initial ?? "?"} /> : undefined
+              }
               title={account.label}
-              trailing={severalAccounts ? <Checkmark /> : undefined}
             />
           </RowMenu>
           {others.map((other) => (
@@ -440,6 +442,7 @@ export default function Account() {
               detail={other.apiBase === current ? undefined : displaySavedServer(other.apiBase)}
               dimmed={accountSwitching.switching}
               disabled={signingOut}
+              leading={<AccountInitial initial={accountDisplay(other, "?").initial ?? "?"} />}
               onPress={() => {
                 if (signOutStarted.current || !accountSwitching.canAct()) return;
                 void accountSwitching.switchToAccount(other);
