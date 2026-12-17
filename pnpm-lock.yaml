@@ -225,7 +225,7 @@ patchedDependencies:
   expo-speech@58.0.4: 946559d8cae1d53c35a01e9f348e8bbb5664ae68002aa251b43d34f55f997117
   fflate@0.8.3: 714376135bb621edb5604ee53e6831513d435a7f1e01bc481fac77a61ac4e14d
   node-gyp@12.4.0: 17ee5d42e7757ef480317d0fac8c5a412a7f2894cb29d586a896bcc43c1fc009
-  react-native-enriched-markdown@1.2.0: 03c0bb23dcaf7e950c7156fd12de6665875ffff420e36dd7f26900b064cdb01c
+  react-native-enriched-markdown@1.2.0: f1aa6bd5f9f7fab68314713a41b0d7cdd290e225321a55f467037bf0f40f4def
   react-native@0.88.2: 7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720
   rimraf@2.6.3: 1b30e5d0ce36523c367005554cbe5931e3b321535c90276673d238f929a06a98
 
@@ -593,7 +593,7 @@ importers:
         version: 0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1)
       react-native-enriched-markdown:
         specifier: 1.2.0
-        version: 1.2.0(patch_hash=03c0bb23dcaf7e950c7156fd12de6665875ffff420e36dd7f26900b064cdb01c)(katex@0.19.1)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
+        version: 1.2.0(patch_hash=f1aa6bd5f9f7fab68314713a41b0d7cdd290e225321a55f467037bf0f40f4def)(katex@0.19.1)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       react-native-gesture-handler:
         specifier: 3.3.0
         version: 3.3.0(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
@@ -1100,8 +1100,8 @@ importers:
         specifier: 0.6.0
         version: 0.6.0
       '@onecli-sh/sdk':
-        specifier: 4.2.0
-        version: 4.2.0
+        specifier: 4.3.0
+        version: 4.3.0
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -1171,6 +1171,9 @@ importers:
       koffi:
         specifier: 3.3.7
         version: 3.3.7
+      libopus-wasm:
+        specifier: 0.5.1
+        version: 0.5.1
       mailauth:
         specifier: 8.0.5
         version: 8.0.5
@@ -1210,6 +1213,9 @@ importers:
       undici:
         specifier: 8.12.4
         version: 8.12.4
+      werift:
+        specifier: 0.29.4
+        version: 0.29.4
       ws:
         specifier: 8.23.2
         version: 8.23.2
@@ -1392,7 +1398,7 @@ importers:
         version: 0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1)
       react-native-enriched-markdown:
         specifier: 1.2.0
-        version: 1.2.0(patch_hash=03c0bb23dcaf7e950c7156fd12de6665875ffff420e36dd7f26900b064cdb01c)(katex@0.19.1)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
+        version: 1.2.0(patch_hash=f1aa6bd5f9f7fab68314713a41b0d7cdd290e225321a55f467037bf0f40f4def)(katex@0.19.1)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -4145,6 +4151,9 @@ packages:
   '@larksuiteoapi/node-sdk@1.76.0':
     resolution: {integrity: sha512-v/bxQNCugwAmMPbZtBGJtSu8hdQLiB1/29Jr+GBIG18DyQ4LYyp7gxQ74pkhXVSuoUeH4v+/ZHAw/SW+KMrj2g==}
 
+  '@leichtgewicht/ip-codec@2.0.5':
+    resolution: {integrity: sha512-Vo+PSpZG2/fmgmiNzYK9qWRh8h/CHrwD0mo1h1DzL4yzHNSfWYujGTYsWGreD000gcgmZ7K4Ys6Tx9TxtsKdDw==}
+
   '@levischuck/tiny-cbor@0.2.11':
     resolution: {integrity: sha512-llBRm4dT4Z89aRsm6u2oEZ8tfwL/2l6BwpZ7JcyieouniDECM5AqNgr/y08zalEIvW3RSK4upYyybDcmjXqAow==}
 
@@ -4505,8 +4514,8 @@ packages:
     resolution: {integrity: sha512-5CRpSH9FNub2IwAej2PxR6GEbQNLCy0XTzp/KqpZh6U4qiCTLPz20IXcUx9luarJBKRe2qu1cy1acHggo2MMcQ==}
     engines: {node: '>=22.0.0'}
 
-  '@onecli-sh/sdk@4.2.0':
-    resolution: {integrity: sha512-Lc91py2Gh6qUV4oUsd32V6ElnVZ5tvat7Cz7QtQazHtqOW77ouz1/DYrdyLrJjCSS6/PYR/dAXfj5Jg7IZnPpQ==}
+  '@onecli-sh/sdk@4.3.0':
+    resolution: {integrity: sha512-TUKtlYfGGUi77YilUJ6p8+MzqljRW2Ac9YGWnyd8jBpRdzafvmkEhkK0zYkNNE/ETs9kYrShtjUubbmOmFOQ8g==}
     engines: {node: '>=22'}
 
   '@opentelemetry/api-logs@0.218.0':
@@ -6804,11 +6813,20 @@ packages:
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
 
+  '@types/dns-packet@5.6.5':
+    resolution: {integrity: sha512-qXOC7XLOEe43ehtWJCMnQXvgcIpv6rPmQ1jXT98Ad8A3TB1Ue50jsCbSSSyuazScEuZ/Q026vHbrOTVkmwA+7Q==}
+
   '@types/docker-modem@3.0.6':
     resolution: {integrity: sha512-yKpAGEuKRSS8wwx0joknWxsmLha78wNMe9R2S3UNsVOkZded8UqOrV8KoeDXoXsjndxwyF3eIhyClGbO1SEhEg==}
 
   '@types/dockerode@4.0.2':
     resolution: {integrity: sha512-hA4myZ0XzwHG/p/eCLElYsQS3y1XZfvi6AfLFKVp1SNpPkO6J3xLatacAFVkReTxXRoIa3eHJmhJi9w6I3+zNA==}
+
+  '@types/dom-mediacapture-transform@0.1.12':
+    resolution: {integrity: sha512-d7/QsLRwF864A5mgIM/YrfiglHoYn7zgCcAoJgW404r+2DwnNr7EBbLnCWpmOMgH8y0te73L1AV6H1bmauaWFw==}
+
+  '@types/dom-webcodecs@0.1.13':
+    resolution: {integrity: sha512-O5hkiFIcjjszPIYyUSyvScyvrBoV3NOEEZx/pMlsu44TKzWNkLVBBxnxJz42in5n3QIolYOcBYFCPZZ0h8SkwQ==}
 
   '@types/estree-jsx@1.0.5':
     resolution: {integrity: sha512-52CcUVNFyfb1A2ALocQw/Dd1BQFNmSdkuC3BkZ6iqhdMfQz7JWOFRuJFloOzjk+6WijU56m9oKXFAXc7o3Towg==}
@@ -6866,6 +6884,9 @@ packages:
 
   '@types/ms@2.1.0':
     resolution: {integrity: sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==}
+
+  '@types/multicast-dns@7.2.4':
+    resolution: {integrity: sha512-ib5K4cIDR4Ro5SR3Sx/LROkMDa0BHz0OPaCBL/OSPDsAXEGZ3/KQeS6poBKYVN7BfjXDL9lWNwzyHVgt/wkyCw==}
 
   '@types/nlcst@2.0.3':
     resolution: {integrity: sha512-vSYNSDe6Ix3q+6Z7ri9lyWqgGhJTmzRjZRqyq15N0Z/1/UnVsno9G/N40NBijoYx2seFDIl0+B2mgAb9mezUCA==}
@@ -8744,6 +8765,10 @@ packages:
   dmg-builder@26.18.1:
     resolution: {integrity: sha512-ihBAAhXUQiO+fIQGirYSLuKfgGa81zIrIzgSSkbm1fPcE0cXqnxNLtUQgxYHpezxWOaeXxmh9AuPemONZuMKbg==}
 
+  dns-packet@5.6.1:
+    resolution: {integrity: sha512-l4gcSouhcgIKRvyy99RNVOgxXiicE+2jZoNmaNmZ6JXiGajBOJAesk1OBlJuM5k2c+eudGdLxDqXuPCKIj6kpw==}
+    engines: {node: '>=6'}
+
   dnssd-advertise@1.1.6:
     resolution: {integrity: sha512-Ndrrf6BMPalkQPd/zubL+4YghH2J9NspapQ09uDXwYbvOPkP0oaqf5CkcwJ0b50kS2O3ul6yVu+jz+RY62Cejg==}
 
@@ -10427,6 +10452,10 @@ packages:
     resolution: {integrity: sha512-QWiiwq3ujIUSsCCjFDldDN7FfXuLYSTnEln0oeYfOjgqyVlRV6WQ3UyJ/paguoz8Ynxy1s7k3kh6xomS3bJkCw==}
     engines: {node: '>=20.0.0'}
 
+  libopus-wasm@0.5.1:
+    resolution: {integrity: sha512-DmyPyqLm5Ziv7jr7lP5rKwNOKqhcXXpCYpJ9IhQTjZqfyyzd4VM0A7iaaeMF7jRv+Ok0+cMnKwGxnpYbDBslBg==}
+    engines: {node: '>=22'}
+
   libqp@3.0.1:
     resolution: {integrity: sha512-7QZxpPX25pga1WiMueduWxmrHMVBFrZPH6ZUaozGYa/H98JH6NVBSET3qVw+4NxzoraIW7rJ81YxSU9IalvCpg==}
     engines: {node: '>=20.0.0'}
@@ -10763,6 +10792,9 @@ packages:
   media-typer@1.1.1:
     resolution: {integrity: sha512-yz3xRaG20c6/BOzvYoDaGtPmGscs7YivItZEEqe6GbwNfHuxu9YNmvnEkMzKldAGY4/80pRcQRZSEnhquk9XuQ==}
     engines: {node: '>= 0.8'}
+
+  mediabunny@1.66.7:
+    resolution: {integrity: sha512-5/3j+YXAq0/SfF8jkaCNC9GMoukCGe/hPZxlzGYDubp275Tn3SE8OqfvcESXc5eWCEMBISYz8rSDXCUzfjEJiA==}
 
   memoize-one@5.2.1:
     resolution: {integrity: sha512-zYiwtZUcYyXKo/np96AGZAckk+FWWsUdJ3cHGGmld7+AhvcWmQyGCYUh1hc4Q/pkOhb65dQR/pqCyK0cOaHz4Q==}
@@ -11137,6 +11169,10 @@ packages:
 
   muggle-string@0.4.1:
     resolution: {integrity: sha512-VNTrAak/KhO2i8dqqnqnAHOa3cYBwXEZe9h+D5h/1ZqFSTEFHdM65lR7RoIqq3tBBYavsOXV84NoHXZ0AkPyqQ==}
+
+  multicast-dns@7.2.5:
+    resolution: {integrity: sha512-2eznPJP8z2BFLX50tf0LuODrpINqP1RVIm/CObbTcBRITQgmC/TjcREF1NeTBzIcR5XO/ukWo+YHOjBbFwIupg==}
+    hasBin: true
 
   multipasta@0.2.9:
     resolution: {integrity: sha512-kAovZHgxryqb0xTFz7OTCPxbas8UBTTwCDhfrlaNecp1/z6xcMfp5PVhDxsW7jONHyDF10/ccp30MxA2+66GJw==}
@@ -13013,6 +13049,9 @@ packages:
   throat@5.0.0:
     resolution: {integrity: sha512-fcwX4mndzpLQKBS1DVYhGAcYaYt7vsHNIvQV+WXMvnow5cgjPphq5CaayLaGsjRdSCKZFNGt7/GYAuXaNOiYCA==}
 
+  thunky@1.1.0:
+    resolution: {integrity: sha512-eHY7nBftgThBqOyHGVN+l8gF0BucP09fMo0oO/Lb0w1OF80dJv+lDVpXG60WMQvkcxAkNybKsrEIE3ZtKGmPrA==}
+
   tiny-async-pool@1.3.0:
     resolution: {integrity: sha512-01EAw5EDrcVrdgyCLgoSPvqznC0sVxDSVeiOz09FUpjh71G79VCqneOr+xvt7T1r76CF6ZZfPjHorN2+d+3mqA==}
 
@@ -13728,6 +13767,10 @@ packages:
   webidl-conversions@8.0.1:
     resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
     engines: {node: '>=20'}
+
+  werift@0.29.4:
+    resolution: {integrity: sha512-BIRjzuEvCG4ARjhJQ2QajPycWlJ+b7geZMFKJphIR6ua7ZtIqMJBhr+0mklXZnUmhDaR2St6Jz835jkRMYVLhg==}
+    engines: {node: '>=22'}
 
   whatwg-encoding@3.1.1:
     resolution: {integrity: sha512-6qN4hJdMwfYBtE3YBTTHhoeuUrDBPZmbQaxWAqSALV/MeEnR5z1xd8UKud2RAkFoPkmB+hli1TZSnyi84xz1vQ==}
@@ -17150,6 +17193,8 @@ snapshots:
       - supports-color
       - utf-8-validate
 
+  '@leichtgewicht/ip-codec@2.0.5': {}
+
   '@levischuck/tiny-cbor@0.2.11': {}
 
   '@lingui/babel-plugin-extract-messages@6.12.0':
@@ -17576,7 +17621,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@onecli-sh/sdk@4.2.0': {}
+  '@onecli-sh/sdk@4.3.0': {}
 
   '@opentelemetry/api-logs@0.218.0':
     dependencies:
@@ -20018,6 +20063,10 @@ snapshots:
 
   '@types/deep-eql@4.0.2': {}
 
+  '@types/dns-packet@5.6.5':
+    dependencies:
+      '@types/node': 26.5.0
+
   '@types/docker-modem@3.0.6':
     dependencies:
       '@types/node': 24.19.2
@@ -20028,6 +20077,12 @@ snapshots:
       '@types/docker-modem': 3.0.6
       '@types/node': 24.19.2
       '@types/ssh2': 1.15.5
+
+  '@types/dom-mediacapture-transform@0.1.12':
+    dependencies:
+      '@types/dom-webcodecs': 0.1.13
+
+  '@types/dom-webcodecs@0.1.13': {}
 
   '@types/estree-jsx@1.0.5':
     dependencies:
@@ -20090,6 +20145,11 @@ snapshots:
       '@types/unist': 3.0.3
 
   '@types/ms@2.1.0': {}
+
+  '@types/multicast-dns@7.2.4':
+    dependencies:
+      '@types/dns-packet': 5.6.5
+      '@types/node': 26.5.0
 
   '@types/nlcst@2.0.3':
     dependencies:
@@ -22125,6 +22185,10 @@ snapshots:
       - electron-builder-squirrel-windows
       - supports-color
 
+  dns-packet@5.6.1:
+    dependencies:
+      '@leichtgewicht/ip-codec': 2.0.5
+
   dnssd-advertise@1.1.6: {}
 
   docker-compose@1.5.0:
@@ -24145,6 +24209,8 @@ snapshots:
       libbase64: 1.4.1
       libqp: 3.0.1
 
+  libopus-wasm@0.5.1: {}
+
   libqp@3.0.1: {}
 
   lightningcss-android-arm64@1.33.0:
@@ -24547,6 +24613,11 @@ snapshots:
   mdurl@2.1.0: {}
 
   media-typer@1.1.1: {}
+
+  mediabunny@1.66.7:
+    dependencies:
+      '@types/dom-mediacapture-transform': 0.1.12
+      '@types/dom-webcodecs': 0.1.13
 
   memoize-one@5.2.1: {}
 
@@ -25218,6 +25289,11 @@ snapshots:
   ms@2.1.3: {}
 
   muggle-string@0.4.1: {}
+
+  multicast-dns@7.2.5:
+    dependencies:
+      dns-packet: 5.6.1
+      thunky: 1.1.0
 
   multipasta@0.2.9: {}
 
@@ -26194,7 +26270,7 @@ snapshots:
       react-native-reanimated: 4.7.1(react-native-worklets@0.13.0(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       use-latest-callback: 0.2.6(react@19.3.1)
 
-  react-native-enriched-markdown@1.2.0(patch_hash=03c0bb23dcaf7e950c7156fd12de6665875ffff420e36dd7f26900b064cdb01c)(katex@0.19.1)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1):
+  react-native-enriched-markdown@1.2.0(patch_hash=f1aa6bd5f9f7fab68314713a41b0d7cdd290e225321a55f467037bf0f40f4def)(katex@0.19.1)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-native: 0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1)
@@ -27373,6 +27449,8 @@ snapshots:
 
   throat@5.0.0: {}
 
+  thunky@1.1.0: {}
+
   tiny-async-pool@1.3.0:
     dependencies:
       semver: 5.7.2
@@ -27972,6 +28050,13 @@ snapshots:
   webidl-conversions@3.0.1: {}
 
   webidl-conversions@8.0.1: {}
+
+  werift@0.29.4:
+    dependencies:
+      '@types/multicast-dns': 7.2.4
+      buffer: 6.0.3
+      mediabunny: 1.66.7
+      multicast-dns: 7.2.5
 
   whatwg-encoding@3.1.1:
     dependencies:

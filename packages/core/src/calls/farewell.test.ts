@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isFarewell } from "./farewell.js";
+import { announcesHangUp, isFarewell } from "./farewell.js";
 
 describe("isFarewell", () => {
   it.each([
@@ -17,6 +17,23 @@ describe("isFarewell", () => {
     "¡Hasta mañana!",
     "listo, eso sería todo, muchas gracias",
     "termina la llamada",
+    "Do widzenia!",
+    "Dobra, dzięki, to wszystko na dziś.",
+    "Ok, na razie",
+    "Rozłącz się",
+    "Zakończ rozmowę.",
+    "To wszystko, kończymy.",
+    "Skończmy na tym.",
+    "Rozłączę.",
+    "Dobra, rozłącz się proszę.",
+    "Dzięki, to na tyle, możesz kończyć.",
+    "Okay, you can hang up, bye.",
+    "i rozłącz się",
+    "Dzięki i do widzenia.",
+    "and hang up, please",
+    "Thanks and goodbye!",
+    "y cuelga",
+    "Gracias y adiós.",
   ])("hears %j as the end of the call", (text) => {
     expect(isFarewell(text)).toBe(true);
   });
@@ -34,6 +51,21 @@ describe("isFarewell", () => {
     "¿Eso es todo?",
     "¿Nada más?",
     "That's all?",
+    "to wszystko źle, popraw to",
+    "powiedz Ani do widzenia",
+    "zakończ rozmowę z klientem mailem",
+    "możesz kończyć ten raport",
+    "nie rozłączaj się jeszcze",
+    "i nie rozłączaj się",
+    "rozłącz się i",
+    "i rozłącz się z klientem",
+    "zadzwoń do Ani i rozłącz się",
+    "i dzięki",
+    "call her and hang up",
+    "dile adiós y cuelga",
+    "To wszystko?",
+    "dobra, na dziś wystarczy maili, a co jutro",
+    "dzięki",
   ])("keeps the call going for %j", (text) => {
     expect(isFarewell(text)).toBe(false);
   });
@@ -42,4 +74,27 @@ describe("isFarewell", () => {
 it("rejects an opening question mark alone or before a farewell", () => {
   expect(isFarewell("¿")).toBe(false);
   expect(isFarewell("¿adiós")).toBe(false);
+});
+
+describe("announcesHangUp", () => {
+  it.each([
+    "Jasne, rozłączam się.",
+    "Jasne, kończę połączenie.",
+    "Dobrze, kończę rozmowę. Do usłyszenia!",
+    "Sure, hanging up. Goodbye!",
+    "Claro, cuelgo.",
+    "Jasne, kończę.",
+    "Jasne, do usłyszenia.",
+  ])("hears %j as the bot ending the call", (text) => {
+    expect(announcesHangUp(text)).toBe(true);
+  });
+
+  it.each([
+    "Już kończę.",
+    "To wszystko.",
+    "Mam się rozłączyć?",
+    "Kończę rozmowę z klientem i zaraz wrócę z wynikiem.",
+  ])("does not for %j", (text) => {
+    expect(announcesHangUp(text)).toBe(false);
+  });
 });

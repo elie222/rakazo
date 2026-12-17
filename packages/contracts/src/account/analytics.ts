@@ -50,6 +50,34 @@ export const DesktopSsoEvent = z.enum([
   "desktop_sso_return_ambiguous",
 ]);
 export type DesktopSsoEvent = z.infer<typeof DesktopSsoEvent>;
+// Only relative times and fixed categories. No microphone data, words or call identifiers.
+const voiceMs = z.number().int().min(0).max(86_400_000);
+export const VoiceTiming = z
+  .object({
+    mode: z.enum(["live", "regular", "fallback", "live_turn"]),
+    outcome: z.enum([
+      "ended",
+      "error",
+      "no_audio",
+      "consent_blocked",
+      "startup_failed",
+      "playing",
+      "superseded",
+    ]),
+    provider: z.enum(["google", "openai", "other"]).optional(),
+    elapsedMs: voiceMs,
+    readyMs: voiceMs.optional(),
+    firstFrameMs: voiceMs.optional(),
+    firstUploadMs: voiceMs.optional(),
+    firstTranscriptMs: voiceMs.optional(),
+    firstAudioReceivedMs: voiceMs.optional(),
+    replyReadyMs: voiceMs.optional(),
+    playbackStartMs: voiceMs.optional(),
+  })
+  .strict();
+export type VoiceTiming = z.infer<typeof VoiceTiming>;
+export const AnalyticsVoiceTimingInput = VoiceTiming.extend({ surface: AnalyticsSurface });
+
 export const AnalyticsScreenInput = z
   .object({
     screen: AnalyticsScreen,
@@ -189,6 +217,7 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   SignupAttribution.extend({ name: z.literal("account_created") }).strict(),
   z.object({ name: z.literal("signed_in") }).strict(),
   z.object({ name: DesktopSsoEvent }).strict(),
+  AnalyticsVoiceTimingInput.extend({ name: z.literal("voice_timing") }),
   z.object({ name: z.literal("screen_viewed"), ...AnalyticsScreenInput.shape }).strict(),
   z.object({ name: z.literal("product_changelog"), ...AnalyticsChangelogInput.shape }).strict(),
   z.object({ name: z.literal("message_sent"), trigger: AnalyticsTrigger }).strict(),

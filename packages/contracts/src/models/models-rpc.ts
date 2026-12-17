@@ -291,6 +291,15 @@ export const modelsRpc = {
         }),
       )
       .output(VoiceCredentialSchema),
+    /** Picks one of the catalog's `realtimeModels` for calls in the app. */
+    setRealtimeModel: oc
+      .input(
+        settingsScopeInput.extend({
+          provider: z.string().min(1),
+          realtimeModel: z.string().min(1).max(64),
+        }),
+      )
+      .output(VoiceCredentialSchema),
     voices: oc
       .input(
         settingsScopeInput.extend({
@@ -300,6 +309,14 @@ export const modelsRpc = {
         }),
       )
       .output(z.array(VoiceInfoSchema)),
+    lookupVoice: oc
+      .input(
+        settingsScopeInput.extend({
+          provider: z.string().min(1),
+          voiceId: z.string().trim().min(1).max(120),
+        }),
+      )
+      .output(VoiceInfoSchema),
     models: oc
       .input(settingsScopeInput.extend({ provider: z.string().min(1) }))
       .output(z.array(VoiceModelInfoSchema)),

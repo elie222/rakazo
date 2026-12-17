@@ -707,14 +707,22 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                         : undefined
                     }
                   >
-                    <Text
-                      style={{
-                        color: outgoing ? tokens.chatUserForeground : tokens.foreground,
-                        fontSize: 15,
-                      }}
-                    >
-                      🖼 {group.attachment.name ?? t`Image`}
-                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <NativeSymbol
+                        ios="photo"
+                        android="image-outline"
+                        size={16}
+                        color={outgoing ? tokens.chatUserForeground : tokens.foreground}
+                      />
+                      <Text
+                        style={{
+                          color: outgoing ? tokens.chatUserForeground : tokens.foreground,
+                          fontSize: 15,
+                        }}
+                      >
+                        {t`Image`}
+                      </Text>
+                    </View>
                   </Pressable>
                 )
               ) : group.attachment.artifactId &&

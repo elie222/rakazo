@@ -57,6 +57,10 @@ model User {
   name                        String
   email                       String
   emailVerified               Boolean                      @default(false)
+  /// Granted only from the server CLI. Environment grants are evaluated separately.
+  serverAdmin                 Boolean                      @default(false)
+  /// Granted only by the server operator through the messaging CLI.
+  canManageMessaging          Boolean                      @default(false)
   signupSurface                String?
   signupUtmSource              String?
   signupUtmMedium              String?
@@ -926,6 +930,7 @@ model PluginSubmission {
   website      String?
   logo         String?
   claim        String?
+  category     String?
   pageSubmissionId String?
   integrationClaim PluginSubmission? @relation("PluginPageClaim", fields: [pageSubmissionId], references: [id], onDelete: SetNull)
   relatedPlugins PluginSubmission[] @relation("PluginPageClaim")
@@ -1371,6 +1376,8 @@ model SpaceVoicePreference {
   credential   UserVoiceCredential @relation(fields: [credentialId, userId], references: [id, userId], onDelete: Cascade)
   voiceId      String              @default("")
   speechModel  String?
+  /// Live call model from the provider's catalog. Null uses the provider's default.
+  realtimeModel String?
   isDefault    Boolean             @default(false)
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
@@ -3911,6 +3918,8 @@ model UserVoicePreference {
   credential   UserVoiceCredential @relation(fields: [credentialId, userId], references: [id, userId], onDelete: Cascade)
   voiceId      String              @default("")
   speechModel  String?
+  /// Live call model from the provider's catalog. Null uses the provider's default.
+  realtimeModel String?
   isDefault    Boolean             @default(false)
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt

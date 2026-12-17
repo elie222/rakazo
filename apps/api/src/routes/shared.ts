@@ -26,7 +26,7 @@ import {
 import { abortableDelay, HIDDEN_PRODUCT_CHANGELOG_IDS } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
 import { chatPreferencesSelect } from "@rakazo/db";
-import { isAdmin } from "../auth/admins.js";
+import { adminSelect, hasServerAdmin, isVerifiedAdmin, serverAdminSetup } from "../auth/admins.js";
 import { effectiveSandboxProvider } from "../computers/computer-provider-config.js";
 import type { RouterDeps } from "../router.js";
 
@@ -39,11 +39,12 @@ function hostCredentials(active: boolean, provider: string) {
 }
 
 export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
-  const [user, setup, admin, meetingsEnabled] = await Promise.all([
+  const admins = deps.env.adminEmails ?? [];
+  const [user, setup, configured, meetingsEnabled] = await Promise.all([
     deps.prisma.user.findUniqueOrThrow({
       where: { id: actor.userId },
       select: {
-        email: true,
+        ...adminSelect,
         name: true,
         timezone: true,
         locale: true,
@@ -60,9 +61,10 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
       },
     }),
     modelSetup(deps, actor),
-    isAdmin(deps, actor.userId),
+    hasServerAdmin(deps.prisma, admins),
     deps.meetings?.visible(actor),
   ]);
+  const admin = isVerifiedAdmin(admins, user);
   // Where the deployment runs computers once an admin's choice in Settings applies.
   const sandboxProvider = effectiveSandboxProvider(setup.settings, deps.env.sandboxProvider);
   const deploymentLabs = deps.env.deploymentLabs ?? [];
@@ -83,6 +85,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     spaceId: actor.spaceId,
     isDeploymentOwner: false,
     isAdmin: admin,
+    serverAdminSetup: deps.billing ? undefined : serverAdminSetup(user, admins, configured),
     needsModel: setup.needsModel,
     defaultProvider: canonicalPiProviderId(setup.model?.provider ?? deps.env.defaultProvider),
     defaultModel: setup.model?.modelId ?? deps.env.defaultModel,
@@ -103,7 +106,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     sandboxProvider,
     computerSettingsEnabled: Boolean(deps.env.computerSettingsEnabled),
     // A shared bot waits for an admin, so a server without admins takes none.
-    templateSharingEnabled: (deps.env.adminEmails ?? []).length > 0,
+    templateSharingEnabled: configured,
     mcpStdioEnabled:
       admin &&
       mcpStdioAvailable({
@@ -248,8 +251,6 @@ export const SESSION_RECHECK_MS = 10_000;
 
 export const HEARTBEAT = Symbol("heartbeat");
 
-const ENDED = Symbol("ended");
-
 /**
  * Yields each event from `follow`, or HEARTBEAT after HEARTBEAT_MS of silence: a half-open stream
  * looks identical to an idle one, and clients treat any frame as liveness. Auth ran once when the
@@ -271,6 +272,12 @@ export async function* withHeartbeats<T>(
     context.signal ? AbortSignal.any([context.signal, controller.signal]) : controller.signal,
   );
   let pending: Promise<IteratorResult<T>> | undefined;
+  let ready = false;
+  let wake: (() => void) | undefined;
+  function markReady() {
+    ready = true;
+    wake?.();
+  }
   let authorizedAt = Date.now();
   // Unset once a frame is yielded, so the next wait measures a full HEARTBEAT_MS from that pull.
   let heartbeatDueAt: number | undefined;
@@ -278,31 +285,33 @@ export async function* withHeartbeats<T>(
     while (!context.signal?.aborted) {
       heartbeatDueAt ??= Date.now() + HEARTBEAT_MS;
       const waitMs = heartbeatDueAt - Date.now();
-      let next: IteratorResult<T> | typeof HEARTBEAT | typeof ENDED;
+      let next: IteratorResult<T> | typeof HEARTBEAT;
       if (waitMs <= 0) {
         next = HEARTBEAT;
       } else {
-        // A heartbeat keeps `pending`, so the in-flight read stays the next event in order.
-        pending ??= source.next();
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        let onAbort: (() => void) | undefined;
-        next = await Promise.race([
-          pending,
-          // Racing the abort ends a source that ignores it, so its session re-checks can't run after
-          // shutdown has closed the database pool. The waiter is per read so a settled race, and the
-          // event it carried, isn't retained until disconnect.
-          new Promise<typeof HEARTBEAT | typeof ENDED>((resolve) => {
-            timer = setTimeout(() => resolve(HEARTBEAT), waitMs);
-            if (context.signal?.aborted) return resolve(ENDED);
-            onAbort = () => resolve(ENDED);
-            context.signal?.addEventListener("abort", onAbort, { once: true });
-          }),
-        ]).finally(() => {
+        // Racing the same pending read on every heartbeat retains a waiter per beat until
+        // the source speaks. Observe it once, even if it settles between pulls.
+        if (!pending) {
+          ready = false;
+          pending = source.next();
+          void pending.then(markReady, markReady);
+        }
+        const signal = context.signal;
+        if (!ready && !signal?.aborted) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await new Promise<void>((resolve) => {
+            wake = () => resolve();
+            timer = setTimeout(resolve, waitMs);
+            signal?.addEventListener("abort", wake, { once: true });
+          });
           clearTimeout(timer);
-          if (onAbort) context.signal?.removeEventListener("abort", onAbort);
-        });
+          if (wake) signal?.removeEventListener("abort", wake);
+          wake = undefined;
+        }
+        if (signal?.aborted) return;
+        next = ready ? await pending : HEARTBEAT;
       }
-      if (next === ENDED || context.signal?.aborted) return;
+      if (context.signal?.aborted) return;
       if (context.stillAuthorized && Date.now() - authorizedAt >= SESSION_RECHECK_MS) {
         if (!(await context.stillAuthorized())) throw new ORPCError("UNAUTHORIZED");
         authorizedAt = Date.now();

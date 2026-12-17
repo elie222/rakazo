@@ -605,7 +605,7 @@ describe("OpenAPI connector import", () => {
       ["find_validator_record", false],
       ["get_status", false],
       ["list_items", true],
-      ["read_note", false],
+      ["installed__graphql-effects__read_note", false],
     ]);
     const [card, record, , list, note] = tools;
     expect(card!.description.startsWith("POST /read_profile_card. Provider description: ")).toBe(

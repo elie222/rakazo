@@ -33,6 +33,7 @@ struct WatchBot: Codable {
   var color: String?
   /// The name of the bot's Space, so the face editor can tell bots of the same name apart.
   var space: String?
+  var spaceId: String?
   /// Names the bot's picture, when it has one, so the watch can keep a sharp copy for its face
   /// until the picture changes.
   var picture: String?
@@ -41,7 +42,7 @@ struct WatchBot: Codable {
 struct WatchRequest: Codable {
   /// `wait` answers once the chat may have changed, so the watch hears replies while the
   /// iPhone app is suspended and cannot publish a revision.
-  enum Action: String, Codable { case chats, thread, wait, send, answer, transcribe, picture }
+  enum Action: String, Codable { case chats, thread, wait, send, answer, transcribe, picture, callAccess }
   let action: Action
   var scope: UUID?
   var chat: WatchChat?
@@ -68,12 +69,51 @@ struct WatchReply: Codable {
   var botWorking: Bool?
   /// Whether the server can turn a recording into text; nil when it could not say.
   var transcribe: Bool?
+  /// The Space whose bots take live calls, empty when none do; nil when it could not say.
+  var liveSpace: String?
+  var callAccess: WatchCallAccess?
   var text: String?
   /// For `wait`: the chat may have changed. Absent when the wait ran out first.
   var changed: Bool?
   /// For `picture`: the bot's picture at the size of the largest complication.
   var picture: Data?
   var error: WatchFailure?
+}
+
+/// What the watch needs to open a live call without the iPhone, kept in its Keychain.
+struct WatchCallAccess: Codable, Equatable {
+  /// The sign-in, server and Space it belongs to, as `WatchContext.callIdentity` names them.
+  let identity: String
+  /// Bound to the resolved Space even when the phone has no explicit selection.
+  let filingIdentity: String
+  let apiBase: String
+  /// Opens live calls in one Space and nothing else.
+  let credential: String
+  let spaceId: String
+  let expiresAt: String
+  /// The headers the user set for this server, such as an access proxy's; sent to no other.
+  let headers: [String: String]
+}
+
+/// Keys of the application context the iPhone publishes.
+enum WatchContext {
+  static let chatRevision = "chatRevision"
+  static let rosterRevision = "rosterRevision"
+  static let identityRevision = "identityRevision"
+  /// Same for as long as the sign-in, server and Space are; empty when signed out, absent when
+  /// the iPhone cannot tell yet.
+  static let callIdentity = "callIdentity"
+}
+
+/// A live call that ended on the watch, which the iPhone files in the chat when it is back.
+struct WatchEndedCall: Codable {
+  let identity: String
+  let spaceId: String
+  let botId: String
+  let callId: String
+  let durationSeconds: Int
+
+  static let key = "endedCall"
 }
 
 enum WatchFailure: String, Codable, Error {

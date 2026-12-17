@@ -12,6 +12,7 @@ import {
   modelProviderAllowed,
   modelProviderAllowlist,
 } from "../models/model-provider-allowlist.js";
+import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
 import { isRetiredModelCredentialError } from "../runtime/pi/models/pi-oauth.js";
 import type { SecretCleanupDeps } from "../secrets/secret-cleanup.js";
 import { voiceCatalogEntry } from "./voice-factory.js";
@@ -75,6 +76,29 @@ export async function resolveVoiceKey(
   // Only a provider the catalog lets use the model connection may; elsewhere it is a pasted key.
   const link = parseModelConnectionVoiceSecret(plaintext);
   if (!link || !voiceCatalogEntry(provider)?.modelConnection) return plaintext;
+  const { apiKey } = await resolveModelConnectionKey(deps, scope, provider, {
+    credentialId: link.credentialId,
+    signal,
+  });
+  return apiKey;
+}
+
+/** The name of a connection voice uses, as Voice or Models settings shows it. */
+export function voiceConnectionName(provider: string): string {
+  return (
+    voiceCatalogEntry(provider)?.name ??
+    listPiCatalog().find((entry) => entry.provider === provider)?.providerName ??
+    provider
+  );
+}
+
+/** A current bearer from the account's model connection, the preferred one unless one is named. */
+export async function resolveModelConnectionKey(
+  deps: VoiceKeyDeps,
+  scope: { userId: string; spaceId: string },
+  provider: string,
+  { credentialId, signal }: { credentialId?: string; signal?: AbortSignal } = {},
+): Promise<{ apiKey: string; credentialId: string }> {
   // A model connection the deployment's allowlist refuses is not borrowed for voice either.
   if (!modelProviderAllowed(modelProviderAllowlist(), provider)) {
     throw new VoiceAccountError(undefined, MODEL_PROVIDER_NOT_ALLOWED_ERROR);
@@ -82,10 +106,10 @@ export async function resolveVoiceKey(
   const missing = () =>
     new VoiceAccountError(
       undefined,
-      `Connect ${voiceCatalogEntry(provider)?.name ?? provider} in Models settings.`,
+      `Connect ${voiceConnectionName(provider)} in Models settings.`,
     );
-  const credential = link.credentialId
-    ? await findModelCredentialById(deps.prisma, scope, link.credentialId, provider)
+  const credential = credentialId
+    ? await findModelCredentialById(deps.prisma, scope, credentialId, provider)
     : await findModelCredential(deps.prisma, scope, provider);
   if (!credential) throw missing();
   return withModelCredentialLock(credential.secretId, async () => {
@@ -112,7 +136,7 @@ export async function resolveVoiceKey(
           "This model connection keeps zero data retention, which voice can't enforce. Add a separate key.",
         );
       }
-      return apiKey;
+      return { apiKey, credentialId: credential.id };
     } catch (error) {
       if (isRetiredModelCredentialError(error)) throw missing();
       throw error;

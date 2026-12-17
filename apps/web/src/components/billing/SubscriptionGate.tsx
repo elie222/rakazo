@@ -27,15 +27,14 @@ const PrePaymentSignupSurvey = lazyComponent(() =>
 // organization, and a plan choice must bill the one whose prices are on screen.
 type GateState =
   | { kind: "loading" }
-  | { kind: "open"; status?: BillingStatus; client?: RpcClient }
-  | { kind: "paywall"; status: BillingStatus; client: RpcClient };
+  | { kind: "open"; status?: BillingStatus; client?: RpcClient; spaceId?: string | null }
+  | { kind: "paywall"; status: BillingStatus; client: RpcClient; spaceId: string | null };
 
-const BillingContext = createContext<{ status: BillingStatus | null; showPlans: () => void }>({
+const BillingContext = createContext<{ status: BillingStatus | null; spaceId?: string | null }>({
   status: null,
-  showPlans: () => undefined,
 });
 
-/** The latest billing status (`null` when the deployment does not bill) and the plan choice. */
+/** The latest billing status (`null` when the deployment does not bill) and the space it belongs to. */
 export function useBilling() {
   return useContext(BillingContext);
 }
@@ -49,8 +48,8 @@ function loadMe(): Promise<Me> {
   );
 }
 
-function gateFor(status: BillingStatus, client: RpcClient): GateState {
-  return { kind: status.access ? "open" : "paywall", status, client };
+function gateFor(status: BillingStatus, client: RpcClient, spaceId: string | null): GateState {
+  return { kind: status.access ? "open" : "paywall", status, client, spaceId };
 }
 
 /**
@@ -96,8 +95,9 @@ export function SubscriptionGate({
         if (!me.billingEnabled) return { kind: "open" };
         // Without a saved selection the server picked `me.spaceId`; naming it keeps billing on
         // it, so a deleted or left organization is rejected rather than resolved to another one.
-        tabSpaceId.current = selectedSpaceId() ?? me.spaceId;
-        const client = createSpaceRpc(tabSpaceId.current);
+        const spaceId = selectedSpaceId() ?? me.spaceId;
+        tabSpaceId.current = spaceId;
+        const client = createSpaceRpc(spaceId);
         const status = await loadBillingStatus(client);
         if (active) {
           setSurveyBeforePayment(me.signupSurveyBeforePayment === true);
@@ -108,7 +108,7 @@ export function SubscriptionGate({
               name: me.name,
             });
         }
-        return gateFor(status, client);
+        return gateFor(status, client, spaceId);
       })
       .catch((): GateState => ({ kind: "open" }))
       .then((next) => {
@@ -136,11 +136,12 @@ export function SubscriptionGate({
   const recheck = (onFailure?: () => void) => {
     if (document.visibilityState === "hidden") return;
     const read = ++latestRead.current;
-    const client = createSpaceRpc(tabSpaceId.current);
+    const spaceId = tabSpaceId.current;
+    const client = createSpaceRpc(spaceId);
     client.billing
       .status()
       .then((status) => {
-        if (read === latestRead.current) setState(gateFor(status, client));
+        if (read === latestRead.current) setState(gateFor(status, client, spaceId));
       })
       .catch(() => {
         if (read === latestRead.current) onFailure?.();
@@ -183,9 +184,7 @@ export function SubscriptionGate({
     );
   }
   return (
-    <BillingContext.Provider
-      value={{ status: state.status ?? null, showPlans: () => setPlansOpen(true) }}
-    >
+    <BillingContext.Provider value={{ status: state.status ?? null, spaceId: state.spaceId }}>
       {children}
       {state.status && state.client ? (
         // Over the app rather than replacing it, so closing keeps its state.

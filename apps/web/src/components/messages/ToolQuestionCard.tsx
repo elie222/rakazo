@@ -8,7 +8,7 @@ import {
   toolQuestionSentValues,
   toolQuestionShownStatus,
 } from "@rakazo/contracts";
-import { toolApprovalLabel } from "@rakazo/i18n/approval-action";
+import { toolApprovalLabel, toolApprovalSource } from "@rakazo/i18n/approval-action";
 import {
   Button,
   Checkbox,
@@ -141,7 +141,12 @@ export function ToolQuestionCard({
   const open = status === "pending" && canAnswer;
   return (
     <ChatCard data-testid="tool-question-card">
-      <ChatCardHeader label={question.source} className="font-normal" />
+      <ChatCardHeader
+        label={
+          approval ? toolApprovalSource(question.source, question.requestedBy) : question.source
+        }
+        className="font-normal"
+      />
       <p className="mt-1 whitespace-pre-wrap break-words text-body-lg leading-[1.5] text-foreground">
         {approval
           ? toolApprovalText(question.message).map((part, i) =>

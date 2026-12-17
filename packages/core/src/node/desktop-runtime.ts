@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { isIPv4 } from "node:net";
 import path from "node:path";
+import { shellQuote } from "../primitives/shell-quote.js";
+
+export { shellQuote } from "../primitives/shell-quote.js";
 
 export { optionalBrowserCache } from "./browser-launch.js";
 
@@ -108,9 +111,6 @@ function quoteLayout(value: string) {
     .split(/(\$\{desktop_[a-z_]+\})/)
     .map((part) => (/^\$\{desktop_[a-z_]+\}$/.test(part) ? `"${part}"` : shellQuote(part)))
     .join("");
-}
-export function shellQuote(value: string) {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
 function browserKeyForScreen(screenId: string) {
