@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { BillingProvider, RealtimeFanout, StoreBillingProvider } from "@rakazo/adapter-kit";
+import type {
+  BillingProvider,
+  BillingSubscriptionSnapshot,
+  RealtimeFanout,
+  StoreBillingProvider,
+} from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { BillingAccount } from "@rakazo/db";
+import type { BillingAccount, PrismaClient } from "@rakazo/db";
 import {
   creditAccount,
   hasBillingAccess,
@@ -11,20 +16,19 @@ import {
   releaseByokTrialCheckouts,
   syncBillingSnapshot,
 } from "@rakazo/db";
-import { activateByokPlan } from "./activate-byok-plan.js";
 import { withCheckoutLease } from "./checkout-lease.js";
 
-export function createStoreBilling(
-  deps: Parameters<typeof activateByokPlan>[0] & {
-    provider: BillingProvider;
-    store?: StoreBillingProvider;
-    realtime?: RealtimeFanout;
-    managedOrganization: (actor: Actor) => Promise<{ organizationId: string }>;
-    organizationBeingDeleted: (id: string) => Promise<boolean>;
-    billingAccountFor: (actor: Actor, id: string) => Promise<BillingAccount>;
-    sync: (customerId: string) => Promise<void>;
-  },
-) {
+export function createStoreBilling(deps: {
+  prisma: PrismaClient;
+  activatePlan: (previous: BillingAccount, live: BillingSubscriptionSnapshot) => Promise<void>;
+  provider: BillingProvider;
+  store?: StoreBillingProvider;
+  realtime?: RealtimeFanout;
+  managedOrganization: (actor: Actor) => Promise<{ organizationId: string }>;
+  organizationBeingDeleted: (id: string) => Promise<boolean>;
+  billingAccountFor: (actor: Actor, id: string) => Promise<BillingAccount>;
+  sync: (customerId: string) => Promise<void>;
+}) {
   const {
     prisma,
     provider,
@@ -88,7 +92,7 @@ export function createStoreBilling(
         return;
       }
       if (hasBillingAccess(current.snapshot.status)) {
-        await activateByokPlan(deps, result.previous, current.snapshot);
+        await deps.activatePlan(result.previous, current.snapshot);
         if (!current.acknowledged) await store.acknowledge(token);
       }
       await publishOrganizationChange(prisma, deps.realtime, account.organizationId);

@@ -235,16 +235,10 @@ export function createBillingService(deps: {
           "error.message": error instanceof Error ? error.message : String(error),
         });
       }
-    if (modelCredits && live?.byokPlan && hasBillingAccess(live.status))
-      await activateByokPlan(deps, previous, live);
-    if (live && subscriptionStarted(previous, live))
-      await schedulePlanStartEmails(
-        { schedule: deps.scheduleLifecycleEmail, modelCredits, ownerUserId },
-        previous.organizationId,
-        live,
-      );
-    if (live && hasBillingAccess(live.status))
+    if (live && hasBillingAccess(live.status)) {
+      await activatePlan(previous, live);
       await referrals.settle(previous.organizationId, live.cardFingerprint);
+    }
     if (!modelCredits || !live) return;
     // Monthly credits include the own-key plan, even when they will not renew, and a free plan
     // bills nothing.
@@ -257,6 +251,16 @@ export function createBillingService(deps: {
           !live.cancelAtPeriodEnd))
     )
       await provider.endByokPlans(customerId);
+  }
+
+  async function activatePlan(previous: BillingAccount, live: BillingSubscriptionSnapshot) {
+    if (modelCredits && live.byokPlan) await activateByokPlan(deps, previous, live);
+    if (subscriptionStarted(previous, live))
+      await schedulePlanStartEmails(
+        { schedule: deps.scheduleLifecycleEmail, modelCredits, ownerUserId },
+        previous.organizationId,
+        live,
+      );
   }
 
   async function reportCancellation(previous: BillingAccount, live: BillingSubscriptionSnapshot) {
@@ -532,6 +536,7 @@ export function createBillingService(deps: {
     managedOrganization,
     organizationBeingDeleted,
     billingAccountFor,
+    activatePlan,
     sync,
   });
   const changeByokPlan = createByokPlanChanger({
