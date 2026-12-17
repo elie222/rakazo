@@ -859,7 +859,7 @@ export const SecretHttpRequest = z
       .default("application/json"),
     /** Characters of the response text to skip, to read on after a cut response. */
     offset: z.number().int().min(0).max(5_000_000).default(0),
-    maxChars: z.number().int().min(100).max(50_000).default(8_000),
+    maxChars: z.number().int().min(100).max(10_000).default(8_000),
   })
   .refine(
     (request) => request.body === undefined || !["GET", "HEAD"].includes(request.method),

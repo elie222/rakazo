@@ -497,6 +497,12 @@ describe("authenticated secret requests", () => {
     }
     expect(parts).toHaveLength(3);
     expect(parts.join("")).toBe(response.replace(secret, "[redacted]"));
+    // A JSON body's escapes count toward the result limit, and the next page starts where it stops.
+    const json = JSON.stringify({ items: Array.from({ length: 2_000 }, (_, i) => `"${i}"`) });
+    fetch.mockImplementation(async () => new Response(json));
+    const first = (await requestWithBotSecret(input)) as { body: string; nextOffset: number };
+    expect(JSON.stringify(first).length).toBeLessThanOrEqual(12_000);
+    expect(first.nextOffset).toBe(first.body.length);
     fetch.mockResolvedValueOnce(new Response("x".repeat(1_000_001)));
     expect(await requestWithBotSecret(input)).toMatchObject({ error: expect.any(String) });
   });
