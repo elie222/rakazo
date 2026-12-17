@@ -383,7 +383,7 @@ export async function provisionComputer(
   const heldMemoryGb =
     reconnecting || existing.state === "booting"
       ? (previousLocalMemoryGb ?? legacyMemoryGb ?? null)
-      : existing.state === "error"
+      : existing.state === "error" || existing.state === "suspending"
         ? previousLocalMemoryGb
         : null;
   const guestMemoryGb = (ref: ComputerRef) =>

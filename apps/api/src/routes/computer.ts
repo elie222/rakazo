@@ -265,6 +265,16 @@ export function computerRoutes(ctx: RouterContext) {
             );
           return computerStatus(deps, context.actor, input.botId);
         }
+        // Only a local start can find an orphan left before the VM reference was saved.
+        if (
+          bot.computer.state === "error" &&
+          bot.computer.localMemoryGb != null &&
+          (!bot.computer.providerRef || !sandboxKindCapabilities(bot.computer.kind).localResources)
+        ) {
+          throw new ORPCError("CONFLICT", {
+            message: "Start the computer on its local host to finish cleaning up the previous VM.",
+          });
+        }
         const controlLeaseId = bot.computer.controlLeaseId;
         const now = new Date();
         const claimed = await deps.prisma.computer.updateMany({
@@ -275,6 +285,7 @@ export function computerRoutes(ctx: RouterContext) {
             state: { equals: bot.computer.state, notIn: ["booting", "suspending", "quarantined"] },
             providerRef: bot.computer.providerRef,
             kind: bot.computer.kind,
+            localMemoryGb: bot.computer.localMemoryGb,
             maintenanceId: null,
             executionLeases: {
               none: { botId: { not: bot.id }, expiresAt: { gt: now } },
