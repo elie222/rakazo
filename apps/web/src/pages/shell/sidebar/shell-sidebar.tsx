@@ -423,7 +423,8 @@ export function ShellSidebar({
             <PasskeyOffer />
             {desktopBridge()?.pointAskSettings?.setup && (
               <Suspense fallback={null}>
-                <PointAskOffer visible={!mini && !onboardingVisible} />
+                {/* Pause the sidebar promotion while keeping shortcut setup resumable. */}
+                <PointAskOffer visible={false} />
               </Suspense>
             )}
             {changelog && !mini && !onboardingVisible ? (
