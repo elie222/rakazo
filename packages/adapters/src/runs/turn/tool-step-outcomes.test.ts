@@ -164,6 +164,20 @@ describe("tool step outcomes", () => {
         [],
       ),
     ).toBeUndefined();
+    // An authenticated request's answer is kept, so a later turn sees what the API returned rather
+    // than only "Succeeded."; the credential is still redacted from it.
+    expect(
+      keptToolResult(
+        {
+          ...base,
+          name: "secret_request",
+          result: {
+            content: [{ type: "text", text: '{"status":200,"body":{"restored":2,"key":"k-123"}}' }],
+          },
+        },
+        ["k-123"],
+      ),
+    ).toBe('{"status":200,"body":{"restored":2,"key":"[redacted]"}}');
     expect(
       keptToolResult(
         {
