@@ -140,7 +140,7 @@ export function startMobileLiveVoiceSession(
   let drainingReason: { farewell?: string } | null = null;
   let drainTimer: ReturnType<typeof setTimeout> | null = null;
   let link: LiveVoiceLink | null = null;
-  let callSounds = true;
+  let callSounds = false;
   let awayAt: number | null = null;
   let awayCued = false;
   let audioSubs: LiveAudioSubscription[] = [];
@@ -313,7 +313,10 @@ export function startMobileLiveVoiceSession(
       if (audio.supportsTurnTiming) {
         audioSubs.push(
           audio.addListener("onPlaybackStarted", () => {
-            if (playing && provider) turn?.started(provider);
+            if (playing && provider) {
+              timing?.mark("playbackStartMs");
+              turn?.started(provider);
+            }
           }),
         );
       }
@@ -321,11 +324,13 @@ export function startMobileLiveVoiceSession(
         audio.setMuted(true);
         nativeMuted = true;
       }
+      timing?.mark("micStartMs");
       await audio.start(VOICE_LIVE_SAMPLE_RATE);
       if (closed) {
         await bestEffort("live-voice.stop-late-audio", audio.stop());
         return;
       }
+      timing?.mark("micReadyMs");
       audioStarted = true;
       activate();
     } catch {
@@ -335,12 +340,11 @@ export function startMobileLiveVoiceSession(
   };
 
   const boot = async () => {
-    const [native, sounds] = await Promise.all([
-      bestEffort("live-voice.load-native-audio", deps.loadNative()),
-      bestEffort("live-voice.load-call-sounds", deps.callSoundsEnabled()),
-    ]);
-    audio = native ?? null;
-    callSounds = sounds ?? true;
+    // Only reconnect cues use this preference. Never hold up capture for secure storage.
+    void bestEffort("live-voice.load-call-sounds", deps.callSoundsEnabled()).then((sounds) => {
+      callSounds = sounds ?? true;
+    });
+    audio = (await bestEffort("live-voice.load-native-audio", deps.loadNative())) ?? null;
     if (closed || !host.isActive()) return;
     if (!audio) {
       teardown({ error: t`Live voice audio is unavailable on this device.` });
@@ -430,6 +434,7 @@ export function startMobileLiveVoiceSession(
     };
 
     try {
+      timing?.mark("connectMs");
       link = new LiveVoiceLink({
         onAudioSent: () => timing?.mark("firstUploadMs"),
         open: (resume) =>
