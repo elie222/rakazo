@@ -182,6 +182,7 @@ export async function preparePiTurn(
     return messages;
   }
 
+  let currentPrompt: string | undefined;
   async function start(agent: Agent, output: TurnOutput, getTools: () => AgentTool[]) {
     // No "working…" progress push here: the shell already renders its own
     // placeholder while a run is active, and emitting one here shows two.
@@ -202,6 +203,7 @@ export async function preparePiTurn(
       const script = request.routineScript;
       const tool = script?.code && getTools().find((t) => t.name === "code_mode");
       if (!tool || !script?.code) {
+        currentPrompt = prompt;
         await agent.prompt(prompt, images?.length ? images : undefined);
         return;
       }
@@ -439,6 +441,9 @@ export async function preparePiTurn(
     start,
     toolsByAgentName,
     claimSteering,
+    get currentPrompt() {
+      return currentPrompt;
+    },
     get hasCurrentImages() {
       return hasCurrentImages;
     },

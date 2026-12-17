@@ -980,6 +980,11 @@ export function createRuntimeContextPolicy(
         shortened: sent.messages.flatMap((message, i) => (shortened.has(message) ? [i] : [])),
       };
     },
+    remainingInputTokens(model: Model<Api>, outputTokens?: number) {
+      return decision
+        ? windowOf(model) - (outputTokens ?? outputReserve(model)) - decision.estimatedInputTokens
+        : 0;
+    },
     getDecision(): RuntimeContextDecision | undefined {
       return decision ? { ...decision } : undefined;
     },
