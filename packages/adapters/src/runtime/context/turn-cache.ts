@@ -3,7 +3,7 @@ import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunModel } from "@rakazo/adapter-kit";
 import { z } from "zod";
 import { turnRetentionMs } from "../pi/usage/pi-cache-retention.js";
-import { normalizedImageLimit, pruneForRebuild, shortenResult } from "./context-pruning.js";
+import { normalizedImageLimit, shortenResult } from "./context-pruning.js";
 import type { ContextSelectionOptions } from "./context-selection.js";
 import type { Prepared } from "./runtime-context.js";
 
@@ -120,7 +120,8 @@ export function warmHistory(
   const retention = turnRetentionMs(model, config.cacheCapabilities) ?? 300_000;
   if (age < 0 || age >= retention) return;
   const start = end - prior.count;
-  const messages = pruneForRebuild(ctx.messages, config.maxImagesPerPrompt).slice(start);
+  // A tool loop may have appended page snapshots that a fresh rebuild would prune.
+  const messages = ctx.messages.slice(start);
   for (const index of prior.shortened) {
     const result = messages[index];
     if (index >= prior.count || result?.role !== "toolResult") return;

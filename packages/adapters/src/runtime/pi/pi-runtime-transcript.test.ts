@@ -25,7 +25,7 @@ const sse = (events: Array<Record<string, unknown> & { type: string }>) =>
   );
 
 /** One Messages API reply: text that ends the turn, or tool calls made together. */
-function reply(step: Step) {
+function reply(step: Step, toolName: string) {
   const blocks =
     typeof step === "string"
       ? [
@@ -37,7 +37,7 @@ function reply(step: Step) {
           {
             type: "content_block_start",
             index,
-            content_block: { type: "tool_use", id, name: "save_note", input: {} },
+            content_block: { type: "tool_use", id, name: toolName, input: {} },
           },
           {
             type: "content_block_delta",
@@ -81,6 +81,7 @@ async function conversation(
   turns: Array<{ ask: string; steps: Step[]; delay?: number; instructions?: string }>,
   resultSize = 1,
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"],
+  toolName = "save_note",
 ) {
   const bodies: Body[][] = [];
   const history: AgentRunRequest["history"] = [];
@@ -90,7 +91,7 @@ async function conversation(
     const runtime = new PiAgentRuntime({
       modelFetch: async (_input, init) => {
         sent.push(JSON.parse(String(init?.body)));
-        return reply(steps[sent.length - 1]!);
+        return reply(steps[sent.length - 1]!, toolName);
       },
     });
     let transcript: string | undefined;
@@ -106,7 +107,7 @@ async function conversation(
         history: [...history, { id: `ask-${turn}`, role: "user", content: ask }],
         tools: [
           {
-            name: "save_note",
+            name: toolName,
             description: "Save one note.",
             inputSchema: {
               type: "object",
@@ -201,6 +202,22 @@ describe("Pi turn transcript", () => {
         );
       expect(added).toBeLessThanOrEqual(20);
     }
+  });
+
+  it("preserves the page snapshots actually sent before a warm follow-up", async () => {
+    const snapshots = Array.from({ length: 4 }, (_, i) => [{ id: `toolu_${i}`, file: String(i) }]);
+    const { bodies } = await conversation(
+      [
+        { ask: "Inspect the pages.", steps: [...snapshots, "Done."] },
+        { ask: "Compare them.", steps: ["Compared."] },
+      ],
+      4000,
+      undefined,
+      "browser_snapshot",
+    );
+    const sent = bodies[0]!.at(-1)!.messages;
+    expect(content(sent)).toContain("0".repeat(4000));
+    expect(content(bodies[1]![0]!.messages.slice(0, sent.length))).toBe(content(sent));
   });
 
   it("keeps large results across warm turns until expiry or an instruction change", async () => {
