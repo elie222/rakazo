@@ -87,6 +87,7 @@ function workspaceDepsFromRun(ctx: RunContext) {
   return {
     prisma: ctx.deps.prisma,
     events: ctx.deps.events,
+    jobs: ctx.deps.jobs,
     config,
   };
 }

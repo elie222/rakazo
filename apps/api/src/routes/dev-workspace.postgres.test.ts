@@ -9,6 +9,8 @@ import {
   applyApprovedTaskEdit,
   createArtifactStore,
   createRunExecutor,
+  createWorkspaceCheckRecoveryHandler,
+  GraphileJobPublisher,
   InMemoryJobQueue,
   returnHelperOutcome,
   runDevTaskCheck,
@@ -1360,7 +1362,7 @@ describePostgres(
         }),
       ).rejects.toThrow(/different recovery action/i);
 
-      await runAsSystem("seed orphaned running check", () =>
+      const orphan = await runAsSystem("seed orphaned running check", () =>
         system.devTaskCheck.create({
           data: {
             spaceId: ownerActor.spaceId,
@@ -1376,7 +1378,17 @@ describePostgres(
           },
         }),
       );
-      await ownerClient.devWorkspace.workspace.reconcile({ taskId: defaultTask.id });
+      const repair = createWorkspaceCheckRecoveryHandler({ prisma: db.prisma, events });
+      await withLease(
+        db.prisma,
+        `dev-task-writer:${defaultTask.id}`,
+        { ttlMs: 10_000 },
+        async () => {
+          await expect(repair({ checkId: orphan.id })).rejects.toThrow();
+        },
+      );
+      await repair({ checkId: orphan.id });
+      await repair({ checkId: orphan.id });
       const checksAfterReconcile = await ownerClient.devWorkspace.checks.list({
         taskId: defaultTask.id,
       });
@@ -1455,7 +1467,9 @@ describePostgres(
           content:
             'import { test } from "node:test";\ntest("slow", async () => { await new Promise((r) => setTimeout(r, 4000)); });\n',
         });
+        const publisher = new GraphileJobPublisher(db.pool);
         const shortLeaseDeps = {
+          jobs: publisher,
           prisma: db.prisma,
           events,
           config: {
@@ -1496,6 +1510,22 @@ describePostgres(
           { intervalMs: 50, timeoutMs: 3_000, waitingFor: "running check row" },
         );
         await expect(runningCheck).rejects.toThrow(/lease expired/i);
+        const unfinished = await runAsSystem("read the interrupted check", () =>
+          system.devTaskCheck.findUniqueOrThrow({
+            where: {
+              taskId_operationKey: { taskId: defaultTask.id, operationKey: "check-lease-lost" },
+            },
+          }),
+        );
+        const jobKey = `workspace.check-recover:${unfinished.id}`;
+        const backup = await db.pool.query(
+          "select key from graphile_worker._private_jobs where key = $1",
+          [jobKey],
+        );
+        expect(backup.rows).toEqual([{ key: jobKey }]);
+        await repair({ checkId: unfinished.id });
+        await publisher.cancel(jobKey);
+        await publisher.close();
         const taskAfterLeaseLoss = await ownerClient.devWorkspace.tasks.get({
           taskId: defaultTask.id,
         });

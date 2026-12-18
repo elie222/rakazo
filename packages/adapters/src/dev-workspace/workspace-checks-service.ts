@@ -1,12 +1,17 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { DevTaskCheck, ProjectCheckCommand } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { HeldLease, PrismaClient } from "@rakazo/db";
+import type { HeldLease } from "@rakazo/db";
 import { assertLeaseHeld, IsolationError } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { CheckRunResult } from "./workspace-checks.js";
-import { assertCheckRunnerReady, runNamedProjectCheck } from "./workspace-checks.js";
+import {
+  assertCheckRunnerReady,
+  DEFAULT_CHECK_TIMEOUT_MS,
+  runNamedProjectCheck,
+} from "./workspace-checks.js";
 import { captureWorkspaceSnapshot } from "./workspace-git.js";
 import {
   detectAuthorizedChecksAtCommit,
@@ -22,8 +27,14 @@ import {
   withTaskWriterLease,
 } from "./workspace-service-shared.js";
 
+function recoveryKey(checkId: string) {
+  return `workspace.check-recover:${checkId}`;
+}
+
+type CheckDeps = DevWorkspaceDeps & { jobs: JobPublisher };
+
 async function settleCheckOutcome(
-  prisma: PrismaClient,
+  { prisma, jobs }: CheckDeps,
   lease: HeldLease,
   input: {
     taskId: string;
@@ -102,6 +113,7 @@ async function settleCheckOutcome(
         },
       });
     }
+    await jobs.cancelIn(tx, recoveryKey(input.checkId));
     return updated;
   });
 }
@@ -143,7 +155,7 @@ function assertCheckReplayMatches(
 }
 
 export async function runDevTaskCheck(
-  deps: DevWorkspaceDeps,
+  deps: CheckDeps,
   actor: WorkspaceActor,
   input: {
     taskId: string;
@@ -321,7 +333,7 @@ export async function runDevTaskCheck(
         where: { id: task.id, status: "verified" },
         data: { status: "review", version: { increment: 1 } },
       });
-      return tx.devTaskCheck.create({
+      const check = await tx.devTaskCheck.create({
         data: {
           spaceId: task.spaceId,
           taskId: task.id,
@@ -335,6 +347,14 @@ export async function runDevTaskCheck(
           startedAt: new Date(),
         },
       });
+      const timeout = deps.config.checkTimeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS;
+      await deps.jobs.enqueueIn(tx, {
+        name: "workspace.check-recover",
+        payload: { checkId: check.id },
+        replaceKey: recoveryKey(check.id),
+        availableAt: new Date(Date.now() + timeout + 30_000),
+      });
+      return check;
     });
 
     let result: CheckRunResult;
@@ -356,6 +376,7 @@ export async function runDevTaskCheck(
           "mark failed check row interrupted",
           deps.prisma.$transaction(async (tx) => {
             await assertLeaseHeld(tx, lease);
+            await deps.jobs.cancelIn(tx, recoveryKey(checkRow.id));
             await tx.devTaskCheck.updateMany({
               where: { id: checkRow.id, status: "running" },
               data: {
@@ -379,7 +400,7 @@ export async function runDevTaskCheck(
       postSnapshot.treeDigest !== candidate.treeDigest ||
       postSnapshot.patchText !== candidate.patchText;
 
-    const settled = await settleCheckOutcome(deps.prisma, lease, {
+    const settled = await settleCheckOutcome(deps, lease, {
       taskId: task.id,
       checkId: checkRow.id,
       candidateId: candidate.id,

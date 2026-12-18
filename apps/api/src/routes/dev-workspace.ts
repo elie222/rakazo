@@ -33,6 +33,7 @@ export function devWorkspaceRoutes(ctx: RouterContext) {
   const workspaceDeps = () => ({
     prisma: deps.prisma,
     events: deps.events,
+    jobs: deps.jobs,
     config: {
       authorizedRoots: deps.env.workspaceRoots ?? [],
       stateDir: deps.env.workspaceStateDir ?? workspaceStateDir(deps.dataDir),

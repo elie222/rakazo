@@ -18,7 +18,7 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-const DEFAULT_CHECK_TIMEOUT_MS = 60_000;
+export const DEFAULT_CHECK_TIMEOUT_MS = 60_000;
 const MAX_CHECK_OUTPUT_CHARS = 64_000;
 const MAX_CAPTURED_OUTPUT_BYTES = 2 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
