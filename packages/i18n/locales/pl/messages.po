@@ -4922,6 +4922,10 @@ msgstr "Kopiuj wiersze"
 msgid "Copy text"
 msgstr "Kopiuj tekst"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "Kopiuj niewysłane linki z sekcji Zaproszony"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "Kopiuj URL"
@@ -5459,6 +5463,11 @@ msgstr "Nie udało się zainstalować wtyczki"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "Nie udało się zaprosić"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "Nie udało się zaprosić pozostałych adresów"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -8010,6 +8019,11 @@ msgstr "Napisz do nas"
 msgid "Email verification required"
 msgstr "Wymagana weryfikacja adresu e-mail"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "Adresy e-mail oddzielone przecinkami"
+
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "Wbudowane"
@@ -8264,6 +8278,11 @@ msgstr "Co poniedziałek"
 #: packages/i18n/src/approval-action.ts
 msgid "Every site"
 msgstr "Każda strona"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "Wszyscy"
 
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
@@ -8533,6 +8552,11 @@ msgstr "Filtruj według organizacji"
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Filter by who made it"
 msgstr "Filtruj według autora"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "Filtruj członków"
 
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
@@ -9515,10 +9539,13 @@ msgstr "Jednostka interwału"
 msgid "Invalid code"
 msgstr "Nieprawidłowy kod"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
 msgstr "Zaproszenie wysłane"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
+msgstr "Wysłano zaproszenia"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
@@ -10523,6 +10550,8 @@ msgstr "Nagrania spotkań"
 msgid "Meetings"
 msgstr "Spotkania"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Członek"
@@ -11467,7 +11496,9 @@ msgid "No longer active"
 msgstr "Już nieaktywne"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -14923,6 +14954,11 @@ msgstr "Przeszukaj pocztę"
 msgid "Search mail…"
 msgstr "Przeszukaj pocztę…"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "Szukaj członków"
+
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
@@ -15461,6 +15497,10 @@ msgstr "Udostępnij w"
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Share transcript with Space"
 msgstr "Udostępnij transkrypcję Przestrzeni"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "Udostępnij niewysłane linki z sekcji Zaproszony"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"

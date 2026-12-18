@@ -4922,6 +4922,10 @@ msgstr "Rijen kopiëren"
 msgid "Copy text"
 msgstr "Tekst kopiëren"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "Niet-verzonden links kopiëren uit Uitgenodigd"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "URL kopiëren"
@@ -5459,6 +5463,11 @@ msgstr "Plugin installeren mislukt"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "Uitnodigen mislukt"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "Kon de overige adressen niet uitnodigen"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -8010,6 +8019,11 @@ msgstr "Mail ons"
 msgid "Email verification required"
 msgstr "E-mailverificatie vereist"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "E-mailadressen gescheiden door komma's"
+
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "Ingesloten"
@@ -8264,6 +8278,11 @@ msgstr "Elke maandag"
 #: packages/i18n/src/approval-action.ts
 msgid "Every site"
 msgstr "Elke site"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "Iedereen"
 
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
@@ -8533,6 +8552,11 @@ msgstr "Filteren op organisatie"
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Filter by who made it"
 msgstr "Filteren op maker"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "Leden filteren"
 
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
@@ -9515,10 +9539,13 @@ msgstr "Intervaleenheid"
 msgid "Invalid code"
 msgstr "Ongeldige code"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
 msgstr "Uitnodiging verstuurd"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
+msgstr "Uitnodigingen verzonden"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
@@ -10523,6 +10550,8 @@ msgstr "Meetingopnames"
 msgid "Meetings"
 msgstr "Meetings"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Lid"
@@ -11467,7 +11496,9 @@ msgid "No longer active"
 msgstr "Niet langer actief"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -14923,6 +14954,11 @@ msgstr "E-mail doorzoeken"
 msgid "Search mail…"
 msgstr "E-mail doorzoeken…"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "Leden zoeken"
+
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
@@ -15461,6 +15497,10 @@ msgstr "Delen met"
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Share transcript with Space"
 msgstr "Transcript delen met space"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "Niet-verzonden links delen uit Uitgenodigd"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"

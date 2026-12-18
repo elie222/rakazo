@@ -4922,6 +4922,10 @@ msgstr "行をコピー"
 msgid "Copy text"
 msgstr "テキストをコピー"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "「招待済み」の未送信リンクをコピー"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "URLをコピー"
@@ -5459,6 +5463,11 @@ msgstr "プラグインをインストールできませんでした"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "招待できませんでした"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "残りのアドレスを招待できませんでした"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -8010,6 +8019,11 @@ msgstr "メールで問い合わせる"
 msgid "Email verification required"
 msgstr "メールアドレスの確認が必要です"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "メールアドレスをカンマ区切りで入力"
+
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "組み込み"
@@ -8264,6 +8278,11 @@ msgstr "毎週月曜日"
 #: packages/i18n/src/approval-action.ts
 msgid "Every site"
 msgstr "すべてのサイト"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "全員"
 
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
@@ -8533,6 +8552,11 @@ msgstr "組織で絞り込む"
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Filter by who made it"
 msgstr "作成者で絞り込む"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "メンバーを絞り込む"
 
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
@@ -9515,9 +9539,12 @@ msgstr "間隔の単位"
 msgid "Invalid code"
 msgstr "無効なコード"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
+msgstr "招待を送信しました"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
 msgstr "招待を送信しました"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
@@ -10523,6 +10550,8 @@ msgstr "会議の録音"
 msgid "Meetings"
 msgstr "会議"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "メンバー"
@@ -11467,7 +11496,9 @@ msgid "No longer active"
 msgstr "現在は無効"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -14923,6 +14954,11 @@ msgstr "メールを検索"
 msgid "Search mail…"
 msgstr "メールを検索…"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "メンバーを検索"
+
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
@@ -15461,6 +15497,10 @@ msgstr "共有先"
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Share transcript with Space"
 msgstr "文字起こしをスペースと共有"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "「招待済み」の未送信リンクを共有"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"

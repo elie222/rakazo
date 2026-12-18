@@ -4916,6 +4916,10 @@ msgstr "คัดลอกแถว"
 msgid "Copy text"
 msgstr "คัดลอกข้อความ"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "คัดลอกลิงก์ที่ยังไม่ได้ส่งจาก “เชิญแล้ว”"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "คัดลอก URL"
@@ -5453,6 +5457,11 @@ msgstr "ติดตั้งปลั๊กอินไม่สำเร็จ
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "ส่งคำเชิญไม่สำเร็จ"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "ไม่สามารถเชิญที่อยู่อีเมลที่เหลือได้"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -8004,6 +8013,11 @@ msgstr "ส่งอีเมลถึงเรา"
 msgid "Email verification required"
 msgstr "ต้องยืนยันอีเมล"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "อีเมลคั่นด้วยเครื่องหมายจุลภาค"
+
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "ฝังในตัว"
@@ -8258,6 +8272,11 @@ msgstr "ทุกวันจันทร์"
 #: packages/i18n/src/approval-action.ts
 msgid "Every site"
 msgstr "ทุกไซต์"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "ทุกคน"
 
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
@@ -8527,6 +8546,11 @@ msgstr "กรองตามองค์กร"
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Filter by who made it"
 msgstr "กรองตามผู้สร้าง"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "กรองสมาชิก"
 
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
@@ -9509,9 +9533,12 @@ msgstr "หน่วยช่วงเวลา"
 msgid "Invalid code"
 msgstr "รหัสไม่ถูกต้อง"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
+msgstr "ส่งคำเชิญแล้ว"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
 msgstr "ส่งคำเชิญแล้ว"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
@@ -10517,6 +10544,8 @@ msgstr "การบันทึกการประชุม"
 msgid "Meetings"
 msgstr "การประชุม"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "สมาชิก"
@@ -11461,7 +11490,9 @@ msgid "No longer active"
 msgstr "ไม่มีผลแล้ว"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -14917,6 +14948,11 @@ msgstr "ค้นหาอีเมล"
 msgid "Search mail…"
 msgstr "ค้นหาอีเมล…"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "ค้นหาสมาชิก"
+
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
@@ -15455,6 +15491,10 @@ msgstr "แชร์ไปยัง"
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Share transcript with Space"
 msgstr "แชร์บทถอดเสียงกับสเปซ"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "แชร์ลิงก์ที่ยังไม่ได้ส่งจาก “เชิญแล้ว”"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
