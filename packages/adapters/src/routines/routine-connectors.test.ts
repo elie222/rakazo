@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { McpOAuthSummary } from "../mcp/mcp-oauth.js";
+import type { McpOAuthSummary } from "../mcp/oauth/mcp-oauth.js";
 import type { CheckRoutineConnectorsDeps } from "./routine-connectors.js";
 import {
   checkRoutineConnectors,
@@ -23,7 +23,11 @@ function makeDeps(
     : null;
   return {
     prisma: {
-      space: { findFirst: vi.fn(async () => ({ organizationId: null })) },
+      space: {
+        findFirst: vi.fn(async () => null),
+        findUniqueOrThrow: vi.fn(async () => ({ organization: { allowPersonalMcp: true } })),
+      },
+      spacePolicy: { findUnique: vi.fn(async () => null) },
       connection: { findMany: vi.fn(async () => fixture.connections ?? []) },
       mcpServer: { findMany: vi.fn(async () => fixture.mcpServers ?? []) },
       botMcpServer: { findMany: vi.fn(async () => fixture.botMcpServers ?? []) },

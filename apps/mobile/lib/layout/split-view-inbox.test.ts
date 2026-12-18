@@ -6,7 +6,13 @@ import type { FoldRegion } from "./fold-regions";
 
 let folds: FoldRegion[] = [];
 vi.mock("./fold-regions", () => ({ useFoldRegions: () => folds }));
-vi.mock("react-native", () => ({ useWindowDimensions: () => ({ width: 951, height: 669 }) }));
+vi.mock("react-native", () => ({
+  I18nManager: { isRTL: false },
+  useWindowDimensions: () => ({ width: 951, height: 669 }),
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 
 const { setInboxHidden, useSplitView } = await import("./split-view");
 

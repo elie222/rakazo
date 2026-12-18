@@ -1,7 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
 import type { DesktopSetup } from "@rakazo/contracts";
-import type { BrowserWindow, WebContents } from "electron";
-import { appWindowTargets, desktop } from "../desktop-state.js";
+import type { BrowserWindow, Session, WebContents } from "electron";
+import { installSessionPermissions } from "../auth/session-permissions.js";
+import {
+  appWindowTargets,
+  desktop,
+  permissionTarget,
+  pointAskWindow,
+  pointMicrophoneTarget,
+} from "../desktop-state.js";
 import { normalizeServerUrl, serversAfterSwitch } from "../setup/setup-config.js";
 
 /** Only committed windows participate. A pending switch owns the desktop until it settles. */
@@ -36,6 +43,10 @@ export function notificationTarget(origin: string) {
   const url = normalizeServerUrl(origin);
   const win = url && windowForServer(url);
   return win ? { webContents: win.webContents, url } : null;
+}
+
+export function installPermissions(session: Session) {
+  installSessionPermissions(session, permissionTarget, notificationTarget, pointMicrophoneTarget);
 }
 
 export function hasOtherServerWindow(win: BrowserWindow) {
@@ -122,6 +133,7 @@ export function selectServerWindow(owner?: BrowserWindow) {
   const url = appWindowTargets.get(next);
   if (!url) return null;
   const setup = windows.get(next) ?? null;
+  pointAskWindow.current?.destroy();
   desktop.savedServers = serversAfterSwitch(
     desktop.currentSetup,
     desktop.savedServers,

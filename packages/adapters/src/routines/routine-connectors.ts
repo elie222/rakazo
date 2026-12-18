@@ -24,7 +24,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { appendPresetsOutsideCatalog, mcpPresetCatalogItems } from "../integrations/connect-app.js";
-import type { McpOAuthBroker } from "../mcp/mcp-oauth.js";
+import type { McpOAuthBroker } from "../mcp/oauth/mcp-oauth.js";
 
 type RoutineConnectorCheckInput = {
   apps?: readonly string[];

@@ -45,19 +45,14 @@ import type {
   ScreenRequest,
   ScreenSession,
   SnapshotRef,
+  StorageCap,
   StreamedPortableFile,
   TerminalRequest,
   UnreferencedMachine,
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "./computers.js";
-import type {
-  ConnectorCall,
-  ConnectorCapabilities,
-  ConnectorCatalogItem,
-  ConnectorEvent,
-  ConnectorTool,
-} from "./connectors.js";
+import type { ConnectorCatalogItem, ConnectorProvider, ConnectorTool } from "./connectors.js";
 import type {
   MemoryCapabilities,
   MemoryCommitRequest,
@@ -86,7 +81,11 @@ import type {
   MessagingSendRequest,
   MessagingSendResult,
 } from "./messaging.js";
-import type { NotificationMessage, TransactionalEmail } from "./notifications.js";
+import type {
+  IncomingCallNotification,
+  NotificationMessage,
+  TransactionalEmail,
+} from "./notifications.js";
 import type { ConnectedCalendarProvider } from "./personal-calendar.js";
 import type {
   ArtifactPut,
@@ -103,6 +102,7 @@ import type {
   SpeechClip,
   VoiceCapabilities,
   VoiceInfo,
+  VoiceListOptions,
   VoiceModelInfo,
   VoiceSynthesizeRequest,
   VoiceTranscribeRequest,
@@ -205,6 +205,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   isStopped?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
   /** True only when this computer currently mounts the server's home directory. */
   hasMountedHome?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
+  /** Undefined when this computer has no cap of its own. */
+  storageCap?(computer: ComputerRef, context: AdapterContext): Promise<StorageCap | undefined>;
   /** Perform idempotent provider setup after the lifecycle has captured the reference. */
   prepare(computer: ComputerRef, context: AdapterContext): Promise<void>;
   execute(
@@ -312,20 +314,6 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   ): Promise<void>;
   /** Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent. */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
-}
-
-export interface ConnectorProvider {
-  describe(): AdapterDescriptor<ConnectorCapabilities>;
-  discoverTools(context: AdapterContext): Promise<ConnectorTool[]>;
-  /** Resolve a lazy catalog call to its authoritative authorized tool before approval. */
-  resolveCall?(
-    call: ConnectorCall,
-    context: AdapterContext,
-  ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined>;
-  execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent>;
-  /** Release run-scoped state (open sessions) of a run that ended for good on
-   * this worker. A run that ended elsewhere is bounded by the provider itself. */
-  endRun?(runId: string): void;
 }
 
 export interface ConnectionAuthProvider {
@@ -652,12 +640,10 @@ export interface WrappedDataKey {
   wrappedKey: string;
 }
 
-/**
- * Wraps per-space data keys under master keys it never reveals. The local
- * implementation reads master keys from the environment; a KMS or secret
- * manager adapter implements the same contract.
- */
+/** Wraps Space data keys without exposing the provider's master keys. */
 export interface KeyProvider {
+  /** Total deadline including retries when wrapping a new Space key remotely. */
+  readonly wrapTimeoutMs?: number;
   describe(): AdapterDescriptor<{ rotate: boolean }>;
   /** Master key that new wraps use. Older ids stay valid for unwrap. */
   activeKeyId(): string;
@@ -703,17 +689,9 @@ export interface RealtimeFanout {
   describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
   publish(topic: string, payload: string): Promise<void>;
   subscribe(topic: string, onMessage: (payload: string) => void): Promise<() => Promise<void>>;
+  watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }
-
-export type IncomingCallNotification = {
-  callId: string;
-  botId: string;
-  botName: string;
-  expiresAt: string;
-  /** Stops a ring that is still going on Android devices for a call settled elsewhere. */
-  ended?: true;
-};
 
 export interface NotificationProvider {
   describe(): AdapterDescriptor<{ push: boolean; email: boolean }>;
@@ -790,8 +768,8 @@ export interface BillingProvider {
   getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null>;
   /** The earliest positive paid invoice, for providers whose snapshot may show a later charge. */
   firstPaymentAt?(subscriptionId: string): Promise<Date | null>;
-  /** Sets seats on the customer's subscription; a no-op when none can still take updates. */
-  updateSeats(customerId: string, seats: number): Promise<void>;
+  /** Check the caller’s lease before each seat write, including retries after a lookup. */
+  updateSeats(customerId: string, seats: number, beforeWrite?: () => Promise<void>): Promise<void>;
   cancelCustomerSubscriptions(customerId: string): Promise<void>;
   /**
    * Verifies the signature. `null` means the request is not authentic. An event about a payment
@@ -809,16 +787,18 @@ export interface VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities>;
   verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult>;
   /**
-   * `options.language` narrows the listing for providers that advertise `languages`;
-   * `options.model` selects the speech model for providers whose voices belong to one.
+   * Filter by language, speech model or live call model when the provider supports it.
+   * `confirmedOnly` excludes suggested voices when the server cannot list its own.
    */
   listVoices(
     apiKey: string,
     context: AdapterContext,
-    options?: { language?: string; model?: string },
+    options?: VoiceListOptions,
   ): Promise<VoiceInfo[]>;
   /** The speech models the account can pick from, for providers that list them. */
   listModels?(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]>;
+  /** Look up one voice by id, for providers where users paste voice ids not in the listing. */
+  lookupVoice?(apiKey: string, voiceId: string, context: AdapterContext): Promise<VoiceInfo>;
   synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip>;
   transcribe?(
     request: VoiceTranscribeRequest,
@@ -844,29 +824,25 @@ export interface MessagingSurface {
   platforms(): MessagingPlatformDescriptor[];
   /** Refresh enabled platforms on demand when deployment connections change at runtime. */
   resolvePlatforms?(): Promise<MessagingPlatformDescriptor[]>;
-  /**
-   * Look up one provider's descriptor (including while paused, so reply-only, splitting, and
-   * window rules still apply without loading unrelated providers).
-   */
+  /** Look up one provider's descriptor (including while paused). */
   describePlatform?(
     provider: string,
   ): Promise<MessagingPlatformDescriptor | undefined> | MessagingPlatformDescriptor | undefined;
-  /** Resolve public linking destinations on demand, including recovery after a startup outage. */
+  /** Resolve public linking destinations on demand. */
   resolveAddresses?(signal?: AbortSignal): Promise<Record<string, string>>;
-  /**
-   * Send-time eligibility check for a direct message target (for example recipient market or
-   * pilot allowlist checks re-run on retries). Absent or true allows the send.
-   */
+  /** Send-time eligibility check for a direct message target. Absent or true allows the send. */
   canSendDirect?(
     provider: string,
     target: { address: string; lastInboundAt: Date | null },
   ): Promise<boolean> | boolean;
-  /**
-   * Verify and process one platform webhook request. Parsed events reach the
-   * sink registered via onInbound before the returned response resolves.
-   * Returns null for a provider this surface does not host.
-   */
+  /** Verify and process one platform webhook request; returns null when unhandled. */
   handleWebhook(provider: string, request: Request): Promise<Response> | null;
+  /** Verify and process one webhook for `/api/v1/messaging/webhook/:provider/:installationId`. */
+  handleInstallationWebhook?(
+    provider: string,
+    installationId: string,
+    request: Request,
+  ): Promise<Response> | null;
   /** Register the single downstream consumer of inbound events. */
   onInbound(sink: (event: MessagingInboundEvent) => Promise<void>): void;
   sendToThread(

@@ -63,6 +63,9 @@ describe("device voice preference", () => {
     const { DEVICE_VOICE_KEY, loadDeviceVoiceEnabled } = await import("./device-voice");
     expect(await loadDeviceVoiceEnabled()).toBe(false);
     expect(store.get(DEVICE_VOICE_KEY)).toBe("0");
+    status.ready = true;
+    const { needsDeviceVoiceConfirmation } = await import("./device-voice");
+    expect(await needsDeviceVoiceConfirmation()).toBe(true);
   });
 
   it("fails closed without persisting when migrating a legacy choice offline", async () => {
@@ -71,6 +74,45 @@ describe("device voice preference", () => {
     const { DEVICE_VOICE_KEY, loadDeviceVoiceEnabled } = await import("./device-voice");
     expect(await loadDeviceVoiceEnabled()).toBe(true);
     expect(store.has(DEVICE_VOICE_KEY)).toBe(false);
+  });
+
+  it("checks eligibility without migrating until an explicit choice is saved", async () => {
+    const { DEVICE_VOICE_KEY, needsDeviceVoiceConfirmation, saveDeviceVoiceEnabled } = await import(
+      "./device-voice"
+    );
+    store.set("rakazo.device-voice", "1");
+    expect(await needsDeviceVoiceConfirmation()).toBe(true);
+    expect(store.has(DEVICE_VOICE_KEY)).toBe(false);
+    await saveDeviceVoiceEnabled(false);
+    expect(await needsDeviceVoiceConfirmation()).toBe(false);
+  });
+
+  it("retires an already migrated automatic choice after confirming device voice", async () => {
+    const {
+      DEVICE_VOICE_KEY,
+      needsDeviceVoiceConfirmation,
+      saveDeviceVoiceEnabled,
+      loadDeviceVoiceEnabled,
+    } = await import("./device-voice");
+    store.set("rakazo.device-voice", "1");
+    store.set(DEVICE_VOICE_KEY, "1");
+    expect(await needsDeviceVoiceConfirmation()).toBe(true);
+    await saveDeviceVoiceEnabled(true);
+    expect(await needsDeviceVoiceConfirmation()).toBe(false);
+    expect(await loadDeviceVoiceEnabled()).toBe(true);
+  });
+
+  it("keeps rollback playback local and permits retry if confirmation cleanup fails", async () => {
+    const { DEVICE_VOICE_KEY, needsDeviceVoiceConfirmation, saveDeviceVoiceEnabled } = await import(
+      "./device-voice"
+    );
+    store.set("rakazo.device-voice", "1");
+    vi.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error("locked"));
+    await expect(saveDeviceVoiceEnabled(true)).rejects.toThrow("locked");
+    expect(store.get(DEVICE_VOICE_KEY)).toBe("1");
+    expect(await needsDeviceVoiceConfirmation()).toBe(true);
+    await saveDeviceVoiceEnabled(true);
+    expect(await needsDeviceVoiceConfirmation()).toBe(false);
   });
 
   it("persists on and off", async () => {
@@ -90,11 +132,15 @@ describe("device voice preference", () => {
       await landed.promise;
       store.set(key, value);
     });
+    store.set("rakazo.device-voice", "1");
+    const { needsDeviceVoiceConfirmation } = await import("./device-voice");
     const saving = saveDeviceVoiceEnabled(true);
+    const confirming = needsDeviceVoiceConfirmation();
     const loading = loadDeviceVoiceEnabled();
     landed.resolve();
     await saving;
     expect(await loading).toBe(true);
+    expect(await confirming).toBe(false);
     expect(store.get(DEVICE_VOICE_KEY)).toBe("1");
   });
 

@@ -1,22 +1,20 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
+import { cancelThreadRuns, stopThreadRuns } from "@rakazo/adapters";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { callClientNonce } from "@rakazo/core";
 import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { reactToThreadMessage } from "./thread-reactions.js";
-import { threadSnapshot } from "./thread-snapshot.js";
-import { cancelThreadRuns, stopThreadRuns } from "./thread-stop.js";
-import type { ThreadTarget } from "./thread-target.js";
 import {
   cancelSupersededQueuedRuns,
   latestWaitingRun,
-  replyParentBotId,
-  sendTargetBotIds,
   sendThreadMessage,
-  threadHead,
-} from "./thread-target.js";
+} from "./thread-dispatch.js";
+import { reactToThreadMessage } from "./thread-reactions.js";
+import { threadSnapshot } from "./thread-snapshot.js";
+import type { ThreadTarget } from "./thread-target.js";
+import { replyParentBotId, sendTargetBotIds, threadHead } from "./thread-target.js";
 
 // Passthrough mock: every hint derives for real except the sentinel that
 // exercises the "derivation must never cost the send" path.

@@ -57,6 +57,7 @@ vi.mock("@rakazo/ui-web", () => {
   const Passthrough = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Badge: Passthrough,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
     Dialog: Passthrough,
     DialogClose: Passthrough,
     DialogContent: Passthrough,
@@ -370,6 +371,24 @@ describe("SkillsDialog installed packs", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.querySelector('[data-testid="plugin-skill-sets"]')).toBeNull();
     expect(browse()?.textContent).not.toContain("Added");
+  });
+
+  it("names the skill count once for a pack outside the catalog", async () => {
+    const skills = ["one", "two", "three"].map((name) => ({ name, description: name }));
+    api.catalog.mockResolvedValue(catalog);
+    api.installs.mockResolvedValue([
+      {
+        ...install,
+        source: "https://github.com/example/other",
+        config: { ...install.config, skills },
+      },
+    ]);
+    await render();
+    const row = await vi.waitUntil(() =>
+      container.querySelector('[data-testid="plugin-skill-set"]'),
+    );
+
+    expect(row.textContent?.match(/3 skills/g)).toHaveLength(1);
   });
 
   it("leaves cached installed pack rows visible after a later refresh failure", async () => {

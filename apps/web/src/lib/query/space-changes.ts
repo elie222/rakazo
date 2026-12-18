@@ -12,7 +12,10 @@ type Procedure = {
 }[keyof RpcClient & string];
 
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
-  browserRouting: [["bots", "browserEgress"]],
+  browserRouting: [
+    ["bots", "browserEgress"],
+    ["spaceSettings", "browser"],
+  ],
   deploymentModel: [],
   botTemplates: [
     ["bots", "templates"],
@@ -20,6 +23,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["bots", "templateShares"],
   ],
   capabilities: [],
+  integrationInventory: [["organizations", "integrations"]],
   integrations: [
     ["connections", "catalog"],
     ["connections", "list"],
@@ -55,6 +59,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   routines: [
     ["routines", "list"],
+    ["routines", "listForMentions"],
     ["calendar", "range"],
   ],
   nativeCalendar: [],
@@ -70,6 +75,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   artifacts: [["artifacts", "listSpace"]],
   messagePins: [["threads", "pins"]],
+  cart: [["threads", "cart"]],
   board: [
     ["tickets", "list"],
     ["tickets", "comments"],
@@ -142,6 +148,14 @@ const hasScopeInput = (options: unknown) => {
     options && typeof options === "object" && "input" in options ? options.input : undefined;
   return Boolean(input && typeof input === "object" && "scope" in input && input.scope);
 };
+
+export function refreshSpaceMembers() {
+  const filters: QueryFilters = {
+    predicate: ({ queryKey: [path] }) =>
+      Array.isArray(path) && path.slice(-3).join(".") === "spaces.members.list",
+  };
+  return refreshQueriesAfterInFlight(queryClient, filters);
+}
 
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {

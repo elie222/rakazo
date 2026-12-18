@@ -71,6 +71,7 @@ import type { ToolRefusal } from "../turn/tool-refusal.js";
 import {
   restoreTurnCheckpoint,
   resumingTurnCheckpointCalls,
+  serializeTurnCheckpoint,
   unresolvedTurnCheckpointCalls,
 } from "../turn/turn-checkpoint.js";
 import type { ReplySnapshot } from "./reply-snapshot.js";
@@ -149,7 +150,7 @@ export interface ReplyState {
   /** What the bot wrote since its last step: empty means nothing follows the last step. */
   textSinceLastStep: string;
   /** The working line shows a note; tool status lines wait until the bot writes again. */
-  narrationStatusShowing: boolean;
+  narrationStatus: string | undefined;
   /**
    * Tool calls that land mid-sentence wait here until the narration catches up to a
    * sentence boundary, so the step chips never render in the middle of a clause.
@@ -209,6 +210,7 @@ export interface ScreenState {
 
 /** What one attempt changes while it runs. Every piece shares these objects by reference. */
 export interface RunState {
+  routineScript?: string;
   routineItemNotes?: RoutineItemNote[];
   lease: RunLeaseState;
   computerUse: RunComputerUseState;
@@ -272,20 +274,39 @@ export interface RunState {
    * changed: Auto Review treats what a page action types as going to a site the run was not given.
    */
   pageUrlUncertain?: boolean;
+  locationSecrets?: string[];
   vaultUses: Set<string>;
   /** The run shared its answer to a team chat channel, so it may end without another reply. */
   teamChatBroadcastSent?: boolean;
   /** What this attempt opened with the credential proxy, made on first use. */
   credentialProxy?: {
-    /** By credential. A failed one is dropped, so the next command tries again. */
-    sessions: Map<string, Promise<CredentialProxySession>>;
+    /** Each credential's session read, served until `until`, and the session's end as last read. */
+    sessions: Map<
+      string,
+      { read: Promise<CredentialProxySession>; until: number; end: number | undefined }
+    >;
     /** The setup of each computer this attempt used, by its reference id and credential. */
     setUp: Map<string, Promise<void>>;
-    /** A sign-up the bot started and has not finished waiting on. */
-    signUp?: CredentialProxySignUp;
+    /** Connect calls run one at a time, each after this one. */
+    connecting: Promise<unknown>;
+    /** Connect calls let through to wait, by execution id, and the sign-up each was let through for. */
+    waits: Map<string, CredentialProxySignUpState>;
+    /** A sign-up the bot started and no call has finished waiting on. */
+    signUp?: CredentialProxySignUpState;
   };
   handedOff: boolean;
   terminalCheckpointComplete: boolean;
+}
+
+/** A credential proxy sign-up and what came of it. */
+export interface CredentialProxySignUpState {
+  request: CredentialProxySignUp;
+  /** The name it is saved under: the proxy's, or another with the same variable already saved. */
+  name: string;
+  /** The saved credential the proxy refused that it replaces, as read before it: only while so. */
+  replaces?: { id: string; ciphertext: string };
+  /** The answer of the call that finished waiting on it, for calls let through to wait on it too. */
+  outcome?: Record<string, unknown>;
 }
 
 export interface RunComputerContext {
@@ -390,6 +411,7 @@ export interface RunContext {
   tools: RunTools;
   trust: RunTrust;
   memory: {
+    native: boolean;
     semantic: SemanticMemoryProvider | null;
     scope: ReturnType<typeof effectiveMemoryScope> | null;
   };
@@ -608,7 +630,10 @@ export async function saveTurnCheckpoint(
   if (reply) saved.reply = reply;
   if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
   if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
-  await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, JSON.stringify(saved));
+  const blob = ctx.state.locationSecrets
+    ? serializeTurnCheckpoint(saved, ctx.state.locationSecrets)
+    : JSON.stringify(saved);
+  await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, blob);
   effects.storedTurnCheckpoint = true;
 }
 
@@ -658,12 +683,15 @@ export function restoreTurnCheckpointEffects(
     const saved = restoreTurnCheckpoint(turnCheckpoint, model);
     // An opted-out run starts fresh so a saved turn cannot bring its item context back.
     if (saved.routineItemsEnabled && !ctx.tools.routineItems) return undefined;
-    // The saved turn's tool results are outside content this run already read.
-    for (const message of saved.messages)
-      if (message.role === "toolResult" && toolResultTaintsRun(message.toolName))
+    for (const message of saved.messages) {
+      if (message.role !== "toolResult") continue;
+      // The saved turn's tool results are outside content this run already read.
+      if (toolResultTaintsRun(message.toolName))
         ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
+    }
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));
-    const namedTools = namedAgentTools(partitionTools(ctx.tools.offered).listed);
+    const { listed, deferred } = partitionTools(ctx.tools.offered);
+    const namedTools = namedAgentTools(listed, deferred);
     const available = new Set(namedTools.map((tool) => tool.name));
     if (computerMode) {
       // Only the authenticated saved role authorizes a runtime transition. Do not

@@ -10,7 +10,9 @@ import { backupChoiceKey, modelRoleConnectionId, usableModelId } from "@rakazo/c
 import type { PrismaClient } from "@rakazo/db";
 import {
   appliedModelRole,
+  getModelRole,
   holdsUnspentCreditGrant,
+  modelRoleTarget,
   organizationForMember,
   organizationModelConnectionIn,
   runAsSystem,
@@ -89,6 +91,7 @@ export function deploymentModelRole(
 export type EffectiveModelRole = ModelRoleSettings & {
   /** Whose model leads: the member's own, the deployment's, or nobody's. */
   primarySource: "member" | "deployment" | null;
+  reviewerBlocked?: boolean;
 };
 
 /** The member's ordered models for a purpose, with the deployment's filling what they left empty. */
@@ -139,7 +142,14 @@ export async function effectiveApprovalModel(
     if (error instanceof SecretStoreUnavailableError) return null;
     throw error;
   });
-  return reviewer ? { ...role, primary: reviewer, primarySource: "member" } : role;
+  if (reviewer) return { ...role, primary: reviewer, primarySource: "member" };
+  if (role.backups.length) return role;
+  // A policy-hidden reviewer is different from never configuring Auto review.
+  const target = await modelRoleTarget(deps.prisma, scope);
+  const saved = await getModelRole(deps.prisma, target, "approval");
+  return saved.primary?.credentialId || saved.backups.some((row) => row.credentialId)
+    ? { ...role, reviewerBlocked: true }
+    : role;
 }
 
 /**

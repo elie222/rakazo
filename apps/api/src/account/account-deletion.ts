@@ -147,6 +147,12 @@ export async function deleteAccountContent(
       await handBack(claim);
       lease.signal.throwIfAborted();
     }
+    // The auth hook deletes the user after this lease ends. Keep workspace setup
+    // closed across that gap and any retry after partial teardown.
+    await deps.prisma.$transaction(async (tx) => {
+      await assertLeaseHeld(tx, lease);
+      await tx.user.updateMany({ where: { id: userId }, data: { accountTeardownStarted: true } });
+    });
     stage = "teardown";
     // Then leave other people's Spaces, so what this account made there passes to their owners
     // instead of being torn down with it. None of them is claimed above: each keeps another full

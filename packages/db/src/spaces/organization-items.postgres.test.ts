@@ -5,13 +5,13 @@ import { createDb } from "../database/client.js";
 import { runAsSystem, runAsTenant } from "../database/row-security.js";
 import { assertNameFreeWhereAvailable } from "./name-claims.js";
 import {
+  availableSkillsIn,
   connectionIn,
   connectionListIn,
   managedOrganizationId,
   organizationModelConnectionIn,
   organizationServerAt,
   personalOrOrganizationItemIn,
-  personalOrOrganizationItemListIn,
   serverSecretIn,
 } from "./organization-items.js";
 
@@ -262,7 +262,7 @@ describe.skipIf(!enabled)("an organization's MCP servers (PostgreSQL)", () => {
               connections: await connections(connectionIn(scope)),
             },
             after: {
-              skills: await skills(await personalOrOrganizationItemListIn(prisma, scope)),
+              skills: await skills(await availableSkillsIn(prisma, scope)),
               connections: await connections(await connectionListIn(prisma, scope)),
             },
           };

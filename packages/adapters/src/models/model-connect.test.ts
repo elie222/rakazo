@@ -693,7 +693,7 @@ it.each([true, false])(
 );
 
 it.each([null, "low", "high"] as const)(
-  "stores an older app's connection effort %s without showing it as the model's",
+  "ignores an older app's connection effort %s",
   (thinkingLevel) => {
     const plaintext = connectAsOwner({
       provider: "openai-compatible",
@@ -702,10 +702,7 @@ it.each([null, "low", "high"] as const)(
       reasoning: true,
       thinkingLevel,
     });
-    expect(parseModelSecret(plaintext)).toMatchObject({
-      kind: "openai_compatible",
-      thinkingLevel,
-    });
+    expect(JSON.parse(plaintext)).not.toHaveProperty("thinkingLevel");
     expect(
       modelCredentialDto(
         {
@@ -939,6 +936,50 @@ describe("compatible model selection limit", () => {
         }).success,
       ).toBe(true);
     }
+  });
+
+  it("stores and exposes per-model thinking levels probed for CLI connections", () => {
+    const plaintext = buildModelConnectPlaintext(
+      {
+        provider: "antigravity-cli",
+        cli: true,
+        modelId: "gemini-4-neon",
+        enabledModelIds: ["gemini-4-neon", "gemini-plain"],
+      },
+      undefined,
+      {
+        cliModelThinkingLevels: {
+          "gemini-4-neon": ["low", "medium", "high", "xhigh"],
+          "dropped-model": ["low", "high"],
+        },
+      },
+    );
+    expect(parseModelSecret(plaintext)).toMatchObject({
+      kind: "cli",
+      modelThinkingLevels: { "gemini-4-neon": ["low", "medium", "high", "xhigh"] },
+    });
+    const dto = modelCredentialDto(
+      {
+        id: "credential",
+        provider: "antigravity-cli",
+        label: "Antigravity CLI",
+        isDefault: true,
+        defaultModel: "gemini-4-neon",
+      },
+      plaintext,
+    );
+    expect(dto.modelThinkingLevels).toEqual({
+      "gemini-4-neon": ["low", "medium", "high", "xhigh"],
+    });
+    // Non-CLI saves (e.g. updating limits) keep previously probed thinking levels.
+    const updated = buildModelConnectPlaintext(
+      { provider: "antigravity-cli", maxTokens: 4096 },
+      plaintext,
+    );
+    expect(parseModelSecret(updated)).toMatchObject({
+      kind: "cli",
+      modelThinkingLevels: { "gemini-4-neon": ["low", "medium", "high", "xhigh"] },
+    });
   });
 });
 

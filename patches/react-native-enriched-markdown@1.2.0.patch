@@ -62,7 +62,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/Mark
 new file mode 100644
 --- /dev/null
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownHorizontalScrollView.kt
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,86 @@
 +package com.swmansion.enriched.markdown.segments
 +
 +import android.content.Context
@@ -70,6 +70,7 @@ new file mode 100644
 +import android.view.View
 +import android.view.ViewConfiguration
 +import android.widget.HorizontalScrollView
++import com.facebook.react.uimanager.events.NativeGestureUtil
 +import kotlin.math.abs
 +import kotlin.math.max
 +
@@ -112,8 +113,14 @@ new file mode 100644
 +          if (max(dx, dy) > touchSlop) {
 +            // A finger moving left scrolls the content right.
 +            val canFollow = canScrollHorizontally(if (event.x < downX) 1 else -1)
-+            drag = if (dx >= dy && canFollow) Drag.Horizontal else Drag.Vertical
-+            if (drag == Drag.Vertical) parent?.requestDisallowInterceptTouchEvent(false)
++            if (dx >= dy && canFollow) {
++              drag = Drag.Horizontal
++              // Blocking native interception alone leaves swipe-to-reply active in JS.
++              NativeGestureUtil.notifyNativeGestureStarted(this, event)
++            } else {
++              drag = Drag.Vertical
++              parent?.requestDisallowInterceptTouchEvent(false)
++            }
 +          }
 +        }
 +      }
@@ -121,6 +128,7 @@ new file mode 100644
 +
 +    val handled = super.dispatchTouchEvent(event)
 +    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
++      if (drag == Drag.Horizontal) NativeGestureUtil.notifyNativeGestureEnded(this, event)
 +      if (drag != Drag.Vertical) parent?.requestDisallowInterceptTouchEvent(false)
 +      drag = Drag.Vertical
 +    }

@@ -9,7 +9,7 @@ import {
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
 } from "@rakazo/core";
 import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
-import { avatarLabel } from "@rakazo/i18n/avatar-label";
+import { avatarLabel, wardrobeSummaryLabel } from "@rakazo/i18n/avatar-label";
 import {
   BOT_COLORS,
   BotAvatar,
@@ -19,6 +19,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Disclosure,
   defaultBotAvatarValue,
   Tabs,
   TabsContent,
@@ -30,6 +31,7 @@ import { Button } from "@rakazo/ui-web/components/ui/button";
 import { Check, Pencil, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
 import { useRef, useState } from "react";
+import { AvatarDownloadMenu } from "./avatar-download-menu";
 import { AvatarPackPicker, CustomAvatarAction } from "./avatar-pack-picker";
 
 /**
@@ -60,6 +62,8 @@ export function BotLookPicker({
     color: currentColor,
     defaultLook: isDefaultLook,
   } = botLookState(value);
+  const wardrobe = wardrobeChoices(avatarSet, value, identity ?? "");
+  const wardrobeSummary = wardrobeSummaryLabel(avatarSet);
 
   return (
     <div className="space-y-4">
@@ -156,37 +160,49 @@ export function BotLookPicker({
           })}
         </div>
       </div>
-      {wardrobeChoices(avatarSet, value, identity ?? "").map(({ key, items }) => (
-        <div key={key}>
-          <div className="mb-1 text-caption text-muted-foreground">{avatarLabel(key)}</div>
-          <div className="grid grid-cols-7 gap-1">
-            {items.map((option) => (
-              <button
-                key={option.item}
-                type="button"
-                title={avatarLabel(option.item, key)}
-                aria-label={avatarLabel(option.item, key)}
-                aria-pressed={option.selected}
-                className="grid aspect-square place-items-center rounded-lg bg-secondary/50 hover:bg-accent aria-pressed:bg-secondary aria-pressed:ring-1 aria-pressed:ring-foreground"
-                onClick={option.selected ? undefined : () => onChange(option.value)}
-              >
-                <img
-                  width={33}
-                  height={33}
-                  alt=""
-                  src={`data:image/svg+xml,${encodeURIComponent(option.art)}`}
-                />
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
+      {wardrobe.length > 0 ? (
+        <Disclosure
+          defaultOpen={!organicIdentities}
+          summary={wardrobeSummary}
+          summaryClassName="text-caption text-muted-foreground"
+          contentClassName="mt-3 space-y-4"
+        >
+          {wardrobe.map(({ key, items }) => (
+            <div key={key}>
+              {wardrobe.length > 1 ? (
+                <div className="mb-1 text-caption text-muted-foreground">{avatarLabel(key)}</div>
+              ) : null}
+              <div className="grid grid-cols-7 gap-1">
+                {items.map((option) => (
+                  <button
+                    key={option.item}
+                    type="button"
+                    title={avatarLabel(option.item, key)}
+                    aria-label={avatarLabel(option.item, key)}
+                    aria-pressed={option.selected}
+                    className="grid aspect-square place-items-center rounded-lg bg-secondary/50 hover:bg-accent aria-pressed:bg-secondary aria-pressed:ring-1 aria-pressed:ring-foreground"
+                    onClick={option.selected ? undefined : () => onChange(option.value)}
+                  >
+                    <img
+                      width={33}
+                      height={33}
+                      alt=""
+                      src={`data:image/svg+xml,${encodeURIComponent(option.art)}`}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </Disclosure>
+      ) : null}
     </div>
   );
 }
 
 export interface AvatarStudioPopoverProps {
   value: string;
+  name?: string;
   identity?: string;
   status?: string;
   avatarSet?: BotAvatarSet;
@@ -199,6 +215,7 @@ export interface AvatarStudioPopoverProps {
 
 export function AvatarStudioPopover({
   value,
+  name,
   identity,
   status,
   avatarSet = "organic",
@@ -277,25 +294,27 @@ export function AvatarStudioPopover({
 
   return (
     <>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-        className="group relative cursor-pointer rounded-2xl outline-none transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label={t`Customize bot avatar`}
-        data-testid="avatar-studio-trigger"
-      >
-        <BotAvatar
-          color={value}
-          identity={identity}
-          size={size}
-          status={status}
-          avatarSet={avatarSet}
-        />
-        <div className="absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full border-2 border-background bg-secondary text-foreground shadow-md opacity-0 transition group-hover:scale-110 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
-          <Pencil size={12} strokeWidth={2.2} />
-        </div>
-      </button>
+      <AvatarDownloadMenu name={name}>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => setOpen(true)}
+          className="group relative cursor-pointer rounded-2xl outline-none transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={t`Customize bot avatar`}
+          data-testid="avatar-studio-trigger"
+        >
+          <BotAvatar
+            color={value}
+            identity={identity}
+            size={size}
+            status={status}
+            avatarSet={avatarSet}
+          />
+          <div className="absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full border-2 border-background bg-secondary text-foreground shadow-md opacity-0 transition group-hover:scale-110 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
+            <Pencil size={12} strokeWidth={2.2} />
+          </div>
+        </button>
+      </AvatarDownloadMenu>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
@@ -323,13 +342,15 @@ export function AvatarStudioPopover({
           </DialogHeader>
 
           <div className="flex flex-col items-center justify-center py-2">
-            <BotAvatar
-              color={value}
-              identity={identity}
-              size={92}
-              status={status}
-              avatarSet={avatarSet}
-            />
+            <AvatarDownloadMenu name={name}>
+              <BotAvatar
+                color={value}
+                identity={identity}
+                size={92}
+                status={status}
+                avatarSet={avatarSet}
+              />
+            </AvatarDownloadMenu>
           </div>
 
           <Tabs

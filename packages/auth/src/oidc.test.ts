@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({ db: {} as Record<string, Record<string, unknow
 vi.mock("better-auth/adapters/prisma", () => ({ prismaAdapter: () => memoryAdapter(state.db) }));
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Db>()),
-  bootstrapUserSpace: vi.fn(),
+  bootstrapSessionSpace: vi.fn(),
   recordSecurityEvent: vi.fn(),
 }));
 
@@ -461,7 +461,8 @@ describe("OIDC callbacks", () => {
   it.each([true, false, undefined])(
     "preserves email_verified=%s through the real callback",
     async (verified) => {
-      setup();
+      const enrollMember = vi.fn();
+      setup({ enrollMember }, false);
       const response = await signIn({
         sub: "subject-1",
         email: "sso@example.test",
@@ -470,6 +471,13 @@ describe("OIDC callbacks", () => {
       expect(response.headers.get("location")).toBe(`${origin}/app`);
       expect(rows("user")).toHaveLength(1);
       expect(rows("user")[0]?.emailVerified).toBe(verified === true);
+      expect(enrollMember).toHaveBeenCalledTimes(verified === true ? 1 : 0);
+      if (verified)
+        expect(enrollMember).toHaveBeenCalledWith({
+          userId: rows("user")[0]?.id,
+          email: "sso@example.test",
+          source: "oidc",
+        });
       expect(rows("account")).toHaveLength(1);
     },
   );
@@ -967,6 +975,16 @@ describe("OIDC callbacks", () => {
     expect((await signIn()).headers.get("location")).toContain("error=EMAIL_NOT_ALLOWED");
     expect(rows("user")).toHaveLength(0);
     expect(rows("account")).toHaveLength(0);
+  });
+  it("rejects new disposable identities even with a verified provider email", async () => {
+    setup({ blockDisposableEmails: true });
+    const response = await signIn({
+      sub: "subject-1",
+      email: "signup@mailinator.com",
+      email_verified: true,
+    });
+    expect(response.headers.get("location")).toContain("error=EMAIL_NOT_ALLOWED");
+    expect(rows("user")).toHaveLength(0);
   });
   it("admits allowlisted verified identities", async () => {
     setup({ signupAllowlist: "sso@example.test" });
