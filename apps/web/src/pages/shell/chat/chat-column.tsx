@@ -3,10 +3,13 @@ import type { ComposerMention } from "@rakazo/core";
 import type { ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
+import type { CartComposer } from "../../../lib/composer/cart-composer";
+import { CartComposerContext } from "../../../lib/composer/cart-composer";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import type { PointAsk } from "../point-ask/use-point-ask";
+import { ChatCartProvider } from "./chat-cart";
 import { ChatFindBar } from "./chat-find-bar";
 import { MessagePinsProvider } from "./message-pins";
 import "./chat-top-fade.css";
@@ -21,6 +24,7 @@ export function ChatColumn({
   onCloseFind,
   header,
   pinTarget,
+  cartThreadId,
   onJumpToMessage,
   children,
   composer,
@@ -36,12 +40,14 @@ export function ChatColumn({
   onCloseFind: () => void;
   header: ReactNode;
   pinTarget?: ChatTarget;
+  cartThreadId?: string;
   onJumpToMessage?: (messageId: string) => void;
   children: ReactNode;
   composer: ReactNode;
   pointAsk?: PointAsk | null;
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
+  const cartComposer = useRef<CartComposer | null>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
   const transcript = <AnswerMentionTargets value={mentionTargets}>{children}</AnswerMentionTargets>;
   if (pointAsk)
@@ -93,13 +99,22 @@ export function ChatColumn({
           </div>
         ) : null}
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
-          {header}
-          <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
-            {transcript}
-          </AttachmentPlaybackPausedContext>
+          <ChatCartProvider
+            key={cartThreadId}
+            target={pinTarget}
+            threadId={cartThreadId}
+            composer={cartComposer}
+          >
+            {header}
+            <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
+              {transcript}
+            </AttachmentPlaybackPausedContext>
+          </ChatCartProvider>
         </MessagePinsProvider>
       </div>
-      <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      <CartComposerContext value={cartComposer}>
+        <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      </CartComposerContext>
     </main>
   );
 }
