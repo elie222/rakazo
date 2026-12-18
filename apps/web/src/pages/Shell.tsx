@@ -750,6 +750,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         openSpaceChat={openSpaceChat}
       />
       <ChatColumn
+        mentionTargets={composerMentionTargets}
         pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
         onJumpToMessage={jumpToReplyMessage}
         drawerOpen={mobileSidebarOpen}

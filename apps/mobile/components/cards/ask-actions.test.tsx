@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { AnswerMentionTargets } from "@rakazo/chat-ui/hooks";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
@@ -30,6 +31,7 @@ vi.mock("react-native", () => ({
       },
       children,
     ),
+  ScrollView: ({ children }: { children: ReactNode }) => children,
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   TextInput: ({
@@ -54,6 +56,8 @@ vi.mock("react-native", () => ({
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
 }));
 vi.mock("../../lib/native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
+vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => null }));
+vi.mock("../integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../native/native-action-button", () => ({
   NativeActionButton: ({ label }: { label: string }) =>
@@ -147,7 +151,11 @@ it("lets the user type a custom answer via Something else", async () => {
     { id: "draft", label: "Draft emails" },
   ];
   await act(async () =>
-    root.render(<AskActions actions={actions} approval={false} onAnswer={onAnswer} />),
+    root.render(
+      <AnswerMentionTargets value={[{ kind: "bot", id: "weekly", name: "Weekly Reports" }]}>
+        <AskActions actions={actions} approval={false} onAnswer={onAnswer} />
+      </AnswerMentionTargets>,
+    ),
   );
 
   const other = container.querySelector<HTMLButtonElement>('button[aria-label="Something else"]');
@@ -158,12 +166,17 @@ it("lets the user type a custom answer via Something else", async () => {
   expect(input).not.toBeNull();
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-    setter?.call(input, "Track weekly metrics");
+    setter?.call(input, "Ask @we");
     input!.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  const bot = container.querySelector<HTMLButtonElement>('button[aria-label="@Weekly Reports"]');
+  expect(bot).not.toBeNull();
+  await act(async () => bot!.click());
+  expect(input!.value).toBe("Ask @Weekly Reports ");
+  expect(onAnswer).not.toHaveBeenCalled();
   const send = container.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
   expect(send).not.toBeNull();
   await act(async () => send!.click());
 
-  expect(onAnswer).toHaveBeenCalledWith("Track weekly metrics");
+  expect(onAnswer).toHaveBeenCalledWith("Ask @Weekly Reports");
 });

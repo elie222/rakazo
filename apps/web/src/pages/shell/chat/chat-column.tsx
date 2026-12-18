@@ -1,3 +1,5 @@
+import { AnswerMentionTargets } from "@rakazo/chat-ui/hooks";
+import type { ComposerMention } from "@rakazo/core";
 import type { ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
@@ -11,6 +13,7 @@ import "./chat-top-fade.css";
 
 /** The open chat's column beside the sidebar: its floating header, find bar, body and composer. */
 export function ChatColumn({
+  mentionTargets,
   drawerOpen,
   covered,
   findOpen,
@@ -25,6 +28,7 @@ export function ChatColumn({
 }: {
   /** The phone drawer is open over the chat. */
   drawerOpen: boolean;
+  mentionTargets: ComposerMention[];
   /** A side panel covers the chat. */
   covered: boolean;
   findOpen: boolean;
@@ -39,6 +43,7 @@ export function ChatColumn({
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
+  const transcript = <AnswerMentionTargets value={mentionTargets}>{children}</AnswerMentionTargets>;
   if (pointAsk)
     return pointAsk.Column ? (
       <pointAsk.Column
@@ -47,7 +52,7 @@ export function ChatColumn({
         onJump={onJumpToMessage}
         composer={composer}
       >
-        {children}
+        {transcript}
       </pointAsk.Column>
     ) : null;
   return (
@@ -90,7 +95,7 @@ export function ChatColumn({
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
           {header}
           <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
-            {children}
+            {transcript}
           </AttachmentPlaybackPausedContext>
         </MessagePinsProvider>
       </div>
