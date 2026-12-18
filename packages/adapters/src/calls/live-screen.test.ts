@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import type { HostComputerRequest } from "../computers/host/host-computer-protocol.js";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
 import { HOST_SCREEN_MAX_TREE_CHARS } from "../computers/screens/host-screen.js";
-import { liveScreenApprovalId, liveScreenSession } from "./live-screen.js";
+import { liveDestination, liveScreenApprovalId, liveScreenSession } from "./live-screen.js";
 
 const actor = {
   userId: "owner",
@@ -85,11 +85,20 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   owner = "other";
   expect(await check()).toBeUndefined();
   owner = "owner";
+  expect(await liveScreenApprovalId(prisma, devices, actor, undefined, target)).toBe("grant");
   rules.push({ effect: "deny", matchKind: "tool", matchValue: "user_computer_act" });
   expect(await check()).toBeUndefined();
+  expect(await liveScreenApprovalId(prisma, devices, actor, undefined, target)).toBeUndefined();
 });
 
-function fixture(shareImages = false, actionError?: string, selection?: string) {
+function fixture(
+  shareImages = false,
+  actionError?: string,
+  selection?: string,
+  onApp?: (name: string) => void,
+  onDirect?: () => void,
+  app = "Notes",
+) {
   const image = vi.fn();
   const approval = vi.fn();
   const requests: HostComputerRequest[] = [];
@@ -101,6 +110,8 @@ function fixture(shareImages = false, actionError?: string, selection?: string) 
     snapshot: "private-token",
     treeComplete: true as boolean | undefined,
     canWatch: shareImages,
+    canPressKey: false,
+    canFill: false,
     image: { data: "pixels" },
   };
   const devices: UserDeviceGateway = {
@@ -138,8 +149,10 @@ function fixture(shareImages = false, actionError?: string, selection?: string) 
     actor,
     devices,
     botId: "bot",
-    target: { app: "Notes", deviceId: "laptop", liveGrant: "grant", selection },
+    target: { app, deviceId: "laptop", liveGrant: "grant", selection },
     image,
+    onApp,
+    onDirect,
     approval,
     signal: controller.signal,
     authorize,
@@ -163,6 +176,236 @@ function fixture(shareImages = false, actionError?: string, selection?: string) 
     refused,
   };
 }
+
+it("acts on an exact final request once even if a model call arrives later", async () => {
+  const direct = vi.fn();
+  const { session, context, dispatch, requests, finish } = fixture(
+    false,
+    undefined,
+    undefined,
+    vi.fn(),
+    direct,
+  );
+  session.begin();
+  await context.promise;
+  session.preview("Click Green");
+  expect(direct).not.toHaveBeenCalled();
+  session.transcript("Click Green.");
+  await dispatch.promise;
+  finish.resolve();
+  expect(await session.tool(click, true)).toBeUndefined();
+  expect(direct).toHaveBeenCalledOnce();
+  expect(requests.filter((r) => r.method === "screenAct")).toHaveLength(1);
+});
+
+it("dictates only the literal final value once, even if the model proposes a replacement", async () => {
+  const { session, view, context, requests, dispatch, finish, approval } = fixture(
+    false,
+    undefined,
+    undefined,
+    vi.fn(),
+    vi.fn(),
+  );
+  view.canFill = true;
+  view.tree =
+    '- [5] AXTextField = "Enter your recommendation" (Recommendation) [actions=[confirm]]';
+  session.begin();
+  await context.promise;
+  session.preview("Type Birch in the recommendation field");
+  expect(requests.some((r) => r.method === "screenAct")).toBe(false);
+  const proposal = session.tool({ kind: "set", element: 5, value: "Cedar", revision: 1 });
+  expect(approval.mock.calls[0]?.[0]?.value).toBe("Cedar");
+  session.transcript("Type Birch B-506 in the recommendation field.");
+  await dispatch.promise;
+  finish.resolve();
+  await proposal;
+  expect(requests.filter((r) => r.method === "screenAct")).toMatchObject([
+    {
+      snapshot: "private-token",
+      actions: [{ kind: "fill", label: "Recommendation", value: "Birch B-506" }],
+    },
+  ]);
+});
+
+it.each(["duplicate", "partial", "unsupported", "value", "ambiguous", "credential"])(
+  "does not directly dictate into a field on %s input",
+  async (reason) => {
+    const direct = vi.fn();
+    const { session, view, context } = fixture(false, undefined, undefined, vi.fn(), direct);
+    view.canFill = reason !== "unsupported";
+    view.treeComplete = reason !== "partial";
+    view.tree =
+      reason === "value"
+        ? '- [1] AXTextField = "Supplier" (Other)'
+        : "- [1] AXTextField (Supplier)";
+    if (reason === "duplicate") view.tree += "\n- [2] AXTextField (supplier)";
+    session.begin();
+    await context.promise;
+    const value =
+      reason === "ambiguous"
+        ? "Birch in the city"
+        : reason === "credential"
+          ? `Bearer ${"Example123".repeat(3)}`
+          : "Birch";
+    session.transcript(`Type ${value} in the supplier field`);
+    expect(direct).not.toHaveBeenCalled();
+  },
+);
+
+it("waits for the caller to choose an app before reading any windows", async () => {
+  const onApp = vi.fn();
+  const { session, devices, requests, context } = fixture(
+    false,
+    undefined,
+    undefined,
+    onApp,
+    vi.fn(),
+    "",
+  );
+  devices.request = async function* <T>(_owner: string, request: HostComputerRequest) {
+    requests.push(request);
+    yield { app: "example.notes", name: "Notes" } as T;
+  };
+  session.begin();
+  await context.promise;
+  expect(requests).toEqual([]);
+  session.transcript("Open Notes");
+  await flush();
+  expect(requests.map((request) => request.method)).toEqual(["screenSession"]);
+  expect(onApp).toHaveBeenCalledWith("Notes");
+});
+
+it("replaces a pending model guess with the final spoken route", async () => {
+  const onApp = vi.fn();
+  const { session, devices, view, context, requests, approval } = fixture(
+    false,
+    undefined,
+    undefined,
+    onApp,
+    vi.fn(),
+  );
+  devices.request = async function* <T>(_owner: string, request: HostComputerRequest) {
+    requests.push(request);
+    yield (
+      request.method === "screenSession" ? { app: "example.browser", name: "Browser" } : view
+    ) as T;
+  };
+  session.begin();
+  await context.promise;
+  const guess = session.tool({ kind: "switch", app: "Chrome", revision: 1 }, true);
+  expect(approval).toHaveBeenCalledOnce();
+  session.transcript("Open Chrome, then go to Google Maps from Times Square to Central Park.");
+  await guess;
+  await flush();
+  expect(approval).toHaveBeenLastCalledWith();
+  expect(requests).toMatchObject([
+    { method: "screenObserve" },
+    {
+      method: "screenSession",
+      switchTo: {
+        kind: "googleMaps",
+        route: { origin: "Times Square", destination: "Central Park" },
+      },
+    },
+  ]);
+  expect(onApp).toHaveBeenCalledOnce();
+});
+
+it("leaves ambiguous final clicks to the normal control flow", async () => {
+  const direct = vi.fn();
+  const { session, view, context, requests } = fixture(
+    false,
+    undefined,
+    undefined,
+    vi.fn(),
+    direct,
+  );
+  view.tree += '\n- [2] AXLink "Green"';
+  session.begin();
+  await context.promise;
+  session.transcript("Click Green");
+  await flush();
+  expect(direct).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(1);
+});
+
+it("opens a two-stop Maps route from the caller without reading the previous window", async () => {
+  const onApp = vi.fn();
+  const { session, devices, requests } = fixture(false, undefined, undefined, onApp, vi.fn());
+  devices.request = async function* <T>(_owner: string, request: HostComputerRequest) {
+    requests.push(request);
+    yield { app: "example.browser", name: "Browser" } as T;
+  };
+  const text = "Open Chrome and go to Google Maps from Times Square to Central Park.";
+  session.begin(undefined, text);
+  session.transcript(text);
+  await flush();
+  expect(requests).toMatchObject([
+    {
+      method: "screenSession",
+      switchTo: {
+        kind: "googleMaps",
+        route: { origin: "Times Square", destination: "Central Park" },
+      },
+    },
+  ]);
+  expect(onApp).toHaveBeenCalledWith("Browser");
+  expect(
+    liveDestination("Open Google Maps in Chrome from A to B?redirect=https://example.org"),
+  ).toBeUndefined();
+  expect(liveDestination("Open Chrome and send an email")).toBeUndefined();
+});
+
+it("refreshes the current Live app without asking to switch or changing the grant", async () => {
+  const { session, context, requests, approval } = fixture(false, undefined, undefined, vi.fn());
+  session.begin();
+  await context.promise;
+  const result = await session.tool({ kind: "switch", app: "notes", revision: 1 }, true);
+  expect(JSON.parse(result!)).toMatchObject({ app: "Notes", revision: 2 });
+  expect(approval).not.toHaveBeenCalled();
+  expect(requests.map((r) => r.method)).toEqual(["screenObserve", "screenObserve"]);
+});
+
+it("switches a standalone session on a verified request and uses only the fresh app view", async () => {
+  const onApp = vi.fn();
+  const { session, context, view, devices, requests, approval } = fixture(
+    false,
+    undefined,
+    "old selection",
+    onApp,
+  );
+  devices.request = async function* <T>(_owner: string, request: HostComputerRequest) {
+    requests.push(request);
+    if (request.method === "screenSession") yield { app: "example.mail", name: "Mail" } as T;
+    else yield view as T;
+  };
+  session.begin();
+  await context.promise;
+  const change = { kind: "switch", app: "Mail", revision: 1 };
+  expect(await session.tool(change, false)).toBeUndefined();
+  const pending = session.tool(change, true);
+  expect(approval.mock.calls[0]?.[0]).toMatchObject({ switchApp: true, control: "Mail" });
+  expect(requests).toHaveLength(1);
+  session.transcript("Switch to Mail.");
+  const next = JSON.parse((await pending)!);
+  expect(next).toMatchObject({ revision: 2, app: "example.mail" });
+  expect(next.selection).toBeUndefined();
+  expect(await session.tool({ ...change, revision: 2 }, true)).toBeUndefined();
+  expect(onApp).toHaveBeenCalledExactlyOnceWith("Mail");
+  expect(requests.at(-1)).toMatchObject({ method: "screenObserve", app: "example.mail" });
+  await session.tool({ kind: "click", revision: 1, element: 1 }, true);
+  expect(requests.some((r) => r.method === "screenAct")).toBe(false);
+});
+
+it("cannot upgrade a single-app grant to a standalone session", async () => {
+  const { session, devices } = fixture(false, undefined, undefined, vi.fn());
+  devices.request = async function* <T>() {
+    yield true as T;
+  };
+  await expect(
+    session.openAudio({ subscribe: async () => async () => {} }, vi.fn()),
+  ).rejects.toMatchObject({ kind: "FORBIDDEN" });
+});
 
 it("only guides to a label from the current view without clicking", async () => {
   const { session, context, highlight, requests } = fixture();
@@ -523,6 +766,29 @@ it("previews a unique spoken control even if speech precedes the tree, without a
   expect(requests).toHaveLength(1);
 });
 
+it.each([
+  ["AXButton", "Click Green."],
+  ["AXLink", "Click the Green link."],
+  ["Tab", "Select the Green tab."],
+])("uses a late final command for the same pending %s only", async (role, text) => {
+  const { session, view, approval, requests, context, finish } = fixture();
+  view.tree = `- [1] ${role} "Green"`;
+  session.begin();
+  await context.promise;
+  const action = session.tool(click);
+  expect(approval.mock.calls[0]?.[0].control).toBe("Green");
+  session.preview(text);
+  expect(requests).toHaveLength(1);
+  session.transcript(text);
+  finish.resolve();
+  await action;
+  expect(approval).toHaveBeenLastCalledWith();
+  expect(requests.at(-1)).toMatchObject({
+    method: "screenAct",
+    actions: [{ kind: "click", element: 1 }],
+  });
+});
+
 it("requires a one-use decision for an indirect click and revokes it on interruption", async () => {
   const { session, approval, requests, context } = fixture();
   session.begin();
@@ -535,6 +801,86 @@ it("requires a one-use decision for an indirect click and revokes it on interrup
   session.decide(id, true);
   expect(await pending).toBeUndefined();
   expect(requests.some((r) => r.method === "screenAct")).toBe(false);
+});
+
+it("sends only final literal single-key requests to a capable desktop", async () => {
+  const direct = vi.fn();
+  const { session, view, context, dispatch, finish, requests } = fixture(
+    false,
+    undefined,
+    undefined,
+    vi.fn(),
+    direct,
+  );
+  session.begin();
+  await context.promise;
+  session.transcript("Press C");
+  expect(direct).not.toHaveBeenCalled();
+  view.canPressKey = true;
+  session.begin();
+  await flush();
+  session.preview("Press C");
+  expect(await session.tool({ kind: "key", key: "c", revision: 2 }, true)).toBeDefined();
+  session.transcript("Press Command C");
+  expect(direct).not.toHaveBeenCalled();
+  session.begin();
+  session.transcript("Press C.");
+  await dispatch.promise;
+  finish.resolve();
+  expect(requests.filter((r) => r.method === "screenAct")).toMatchObject([
+    { actions: [{ kind: "key", key: "c" }] },
+  ]);
+});
+
+it("previews replacements for a lone unnamed editor but never guesses between editors", async () => {
+  const { session, view, context, approval } = fixture(false, undefined, undefined, vi.fn());
+  view.tree = '- [1] AXTextArea = "old"';
+  session.begin();
+  await context.promise;
+  const replace = { kind: "set", element: 1, value: "new", revision: 1 };
+  const pending = session.tool(replace);
+  expect(approval.mock.calls[0]?.[0]).toMatchObject({ control: "Text area", value: "new" });
+  session.decide(approval.mock.calls[0]?.[0].id, false);
+  await pending;
+  view.tree += "\n- [2] AXTextArea";
+  session.begin();
+  await flush();
+  approval.mockClear();
+  await session.tool({ ...replace, revision: 2 });
+  expect(approval).not.toHaveBeenCalled();
+});
+
+it("targets the description of a search field and ignores its editable value", async () => {
+  const direct = vi.fn();
+  const { session, view, context, dispatch, finish } = fixture(
+    false,
+    undefined,
+    undefined,
+    vi.fn(),
+    direct,
+  );
+  view.tree = '- [1] AXComboBox = "Archive" (Search mail) [actions=[press]]';
+  session.begin();
+  await context.promise;
+  session.transcript("Click Archive");
+  expect(direct).not.toHaveBeenCalled();
+  session.begin();
+  session.transcript("Click Search mail");
+  await dispatch.promise;
+  finish.resolve();
+  expect(direct).toHaveBeenCalledOnce();
+});
+
+it("uses a macOS button description when there is no quoted title", async () => {
+  const { session, context, finish, view, requests, approval } = fixture();
+  view.tree = "    - [1] AXButton (7) [id=Seven actions=[press]]";
+  session.begin();
+  await context.promise;
+  session.transcript("Click 7");
+  finish.resolve();
+  await session.tool(click);
+  expect(approval).not.toHaveBeenCalled();
+  expect(requests.at(-1)?.method).toBe("screenAct");
 });
 
 it("dismisses a withdrawn tool approval without ending the caller's turn", async () => {
@@ -833,4 +1179,86 @@ it("does not dispatch a typed turn interrupted before its view arrives", async (
   session.begin();
   await context.promise;
   expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("prepares just one private read during local transcription and acts only on the final words", async () => {
+  const direct = vi.fn();
+  const { session, view, requests, dispatch, finish, image, highlight } = fixture(
+    true,
+    undefined,
+    undefined,
+    vi.fn(),
+    direct,
+  );
+  view.tree = '- [1] AXButton "Change Sign"';
+  session.prepare(1);
+  session.prepare(1);
+  await flush();
+  expect(requests.map((r) => r.method)).toEqual(["screenObserve"]);
+  expect(image).not.toHaveBeenCalled();
+  expect(highlight).not.toHaveBeenCalled();
+  const words = "Click, change, sign.";
+  session.begin(undefined, words, 1);
+  session.transcript(words);
+  await dispatch.promise;
+  finish.resolve();
+  await flush();
+  expect(direct).toHaveBeenCalledOnce();
+  expect(requests.filter((r) => r.method === "screenObserve")).toHaveLength(1);
+  expect(requests.filter((r) => r.method === "screenAct")).toHaveLength(1);
+});
+
+it("never chooses between controls distinguished only by a dictated comma", async () => {
+  const direct = vi.fn();
+  const { session, view, context, requests } = fixture(
+    false,
+    undefined,
+    undefined,
+    vi.fn(),
+    direct,
+  );
+  view.tree = '- [1] AXButton "Change Sign"\n- [2] AXButton "Change, Sign"';
+  session.begin();
+  await context.promise;
+  session.transcript("Click change, sign.");
+  await flush();
+  expect(direct).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(1);
+});
+
+it("abandons an unfinished screen read for the final app, ignoring earlier partial words", async () => {
+  const onApp = vi.fn();
+  const { session, devices, requests, view, dispatch, finish } = fixture(
+    false,
+    undefined,
+    undefined,
+    onApp,
+    vi.fn(),
+  );
+  devices.request = async function* <T>(
+    _owner: string,
+    request: HostComputerRequest,
+    signal: AbortSignal,
+  ) {
+    requests.push(request);
+    if (request.method === "screenObserve") {
+      dispatch.resolve(signal);
+      await finish.promise;
+      yield view as T;
+    } else yield { app: "example.notes", name: "Notes" } as T;
+  };
+  session.begin();
+  const read = await dispatch.promise;
+  session.preview("Open Mail");
+  expect(requests).toHaveLength(1);
+  session.transcript("Open Notes.");
+  await flush();
+  expect(read.aborted).toBe(true);
+  finish.resolve();
+  await flush();
+  expect(requests).toMatchObject([
+    { method: "screenObserve" },
+    { method: "screenSession", switchTo: "Notes" },
+  ]);
+  expect(onApp).toHaveBeenCalledExactlyOnceWith("Notes");
 });
