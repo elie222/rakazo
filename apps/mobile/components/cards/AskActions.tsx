@@ -15,6 +15,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from
 import { errorText } from "../../lib/api/user-error";
 import type { AskAction } from "../../lib/cards/ask-action-label";
 import { askActionLabel } from "../../lib/cards/ask-action-label";
+import { nativeEditCaret } from "../../lib/composer/native-edit-caret";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { ComposerMentionPicker } from "../composer/composer-mention-picker";
 import { NativeActionButton } from "../native/native-action-button";
@@ -270,7 +271,9 @@ function CustomAnswer({
           value={text}
           editable={!submitting}
           returnKeyType="send"
-          onChangeText={change}
+          onChangeText={(value) => {
+            if (value !== text) change(value, nativeEditCaret(text, value));
+          }}
           selection={completion}
           onSelectionChange={({ nativeEvent }) => select(nativeEvent.selection)}
           onSubmitEditing={send}

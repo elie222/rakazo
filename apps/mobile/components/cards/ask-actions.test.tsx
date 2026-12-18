@@ -38,16 +38,24 @@ vi.mock("react-native", () => ({
     accessibilityLabel,
     value,
     onChangeText,
+    onSelectionChange,
     onSubmitEditing,
   }: {
     accessibilityLabel?: string;
     value?: string;
+    onSelectionChange?: (event: {
+      nativeEvent: { selection: { start: number; end: number } };
+    }) => void;
     onChangeText?: (text: string) => void;
     onSubmitEditing?: () => void;
   }) =>
     createElement("input", {
       "aria-label": accessibilityLabel,
       value: value ?? "",
+      onClick: ({ currentTarget }: { currentTarget: HTMLInputElement }) => {
+        const start = currentTarget.selectionStart!;
+        onSelectionChange?.({ nativeEvent: { selection: { start, end: start } } });
+      },
       onChange: (event: { target: { value: string } }) => onChangeText?.(event.target.value),
       onKeyDown: (event: { key: string }) => {
         if (event.key === "Enter") onSubmitEditing?.();
@@ -164,19 +172,33 @@ it("lets the user type a custom answer via Something else", async () => {
 
   const input = container.querySelector<HTMLInputElement>('input[aria-label="Something else"]');
   expect(input).not.toBeNull();
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-    setter?.call(input, "Ask @we");
-    input!.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  const bot = container.querySelector<HTMLButtonElement>('button[aria-label="@Weekly Reports"]');
-  expect(bot).not.toBeNull();
-  await act(async () => bot!.click());
-  expect(input!.value).toBe("Ask @Weekly Reports ");
+  const edit = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const move = (offset: number) =>
+    act(async () => {
+      input!.setSelectionRange(offset, offset);
+      input!.click();
+    });
+  const bot = () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="@Weekly Reports"]');
+  await edit("Ask  now");
+  // Native selection may arrive before the text containing the edit.
+  await move(7);
+  await edit("Ask @we now");
+  expect(bot()).not.toBeNull();
+  await act(async () => bot()!.click());
+  expect(input!.value).toBe("Ask @Weekly Reports now");
   expect(onAnswer).not.toHaveBeenCalled();
+  await move("Ask @Weekly Reports ".length);
+  expect(bot()).toBeNull();
+  await move(7);
+  expect(bot()).not.toBeNull();
   const send = container.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
   expect(send).not.toBeNull();
   await act(async () => send!.click());
 
-  expect(onAnswer).toHaveBeenCalledWith("Ask @Weekly Reports");
+  expect(onAnswer).toHaveBeenCalledWith("Ask @Weekly Reports now");
 });

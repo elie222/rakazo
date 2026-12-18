@@ -80,7 +80,7 @@ export function CustomAnswer({
           select({ start: field.selectionStart ?? 0, end: field.selectionEnd ?? 0 })
         }
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           const action = resolveMentionPickerKey({
             key: event.key,
             ctrlKey: event.ctrlKey,

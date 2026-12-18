@@ -1016,17 +1016,33 @@ it("completes a bot in a custom answer before Enter submits the answer", async (
   );
   await act(async () => button("CSomething else")!.click());
   const input = container.querySelector<HTMLInputElement>("input")!;
-  const press = async (key: string) =>
+  const press = async (key: string, keyCode = 0) =>
     act(async () => {
-      input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key, keyCode, bubbles: true, cancelable: true }),
+      );
+    });
+  const move = (position: number) =>
+    act(async () => {
+      input.setSelectionRange(position, position);
+      input.dispatchEvent(new Event("keyup", { bubbles: true }));
     });
   await type("Something else", "ask me@example.test");
   expect(container.querySelector('[role="listbox"]')).toBeNull();
   await type("Something else", "Ask @ma");
   expect(container.querySelectorAll('[role="option"]')).toHaveLength(2);
-  await press("Escape");
+  await press("Enter", 229);
   expect(input.value).toBe("Ask @ma");
+  await press("Escape");
+  await move(7);
   expect(container.querySelector('[role="listbox"]')).toBeNull();
+  await move(6);
+  expect(container.querySelectorAll('[role="option"]')).toHaveLength(2);
+  await act(async () => input.blur());
+  expect(container.querySelector('[role="listbox"]')).toBeNull();
+  await act(async () => input.focus());
+  await move(7);
+  expect(container.querySelectorAll('[role="option"]')).toHaveLength(2);
   await type("Something else", "Ask @m");
   await press("ArrowDown");
   await press("Enter");
