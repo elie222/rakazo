@@ -831,8 +831,8 @@ describe("routines screen", () => {
     expect(container.textContent).toBe("Ask this Bot in chat to set up a routine.New routine");
     rowFor("New routine")!.click();
     expect(push).toHaveBeenCalledWith({
-      pathname: "/routine",
-      params: { botId: "bot-fixture", botName: "Fixture", origin: "profile" },
+      pathname: "/thread",
+      params: { botId: "bot-fixture", name: "Fixture", prefill: "Set up a routine to " },
     });
   });
 
