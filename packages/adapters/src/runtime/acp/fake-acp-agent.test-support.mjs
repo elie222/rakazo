@@ -94,11 +94,19 @@ async function prompt(params) {
   if (text.includes("unheard")) await cancelled;
   if (text.includes("fail"))
     throw Object.assign(new Error("Model is overloaded"), { code: -32603 });
+  if (text === "read attachment") {
+    const result = await callTool(sessionId, "read_file", { path: "attachments/example.pdf" });
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: result.content[0].text },
+    });
+    return { stopReason: "end_turn" };
+  }
   if (text.includes("native")) {
     update(sessionId, {
       sessionUpdate: "tool_call",
       toolCallId: "call-9",
-      name: "bash",
+      name: text === "native read" ? "read_file" : "bash",
       title: "ls ~",
     });
     await new Promise(() => {});

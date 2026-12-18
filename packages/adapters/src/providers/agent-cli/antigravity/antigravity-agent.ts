@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { privateProfile } from "../../../cli-models/cli-process.js";
 import { ownerCliEnvironment } from "../../../cli-models/owner-cli-profile.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
+import { fileToolInstructions } from "./antigravity.prompt.js";
 import { withCliPath } from "./cli-environment.js";
 import { signInOwner } from "./owner-sign-in.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
@@ -44,11 +45,11 @@ export const antigravityAgent: AcpAgentDescriptor = {
       env: withCliPath(env),
     };
   },
-  sessionMeta: ({ instructions, toolServer }) => ({
+  sessionMeta: ({ instructions, toolServer, toolNames }) => ({
     antigravity: {
       enabledTools: [],
       eagerMcpServers: toolServer ? [toolServer] : [],
-      systemPrompt: { append: instructions },
+      systemPrompt: { append: instructions + fileToolInstructions(toolServer, toolNames) },
     },
   }),
   toolCallName: (toolServer, tool) => `${toolServer}_${tool}`,

@@ -592,6 +592,57 @@ describe("acpAgentRuntime", () => {
     expect(resumed.text).toBe('Done: {"sent":true}');
   });
 
+  it("routes Antigravity attachment reads through the offered MCP tools only", async () => {
+    const runtime = acpAgentRuntime(
+      fallback,
+      descriptor({
+        sessionMeta: antigravityAgent.sessionMeta,
+        toolCallName: antigravityAgent.toolCallName,
+        reportedToolName: antigravityAgent.reportedToolName,
+      }),
+      { accessCheck: allowed },
+    );
+    const threadId = `thread-${randomUUID()}`;
+    const tools: ConnectorTool[] = [
+      {
+        name: "read_file",
+        description: "Read a file",
+        readOnly: true,
+        inputSchema: {
+          type: "object",
+          properties: { path: { type: "string" } },
+          required: ["path"],
+        },
+      },
+    ];
+    const executeTool = vi.fn(async (_name: string, _args: unknown) => ({ error: "PDF document" }));
+    const first = await collect(
+      runtime,
+      request({
+        threadId,
+        tools: [...tools, { ...tools[0]!, name: "shell" }],
+        executeTool,
+        prompt: "read attachment",
+      }),
+    );
+    expect(first.error).toBeUndefined();
+    expect(first.text).toContain("PDF document");
+    expect(executeTool.mock.calls[0]?.slice(0, 2)).toEqual([
+      "read_file",
+      { path: "attachments/example.pdf" },
+    ]);
+    const settings = (method: string) => JSON.stringify(requests(method)[0]?.params);
+    expect(settings("session/new")).toContain("rakazo_read_file");
+    expect(settings("session/new")).toContain("rakazo_shell");
+    const second = await collect(
+      runtime,
+      request({ threadId, tools, executeTool, prompt: "native read" }),
+    );
+    expect(second.error?.message).toContain("own tools (read_file)");
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(settings("session/resume")).not.toContain("rakazo_shell");
+  });
+
   it("stops a turn in which the agent uses a tool of its own", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;
