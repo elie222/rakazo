@@ -2,7 +2,11 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { AnalyticsAppVersion, AnalyticsSurface } from "../account/analytics.js";
 import { Id } from "../ids.js";
-import { AccessGrantInputSchema, AccessGrantSchema } from "./access-grants.js";
+import {
+  AccessGrantInputSchema,
+  AccessGrantSchema,
+  CreditCodeSummarySchema,
+} from "./access-grants.js";
 import {
   BillingClientSchema,
   BillingStatusSchema,
@@ -95,6 +99,12 @@ export const billingRpc = {
     portal: oc
       .input(z.object({ client: BillingClientSchema }).optional())
       .output(z.object({ url: z.string().url() })),
+    /** Owners only: the account id an app store purchase must carry, after checking none conflicts. */
+    startStorePurchase: oc.output(z.object({ accountId: z.string() })),
+    /** Owners only: records an app store purchase of the own-key plan made with that account id. */
+    verifyStorePurchase: oc
+      .input(z.object({ purchaseToken: z.string().min(1).max(4096) }))
+      .output(BillingStatusSchema),
     /** Owners only: ends the running trial and bills the first period now. */
     endTrial: oc.output(BillingStatusSchema),
     /** Owners only: moves a monthly own-key plan to yearly, charging the difference now. */
@@ -127,6 +137,7 @@ export const billingRpc = {
   /** Admins only, on deployments that sell model credits. */
   accessGrants: {
     list: oc.output(z.array(AccessGrantSchema)),
+    codes: oc.output(z.array(CreditCodeSummarySchema)),
     create: oc.input(AccessGrantInputSchema).output(AccessGrantSchema),
     revoke: oc.input(z.object({ id: Id })).output(AccessGrantSchema),
   },

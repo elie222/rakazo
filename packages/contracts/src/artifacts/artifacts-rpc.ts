@@ -7,7 +7,7 @@ import {
   ARTIFACT_NAME_MAX_LENGTH,
 } from "../threads/attachments.js";
 import { threadTarget } from "../threads/thread-send.js";
-import { ArtifactSchema, ArtifactVersionSchema, ArtifactWithContentSchema } from "./artifacts.js";
+import { ArtifactSchema, ArtifactWithContentSchema } from "./artifacts.js";
 import {
   BoardSchema,
   CommentTicketInput,
@@ -39,6 +39,7 @@ import {
   SaveCollectionRecordInput,
   UpdateCollectionInput,
 } from "./collections.js";
+import { ImageMarksSchema } from "./image-markup.js";
 import {
   CreateMailLabelInput,
   DeleteMailLabelInput,
@@ -53,7 +54,12 @@ import {
   SetMailThreadLabelsInput,
   SetMailThreadStateInput,
 } from "./mail.js";
-import { PageAskEventSchema, PageAskInputSchema } from "./page-abilities.js";
+import {
+  PageAskEventSchema,
+  PageAskInputSchema,
+  PageRoutineActionInput,
+  PageRoutineActionPreview,
+} from "./page-abilities.js";
 import { PageAppInstallInputSchema, PageAppInstallSchema } from "./page-apps.js";
 import {
   PageAccessInput,
@@ -65,6 +71,11 @@ import {
   PageSectionOccurrence,
   PageVersionNumber,
 } from "./page-collaboration.js";
+import {
+  PageSourceReadInputSchema,
+  PageSourceReadSchema,
+  PageSourceTickSchema,
+} from "./page-live.js";
 import { PageStateSchema } from "./page-reader-state.js";
 import {
   PAGE_LIST_MAX_LIMIT,
@@ -110,7 +121,7 @@ export const artifactsRpc = {
           nextCursor: z.string().nullable(),
         }),
       ),
-    listVersions: oc.input(z.object({ familyId: Id })).output(z.array(ArtifactVersionSchema)),
+    listVersions: oc.input(z.object({ familyId: Id })).output(z.array(ArtifactSchema)),
     create: oc
       .input(
         threadTarget.and(
@@ -133,6 +144,20 @@ export const artifactsRpc = {
       .output(ArtifactSchema),
     get: oc.input(threadTarget.and(z.object({ artifactId: Id }))).output(ArtifactWithContentSchema),
     getById: oc.input(z.object({ artifactId: Id })).output(ArtifactWithContentSchema),
+    /** A copy of a chat picture with these marks drawn on it, kept beside the original. */
+    markUp: oc
+      .input(
+        threadTarget.and(
+          z.object({
+            artifactId: Id,
+            marks: ImageMarksSchema,
+            clientNonce: z.string().min(1).max(200).refine(hasNoNulByte, NO_NUL_MESSAGE),
+            /** The chat the client shows; refused when the bot's chat for this person moved. */
+            expectedThreadId: Id.optional(),
+          }),
+        ),
+      )
+      .output(ArtifactSchema),
     remove: oc.input(z.object({ artifactId: Id })).output(z.object({ ok: z.literal(true) })),
   },
   /** Review pages the caller owns or has been granted access to. */
@@ -229,6 +254,18 @@ export const artifactsRpc = {
     ask: oc
       .input(PageAskInputSchema.extend({ pageId: Id }))
       .output(eventIterator(PageAskEventSchema)),
+    /** Read the current routine name and revision before offering confirmation. */
+    routineAction: oc.input(PageRoutineActionInput).output(PageRoutineActionPreview),
+    /**
+     * One live reading of a source the page declares, run with the caller's own connected apps.
+     * The tool and arguments come from the stored page, never from the request.
+     */
+    readSource: oc.input(PageSourceReadInputSchema).output(PageSourceReadSchema),
+    /**
+     * While open, a content-free `tick` to the caller alone at the interval the source declares,
+     * and only while the caller may still read the page. The host reads the source again on each.
+     */
+    followSource: oc.input(PageSourceReadInputSchema).output(eventIterator(PageSourceTickSchema)),
   },
   /** The caller's own pages installed as apps on their devices. */
   pageApps: {

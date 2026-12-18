@@ -7,11 +7,9 @@ import {
   TOOL_QUESTION_FIELDS_MAX,
   ToolQuestionValueSchema,
 } from "../integrations/tool-question.js";
-import {
-  CalendarResponse,
-  NativeCalendarDeviceKey,
-  NativeCalendarRequest,
-} from "../personal-calendar/personal-calendar.js";
+import { NativeCalendarDeviceKey } from "../native-device/device-key.js";
+import { NativeCalendarRequest } from "../native-device/native-device.js";
+import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
 import { ProductEventSchema } from "./events.js";
@@ -23,7 +21,7 @@ import {
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
-import { PinnedMessageSchema } from "./thread-message.js";
+import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
 import {
   threadSendInput,
   threadSendOutput,
@@ -65,6 +63,7 @@ const answersOrDismisses = (input: CardAnswer) =>
 const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });
+const cartTarget = threadTarget.safeExtend({ expectedThreadId: Id });
 
 export const threadsRpc = {
   threads: {
@@ -113,6 +112,7 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
         }),
       )
       .output(NativeCalendarRequest.nullable()),
@@ -120,6 +120,7 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
           response: CalendarResponse,
         }),
       )
@@ -127,6 +128,24 @@ export const threadsRpc = {
     pins: oc.input(threadTarget).output(z.array(PinnedMessageSchema)),
     setPin: oc
       .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
+      .output(z.object({ ok: z.literal(true) })),
+    cart: oc
+      .input(cartTarget.safeExtend({ checkout: z.object({ botId: Id.optional() }).optional() }))
+      .output(z.array(CartItemSchema)),
+    addCartItem: oc
+      .input(
+        cartTarget.safeExtend({
+          messageId: Id,
+          index: z.number().int().nonnegative(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
+    clearCart: oc
+      .input(
+        cartTarget.safeExtend({
+          only: z.array(Id).min(1).max(50),
+        }),
+      )
       .output(z.object({ ok: z.literal(true) })),
     react: oc
       .input(
@@ -242,8 +261,20 @@ export const threadsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     /** `unreadAfterSeq`: the seq read up to before this call, null when nothing was unread. */
     markRead: oc
-      .input(threadTarget)
-      .output(z.object({ ok: z.literal(true), unreadAfterSeq: z.number().int().nullable() })),
+      .input(
+        threadTarget.safeExtend({
+          // Highest sequence the client has actually rendered. Caps the advance so a cached
+          // transcript cannot acknowledge unseen messages (rakazo#8449); omitted reads to latest.
+          displayedSeq: z.number().int().nonnegative().optional(),
+        }),
+      )
+      .output(
+        z.object({
+          ok: z.literal(true),
+          unreadAfterSeq: z.number().int().nullable(),
+          unread: z.boolean().optional(),
+        }),
+      ),
     /** With `messageId`, the chat reads as unread from that message: the next open puts New above it. */
     markUnread: oc
       .input(threadTarget.and(z.object({ messageId: Id.optional() })))
@@ -261,7 +292,7 @@ export const threadsRpc = {
      * may have, and `organizations` that `organizations.list` and `organizations.members.list`
      * may have; each is sent once when the stream opens.
      */
-    subscribe: oc.output(
+    subscribe: oc.input(z.object({ desktopAlerts: z.literal(true).optional() }).optional()).output(
       eventIterator(
         z.object({
           type: z.enum([
@@ -272,6 +303,8 @@ export const threadsRpc = {
             "heartbeat",
           ]),
           alert: ChatAlertSchema.optional(),
+          /** Only chat events contributed to this roster signal. */
+          chatOnly: z.literal(true).optional(),
         }),
       ),
     ),
@@ -297,9 +330,17 @@ export const threadsRpc = {
               .string()
               .regex(/^[a-fA-F0-9]{64,200}$/)
               .optional(),
+            voipAppId: z
+              .string()
+              .max(255)
+              .regex(/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/)
+              .optional(),
           })
           .refine((value) =>
             Boolean(value.expoToken || (value.platform === "ios" && value.voipToken)),
+          )
+          .refine(
+            (value) => !value.voipAppId || (value.platform === "ios" && Boolean(value.voipToken)),
           ),
       )
       .output(z.object({ ok: z.literal(true) })),
@@ -328,6 +369,11 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ following: z.boolean() })),
+    /** The desktop app's token for notifications while it is closed. NOT_FOUND when the server
+     * cannot send them. */
+    registerDesktopPush: oc
+      .input(z.object({ token: z.string().regex(/^[a-fA-F0-9]{64,200}$/) }))
+      .output(z.object({ ok: z.literal(true) })),
     /**
      * Lets the server start this phone's live status card when the user's bots get to work from
      * another device. `token` is the phone's token for starting cards, again whenever it changes.

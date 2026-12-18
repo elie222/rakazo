@@ -1,7 +1,7 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
 import { spaceToolAllowed, spaceToolKey } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { isSpaceOwner, readSpacePolicy } from "@rakazo/db";
+import { allowedConnections, connectionListIn, isSpaceOwner, readSpacePolicy } from "@rakazo/db";
 import type { PluginConnectionRow } from "../providers/integration/composio/composio-connector.js";
 import { planLiveConnectionSync } from "../providers/integration/composio/composio-connector.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -59,6 +59,30 @@ export function connectedContext(
         ...(row.organizationId ? { organizationId: row.organizationId } : {}),
       })),
   };
+}
+
+/**
+ * The connected apps one member may use in a Space: their own and their organization's, as the
+ * Space's policy allows. Unattended checks and a viewer's live reads build their context from it.
+ */
+export async function connectedContextFor(
+  prisma: PrismaClient,
+  scope: { spaceId: string; userId: string },
+): Promise<Pick<AdapterContext, "connectedConnections">> {
+  const rows = await prisma.connection.findMany({
+    where: await connectionListIn(prisma, scope),
+    select: {
+      id: true,
+      connectorId: true,
+      organizationId: true,
+      provider: true,
+      providerRef: true,
+      displayName: true,
+      status: true,
+    },
+  });
+  const allowed = await allowedConnections(prisma, scope.spaceId, rows);
+  return connectedContext(selectRunConnections(allowed, []));
 }
 
 /** The context with only the app connections its Space allows now, read again for each call. */

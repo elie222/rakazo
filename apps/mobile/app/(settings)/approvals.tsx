@@ -5,21 +5,20 @@ import {
   APPROVAL_RULE_EFFECTS,
   approvalRuleApplies,
   approvalRuleEffectChoices,
-  approvalRuleLabel,
   approvalRulePath,
   withSavedApprovalRule,
 } from "@rakazo/core";
+import { approvalRuleTitle } from "@rakazo/i18n/approval-action";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { StyleSheet, Text } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
+import { useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
 import { settingsTarget } from "../../lib/query/settings-target";
@@ -38,7 +37,6 @@ export default function ApprovalRules() {
   const { t } = useLingui();
   const router = useRouter();
   const colorScheme = useResolvedAppearance();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const rulesRead = targetRpcQuery(target, "approvalRules/list", { scope });
   const rulesQuery = useQuery(rulesRead, queryClient);
@@ -120,67 +118,66 @@ export default function ApprovalRules() {
   const shownError = error ?? (rules ? loadError : null);
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-      >
-        {failure && !rules ? (
-          <LoadFailure
-            message={failure}
-            onRetry={() => {
-              if (change.error) change.reset();
-              void queryClient.resetQueries({ queryKey: rulesRead.queryKey });
-              void refetchMode();
-            }}
-          />
-        ) : shownError ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {shownError}
-          </Text>
-        ) : null}
-        {groups.map(({ effect, title: groupTitle }) => (
-          <SettingsGroup key={effect} label={groupTitle}>
-            {rules
-              ?.filter((rule) => rule.effect === effect)
-              .map((rule) => {
-                const title = approvalRuleLabel(rule);
-                const effects = approvalRuleEffectChoices(rule);
-                return (
-                  <MenuView
-                    key={rule.id}
-                    actions={[
-                      ...groups
-                        .filter((group) => effects.includes(group.effect))
-                        .map((group) => ({
-                          id: group.effect,
-                          title: group.title,
-                          state: rule.effect === group.effect ? ("on" as const) : ("off" as const),
-                        })),
-                      { id: "remove", title: t`Remove`, attributes: { destructive: true } },
-                    ]}
-                    colorScheme={colorScheme}
-                    onPressAction={(event) => {
-                      const action = event.nativeEvent.event;
-                      if (isRuleAction(action)) change.run({ rule, action });
-                    }}
+    <SettingsScreen contentContainerStyle={styles.content}>
+      {failure && !rules ? (
+        <LoadFailure
+          message={failure}
+          onRetry={() => {
+            if (change.error) change.reset();
+            void queryClient.resetQueries({ queryKey: rulesRead.queryKey });
+            void refetchMode();
+          }}
+        />
+      ) : shownError ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {shownError}
+        </Text>
+      ) : null}
+      {groups.map(({ effect, title: groupTitle }) => (
+        <SettingsGroup key={effect} label={groupTitle}>
+          {rules
+            ?.filter((rule) => rule.effect === effect)
+            .map((rule) => {
+              const title = approvalRuleTitle(rule);
+              const effects = approvalRuleEffectChoices(rule);
+              return (
+                <MenuView
+                  key={rule.id}
+                  actions={[
+                    ...groups
+                      .filter((group) => effects.includes(group.effect))
+                      .map((group) => ({
+                        id: group.effect,
+                        title: group.title,
+                        state: rule.effect === group.effect ? ("on" as const) : ("off" as const),
+                      })),
+                    {
+                      id: "remove",
+                      title: t`Remove`,
+                      image: "trash",
+                      attributes: { destructive: true },
+                    },
+                  ]}
+                  colorScheme={colorScheme}
+                  onPressAction={(event) => {
+                    const action = event.nativeEvent.event;
+                    if (isRuleAction(action)) change.run({ rule, action });
+                  }}
+                  title={title}
+                >
+                  <SettingsRow
+                    accessible
+                    accessibilityRole="button"
+                    dimmed={pending || !approvalRuleApplies(mode, effect)}
                     title={title}
-                  >
-                    <SettingsRow
-                      accessible
-                      accessibilityRole="button"
-                      dimmed={pending || !approvalRuleApplies(mode, effect)}
-                      title={title}
-                      detail={approvalRulePath(rule)}
-                    />
-                  </MenuView>
-                );
-              })}
-          </SettingsGroup>
-        ))}
-      </ScrollView>
-    </SafeAreaView>
+                    detail={approvalRulePath(rule)}
+                  />
+                </MenuView>
+              );
+            })}
+        </SettingsGroup>
+      ))}
+    </SettingsScreen>
   );
 }
 
@@ -196,7 +193,6 @@ function isRuleAction(action: string): action is RuleAction {
 function createStyles() {
   const tokens = mobileTokens();
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { width: "100%", padding: 20, gap: 24, paddingBottom: 40 },
     error: { color: tokens.destructive, fontSize: 14 },
   });

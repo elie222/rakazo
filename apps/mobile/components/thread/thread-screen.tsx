@@ -11,18 +11,27 @@ import {
   messageAuthorName,
   newClientId,
   newestPageCards,
+  resolvePersonaColorDef,
   displayName as safeDisplayName,
   shownBotThreadId,
   workingRoutineName,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
+import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Alert, I18nManager, Platform, View } from "react-native";
-import { KeyboardAvoidingView, useKeyboardContext } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLiveStream } from "../../lib/api/roster-signals";
@@ -40,6 +49,7 @@ import {
   useContentBottomInset,
 } from "../../lib/layout/content-bottom-inset";
 import { useSplitView } from "../../lib/layout/split-view";
+import { announceToScreenReader } from "../../lib/native/announce";
 import { useThemedStyles } from "../../lib/native/native";
 import { NewestPageCards } from "../../lib/pages/page-card";
 import { useChatOnScreen } from "../../lib/pages/page-card-detail";
@@ -48,6 +58,7 @@ import { useAppForeground } from "../../lib/platform/app-foreground";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useInboxBot } from "../../lib/search/search-inbox";
+import { displayedFrontierSeq } from "../../lib/thread/displayed-frontier";
 import {
   THREAD_HEADER_PILL_BOTTOM_INSET,
   threadColumnPadding,
@@ -55,7 +66,6 @@ import {
   threadHeaderFloats,
 } from "../../lib/thread/scroll/thread-edges";
 import { useThreadKeyboard } from "../../lib/thread/scroll/thread-keyboard";
-import { threadKeyboardVerticalOffset } from "../../lib/thread/scroll/thread-keyboard-offset";
 import { useThreadListScroll } from "../../lib/thread/scroll/thread-list-scroll";
 import {
   isOwnThreadMessage,
@@ -92,6 +102,8 @@ import { FailedSendBubble } from "./failed-send-bubble";
 import { createThreadHeaderStyles } from "./header/thread-header-styles";
 import { QuoteSheet } from "./quote-sheet";
 import { SelectionBar } from "./selection-bar";
+import { useThreadCart } from "./thread-cart";
+import { ThreadCartContext } from "./thread-cart-context";
 import { ThreadComposerDock } from "./thread-composer-dock";
 import { ThreadEdgeFade } from "./thread-edge-fade";
 import { ThreadErrorNotice, ThreadFetchErrorNotice } from "./thread-error-notice";
@@ -125,7 +137,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { inboxShown, contentWidth: windowWidth } = useSplitView();
   const nativeHeaderHeight = useHeaderHeight();
   const headerHeight = threadHeaderFloats() ? nativeHeaderHeight : 0;
-  const headerClearance = threadHeaderClearance(headerHeight);
+  const call = useCallSession();
+  const headerClearance = threadHeaderClearance(
+    headerHeight + (call && Platform.OS === "ios" ? 88 : 0),
+  );
   const insets = useSafeAreaInsets();
   // An unfolded or tablet window keeps messages and the composer in a centred reading column.
   const columnInsets = readableGutters(windowWidth, {
@@ -156,7 +171,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const requestedThreadId = typeof threadId === "string" && threadId ? threadId : undefined;
   const inGroup = Boolean(groupId);
   useLiveStream(focused);
-  const call = useCallSession();
   const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const contentBottomInset = useContentBottomInset();
   const onCall = Boolean(botId) && call?.botId === botId;
@@ -172,22 +186,35 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       activeDockHeight.value = 0;
     };
   }, [activeDockHeight, dockHeight, focused]);
-  const keyboard = useThreadKeyboard();
-  const avoidKeyboard = !rootAvoidsKeyboard && keyboard.avoiding;
-  const isAndroid = Platform.OS === "android";
-  const {
-    reanimated: { height: keyboardHeight },
-  } = useKeyboardContext();
-  // The Android thread runs to the edge of the window in both layouts. Use the IME
-  // inset directly so a stale measurement of the header can't put the dock under it.
-  const androidKeyboardPadding = useAnimatedStyle(() => ({
-    paddingBottom: isAndroid && avoidKeyboard ? -keyboardHeight.value : 0,
+  const keyboard = useThreadKeyboard({ restoreOnFocus: Platform.OS === "android" });
+  const keyboardPadding = useAnimatedStyle(() => ({
+    paddingBottom: rootAvoidsKeyboard ? 0 : keyboard.height.value,
   }));
   const bottomInset = Math.max(dockHeight, readOnly ? contentBottomInset : 0);
   const activeBotId = useRef(botId);
   activeBotId.current = botId;
   const activeGroupId = useRef(groupId);
   activeGroupId.current = groupId;
+  // Refresh chat preferences and model availability on focus and when the app returns.
+  const uploadConfig = useScreenQuery(rpcQuery("me")).data;
+  const history = useThreadSnapshot(uploadConfig?.chatPreferences?.streamReplies);
+  const { snap, composingBots, showingSaved } = history;
+  // Highest sequence actually rendered. The read ack is capped here so a cached snapshot cannot
+  // acknowledge messages the user has not seen (#8449). While a search/pinned window is open the
+  // backing snapshot still retains the live tail, which the list hides behind newerCursor; use the
+  // same window filter as ThreadMessageList so the cap never runs past what is on screen.
+  const pinnedTarget = history.pinnedAroundRef.current;
+  const showPinnedWindow = Boolean(
+    history.jumpScrollTarget.current ||
+      (pinnedTarget &&
+        ((pinnedTarget.botId && pinnedTarget.botId === botId) ||
+          (pinnedTarget.groupId && pinnedTarget.groupId === groupId))),
+  );
+  const pinnedNewerCursor = showPinnedWindow ? (pinnedTarget?.newerCursor ?? null) : null;
+  const displayedSeq = useMemo(
+    () => (snap ? displayedFrontierSeq(snap.messages, pinnedNewerCursor) : undefined),
+    [snap, pinnedNewerCursor],
+  );
   const {
     threadKey,
     activeThreadId,
@@ -198,17 +225,21 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     markedUnreadMessageId,
     markUnreadFrom,
     markReadIfVisible,
-  } = useThreadRead({ botId, groupId, focused, readOnly });
+  } = useThreadRead({
+    botId,
+    groupId,
+    focused,
+    readOnly,
+    displayedSeq,
+    snapshotReady: snap !== null,
+    hasNewerMessages: pinnedNewerCursor !== null,
+  });
   const markCaughtUp = () => setReadBoundary({ visit: readVisit.current.visit, seq: null });
   const artifactTarget: MobileArtifactTarget | undefined = groupId
     ? { groupId }
     : botId
       ? { botId }
       : undefined;
-  // Refresh chat preferences and model availability on focus and when the app returns.
-  const uploadConfig = useScreenQuery(rpcQuery("me")).data;
-  const history = useThreadSnapshot(uploadConfig?.chatPreferences?.streamReplies);
-  const { snap, composingBots, showingSaved } = history;
   const needsModel = uploadConfig?.needsModel;
 
   const {
@@ -217,6 +248,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     mentionGroups,
     rosterSource,
     refreshMentionBots,
+    refreshMentionGroups,
     refreshMentionRoster,
   } = useThreadBots({
     botId,
@@ -263,7 +295,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     [snap, threadKey],
   );
   const feedback = useThreadFeedback(threadKey, newClientId, echoed);
-  const { error, setError } = feedback;
+  const { error, errorFromFetch, setError } = feedback;
+  const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
   const transcript = useThreadTranscript(snap?.messages, inGroup);
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
@@ -326,7 +359,12 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const hasLiveProgress = visibleMessages.some(
     (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
   );
-  const activityLine = liveActivityLine(snap?.messages ?? []);
+  const activity = liveActivityLine(snap?.messages ?? []);
+  const retryLabel = activity?.modelRetry ? modelRetryLabel() : undefined;
+  const activityLine = retryLabel ?? (activity?.text.trim() || undefined);
+  useEffect(() => {
+    if (focused && retryLabel) announceToScreenReader(retryLabel);
+  }, [focused, retryLabel]);
   const workingRoutine = workingRoutineName(snap?.activeRuns ?? (snap?.run ? [snap.run] : []));
   const userBubble = useMemo(
     () => (!inGroup && titleBot ? chatUserBubbleColors(titleBot.color, titleBot.id) : undefined),
@@ -357,7 +395,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
 
   const agentSkills: AgentSkillCatalogEntry[] =
-    useScreenQuery(rpcQuery("agentSkills/list"), { onForeground: false }).data ?? noAgentSkills;
+    useScreenQuery(rpcQuery("agentSkills/list"), { onFocus: false, onForeground: false }).data ??
+    noAgentSkills;
 
   const scroll = useThreadListScroll({
     history,
@@ -377,10 +416,15 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     botId,
     readOnly,
     notificationThreadId,
-    refreshMentionBots: refreshMentionRoster,
+    refreshMentionBots: inGroup ? refreshMentionRoster : refreshMentionBots,
     markReadIfVisible,
     speakFinishedReplyRef,
   });
+
+  const handleMentionRequested = useCallback(() => {
+    onMentionRequested();
+    if (!inGroup) void refreshMentionGroups();
+  }, [inGroup, onMentionRequested, refreshMentionGroups]);
 
   const { isCurrentTarget, refresh, applyMessageJump, showLatest } = useThreadSync({
     history,
@@ -398,7 +442,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     activeGroupId,
     readVisibleTarget,
     setExpandedPeerMarkers,
-    setError,
+    setError: setFetchError,
     onRefreshed: feedback.refreshed,
     refreshMentionBots,
     markReadIfVisible,
@@ -501,8 +545,19 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     readOnly,
     jump,
   });
+  const cart = useThreadCart({
+    target: groupId ? { groupId } : { botId },
+    expectedThreadId:
+      snap && (groupId ? snap.groupId === groupId : botId && snap.botId === botId)
+        ? snap.threadId
+        : undefined,
+    focused: focused && foreground,
+    readOnly,
+    checkoutComposer: showingSaved || selection.ids ? undefined : composer.checkoutComposer,
+  });
 
   const headerOptions = useThreadHeader({
+    threadId: shownThreadId,
     botId,
     groupId,
     inGroup,
@@ -512,11 +567,18 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     titleName,
     groupMembers,
     currentBotStatus,
+    canManageAccess: currentBot?.canManageAccess,
     composingBots,
     onShowPins: pins.show,
+    onShowCart: cart.show,
+    cartCount: cart.count,
     onCleared: history.clear,
   });
 
+  const retryRefresh = useSave({
+    save: () => refresh(),
+    onFailed: (err) => setFetchError(errorText(err)),
+  });
   const skipImage = useSave<{ messageId: string; artifactId: string }>({
     save: (input, send) =>
       send("threads/skipImage", { ...(groupId ? { groupId } : { botId }), ...input }),
@@ -539,7 +601,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     // A chat attachment opens the version it was sent with, not the newest.
     previewFile: (artifactId) =>
       router.push({ pathname: "/artifact", params: { artifactId, exact: "1" } }),
-    previewImage: (target, gallery) =>
+    previewImage: (target, gallery, messageId) =>
       router.push({
         pathname: "/image",
         params: {
@@ -547,6 +609,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           name: target.name,
           mimeType: target.mimeType,
           ...(groupId ? { groupId } : { botId }),
+          // Where the picture is shown, which a markup of it is sent back to.
+          ...(shownThreadId ? { threadId: shownThreadId } : {}),
+          ...(messageId ? { messageId } : {}),
           ...(gallery
             ? {
                 gallery: JSON.stringify(
@@ -561,13 +626,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     dismissChoice: transcript.dismissChoice,
     openPeerChat: (peer) => {
       if (!botId) return;
+      const other = mentionBots.find((bot) => bot.id === peer.peerBotId);
       router.push({
         pathname: "/peer-chat",
         params: {
           botId,
           botName: displayName,
-          botColor: currentBot?.color,
-          peerBotColor: mentionBots.find((bot) => bot.id === peer.peerBotId)?.color,
+          botColor: currentBot && resolvePersonaColorDef(botId, currentBot.color).hex,
+          peerBotColor: other && resolvePersonaColorDef(other.id, other.color).hex,
           ...peer,
         },
       });
@@ -575,7 +641,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     layout: scroll.layoutJumpRow,
   });
 
-  const { liveItems, renderMessageRow, renderItem } = useThreadRows({
+  const { liveItems, renderMessageRow, renderItem, listExtraData } = useThreadRows({
     snap,
     userId,
     transcript,
@@ -645,7 +711,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       key={attempt.clientNonce}
       attempt={attempt}
       needsModel={needsModel}
-      onRetry={() => composer.retry(attempt)}
+      onRetry={readOnly ? undefined : () => composer.retry(attempt)}
       onDelete={() => feedback.discard(attempt)}
       userBubble={userBubble}
     />
@@ -666,20 +732,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   );
 
   return (
-    <Animated.View style={[{ flex: 1 }, androidKeyboardPadding]}>
-      <Stack.Screen options={headerOptions} />
-      <KeyboardAvoidingView
-        enabled={!isAndroid && avoidKeyboard}
-        // Padding always settles to zero. "height" stays shrunk when the keyboard hides without
-        // move frames, such as when a pushed screen closes with its own keyboard up.
-        behavior="padding"
-        keyboardVerticalOffset={threadKeyboardVerticalOffset({
-          os: Platform.OS,
-          floatingHeader: threadHeaderFloats(),
-          nativeHeaderHeight,
-        })}
-        style={{ flex: 1, backgroundColor: tokens.background }}
-      >
+    <ThreadCartContext value={cart.context}>
+      <Animated.View style={[{ flex: 1, backgroundColor: tokens.background }, keyboardPadding]}>
+        <Stack.Screen options={headerOptions} />
         {/* The keyboard's padding shrinks this, so the floating composer rides above it. */}
         <View style={{ flex: 1 }}>
           <NewestPageCards.Provider value={newestPages}>
@@ -694,6 +749,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               liveItems={liveItems}
               renderItem={renderItem}
               renderMessageRow={renderMessageRow}
+              extraData={listExtraData}
               loadEarlierControl={loadEarlierControl}
               failedSendBubbles={failedSendBubbles}
               errorNotice={errorNotice}
@@ -714,7 +770,17 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             hidden={readOnly}
             keyboardProgress={keyboard.progress}
             columnPadding={columnPadding}
-            notice={<ThreadFetchErrorNotice error={error} showingSaved={showingSaved} />}
+            notice={
+              <ThreadFetchErrorNotice
+                error={error}
+                showingSaved={showingSaved && errorFromFetch}
+                retry={
+                  errorFromFetch && (showingSaved || !snap)
+                    ? { onPress: () => retryRefresh.run(), busy: retryRefresh.pending }
+                    : undefined
+                }
+              />
+            }
             onHeight={setDockHeight}
             replyTarget={replyTarget}
             authorOf={(message) =>
@@ -754,7 +820,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               draftScope={draftScope}
               agentSkills={agentSkills}
               composerMentionTargets={composerMentionTargets}
-              onMentionRequested={onMentionRequested}
+              onMentionRequested={handleMentionRequested}
               composerPrompt={composerPrompt}
               replyTargetId={replyTarget?.id}
               replyQuotes={replyQuotes.map(({ message, text, comment }) => ({
@@ -766,7 +832,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
                 (attachment) => attachment.id,
               )}
               botId={botId}
-              onCall={onCall}
+              onCall={call !== null}
               // Until the bot's chat is known, a send could land in a chat a mode switch replaced.
               sending={attachments.shareImporting || Boolean(botId && !shownThreadId)}
               styles={styles}
@@ -794,13 +860,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           <QuoteSheet
             message={quoteTarget}
             onCancel={() => setQuoteTarget(null)}
-            onQuote={(excerpt) => {
-              composer.addQuote(quoteTarget, excerpt);
+            quotes={replyQuotes}
+            onQuote={(excerpt, comment) => {
+              composer.addQuote(quoteTarget, excerpt, comment);
               setQuoteTarget(null);
             }}
           />
         ) : null}
-      </KeyboardAvoidingView>
-    </Animated.View>
+      </Animated.View>
+    </ThreadCartContext>
   );
 }

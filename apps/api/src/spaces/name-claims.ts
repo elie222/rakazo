@@ -40,7 +40,10 @@ function personalItem<Row extends { spaceId: string | null; userId: string | nul
   return row?.spaceId && row.userId ? { ...row, spaceId: row.spaceId, userId: row.userId } : null;
 }
 
+const CHOOSE_FOR_SPACE_TRANSACTION_OPTIONS = { timeout: 20_000 };
+
 /** Secrets of an item available beyond one space are the account's, so every such space reads them. */
+/** Callers already run inside a system bypass so the move stays in one RLS toggle. */
 async function settleSecret(
   tx: Prisma.TransactionClient,
   actor: Pick<Actor, "userId">,
@@ -50,9 +53,7 @@ async function settleSecret(
 ): Promise<void> {
   if (!secretId) return;
   const spaceId = availability.allSpaces || availability.spaceIds.length > 1 ? null : home;
-  await runAsSystemInTransaction(tx, "move an item's secret with its availability", () =>
-    tx.secret.updateMany({ where: { id: secretId, userId: actor.userId }, data: { spaceId } }),
-  );
+  await tx.secret.updateMany({ where: { id: secretId, userId: actor.userId }, data: { spaceId } });
 }
 
 async function applyToSkill(
@@ -94,8 +95,11 @@ async function applyToServer(
   await settleSecret(tx, actor, server.secretId, home, availability);
 }
 
-/** Place one of the actor's items in every space or exactly the chosen ones. */
-async function place(
+/**
+ * Place one of the actor's items in every space or exactly the chosen ones.
+ * Callers verified ownership and run inside a system bypass so cross-space moves are allowed.
+ */
+async function placeAsSystem(
   tx: Prisma.TransactionClient,
   actor: Actor,
   kind: AvailabilityKind,
@@ -114,65 +118,61 @@ async function place(
     allSpaces: requested.allSpaces,
     spaceIds: [home, ...spaceIds.filter((id) => id !== home)],
   };
-  // The item may move to a space other than this one, which this tenant cannot write; the
-  // caller checked it is the actor's.
-  await runAsSystemInTransaction(tx, "change where an owner's item is available", async () => {
-    if (kind === "skill") {
-      const skill = await tx.agentSkill.findUniqueOrThrow({ where: { id: item.id } });
-      await assertNameFreeWhereAvailable(tx, "skill", actor, skill.name, availability, skill.id);
-      await applyToSkill(tx, actor, item.id, home, availability);
-      return;
-    }
-    if (kind === "mcpServer") {
-      // Adding an account holds this lock, so the list below has every account of the server.
-      await lockOwner(tx, actor.userId, "names:mcpServer");
-      // An account goes wherever its server does, in every Space.
-      const accountIds = await tx.mcpServer.findMany({
-        where: { accountOfId: item.id, userId: actor.userId },
-        select: { id: true },
-      });
-      // Each row's secret is rewritten below; in id order, as an address change takes them.
-      for (const id of [item.id, ...accountIds.map((row) => row.id)].sort())
-        await lockMcpOAuthMaterial(tx, id);
-      const server = await tx.mcpServer.findUniqueOrThrow({ where: { id: item.id } });
-      const accounts = await tx.mcpServer.findMany({
-        where: { accountOfId: server.id, userId: actor.userId },
-      });
-      for (const row of [server, ...accounts])
-        await assertNameFreeWhereAvailable(tx, "mcpServer", actor, row.slug, availability, row.id);
-      for (const row of [server, ...accounts])
-        await applyToServer(tx, actor, row, home, availability);
-      return;
-    }
-    const [skills, servers] = await Promise.all([
-      tx.agentSkill.findMany({ where: { installId: item.id, userId: actor.userId } }),
-      tx.mcpServer.findMany({ where: { installId: item.id, userId: actor.userId } }),
-    ]);
-    for (const skill of skills)
-      await assertNameFreeWhereAvailable(tx, "skill", actor, skill.name, availability, skill.id);
-    for (const server of servers)
-      await assertNameFreeWhereAvailable(
-        tx,
-        "mcpServer",
-        actor,
-        server.slug,
-        availability,
-        server.id,
-      );
-    await tx.capabilityInstall.update({
-      where: { id: item.id },
-      data: { spaceId: home, allSpaces: availability.allSpaces },
+  if (kind === "skill") {
+    const skill = await tx.agentSkill.findUniqueOrThrow({ where: { id: item.id } });
+    await assertNameFreeWhereAvailable(tx, "skill", actor, skill.name, availability, skill.id);
+    await applyToSkill(tx, actor, item.id, home, availability);
+    return availability;
+  }
+  if (kind === "mcpServer") {
+    // Adding an account holds this lock, so the list below has every account of the server.
+    await lockOwner(tx, actor.userId, "names:mcpServer");
+    // An account goes wherever its server does, in every Space.
+    const accountIds = await tx.mcpServer.findMany({
+      where: { accountOfId: item.id, userId: actor.userId },
+      select: { id: true },
     });
-    await tx.capabilityInstallSpace.deleteMany({ where: { installId: item.id } });
-    await tx.capabilityInstallSpace.createMany({
-      data: availability.spaceIds
-        .filter((spaceId) => spaceId !== home)
-        .map((spaceId) => ({ installId: item.id, spaceId, userId: actor.userId })),
+    // Each row's secret is rewritten below; in id order, as an address change takes them.
+    for (const id of [item.id, ...accountIds.map((row) => row.id)].sort())
+      await lockMcpOAuthMaterial(tx, id);
+    const server = await tx.mcpServer.findUniqueOrThrow({ where: { id: item.id } });
+    const accounts = await tx.mcpServer.findMany({
+      where: { accountOfId: server.id, userId: actor.userId },
     });
-    await settleSecret(tx, actor, item.secretId, home, availability);
-    for (const skill of skills) await applyToSkill(tx, actor, skill.id, home, availability);
-    for (const server of servers) await applyToServer(tx, actor, server, home, availability);
+    for (const row of [server, ...accounts])
+      await assertNameFreeWhereAvailable(tx, "mcpServer", actor, row.slug, availability, row.id);
+    for (const row of [server, ...accounts])
+      await applyToServer(tx, actor, row, home, availability);
+    return availability;
+  }
+  const [skills, servers] = await Promise.all([
+    tx.agentSkill.findMany({ where: { installId: item.id, userId: actor.userId } }),
+    tx.mcpServer.findMany({ where: { installId: item.id, userId: actor.userId } }),
+  ]);
+  for (const skill of skills)
+    await assertNameFreeWhereAvailable(tx, "skill", actor, skill.name, availability, skill.id);
+  for (const server of servers)
+    await assertNameFreeWhereAvailable(
+      tx,
+      "mcpServer",
+      actor,
+      server.slug,
+      availability,
+      server.id,
+    );
+  await tx.capabilityInstall.update({
+    where: { id: item.id },
+    data: { spaceId: home, allSpaces: availability.allSpaces },
   });
+  await tx.capabilityInstallSpace.deleteMany({ where: { installId: item.id } });
+  await tx.capabilityInstallSpace.createMany({
+    data: availability.spaceIds
+      .filter((spaceId) => spaceId !== home)
+      .map((spaceId) => ({ installId: item.id, spaceId, userId: actor.userId })),
+  });
+  await settleSecret(tx, actor, item.secretId, home, availability);
+  for (const skill of skills) await applyToSkill(tx, actor, skill.id, home, availability);
+  for (const server of servers) await applyToServer(tx, actor, server, home, availability);
   return availability;
 }
 
@@ -202,65 +202,70 @@ export async function setAvailability(
     if (!item) throw new ORPCError("NOT_FOUND");
     if (item.accountOfId)
       throw new ClientError("BAD_REQUEST", "An MCP account is available wherever its server is.");
-    return place(tx, actor, input.kind, item, input);
+    return runAsSystemInTransaction(tx, "change where an owner's item is available", () =>
+      placeAsSystem(tx, actor, input.kind, item, input),
+    );
   });
 }
 
 type OwnedItem = AccountItem & { row: Joined & { id: string } };
 
 /** The actor's own items in every space, read by owner since most live outside this space. */
-async function ownItems(tx: Prisma.TransactionClient, actor: Actor): Promise<OwnedItem[]> {
-  return runAsSystemInTransaction(tx, "owner's items across their spaces", async () => {
-    const include = { availableIn: AVAILABILITY_SELECT };
-    const [skills, servers, installs] = await Promise.all([
-      tx.agentSkill.findMany({
-        where: { userId: actor.userId, source: "user" },
-        include,
-        orderBy: { name: "asc" },
-      }),
-      // An account follows its server, so it is never placed on its own.
-      tx.mcpServer.findMany({
-        where: { userId: actor.userId, installId: null, accountOfId: null },
-        include,
-        orderBy: { name: "asc" },
-      }),
-      tx.capabilityInstall.findMany({
-        where: { userId: actor.userId, kind: { in: ["plugin", "mcp", "api", "graphql"] } },
-        include,
-        orderBy: { name: "asc" },
-      }),
-    ]);
-    const item = (
-      kind: AvailabilityKind,
-      row: Joined & { id: string; name: string } & {
-        availableIn: Array<{ spaceId: string }>;
-      },
-    ): OwnedItem => ({
-      kind,
-      id: row.id,
-      name: row.name,
-      availability: spaceAvailability(row),
-      row,
-    });
-    return [
-      ...installs.flatMap((row) => {
-        const own = personalItem(row);
-        return own ? [item("install", own)] : [];
-      }),
-      ...servers.flatMap((row) => {
-        const own = personalItem(row);
-        return own ? [item("mcpServer", own)] : [];
-      }),
-      ...skills.flatMap((row) => {
-        const own = personalItem(row);
-        return own ? [item("skill", own)] : [];
-      }),
-    ];
+async function ownItems(
+  db: Pick<Prisma.TransactionClient, "agentSkill" | "mcpServer" | "capabilityInstall">,
+  actor: Actor,
+): Promise<OwnedItem[]> {
+  const include = { availableIn: AVAILABILITY_SELECT };
+  const [skills, servers, installs] = await Promise.all([
+    db.agentSkill.findMany({
+      where: { userId: actor.userId, source: "user" },
+      include,
+      orderBy: { name: "asc" },
+    }),
+    // An account follows its server, so it is never placed on its own.
+    db.mcpServer.findMany({
+      where: { userId: actor.userId, installId: null, accountOfId: null },
+      include,
+      orderBy: { name: "asc" },
+    }),
+    db.capabilityInstall.findMany({
+      where: { userId: actor.userId, kind: { in: ["plugin", "mcp", "api", "graphql"] } },
+      include,
+      orderBy: { name: "asc" },
+    }),
+  ]);
+  const item = (
+    kind: AvailabilityKind,
+    row: Joined & { id: string; name: string } & {
+      availableIn: Array<{ spaceId: string }>;
+    },
+  ): OwnedItem => ({
+    kind,
+    id: row.id,
+    name: row.name,
+    availability: spaceAvailability(row),
+    row,
   });
+  return [
+    ...installs.flatMap((row) => {
+      const own = personalItem(row);
+      return own ? [item("install", own)] : [];
+    }),
+    ...servers.flatMap((row) => {
+      const own = personalItem(row);
+      return own ? [item("mcpServer", own)] : [];
+    }),
+    ...skills.flatMap((row) => {
+      const own = personalItem(row);
+      return own ? [item("skill", own)] : [];
+    }),
+  ];
 }
 
 export async function listOwnItems(prisma: PrismaClient, actor: Actor): Promise<AccountItem[]> {
-  const items = await prisma.$transaction((tx) => ownItems(tx, actor));
+  const items = await runAsSystem("owner's items across their spaces", () =>
+    ownItems(prisma, actor),
+  );
   return items.map(({ row: _row, ...item }) => item);
 }
 
@@ -275,29 +280,31 @@ export async function chooseForSpace(
   input: { spaceId: string; items: Array<{ kind: AvailabilityKind; id: string }> },
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    await assertOwnSpaces(tx, actor, [input.spaceId]);
     const memberships = await tx.spaceMember.findMany({
       where: { userId: actor.userId, space: { deletingAt: null } },
       select: { spaceId: true },
     });
+    if (!memberships.some((m) => m.spaceId === input.spaceId)) throw new ORPCError("NOT_FOUND");
     const others = memberships.map((m) => m.spaceId).filter((id) => id !== input.spaceId);
     const chosen = new Set(input.items.map((entry) => `${entry.kind}:${entry.id}`));
-    for (const item of await ownItems(tx, actor)) {
-      const { allSpaces, spaceIds } = item.availability;
-      const here = allSpaces || spaceIds.includes(input.spaceId);
-      const want = chosen.has(`${item.kind}:${item.id}`);
-      if (want === here) continue;
-      const next: SpaceAvailability = want
-        ? { allSpaces: false, spaceIds: [...spaceIds, input.spaceId] }
-        : {
-            allSpaces: false,
-            spaceIds: allSpaces ? others : spaceIds.filter((id) => id !== input.spaceId),
-          };
-      // An item only in this space has nowhere else to stay; leaving it out is not a removal.
-      if (!next.spaceIds.length) continue;
-      await place(tx, actor, item.kind, item.row, next);
-    }
-  });
+    await runAsSystemInTransaction(tx, "choose owner's items for a space", async () => {
+      for (const item of await ownItems(tx, actor)) {
+        const { allSpaces, spaceIds } = item.availability;
+        const here = allSpaces || spaceIds.includes(input.spaceId);
+        const want = chosen.has(`${item.kind}:${item.id}`);
+        if (want === here) continue;
+        const next: SpaceAvailability = want
+          ? { allSpaces: false, spaceIds: [...spaceIds, input.spaceId] }
+          : {
+              allSpaces: false,
+              spaceIds: allSpaces ? others : spaceIds.filter((id) => id !== input.spaceId),
+            };
+        // An item only in this space has nowhere else to stay; leaving it out is not a removal.
+        if (!next.spaceIds.length) continue;
+        await placeAsSystem(tx, actor, item.kind, item.row, next);
+      }
+    });
+  }, CHOOSE_FOR_SPACE_TRANSACTION_OPTIONS);
 }
 
 /**

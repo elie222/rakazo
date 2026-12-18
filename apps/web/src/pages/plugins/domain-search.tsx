@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@rakazo/contracts";
 import { Button, Input } from "@rakazo/ui-web";
 import { useState } from "react";
-import { rpc } from "../../lib/query/rpc";
+import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { ViewTitle } from "./parts";
 
@@ -11,6 +11,7 @@ export type DomainSearchState = ReturnType<typeof useDomainSearch>;
 /** A search of the optional integration catalog by domain; its results stay while the overlay is open. */
 export function useDomainSearch() {
   const { t } = useLingui();
+  const client = useSpaceRpc();
   const [catalogFeedQuery, setCatalogFeedQuery] = useState("");
   const [catalogFeedResults, setCatalogFeedResults] = useState<IntegrationCatalogResult[]>([]);
   const [catalogFeedError, setCatalogFeedError] = useState<string | null>(null);
@@ -23,7 +24,7 @@ export function useDomainSearch() {
     setCatalogFeedSearched(false);
     setCatalogFeedResults([]);
     try {
-      const response = await rpc.capabilities.catalogSearch({
+      const response = await client.capabilities.catalogSearch({
         query: catalogFeedQuery,
       });
       setCatalogFeedResults(response.results);

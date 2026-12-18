@@ -27,14 +27,14 @@ and remote providers. This stack credential does not replace a remote provider's
 ## Settings configuration
 
 Set `COMPUTER_SETTINGS_ENABLED=true` on the API to turn this on. Admins can then choose
-**Settings → Computers → New computers run on** and save a supported provider's fields.
+**Admin → Server defaults → Bot computers** and save a supported provider's fields.
 The API supplies the provider's field descriptors and validates values server-side. Credentials are encrypted in the secret store and
 never returned; a blank secret field keeps its saved value for the same provider and destination.
 Changing a URL requires credentials again. **Default** uses `SANDBOX_PROVIDER`.
 Docker, Kubernetes, Incus, exe.dev, desktop, fake, and none remain environment-only. Settings overrides are disabled
 for desktop and fake deployments.
 
-The account form offers only providers that declare support for account-owned computers.
+The account form under **Settings → Computers → Cloud computer → Provider** offers only providers that declare support for account-owned computers.
 Team Computers follow their owner's account choice; Private Computers use the deployment choice. See [Wuying setup](./wuying-computers.md) for that adapter's fields and requirements.
 
 A computer on an account's own provider connection is billed by that provider to the account.
@@ -125,15 +125,17 @@ Resource ceilings, network isolation and shared folders for these computers are 
 
 ### Bot browser
 
-The published computer image uses Chromium. To use Google Chrome or Brave instead, build the image
-with `BROWSER=chrome` or `BROWSER=brave` and point Compose at it:
+The computer image picks its browser with the `BROWSER` build argument. The default, `auto`,
+installs Google Chrome on amd64 and Chromium on other platforms, because Google publishes Chrome
+for amd64 only. To choose one, build the image with `BROWSER=chromium`, `BROWSER=chrome` or
+`BROWSER=brave` and point Compose at it:
 
 ```bash
-docker build --build-arg BROWSER=chrome -t rakazo-computer-chrome infra/sandboxes/computer
+docker build --build-arg BROWSER=brave -t rakazo-computer-brave infra/sandboxes/computer
 ```
 
 ```env
-RAKAZO_COMPUTER_IMAGE=rakazo-computer-chrome
+RAKAZO_COMPUTER_IMAGE=rakazo-computer-brave
 RAKAZO_COMPUTER_IMAGE_TAG=latest
 ```
 
@@ -142,9 +144,26 @@ image is not on a registry, so start the stack with `bash install-images.sh --pu
 pulling the other images once. Brave's Rewards, Wallet, Leo, VPN and News are disabled by managed
 policy.
 
-`BROWSER=chrome` installs Google Chrome stable from Google's apt repository and checks Google's
-signing key by fingerprint. Google publishes Chrome for amd64 only, so the build fails on other
-platforms; build those with the default. Chrome identifies itself as Google Chrome and ships the
+Space owners can select [Camouwolf](https://github.com/CamouBrowser/camouwolf) under
+**Computer browser** on supported managed Linux computers, including Docker and Boat.
+**Default** uses the browser already installed. The choice takes effect on the next computer
+start. Each browser keeps separate sign-ins.
+
+Only computers in opted-in spaces download Camouwolf. The installer runs as the computer user
+and caches the browser under `/var/tmp`, outside workspace backups. Changing back to Default
+keeps the cache. Interrupted downloads resume on the same disk. Hosts that delete the guest
+on stop must finish setup in one start (up to three minutes). A replacement machine, an
+empty cache or an updated recipe needs a new download.
+The installer requires Linux amd64 or arm64, Python 3, an executable cache directory, access
+to GitHub releases with HTTP range support and access to PyPI. It uses system fonts.
+Camouwolf is experimental. Security updates require updating the pinned recipe, and websites
+may still ask for verification or block access.
+
+Chrome is installed from Google's apt repository (stable channel), and Google's signing key is
+checked by fingerprint. `BROWSER=chrome` fails on platforms other than amd64; `auto` uses Chromium
+there. Chrome can sign in to a Google account at the browser level and sync. Debian's Chromium has
+no Google API keys, so a Chromium-only policy turns its browser sign-in off: signing in to Google
+on a page still works and survives a restart. Chrome identifies itself as Google Chrome and ships the
 Widevine module that some sites expect, where Debian's Chromium reports a plain Chromium brand and
 has no Widevine. Some payment and sign-in risk checks may count that profile against the device.
 
@@ -166,10 +185,12 @@ The API and worker talk to the Kubernetes API with their own service account (or
 | `KUBERNETES_SANDBOX_COMPUTER_IMAGE`                  | `ghcr.io/elie222/rakazo/computer:edge` | Pin a digest in production                                            |
 | `KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME`              | unset                                  | For example `kata` or `gvisor` for a VM or user-space kernel boundary |
 | `KUBERNETES_SANDBOX_CPU_LIMIT` / `_MEMORY_LIMIT`     | unset                                  | Container limits, such as `2` and `4Gi`                               |
+| `KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT`         | unset                                  | Files a pod may write, such as `8Gi`; see below                       |
 | `KUBERNETES_SANDBOX_POD_LABELS` / `_POD_ANNOTATIONS` | unset                                  | JSON objects of strings, merged into every pod                        |
 | `KUBERNETES_SANDBOX_READY_TIMEOUT_MS`                | `120000`                               | How long a new pod has to become ready                                |
 
-Each pod runs the image's own user (uid 1000) with no service account token and no service links,
+Each pod runs the image's own user (uid 1000; a custom image must name a non-root user by number)
+with no service account token and no service links,
 with all Linux capabilities dropped, privilege escalation off and the runtime's default seccomp
 profile, like a Docker computer (these apply to newly created pods; a pod that was already running
 keeps its old spec until it is stopped and recreated),
@@ -182,6 +203,11 @@ saved workspace is the persistence boundary, as with the remote providers. Kuber
 not bill while running, so `COMPUTER_MAX_ACTIVE_MS` does not apply to them;
 `COMPUTER_MAX_ACTIVE_UNBILLED_MS` caps them when set.
 
+Kubernetes evicts a pod that writes more than its storage limit, and files changed since the last
+save are lost. The home, temporary files and caches all count, except a mounted home. Rakazo warns
+the bot at 85% of the limit and you at 90%, whether the limit comes from this setting or from the
+namespace's `LimitRange`.
+
 ### Mounted home (optional)
 
 A bot can finish its reply while its computer is still saving a large workspace. Without a
@@ -192,7 +218,8 @@ If the computer writes directly to the server's workspace directory, those files
 saved. This is a **mounted home**: only `DATA_DIR/homes/<home key>` is mounted at `/home/rakazo`.
 Run checkpoints record a revision without exporting files or changing the computer to
 `suspending`, so they do not interrupt its screen. An intentional stop or idle shutdown still
-closes the screen.
+closes the screen. A stop closes the browsers and waits for the pod to finish, so a new pod
+never writes to the same home at the same time.
 
 This option applies to the local home store. With `OBJECT_STORAGE_BUCKET` configured, Rakazo
 ignores the home claim and continues copying workspaces. A mounted home retains the latest files;

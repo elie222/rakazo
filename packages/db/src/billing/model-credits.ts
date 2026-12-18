@@ -6,6 +6,7 @@ import type { PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { FREE_BYOK_ACCOUNT_SELECT } from "./billing.js";
+import { enforceMemberBudget } from "./member-budget.js";
 import { enforceModelCreditCap } from "./model-credit-cap.js";
 import {
   allocateCreditLots,
@@ -67,6 +68,34 @@ export async function unexpiredCreditAccount(
   const unsynced = (lots._sum.availableMicros ?? 0n) - funded;
   const expiring = (lapsed._sum.availableMicros ?? 0n) - (unsynced > 0n ? unsynced : 0n);
   return { ...account, balanceMicros: account.balanceMicros - (expiring > 0n ? expiring : 0n) };
+}
+
+/**
+ * How much of the current monthly allowance is spent, and what is left of top-ups, from one read
+ * of the grants; null when no monthly allowance is live. The current period's grants are the ones
+ * lapsing last: an earlier period's that a resubscription left behind is spent first and stays out.
+ */
+export async function monthlyCreditUsage(
+  prisma: PrismaClient,
+  organizationId: string,
+  now = new Date(),
+): Promise<{ usedPercent: number; resetsAt: Date; extraMicros: bigint } | null> {
+  const lots = await prisma.modelCreditLot.findMany({
+    where: { organizationId, OR: [{ expiresAt: { gt: now } }, { expiresAt: null }] },
+    select: { amountMicros: true, availableMicros: true, expiresAt: true },
+  });
+  const left = (picked: typeof lots) =>
+    picked.reduce((sum, lot) => sum + (lot.availableMicros > 0n ? lot.availableMicros : 0n), 0n);
+  const resetsAt = Math.max(0, ...lots.map((lot) => lot.expiresAt?.getTime() ?? 0));
+  const current = lots.filter((lot) => lot.expiresAt?.getTime() === resetsAt);
+  const granted = current.reduce((sum, lot) => sum + lot.amountMicros, 0n);
+  if (granted <= 0n) return null;
+  const used = 100 - Number((left(current) * 10_000n) / granted) / 100;
+  return {
+    usedPercent: Math.min(100, Math.max(0, used)),
+    resetsAt: new Date(resetsAt),
+    extraMicros: left(lots.filter((lot) => lot.expiresAt === null)),
+  };
 }
 
 /**
@@ -210,7 +239,7 @@ export async function reserveModelCredits(
   const source = `call:${callId}`;
   return prisma.$transaction(async (tx) => {
     // Piggyback the nullable cap lookup on the account lock we already take. No extra
-    // round trip, journal scan, or user lock for the normal uncapped path.
+    // journal scan or user lock for the normal uncapped path.
     const [account] = await tx.$queryRaw<{ modelCreditCapMicros: bigint | null }[]>`
       SELECT (SELECT "modelCreditCapMicros" FROM "user" WHERE id=${attribution?.userId ?? null}) AS "modelCreditCapMicros"
       FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
@@ -230,6 +259,8 @@ export async function reserveModelCredits(
         throw new Error("Model call funding snapshot changed");
       return existing.id;
     }
+    if (attribution?.userId)
+      await enforceMemberBudget(tx, organizationId, attribution.userId, amountMicros, now);
     if (attribution?.userId && account?.modelCreditCapMicros != null)
       await enforceModelCreditCap(tx, attribution.userId, amountMicros);
     const withheldMicros = await prepareCreditLots(tx, organizationId, now);
@@ -245,6 +276,7 @@ export async function reserveModelCredits(
         data: {
           ...attribution,
           ...(attribution?.usage ? { usage: JSON.parse(JSON.stringify(attribution.usage)) } : {}),
+          createdAt: now,
           id: callId,
           callId,
           source,

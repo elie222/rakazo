@@ -2,7 +2,12 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ComputerRef,
+  PageBrowserCommand,
+  PageBrowserResult,
+} from "@rakazo/adapter-kit";
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { getLogger } from "@rakazo/logging";
@@ -194,6 +199,14 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
 
   async destroy(computer: ComputerRef): Promise<void> {
     await this.removeOwned(containerName(computer), computer.botId);
+  }
+
+  async pageBrowser(
+    computer: ComputerRef,
+    request: PageBrowserCommand,
+    context: AdapterContext,
+  ): Promise<PageBrowserResult> {
+    return this.desktops.pageBrowser(computer, request, context);
   }
 
   private async removeOwned(name: string, botId: string) {

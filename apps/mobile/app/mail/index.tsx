@@ -1,11 +1,9 @@
-import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
-import { Stack, useIsFocused } from "expo-router";
+import { Stack, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
@@ -16,19 +14,23 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { HeaderFilterMenuFallback } from "../../components/native/header-filter-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
-import { NativeSymbol } from "../../components/native/native-symbol";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
-import { resolveMobileAppearance } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
+import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
-import type { ScreenHeaderMenuProps } from "../../lib/navigation/screen-header";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
+import { accountRpcQuery, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
+import { useBackToSettings } from "../../lib/settings/back-to-settings";
 
 function formatMailTime(iso: string): string {
   const date = new Date(iso);
@@ -44,29 +46,14 @@ function formatMailTime(iso: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function MailHeaderMenuFallback({ label, items, onSelect }: ScreenHeaderMenuProps) {
-  const appearance = resolveMobileAppearance();
-  return (
-    <MenuView
-      actions={items.map((item) => ({ id: item.id, title: item.label }))}
-      colorScheme={appearance}
-      onPressAction={({ nativeEvent }) => onSelect(nativeEvent.event)}
-    >
-      <View
-        accessibilityLabel={label}
-        accessibilityRole="button"
-        style={{ paddingHorizontal: 8, paddingVertical: 4 }}
-      >
-        <NativeSymbol ios="line.3.horizontal.decrease.circle" android="filter-outline" size={20} />
-      </View>
-    </MenuView>
-  );
-}
-
 export default function MailScreen() {
+  useBackToSettings();
   const { t } = useLingui();
+  const router = useRouter();
+  const colorScheme = useResolvedAppearance();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
+  const insets = useSafeAreaInsets();
   const focused = useIsFocused();
 
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(null);
@@ -81,6 +68,32 @@ export default function MailScreen() {
   const mailboxesRead = rpcQuery("mail/mailboxes");
   const mailboxesQuery = useScreenQuery(mailboxesRead);
   const mailboxes = mailboxesQuery.data ?? [];
+  const noMailboxes = mailboxesQuery.isSuccess && mailboxes.length === 0;
+  const botsQuery = useScreenQuery(rpcQuery("bots/list"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
+  const meQuery = useScreenQuery(accountRpcQuery("me"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
+  const emailAddressesQuery = useScreenQuery(rpcQuery("bots/emailAddresses"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
+  const activeBots = useMemo(
+    () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
+    [botsQuery.data],
+  );
+  const claimableBots = useMemo(
+    () =>
+      activeBots.filter(
+        (bot) =>
+          !bot.ownerId || (Boolean(meQuery.data?.userId) && bot.ownerId === meQuery.data?.userId),
+      ),
+    [activeBots, meQuery.data?.userId],
+  );
+  const emailDomain = emailAddressesQuery.data?.domain ?? null;
 
   const activeMailboxId = useMemo(() => {
     if (selectedMailboxId && mailboxes.some((m) => m.id === selectedMailboxId)) {
@@ -163,15 +176,19 @@ export default function MailScreen() {
   const isArchived = detail ? detail.messages.every((m) => m.archivedAt !== null) : false;
 
   const filterMenuItems = useMemo(() => {
-    const items: Array<{ id: string; label: string }> = MAIL_FOLDERS.map((id) => ({
-      id: `folder:${id}`,
-      label: folder === id ? `✓ ${folderLabels[id]}` : folderLabels[id],
-    }));
+    const items: Array<{ id: string; label: string; selected: boolean }> = MAIL_FOLDERS.map(
+      (id) => ({
+        id: `folder:${id}`,
+        label: folderLabels[id],
+        selected: folder === id,
+      }),
+    );
     if (mailboxes.length > 1) {
       for (const mailbox of mailboxes) {
         items.push({
           id: `mailbox:${mailbox.id}`,
-          label: mailbox.id === activeMailboxId ? `✓ ${mailbox.displayName}` : mailbox.displayName,
+          label: mailbox.displayName,
+          selected: mailbox.id === activeMailboxId,
         });
       }
     }
@@ -201,7 +218,10 @@ export default function MailScreen() {
         ? {
             kind: "menu",
             label: t`Filter`,
-            symbol: "line.3.horizontal.decrease.circle",
+            symbol:
+              folder === "inbox"
+                ? "line.3.horizontal.decrease.circle"
+                : "line.3.horizontal.decrease.circle.fill",
             items: filterMenuItems,
             onSelect: (id) => {
               if (id.startsWith("folder:")) {
@@ -211,7 +231,7 @@ export default function MailScreen() {
                 setSelectedMailboxId(id.slice("mailbox:".length));
               }
             },
-            Fallback: MailHeaderMenuFallback,
+            Fallback: HeaderFilterMenuFallback,
           }
         : null,
   });
@@ -282,7 +302,7 @@ export default function MailScreen() {
   if (mailboxesQuery.isPending && !mailboxesQuery.data) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator />
+        <LoadingIndicator />
       </View>
     );
   }
@@ -297,13 +317,50 @@ export default function MailScreen() {
   }
 
   if (mailboxes.length === 0) {
+    const emptyAction =
+      emailDomain && claimableBots.length > 0
+        ? {
+            label: t`Give a bot an email address`,
+            prominence: "primary" as const,
+            onPress: () => {
+              if (claimableBots.length === 1) {
+                router.push({
+                  pathname: "/bot-profile",
+                  params: { botId: claimableBots[0]!.id },
+                });
+                return;
+              }
+              presentMessageActionSheet({
+                title: t`Choose a bot`,
+                cancel: t`Cancel`,
+                more: t`More`,
+                colorScheme,
+                actions: claimableBots.map((bot) => ({
+                  text: bot.name,
+                  onPress: () =>
+                    router.push({ pathname: "/bot-profile", params: { botId: bot.id } }),
+                })),
+              });
+            },
+          }
+        : emailDomain && botsQuery.isSuccess && claimableBots.length === 0
+          ? {
+              label: t`Create a bot`,
+              prominence: "primary" as const,
+              onPress: () => router.push("/new-bot"),
+            }
+          : undefined;
     return (
-      <View style={[styles.center, sideInsets]}>
-        <Text style={styles.emptyTitle}>{t`No bot mailboxes yet`}</Text>
-        <Text style={styles.emptyDetail}>
-          {t`Give a bot an email address in its settings to read and send mail here.`}
-        </Text>
-      </View>
+      <EmptyState
+        title={t`No bot mailboxes yet`}
+        message={
+          emailAddressesQuery.isSuccess && emailAddressesQuery.data === null
+            ? t`Bot email addresses aren't enabled on this server.`
+            : undefined
+        }
+        action={emptyAction}
+        style={[styles.screen, sideInsets]}
+      />
     );
   }
 
@@ -313,11 +370,11 @@ export default function MailScreen() {
     const replyTo = lastInbound?.fromAddress ?? latest?.to[0] ?? "";
 
     return (
-      <View style={[styles.screen, sideInsets]}>
+      <KeyboardAvoidingView behavior="padding" style={[styles.screen, sideInsets]}>
         {readerHeaderBack}
         {threadDetailQuery.isPending && !detail ? (
           <View style={styles.center}>
-            <ActivityIndicator />
+            <LoadingIndicator />
           </View>
         ) : threadDetailQuery.isError && !detail ? (
           <LoadFailure
@@ -326,7 +383,12 @@ export default function MailScreen() {
           />
         ) : detail ? (
           <>
-            <ScrollView style={styles.flex} contentContainerStyle={styles.readerContent}>
+            <ScrollView
+              style={styles.flex}
+              contentContainerStyle={styles.readerContent}
+              contentInsetAdjustmentBehavior="automatic"
+              keyboardShouldPersistTaps="handled"
+            >
               <Text style={styles.subjectTitle}>{detail.subject || t`(No subject)`}</Text>
               {detail.messages.map((message) => (
                 <View key={message.id} style={styles.messageCard}>
@@ -345,7 +407,7 @@ export default function MailScreen() {
             </ScrollView>
 
             {replyTo ? (
-              <View style={styles.replyBar}>
+              <View style={[styles.replyBar, { paddingBottom: Math.max(12, insets.bottom) }]}>
                 <TextInput
                   style={styles.replyInput}
                   value={replyText}
@@ -377,7 +439,7 @@ export default function MailScreen() {
             ) : null}
           </>
         ) : null}
-      </View>
+      </KeyboardAvoidingView>
     );
   }
 
@@ -387,7 +449,7 @@ export default function MailScreen() {
       {readerHeaderBack}
       {threadsQuery.isPending && !threadsQuery.data ? (
         <View style={styles.center}>
-          <ActivityIndicator />
+          <LoadingIndicator />
         </View>
       ) : threadsQuery.isError && !threadsQuery.data ? (
         <LoadFailure
@@ -396,16 +458,13 @@ export default function MailScreen() {
         />
       ) : (
         <FlatList
+          contentInsetAdjustmentBehavior="automatic"
           data={threads}
           keyExtractor={(item) => item.id}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
           }
-          ListEmptyComponent={
-            <View style={styles.emptyList}>
-              <Text style={styles.emptyTitle}>{t`No conversations`}</Text>
-            </View>
-          }
+          ListEmptyComponent={<EmptyState title={t`No conversations`} />}
           renderItem={({ item }) => (
             <Pressable onPress={() => openThread(item)} style={styles.threadRow}>
               <View style={styles.rowBetween}>

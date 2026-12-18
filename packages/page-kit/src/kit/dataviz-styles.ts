@@ -84,6 +84,10 @@ export const DATAVIZ_CSS = `
 .rk-stamp{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.25rem .5rem;font-size:.75rem;line-height:1rem;letter-spacing:.01em;color:var(--rk-axis);font-variant-numeric:tabular-nums}
 .rk-stamp-pill{padding:.0625rem .5rem;border-radius:999px;background:var(--rk-fill-strong);color:var(--rk-secondary)}
 .rk-stamp-pill[data-error]{background:color-mix(in srgb,var(--rk-warning) 17%,transparent);color:var(--rk-warning)}
+.rk-stamp-refresh{display:inline-grid;place-items:center;width:1.25rem;height:1.25rem;padding:0;border:0;border-radius:999px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.rk-stamp-refresh:hover:not(:disabled){background:var(--rk-fill-strong)}
+.rk-stamp-refresh:focus-visible{outline:2px solid var(--rk-secondary);outline-offset:1px}
+.rk-stamp-refresh:disabled{opacity:.5;cursor:default}
 .rk-chart-empty{display:grid;place-items:center;min-height:5rem;border:1px dashed var(--rk-line);border-radius:12px;font-size:.8125rem;color:var(--rk-axis)}
 .rk-tip{position:absolute;z-index:3;pointer-events:none;min-width:7rem;max-width:16rem;padding:.5rem .625rem;border-radius:10px;background:var(--rk-surface);border:1px solid var(--rk-line);box-shadow:0 6px 24px ${pageKitPalette.shared.tipShadow};font-size:.75rem;line-height:1.05rem;color:var(--foreground);font-variant-numeric:tabular-nums;transform:translate(-50%,calc(-100% - 10px));white-space:nowrap}
 .rk-tip-title{margin-bottom:.2rem;color:var(--rk-secondary)}

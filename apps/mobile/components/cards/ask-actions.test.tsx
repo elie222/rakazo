@@ -32,11 +32,28 @@ vi.mock("react-native", () => ({
     ),
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
-  TextInput: () => null,
+  TextInput: ({
+    accessibilityLabel,
+    value,
+    onChangeText,
+    onSubmitEditing,
+  }: {
+    accessibilityLabel?: string;
+    value?: string;
+    onChangeText?: (text: string) => void;
+    onSubmitEditing?: () => void;
+  }) =>
+    createElement("input", {
+      "aria-label": accessibilityLabel,
+      value: value ?? "",
+      onChange: (event: { target: { value: string } }) => onChangeText?.(event.target.value),
+      onKeyDown: (event: { key: string }) => {
+        if (event.key === "Enter") onSubmitEditing?.();
+      },
+    }),
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
 }));
-vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
-vi.mock("../../lib/native/native", () => ({ native: {} }));
+vi.mock("../../lib/native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../native/native-action-button", () => ({
   NativeActionButton: ({ label }: { label: string }) =>
@@ -89,6 +106,7 @@ it("lists a question's options as rows and marks the chosen one", async () => {
   expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual([
     "Research markets",
     "Draft emails",
+    "Something else",
   ]);
   await act(async () => rows()[1]?.click());
   expect(onAnswer).toHaveBeenCalledWith("draft");
@@ -114,9 +132,38 @@ it("lists a question's options as rows and marks the chosen one", async () => {
         approval={false}
         disabled
         selectedAnswer="something typed in the chat"
+        answerIsSeparate
         onAnswer={onAnswer}
       />,
     ),
   );
   expect(rows().map((row) => row.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+});
+
+it("lets the user type a custom answer via Something else", async () => {
+  const onAnswer = vi.fn(async () => undefined);
+  const actions = [
+    { id: "research", label: "Research markets" },
+    { id: "draft", label: "Draft emails" },
+  ];
+  await act(async () =>
+    root.render(<AskActions actions={actions} approval={false} onAnswer={onAnswer} />),
+  );
+
+  const other = container.querySelector<HTMLButtonElement>('button[aria-label="Something else"]');
+  expect(other).not.toBeNull();
+  await act(async () => other!.click());
+
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="Something else"]');
+  expect(input).not.toBeNull();
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, "Track weekly metrics");
+    input!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const send = container.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+  expect(send).not.toBeNull();
+  await act(async () => send!.click());
+
+  expect(onAnswer).toHaveBeenCalledWith("Track weekly metrics");
 });

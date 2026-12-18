@@ -15,6 +15,7 @@ import {
 } from "../notifications/live-notifications";
 import { removeFromSearchInbox } from "../search/search-inbox";
 import { notifyArchivedChatsChanged } from "./archived/archived-chats";
+import { useInboxReads, writeInboxRead } from "./inbox-reads";
 import type { InboxRowAction } from "./inbox-swipe";
 import { applyUnreadOverrides, withoutArchiving } from "./inbox-swipe";
 import { promptSectionName } from "./sections/section-name-prompt";
@@ -108,8 +109,11 @@ async function handlers(
       lists[key] = typeof next === "function" ? next(lists[key]) : next;
     };
   const loadBots = vi.fn<() => Promise<unknown>>(async () => {});
+  let reads: ReturnType<typeof useInboxReads>;
+  const mounted = deferred();
   let actions: Actions | undefined;
   function Harness() {
+    reads = useInboxReads();
     actions = useInboxChatActions({
       confirmationActive,
       loadBots,
@@ -117,18 +121,23 @@ async function handlers(
       setGroups: update("groups"),
       setSpaces: update("spaces"),
     });
+    useEffect(() => mounted.resolve(), []);
     return null;
   }
   const container = document.createElement("div");
   root = createRoot(container);
   root.render(<Harness />);
-  await vi.waitFor(() => expect(actions).toBeDefined());
+  await mounted.promise;
   const current = () => actions!;
   return {
     loadBots,
+    refresh() {
+      reads.dispatch({ type: "refreshStarted" });
+      reads.dispatch({ type: "refreshed" });
+    },
     state: Object.defineProperties(lists, {
       // The hook's own state, as last rendered.
-      overrides: { get: () => current().unreadOverrides },
+      overrides: { get: () => reads.unreadOverrides },
       archiving: { get: () => current().archiving },
     }) as typeof lists & {
       overrides: ReadonlyMap<string, boolean>;
@@ -173,7 +182,6 @@ it("sends overlapping read changes for one chat in order and keeps the newest on
   const h = await handlers(() => new Promise<void>((resolve) => pending.push(resolve)));
   const first = h.runRowAction("bot", { id: "b1" }, "unread");
   const second = h.runRowAction("bot", { id: "b1" }, "read");
-  await second;
   // The second change waits for the first instead of racing it.
   await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
   expect(sent(vi.mocked(rpc).mock.calls[0]!)).toEqual(["threads/markUnread", { botId: "b1" }]);
@@ -184,9 +192,10 @@ it("sends overlapping read changes for one chat in order and keeps the newest on
   // The first request finishing must not clear the newer choice.
   expect(h.state.overrides.get("bot:b1")).toBe(false);
   pending.shift()!();
-  await first;
-  expect(h.state.bots[0]!.unread).toBe(false);
-  await vi.waitFor(() => expect(h.state.overrides.size).toBe(0));
+  await Promise.all([first, second]);
+  await vi.waitFor(() =>
+    expect(applyUnreadOverrides("bot", h.state.bots, h.state.overrides)[0]!.unread).toBe(false),
+  );
 });
 
 it("clears a chat's delivered notifications when it is marked read, not unread", async () => {
@@ -206,21 +215,22 @@ it("drops a change that is undone before its turn", async () => {
   const pending: Array<() => void> = [];
   const h = await handlers(() => new Promise<void>((resolve) => pending.push(resolve)));
   const first = h.runRowAction("group", { id: "g1" }, "read");
-  void h.runRowAction("group", { id: "g1" }, "unread");
-  void h.runRowAction("group", { id: "g1" }, "read");
+  const second = h.runRowAction("group", { id: "g1" }, "unread");
+  const third = h.runRowAction("group", { id: "g1" }, "read");
   await vi.waitFor(() => expect(pending).toHaveLength(1));
   pending.shift()!();
-  await first;
+  await Promise.all([first, second, third]);
   expect(vi.mocked(rpc).mock.calls.map(sent)).toEqual([["threads/markRead", { groupId: "g1" }]]);
-  expect(h.state.groups[0]!.unread).toBe(false);
-  await vi.waitFor(() => expect(h.state.overrides.size).toBe(0));
+  await vi.waitFor(() =>
+    expect(applyUnreadOverrides("group", h.state.groups, h.state.overrides)[0]!.unread).toBe(false),
+  );
 });
 
 it("sends a queued change in the Space it was swiped in after a Space switch", async () => {
   const pending: Array<() => void> = [];
   const h = await handlers(() => new Promise<void>((resolve) => pending.push(resolve)));
   const first = h.runRowAction("bot", { id: "b1" }, "unread");
-  void h.runRowAction("bot", { id: "b1" }, "read");
+  const second = h.runRowAction("bot", { id: "b1" }, "read");
   await vi.waitFor(() => expect(pending).toHaveLength(1));
   session.space = "space-b";
   pending.shift()!();
@@ -235,18 +245,18 @@ it("sends a queued change in the Space it was swiped in after a Space switch", a
     );
   expect(spaces).toEqual(["space-a", "space-a"]);
   pending.shift()!();
-  await first;
+  await Promise.all([first, second]);
 });
 
 it("drops queued changes quietly once the session changes", async () => {
   const pending: Array<() => void> = [];
   const h = await handlers(() => new Promise<void>((resolve) => pending.push(resolve)));
   const first = h.runRowAction("bot", { id: "b1" }, "unread");
-  void h.runRowAction("bot", { id: "b1" }, "read");
+  const second = h.runRowAction("bot", { id: "b1" }, "read");
   await vi.waitFor(() => expect(pending).toHaveLength(1));
   session.generation = 2;
   pending.shift()!();
-  await first;
+  await Promise.all([first, second]);
   expect(rpc).toHaveBeenCalledTimes(1);
   await vi.waitFor(() => expect(h.state.overrides.size).toBe(0));
   expect(session.alert).not.toHaveBeenCalled();
@@ -266,8 +276,11 @@ it("marks unread optimistically, keeps it through the request, then refreshes", 
   expect(applyUnreadOverrides("bot", h.state.bots, h.state.overrides)[0]!.unread).toBe(true);
   finish.resolve();
   await pending;
-  expect(h.state.bots[0]!.unread).toBe(true);
+  await vi.waitFor(() =>
+    expect(applyUnreadOverrides("bot", h.state.bots, h.state.overrides)[0]!.unread).toBe(true),
+  );
   expect(h.loadBots).toHaveBeenCalledTimes(1);
+  h.refresh();
   await vi.waitFor(() => expect(h.state.overrides.size).toBe(0));
   expect(session.alert).not.toHaveBeenCalled();
 });
@@ -655,4 +668,57 @@ it("preserves an archived group after concurrent deletion", async () => {
   await Promise.resolve();
   await Promise.resolve();
   expect(session.replace).not.toHaveBeenCalled();
+});
+
+it("queues a swipe behind the open thread's read and keeps the manual choice visible", async () => {
+  const automatic = deferred<boolean>();
+  const swipe = deferred();
+  const h = await handlers(() => swipe.promise);
+  const read = writeInboxRead(
+    "bot:b1",
+    false,
+    () => automatic.promise,
+    (unread) => unread,
+  );
+  const marked = h.runRowAction("bot", { id: "b1" }, "unread");
+  await vi.waitFor(() => expect(h.state.overrides.get("bot:b1")).toBe(true));
+  expect(rpc).not.toHaveBeenCalled();
+  automatic.resolve(false);
+  await read;
+  await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+  expect(h.state.overrides.get("bot:b1")).toBe(true);
+  swipe.resolve();
+  await marked;
+  expect(h.state.overrides.get("bot:b1")).toBe(true);
+});
+
+it("keeps both earlier swipes ahead of a newly opened chat, even during a slow refresh", async () => {
+  const first = deferred();
+  const refresh = deferred();
+  const order: string[] = [];
+  const h = await handlers(async (method) => {
+    order.push(method);
+    if (order.length === 1) await first.promise;
+  });
+  h.loadBots.mockReturnValue(refresh.promise);
+  const read = h.runRowAction("bot", { id: "b1" }, "read");
+  const unread = h.runRowAction("bot", { id: "b1" }, "unread");
+  const opened = writeInboxRead(
+    "bot:b1",
+    false,
+    async () => {
+      order.push("opened");
+      return false;
+    },
+    (value) => value,
+  );
+  first.resolve();
+  await opened;
+  try {
+    expect(order).toEqual(["threads/markRead", "threads/markUnread", "opened"]);
+    await vi.waitFor(() => expect(h.state.overrides.get("bot:b1")).toBe(false));
+  } finally {
+    refresh.resolve();
+    await Promise.all([read, unread]);
+  }
 });

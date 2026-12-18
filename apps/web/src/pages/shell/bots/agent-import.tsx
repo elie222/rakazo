@@ -14,7 +14,14 @@ import {
   GROK_BOT_EXPORT_PROMPT,
   grokBotExportJson,
 } from "@rakazo/core";
-import { Button, CopyTextFallback, Spinner, Textarea, useCopyText } from "@rakazo/ui-web";
+import {
+  Button,
+  CopyTextFallback,
+  SectionHeading,
+  Spinner,
+  Textarea,
+  useCopyText,
+} from "@rakazo/ui-web";
 import { ArrowLeft, Check, Copy, MessagesSquare, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useId, useMemo, useState } from "react";
@@ -279,6 +286,7 @@ export function AgentImportForm({
   // The Rakazo export row a review was opened from.
   const [reviewed, setReviewed] = useState<string | null>(null);
   function setCreating(next: boolean) {
+    if (next) setError(null);
     setCreatingState(next);
     onCreatingChange?.(next);
   }
@@ -287,7 +295,6 @@ export function AgentImportForm({
 
   async function create() {
     if (!plan || !ready || busy) return;
-    setError(null);
     setCreating(true);
     setBusy(true);
     try {
@@ -526,7 +533,7 @@ export function AgentImportForm({
             <ArrowLeft size={16} strokeWidth={1.8} />
           </Button>
         ) : null}
-        <h2 className="min-w-0 flex-1 truncate text-body-lg font-medium text-foreground">
+        <SectionHeading as="h2" variant="title" className="min-w-0 flex-1 truncate">
           {origin === "another" ? (
             <Trans>Another assistant</Trans>
           ) : origin === "rakazo" ? (
@@ -534,7 +541,7 @@ export function AgentImportForm({
           ) : (
             (assistantName ?? <Trans>Import an agent</Trans>)
           )}
-        </h2>
+        </SectionHeading>
         <Button
           variant="ghost"
           size="icon-sm"

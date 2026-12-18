@@ -35,7 +35,14 @@ describe("optional Keenable web provider", () => {
     expect(
       await webSearchFromTool(provider, context, { query: "current question", maxResults: 1 }),
     ).toEqual({
-      results: [{ title: "Source", url: "https://example.test/page", snippet: "Useful evidence" }],
+      results: [
+        {
+          title: "Source",
+          url: "https://example.test/page",
+          snippet: "Useful evidence",
+          published: "2026-07-28",
+        },
+      ],
     });
     expect(peer.calls[0]).toEqual({
       name: "search_web_pages",
@@ -84,6 +91,39 @@ describe("optional Keenable web provider", () => {
         content: [{ type: "text", text: JSON.stringify(data) }],
         structuredContent: data,
         isError: false,
+      },
+    });
+    expect(
+      await webSearchFromTool(new KeenableWebProvider(peer.network), context, {
+        query: "current question",
+        maxResults: 1,
+      }),
+    ).toEqual({
+      results: [
+        {
+          title: "Source",
+          url: "https://example.test/page",
+          snippet: "Useful evidence",
+          published: "2026-07-28",
+        },
+      ],
+    });
+  });
+
+  it("ignores the session hint Keenable sends after the JSON result", async () => {
+    const data = {
+      query: "current question",
+      results: [{ url: "https://example.test/page", title: "Source", snippet: "Useful evidence" }],
+    };
+    const peer = keenableMcpFixture({
+      result: {
+        content: [
+          { type: "text", text: JSON.stringify(data) },
+          {
+            type: "text",
+            text: "session_id: ks_example (send this as session_id on your next Keenable search or fetch call)",
+          },
+        ],
       },
     });
     expect(

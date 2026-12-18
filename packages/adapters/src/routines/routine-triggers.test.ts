@@ -292,6 +292,21 @@ describe("eventFiltersAfterUpdate", () => {
     expect(replaced(tracked)).toBeUndefined();
   });
 
+  it("drops a chat condition when the routine switches chat apps, unless one is sent", () => {
+    const chatted = {
+      ...broken,
+      webhookEnabled: false,
+      messageProvider: "slack",
+      eventFilters: { chat: { where: { from: ["U123"] } } },
+      watch: null,
+    };
+    const switched = { ...chatted, messageProvider: "teams" };
+    expect(eventFiltersAfterUpdate(chatted, undefined, switched)).toEqual({});
+    expect(eventFiltersAfterUpdate(chatted, undefined, chatted)).toBeUndefined();
+    const requested = { chat: { contains: ["standup"] } };
+    expect(eventFiltersAfterUpdate(chatted, requested, switched)).toEqual(requested);
+  });
+
   it("saves the conditions sent with a watch that replaces an unreadable one", () => {
     const requested = { watch: { contains: ["invoice"] } };
     expect(eventFiltersAfterUpdate(broken, requested, { ...broken, watch: tracked }, true)).toEqual(

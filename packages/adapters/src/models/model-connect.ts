@@ -12,7 +12,6 @@ import {
   MAX_ENABLED_MODEL_IDS,
   modelOutputLeavesInputRoom,
 } from "@rakazo/contracts";
-import { modelCredentialAuthKind } from "../runtime/pi/models/pi-catalog-availability.js";
 import { CHATGPT_OAUTH_PROVIDER } from "../runtime/pi/models/pi-oauth.js";
 import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -32,6 +31,7 @@ import {
   compatibleEndpointPreset,
   normalizeOpenAiCompatibleBaseUrl,
 } from "./endpoints/openai-compatible-url.js";
+import type { ModelDisplay } from "./model-display.js";
 import { modelProviderDefinition } from "./model-provider-registry.js";
 import type { StoredModelSecret } from "./model-secret.js";
 import { parseModelSecret, serializeModelSecret } from "./model-secret.js";
@@ -50,6 +50,8 @@ export type BuildModelConnectOptions = {
   allowPrivateEndpoint?: boolean;
   /** What the server's model list says now; left out to keep what it said before. */
   listedModels?: Record<string, ListedModelDetails>;
+  /** Thinking levels each CLI model offers now; left out to keep what was probed before. */
+  cliModelThinkingLevels?: Record<string, ThinkingLevel[]>;
 };
 
 /** Reuse saved probe headers only for the endpoint they were saved for. */
@@ -116,8 +118,6 @@ export function buildModelConnectPlaintext(
       input.maxImagesPerPrompt === null
         ? undefined
         : (input.maxImagesPerPrompt ?? (sameEndpoint ? previous.maxImagesPerPrompt : undefined));
-    // A model's effort is chosen where it is used; only older apps still send one here.
-    const thinkingLevel = input.thinkingLevel;
     const maxTokens = connectMaxTokens(
       input.maxTokens,
       sameEndpoint ? previous.maxTokens : undefined,
@@ -161,7 +161,6 @@ export function buildModelConnectPlaintext(
         ? { cacheCapabilities: compatibleCacheCapabilities }
         : {}),
       ...(reasoning !== undefined ? { reasoning } : {}),
-      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(prepared.apiKey ? { apiKey: prepared.apiKey } : {}),
@@ -215,10 +214,22 @@ export function buildModelConnectPlaintext(
         : {}),
       ...(cliContextWindow !== undefined ? { contextWindow: cliContextWindow } : {}),
     };
+    const cliThinkingLevels =
+      options?.cliModelThinkingLevels !== undefined
+        ? Object.fromEntries(
+            Object.entries({
+              ...cliPrevious?.modelThinkingLevels,
+              ...options.cliModelThinkingLevels,
+            }).filter(([id]) => !enabledModelIds || enabledModelIds.includes(id)),
+          )
+        : cliPrevious?.modelThinkingLevels;
     return serializeModelSecret({
       kind: "cli",
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds !== undefined ? { enabledModelIds } : {}),
+      ...(cliThinkingLevels && Object.keys(cliThinkingLevels).length > 0
+        ? { modelThinkingLevels: cliThinkingLevels }
+        : {}),
       ...cliLimits,
       ...(cliPrevious?.models ? { models: cliPrevious.models } : {}),
     });
@@ -270,6 +281,9 @@ export function buildModelConnectPlaintext(
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(previous.enabledModelIds !== undefined
         ? { enabledModelIds: previous.enabledModelIds }
+        : {}),
+      ...(previous.modelThinkingLevels !== undefined
+        ? { modelThinkingLevels: previous.modelThinkingLevels }
         : {}),
       ...limits,
       ...models,
@@ -345,9 +359,9 @@ function cloudflareRoutingForConnect(
  * OpenAI-compatible server are connections without one. An unreadable secret
  * is not reported as a key — the client must not invent a stored-key state.
  */
-function storedModelSecretHasApiKey(plaintext: string | undefined): boolean {
-  if (!plaintext) return false;
-  const parsed = parseModelSecret(plaintext);
+function storedModelSecretHasApiKey(parsed: StoredModelSecret | ModelDisplay | undefined): boolean {
+  if (!parsed) return false;
+  if ("hasKey" in parsed) return parsed.hasKey;
   if (parsed.kind === "api_key") return parsed.key.trim().length > 0;
   if (parsed.kind === "openai_compatible") return Boolean(parsed.apiKey?.trim());
   return false;
@@ -418,8 +432,10 @@ export function modelCredentialDto(
     thinkingLevel?: string | null;
     supportsImages?: boolean;
   },
-  plaintext?: string,
+  source?: string | StoredModelSecret | ModelDisplay,
 ): ModelCredential {
+  const parsed =
+    typeof source === "string" ? (source ? parseModelSecret(source) : undefined) : source;
   const credential: ModelCredential = {
     id: row.id,
     provider: canonicalPiProviderId(row.provider),
@@ -427,7 +443,7 @@ export function modelCredentialDto(
     ...(modelProviderDefinition(row.provider)?.preserveModelOrder
       ? { preserveModelOrder: true }
       : {}),
-    hasKey: storedModelSecretHasApiKey(plaintext),
+    hasKey: storedModelSecretHasApiKey(parsed),
     isDefault: row.isDefault ?? false,
     ...(row.defaultModel ? { modelId: row.defaultModel } : {}),
     // Space-scoped effort stored beside the preference's modelId; the
@@ -435,11 +451,10 @@ export function modelCredentialDto(
     ...(row.thinkingLevel ? { thinkingLevel: row.thinkingLevel as ThinkingLevel } : {}),
   };
   if (row.provider !== CONTRACT_OPENAI_COMPAT) {
-    if (!plaintext) return credential;
-    const parsed = parseModelSecret(plaintext);
+    if (!parsed) return credential;
     return {
       ...credential,
-      authKind: modelCredentialAuthKind(parsed),
+      authKind: parsed.kind,
       ...(parsed.kind === "oauth" && parsed.reconnectRequired ? { reconnectRequired: true } : {}),
       ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
       ...(parsed.kind !== "oauth"
@@ -464,6 +479,9 @@ export function modelCredentialDto(
             ],
           }
         : {}),
+      ...(parsed.kind === "cli" && parsed.modelThinkingLevels
+        ? { modelThinkingLevels: parsed.modelThinkingLevels }
+        : {}),
       ...(parsed.models ? { modelSettings: parsed.models } : {}),
     };
   }
@@ -471,10 +489,9 @@ export function modelCredentialDto(
     ...credential,
     supportsImages: row.supportsImages ?? false,
   };
-  if (!plaintext) return compatibleCredential;
-  const parsed = parseModelSecret(plaintext);
+  if (!parsed) return compatibleCredential;
   if (parsed.kind !== "openai_compatible") {
-    return { ...compatibleCredential, authKind: modelCredentialAuthKind(parsed) };
+    return { ...compatibleCredential, authKind: parsed.kind };
   }
   const operatorVisionModels = openAiCompatibleVisionModelIds();
   return {
@@ -487,7 +504,11 @@ export function modelCredentialDto(
     baseUrl: parsed.baseUrl,
     ...endpointName(parsed.baseUrl),
     ...(parsed.apiProtocol !== undefined ? { apiProtocol: parsed.apiProtocol } : {}),
-    ...(parsed.headers !== undefined ? { headerNames: Object.keys(parsed.headers) } : {}),
+    ...("hasKey" in parsed
+      ? { headerNames: parsed.headerNames }
+      : parsed.headers !== undefined
+        ? { headerNames: Object.keys(parsed.headers) }
+        : {}),
     reasoning: parsed.reasoning ?? false,
     ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
     ...(parsed.contextWindow !== undefined ? { contextWindow: parsed.contextWindow } : {}),

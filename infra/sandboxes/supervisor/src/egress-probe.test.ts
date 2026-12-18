@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   EGRESS_PROBE_BRIDGE,
   EGRESS_PROBE_NETWORK,
+  EgressDnsUnreachable,
+  EgressNotEnforced,
   egressProbeScript,
   egressProbeVerdict,
   verifyRestrictedEgress,
@@ -184,7 +186,8 @@ describe("egress probe", () => {
     const error = await verifyRestrictedEgress(docker, "computer:test", ["1.1.1.1"]).catch(
       (error) => error,
     );
-    expect(error.constructor).toBe(Error);
+    expect(error).toBeInstanceOf(EgressDnsUnreachable);
+    expect(error).not.toBeInstanceOf(EgressNotEnforced);
     expect(error.message).toBe(
       "No SANDBOX_COMPUTER_DNS server answered from a restricted computer network; set servers reachable from there, such as public resolvers (see docs/self-host-docker-computers.md)",
     );

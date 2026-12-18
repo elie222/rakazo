@@ -23,12 +23,15 @@ import {
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
   MODEL_REQUIRED_SEND_ERROR,
   MODEL_SIGN_IN_EXPIRED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
   modelFallbackFailure,
   modelImageLimitError,
   normalizeRunError,
+  parseModelFallbackFailure,
+  runErrorOffersRetry,
   userRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "./run-error.js";
@@ -70,6 +73,16 @@ it("reads a limit period and reset date from top-level envelope fields", () => {
 });
 
 describe("normalizeRunError", () => {
+  it("keeps the provider status when metadata exceeds the JSON serialization depth", () => {
+    const metadata = `${"[".repeat(12_000)}0${"]".repeat(12_000)}`;
+    const details = `409: {"error":{"message":"The endpoint is paused.","metadata":{"nested":${metadata}}}}`;
+    expect(normalizeRunError(details)).toMatchObject({
+      status: 409,
+      kind: "model",
+      recovery: "model",
+    });
+  });
+
   beforeEach(() => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-01T00:00:00Z"));
   });
@@ -267,8 +280,10 @@ describe("normalizeRunError", () => {
         "Your Anthropic is overloaded right now. Try again in a moment.",
       ],
       ['503: {"message":"Service Unavailable"}', overloaded],
+      ["Model instance is draining, retry against the next instance", overloaded],
       ["502 Bad Gateway", overloaded],
       ["503 provider unavailable", overloaded],
+      ["HTTP 503 unavailable", overloaded],
       [
         '502: {"message":"Gateway error","metadata":{"provider":"OpenAI"}}',
         "Your OpenAI is overloaded right now. Try again in a moment.",
@@ -283,8 +298,6 @@ describe("normalizeRunError", () => {
         '400: {"code":400,"message":"request (19563 tokens) exceeds the available context size (2048 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":19563,"n_ctx":2048}',
         tooLong,
       ],
-      ['413: {"message":"Request entity too large"}', tooLong],
-      ["Required context exceeds the model context budget", tooLong],
       [
         '400: {"message":"Too many images provided.  This model supports up to 3 images","type":"invalid_request_error"}',
         tooLong,
@@ -294,12 +307,34 @@ describe("normalizeRunError", () => {
       ["socket hang up", tookTooLong],
       ["fetch failed", tookTooLong],
       ["Model stream ended without a terminal event", tookTooLong],
-    ])("summarizes %s without recovery advice", (details, summary) => {
+    ])("summarizes %s and offers recovery for overload and context errors", (details, summary) => {
       expect(classify(details)).toEqual({
         summary,
         details,
-        ...(summary === tooLong ? { kind: "context" } : {}),
+        ...(summary.includes("overloaded") ? { recovery: "model", retryMayHelp: true } : {}),
+        ...(summary === tooLong ? { kind: "context", recovery: "model" } : {}),
       });
+    });
+
+    it.each([
+      [MODEL_REQUIRED_CONTEXT_ERROR, MODEL_REQUIRED_CONTEXT_ERROR, "context"],
+      [
+        "Required context exceeds the model context budget",
+        MODEL_REQUIRED_CONTEXT_ERROR,
+        "context",
+      ],
+      [
+        '413: {"message":"Request entity too large"}',
+        "The model provider rejected the request as too large. Send less content or choose another model.",
+        "context",
+      ],
+      [
+        '409: {"error":{"message":"This endpoint is paused"}}',
+        "The model endpoint is paused. Resume it with your provider or choose another model.",
+        "model",
+      ],
+    ])("offers a different model after %s", (details, summary, kind) => {
+      expect(classify(details)).toEqual({ summary, details, kind, recovery: "model" });
     });
 
     it.each([
@@ -426,6 +461,7 @@ describe("normalizeRunError", () => {
       '403 {"type":"error","error":{"type":"api_error","message":"Upstream request failed: Model access is disabled"}}',
       '403 {"error":{"message":"The gateway requires a valid credit card on file to service requests."}}',
       "AccessDeniedException: example.model-v1 is not available for this account.",
+      `400: {"type":"server_error","message":"Model example-free isn't included in Example Pro."}`,
       google({
         code: 403,
         message: "Permission denied: this project cannot use the requested model.",
@@ -487,12 +523,18 @@ describe("normalizeRunError", () => {
       });
     });
 
+    it("keeps HTTP 413 size guidance when the body describes an empty reply", () => {
+      const error = normalizeRunError("413: Provider returned an empty response");
+      expect(error).toMatchObject({ status: 413, kind: "context", recovery: "model" });
+      expect(error.retryMayHelp).toBeUndefined();
+    });
+
     it("treats a request over the plan's token window as too long", () => {
       expect(
         normalizeRunError(
-          '413: {"code":"rate_limit_exceeded","type":"tokens","message":"Request too large for model `fixture-model` on tokens per minute (TPM): Limit 2000, Requested 3000."}',
+          '413: {"code":"rate_limit_exceeded","type":"tokens","message":"Request too large for model `fixture-model` on tokens per minute (TPM): quota 2000, requested 3000."}',
         ),
-      ).toMatchObject({ kind: "context" });
+      ).toMatchObject({ kind: "context", recovery: "model" });
     });
 
     it.each([
@@ -821,6 +863,24 @@ it("sends spent computer hours to billing", () => {
   });
 });
 
+it("only reads the known fields from persisted fallback outcomes", () => {
+  const outcome = {
+    provider: "fixture",
+    modelId: "fixture-model",
+    status: "failed",
+    reason: "Request timed out",
+  };
+  expect(
+    parseModelFallbackFailure(
+      JSON.stringify({
+        modelFallbackVersion: 1,
+        primaryError: "Request timed out",
+        backups: [{ ...outcome, internalMetadata: "fixture-only diagnostic" }],
+      }),
+    ),
+  ).toEqual({ primaryError: "Request timed out", backups: [outcome] });
+});
+
 it("does not expose malformed fallback metadata as user-facing copy", () => {
   expect(
     normalizeRunError(
@@ -1029,6 +1089,28 @@ describe("the one action that fixes a failed run", () => {
     });
   });
 
+  it("treats too many tokens per minute as a rate limit on HTTP 400", () => {
+    expect(
+      normalizeRunError(
+        '400: {"error":{"code":"rate_limit_exceeded","message":"Too many tokens per minute"}}',
+      ),
+    ).toMatchObject({ kind: "rate", status: 400 });
+  });
+
+  it("gives a context refusal precedence over generic token quota wording", () => {
+    const providerMessage = "This request exceeds the token quota.";
+    const details = `422: ${JSON.stringify({
+      error: { code: "context_length_exceeded", message: providerMessage },
+    })}`;
+    expect(normalizeRunError(details)).toMatchObject({
+      kind: "context",
+      recovery: "model",
+      status: 422,
+      details,
+      providerMessage,
+    });
+  });
+
   it("offers another model when its output cap is below every request", () => {
     expect(
       action(
@@ -1041,16 +1123,24 @@ describe("the one action that fixes a failed run", () => {
     });
   });
 
+  it("offers both retry and model selection for a busy provider", () => {
+    const error = normalizeRunError(
+      google({
+        code: 503,
+        message: "This model is currently experiencing high demand. Please try again later.",
+        status: "UNAVAILABLE",
+      }),
+    );
+    expect(error.recovery).toBe("model");
+    expect(runErrorOffersRetry(error)).toBe(true);
+  });
+
   it.each([
     "Request timed out.",
     "Model stream idle timeout",
     "Upstream idle timeout exceeded",
     "Stream ended without finish_reason",
-    google({
-      code: 503,
-      message: "This model is currently experiencing high demand. Please try again later.",
-      status: "UNAVAILABLE",
-    }),
+
     '429: {"message":"Provider returned error","code":429,"metadata":{"raw":"example/model:free is temporarily rate-limited upstream. Please retry shortly."}}',
     '429 {"status":429,"title":"Too Many Requests"}',
   ])("leaves a transient failure to its retry advice: %s", (details) => {

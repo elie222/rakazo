@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { ChatMovedError, ensureMemberThread, isPrivateBot } from "@rakazo/db";
+import { ChatMovedError, ensureMemberThread, isOwnerRole, isPrivateBot } from "@rakazo/db";
 
 /**
  * The chat a person's own outside messages reach on their bot: its shared chat, or their own
@@ -60,8 +60,10 @@ async function matchesBotChat(
 ): Promise<boolean> {
   // Hold the bot row FOR SHARE (after sendUserMessage's thread lock, matching assertBotIdleForModeSwitch's
   // thread -> bot lock order) so a concurrent mode switch cannot commit between check and write.
-  const [bot] = await tx.$queryRaw<Array<{ conversationMode: string; userId: string }>>`
-    SELECT "conversationMode", "userId" FROM bots
+  const [bot] = await tx.$queryRaw<
+    Array<{ conversationMode: string; userId: string; access?: string | null }>
+  >`
+    SELECT "conversationMode", "userId", "access" FROM bots
     WHERE id = ${target.botId} AND "spaceId" = ${target.spaceId}
     FOR SHARE`;
   if (!bot) return false;
@@ -82,9 +84,21 @@ async function matchesBotChat(
     return false;
   const member = await tx.spaceMember.findFirst({
     where: { spaceId: target.spaceId, userId: target.userId },
-    select: { id: true },
+    select: { id: true, role: true },
   });
-  return member !== null;
+  if (!member) return false;
+  if (
+    bot.access === "selected" &&
+    bot.userId !== target.userId &&
+    !isOwnerRole(member.role ?? "")
+  ) {
+    const [allowed] = await tx.$queryRaw<Array<{ botId: string }>>`
+      SELECT "botId" FROM "bot_members"
+      WHERE "botId" = ${target.botId} AND "spaceId" = ${target.spaceId} AND "userId" = ${target.userId}
+      LIMIT 1`;
+    if (!allowed) return false;
+  }
+  return true;
 }
 
 export async function isOwnerChat(tx: ChatTx, target: BotChatTarget): Promise<boolean> {

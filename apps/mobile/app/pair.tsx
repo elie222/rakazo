@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { parsePhonePairingParams, parsePhonePairingUrl } from "@rakazo/contracts";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { CommonActions } from "expo-router/react-navigation";
 import { useContext, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -8,8 +9,10 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
 import { displaySavedServer } from "../lib/api/endpoint";
 import { errorText } from "../lib/api/user-error";
+import { pairedSessionStack, pairingBlockedByEditor } from "../lib/auth/auth-routing";
 import { pairWithDesktopServer } from "../lib/auth/phone-pairing";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
+import { hasIncomingShare } from "../lib/composer/incoming-share";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { announceToScreenReader } from "../lib/native/announce";
 import { useMobileTokens } from "../lib/native/native";
@@ -32,6 +35,7 @@ export default function PairScreen() {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const router = useRouter();
+  const navigation = useNavigation();
   const params = useLocalSearchParams<{ server?: string | string[]; code?: string | string[] }>();
   const linkServer = singleParam(params.server);
   const linkCode = singleParam(params.code);
@@ -79,6 +83,12 @@ export default function PairScreen() {
   const connect = useSave({
     save: async (target: { server: string; code: string }) => {
       setError(null);
+      const current = navigation.getState();
+      if (!current) return false;
+      if (pairingBlockedByEditor(current)) {
+        fail(t`Cancel pairing, finish your edits, then open the pairing link again.`);
+        return false;
+      }
       if (!(await confirmUnsentSendLoss("server-switch"))) {
         return false;
       }
@@ -99,8 +109,12 @@ export default function PairScreen() {
         if (pairingAbort.current === controller) pairingAbort.current = null;
       }
       if (!active.current) return;
-      active.current = false;
-      router.replace("/");
+      const stack = navigation.getState();
+      if (!stack) return;
+      navigation.dispatch({
+        ...CommonActions.reset(pairedSessionStack(stack, hasIncomingShare())),
+        target: stack.key,
+      });
     },
   });
   const busy = connect.pending;
@@ -132,32 +146,42 @@ export default function PairScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {!fromLink ? (
-            <TextInput
-              testID="pairing-link-input"
-              accessibilityLabel={t`Pairing link`}
-              autoCapitalize="none"
-              autoComplete="off"
-              autoCorrect={false}
-              editable={!busy}
-              onChangeText={(value) => {
-                setPastedLink(value);
-                setError(null);
-              }}
-              onSubmitEditing={() => {
-                if (parsed?.ok) connect.run({ server: parsed.server, code: parsed.code });
-              }}
-              placeholder="rakazo://pair?…"
-              placeholderTextColor={tokens.mutedForeground}
-              returnKeyType="go"
-              style={{
-                backgroundColor: tokens.muted,
-                borderRadius: 13,
-                padding: 16,
-                color: tokens.foreground,
-                fontSize: 16,
-              }}
-              value={pastedLink}
-            />
+            <>
+              <View style={{ gap: 8 }}>
+                <Text style={{ color: tokens.mutedForeground, fontSize: 14, lineHeight: 20 }}>
+                  {t`Pairing is for Rakazo running on your computer. For a separate server, enter its address on the Server screen.`}
+                </Text>
+                <Text style={{ color: tokens.mutedForeground, fontSize: 14, lineHeight: 20 }}>
+                  {t`On your computer, open Settings → Computers & phones. Turn on Phone access and choose Pair phone. Scan the QR code with your camera or paste the link below.`}
+                </Text>
+              </View>
+              <TextInput
+                testID="pairing-link-input"
+                accessibilityLabel={t`Pairing link`}
+                autoCapitalize="none"
+                autoComplete="off"
+                autoCorrect={false}
+                editable={!busy}
+                onChangeText={(value) => {
+                  setPastedLink(value);
+                  setError(null);
+                }}
+                onSubmitEditing={() => {
+                  if (parsed?.ok) connect.run({ server: parsed.server, code: parsed.code });
+                }}
+                placeholder="rakazo://pair?…"
+                placeholderTextColor={tokens.mutedForeground}
+                returnKeyType="go"
+                style={{
+                  backgroundColor: tokens.muted,
+                  borderRadius: 13,
+                  padding: 16,
+                  color: tokens.foreground,
+                  fontSize: 16,
+                }}
+                value={pastedLink}
+              />
+            </>
           ) : null}
 
           {parsed?.ok ? (

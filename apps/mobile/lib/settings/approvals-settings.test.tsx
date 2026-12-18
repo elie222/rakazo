@@ -39,6 +39,7 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -72,6 +73,10 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => true }));
 vi.mock("react-native", () => ({
+  Platform: {
+    OS: "ios",
+    select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+  },
   ScrollView: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: element("p"),
@@ -164,6 +169,7 @@ vi.mock("../../components/settings/settings-group", () => ({
       },
       title,
     ),
+  useStackedSettings: () => false,
 }));
 
 let root: Root;

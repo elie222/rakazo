@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
-import { MessageBlock, MessageRole } from "./message-blocks.js";
+import { MessageBlock, MessageRole, ProductItemSchema } from "./message-blocks.js";
 
 /** The person who wrote a user message, when known. */
 export const MessageAuthorSchema = z.object({ id: Id, name: z.string() });
@@ -67,6 +67,15 @@ export const PinnedMessageSchema = z.object({
   image: z.literal(true).optional(),
 });
 export type PinnedMessage = z.infer<typeof PinnedMessageSchema>;
+
+/** A product card item someone added to the chat's cart, named by its card and position. */
+export const CartItemSchema = z.object({
+  entryId: Id,
+  messageId: Id,
+  index: z.number().int().nonnegative(),
+  item: ProductItemSchema,
+});
+export type CartItem = z.infer<typeof CartItemSchema>;
 
 export function canReactToThreadMessage(message: Pick<ThreadMessage, "id" | "blocks">): boolean {
   return (

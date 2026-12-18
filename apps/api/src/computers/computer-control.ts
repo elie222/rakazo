@@ -9,16 +9,20 @@ import {
   ComputerBusyError,
   clearInactiveUserComputerControl,
   controlLeaseExpiresAt,
+  endTeachingWithLease,
   enqueueTakeoverContinuation,
   expireComputerControl,
   hasActiveComputerControl,
   hasComputerRepairConflict,
   holdsUserControl,
   isSandboxGoneError,
+  isSandboxPausedError,
   memberComputerFor,
+  RemoteDiskAgentHomeStore,
   releaseComputerControlLease,
   releaseComputerExecutionLease,
   replaceComputer,
+  revokeOnResume,
   sandboxKindCapabilities,
   scheduleComputerControlExpiry,
   scheduleComputerSleep,
@@ -26,7 +30,14 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, ClientError, RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  ClientError,
+  computerUsingRuns,
+  controlAfterPause,
+  RELEASED_CONTROL,
+  stoppedComputer,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createRepos,
@@ -77,7 +88,7 @@ export async function acquireBootLease(
   }
 }
 
-async function liveBotLeaseHolder(
+export async function liveBotLeaseHolder(
   prisma: PrismaClient,
   input: { computerId: string; botId: string },
 ): Promise<{ lease: ComputerExecutionLease; status: string } | null> {
@@ -86,7 +97,10 @@ async function liveBotLeaseHolder(
     select: { runId: true, fence: true, expiresAt: true },
   });
   if (!lease || lease.expiresAt.getTime() <= Date.now()) return null;
-  const run = await prisma.run.findUnique({ where: { id: lease.runId }, select: { status: true } });
+  const run = await prisma.run.findUnique({
+    where: { id: lease.runId, botId: input.botId },
+    select: { status: true },
+  });
   if (!run) return null;
   return {
     lease: {
@@ -156,7 +170,10 @@ export async function computerStatus(
   ]);
   const status = toComputerStatus(botId, computer, work, shared, actor.userId);
   const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
-  const revokePending = bot.computer?.controlLeaseId && status.controlHolder !== "user";
+  const revokePending =
+    bot.computer?.controlLeaseId &&
+    status.controlHolder !== "user" &&
+    !revokeOnResume(bot.computer);
   return repairWork || otherBotControls || revokePending
     ? { ...status, repairBlocked: true }
     : status;
@@ -433,25 +450,58 @@ export async function computerScreenContext(
   return { ...context, screenLeaseId: screenLeaseIdForRun(lease, lease.runId) };
 }
 
-/**
- * The provider killed this sandbox (idle timeout) while the row still says running. Clear the
- * dead ref so the UI offers a boot instead of 500ing, and rethrow anything else. Leave any
- * active control lease alone: expireComputerControl owns that release (provider screen-control,
- * events, takeover continuation).
- */
-export async function clearGoneSandbox(
+/** A paused guest retains its disk and spent lease until resume can finish teardown. */
+export async function recordUnavailableSandbox(
   deps: RouterDeps,
-  computer: { id: string; providerRef: string | null; runningSince?: Date | null },
+  computer: {
+    id: string;
+    homeKey: string;
+    providerRef: string | null;
+    runningSince?: Date | null;
+    spaceId: string;
+    controlLeaseId: string | null;
+    updatedAt: Date;
+  },
   error: unknown,
-): Promise<null> {
+): Promise<"recorded" | "stale"> {
+  if (isSandboxPausedError(error)) {
+    // A mounted guest must keep its credentials until it can flush.
+    const token =
+      deps.home instanceof RemoteDiskAgentHomeStore
+        ? (await deps.home.loadDisk(computer.homeKey))?.mountTokenId
+        : null;
+    const paused = await deps.prisma.computer.updateMany({
+      where: {
+        id: computer.id,
+        providerRef: computer.providerRef,
+        state: "running",
+        maintenanceId: null,
+        // Mount registration preserves the lifecycle stamp.
+        homeDiskMountTokenId: token ?? null,
+        controlLeaseId: computer.controlLeaseId,
+        updatedAt: computer.updatedAt,
+      },
+      // The token sweep excludes retained guests. Resume can reuse the mount and flush it.
+      data: {
+        state: "suspended",
+        runningSince: null,
+        ...controlAfterPause(computer.controlLeaseId),
+      },
+    });
+    if (!paused.count) return "stale";
+    await recordComputerRunEnd(deps.prisma, computer, "gone");
+    await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
+    return "recorded";
+  }
   if (!isSandboxGoneError(error)) throw error;
   getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
   const cleared = await deps.prisma.computer.updateMany({
     where: { id: computer.id, providerRef: computer.providerRef },
     data: stoppedComputer({ machine: "gone", control: "keep" }),
   });
-  if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
-  return null;
+  if (!cleared.count) return "stale";
+  await recordComputerRunEnd(deps.prisma, computer, "gone");
+  return "recorded";
 }
 
 export async function keepComputerAwake(deps: RouterDeps, computerId: string) {
@@ -575,4 +625,23 @@ export async function takeComputerControl(
   }
   scheduleComputerSleep(deps.jobs, computerId);
   return { leaseId, expiresAt: expiresAt.toISOString() };
+}
+
+/** The first active run of another bot using this computer, when there is one. */
+export async function otherActiveRunOnComputer(
+  prisma: PrismaClient,
+  computerId: string,
+  exceptBotId: string,
+) {
+  return prisma.run.findFirst({
+    where: {
+      botId: { not: exceptBotId },
+      status: { in: [...ACTIVE_RUN_STATUSES] },
+      bot: { computerId },
+      // A private chat's run works on its member's own computer, never a shared one.
+      thread: { memberUserId: null },
+      ...computerUsingRuns(),
+    },
+    select: { id: true },
+  });
 }

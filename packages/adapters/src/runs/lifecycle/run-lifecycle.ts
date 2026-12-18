@@ -9,6 +9,7 @@ import {
   assertTransition,
   BACKGROUND_HELPER_TRIGGER,
   displayName,
+  isConversationalRun,
   isTerminal,
   nextFence,
   PERSON_RUN_TRIGGERS,
@@ -38,6 +39,7 @@ import {
 } from "../../computers/computer-lifecycle.js";
 import { withComputerScreenAvailability } from "../../computers/screens/computer-screens.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
+import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import {
@@ -122,6 +124,7 @@ export async function failRunBeforeTurn(
   botName: string,
   lease: { attemptId: string; workerId: string; fence: number },
   message: string,
+  options?: { pauseRoutineOnRepeat?: boolean },
 ): Promise<boolean> {
   const failed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
@@ -137,6 +140,14 @@ export async function failRunBeforeTurn(
   });
   if (!failed) return false;
   await enqueueSteeringContinuation(deps, failed.continuationRunId);
+  if (options?.pauseRoutineOnRepeat && run.trigger === "routine" && run.routineId) {
+    await pauseRoutineAfterRepeatedFailures(deps, {
+      routineId: run.routineId,
+      userId: run.userId,
+      spaceId: run.spaceId,
+      botId: run.botId,
+    });
+  }
   if (run.trigger === "bot_message") {
     await returnBotMessageOutcome(
       deps,
@@ -483,14 +494,8 @@ export async function claimRun(
   const current = await deps.prisma.run.findUniqueOrThrow({
     where: { id: run.id },
   });
-  if (
-    current.status === "queued" ||
-    current.status === "leased" ||
-    current.status === "waiting_input" ||
-    current.status === "waiting_takeover"
-  ) {
-    assertTransition(current.status as RunStatus, "running");
-  }
+  if (current.status !== "leased") return undefined;
+  assertTransition(current.status as RunStatus, "running");
   const started = await deps.prisma.run.updateMany({
     where: {
       id: run.id,
@@ -589,6 +594,7 @@ export async function retryRunSetup(
       bot?.name ?? "",
       { attemptId: attempt.id, workerId, fence },
       setupMessage,
+      { pauseRoutineOnRepeat: diskTooLarge || recoveryRequired },
     );
     return;
   }
@@ -669,7 +675,11 @@ export async function finishRunAttempt(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
-    if (run.trigger === "routine" && computerLease && computerUse.screenRelease?.computer.started) {
+    if (
+      !isConversationalRun(run.trigger) &&
+      computerLease &&
+      computerUse.screenRelease?.computer.started
+    ) {
       scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
     }
     // A stopping process requeues this run instead, and a run handed back after a database

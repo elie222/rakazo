@@ -12,6 +12,9 @@ export function inboundRoutineBlock(routine: InboundRoutine): string {
   return `Run routine "${routine.name}":\n${routine.prompt.trim()}`;
 }
 
+/** The tag that fences an inbound delivery's untrusted payload, as escaped JSON, in its task prompt. */
+export const INBOUND_PAYLOAD_TAG = "untrusted_delivery_payload";
+
 /**
  * The prompts of the routines an inbound task starts with. Those blocks come first and the
  * untrusted payload after them, and each must match one of `routines` exactly, so text in the
