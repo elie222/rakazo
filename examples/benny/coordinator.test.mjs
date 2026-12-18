@@ -14,19 +14,19 @@ const report = {
   receipt: "sent-1",
   body: "[benny:bug]",
 };
-const thread = () => ({
+const thread = (currentReport = report) => ({
   complete: true,
-  root: report.root,
-  author: report.sender,
-  text: report.text,
+  root: currentReport.root,
+  author: currentReport.sender,
+  text: currentReport.text,
   changed: false,
   replies: [
     {
       trusted: true,
       changed: false,
-      root: report.root,
-      receipt: report.receipt,
-      text: report.body,
+      root: currentReport.root,
+      receipt: currentReport.receipt,
+      text: currentReport.body,
     },
   ],
 });
@@ -139,6 +139,105 @@ test("support verdict stops even if a worker is mapped", async (t) => {
     "stop",
   );
   assert.equal(o.calls.length, 0);
+});
+
+test("a local rule runs its fixed fixture once per newly worded report", async (t) => {
+  const options = setup(t);
+  const matchedTexts = [];
+  const fixtures = [
+    { ...options.fixture, verdict: "[benny:performance]", matches: () => false },
+    {
+      ...options.fixture,
+      matches(text) {
+        matchedTexts.push(text);
+        return text.startsWith("@bot ") && text.endsWith("fare is doubled");
+      },
+    },
+  ];
+
+  for (const location of ["dock", "terminal"]) {
+    const unseen = {
+      ...report,
+      root: location,
+      receipt: `sent-${location}`,
+      text: `@bot At the ${location}, the fare is doubled`,
+    };
+    const delivery = { ...options, fixtures, report: unseen, readThread: async () => thread(unseen) };
+    const results = await Promise.all([reconcile(delivery), reconcile(delivery)]);
+    assert.deepEqual(results.sort(), ["busy", "verified"]);
+    assert.equal(await reconcile(delivery), "duplicate");
+    assert.equal(
+      await reconcile({ ...delivery, report: { ...unseen, text: unseen.text + "!" } }),
+      "conflict",
+    );
+  }
+  assert.deepEqual(matchedTexts, [
+    "@bot At the dock, the fare is doubled",
+    "@bot At the terminal, the fare is doubled",
+  ]);
+  assert.deepEqual(options.calls, [[], []]);
+});
+
+test("rules are never evaluated for untrusted or stopped threads", async (t) => {
+  const checkedTexts = [];
+  for (const body of ["[benny:bug]", "[benny:other]"]) {
+    const options = setup(t);
+    const delivered = { ...report, body };
+    const snapshot = thread(delivered);
+    snapshot.replies[0].trusted = body === "[benny:other]";
+    const state = await reconcile({
+      ...options,
+      report: delivered,
+      readThread: async () => snapshot,
+      fixtures: [{ ...options.fixture, matches: (text) => checkedTexts.push(text) > 0 }],
+    });
+    assert.equal(state, body === "[benny:other]" ? "stop" : "hold");
+    assert.deepEqual(options.calls, []);
+  }
+  assert.deepEqual(checkedTexts, []);
+});
+
+test("a missing, ambiguous, or invalid rule holds without running a fixture", async (t) => {
+  const matching = { matches: () => true, verdict: report.body };
+  const performance = { ...matching, verdict: "[benny:performance]" };
+  const fail = () => {
+    throw Error("fixture rule");
+  };
+  for (const [description, rules] of [
+    ["no match", [{ ...matching, matches: () => false }]],
+    ["two matches for one verdict", [matching, matching]],
+    ["two matches across verdicts", [matching, performance]],
+    ["one match for a different verdict", [performance]],
+    ["malformed rule", [matching, { verdict: report.body }]],
+    ["nonboolean result", [matching, { ...matching, matches: () => 0 }]],
+    ["async result", [{ ...matching, matches: async () => true }]],
+    ["throwing rule", [matching, { ...matching, matches: fail }]],
+    ["rejected async result", [{ ...matching, matches: async () => fail() }]],
+  ]) {
+    await t.test(description, async (t) => {
+      const options = setup(t);
+      const fixtures = rules.map((rule) => ({ reproduce: options.fixture.reproduce, ...rule }));
+      const delivery = { ...options, fixtures };
+      assert.equal(await reconcile(delivery), "hold");
+      assert.equal(await reconcile(delivery), "duplicate");
+      assert.deepEqual(options.calls, []);
+    });
+  }
+});
+
+test("a matching rule still requires an unchanged thread after the fixture runs", async (t) => {
+  const options = setup(t);
+  const state = await reconcile({
+    ...options,
+    fixtures: [{ ...options.fixture, matches: () => true }],
+    readThread: async () => {
+      const snapshot = thread();
+      if (options.calls.length) snapshot.replies.push({ text: "I will fix it" });
+      return snapshot;
+    },
+  });
+  assert.equal(state, "hold");
+  assert.deepEqual(options.calls, [[]]);
 });
 
 test("a late human claim or failed evidence check cannot produce verified proof", async (t) => {

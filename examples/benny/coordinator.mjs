@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
+const reproductionVerdicts = new Set(["[benny:bug]", "[benny:performance]"]);
+
 export function digest(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
@@ -53,8 +55,30 @@ function decision(report, snapshot) {
   )
     return "hold";
   if (reply.text === "[benny:other]") return "stop";
-  if (reply.text === "[benny:bug]" || reply.text === "[benny:performance]") return "reproduce";
+  if (reproductionVerdicts.has(reply.text)) return "reproduce";
   return "hold";
+}
+
+function selectFixture(fixtures, text) {
+  if (!Array.isArray(fixtures)) return fixtures.get(digest(text));
+  let fixture;
+  for (const rule of fixtures) {
+    if (
+      typeof rule?.matches !== "function" ||
+      typeof rule.reproduce !== "function" ||
+      !reproductionVerdicts.has(rule.verdict)
+    )
+      return;
+    const matched = rule.matches(text);
+    if (typeof matched !== "boolean") {
+      Promise.resolve(matched).catch(() => {});
+      return;
+    }
+    if (!matched) continue;
+    if (fixture) return;
+    fixture = rule;
+  }
+  return fixture;
 }
 
 export async function reconcile({
@@ -82,17 +106,16 @@ export async function reconcile({
   if (prior && prior.state !== "running") return "duplicate";
   if (prior && prior.expires > now()) return "busy";
 
-  const fixture = fixtures.get(digest(report.text));
   const action = decision(report, await readThread(report.root));
   if (signal?.aborted) return "cancelled";
   const finish = journal.claim(id, binding, now());
   if (!finish) return "busy";
   const commit = (state, proof) => (finish(state, proof, now()) ? state : "stale");
   if (action !== "reproduce") return commit(action);
-  if (!fixture || fixture.verdict !== report.body) return commit("hold");
 
-  // The worker gets no report, credentials, paths, or commands from chat.
   try {
+    const fixture = selectFixture(fixtures, report.text);
+    if (!fixture || fixture.verdict !== report.body) return commit("hold");
     const proof = await fixture.reproduce();
     if (
       proof?.verified !== true ||
