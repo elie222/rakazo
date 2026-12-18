@@ -13,20 +13,20 @@ import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
-  composerDraftKey,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
+  productOffset,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
-import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
 import { memo, Suspense, use, useCallback, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
+import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
 import { AskCard } from "../../../components/messages/AskCard";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
@@ -49,7 +49,6 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
-import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -73,8 +72,11 @@ import {
   McpApprovalCard,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
-import { ProductsBlockView } from "./products-block";
 import { RoutineEventRow } from "./routine-event-row";
+
+const ProductMessage = lazyComponent(() =>
+  import("./product-message").then((module) => module.ProductMessage),
+);
 
 const McpAppCard = lazyComponent(() =>
   import("../../../components/messages/McpAppCard").then((module) => module.McpAppCard),
@@ -242,7 +244,7 @@ export const MessageView = memo(function MessageView({
   const author = message.role === "user" ? otherAuthor(message.author, meId) : undefined;
   const speakerBot = message.botId ? peerBot?.(message.botId) : undefined;
   const quoteWells = message.replyQuotes?.length ? (
-    <QuoteWells quotes={message.replyQuotes} own={!author} onJump={onJumpToMessage} />
+    <QuoteWells quotes={message.replyQuotes} onJump={onJumpToMessage} />
   ) : null;
   const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
   const pointMark = pointPanel ? <pointPanel.Mark blocks={blocks} /> : null;
@@ -310,7 +312,7 @@ export const MessageView = memo(function MessageView({
             <div
               data-testid="message-user-bubble"
               className={cn(
-                "max-w-full rounded-2xl p-2 text-body-lg",
+                "max-w-full rounded-2xl px-4 py-2.5 text-body-lg",
                 author ? "bg-muted text-foreground/90" : "bg-chat-user text-chat-user-foreground",
               )}
             >
@@ -593,17 +595,20 @@ export const MessageView = memo(function MessageView({
               />
             );
           }
-          if (block.kind === "products")
+          if (block.kind === "products") {
             return (
-              <ProductsBlockView
-                key={i}
-                items={block.items}
-                onNotifyRestock={(item) => {
-                  const text = restockNotifyText(item);
-                  if (text) offerComposerText(composerDraftKey(artifactTarget), text);
-                }}
-              />
+              <ErrorBoundary key={i} fallback={<SectionLoadFailed />}>
+                <Suspense fallback={null}>
+                  <ProductMessage
+                    messageId={message.id}
+                    items={block.items}
+                    offset={productOffset(blocks, i)}
+                    target={artifactTarget}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             );
+          }
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">

@@ -173,6 +173,7 @@ export const SpaceChangeKind = z.enum([
   "preferences",
   "memory",
   "messagePins",
+  "cart",
   "integrations",
   "integrationInventory",
   "vault",

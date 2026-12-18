@@ -300,6 +300,8 @@ export function needsThreadSnapshotAfterEvent(event: {
   return (
     isRunTerminalEvent(event) ||
     event.type === "run.waiting_input" ||
+    // Without the saved message sequence a live post cannot advance the reader's position.
+    (event.type === "thread.message.created" && typeof event.payload?.seq !== "number") ||
     (event.type === "thread.meta" && event.payload?.retryQueued === true)
   );
 }

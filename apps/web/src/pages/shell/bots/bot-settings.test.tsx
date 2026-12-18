@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLabs } from "../../../lib/bootstrap";
 import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 
+const updateSpeech = vi.fn(async (_input: unknown) => ({}));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     // No earlier versions of the computer's files to restore.
@@ -37,6 +38,7 @@ vi.mock("../../../lib/query/rpc", () => {
       browserEgress: vi.fn(async () => ({ available: false, setting: null })),
       emailAddress: vi.fn(async () => null),
       get: vi.fn(async () => bot),
+      update: (input: unknown) => updateSpeech(input),
     },
   };
   return {
@@ -206,22 +208,36 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
   await act(flush);
 }
 
-describe("BotSettings rarely changed settings", () => {
-  const rows = [
-    "-auto-speak",
-    "-daily-check-ins",
-    "-cross-space",
-    "-fleet-management",
-    "-brief-updates",
-  ];
+it("changes meeting speech independently without overwriting the other audience", async () => {
+  const { rpc } = await import("../../../lib/query/rpc");
+  vi.mocked(rpc.bots.get).mockResolvedValueOnce({
+    ...bot,
+    meetingVoiceAvailable: true,
+    speakInInternalMeetings: true,
+    speakInExternalMeetings: false,
+  });
+  await renderSettings(async () => undefined);
+  const external = container.querySelector<HTMLButtonElement>('[id$="-external-speech"]');
+  expect(container.querySelector('[id$="-internal-speech"]')?.getAttribute("aria-checked")).toBe(
+    "true",
+  );
+  expect(external?.getAttribute("aria-checked")).toBe("false");
+  await act(async () => external?.click());
+  expect(updateSpeech).toHaveBeenCalledWith({ botId: bot.id, speakInExternalMeetings: true });
+});
 
-  it("hides them while the bot keeps the defaults", async () => {
-    await renderSettings(
-      vi.fn(async () => undefined),
-      { ...bot, disabledBuiltinTools: [] },
-    );
+describe("BotSettings rarely changed settings", () => {
+  const rows = ["-auto-speak", "-daily-check-ins", "-cross-space", "-brief-updates"];
+
+  it("hides retired rows at defaults and lets the user turn off bot management", async () => {
+    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
+    await renderSettings(onSave, { ...bot, disabledBuiltinTools: [] });
     for (const row of rows) expect(container.querySelector(`[id$="${row}"]`)).toBeNull();
     expect(container.querySelector('[data-testid="bot-settings-tools"]')).toBeNull();
+    const toggle = container.querySelector<HTMLButtonElement>('button[id$="-fleet-management"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle.click());
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fleetManagement: false });
   });
 
   it("shows each one the bot has changed, and keeps it after it is put back", async () => {

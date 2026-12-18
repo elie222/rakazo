@@ -1,5 +1,5 @@
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { localDayOfIso, parseLocalDate } from "@rakazo/core";
+import { localDateKey, localDayOfIso, parseLocalDate } from "@rakazo/core";
 
 export function collectionRecordTitle(
   fields: readonly CollectionField[],
@@ -62,60 +62,4 @@ export function fieldDateKey(value: string): string | null {
   if (day) return day;
   const date = parseLocalDate(value);
   return date ? localDateKey(date) : null;
-}
-
-export function startOfDayLocal(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
-export function addDaysLocal(date: Date, days: number): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
-}
-
-export function localDateKey(date: Date): string {
-  const y = String(date.getFullYear()).padStart(4, "0");
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-export function monthGridDays(anchor: Date): Date[] {
-  const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
-  const offset = first.getDay();
-  const start = addDaysLocal(first, -offset);
-  return Array.from({ length: 42 }, (_, index) => addDaysLocal(start, index));
-}
-
-/** The last day an entry covers. An end at midnight is exclusive: the entry ended the day before. */
-export function entryLastDay(startsAt: string, endsAt: string | null): Date {
-  const startDay = startOfDayLocal(new Date(startsAt));
-  if (!endsAt) return startDay;
-  const endDate = new Date(endsAt);
-  const endDay = startOfDayLocal(endDate);
-  const lastDay = endDate.getTime() === endDay.getTime() ? addDaysLocal(endDay, -1) : endDay;
-  return lastDay.getTime() > startDay.getTime() ? lastDay : startDay;
-}
-
-export function entryDayKeys(
-  startsAt: string,
-  endsAt: string | null,
-  rangeDays: readonly Date[],
-): string[] {
-  if (rangeDays.length === 0) return [];
-  const startDate = new Date(startsAt);
-  if (Number.isNaN(startDate.getTime())) return [];
-  const startDay = startOfDayLocal(startDate);
-  const lastDay = entryLastDay(startsAt, endsAt);
-
-  const rangeStart = startOfDayLocal(rangeDays[0]!);
-  const rangeEnd = startOfDayLocal(rangeDays[rangeDays.length - 1]!);
-  const from = startDay.getTime() < rangeStart.getTime() ? rangeStart : startDay;
-  const to = lastDay.getTime() > rangeEnd.getTime() ? rangeEnd : lastDay;
-  if (from.getTime() > to.getTime()) return [];
-
-  const keys: string[] = [];
-  for (let day = from; day.getTime() <= to.getTime(); day = addDaysLocal(day, 1)) {
-    keys.push(localDateKey(day));
-  }
-  return keys;
 }

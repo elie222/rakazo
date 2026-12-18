@@ -74,6 +74,21 @@ export const TR_MESSAGES: Record<string, string> = {
     "Siz konuşurken ses hizmeti sağlayıcınızın {app} uygulamasının içeriğini okumasına ve uygulamayı kontrol etmesine izin verilsin mi?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Sağlayıcı sesinizi ve penceredeki metni alır. Ayrıca uygulama penceresinin tamamının görüntülerini görebilir.",
+  "Allow and start Live": "İzin ver ve Live’ı başlat",
+  "Allow {provider} to control apps when you start Live?":
+    "Live’ı başlattığınızda {provider} uygulamaları kontrol edebilsin mi?",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live, {app} ile başlar ve uygulamalar arasında geçiş yapabilir. {provider} sesinizi, pencerelerdeki metinleri ve uygulama pencerelerinin görüntülerini alır. Bu izin, bu cihazdaki sonraki Live oturumları için de geçerlidir. Bu izni Canlı kontrol ayarlarından kaldırabilirsiniz.",
+  "your voice provider": "ses sağlayıcınız",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} sesinizi alır, Live’dan açmasını istediğiniz uygulamaların içeriğini okuyabilir, bu uygulamaları kontrol edebilir ve pencerelerinin görüntülerini görebilir. Bu izni Canlı kontrol ayarlarından kaldırabilirsiniz.",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} komutlarınızı metin olarak alır, uygulamaların içeriğini okuyabilir, uygulamaları kontrol edebilir ve pencerelerinin görüntülerini görebilir. Yerel ses dökümünü kapatmadığınız sürece sesiniz bu Mac’te kalır. Bu izni Canlı kontrol ayarlarından kaldırabilirsiniz.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Ses sağlayıcınızın bu oturumda {app} ile başlayarak geçiş yaptığınız uygulamaları okumasına ve kontrol etmesine izin verilsin mi?",
+  "Live control": "Canlı kontrol",
+  "Click the app you want to control by voice.":
+    "Sesinizle kontrol etmek istediğiniz uygulamaya tıklayın.",
   "Start live control": "Canlı kontrolü başlat",
   "Allow local computer access?": "Yerel bilgisayara erişime izin verilsin mi?",
   "Allow bots to use this computer?": "Botların bu bilgisayarı kullanmasına izin verilsin mi?",

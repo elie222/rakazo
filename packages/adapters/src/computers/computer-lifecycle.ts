@@ -57,7 +57,10 @@ import {
   restoreComputerWorkspace,
 } from "./computer-workspace.js";
 import { blockedHostSwitch, resolveComputerStartCapacity } from "./local-computer-capacity.js";
-import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
+import {
+  assertComputerStartAllowance,
+  sandboxAllowanceUsedUp,
+} from "./sandbox/sandbox-allowance.js";
 import {
   isSandboxDamagedError,
   isSandboxPausedError,
@@ -275,18 +278,7 @@ export async function provisionComputer(
     }
   }
 
-  // A computer that bills starts only while its organization has allowance left this period.
-  const offeredKind = await deps.sandbox.provisionKind?.(existing.homeKey);
-  const startKind = offeredKind ?? existing.kind;
-  const ownConnection = (await deps.sandbox.ownConnection?.(existing.homeKey)) ?? false;
-  if (
-    await sandboxAllowanceUsedUp(deps, {
-      spaceId: existing.spaceId,
-      kind: startKind,
-      ownConnection,
-    })
-  )
-    throw new SandboxAllowanceUsedError();
+  const ownConnection = await assertComputerStartAllowance(deps, existing);
 
   // If we first observe abandoned "booting", remember that stamp before waiting. A concurrent
   // reclaim bumps updatedAt while state stays "booting"; fencing the claim on the pre-wait
@@ -361,7 +353,7 @@ export async function provisionComputer(
     Boolean(existing.providerRef) &&
     (existing.state === "running" || existing.state === "suspending");
   // Providers that choose their kind at provision time may differ from the stored kind.
-  // Offered kind is already read for the allowance check above.
+  const offeredKind = await deps.sandbox.provisionKind?.(existing.homeKey);
   const { provisionKind, local } = await resolveComputerStartCapacity(deps, existing, offeredKind);
   const blocked = blockedHostSwitch(deps, existing, provisionKind);
   if (blocked && existing.state !== "booting") throw blocked.error;

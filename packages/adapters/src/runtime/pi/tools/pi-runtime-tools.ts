@@ -288,6 +288,8 @@ function toAgentTool(
           ...(typeof raw.detail === "string" && raw.detail
             ? { detail: redactedAskUserDetail(raw.detail, host.request.secrets) }
             : {}),
+          // Opted in by the bot: only a literal true renders the detail as Markdown.
+          ...(raw.detail_markdown === true ? { detail_markdown: true as const } : {}),
           // Keep a missing/invalid options value as-is so schema minItems can reject it;
           // coercing to [] would look like a valid empty list upstream.
           options,
@@ -495,6 +497,7 @@ function toAgentTool(
                   ...(typeof args.detail === "string" && args.detail
                     ? { detail: args.detail }
                     : {}),
+                  ...(args.detail_markdown === true ? { detailMarkdown: true as const } : {}),
                   actions: options.map((label, index) => ({
                     id: `choice-${index + 1}`,
                     label,
@@ -575,17 +578,18 @@ function toAgentTool(
                   toolResultError(agentResult ? result : { details: result }) === undefined
                     ? host.toolResultRecovery
                     : undefined;
-                const offerRecovery =
-                  recovery &&
-                  ((text: string, shortening: boolean) => {
-                    recovery.offer(toolCallId, text);
-                    return shortening ? recovery.notice(toolCallId, text) : undefined;
-                  });
+                const handling = host.scriptExecution
+                  ? "script"
+                  : recovery &&
+                    ((text: string, shortening: boolean) => {
+                      recovery.offer(toolCallId, text);
+                      return shortening ? recovery.notice(toolCallId, text) : undefined;
+                    });
                 if (agentResult) {
                   if (isToolPauseResult(result)) pauseForResume(host);
                   return keepToolResultWhole(tool.name, args)
                     ? result
-                    : boundAgentToolResult(result, offerRecovery);
+                    : boundAgentToolResult(result, handling);
                 }
                 const lifted = liftMcpResultImages(result);
                 return {
@@ -598,7 +602,7 @@ function toAgentTool(
                         tool.name,
                         args,
                         host.request.verbatimMcpServers,
-                        offerRecovery,
+                        handling,
                       ),
                     },
                     ...lifted.images,

@@ -579,7 +579,6 @@
   "packages/contracts/src/account/analytics.ts:AnalyticsBillingCustomerId",
   "packages/contracts/src/account/analytics.ts:AnalyticsPlan",
   "packages/contracts/src/account/audit-events.ts:AUDIT_ACTOR_TYPES",
-  "packages/contracts/src/account/audit-events.ts:AUDIT_OUTCOMES",
   "packages/contracts/src/account/audit-events.ts:AuditEventSchema",
   "packages/contracts/src/account/auth.ts:signInProviderSchema",
   "packages/contracts/src/account/security-events.ts:SECURITY_EVENT_TYPES",

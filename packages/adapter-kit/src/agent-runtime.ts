@@ -434,6 +434,7 @@ export type AgentRuntimeEvent =
       executionId?: string;
       text: string;
       detail?: string;
+      detailMarkdown?: true;
       actions?: Array<{ id: string; label: string }>;
     }
   | { type: "takeover"; reason: string; executionId?: string }

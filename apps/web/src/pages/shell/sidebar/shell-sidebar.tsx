@@ -362,8 +362,12 @@ export function ShellSidebar({
                   filtersId={activityFiltersId}
                   onOpenRun={(run) => {
                     setMobileOpen(false);
-                    if (run.groupId) navigate(`/app/g/${run.groupId}`);
-                    else navigate(`/app/${run.botId}`);
+                    const path = run.groupId ? `/app/g/${run.groupId}` : `/app/${run.botId}`;
+                    navigate(
+                      run.waitingMessageId
+                        ? `${path}?m=${encodeURIComponent(run.waitingMessageId)}`
+                        : path,
+                    );
                   }}
                 />
               </Suspense>
@@ -423,7 +427,8 @@ export function ShellSidebar({
             <PasskeyOffer />
             {desktopBridge()?.pointAskSettings?.setup && (
               <Suspense fallback={null}>
-                <PointAskOffer visible={!mini && !onboardingVisible} />
+                {/* Pause the sidebar promotion while keeping shortcut setup resumable. */}
+                <PointAskOffer visible={false} />
               </Suspense>
             )}
             {changelog && !mini && !onboardingVisible ? (

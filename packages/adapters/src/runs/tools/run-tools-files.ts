@@ -447,6 +447,30 @@ function percentDecodings(value: string): string[] {
 const MAX_PRODUCT_URL_LENGTH = 2_048;
 const INVISIBLE_TEXT = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
 
+/** Writes a file on the bot's computer, as write_file does, and records it in its Activity. */
+export async function writeRunFile(
+  ctx: RunContext,
+  call: ToolCall,
+  filePath: string,
+  text: string,
+) {
+  const content = new TextEncoder().encode(text);
+  ctx.computer.checkpoint.markDirty();
+  try {
+    await ctx.deps.sandbox.writeFile(
+      await ctx.computer.get("tool", call.name),
+      { path: resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, filePath), content },
+      ctx.context,
+    );
+  } catch (error) {
+    await recordComputerAction(ctx, call, "write_file", filePath, {
+      error: error instanceof Error ? error.message : "could not write file",
+    });
+    throw error;
+  }
+  await recordComputerAction(ctx, call, "write_file", filePath, { bytes: content.byteLength });
+}
+
 /** Workspace files, attachments, plots and generated media. */
 export const fileTools: ToolHandlers = {
   async list_files(ctx, call) {
@@ -470,24 +494,8 @@ export const fileTools: ToolHandlers = {
     );
   },
   async write_file(ctx, call) {
-    const { deps, bot, context } = ctx;
-    const { name, args } = call;
-    const filePath = String(args.path ?? "notes/result.txt");
-    const content = new TextEncoder().encode(textContentArg(args.content, ""));
-    ctx.computer.checkpoint.markDirty();
-    try {
-      await deps.sandbox.writeFile(
-        await ctx.computer.get("tool", name),
-        { path: resolveBotWorkspacePath(ctx.computer.mode, bot.id, filePath), content },
-        context,
-      );
-    } catch (error) {
-      await recordComputerAction(ctx, call, "write_file", filePath, {
-        error: error instanceof Error ? error.message : "could not write file",
-      });
-      throw error;
-    }
-    await recordComputerAction(ctx, call, "write_file", filePath, { bytes: content.byteLength });
+    const filePath = String(call.args.path ?? "notes/result.txt");
+    await writeRunFile(ctx, call, filePath, textContentArg(call.args.content, ""));
     return call.finish({ ok: true, path: filePath });
   },
   generate_image: generateMedia,
@@ -523,18 +531,36 @@ export const fileTools: ToolHandlers = {
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;
     const items = parsed.data.items.map(
-      ({ title, price, badge, store, href, images, rating, reviews, inStock, variant }) => ({
-        title: clean(title),
-        price: clean(price),
-        badge: clean(badge),
-        store: clean(store),
-        href: safeUrl(href),
-        images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
-        rating: safeNumber(rating),
-        reviews: safeNumber(reviews),
+      ({
+        title,
+        price,
+        badge,
+        store,
+        href,
+        orderHref,
+        images,
+        rating,
+        reviews,
         inStock,
-        variant: clean(variant),
-      }),
+        variant,
+      }) => {
+        const order = safeUrl(orderHref);
+        return {
+          title: clean(title),
+          price: clean(price),
+          badge: clean(badge),
+          store: clean(store),
+          // Cards offer to buy a linked item with no order page, so an item already ordered whose
+          // order page is dropped loses its link too rather than offer a second purchase.
+          href: orderHref?.trim() && !order ? undefined : safeUrl(href),
+          orderHref: order,
+          images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
+          rating: safeNumber(rating),
+          reviews: safeNumber(reviews),
+          inStock,
+          variant: clean(variant),
+        };
+      },
     );
     // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),
     // and any whose clean fields still join into a secret in the line text readers show.
