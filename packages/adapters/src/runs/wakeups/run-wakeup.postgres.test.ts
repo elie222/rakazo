@@ -27,6 +27,7 @@ import {
   startNextWaitingRun,
 } from "../lifecycle/run-lifecycle.js";
 import { RunJobPublisher, RunStarter, RunWorkerHost } from "./run-wakeup.js";
+import { resumeQuotaWait } from "./wake-run.js";
 import { GraphileJobPublisher } from "./wakeup.js";
 
 const url = process.env.DATABASE_URL;
@@ -522,6 +523,36 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     } finally {
       pending.resolve();
       await Promise.all(hosts.map((host) => host.stop()));
+    }
+  });
+
+  it("keeps a quota wait through duplicate deliveries until the sender switches models", async () => {
+    const run = await createRun();
+    const starter = new RunStarter(new InMemoryRealtimeFanout());
+    const jobs = new RunJobPublisher(system, background(), starter);
+    const deps = {
+      prisma: system,
+      jobs,
+      events: createThreadEvents(system),
+    } as unknown as ExecutorDeps;
+    const read = () => system.run.findUniqueOrThrow({ where: { id: run.id } });
+    try {
+      const first = await claimRun(deps, run, "worker");
+      const due = new Date(Date.now() + 7200000);
+      expect(await requeueInterruptedRun(deps, run.id, "worker", first!.fence, due, run)).toBe(
+        true,
+      );
+      await jobs.enqueue(runContinueJob(run.id));
+      await resumeQuotaWait(deps, { ...identity, userId: randomUUID() }, run.botId);
+      expect((await read()).wakeAt).toEqual(due);
+      expect(await claimRun(deps, await read(), "early")).toBeUndefined();
+      await runAsTenant(identity, () =>
+        resumeQuotaWait({ prisma: db.prisma, jobs }, identity, run.botId),
+      );
+      expect((await claimRun(deps, await read(), "next"))?.fence).toBeGreaterThan(first!.fence);
+    } finally {
+      await starter.stop();
+      await system.run.update({ where: { id: run.id }, data: { status: "completed" } });
     }
   });
 

@@ -19,7 +19,7 @@ import {
 import { cronLabels } from "@rakazo/i18n/cron";
 import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
 import { replyPageDescription } from "@rakazo/i18n/page-review";
-import { modelRetryLabel } from "@rakazo/i18n/run-error";
+import { modelRetryLabel, quotaRetryLabel } from "@rakazo/i18n/run-error";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -361,7 +361,12 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
   );
   const activity = liveActivityLine(snap?.messages ?? []);
-  const retryLabel = activity?.modelRetry ? modelRetryLabel() : undefined;
+  const retryLabel =
+    activity?.quotaRetryAt !== undefined
+      ? quotaRetryLabel(activity.quotaRetryAt)
+      : activity?.modelRetry
+        ? modelRetryLabel()
+        : undefined;
   const activityLine = retryLabel ?? (activity?.text.trim() || undefined);
   useEffect(() => {
     if (focused && retryLabel) announceToScreenReader(retryLabel);
@@ -677,7 +682,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
 
   const workingBots =
-    !inGroup && titleBot && isRunWorking(currentBotStatus) && !hasLiveProgress
+    !inGroup &&
+    titleBot &&
+    isRunWorking(currentBotStatus) &&
+    (!hasLiveProgress || Boolean(retryLabel))
       ? [
           {
             id: titleBot.id,

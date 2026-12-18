@@ -24,7 +24,7 @@ import {
   unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@rakazo/core";
-import { modelRetryLabel } from "@rakazo/i18n/run-error";
+import { modelRetryLabel, quotaRetryLabel } from "@rakazo/i18n/run-error";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowDown, Reply } from "lucide-react";
@@ -360,7 +360,12 @@ export const Transcript = memo(function Transcript({
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;
-  const activityLine = retrying ? modelRetryLabel() : activity?.text.trim() || undefined;
+  const activityLine =
+    activity?.quotaRetryAt !== undefined
+      ? quotaRetryLabel(activity.quotaRetryAt)
+      : retrying
+        ? modelRetryLabel()
+        : activity?.text.trim() || undefined;
   const workingLabel =
     activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
   const [quoteDraft, setQuoteDraft] = useState<{
@@ -939,12 +944,16 @@ export const Transcript = memo(function Transcript({
               </Fragment>
             );
           })}
-          {running &&
-          (retrying ||
-            !messages.some(
-              (message) =>
-                message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-            )) ? (
+          {running && activity?.quotaRetryAt !== undefined ? (
+            <div role="status" className="px-1 text-body text-muted-foreground">
+              {activityLine}
+            </div>
+          ) : running &&
+            (retrying ||
+              !messages.some(
+                (message) =>
+                  message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
+              )) ? (
             pointPanel ? (
               <pointPanel.Working
                 bots={workingBots}

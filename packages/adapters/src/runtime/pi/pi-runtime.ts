@@ -9,11 +9,12 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
-import { MODEL_IMAGE_INPUT_ERROR } from "@rakazo/core";
+import { MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
+import { CUT_REPLY_CONTINUATION_PROMPT } from "../../runs/assembly/continuation.prompt.js";
 import { uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
 import type { ComputerModeCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
@@ -177,13 +178,14 @@ export class PiAgentRuntime implements AgentRuntime {
       let yielded = false;
       let handBackFailed = false;
       // Ends the turn only once the run's executor has saved it and handed the run back.
-      const handBack = (checkpoint: string) =>
+      const handBack = (checkpoint: string, retryAt?: number) =>
         new Promise<boolean>((resolve) => {
           if (signal.aborted) return resolve(false);
           const stop = () => resolve(false);
           signal.addEventListener("abort", stop, { once: true });
           queue.push({
             type: "yielded",
+            retryAt,
             checkpoint,
             answer: (handedBack) => {
               signal.removeEventListener("abort", stop);
@@ -276,7 +278,7 @@ export class PiAgentRuntime implements AgentRuntime {
           steersBudgetWarning: true,
         };
         resumeHost = host;
-        const output = createTurnOutput(host);
+        const output = createTurnOutput(host, saved?.quotaContinuation);
         host.hasNarrated = output.hasNarrated;
         const allTools = toAgentTools(toolDefs, host);
         const prepared = await preparePiTurn(host, allTools, this.sessionRecorder);
@@ -724,6 +726,70 @@ export class PiAgentRuntime implements AgentRuntime {
         // A continuation that failed or stopped early still hands over what it wrote.
         output.releaseJoin();
         if (yielded) return;
+
+        const last = agent.state.messages.at(-1);
+        if (
+          request.allowQuotaWait &&
+          !signal.aborted &&
+          !host.pausePending &&
+          !output.terminatedReply &&
+          mode === "main" &&
+          last?.role === "assistant" &&
+          last.stopReason === "error" &&
+          providerFailures.has(last.content) &&
+          last.errorMessage
+        ) {
+          const { kind, resetAt: retryAt, status } = normalizeRunError(last.errorMessage);
+          if (
+            kind === "spending" &&
+            status === 429 &&
+            retryAt &&
+            // Longer delays overflow the run starter timer and fire immediately.
+            retryAt - Date.now() <= 2_147_483_647
+          ) {
+            const checkpoint = turnCheckpointAt("");
+            // Resolve the current bot selection on resume, even after a backup failed.
+            delete checkpoint.backupModel;
+            delete checkpoint.computerMode;
+            // Never replay incomplete tool calls from the failed response.
+            checkpoint.messages.pop();
+            const partial = output.quotaContinuation();
+            // Replace the previous join only when the same reply was interrupted again.
+            const note = checkpoint.messages.at(-1);
+            if (
+              partial &&
+              saved?.quotaContinuation &&
+              note?.role === "user" &&
+              note.content === CUT_REPLY_CONTINUATION_PROMPT &&
+              checkpoint.messages.at(-2)?.role === "assistant" &&
+              partial.text.startsWith(saved.quotaContinuation.text)
+            ) {
+              checkpoint.messages.splice(-2);
+            }
+            await deliverFinishedShells(
+              (content) => {
+                checkpoint.messages.push({ role: "user", content, timestamp: Date.now() });
+              },
+              host.pendingShells,
+              { toolResults: [] },
+              signal,
+            );
+            if (partial) {
+              checkpoint.quotaContinuation = partial;
+              checkpoint.messages.push(
+                {
+                  ...last,
+                  stopReason: "stop",
+                  errorMessage: undefined,
+                  content: [{ type: "text", text: partial.text }],
+                },
+                { role: "user", content: CUT_REPLY_CONTINUATION_PROMPT, timestamp: Date.now() },
+              );
+            }
+            yielded = await handBack(serializeTurnCheckpoint(checkpoint), retryAt);
+            if (yielded) return;
+          }
+        }
 
         const { streamed, budgetExceeded, terminalMessage } = await output.finish(agent, {
           ignoredWrapUp: budget.ignoredWrapUp,
