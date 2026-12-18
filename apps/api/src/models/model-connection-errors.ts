@@ -1,3 +1,4 @@
+import { ModelCheckError } from "@rakazo/adapters";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError, sanitizeModelConnectionError } from "@rakazo/core";
 
@@ -20,6 +21,13 @@ export function modelConnectionErrorMessage(
     ...attempted.map(({ apiKey }) => apiKey),
     ...headerValues,
   ]);
+}
+
+export function modelConnectionRefusal(error: unknown, ...attempted: ConnectionCredentials[]) {
+  const message = modelConnectionErrorMessage(error, "Invalid model connection", ...attempted);
+  return error instanceof ModelCheckError
+    ? new ModelCheckError(error.probeKind, message)
+    : new ClientError("BAD_REQUEST", message);
 }
 
 /** What a probe found wrong with the server or its details is the member's to fix. */

@@ -39,7 +39,6 @@ import {
   ActivityIndicator,
   Alert,
   Keyboard,
-  Linking,
   ScrollView,
   Text,
   TextInput,
@@ -227,6 +226,7 @@ export default function ModelConnection() {
     cancelOAuth,
     leaveSignIn,
     openSignInPage,
+    openSignInSetup,
     startSubscriptionSignIn,
     submitOAuthCode,
   } = useSubscriptionSignIn({
@@ -244,15 +244,6 @@ export default function ModelConnection() {
     publishFeedback,
     clearFeedback,
   });
-
-  async function openSignInSetup(url: string) {
-    clearFeedback();
-    try {
-      await Linking.openURL(url);
-    } catch {
-      publishFeedback({ error: t`Could not open security settings. Try again.` });
-    }
-  }
 
   const cancelInFlightWork = useCallback(() => {
     modelProbe.invalidate();
@@ -537,7 +528,16 @@ export default function ModelConnection() {
   }
 
   const feedback = error ? (
-    <Text style={styles.error}>{error}</Text>
+    <>
+      <Text style={styles.error}>{error}</Text>
+      {me?.starterCredits && target.scope === "account" && makeDefault && !credentialId && !busy ? (
+        <NativeActionButton
+          label={t`Try with Rakazo credits`}
+          prominence="plain"
+          onPress={() => router.dismissTo("/")}
+        />
+      ) : null}
+    </>
   ) : savedNotice ? (
     <Text style={styles.secondary}>{savedNotice}</Text>
   ) : null;

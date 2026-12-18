@@ -259,6 +259,15 @@ export function useSubscriptionSignIn({
     oauth?.loginId,
   );
 
+  async function openSignInSetup(url: string) {
+    clearFeedback();
+    try {
+      await Linking.openURL(url);
+    } catch {
+      publishFeedback({ error: t`Could not open security settings. Try again.` });
+    }
+  }
+
   return {
     oauth,
     pasteCode,
@@ -267,6 +276,7 @@ export function useSubscriptionSignIn({
     cancelOAuth,
     leaveSignIn,
     openSignInPage,
+    openSignInSetup,
     startSubscriptionSignIn,
     submitOAuthCode,
   };

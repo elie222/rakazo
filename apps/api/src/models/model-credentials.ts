@@ -86,7 +86,7 @@ import { assertNoDanglingModelPins } from "../bots/model-pins.js";
 import { mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import type { RouterDeps } from "../router.js";
 import type { ConnectionCredentials } from "./model-connection-errors.js";
-import { modelConnectionErrorMessage } from "./model-connection-errors.js";
+import { modelConnectionErrorMessage, modelConnectionRefusal } from "./model-connection-errors.js";
 
 export function prepareAllowedThinkingLevels(
   deps: RouterDeps,
@@ -854,9 +854,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         throw new ClientError("SERVICE_UNAVAILABLE", "Service Unavailable", undefined, {
           cause: error,
         });
-      throw new ORPCError("BAD_REQUEST", {
-        message: modelConnectionErrorMessage(error, "Invalid model connection", ...attempted),
-      });
+      throw modelConnectionRefusal(error, ...attempted);
     }
     if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID || cliInfo) {
       // Known race: this runs before persistModelCredential's transaction, so a pin saved in
