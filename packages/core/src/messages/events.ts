@@ -341,23 +341,25 @@ function clampRunFailure(message: string, fallbackPrimary = false): string {
       ? `${status}: ${message}`
       : message;
   const excerpt = boundedDiagnostic(diagnostic);
-  // A retryable primary lets a backup refusal determine the recovery action.
+  // A retryable primary lets a backup refusal determine the recovery action. Keep its reason when
+  // clipping drops the retry signal or hides the provider's message behind truncated JSON.
+  const clipped = normalizeRunError(excerpt);
   if (
     fallbackPrimary &&
     retryMayHelp &&
     providerMessage &&
-    !normalizeRunError(excerpt).retryMayHelp
+    (!clipped.retryMayHelp || clipped.providerMessage !== providerMessage)
   ) {
     const reason = status ? `${status}: ${providerMessage}` : providerMessage;
     return boundedDiagnostic(reason);
   }
   // Clipping JSON can hide the refusal code. Keep the provider's explanation within the same limit.
-  if (refused && !normalizeRunError(excerpt).refused) {
+  if (refused && !clipped.refused) {
     const prefix = status ? `${status}: ` : "";
     const reason = `${prefix}The model refused to complete the request: ${providerMessage ?? message}`;
     return boundedDiagnostic(reason);
   }
-  return kind === "context" && status !== 413 && normalizeRunError(excerpt).kind !== "context"
+  return kind === "context" && status !== 413 && clipped.kind !== "context"
     ? MODEL_REQUIRED_CONTEXT_ERROR
     : excerpt;
 }
