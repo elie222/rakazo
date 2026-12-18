@@ -1333,6 +1333,7 @@ msgstr "存取金鑰密碼"
 msgid "Access token (optional)"
 msgstr "存取權杖（選填）"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Accessibility"
 msgstr "輔助使用"
@@ -2018,6 +2019,10 @@ msgstr "允許存取"
 msgid "Allow all current and future tools"
 msgstr "允許目前及日後新增的所有工具"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Allow clicks and typing."
+msgstr "允許點擊和輸入。"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Allow cross-space bot communication"
@@ -2035,6 +2040,14 @@ msgstr "允許所有網站"
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Allow in this space"
 msgstr "在此空間允許"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Allow Live and bots to use this computer"
+msgstr "允許 Live 和機器人使用這台電腦"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Allow Live to see your screen. Restart the app after granting access."
+msgstr "允許 Live 查看你的螢幕。授予權限後請重新啟動 App。"
 
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Allow microphone access in your device or browser settings."
@@ -3782,6 +3795,10 @@ msgstr "檢查更新"
 msgid "Check in."
 msgstr "匯報近況。"
 
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Check that live calls are ready in Voice settings."
+msgstr "請在語音設定中確認即時通話已準備就緒。"
+
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Check the MCP event arguments"
 msgstr "請檢查 MCP 事件參數"
@@ -3907,10 +3924,6 @@ msgstr "選擇值"
 msgid "Choose a voice for calls"
 msgstr "選擇通話語音"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Choose a voice provider that supports live calls."
-msgstr "請選擇支援即時通話的語音供應商。"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
 msgstr "選擇事件"
@@ -3954,8 +3967,8 @@ msgid "Choose how to use Rakazo"
 msgstr "選擇 Rakazo 的使用方式"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Choose Point and Ask from the Rakazo tray icon."
-msgstr "請從 Rakazo 系統匣圖示選擇「指點提問」。"
+msgid "Choose provider"
+msgstr "選擇供應商"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Choose Same network to pair a phone on trusted Wi-Fi over plain HTTP."
@@ -4077,10 +4090,6 @@ msgstr "正在清空…"
 msgid "Click {0}?"
 msgstr "要點選 {0} 嗎？"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Click the Rakazo icon near the clock and choose Point and Ask."
-msgstr "點選時鐘旁的 Rakazo 圖示，然後選擇「指點提問」。"
-
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
@@ -4123,6 +4132,7 @@ msgstr "用戶端密鑰（選填）"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 #: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Close"
 msgstr "關閉"
@@ -4399,10 +4409,6 @@ msgstr "電腦已停止"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "電腦鍵盤"
-
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Computer settings"
-msgstr "電腦設定"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -4689,6 +4695,8 @@ msgstr "正在連線至畫面…"
 #: apps/web/src/pages/plugins/source-form.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Connecting…"
 msgstr "正在連線…"
 
@@ -4807,9 +4815,9 @@ msgstr "透過通行金鑰繼續"
 msgid "Control"
 msgstr "Ctrl"
 
-#: apps/web/src/pages/shell/point-ask/point-live.tsx
-msgid "Controlling {app}"
-msgstr "正在控制 {app}"
+#: apps/web/src/pages/settings/settings-nav.ts
+msgid "Control apps by voice with Live, or select part of the screen with Point and Ask."
+msgstr "使用 Live 以語音控制應用程式，或使用「指點提問」選取部分螢幕。"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6686,6 +6694,10 @@ msgstr "無法刪除標籤"
 msgid "Couldn't finish setup. Try again."
 msgstr "無法完成設定，請再試一次。"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Couldn’t forget Live approval."
+msgstr "無法清除 Live 核准。"
+
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Couldn't install this app. Try again."
 msgstr "無法安裝此應用程式。請再試一次。"
@@ -6744,6 +6756,10 @@ msgstr "無法載入你的錢包"
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Couldn't open {app}. Send the code manually."
 msgstr "無法開啟 {app}。請手動傳送配對碼。"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Couldn’t open System Settings."
+msgstr "無法開啟「系統設定」。"
 
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
@@ -8116,6 +8132,10 @@ msgstr "啟用"
 msgid "Enable {0}"
 msgstr "啟用 {0}"
 
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Enable computer access in Live control settings."
+msgstr "請在即時控制設定中啟用電腦存取。"
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "已啟用"
@@ -8716,10 +8736,6 @@ msgstr "已完成。"
 msgid "Finishing MCP connection…"
 msgstr "正在完成 MCP 連線…"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "First ask your bot to read the app in a private chat. Then pick one control and choose Live."
-msgstr "先在私人聊天中請機器人讀取該應用程式。接著選取一個控制項，再選擇「即時」。"
-
 #: packages/i18n/src/app-icon.ts
 msgid "Flower"
 msgstr "花朵"
@@ -8748,6 +8764,14 @@ msgstr "已跟隨機器人"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "已跟隨主要模型"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Forget"
+msgstr "清除"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Forget to stop Live and ask again next time."
+msgstr "清除後 Live 會停止運作，下次會再詢問。"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9864,7 +9888,7 @@ msgid "Key options"
 msgstr "金鑰選項"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Keyboard shortcut"
 msgstr "鍵盤快速鍵"
 
@@ -10105,6 +10129,7 @@ msgid "Listed in Bot templates."
 msgstr "已列入機器人範本。"
 
 #: apps/web/src/components/call/CallCard.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Listening"
 msgstr "聆聽中"
 
@@ -10117,7 +10142,11 @@ msgid "Live"
 msgstr "即時"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-#: apps/web/src/pages/settings/settings-search.ts
+msgid "Live approval on this device"
+msgstr "此裝置上的 Live 核准"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Live control"
 msgstr "即時控制"
 
@@ -10737,7 +10766,7 @@ msgstr "提及 OpenClaw 功能"
 msgid "Mentions: {mentions}"
 msgstr "提及：{mentions}"
 
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Menu bar"
 msgstr "選單列"
 
@@ -10838,6 +10867,10 @@ msgstr "輔助模型或備援模型使用它時，會傳送訊息、檔案、機
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Messaging"
 msgstr "訊息"
+
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Mic off"
+msgstr "麥克風已關閉"
 
 #: apps/web/src/lib/calls/call-session.ts
 #: apps/web/src/lib/calls/dictation.ts
@@ -12109,6 +12142,7 @@ msgid "OAuth connection failed"
 msgstr "OAuth 連線失敗"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "關閉"
@@ -12165,6 +12199,10 @@ msgstr "在電腦上開啟「設定 → 電腦與手機」。開啟「手機存�
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "On your Home Screen, touch and hold, then choose Edit → Add Widget → Rakazo → Page. Edit the widget to select this page."
 msgstr "在主畫面上長按，然後依序選擇「編輯」→「加入小工具」→ Rakazo →「頁面」。編輯小工具以選取此頁面。"
+
+#: apps/web/src/lib/calls/live-voice-client.ts
+msgid "On-device transcription is unavailable. Check your Mac’s speech language or turn off local transcription in Live control."
+msgstr "裝置端轉錄無法使用。請檢查 Mac 的語音語言，或在即時控制中關閉本機轉錄。"
 
 #: packages/i18n/src/cron.ts
 msgid "One-time"
@@ -12296,6 +12334,10 @@ msgstr "提交 GitHub issue"
 msgid "Open a GitHub issue or email {SUPPORT_EMAIL}."
 msgstr "提交 GitHub issue 或寄信至 {SUPPORT_EMAIL}。"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Open Accessibility"
+msgstr "開啟「輔助使用」"
+
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
 msgid "Open admin"
 msgstr "開啟管理後台"
@@ -12382,6 +12424,10 @@ msgstr "開啟第 {0} 張照片，共 {1} 張"
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "開啟 Rakazo"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Open Screen Recording"
+msgstr "開啟「螢幕錄製」"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Open settings"
@@ -13114,12 +13160,16 @@ msgid "Plugins"
 msgstr "外掛"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Point and Ask"
 msgstr "指點提問"
 
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Point and Ask needs a private chat. For voice control, choose Live control from the Rakazo menu."
+msgstr "指點提問需要私人聊天。若要使用語音控制，請從 Rakazo 選單選擇「即時控制」。"
+
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Point Ask"
 msgstr "指點提問"
 
@@ -13517,6 +13567,10 @@ msgstr "讀取"
 #: apps/web/src/pages/shell/bots/import-status.ts
 msgid "Ready"
 msgstr "就緒"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Realtime voice"
+msgstr "即時語音"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
@@ -15025,13 +15079,10 @@ msgstr "範圍（選填）"
 msgid "Screen not connected"
 msgstr "螢幕未連線"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Screen Recording"
 msgstr "螢幕錄製"
-
-#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
-msgid "Screen selections need a private chat. Click a bot’s name in Rakazo, then choose Settings → Conversations → Private per member."
-msgstr "選取螢幕內容需要私人聊天。請在 Rakazo 中點選機器人的名稱，然後選擇「設定 → 對話 → 依成員私人使用」。"
 
 #: apps/mobile/app/search.tsx
 #: apps/mobile/components/inbox/inbox-header.tsx
@@ -15709,6 +15760,10 @@ msgid "Short texts"
 msgstr "簡短訊息"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Shortcut action"
+msgstr "快速鍵動作"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Shortcut keys"
 msgstr "按鍵組合"
 
@@ -16274,6 +16329,7 @@ msgid "Speak message"
 msgstr "朗讀訊息"
 
 #: apps/web/src/components/call/CallCard.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Speaking"
 msgstr "說話中"
 
@@ -16293,6 +16349,10 @@ msgstr "特定傳送者"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 msgid "Speech model"
 msgstr "語音模型"
+
+#: apps/web/src/lib/calls/live-voice-client.ts
+msgid "Speech recognition fell behind. Restart Live to use the microphone again."
+msgstr "語音辨識速度跟不上。請重新啟動 Live 以再次使用麥克風。"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -16405,6 +16465,10 @@ msgstr "延遲 {count} 分鐘開始"
 #: packages/i18n/src/run-status.ts
 msgid "Starting"
 msgstr "啟動中"
+
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Starting microphone…"
+msgstr "正在啟動麥克風…"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -16659,6 +16723,11 @@ msgstr "切換模型"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
 msgstr "切換伺服器，目前登入為 {0}"
+
+#. placeholder {0}: approvalText(approval.control)
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Switch to {0}?"
+msgstr "要切換到 {0} 嗎？"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Switch to {account}"
@@ -17138,6 +17207,7 @@ msgstr "思考：{thinkingLabel}（{name}）"
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Thinking…"
 msgstr "思考中…"
@@ -17638,10 +17708,6 @@ msgstr "截至 {0}"
 msgid "To add"
 msgstr "待新增"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "To control an app by voice, let bots use this computer."
-msgstr "若要用語音控制應用程式，請允許機器人使用這部電腦。"
-
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "To do"
@@ -17752,6 +17818,10 @@ msgstr "合計"
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "追蹤聯絡人、交易、專案，以及由機器人保持更新的自訂清單"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Transcribe Live commands on this Mac"
+msgstr "在這台 Mac 上轉錄 Live 指令"
+
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 #: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
@@ -17814,7 +17884,7 @@ msgstr "文字紀錄會與此空間共用。"
 msgid "Transport"
 msgstr "傳輸方式"
 
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Tray"
 msgstr "系統匣"
 
@@ -18670,10 +18740,6 @@ msgstr "語音供應商"
 msgid "Voice request timed out."
 msgstr "語音請求逾時。"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Voice settings"
-msgstr "語音設定"
-
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Voice settings changed. Try again."
 msgstr "語音設定已變更。請再試一次。"
@@ -18897,6 +18963,10 @@ msgstr "收到電子郵件時"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "When bots check with you before acting."
 msgstr "機器人何時在行動前先與你確認。"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "When enabled, audio stays on this Mac. Your voice provider receives text and screen context."
+msgstr "啟用後，音訊會保留在這台 Mac 上。你的語音供應商會收到文字和螢幕內容。"
 
 #: apps/mobile/app/bot-settings.tsx
 msgid "When it finishes or needs input"
