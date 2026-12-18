@@ -28,6 +28,10 @@ supportedArchitectures:
     - arm64
 
 overrides:
+  set-cookie-parser@>=2 <2.7.3: 2.7.3
+  set-cookie-parser@>=3 <3.2.3: 3.2.3
+  mysql2@>=3 <3.26.7: 3.26.7
+  "@microsoft/teams.apps@>=2 <2.2.2": 2.2.2
   # Same-major security fixes for native build/release tooling.
   minimatch@>=5 <5.1.9: 5.1.9
   nanoid@>=3 <3.3.20: 3.3.20
@@ -94,6 +98,7 @@ patchedDependencies:
   expo-speech@58.0.4: patches/expo-speech@58.0.4.patch
   fflate@0.8.3: patches/fflate@0.8.3.patch
   node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
+  react-native@0.88.2: patches/react-native@0.88.2.patch
   react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
 
 # Dependency install scripts run only when listed true. The false entries are
@@ -121,6 +126,7 @@ minimumReleaseAgeExclude:
   - "@expo/metro-runtime@58.0.19"
   - "@expo/router-server@58.0.26"
   - "@expo/ui@58.1.1"
+  - "@onecli-sh/sdk@4.3.0"
   - babel-preset-expo@58.0.29
   - expo-file-system@58.0.17
   - expo-media-library@58.0.15

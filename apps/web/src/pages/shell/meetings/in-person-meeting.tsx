@@ -46,21 +46,21 @@ export function InPersonMeeting({
     if (transcript.current && m.active)
       transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [m.text, m.active]);
-  useEventListener(m.active || m.fileBusy ? window : null, "beforeunload", (event) =>
-    event.preventDefault(),
+  useEventListener(
+    m.active || m.fileBusy || send.pending ? window : null,
+    "beforeunload",
+    (event) => event.preventDefault(),
   );
   useEventListener(m.active ? window : null, "pagehide", m.interrupt);
   const busy = send.pending || m.fileBusy;
   const status = recordingStatus(m);
   return (
     <OverlayDialog
-      title={bot ? t`Record meeting` : t`Meeting recordings`}
+      title={bot ? t`Record in-person meeting` : t`Meeting recordings`}
       onClose={onClose}
       closeDisabled={m.active || busy}
       size="md"
-      contentClassName="bg-dialog"
-      headerClassName="items-center px-6 pt-6 pb-4 sm:px-6 sm:pt-6"
-      bodyClassName="flex flex-col gap-3 px-6 pt-0 pb-6 sm:px-6"
+      bodyClassName="flex flex-col gap-3"
     >
       {m.phase === "ready" ? (
         <>
@@ -100,13 +100,15 @@ export function InPersonMeeting({
         <p className="font-medium">{status}</p>
       ) : null}
       {m.needsRetry ? (
-        <div className="flex items-center justify-between gap-2">
-          <span>{transcriptionPaused(m)}</span>
+        <div className="flex flex-col items-end gap-2">
+          <Notice tone="warning" className="w-full">
+            {transcriptionPaused(m)}
+          </Notice>
           <Button variant="outline" onClick={() => void m.retry()}>
             <Trans>Retry transcription</Trans>
           </Button>
         </div>
-      ) : m.transcribing ? (
+      ) : m.transcribing && !m.waitingToSend ? (
         <p role="status">
           <Trans>Transcribing…</Trans>
         </p>
@@ -124,9 +126,23 @@ export function InPersonMeeting({
           <Button variant="outline" onClick={() => m.stop()}>
             <Trans>Stop and save</Trans>
           </Button>
+          {m.canStopAndSend ? (
+            <Button onClick={m.stopAndSend}>
+              <Trans>Stop and send</Trans>
+            </Button>
+          ) : null}
         </div>
       ) : null}
-      {m.phase === "stopped" ? (
+      {m.waitingToSend ? (
+        <div className="flex items-center justify-between gap-2">
+          <p role="status">
+            <Trans>Sending when transcription finishes…</Trans>
+          </p>
+          <Button variant="outline" onClick={m.cancelSend}>
+            <Trans>Cancel send</Trans>
+          </Button>
+        </div>
+      ) : m.phase === "stopped" ? (
         <div className="flex flex-wrap gap-2">
           <Button
             disabled={busy}
@@ -148,7 +164,7 @@ export function InPersonMeeting({
           </Button>
           {m.canSend ? (
             <Button disabled={busy} onClick={m.submit}>
-              <Trans>Send transcript</Trans>
+              {send.pending ? t`Sending…` : t`Send transcript`}
             </Button>
           ) : null}
         </div>

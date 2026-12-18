@@ -377,19 +377,17 @@ export function McpServersOverlay({
     };
   }
 
-  async function deleteServer(server: McpServer) {
-    setDeleting(null);
-    clearError();
-    try {
-      await rpc.mcp.servers.remove({ id: server.id });
-      // A server added again gets a fresh jar anyway; this drops the old one.
-      await mcpBrowser?.clear(server.id).catch(() => undefined);
-      if (editing?.id === server.id) resetForm();
-      await refresh();
-    } catch (err) {
-      setError(errorDetails(err, t`Could not delete MCP server`));
-    }
-  }
+  const removeServer = useSave({
+    save: async (id: string, client) => {
+      await client.mcp.servers.remove({ id });
+      await mcpBrowser?.clear(id).catch(() => undefined);
+    },
+    stale: [serversOptions.queryKey, botsOptions.queryKey, assignmentsOptions.queryKey],
+    onSaved: (_, id) => {
+      if (editing?.id === id) resetForm();
+      setDeleting(null);
+    },
+  });
 
   async function testServer(server: McpServer, announce = true) {
     clearError();
@@ -573,7 +571,14 @@ export function McpServersOverlay({
                   </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onClick={() => setDeleting(server)}>
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    clearError();
+                    removeServer.reset();
+                    setDeleting(server);
+                  }}
+                >
                   <Trans>Delete</Trans>
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -590,9 +595,6 @@ export function McpServersOverlay({
         onClose={onClose}
         size="md"
         headerBorder
-        contentClassName="bg-dialog"
-        headerClassName="items-center px-6 py-5 sm:px-6 sm:pt-5"
-        bodyClassName="px-6 py-5 sm:px-6"
         closeLabel={t`Close MCP servers`}
         headerLeading={
           toolsServer ? (
@@ -613,19 +615,20 @@ export function McpServersOverlay({
         description={toolsServer?.name}
         headerActions={
           formOpen || accountOf || toolsServer ? null : (
-            <Button type="button" size="sm" onClick={() => setAdding(true)}>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                clearError();
+                setAdding(true);
+              }}
+            >
               <Plus />
               <Trans>Add server</Trans>
             </Button>
           )
         }
-        banner={
-          shownError && !toolsServer ? (
-            <div className="shrink-0 px-6 pt-5 sm:px-8">
-              <ErrorNotice error={shownError} />
-            </div>
-          ) : null
-        }
+        banner={shownError && !toolsServer ? <ErrorNotice error={shownError} /> : null}
       >
         {toolsServer ? (
           <McpServerTools key={toolsServer.id} server={toolsServer} />
@@ -673,7 +676,13 @@ export function McpServersOverlay({
               t`Delete ${deleting.name}?`
             )
           }
-          onConfirm={() => void deleteServer(deleting)}
+          busy={removeServer.pending}
+          error={
+            removeServer.error
+              ? errorDetails(removeServer.error, t`Could not delete MCP server`).message
+              : null
+          }
+          onConfirm={() => removeServer.run(deleting.id)}
           confirmLabel={<Trans>Delete</Trans>}
         />
       ) : null}

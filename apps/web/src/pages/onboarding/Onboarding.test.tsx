@@ -12,7 +12,9 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-rou
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 let account = deferred<unknown>();
-const billing = vi.hoisted(() => ({ showPlans: vi.fn() }));
+const billing = vi.hoisted(() => ({
+  status: { canManage: true, creditPurchasesEnabled: true, balanceUsd: 0 },
+}));
 
 vi.mock("../../components/billing/SubscriptionGate", () => ({ useBilling: () => billing }));
 
@@ -21,7 +23,8 @@ vi.mock("../../lib/query/rpc", () => {
     onboarding: { firstBot: vi.fn() },
     billing: {
       selectFunding: vi.fn(async () => ({ ok: true })),
-      status: vi.fn(async () => ({ funding: null })),
+      purchaseCredits: vi.fn(async () => ({ url: "https://checkout.example.test/" })),
+      status: vi.fn(),
     },
     me: vi.fn(() => {
       account = deferred();
@@ -246,7 +249,68 @@ it("offers a retry when the model list fails to load", async () => {
   expect(button("Try again")).toBeUndefined();
 });
 
-it("offers the plans when included AI is chosen with no credits on the account", async () => {
+it.each([false, true])(
+  "uses starter credits without checkout (classic picker %s)",
+  async (classicModelPicker) => {
+    vi.clearAllMocks();
+    vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
+    const root = mountRoot();
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={["/onboarding"]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    await act(async () =>
+      account.resolve({
+        needsModel: false,
+        starterCredits: true,
+        classicModelPicker,
+        needsSignupSurvey: false,
+        billingEnabled: true,
+      }),
+    );
+    if (classicModelPicker) {
+      await act(async () =>
+        document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click(),
+      );
+      await act(async () =>
+        [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+          .find((option) => option.textContent === "Rakazo credits")!
+          .click(),
+      );
+    }
+    for (const label of classicModelPicker ? ["Continue"] : ["Rakazo credits", "Continue"])
+      await act(async () =>
+        [...document.querySelectorAll("button")]
+          .find((button) => button.textContent === label)!
+          .click(),
+      );
+    expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
+    expect(rpc.billing.selectFunding).not.toHaveBeenCalled();
+    expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  [0, 0],
+  [5, 5],
+  [0, 5],
+  [5, 0],
+])("checks the balance again before checkout ($%i to $%i)", async (balance, current) => {
+  vi.mocked(rpc.billing.status, { partial: true }).mockResolvedValueOnce({
+    ...billing.status,
+    balanceUsd: current,
+    funding: current ? "credits" : "byok",
+    access: true,
+    hasCustomer: true,
+    state: "trialing",
+  });
+  billing.status.balanceUsd = balance;
+  vi.clearAllMocks();
   const assign = vi.fn();
   vi.stubGlobal("location", { ...window.location, assign });
   const root = mountRoot();
@@ -264,17 +328,31 @@ it("offers the plans when included AI is chosen with no credits on the account",
   );
   await act(async () =>
     [...document.querySelectorAll("button")]
-      .find((button) => button.textContent === "AI included with Rakazo")!
+      .find((button) => button.textContent === "Rakazo credits")!
       .click(),
   );
+  expect(Boolean(document.querySelector('[aria-label="Monthly plan"]'))).toBe(!balance);
+  expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
   await act(async () =>
     [...document.querySelectorAll("button")]
-      .find((button) => button.textContent === "Continue")!
+      .find((button) => button.textContent === (balance ? "Continue" : "Subscribe"))!
       .click(),
   );
   expect(rpc.billing.selectFunding).toHaveBeenCalledWith({ funding: "credits", surface: "web" });
-  expect(billing.showPlans).toHaveBeenCalledOnce();
-  expect(assign).not.toHaveBeenCalled();
+  if (current) {
+    expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
+    expect(assign).toHaveBeenCalledWith("/onboarding");
+  } else if (balance) {
+    expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+    expect(document.querySelector('[aria-label="Monthly plan"]')).not.toBeNull();
+  } else {
+    expect(rpc.billing.purchaseCredits).toHaveBeenCalledWith({
+      monthly: true,
+      amountCents: expect.any(Number),
+    });
+    expect(assign).toHaveBeenCalledWith("https://checkout.example.test/");
+  }
 });
 
 it.each([

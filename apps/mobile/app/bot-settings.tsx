@@ -250,7 +250,7 @@ function BotSettings() {
     const connectChoice = connectChoices.find((choice) => choice.key === key);
     if (connectChoice) {
       const href = connectableCliHref(connectChoice, {
-        needsModel: me?.needsModel,
+        needsModel: me?.needsModel || me?.starterCredits,
         credentialCount: credentials.length,
       });
       if (href) router.push(href);

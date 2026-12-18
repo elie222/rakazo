@@ -1,5 +1,5 @@
 import type { BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
-import type { ByokTier } from "@rakazo/contracts";
+import type { ByokTier, EXPERIMENTS } from "@rakazo/contracts";
 import { BYOK_TIERS, ByokTierSchema } from "@rakazo/contracts";
 import type { BillingAccount, PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -364,6 +364,8 @@ export async function syncBillingSnapshot(
   prisma: PrismaClient,
   customerId: string,
   load: () => Promise<BillingSubscriptionSnapshot | null>,
+  store?: { accountId: string; token: string; replaces: string | null },
+  trialPicker?: (userId: string) => (typeof EXPERIMENTS)["trial-model-picker"][number],
 ) {
   // The database clock, so API instances with skewed clocks still order correctly.
   const [{ startedAt }] = await prisma.$queryRaw<[{ startedAt: Date }]>(
@@ -375,9 +377,47 @@ export async function syncBillingSnapshot(
       SELECT * FROM billing_accounts WHERE "customerId" = ${customerId} FOR UPDATE
     `;
     if (!previous) return null;
+    // Webhook deliveries from a previous provider must never replace a newer subscription.
+    if (store) {
+      if (previous.storeAccountId !== store.accountId) return null;
+      if (previous.storePurchaseToken !== store.token) {
+        // A pending first payment reserves the workspace but cannot replace a live plan.
+        if (
+          !snapshot ||
+          !(
+            hasBillingAccess(snapshot.status) ||
+            (snapshot.status === "incomplete" && !previous.storePurchaseToken)
+          )
+        )
+          return null;
+        if (
+          previous.storePurchaseToken
+            ? previous.storePurchaseToken !== store.replaces
+            : hasBillingAccess(previous.status) || needsBillingPortal(previous.status)
+        )
+          return null;
+      }
+      // A pending token has not earned a trial yet. Only a repeat of an accepted trial
+      // can skip the owner check. Race other workspaces through the same hold as web checkout.
+      const continuingTrial =
+        previous.storePurchaseToken === store.token && previous.status === "trialing";
+      if (snapshot?.status === "trialing" && !continuingTrial) {
+        const { organizationId } = previous;
+        if (previous.subscribedAt || (await organizationOwnerHadTrial(tx, organizationId, "byok")))
+          return null;
+        const hold = await reserveByokTrialCheckout(tx, organizationId);
+        // The owner rows stay locked through the transaction, even for a partial claim.
+        await releaseByokTrialCheckouts(tx, organizationId);
+        if (!hold) return null;
+      }
+    } else if (previous.storePurchaseToken) return null;
     const written = await tx.billingAccount.updateMany({
       where: { customerId, OR: [{ syncedAt: null }, { syncedAt: { lt: startedAt } }] },
       data: {
+        ...(store && {
+          storePurchaseToken: snapshot?.status === "canceled" ? null : store.token,
+          storeCheckoutUntil: null,
+        }),
         creditAmountCents: snapshot?.creditAmountCents ?? null,
         byokPriceCents: snapshot?.byokPriceCents ?? null,
         byokInterval: snapshot?.byokInterval ?? null,
@@ -397,16 +437,35 @@ export async function syncBillingSnapshot(
         syncedAt: startedAt,
       },
     });
-    return { previous, snapshot, applied: written.count > 0 };
+    // Assign under the snapshot lock, before either client can see trial access. A later
+    // refresh of an existing trial must never change the owner's picker.
+    let enrolledOwner: string | undefined;
+    if (
+      trialPicker &&
+      written.count > 0 &&
+      snapshot?.status === "trialing" &&
+      (previous.subscriptionId !== snapshot.subscriptionId || previous.status === "incomplete")
+    ) {
+      const owner = await organizationOwnerId(tx, previous.organizationId);
+      if (owner) {
+        const enrolled = await tx.user.updateMany({
+          where: { id: owner, trialModelPicker: null },
+          data: { trialModelPicker: trialPicker(owner) },
+        });
+        if (enrolled.count) enrolledOwner = owner;
+      }
+    }
+    // Record use before releasing the owner locks. Pending and abandoned payments do not count.
+    if (snapshot && (!store || (written.count > 0 && hasBillingAccess(snapshot.status)))) {
+      await tx.billingAccount.updateMany({
+        where: { customerId, subscribedAt: null },
+        data: { subscribedAt: startedAt },
+      });
+      await markOwnersTrialUsed(tx, { id: previous.organizationId });
+    }
+    return { previous, snapshot, applied: written.count > 0, enrolledOwner };
   });
   if (!result) return null;
-  if (snapshot) {
-    await prisma.billingAccount.updateMany({
-      where: { customerId, subscribedAt: null },
-      data: { subscribedAt: startedAt },
-    });
-    await markOwnersTrialUsed(prisma, { billing: { is: { customerId } } });
-  }
   if (snapshot?.paidAt) {
     await prisma.billingAccount.updateMany({
       where: { customerId, paidAt: null },
@@ -508,7 +567,7 @@ export async function keepOrganizationTrialUse(prisma: PrismaClient, organizatio
  * older accounts need no backfill.
  */
 export async function ownerHadTrial(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   userId: string,
   plan: "byok" | "managed",
   forOrganizationId?: string,
@@ -546,7 +605,7 @@ export async function ownerHadTrial(
 
 /** Whether the organization's owner has used their one trial, whichever member is asking. */
 export async function organizationOwnerHadTrial(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   organizationId: string,
   plan: "byok" | "managed",
 ): Promise<boolean> {
@@ -566,7 +625,7 @@ export async function organizationOwnerHadTrial(
 
 /** The organization's first owner, who its billing analytics are reported for. */
 export async function organizationOwnerId(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "member">,
   organizationId: string,
 ): Promise<string | undefined> {
   const members = await prisma.member.findMany({

@@ -74,8 +74,10 @@ import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppIconPicker } from "./AppIconPicker";
 import { PointAskSettings } from "./PointAskSettings";
+import { ServerAdminRow } from "./ServerAdminRow";
 
 export type SettingsGeneralProps = {
+  onSectionChange?: (section: "voice" | "computer") => void;
   email?: string | null;
   name: string;
   onNameSaved?: () => Promise<void>;
@@ -92,6 +94,7 @@ export type SettingsGeneralProps = {
 };
 
 export function GeneralSettingsPanels({
+  onSectionChange,
   email,
   name,
   onNameSaved,
@@ -312,7 +315,12 @@ export function GeneralSettingsPanels({
             }
           />
         )}
+        {me?.serverAdminSetup ? (
+          <ServerAdminRow setup={me.serverAdminSetup} email={me.email} />
+        ) : null}
       </SettingsGroup>
+
+      <PointAskSettings onSectionChange={onSectionChange} callsEnabled={me?.phoneCallsEnabled} />
 
       <SettingsGroup title={<Trans>Preferences</Trans>}>
         <SettingsRow label={<Trans>Appearance</Trans>} control={<AppearancePicker />} />
@@ -462,8 +470,6 @@ export function GeneralSettingsPanels({
           />
         </SettingsGroup>
       ) : null}
-
-      <PointAskSettings />
 
       <TrustedLinkSitesSettings />
 

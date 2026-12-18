@@ -9,6 +9,7 @@ import {
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
+import { prepareRoutineScript } from "../../routines/routine-script.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
@@ -77,7 +78,9 @@ export async function runModelTurn(
         }),
       )
       .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }));
-    const runtimeEvents = deps.runtime.run(modelTurnRequest(services, hold, turn), {
+    const request = modelTurnRequest(services, hold, turn);
+    request.routineScript = await prepareRoutineScript(ctx, request, turn.prompt.basePrompt);
+    const runtimeEvents = deps.runtime.run(request, {
       ...context,
       signal: AbortSignal.any([context.signal, ctx.runtimeAbortController.signal]),
     });
@@ -173,11 +176,13 @@ function modelTurnRequest(
   const { script, state } = turn.ctx;
   const { effects } = turn.ctx.state;
   // The scripted runtime interprets the prompt as fixture commands.
-  const currentTurnDataInPrompt =
-    !scripted && (run.trigger === "user" || run.trigger === "follow_up");
+  const currentTurnDataInPrompt = !scripted;
   // Each document is hidden whole before it is cut to fit; the rest covers headings.
-  const memoryText = buildAgentMemoryPrompt(memoryDocuments, undefined, (content) =>
-    redactSecrets(content, runSecrets),
+  const memoryText = buildAgentMemoryPrompt(
+    memoryDocuments,
+    undefined,
+    (content) => redactSecrets(content, runSecrets),
+    taskPrompt,
   ).text;
   const redactedMemoryContext = memoryText ? redactSecrets(memoryText, runSecrets) : undefined;
   const redactedScratchpadContext = scratchpadContext
@@ -234,8 +239,6 @@ function modelTurnRequest(
         ? [groupContext, GROUP_UNADDRESSED_REPLY_GUIDANCE].filter(Boolean).join("\n")
         : groupContext,
       messagingContext,
-      redactedMemoryContext,
-      redactedScratchpadContext,
       currentTurnDataInPrompt,
       redactedTicketContext: ticketContext ? redactSecrets(ticketContext, runSecrets) : undefined,
       hasHistoricalContext,
@@ -269,7 +272,7 @@ function modelTurnRequest(
       backgroundHelpersAllowed: backgroundHelpersAllowed({
         trigger: run.trigger,
       }),
-      memoryArchiveOffered: tools.some((tool) => tool.name === "read_memory_archive"),
+      memoryRecallOffered: tools.some((tool) => tool.name === "recall_memory"),
       userComputer,
     })
       .filter((instruction): instruction is string => Boolean(instruction))

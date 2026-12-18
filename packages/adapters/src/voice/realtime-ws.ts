@@ -1,9 +1,11 @@
 import { once } from "node:events";
+import type { LookupFunction } from "node:net";
 import type {
   AdapterContext,
   RealtimeAudioFormat,
   RealtimeVoiceEvent,
   RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { newClientId, settleWithTimeout } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
@@ -13,21 +15,28 @@ import { VoiceProviderUnavailableError, voiceRequestError } from "./voice-http.j
 const OPEN_TIMEOUT_MS = 15_000;
 const CLOSE_TIMEOUT_MS = 5_000;
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
-/** Drop audio writes if the provider socket already has > 1 MiB queued to bound memory/CPU. */
-const MAX_BUFFERED_BYTES = 1024 * 1024;
+/**
+ * Drop audio writes beyond this to bound memory/CPU. It holds the half minute that a caller who
+ * lost their connection can send at once.
+ */
+const MAX_BUFFERED_BYTES = 3 * 1024 * 1024;
+/** An image of the screen is out of date sooner, so it waits behind less. */
+const MAX_BUFFERED_IMAGE_BYTES = 1024 * 1024;
 
-interface RealtimeSocketHandle {
-  /** Sends a JSON frame; drops `dropIfBackedUp` audio frames when outbound backpressure is high. */
-  send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): boolean;
+export interface RealtimeSocketHandle {
+  /** Sends a JSON frame; drops `dropIfBackedUp` frames when outbound backpressure is high. */
+  send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean | "image" }): boolean;
   finishInput(payload: Record<string, unknown>): Promise<void>;
   markOpened(): void;
-  failBeforeOpen(reason: string): void;
+  /** An `Error` reaches the caller as it is; a string stays in the cause, and `status` picks the error. */
+  failBeforeOpen(reason: string | Error, status?: number): void;
   close(): Promise<void>;
 }
 
 interface RealtimeSocketConfig {
   providerName: string;
   url: URL;
+  lookup?: LookupFunction;
   headers: Record<string, string>;
   signal?: AbortSignal;
   /** Some realtime APIs (e.g. Google Gemini Live) deliver UTF-8 JSON payloads in binary frames. */
@@ -61,6 +70,7 @@ export function openRealtimeSocket<T>(
 
   const ws = new WebSocket(config.url, {
     headers: config.headers,
+    lookup: config.lookup,
     maxPayload: MAX_MESSAGE_BYTES,
     handshakeTimeout: OPEN_TIMEOUT_MS,
     followRedirects: false,
@@ -83,11 +93,14 @@ export function openRealtimeSocket<T>(
       ws.terminate();
     }, OPEN_TIMEOUT_MS);
 
+    let setupError: Error | undefined;
     let session: T;
     const handle: RealtimeSocketHandle = {
       send: (payload, options) => {
         if (ws.readyState !== WebSocket.OPEN) return false;
-        if (options?.dropIfBackedUp && ws.bufferedAmount > MAX_BUFFERED_BYTES) return false;
+        const drop = options?.dropIfBackedUp;
+        const limit = drop === "image" ? MAX_BUFFERED_IMAGE_BYTES : MAX_BUFFERED_BYTES;
+        if (drop && ws.bufferedAmount > limit) return false;
         ws.send(JSON.stringify(payload));
         return true;
       },
@@ -98,15 +111,20 @@ export function openRealtimeSocket<T>(
         await settleWithTimeout(once(ws, "close"), 1_500);
       },
       markOpened: () => {
-        if (!opened) {
+        if (!opened && !setupError) {
           opened = true;
           clearTimeout(openTimer);
           resolve(session);
         }
       },
-      failBeforeOpen: (reason) => {
+      failBeforeOpen: (reason, status) => {
         if (!opened) {
-          lastError = reason;
+          setupError ??=
+            reason instanceof Error
+              ? reason
+              : status && status >= 400 && status < 500
+                ? voiceRequestError(status, config.providerName, "starting a call", null)
+                : new VoiceProviderUnavailableError(undefined, { cause: new Error(reason) });
           ws.close(1000);
         }
       },
@@ -124,6 +142,7 @@ export function openRealtimeSocket<T>(
 
     ws.on("unexpected-response", (req, res) => {
       lastError = `handshake ${res.statusCode ?? 0}`;
+      log.warn(`${config.providerName} refused a realtime socket`, { status: res.statusCode });
       clearTimeout(openTimer);
       reject(voiceRequestError(res.statusCode ?? 0, config.providerName, "starting a call", null));
       res.resume();
@@ -133,7 +152,7 @@ export function openRealtimeSocket<T>(
     ws.on("open", () => config.onOpen(handle));
 
     ws.on("message", (data, isBinary) => {
-      if (isBinary && !config.acceptBinaryJson) return;
+      if (setupError || (isBinary && !config.acceptBinaryJson)) return;
       config.onMessage(rawDataToUtf8(data), handle);
     });
 
@@ -147,9 +166,10 @@ export function openRealtimeSocket<T>(
       for (const signal of signals) signal.removeEventListener("abort", onAbort);
       if (!opened) {
         reject(
-          new VoiceProviderUnavailableError(undefined, {
-            cause: new Error(lastError ?? `closed ${code}`),
-          }),
+          setupError ??
+            new VoiceProviderUnavailableError(undefined, {
+              cause: new Error(lastError ?? `closed ${code}`),
+            }),
         );
         return;
       }
@@ -161,6 +181,7 @@ export function openRealtimeSocket<T>(
 }
 
 interface ServerEvent {
+  usage?: unknown;
   response_id?: string;
   item_id?: string;
   audio_start_ms?: number;
@@ -169,10 +190,19 @@ interface ServerEvent {
   transcript?: string;
   error?: { type?: string; code?: string; message?: string };
   response?: {
+    usage?: unknown;
     id?: string;
     status?: string;
     output?: { type?: string; call_id?: string; name?: string; arguments?: string }[];
   };
+}
+
+/** The HTTP status OpenAI would answer a refused start with, as its sessions only send a code. */
+export function openAiErrorStatus(error: ServerEvent["error"]): number | undefined {
+  if (error?.code === "rate_limit_exceeded") return 429;
+  if (error?.code === "invalid_api_key") return 401;
+  if (error?.code === "insufficient_quota") return 402;
+  return error?.type === "invalid_request_error" ? 400 : undefined;
 }
 
 interface OpenAiStyleRealtimeConfig {
@@ -181,9 +211,15 @@ interface OpenAiStyleRealtimeConfig {
   waitForView?: boolean;
   providerName: string;
   url: URL;
+  lookup?: LookupFunction;
   apiKey: string;
+  meter?: {
+    record(type: string | undefined, usage: unknown, eventTargetId?: string): void;
+    read: NonNullable<RealtimeVoiceSession["liveUsage"]>;
+  };
   sessionUpdate: Record<string, unknown>;
   onEvent: (event: RealtimeVoiceEvent) => void;
+  onCaption?: RealtimeVoiceSessionRequest["onCaption"];
   signal?: AbortSignal;
 }
 
@@ -205,6 +241,8 @@ export function openOpenAiStyleRealtimeSession(
   const log = getLogger();
   const emit = (event: RealtimeVoiceEvent) => config.onEvent(event);
   let speechItem: string | undefined;
+  let inputCaption = "";
+  let outputCaption = "";
   const pendingCalls = new Set<string>();
   let needsResponse = false;
   function resetCalls() {
@@ -236,7 +274,8 @@ export function openOpenAiStyleRealtimeSession(
     {
       providerName: config.providerName,
       url: config.url,
-      headers: { authorization: `Bearer ${config.apiKey}` },
+      lookup: config.lookup,
+      headers: config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {},
       signal: config.signal,
       onOpen: (handle) => {
         handle.send({ type: "session.update", session: config.sessionUpdate });
@@ -249,6 +288,13 @@ export function openOpenAiStyleRealtimeSession(
           log.warn(`${config.providerName} realtime sent an unreadable event`);
           return;
         }
+        config.meter?.record(
+          event.type,
+          event.type === "response.done" ? event.response?.usage : event.usage,
+          event.type?.startsWith("response.")
+            ? (event.response?.id ?? event.response_id)
+            : event.item_id,
+        );
         const item = typeof event.item_id === "string" ? { itemId: event.item_id } : {};
         if (config.screen && event.response_id && (interrupted || event.response_id !== responseId))
           return;
@@ -271,6 +317,7 @@ export function openOpenAiStyleRealtimeSession(
               handle.send({ type: "response.cancel", response_id: event.response?.id });
               return;
             }
+            outputCaption = "";
             responseActive = true;
             responseId = event.response?.id;
             return;
@@ -279,6 +326,8 @@ export function openOpenAiStyleRealtimeSession(
             responseActive = false;
             responseId = undefined;
             resetCalls();
+            inputCaption = "";
+            outputCaption = "";
             speechItem = event.item_id;
             if (config.waitForView && speechItem)
               spoken = { id: speechItem, committed: false, view: false };
@@ -290,14 +339,26 @@ export function openOpenAiStyleRealtimeSession(
               replyWhenReady(handle);
             }
             return;
+          case "response.output_audio_transcript.delta":
+          case "response.audio_transcript.delta":
+            if (!interrupted && event.delta && config.onCaption) {
+              outputCaption = (outputCaption + event.delta).slice(-4096);
+              config.onCaption("agent", outputCaption);
+            }
+            return;
           case "response.output_audio_transcript.done":
           case "response.audio_transcript.done": {
             if (interrupted) return;
+            outputCaption = "";
             const text = event.transcript?.trim();
             if (text) emit({ type: "transcript", speaker: "agent", text, ...item });
             return;
           }
           case "conversation.item.input_audio_transcription.delta":
+            if (speechItem && event.item_id === speechItem && event.delta && config.onCaption) {
+              inputCaption = (inputCaption + event.delta).slice(-4096);
+              config.onCaption("party", inputCaption);
+            }
             if (config.screen && speechItem && speechItem === event.item_id && event.delta)
               emit({ type: "speech_partial", delta: event.delta });
             return;
@@ -353,7 +414,10 @@ export function openOpenAiStyleRealtimeSession(
               });
               return;
             }
-            handle.failBeforeOpen(message || code || "The voice service refused the call.");
+            handle.failBeforeOpen(
+              message || code || "The voice service refused the call.",
+              openAiErrorStatus(event.error),
+            );
             return;
           }
         }
@@ -364,6 +428,7 @@ export function openOpenAiStyleRealtimeSession(
     },
     context,
     (handle) => ({
+      liveUsage: config.meter?.read,
       interrupt: config.screen
         ? () => {
             resetCalls();
@@ -395,7 +460,7 @@ export function openOpenAiStyleRealtimeSession(
                 type: "conversation.item.create",
                 item: { id: nextId, type: "message", role: "user", content: [image] },
               },
-              { dropIfBackedUp: true },
+              { dropIfBackedUp: "image" },
             );
             if (!sent) return;
             if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });

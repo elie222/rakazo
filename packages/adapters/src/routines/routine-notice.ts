@@ -59,6 +59,7 @@ const EDITABLE_FIELDS = [
   "messageProvider",
   "emailSenders",
   "eventFilters",
+  "spaceEvents",
   "modelProvider",
   "modelId",
   "thinkingLevel",

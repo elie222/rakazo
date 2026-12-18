@@ -1,4 +1,4 @@
-export { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+export { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
 export * from "./analytics/experiments.js";
 export * from "./analytics/product-analytics.js";
 export * from "./approvals/auto-review.js";
@@ -44,6 +44,7 @@ export {
   settleCallRequest,
 } from "./calls/call-request.js";
 export { LiveVoiceBridge } from "./calls/live-voice-bridge.js";
+export type { OpenedLiveVoice } from "./calls/live-voice-model.js";
 export * from "./cli-models/personal-cli-connections.js";
 export * from "./cloud-agents/cloud-agent-emulator.js";
 export * from "./cloud-agents/cloud-agent-factory.js";
@@ -210,6 +211,7 @@ export * from "./models/model-vision.js";
 export { MODEL_CANNOT_SEE_MESSAGE } from "./models/model-vision.prompt.js";
 export { dispatcherFetch } from "./network/undici-fetch.js";
 export * from "./notifications/expo-push.js";
+export { notificationIdentity } from "./notifications/notification-identity.js";
 export * from "./notifications/push-token-store.js";
 export * from "./notifications/realtime.js";
 export * from "./pages/page-app-icon.js";
@@ -227,6 +229,9 @@ export {
   PhoneCallService,
 } from "./phone-calls/phone-call-service.js";
 export { configuredPhoneCalls } from "./phone-calls/telephony-provider.js";
+export { configuredBillingProviders } from "./providers/billing/configured.js";
+export { GooglePlayBillingProvider } from "./providers/billing/google-play/google-play-billing.js";
+export { GooglePlayEmulator } from "./providers/billing/google-play/google-play-emulator.js";
 export * from "./providers/billing/stripe/stripe-billing.js";
 export * from "./providers/cloud-agent/cursor/cursor-cloud-agent.js";
 export { T3CodeConnections } from "./providers/cloud-agent/t3code/t3code-connections.js";
@@ -308,6 +313,7 @@ export * from "./runs/executor/executor.js";
 export * from "./runs/labs-env.js";
 export { notifyMemberMessage, notifyMemorySuggestion } from "./runs/lifecycle/run-notifications.js";
 export { loadRunOrigin } from "./runs/lifecycle/run-origin.js";
+export * from "./runs/lifecycle/thread-stop.js";
 export * from "./runs/lifecycle/work-activity.js";
 export * from "./runs/wakeups/background-job-handlers.js";
 export * from "./runs/wakeups/job-reconciler.js";
@@ -396,6 +402,7 @@ export * from "./storage/create-home-store.js";
 export { createObjectStorage } from "./storage/create-object-storage.js";
 export * from "./storage/home.js";
 export type { HomeCacheOptions } from "./storage/home-cache-lock.js";
+export { exportLocalHome } from "./storage/home-object.js";
 export * from "./storage/home-object-store.js";
 export { RemoteDiskAgentHomeStore } from "./storage/home-remote-disk.js";
 export * from "./storage/home-sweep.js";

@@ -277,14 +277,14 @@ const TABLES: TableSpec[] = [
   {
     model: "Task",
     delegate: "task",
-    columns: ["prompt"],
+    columns: ["prompt", "routineScript"],
     json: false,
     updatedAt: true,
     scan: (cursor, limit) => Prisma.sql`
-      SELECT id, jsonb_build_array(prompt) AS values, "spaceId", "threadId" AS owner FROM tasks
+      SELECT id, jsonb_build_array(prompt, "routineScript") AS values, "spaceId", "threadId" AS owner FROM tasks
       WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
-      Prisma.sql`UPDATE tasks SET prompt = ${row.prompt as string} WHERE id = ${id}`,
+      Prisma.sql`UPDATE tasks SET prompt = ${row.prompt as string}, "routineScript" = ${row.routineScript as string | null} WHERE id = ${id}`,
   },
   {
     model: "ExternalMessage",
@@ -614,7 +614,7 @@ export async function contentEncryptionStatus(
     UNION ALL
     SELECT 'messaging_outbound', count(*), count(*) FILTER (WHERE body !~ '^rkz1:[^:]+:') FROM messaging_outbound
     UNION ALL
-    SELECT 'tasks', count(*), count(*) FILTER (WHERE prompt NOT LIKE 'rkz1:%') FROM tasks
+    SELECT 'tasks', count(*), count(*) FILTER (WHERE prompt NOT LIKE 'rkz1:%' OR "routineScript" NOT LIKE 'rkz1:%') FROM tasks
     UNION ALL
     SELECT 'external_messages.content', count(*), count(*) FILTER (WHERE content !~ '^rkz1:[^:]+:'
       OR "batchContext" !~ '^rkz1:[^:]+:' OR "engagementReason" !~ '^rkz1:[^:]+:' ) FROM external_messages

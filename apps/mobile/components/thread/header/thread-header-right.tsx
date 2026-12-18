@@ -7,10 +7,6 @@ import { BotProfileMenu, botActionsMenuItem } from "../../bots/bot-actions-menu"
 import { NativeSymbol } from "../../native/native-symbol";
 import { trailingHeaderOptions } from "../../native/sheet-header";
 
-export function openInvite(router: ImperativeRouter) {
-  router.push("/invite");
-}
-
 /**
  * What a one-to-one chat's "…" menu leads with, ahead of the bot's own actions. The route's
  * first frame shows just these, so the button is there before the chat renders.
@@ -21,10 +17,27 @@ export function chatMenuLead(
     botId,
     threadId,
     name,
+    canInvite,
     onShowPins,
-  }: { botId: string; threadId?: string; name: string; onShowPins?: () => void },
+  }: {
+    botId: string;
+    threadId?: string;
+    name: string;
+    canInvite: boolean;
+    onShowPins?: () => void;
+  },
 ): BotProfileAction[] {
   return [
+    ...(canInvite
+      ? [
+          {
+            id: "invite",
+            text: t`Invite a friend`,
+            icon: "gift" as const,
+            onPress: () => router.push("/invite"),
+          },
+        ]
+      : []),
     {
       id: "profile",
       text: t`View profile`,
@@ -33,7 +46,7 @@ export function chatMenuLead(
     },
     {
       id: "record-meeting",
-      text: t`Record meeting`,
+      text: t`Record in-person meeting`,
       icon: "waveform",
       onPress: () =>
         router.push({ pathname: "/meetings", params: { botId, threadId, record: "1" } }),
@@ -53,7 +66,6 @@ export function threadHeaderRight({
   readOnly,
   color,
   onGroupSettings,
-  onInvite,
   onShowPins,
   menu,
   restore,
@@ -62,20 +74,19 @@ export function threadHeaderRight({
   readOnly: boolean;
   color: string;
   onGroupSettings: () => void;
-  onInvite?: () => void;
   onShowPins?: () => void;
   menu?: readonly BotProfileAction[];
   restore?: { onPress: () => void; pending?: boolean };
 }): NativeStackNavigationOptions {
-  const onChatAction = readOnly ? undefined : inGroup ? onGroupSettings : onInvite;
-  const chatAction = onChatAction
-    ? ({
-        title: inGroup ? t`Group settings` : t`Invite a friend`,
-        ios: inGroup ? "gearshape" : "gift",
-        android: inGroup ? "settings-outline" : "gift-outline",
-        onPress: onChatAction,
-      } as const)
-    : null;
+  const groupAction =
+    inGroup && !readOnly
+      ? ({
+          title: t`Group settings`,
+          ios: "gearshape",
+          android: "settings-outline",
+          onPress: onGroupSettings,
+        } as const)
+      : null;
   const pinsAction =
     onShowPins && !menu
       ? ({
@@ -85,7 +96,7 @@ export function threadHeaderRight({
           onPress: onShowPins,
         } as const)
       : null;
-  const actions = [chatAction, pinsAction].filter((action) => action !== null);
+  const actions = [groupAction, pinsAction].filter((action) => action !== null);
   const restoreOptions = restore
     ? trailingHeaderOptions(t`Restore`, restore.onPress, restore.pending)
     : undefined;
@@ -97,7 +108,6 @@ export function threadHeaderRight({
     unstable_headerRightItems: iosAtLeast(26)
       ? () => [
           ...(restoreOptions?.unstable_headerRightItems?.() ?? []),
-          // Listed from the trailing edge, so the "…" menu sits rightmost.
           ...(menu?.length ? [botActionsMenuItem(menu, menuLabel)] : []),
           ...actions.map(
             ({ title, ios, onPress }) =>

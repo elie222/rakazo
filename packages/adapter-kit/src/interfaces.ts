@@ -45,6 +45,7 @@ import type {
   ScreenRequest,
   ScreenSession,
   SnapshotRef,
+  StorageCap,
   StreamedPortableFile,
   TerminalRequest,
   UnreferencedMachine,
@@ -103,6 +104,7 @@ import type {
   SpeechClip,
   VoiceCapabilities,
   VoiceInfo,
+  VoiceListOptions,
   VoiceModelInfo,
   VoiceSynthesizeRequest,
   VoiceTranscribeRequest,
@@ -205,6 +207,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   isStopped?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
   /** True only when this computer currently mounts the server's home directory. */
   hasMountedHome?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
+  /** Undefined when this computer has no cap of its own. */
+  storageCap?(computer: ComputerRef, context: AdapterContext): Promise<StorageCap | undefined>;
   /** Perform idempotent provider setup after the lifecycle has captured the reference. */
   prepare(computer: ComputerRef, context: AdapterContext): Promise<void>;
   execute(
@@ -808,16 +812,18 @@ export interface VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities>;
   verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult>;
   /**
-   * Filter by language or speech model when the provider supports it.
+   * Filter by language, speech model or live call model when the provider supports it.
    * `confirmedOnly` excludes suggested voices when the server cannot list its own.
    */
   listVoices(
     apiKey: string,
     context: AdapterContext,
-    options?: { language?: string; model?: string; confirmedOnly?: boolean; realtime?: boolean },
+    options?: VoiceListOptions,
   ): Promise<VoiceInfo[]>;
   /** The speech models the account can pick from, for providers that list them. */
   listModels?(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]>;
+  /** Look up one voice by id, for providers where users paste voice ids not in the listing. */
+  lookupVoice?(apiKey: string, voiceId: string, context: AdapterContext): Promise<VoiceInfo>;
   synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip>;
   transcribe?(
     request: VoiceTranscribeRequest,

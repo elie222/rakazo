@@ -33,6 +33,8 @@ export type Recording = {
   id: string;
   threadId: string;
   started: number;
+  // Caption keys are block offsets. Existing recordings start with a ten-second batch.
+  firstCaptionSeconds?: 5;
 };
 export type RecordingStore = {
   close?(): void;
@@ -52,6 +54,7 @@ type RecordingState = {
   text: string;
   transcribing: boolean;
   paused: boolean;
+  transcriptionError?: unknown;
   captionStorageFailed: boolean;
   consentRequired: boolean;
   complete: boolean;
@@ -67,6 +70,7 @@ export function newRecording(bot: {
   return {
     id: newClientId(),
     started: Date.now(),
+    firstCaptionSeconds: 5,
     threadId: bot.threadId,
     botId: bot.id,
     botName: bot.name,
@@ -187,6 +191,10 @@ export class LocalRecording {
     });
   }
 
+  private get captionBlocks() {
+    return this.cursor === 0 && this.record.firstCaptionSeconds === 5 ? 5 : batch;
+  }
+
   private committed(block: Uint8Array) {
     this.sizes.push(block.length);
     // The stream can keep delivering frames even when the microphone is muted.
@@ -196,7 +204,7 @@ export class LocalRecording {
       savedMs: (this.sizes.length - 1) * 1000 + (block.length * 1000) / second,
       quiet: this.quietBlocks >= 5,
     });
-    if (!this.ended && this.sizes.length - this.cursor >= batch) void this.drain(true);
+    if (!this.ended && this.sizes.length - this.cursor >= this.captionBlocks) void this.drain(true);
   }
 
   private stopWriting() {
@@ -225,7 +233,12 @@ export class LocalRecording {
   }
 
   retry() {
-    this.update({ paused: false, captionStorageFailed: false, consentRequired: false });
+    this.update({
+      paused: false,
+      transcriptionError: undefined,
+      captionStorageFailed: false,
+      consentRequired: false,
+    });
     return this.drain(true);
   }
 
@@ -236,8 +249,9 @@ export class LocalRecording {
     try {
       const id = this.record.id;
       while (!this.closed && this.cursor < this.sizes.length) {
-        if (!this.finalized && (this.ended || this.sizes.length - this.cursor < batch)) break;
-        const end = Math.min(this.cursor + batch, this.sizes.length);
+        if (!this.finalized && (this.ended || this.sizes.length - this.cursor < this.captionBlocks))
+          break;
+        const end = Math.min(this.cursor + this.captionBlocks, this.sizes.length);
         let result = await this.store.text(id, this.cursor);
         if (result === undefined) {
           if (!allowRequest) break;
@@ -275,6 +289,7 @@ export class LocalRecording {
     } catch (error) {
       this.update({
         paused: true,
+        transcriptionError: requesting ? error : undefined,
         captionStorageFailed: !requesting,
         consentRequired:
           (error instanceof ClientError && error.code === "AI_CONSENT_REQUIRED") ||

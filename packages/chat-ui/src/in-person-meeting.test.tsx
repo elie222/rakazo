@@ -125,7 +125,11 @@ it("saves through a stalled request, reopens offline and retries only missing sp
   f.transcribe.mockResolvedValueOnce("First").mockReturnValueOnce(stalled.promise);
   await f.mount();
   await act(() => f.meeting.open());
-  await f.speak(20 * second);
+  await f.speak(4 * second);
+  expect(f.transcribe).not.toHaveBeenCalled();
+  await f.speak(second);
+  expect(f.meeting.text).toBe("First");
+  await f.speak(15 * second);
   expect(f.meeting.text).toBe("First");
   await f.speak(3 * second + 2400);
   expect(f.meeting.savedMs).toBe(23_000);
@@ -148,10 +152,10 @@ it("saves through a stalled request, reopens offline and retries only missing sp
     await f.meeting.retry();
   });
   expect(f.transcribe.mock.calls.map(([wav]) => wav.length - 44)).toEqual([
+    5 * second,
     10 * second,
     10 * second,
-    10 * second,
-    3 * second + 2400,
+    8 * second + 2400,
   ]);
   expect(f.send).not.toHaveBeenCalled();
   f.meeting.submit();
@@ -171,7 +175,7 @@ it("waits for the last caption before sending once and keeps the audio", async (
   await act(() => f.meeting.open());
   await f.speak(10 * second + 120);
   await act(async () => {
-    f.meeting.stop();
+    f.meeting.stopAndSend();
     await flush();
   });
   expect(f.send).not.toHaveBeenCalled();
@@ -180,14 +184,56 @@ it("waits for the last caption before sending once and keeps the audio", async (
     pending.resolve("start");
     await flush();
   });
-  expect(f.send).not.toHaveBeenCalled();
-  expect(f.meeting.canSend).toBe(true);
-  f.meeting.submit();
+  expect(f.meeting.waitingToSend).toBe(false);
   expect(f.send).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ meetingTranscript: "start tail" }),
   );
   expect(f.blocks[10]?.length).toBe(120);
   expect(f.storage.remove).not.toHaveBeenCalled();
+});
+
+it.each(["cancel", "change audience", "failed caption"])(
+  "does not send after %s while the final caption is pending",
+  async (reason) => {
+    const f = fixture();
+    const pending = deferred<string>();
+    f.transcribe.mockReturnValueOnce(pending.promise).mockResolvedValue("Recovered");
+    await f.mount();
+    await act(() => f.meeting.open());
+    await f.speak(second);
+    await act(async () => f.meeting.stopAndSend());
+    expect(f.meeting.waitingToSend).toBe(true);
+    if (reason === "cancel") await act(async () => f.meeting.cancelSend());
+    if (reason === "change audience") await f.mount({ ...bot, conversationMode: "shared" });
+    await act(async () => {
+      if (reason === "failed caption") pending.reject(new Error("Offline"));
+      else pending.resolve("Private discussion");
+      await flush();
+    });
+    expect(f.meeting.waitingToSend).toBe(false);
+    if (reason === "failed caption")
+      await act(async () => {
+        await f.meeting.retry();
+      });
+    expect(f.meeting.complete).toBe(true);
+    expect(f.send).not.toHaveBeenCalled();
+  },
+);
+
+it("recovers older ten-second captions without duplicating the second half", async () => {
+  const f = fixture();
+  await f.mount();
+  await act(() => f.meeting.open());
+  await f.speak(12 * second, 0);
+  await act(async () => f.meeting.stop());
+  const saved = f.meeting.records[0]!;
+  await act(async () => f.meeting.back());
+  await f.storage.saveText(saved.id, 0, "First ten");
+  await f.storage.saveText(saved.id, 10, "Last two");
+  await act(() => f.meeting.open({ ...saved, firstCaptionSeconds: undefined }));
+  expect(f.meeting.text).toBe("First ten Last two");
+  expect(f.meeting.complete).toBe(true);
+  expect(f.transcribe).not.toHaveBeenCalled();
 });
 
 it("stops on a failed disk write and never reports the unsaved time or sends partial text", async () => {
@@ -237,7 +283,7 @@ it("reconciles missed background events and waits for native audio to flush befo
   expect(f.send).not.toHaveBeenCalled();
   await act(async () => stop.resolve());
   expect(f.meeting.savedMs).toBe(11050);
-  expect(f.transcribe.mock.calls[1]?.[0]).toHaveLength(44 + second + 2400);
+  expect(f.transcribe.mock.calls[1]?.[0]).toHaveLength(44 + 6 * second + 2400);
   expect(f.send).not.toHaveBeenCalled();
   f.meeting.submit();
   expect(f.send).toHaveBeenCalledWith(expect.objectContaining({ meetingTranscript: "First Last" }));
@@ -374,12 +420,14 @@ it("can retry captions after storage refuses to delete the recording", async () 
     f.meeting.stop();
     await flush();
   });
+  expect(f.meeting.transcriptionError).toMatchObject({ message: "Offline" });
   await act(() => f.meeting.back(true));
   expect(f.meeting.problem).toBe("storage");
   expect(f.meeting.needsRetry).toBe(true);
   await act(async () => {
     await f.meeting.retry();
   });
+  expect(f.meeting.transcriptionError).toBeUndefined();
   expect(f.meeting.text).toBe("Recovered");
 });
 

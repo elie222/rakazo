@@ -2164,7 +2164,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     ).resolves.toBe(1);
   });
 
-  it("signals only managers when cleanup deletes guests outside the membership routes", async () => {
+  it("signals managers and the departed guests, not other members, when cleanup deletes guests", async () => {
     const owner = await person("owner");
     const admin = await person("admin");
     const member = await person("member");
@@ -2200,7 +2200,10 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       await system.member.deleteMany({ where: { organizationId, role: "guest" } });
       await listener.query("SELECT 1");
       expect(received.sort((a, b) => a.topic.localeCompare(b.topic))).toEqual(
-        [topic(owner), topic(admin)].sort().map((topic) => ({ topic, payload: "" })),
+        [owner, admin, guest, another]
+          .map(topic)
+          .sort()
+          .map((topic) => ({ topic, payload: "" })),
       );
     } finally {
       listener.release(true);

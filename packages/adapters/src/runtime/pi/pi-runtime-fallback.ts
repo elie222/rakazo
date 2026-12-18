@@ -14,6 +14,7 @@ import {
   isRetryableProviderUnavailable,
   isTransientModelError,
 } from "@rakazo/adapter-kit";
+import { providerRateLimitResetAt } from "@rakazo/contracts";
 import type { ModelBackupOutcome } from "@rakazo/core";
 import {
   abortableDelay,
@@ -638,19 +639,22 @@ export function fallbackAwareModelStream(
               if (!requiresDifferentModel && isTransientModelError(providerError)) {
                 firstRetryableError ??= event;
                 const idle = event.error.errorMessage === MODEL_STREAM_IDLE_TIMEOUT_MESSAGE;
-                const delay = idle
+                const backoff = idle
                   ? recoveredIdle
                     ? undefined
                     : MODEL_PROVIDER_RETRY_DELAYS_MS[0]
                   : MODEL_PROVIDER_RETRY_DELAYS_MS[retries];
-                if (idle && delay !== undefined) {
+                if (idle && backoff !== undefined) {
                   // The post-header idle bound can outlast the header retry window.
                   // Renew it once for this empty call, retaining completed tool results.
                   recoveredIdle = true;
                   startedAt = Date.now();
                 }
-                // Ordinary failures and backoff share the remaining retry window.
-                if (delay !== undefined && Date.now() - startedAt + delay < timeoutMs) {
+                // A rate window can outlast this call even when it resets within the hour.
+                const now = Date.now();
+                const reset = status === 429 ? providerRateLimitResetAt(reason, now) : undefined;
+                const delay = Math.max(backoff ?? 0, (reset ?? now) - now);
+                if (backoff !== undefined && now - startedAt + delay < timeoutMs) {
                   retries += 1;
                   getLogger().info("model.retry_scheduled", {
                     runId: state.request.runId,

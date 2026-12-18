@@ -59,9 +59,9 @@
   },
   "devDependencies": {
     "@ronradtke/react-native-markdown-display": "9.0.3",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "mdast-util-from-markdown": "2.0.3",
+    "mdast-util-from-markdown": "2.1.0",
     "micromark-util-types": "2.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",

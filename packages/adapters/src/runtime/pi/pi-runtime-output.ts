@@ -37,11 +37,11 @@ import { modelTargetKey, sameModelTarget } from "./pi-runtime-models.js";
 import type { PiSessionHandle } from "./pi-session.js";
 import type { agentToolDefinitions, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
-  describeToolActivity,
   redactAskUserDetailInMessage,
   toolCallBudgetExceededMessage,
   WRAP_UP_STOPPED_NOTE,
 } from "./tools/pi-runtime-tools.js";
+import { describeToolActivity } from "./tools/tool-activity.js";
 
 // Some OpenAI-compatible models return EOS immediately after a tool result
 // instead of taking another assistant turn. A bounded internal follow-up keeps

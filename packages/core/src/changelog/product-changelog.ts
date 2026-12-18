@@ -4,10 +4,10 @@ type ProductChangelogPlatform = "web" | "desktop" | "mobile";
 export type ProductChangelogPreviewId =
   | "bot-avatar-styles"
   | "live-voice-chat"
-  | "use-your-computer"
+  | "point-and-ask"
   | "dev-sandboxes";
 
-export type ProductChangelogSettingsSection =
+type ProductChangelogSettingsSection =
   | "general"
   | "organization"
   | "spaces"
@@ -43,10 +43,6 @@ export interface ProductChangelogEntry {
   readonly title: string;
   /** One short line describing what is new. */
   readonly summary: string;
-  /** Longer explanation shown when the user clicks the card to open the detail dialog. */
-  readonly details?: string;
-  /** Optional blog post or changelog URL opened via "Read more" in the detail dialog. */
-  readonly readMoreUrl?: string;
   /** Action button label when `action` is set (e.g. "Customize avatars"). */
   readonly actionLabel?: string;
   /** Where clicking the action button takes the user. */
@@ -62,53 +58,54 @@ export interface ProductChangelogEntry {
  * Keep entries rare and high-signal — see `.agents/skills/product-changelog/SKILL.md`.
  */
 export const PRODUCT_CHANGELOG: readonly ProductChangelogEntry[] = [
-  {
-    id: "2026-12-bot-avatar-styles",
-    publishedAt: "2026-12-15T00:00:00Z",
-    title: "Bot avatar styles",
-    summary: "Switch between avatar packs for all your bots in General settings.",
-    details:
-      "Choose a default look for your bots from Original, Graphic, Matte, Birds, and Minimal, customize accessories and outfits in Avatar Studio, or start a Custom style generation request.",
-    readMoreUrl: "https://rakazo.com/changelog",
-    actionLabel: "Customize avatars",
-    action: { kind: "settings", section: "general" },
-    preview: "bot-avatar-styles",
-  },
-  {
-    id: "2026-12-live-voice-chat",
-    publishedAt: "2026-12-14T18:00:00Z",
-    title: "Live voice chat",
-    summary: "Talk to bots in real time with OpenAI, Gemini Live, or xAI voice.",
-    details:
-      "Start low-latency speech-to-speech conversations with instant barge-in and automatic fallback to turn-based voice. Voice settings also reuse your connected OpenAI and Google model keys.",
-    readMoreUrl: "https://rakazo.com/changelog",
-    actionLabel: "Open voice settings",
-    action: { kind: "settings", section: "voice" },
-    preview: "live-voice-chat",
-  },
-  {
-    id: "2026-12-use-your-computer",
-    publishedAt: "2026-12-14T12:00:00Z",
-    title: "Let bots use your computer",
-    summary: "Bots can see and control apps on your Mac or Windows desktop with approval.",
-    details:
-      "Turn on Let bots use this computer in Settings → Computers to let bots work directly in your desktop apps. Access asks for approval on the first use of each app in a Space.",
-    readMoreUrl: "https://rakazo.com/changelog",
-    actionLabel: "Computer settings",
-    action: { kind: "settings", section: "computer" },
-    platforms: ["desktop"],
-    preview: "use-your-computer",
-  },
-  {
-    id: "2026-12-dev-sandboxes",
-    publishedAt: "2026-12-14T06:00:00Z",
-    title: "Disposable dev sandboxes",
-    summary: "Ask any bot in chat to spin up a Linux sandbox or save a Space template.",
-    details:
-      "No setup toggle needed — on a supported computer provider, just ask a bot in chat to launch a fresh Linux sandbox for builds or tests, or save its configured environment as a reusable Space template.",
-    readMoreUrl: "https://rakazo.com/changelog",
-    preview: "dev-sandboxes",
-  },
+  // Temporarily hidden while we rework the changelog cards.
+  // {
+  //   id: "2026-12-bot-avatar-styles",
+  //   publishedAt: "2026-12-15T00:00:00Z",
+  //   title: "Bot avatar styles",
+  //   summary: "Switch between avatar packs for all your bots in General settings.",
+  //   actionLabel: "Customize avatars",
+  //   action: { kind: "settings", section: "general" },
+  //   preview: "bot-avatar-styles",
+  // },
+  // {
+  //   id: "2026-12-live-voice-chat",
+  //   publishedAt: "2026-12-14T18:00:00Z",
+  //   title: "Live voice chat",
+  //   summary: "Talk to bots in real time with OpenAI, Gemini Live, or xAI voice.",
+  //   actionLabel: "Open voice settings",
+  //   action: { kind: "settings", section: "voice" },
+  //   preview: "live-voice-chat",
+  // },
+  // {
+  //   id: "2026-12-point-and-ask",
+  //   publishedAt: "2026-12-14T12:00:00Z",
+  //   title: "Point and Ask",
+  //   summary: "Pick anything on screen from the menu bar or a shortcut to ask a bot about it.",
+  //   actionLabel: "Set up shortcut",
+  //   action: { kind: "settings", section: "general" },
+  //   platforms: ["desktop"],
+  //   preview: "point-and-ask",
+  // },
+  // {
+  //   id: "2026-12-dev-sandboxes",
+  //   publishedAt: "2026-12-14T06:00:00Z",
+  //   title: "On-demand computers",
+  //   summary: "Ask a bot in chat to spin up a fresh, separate computer for any task.",
+  //   preview: "dev-sandboxes",
+  // },
+];
+
+/**
+ * Previously shipped changelog ids suppressed in `me.dismissedChangelogIds` so already-installed
+ * mobile and desktop builds hide them immediately without waiting on a new store release.
+ */
+export const HIDDEN_PRODUCT_CHANGELOG_IDS: readonly string[] = [
+  "2026-12-bot-avatar-styles",
+  "2026-12-live-voice-chat",
+  "2026-12-use-your-computer",
+  "2026-12-point-and-ask",
+  "2026-12-dev-sandboxes",
 ];
 
 const DEFAULT_MAX_VISIBLE = 5;

@@ -56,6 +56,7 @@ import {
   needsLivePluginSync,
   personalComposioConnections,
 } from "../../providers/integration/composio/composio-connector.js";
+import { canEmitBotEvent } from "../../routines/bot-events.js";
 import { routineTimerScheduledFor } from "../../routines/routine-coalescing.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
@@ -340,14 +341,14 @@ export async function loadRunRecords(
             (run.routineId && routineTimerScheduledFor(run.routineId, run.clientNonce))
           ? task.prompt
           : routineTaskInstructions(task.prompt);
-  // compat-shim(after v0.30.0): older schedulers queued the entire skill body.
-  // Validate it against skills available to the caller, who may not own the routine.
+  // A manual snapshot can contain a personal plugin that has since been disabled.
   if (
     routineInstructions !== undefined &&
     !task.routinePromptPluginFree &&
     (task.routinePromptSnapshot || mayContainSkillBody(routineInstructions)) &&
     !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPersonalPlugins
   ) {
+    if (!task.routinePromptSnapshot) throw new RunOriginUnauthorizedError();
     const saved =
       run.routineId &&
       (await deps.prisma.routine.findUnique({
@@ -493,6 +494,7 @@ export async function loadRunRecords(
     ticketBoardEnabled,
     calendarEnabled,
     collectionsEnabled,
+    spaceEventsEnabled: canEmitBotEvent(run, bot.userId, thread.groupId),
     historySearchBeforeSeq,
     agentEnvironmentInstruction,
     shellProxyInstruction,
@@ -610,3 +612,21 @@ export async function connectRun(
 }
 
 export type ConnectedRun = Awaited<ReturnType<typeof connectRun>>;
+
+export async function loadRunSourceMessage({ deps, run }: RunHold) {
+  const sourceMessage =
+    (run.trigger === "user" || run.trigger === "follow_up") && run.sourceMessageId
+      ? await deps.prisma.message.findUnique({
+          where: { id: run.sourceMessageId },
+          select: {
+            id: true,
+            nativeCalendarDeviceDigest: true,
+            clientNonce: true,
+            role: true,
+            blocks: true,
+            threadId: true,
+          },
+        })
+      : null;
+  return sourceMessage;
+}

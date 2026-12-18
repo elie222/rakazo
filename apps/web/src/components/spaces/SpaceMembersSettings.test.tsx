@@ -638,6 +638,18 @@ it("shows the latest failure, not an older one", async () => {
   expect(host.textContent).not.toContain("link failed");
 });
 
+it("shows the last failure when link and email invitations overlap", async () => {
+  await renderWith({ spaceName: "Home", members: [owner], canManage: true, openInvites: 1 });
+  const sending = await sendEmailInvitation();
+  rpc.spaces.invites.create.mockRejectedValueOnce(new Error("link failed"));
+  await act(async () => buttonNamed("Copy invite link")?.click());
+  await vi.waitFor(() => expect(host.textContent).toContain("link failed"));
+
+  await act(async () => sending.reject(new Error("mailer down")));
+  await vi.waitFor(() => expect(host.textContent).toContain("mailer down"));
+  expect(host.textContent).not.toContain("link failed");
+});
+
 it("shows an action's failure over a failed re-read of the list", async () => {
   const colleague = {
     userId: "user-colleague",

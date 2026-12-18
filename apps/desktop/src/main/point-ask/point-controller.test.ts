@@ -152,6 +152,20 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 describe("Point and Ask controller", () => {
+  it("keeps the first-use hint through hover and clears it on selection", async () => {
+    const { point, frames, pick } = setup();
+    await point.activate(true);
+    await flush();
+    expect(frames.at(-1)?.hover?.kind).toBe("target");
+    expect(frames.at(-1)?.notice).toBeTruthy();
+    await pick(150);
+    expect(frames.at(-1)?.notice).toBeNull();
+    point.invalidate();
+    await point.activate();
+    await flush();
+    expect(frames.at(-1)?.notice).toBeNull();
+  });
+
   it("ties image access to the panel session and selected process", async () => {
     const { point, ask, confirmLive } = setup({ mac: true });
     const { session } = await ask(150);
@@ -234,6 +248,39 @@ describe("Point and Ask controller", () => {
     expect(opened[0]!.bounds.y).toBeGreaterThan(84);
     point.sent(point.state()!.session);
     expect(frames.at(-1)).toMatchObject({ picks: [], cursor: { x: 320, y: 110 }, held: true });
+  });
+
+  it("dismisses the no-bot notice on blur without taking focus back", async () => {
+    const { point, pick, opened, backend } = setup();
+    await point.activate();
+    point.setBots([], null, "me");
+    await pick(320);
+    expect(point.phase).toBe("composing");
+    point.panelBlurred(opened[0]!);
+    expect(point.phase).toBeNull();
+    expect(backend.restore).not.toHaveBeenCalled();
+  });
+
+  it("refuses a Rakazo window over a previous target", async () => {
+    const { point, pick, frames, backend } = setup({ mac: true });
+    await point.activate();
+    await flush();
+    expect(frames.at(-1)?.hover?.kind).toBe("target");
+    backend.hit.mockResolvedValue({ status: "own" });
+    await pick(150);
+    expect(frames.at(-1)?.hover?.kind).toBe("refused");
+    expect(point.phase).toBe("picking");
+    expect(point.state()?.sources).toEqual([]);
+  });
+
+  it("clears stale screen markings on app switch without losing the selection", async () => {
+    const { point, ask, frames, opened } = setup();
+    await ask(320);
+    const before = point.state();
+    expect(frames.at(-1)?.picks).toHaveLength(1);
+    point.panelBlurred(opened[0]!);
+    expect(frames.at(-1)).toMatchObject({ picks: [], cursor: null, hover: null });
+    expect(point.state()).toEqual(before);
   });
 
   it("on Wayland, keeps the pick marked while composing and clears the screen once sent", async () => {

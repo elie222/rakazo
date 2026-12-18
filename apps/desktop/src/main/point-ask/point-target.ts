@@ -20,7 +20,7 @@ export type RawElement = {
 };
 
 export type RawHit = {
-  status: "ok" | "none" | "ambiguous" | "denied" | "locked" | "unsupported" | "error";
+  status: "ok" | "none" | "own" | "ambiguous" | "denied" | "locked" | "unsupported" | "error";
   window?: {
     pid: number;
     appId: string;
@@ -35,6 +35,7 @@ export type RawHit = {
 };
 
 export type Refusal =
+  | "own"
   | "protected"
   | "private"
   | "secret"

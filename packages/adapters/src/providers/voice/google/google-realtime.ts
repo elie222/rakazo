@@ -8,6 +8,8 @@ import type {
 import { getLogger } from "@rakazo/logging";
 import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
 import { pcm16ToUlaw, resamplePcm16, ulawToPcm16 } from "./google-audio.js";
+import { DUPLEX_MODEL, openGoogleDuplex } from "./google-duplex.js";
+import { googleLiveMeter } from "./realtime-usage.js";
 
 export const GOOGLE_REALTIME_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025";
 const REALTIME_URL =
@@ -17,6 +19,7 @@ const GEMINI_INPUT_RATE = 16_000;
 const GEMINI_OUTPUT_RATE = 24_000;
 
 interface GeminiLiveServerMessage {
+  usageMetadata?: unknown;
   setupComplete?: Record<string, unknown>;
   serverContent?: {
     interrupted?: boolean;
@@ -70,6 +73,17 @@ export function openGoogleRealtimeSession(
   options: { url?: string } = {},
 ): Promise<RealtimeVoiceSession> {
   const model = normalizeModelName(request.model || GOOGLE_REALTIME_MODEL);
+  if (model === `models/${DUPLEX_MODEL}`) {
+    return openGoogleDuplex(
+      request,
+      context,
+      options.url,
+      (audio) => encodeInboundForGemini(audio, request.audioFormat ?? "pcmu_8k"),
+      (audio) => encodeOutboundFromGemini(audio, request.audioFormat ?? "pcmu_8k"),
+    );
+  }
+  const meter =
+    model === GOOGLE_REALTIME_MODEL ? googleLiveMeter(request.model || model) : undefined;
   const url = new URL(options.url ?? REALTIME_URL);
   const format: RealtimeAudioFormat = request.audioFormat ?? "pcmu_8k";
   const log = getLogger();
@@ -110,6 +124,7 @@ export function openGoogleRealtimeSession(
       onOpen: (handle) => {
         const setup: Record<string, unknown> = {
           model,
+          realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 350 } },
           generationConfig: {
             responseModalities: ["AUDIO"],
             speechConfig: {
@@ -146,6 +161,13 @@ export function openGoogleRealtimeSession(
           return;
         }
 
+        if (
+          msg.serverContent?.modelTurn?.parts?.length ||
+          msg.serverContent?.outputTranscription?.text ||
+          msg.toolCall?.functionCalls?.length
+        )
+          meter?.started(turn);
+        if (msg.usageMetadata !== undefined) meter?.record(msg.usageMetadata);
         if (msg.setupComplete !== undefined) {
           handle.markOpened();
           return;
@@ -158,6 +180,7 @@ export function openGoogleRealtimeSession(
           });
           handle.failBeforeOpen(
             msg.error.message || msg.error.status || "The voice service refused the call.",
+            msg.error.code,
           );
           return;
         }
@@ -196,6 +219,7 @@ export function openGoogleRealtimeSession(
           if (screen && !partyTranscript && !interrupted) emit({ type: "speech_started" });
           if (screen) emit({ type: "speech_partial", delta: content.inputTranscription.text });
           partyTranscript += content.inputTranscription.text;
+          request.onCaption?.("party", partyTranscript);
         }
         // A typed correction fetches its window before sending the replacement turn.
         // Keep accepting microphone input, but discard playback from the superseded reply.
@@ -204,6 +228,7 @@ export function openGoogleRealtimeSession(
         if (content.outputTranscription?.text) {
           flushTranscript("party");
           agentTranscript += content.outputTranscription.text;
+          request.onCaption?.("agent", agentTranscript);
         }
         for (const part of content.modelTurn?.parts ?? []) {
           if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) {
@@ -229,6 +254,7 @@ export function openGoogleRealtimeSession(
     },
     context,
     (handle) => ({
+      liveUsage: meter?.read,
       appendAudio: (payload, boundedReplay) => {
         return handle.send(
           {
@@ -248,7 +274,7 @@ export function openGoogleRealtimeSession(
       appendImage: (data) =>
         handle.send(
           { realtimeInput: { video: { data, mimeType: "image/jpeg" } } },
-          { dropIfBackedUp: true },
+          { dropIfBackedUp: "image" },
         ),
       interrupt: () => {
         awaitingCorrection = true;
