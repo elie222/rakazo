@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-18
+
+### Added
+
+- Product cards offer **Buy** for available items with a store link, which fills an editable draft. Ordered items can show **View order**. Sending and payment approval stay separate steps.
+- Collect products from several stores in a shared cart for the chat. Checkout puts the items into an editable draft and does not place an order or charge anyone.
+- **iOS:** Add a Bots widget to the Lock Screen and tap it to open that bot's chat.
+
+### Fixed
+
+- Bots can keep reading long `secret_request` responses and other tool-specific results when they run tools found through tool search.
+- A chat offers the sign-in card for an assigned MCP server even when the expired sign-in was detected earlier outside that chat.
+- **Mobile:** Choosing **Reply** on a message focuses the composer.
+
 ## [0.34.0] - 2026-12-18
 
 ### Security
