@@ -1099,6 +1099,23 @@ describe("desktop push", () => {
     send: vi.fn(async () => result),
   });
 
+  it("a read reply skips the phone but still reaches a closed desktop", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    const desktop = desktopSender();
+    const push = new ExpoPushProvider(tokens, { desktop });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const skipPhonePush = vi.fn(async () => true);
+    await push.send({ ...message, skipPhonePush }, notifyContext);
+    expect(skipPhonePush).not.toHaveBeenCalled();
+    await tokens.save("user-1", "ExponentPushToken[test]");
+    await push.send({ ...message, skipPhonePush }, notifyContext);
+    expect(skipPhonePush).toHaveBeenCalledOnce();
+    expect(desktop.send).toHaveBeenCalledTimes(2);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("reaches a closed desktop app without a phone, and counts it as a recipient", async () => {
     const tokens = new MemoryPushTokenStore();
     await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
