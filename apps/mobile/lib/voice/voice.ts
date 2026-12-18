@@ -230,8 +230,20 @@ export function setCallAudio(active: boolean): Promise<void> {
       return;
     }
     await setAudioModeAsync(READ_ALOUD_AUDIO);
-    if (Platform.OS === "ios" && !onCall && playback.status === "idle") {
-      await releaseAudio();
+    if (Platform.OS === "ios" && !onCall) {
+      if (playback.status === "idle") {
+        await releaseAudio();
+      } else {
+        // The clip still playing keeps the session (a call that ends mid-sentence must not cut
+        // it off); hand the session back the moment the player goes idle, so a finished call
+        // never leaves background audio open after the app is swiped away.
+        const off: { current: (() => void) | undefined } = { current: undefined };
+        off.current = subscribeVoicePlayback(() => {
+          if (playback.status !== "idle") return;
+          off.current?.();
+          if (!onCall && !dictating) void releaseAudio();
+        });
+      }
     }
   });
 }

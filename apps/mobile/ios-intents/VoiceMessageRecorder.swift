@@ -55,6 +55,12 @@ final class VoiceMessageRecorder {
 
   private var staleCleanup: Task<Void, Never>?
 
+  /// Set once the teardown observers are installed, so a launch installs them at most once.
+  private var teardownInstalled = false
+  /// True while this recorder holds the audio session; an idle recorder must never release a
+  /// session another owner (a call, read-aloud) activated.
+  private var holdsSession = false
+
   var isRecording: Bool { request != nil }
 
   /// Ends activities an earlier launch left when iOS closed it mid-recording, once per launch, so
@@ -68,6 +74,7 @@ final class VoiceMessageRecorder {
     guard !starting, !isRecording else { return }
     starting = true
     defer { starting = false }
+    installAudioTeardown()
     // Permission prompts cannot show from the background; the app asks for both on its first call.
     guard AVAudioApplication.shared.recordPermission == .granted,
       SFSpeechRecognizer.authorizationStatus() == .authorized
@@ -100,6 +107,7 @@ final class VoiceMessageRecorder {
         options: [.duckOthers, .allowBluetoothHFP, .allowBluetoothA2DP])
       try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
       try session.setActive(true)
+      holdsSession = true
       let input = engine.inputNode
       // A press while the last message is still sending finds the microphone still held.
       if engine.isRunning { engine.stop() }
@@ -232,7 +240,28 @@ final class VoiceMessageRecorder {
   private func releaseMicrophone() {
     engine.stop()
     engine.inputNode.removeTap(onBus: 0)
+    holdsSession = false
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  /// One teardown hook per launch: when iOS backgrounds or terminates the app, an idle recorder
+  /// gives the microphone — and the `.duckOthers` session that ducks every other sound — back.
+  /// With `UIBackgroundModes: audio` a held session also keeps this process alive after a
+  /// swipe-away, so an idle record must never outlive the app's foreground. A recording that is
+  /// mid-send keeps the session: the send is bounded by its own timeout and needs the app alive.
+  private func installAudioTeardown() {
+    guard !teardownInstalled else { return }
+    teardownInstalled = true
+    let center = NotificationCenter.default
+    for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
+      center.addObserver(forName: name, object: nil, queue: .main) { _ in
+        Task { @MainActor in
+          let recorder = VoiceMessageRecorder.shared
+          guard !recorder.isRecording, recorder.finishing == 0, recorder.holdsSession else { return }
+          recorder.releaseMicrophone()
+        }
+      }
+    }
   }
 
   private func end(
