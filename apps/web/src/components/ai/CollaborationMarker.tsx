@@ -1,3 +1,4 @@
+import { useRunElapsed } from "@rakazo/chat-ui/hooks";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { splitPeerLabel } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
@@ -42,7 +43,16 @@ export function CollaborationMarker({
 }
 
 /** The working bot with what it is doing right now, such as its current tool call. */
-export function ActiveBotGlyph({ bots, label }: { bots: GroupAvatarMember[]; label: string }) {
+export function ActiveBotGlyph({
+  bots,
+  label,
+  startedAt,
+}: {
+  bots: GroupAvatarMember[];
+  label: string;
+  startedAt?: string | null;
+}) {
+  const elapsed = useRunElapsed(startedAt);
   return (
     <div role="status" className="flex min-h-10 min-w-0 items-center gap-2.5 px-1">
       <GroupAvatar members={bots} size={28} />
@@ -53,6 +63,11 @@ export function ActiveBotGlyph({ bots, label }: { bots: GroupAvatarMember[]; lab
       >
         <span className="text-shimmer">{label}</span>
       </span>
+      {elapsed ? (
+        <span aria-hidden="true" className="shrink-0 text-muted-foreground tabular-nums">
+          {elapsed}
+        </span>
+      ) : null}
     </div>
   );
 }
