@@ -29,7 +29,7 @@ jobs:
           cp config.env.example gitops/app/config.env
           echo "PLACEHOLDER=unused" > secrets.env
           mkdir "$RUNNER_TEMP/rendered"
-          for layout in . gitops/argocd gitops/flux/foundation gitops/flux/migrate gitops/flux/app; do
+          for layout in . gitops/argocd gitops/argocd/ingress gitops/flux/foundation gitops/flux/migrate gitops/flux/app; do
             kubectl kustomize "$layout" > "$RUNNER_TEMP/rendered/$(echo "$layout" | tr ./ __).yaml"
           done
       - name: Check that every image is pinned

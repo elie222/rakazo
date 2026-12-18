@@ -4,6 +4,8 @@ resources:
   - namespaces.yaml
   - rbac.yaml
   - services.yaml
+  # Sits in kube-system next to Traefik, so Argo CD applies it with a project of its own.
+  - ingress-peers
   - postgres.yaml
   - limits.yaml
   - network-policy.yaml

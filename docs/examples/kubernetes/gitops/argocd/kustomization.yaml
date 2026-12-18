@@ -8,6 +8,14 @@ components:
   - ../versions
 # Argo CD waits for each wave to be healthy before it starts the next. Foundation is wave 0.
 patches:
+  # Applied by the rakazo-ingress Application instead, so this project never reaches kube-system.
+  - patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: rakazo-ingress-peers
+        namespace: kube-system
   - target:
       labelSelector: rakazo.example/phase=migrate
     patch: |

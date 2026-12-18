@@ -1,0 +1,6 @@
+# See ../../../../../self-host-gitops.md before applying.
+# The one object in kube-system, applied by its own Application and project.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../base/foundation/ingress-peers

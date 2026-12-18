@@ -45,14 +45,15 @@ restart the Pods that read it: restart the API, worker and web Deployments yours
 ## Install
 
 **Argo CD.** Set `repoURL` in `gitops/argocd/project.yaml` and `gitops/argocd/application.yaml`, then
-apply both. The project lets the application create only the kinds and namespaces the example uses,
-including an admission policy and a Service next to Traefik in `kube-system`. Add your secret
-manifest's kind to it. Anyone who can push to the repository can change what the sync applies, so
+apply both. The `rakazo` project lets its application create only the kinds and namespaces the
+example uses; add your secret manifest's kind to it. The Service next to Traefik in `kube-system`
+has an application of its own, whose project allows only a Service there. Anyone who can push to the repository can change what the sync applies, so
 limit who can.
 
 **Flux.** Include `gitops/flux/kustomizations.yaml` in what your cluster syncs. It expects a
 `GitRepository` named `flux-system`. To limit what it may create, set `serviceAccountName` on the
-three Kustomizations to an account allowed only the kinds in `gitops/argocd/project.yaml`.
+three Kustomizations to an account allowed only the kinds in `gitops/argocd/project.yaml`, plus your
+secret manifest's kind (`Secret` for SOPS), and only a Service in `kube-system`.
 
 When the first sync is healthy, sign in as the owner. Then delete the `../../base/bootstrap` line
 from `gitops/app/kustomization.yaml` and commit. Do this before any upgrade: a finished Job cannot

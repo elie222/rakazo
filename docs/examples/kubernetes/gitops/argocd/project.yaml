@@ -14,9 +14,6 @@ spec:
       namespace: rakazo
     - server: https://kubernetes.default.svc
       namespace: rakazo-sandboxes
-    # The headless Service that finds Traefik's Pods for TRUSTED_PROXIES.
-    - server: https://kubernetes.default.svc
-      namespace: kube-system
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace
@@ -47,3 +44,19 @@ spec:
       kind: Role
     - group: rbac.authorization.k8s.io
       kind: RoleBinding
+---
+# Lets the rakazo-ingress Application create one kind of object, a Service, and only in kube-system.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: rakazo-ingress
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://git.example.com/you/your-config.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: kube-system
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: Service
