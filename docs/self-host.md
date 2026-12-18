@@ -199,6 +199,28 @@ For source development in WSL, keep the checkout and `data` directory in the Lin
 
 Compose bot homes mount only their own subdirectory of the application volume using Docker volume semantics. Docker's internal volume paths are never used as host bind mounts.
 
+## Everything on DigitalOcean
+
+One DigitalOcean API token can run bot computers, app integrations and models, with no other
+vendor. Add it to `.env` and choose DigitalOcean for computers and the deployment model:
+
+```bash
+DIGITALOCEAN_TOKEN=dop_v1_...
+SANDBOX_PROVIDER=digitalocean
+PI_DEFAULT_PROVIDER=digitalocean
+```
+
+- Bot computers run as [DigitalOcean sandboxes](./self-host-sandbox-providers.md#digitalocean-computers).
+- [Action Gateway](./self-host-integrations.md#apps-and-connectors) connects apps with the same
+  token. Set `DIGITALOCEAN_ACTION_GATEWAY_TOKEN` only to use a different one.
+- Runs use [DigitalOcean serverless inference](./self-host-models.md#digitalocean-models).
+
+The token needs access to Harness Runtime, Action Gateway and serverless inference. The token
+alone turns on Action Gateway and lets people connect DigitalOcean models; computers and the
+deployment model switch to DigitalOcean only through the two settings above, so an existing
+`SANDBOX_PROVIDER` or `PI_DEFAULT_PROVIDER` is never overridden. Server admins can instead paste
+the token in **Admin → Server defaults** for bot computers and the default model.
+
 ## Configure and operate
 
 - [Configuration](./self-host-configuration.md): how settings reach each service, run limits, the
