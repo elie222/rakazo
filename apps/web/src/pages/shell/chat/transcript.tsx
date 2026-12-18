@@ -32,7 +32,6 @@ import type { CSSProperties, RefObject } from "react";
 import {
   Fragment,
   memo,
-  Suspense,
   startTransition,
   use,
   useCallback,
@@ -43,7 +42,7 @@ import {
   useState,
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
-import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
+import { LazyVoiceChatCard } from "../../../components/call/LazyVoiceChatCard";
 import {
   isDetachedRange,
   lastSelectedText,
@@ -59,7 +58,6 @@ import {
 } from "../../../lib/chat/transcript-scroll";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { projectPageCards } from "../../../lib/pages/page-cards";
-import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
@@ -73,10 +71,6 @@ import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
-
-const VoiceChatCard = lazyComponent(() =>
-  import("../../../components/call/VoiceChatCard").then((module) => module.VoiceChatCard),
-);
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
@@ -815,15 +809,11 @@ export const Transcript = memo(function Transcript({
                       )}
                     />
                   ) : null}
-                  <ErrorBoundary fallback={<SectionLoadFailed />}>
-                    <Suspense fallback={<Spinner />}>
-                      <VoiceChatCard
-                        group={item}
-                        revealMessageId={scrollRequest?.messageId}
-                        onCallBack={onCallBack}
-                      />
-                    </Suspense>
-                  </ErrorBoundary>
+                  <LazyVoiceChatCard
+                    group={item}
+                    revealMessageId={scrollRequest?.messageId}
+                    onCallBack={onCallBack}
+                  />
                 </div>
               );
             }
