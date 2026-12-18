@@ -15,6 +15,7 @@ import {
 } from "@rakazo/core";
 import type { BotChatConnection } from "@rakazo/core/messaging-providers";
 import { botChatApps } from "@rakazo/core/messaging-providers";
+import { toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { REVEAL_MS } from "../../components/vault/VaultItemDetail";
@@ -182,6 +183,25 @@ export function useRoutineEditor({
   function leaveRoutine() {
     routineSaveRequest.current += 1;
     setRoutineError(null);
+  }
+  async function runRoutine(routine: Routine, onError: (message: string) => void) {
+    if (routineRunPending.current) return;
+    routineRunPending.current = true;
+    setRunningRoutine(true);
+    try {
+      const { groupId } = await rpc.routines.testRun({ routineId: routine.id });
+      // A group routine runs in its group; follow it there unless they've moved on.
+      if (groupId) {
+        if (activeBotId.current === routine.botId) openGroup(groupId);
+      } else {
+        await refreshThread(routine.botId);
+      }
+    } catch (error) {
+      onError(errorText(error, t`Could not run routine`));
+    } finally {
+      routineRunPending.current = false;
+      setRunningRoutine(false);
+    }
   }
   const editorProps = active
     ? ({
@@ -430,30 +450,12 @@ export function useRoutineEditor({
           setEditingRoutine(null);
           setRoutineError(null);
         },
-        onTestRun: async () => {
-          if (routineRunPending.current) return;
-          const targetBotId = active.id;
-          const targetRoutine = editingRoutine;
-          if (!targetRoutine) return;
-          routineRunPending.current = true;
-          setRunningRoutine(true);
+        onTestRun: () => {
+          if (!editingRoutine) return;
           setRoutineError(null);
-          try {
-            const { groupId } = await rpc.routines.testRun({ routineId: targetRoutine.id });
-            // A group routine runs in its group; follow it there unless they've moved on.
-            if (groupId) {
-              if (activeBotId.current === targetBotId) openGroup(groupId);
-            } else {
-              await refreshThread(targetBotId);
-            }
-          } catch (error) {
-            if (activeBotId.current === targetBotId) {
-              setRoutineError(errorText(error, t`Could not run routine`));
-            }
-          } finally {
-            routineRunPending.current = false;
-            setRunningRoutine(false);
-          }
+          return runRoutine(editingRoutine, (message) => {
+            if (activeBotId.current === editingRoutine.botId) setRoutineError(message);
+          });
         },
         onDelete: () => {
           if (editingRoutine) {
@@ -487,6 +489,9 @@ export function useRoutineEditor({
     restoreRoutine,
     editRoutine,
     startRoutine,
+    runFromList: runningRoutine
+      ? undefined
+      : (routine: Routine) => runRoutine(routine, toast.error),
     resetRoutineTarget,
     leaveRoutine,
     addSkillRoutine,
