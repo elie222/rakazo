@@ -152,7 +152,6 @@ export function routineCopy<
     webhookEnabled?: boolean;
     githubEnabled?: boolean;
     emailSenders?: Routine["emailSenders"];
-    spaceEvents?: Routine["spaceEvents"];
   },
 >(routine: T, name: string, now = Date.now()): T | null {
   if (isOneShotRoutineCrons(routine.crons)) return null;
@@ -169,26 +168,21 @@ export function routineCopy<
           ...(routine.webhookEnabled !== undefined ? { webhookEnabled: false } : {}),
           ...(routine.githubEnabled !== undefined ? { githubEnabled: false } : {}),
           ...(routine.emailSenders !== undefined ? { emailSenders: null } : {}),
-          ...(routine.spaceEvents !== undefined ? { spaceEvents: [] } : {}),
         }),
   };
 }
 
-/**
- * Whether outside events start it (webhook, Git, chat app, email or a bot event), so it can't use
- * the computer.
- */
+/** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
 export function routineEventTriggered(
   triggers: Partial<
     Pick<Routine, "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders">
-  > & { spaceEvents?: readonly unknown[] },
+  >,
 ): boolean {
   return Boolean(
     triggers.webhookEnabled ||
       triggers.githubEnabled ||
       triggers.messageProvider ||
-      triggers.emailSenders ||
-      triggers.spaceEvents?.length,
+      triggers.emailSenders,
   );
 }
 

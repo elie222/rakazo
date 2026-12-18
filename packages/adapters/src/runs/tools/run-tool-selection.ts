@@ -204,7 +204,6 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "feedback",
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
-  "emit_event",
 ]);
 
 /** Cross-owner agent connections only exist for chat-linked bots, in turns that can talk. */
@@ -253,7 +252,6 @@ export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;
   calendarEnabled?: boolean;
   collectionsEnabled?: boolean;
-  spaceEventsEnabled?: boolean;
   phoneCallsEnabled?: boolean;
   /** place_call: the owner's own chat, with telephony and a realtime voice connection. */
   placeCallsEnabled?: boolean;
@@ -421,10 +419,6 @@ export function selectBuiltinToolsForRun(options: {
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
       (options.calendarEnabled || tool.name !== "workspace_calendar") &&
       (options.collectionsEnabled || !COLLECTION_TOOL_NAMES.has(tool.name)) &&
-      ((options.spaceEventsEnabled &&
-        ownChatRun &&
-        (options.trigger === "user" || options.trigger === "routine")) ||
-        tool.name !== "emit_event") &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
       (options.voiceCall || tool.name !== "end_call") &&
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&

@@ -548,6 +548,9 @@ services:
     environment:
       DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
       DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
+      # Set by the updater and deploy script to the running release's migrations. No default: an
+      # empty value would hold back every deferred migration.
+      RAKAZO_DEPLOYED_MIGRATIONS:
     depends_on:
       postgres:
         condition: service_healthy

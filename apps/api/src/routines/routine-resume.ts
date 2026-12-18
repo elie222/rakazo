@@ -95,7 +95,8 @@ export async function resumeRoutinesAfterRestore(
       if (
         routine.active ||
         isOneShotRoutineCrons(routine.crons) ||
-        (hasRoutineEvents(routine) &&
+        ((hasRoutineEvents(routine) ||
+          (Array.isArray(routine.spaceEvents) && routine.spaceEvents.length > 0)) &&
           (await inboundRoutineModelRefusal(
             tx,
             { userId, spaceId },

@@ -11,4 +11,5 @@ export const EXPERIMENTS = {
   "first-bot-reply-mode": ["chat", "messages"],
   "trial-model-picker": ["quick", "classic"],
   "onboarding-walkthrough": ["classic", "walkthrough"],
+  "first-routine-offer": ["control", "offer"],
 } as const satisfies ExperimentCatalog;

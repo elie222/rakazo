@@ -39,12 +39,11 @@ export async function routineEventsFor(
   const parsed = toolEventsFromArg(input.on);
   if ("error" in parsed) return parsed;
   const { webhook, git, chat, email } = parsed.on;
-  if (!webhook && !git && !chat && !email && !parsed.on.bots.length)
-    return { ok: true, events: NO_ROUTINE_EVENTS };
+  if (!webhook && !git && !chat && !email) return { ok: true, events: NO_ROUTINE_EVENTS };
   if (input.oneShot) return { error: "A one-time schedule takes no events (on)." };
   const bot = await deps.prisma.bot.findFirst({
     where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
-    select: { id: true, userId: true, spaceId: true, modelProvider: true },
+    select: { id: true, userId: true, modelProvider: true },
   });
   if (!bot) return { error: "Bot not found." };
   const resolved = await resolveRoutineEvents(deps, bot, input.userId, parsed.on);

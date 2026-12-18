@@ -57,7 +57,6 @@ import {
   needsLivePluginSync,
   personalComposioConnections,
 } from "../../providers/integration/composio/composio-connector.js";
-import { canEmitBotEvent } from "../../routines/bot-events.js";
 import { routineTimerScheduledFor } from "../../routines/routine-coalescing.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
@@ -505,7 +504,6 @@ export async function loadRunRecords(
     ticketBoardEnabled,
     calendarEnabled,
     collectionsEnabled,
-    spaceEventsEnabled: canEmitBotEvent(run, bot.userId, thread.groupId),
     historySearchBeforeSeq,
     agentEnvironmentInstruction,
     shellProxyInstruction,

@@ -48,6 +48,7 @@ function botEventRoutines(botIds: string[]) {
       { githubEnabled: true },
       { messageProvider: { not: null } },
       { emailSenders: { not: null } },
+      // compat-shim(after v0.33.0): older servers can still deliver saved bot events.
       { NOT: { spaceEvents: { equals: [] } } },
     ],
   };
