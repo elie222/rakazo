@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { displayName } from "@rakazo/core";
-import { bootstrapUserSpace } from "../account/bootstrap-user.js";
+import { bootstrapSessionSpace } from "../account/bootstrap-user.js";
+import { isOwnerRole } from "../billing/billing.js";
 import { createRepos } from "../bots/bot-repository.js";
 import { isPrivateBot } from "../bots/member-threads.js";
 import type { PrismaClient } from "../database/client.js";
@@ -98,11 +99,7 @@ export async function provisionMessagingIdentity(
       });
   }
 
-  const membership = await prisma.spaceMember.findFirst({
-    where: { userId: user.id, space: { deletingAt: null } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  const spaceId = membership?.spaceId ?? (await bootstrapUserSpace(prisma, user)).spaceId;
+  const { spaceId } = await bootstrapSessionSpace(prisma, user);
 
   // A previous attempt may have died between createBot and the identity row;
   // messaging users only ever get bots here, so an existing bot is theirs.
@@ -218,7 +215,17 @@ export function messagingLinkableBotsWhere(userId: string) {
   return {
     archivedAt: null,
     space: { memberships: { some: { userId } } },
-    OR: [{ userId }, { conversationMode: "private" }],
+    OR: [
+      { userId },
+      {
+        conversationMode: "private",
+        OR: [
+          { access: "space" },
+          { members: { some: { userId } } },
+          { space: { memberships: { some: { userId, role: { contains: "owner" } } } } },
+        ],
+      },
+    ],
   } satisfies Prisma.BotWhereInput;
 }
 
@@ -230,8 +237,10 @@ export async function lockLinkableBot(
   tx: Prisma.TransactionClient,
   input: { botId: string; spaceId: string; userId: string },
 ): Promise<boolean> {
-  const [bot] = await tx.$queryRaw<Array<{ userId: string; conversationMode: string }>>`
-    SELECT "userId", "conversationMode" FROM bots
+  const [bot] = await tx.$queryRaw<
+    Array<{ userId: string; conversationMode: string; access: string }>
+  >`
+    SELECT "userId", "conversationMode", "access" FROM bots
     WHERE id = ${input.botId} AND "spaceId" = ${input.spaceId} AND "archivedAt" IS NULL
     FOR SHARE`;
   if (!bot) return false;
@@ -239,9 +248,15 @@ export async function lockLinkableBot(
   if (!isPrivateBot(bot)) return false;
   const member = await tx.spaceMember.findFirst({
     where: { spaceId: input.spaceId, userId: input.userId },
-    select: { id: true },
+    select: { role: true },
   });
-  return member !== null;
+  if (!member) return false;
+  if (bot.access !== "selected" || isOwnerRole(member.role)) return true;
+  const botMember = await tx.botMember.findFirst({
+    where: { botId: input.botId, spaceId: input.spaceId, userId: input.userId },
+    select: { userId: true },
+  });
+  return botMember !== null;
 }
 
 /**
@@ -351,6 +366,7 @@ export async function redeemMessagingLinkCode(
     inboundAt?: Date;
     spaceId?: string;
     installationId?: string;
+    userId?: string;
   },
   confirm?: (tx: Prisma.TransactionClient, redeemed: RedeemedMessagingLink) => Promise<void>,
 ): Promise<RedeemedMessagingLink | "refused" | null> {
@@ -359,6 +375,7 @@ export async function redeemMessagingLinkCode(
     !row ||
     row.expiresAt.getTime() < Date.now() ||
     (request.spaceId && row.spaceId !== request.spaceId) ||
+    (request.userId && row.userId !== request.userId) ||
     (await spacePaused(prisma, row.spaceId))
   )
     return null;

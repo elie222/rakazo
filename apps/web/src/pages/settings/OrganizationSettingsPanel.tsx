@@ -1,5 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { canDeleteOrganization, canManageOrganizationMembers } from "@rakazo/core";
+import type { OrganizationPolicy } from "@rakazo/contracts";
+import {
+  canDeleteOrganization,
+  canManageOrganizationMembers,
+  organizationInventoryAvailable,
+} from "@rakazo/core";
+import { organizationPolicyRows } from "@rakazo/i18n/organization-policy";
 import {
   Button,
   DropdownMenu,
@@ -14,10 +20,13 @@ import { MoreHorizontal } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { AuditLog } from "../../components/audit/AuditLog";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { Notice } from "../../components/Notice";
+import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
 import {
   SettingsGroup,
   SettingsListRow,
   SettingsRow,
+  SettingsSwitchRow,
 } from "../../components/settings/SettingsRows";
 import { OrganizationMembersSettings } from "../../components/spaces/OrganizationMembersSettings";
 import { useQueryUserId, useSave } from "../../lib/query/query";
@@ -26,10 +35,18 @@ import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import type { Organization } from "../../lib/spaces/organizations";
 import { organizationsQuery, useOrganizations } from "../../lib/spaces/organizations";
+import { OrganizationIntegrations } from "./OrganizationIntegrations";
 import { OrganizationModelsSettings } from "./OrganizationModelsSettings";
 import { OrganizationVaultSettings } from "./OrganizationVaultSettings";
 
-export type OrganizationPage = "main" | "members" | "log" | "vault" | "models";
+export type OrganizationPage =
+  | "main"
+  | "members"
+  | "log"
+  | "policies"
+  | "vault"
+  | "models"
+  | "integrations";
 
 /** The organization the app is showing: its name, its members and, for its owner, renaming. */
 export function OrganizationSettingsPanel({
@@ -126,6 +143,15 @@ function OrganizationSettings({
     onBusyChange?.(pending);
   }, [pending, onBusyChange]);
 
+  const manager = canManageOrganizationMembers(organization);
+  useEffect(() => {
+    if (
+      !manager &&
+      (page === "integrations" || page === "vault" || page === "models" || page === "policies")
+    )
+      onPageChange("main");
+  }, [manager, page, onPageChange]);
+
   function save() {
     const trimmed = draft.trim();
     if (pending) return;
@@ -146,6 +172,15 @@ function OrganizationSettings({
       />
     );
 
+  if (page === "policies" && organization.policy && manager)
+    return (
+      <PolicySettings
+        policy={organization.policy}
+        organizationId={organization.id}
+        onBack={() => onPageChange("main")}
+      />
+    );
+
   if (page === "members")
     return (
       <OrganizationMembersSettings
@@ -154,14 +189,24 @@ function OrganizationSettings({
       />
     );
 
-  if (page === "vault" && canManageOrganizationMembers(organization))
+  if (page === "integrations" && manager)
+    return (
+      <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
+        <OrganizationIntegrations
+          available={organizationInventoryAvailable(organization)}
+          onBack={() => onPageChange("main")}
+        />
+      </SpaceRpcProvider>
+    );
+
+  if (page === "vault" && manager)
     return (
       <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
         <OrganizationVaultSettings onBack={() => onPageChange("main")} />
       </SpaceRpcProvider>
     );
 
-  if (page === "models" && canManageOrganizationMembers(organization))
+  if (page === "models" && manager)
     return (
       <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
         <OrganizationModelsSettings onBack={() => onPageChange("main")} />
@@ -169,7 +214,7 @@ function OrganizationSettings({
     );
 
   // Alone in it, its owner is offered to invite someone instead of a count of one.
-  const inviteFirst = organization.memberCount === 1 && canManageOrganizationMembers(organization);
+  const inviteFirst = organization.memberCount === 1 && manager;
   return (
     <div className="space-y-8" data-testid="organization-settings">
       <SettingsGroup>
@@ -213,14 +258,28 @@ function OrganizationSettings({
             {inviteFirst ? <Trans>Invite people</Trans> : organization.memberCount}
           </span>
         </SettingsListRow>
-        {canManageOrganizationMembers(organization) && (
+        {organization.policy && manager && (
+          <SettingsListRow
+            label={<Trans>Policies</Trans>}
+            onClick={() => onPageChange("policies")}
+            className="px-4 last:rounded-b-xl"
+          />
+        )}
+        {manager && (
           <SettingsListRow
             label={<Trans>Models</Trans>}
             onClick={() => onPageChange("models")}
             className="px-4 last:rounded-b-xl"
           />
         )}
-        {canManageOrganizationMembers(organization) && (
+        {manager && (
+          <SettingsListRow
+            label={<Trans>Integrations</Trans>}
+            onClick={() => onPageChange("integrations")}
+            className="px-4 last:rounded-b-xl"
+          />
+        )}
+        {manager && (
           <SettingsListRow
             label={<Trans>Shared logins</Trans>}
             onClick={() => onPageChange("vault")}
@@ -285,5 +344,43 @@ export function DeleteOrganizationDialog({
         />
       </Field>
     </ConfirmDialog>
+  );
+}
+
+function PolicySettings({
+  organizationId,
+  policy,
+  onBack,
+}: {
+  organizationId: string;
+  policy: OrganizationPolicy;
+  onBack: () => void;
+}) {
+  const { t } = useLingui();
+  const userId = useQueryUserId();
+  const save = useSave({
+    save: (change: { key: keyof OrganizationPolicy; allowed: boolean }, rpc) =>
+      rpc.organizations.setPolicy({ organizationId, ...change }),
+    stale: [organizationsQuery(userId).queryKey],
+    failed: t`Could not update policy`,
+  });
+  return (
+    <div className="space-y-6">
+      <SettingsPageHeader title={t`Policies`} onBack={onBack} />
+      <SettingsGroup>
+        {organizationPolicyRows(policy).map(({ key, label, allowed }) => (
+          <SettingsSwitchRow
+            key={key}
+            label={label}
+            checked={allowed}
+            disabled={save.pending}
+            onCheckedChange={(next) => save.run({ key, allowed: next })}
+          />
+        ))}
+      </SettingsGroup>
+      {save.error ? (
+        <Notice tone="error">{errorText(save.error, t`Could not update policy`)}</Notice>
+      ) : null}
+    </div>
   );
 }

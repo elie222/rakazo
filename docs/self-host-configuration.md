@@ -39,6 +39,7 @@ All of these are optional:
 RAKAZO_EXTRA_AUTH_ORIGINS=   # extra origins allowed to sign in and call the API; see below
 SIGNUPS_ENABLED=true
 SIGNUP_ALLOWLIST=you@example.com,@company.com
+AUTH_ENROLLMENT_ORGANIZATION_ID= # optional team for new SSO or SCIM accounts, see self-host-accounts.md
 SCIM_BEARER_TOKEN=        # lets your identity provider add and remove accounts; see self-host-accounts.md
 SANDBOX_PROVIDER=docker   # none, docker, e2b, novita, daytona, createos, boat, boxd, instabox, digitalocean, wuying, incus, exe, local-vm, kubernetes, railway; desktop runs commands on this host; keep fake only for pnpm test. Each provider's own keys are in .env.example.
 AGENT_RUNTIME=pi          # Keep scripted only for pnpm test.
@@ -51,7 +52,8 @@ COMPUTER_MAX_ACTIVE_UNBILLED_MS=0 # uptime cap for providers that do not bill wh
 SANDBOX_COMMAND_TIMEOUT_MS=300000 # stop a shell command after 5 minutes; values above 3600000 (1 hour) use 3600000
 MAX_TOOL_CALLS_PER_TURN=  # optional Pi turn tool-call fuse; unset/0 = unlimited; any non-integer fails at startup
 RAKAZO_MESSAGE_USER_MAX_CHARS=500 # message_user length cap; narration stays at 500
-RAKAZO_BOT_MEMORY_MAX_KB=4 # what a bot may save in its MEMORY.md; each turn carries up to 32 KB of memory, or 4x this when larger
+# RAKAZO_BOT_MEMORY_MAX_KB=4 # legacy override for both limits in KB (defaults 16,000 stored and 4,000 inline characters)
+RAKAZO_MAX_PARALLEL_SUBAGENTS=4 # subagents one bot may have working at once, any positive whole number; more can raise model use and cost
 E2B_API_KEY=              # when SANDBOX_PROVIDER=e2b
 NOVITA_API_KEY=           # when SANDBOX_PROVIDER=novita; build its template first
 DAYTONA_API_KEY=          # when SANDBOX_PROVIDER=daytona
@@ -191,6 +193,10 @@ Run `pg_dump` as the owner. The app login would only dump rows it is allowed to 
 The API and worker each keep a pool of 8 Postgres connections by default. `DB_POOL_MAX` sets both
 to the same value, so size it for the worker: Graphile Worker needs at least 6, and the worker also
 holds three listening connections and a leadership connection.
+On migrated databases, billing uses durable seat updates even with in-memory run wakeups.
+With billing enabled, each API reserves one additional connection for the seat worker’s
+listener. When `REALTIME_DATABASE_URL` differs, only that listener uses the separate address.
+Queue operations still use `DATABASE_URL`, so the listener login needs no Graphile queue permissions.
 
 `REALTIME_DATABASE_URL` sends the long-lived `LISTEN` connections that carry live updates to a
 different address than `DATABASE_URL`, for example a direct connection when `DATABASE_URL` goes
@@ -283,6 +289,11 @@ every tunnel on the checked address.
 ```env
 RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS=api.example.com,*.downloads.example.com
 ```
+
+Proxies such as mihomo and sing-box can answer DNS with placeholder addresses from
+`198.18.0.0/15` (Fake-IP). Rakazo refuses those like any private address, so web fetches and
+connectors fail with "resolves to a private address". Make the proxy return real addresses to
+Rakazo: in mihomo, set `enhanced-mode: redir-host`.
 
 For mirrors of the installer and images, see [restricted networks](./self-host-restricted-network.md).
 

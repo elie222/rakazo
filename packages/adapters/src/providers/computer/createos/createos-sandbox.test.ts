@@ -20,14 +20,16 @@ import {
   untilAborted,
 } from "../../../computers/sandbox/sandbox-test-support.js";
 import {
+  MAX_CREATEOS_ERROR_RESPONSE_BYTES,
+  MAX_CREATEOS_SUCCESS_RESPONSE_BYTES,
+} from "./createos-response.js";
+import {
   CHROME_OWNS_DEBUG_PORT_SCRIPT,
   CREATEOS_SCREEN_MAP_SCRIPT,
   CREATEOS_SCREEN_MAP_SENTINEL,
   CreateOSHttpError,
   CreateOSSandboxProvider,
   isAllowedCreateOSScreenUrl,
-  MAX_CREATEOS_ERROR_RESPONSE_BYTES,
-  MAX_CREATEOS_SUCCESS_RESPONSE_BYTES,
 } from "./createos-sandbox.js";
 
 // Status polls wait a second between reads; the fakes below settle on the next read.

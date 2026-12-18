@@ -341,7 +341,7 @@ export function createMcpAppHost(options: McpAppHostOptions) {
     },
     /** Host context that changed, such as the theme. */
     updateContext(context: Record<string, unknown>) {
-      hostContext = context;
+      hostContext = { ...hostContext, ...context };
       if (initialized) notify("ui/notifications/host-context-changed", context);
     },
     /** Tells the view it is going away; nothing waits for its answer. */

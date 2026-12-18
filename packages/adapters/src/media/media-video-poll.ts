@@ -216,7 +216,7 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
   if (!job) return;
   const { thread, ...run } = job.run;
   const source = readMediaJobSource(job);
-  const provider = source && (await mediaVideoProviderForSource(deps, run.userId, source));
+  const provider = source && (await mediaVideoProviderForSource(deps, run, source));
   // A hosted job waits for the deployment to offer video again; one whose connection is gone
   // or whose source is unreadable can never finish, so it is reported failed below.
   const lost = !provider?.capabilities.video;

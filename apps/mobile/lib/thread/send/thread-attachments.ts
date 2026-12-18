@@ -110,6 +110,12 @@ export function useThreadAttachments({
     draftScope ? (retainedDraftAttachments.get(retainedScopeKey(draftScope)) ?? []) : [],
   );
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+  // A notice names files picked for one chat; another chat on the same screen starts without it.
+  const [noticeKey, setNoticeKey] = useState(attachmentKey);
+  if (noticeKey !== attachmentKey) {
+    setNoticeKey(attachmentKey);
+    setAttachmentNotice(null);
+  }
   const activePendingAttachments = attachmentsForThread(pendingAttachments, attachmentKey);
   // Read by a second drop that starts before the first one commits.
   const pendingAttachmentsRef = useRef(pendingAttachments);

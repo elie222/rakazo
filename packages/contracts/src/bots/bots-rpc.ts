@@ -23,12 +23,14 @@ import { SpaceMemoryConfigSchema } from "../spaces/space.js";
 import {
   AgentSecretInputSchema,
   AgentSecretSchema,
+  BotAccessDetailsSchema,
   BotSchema,
   BotSectionName,
   BotSectionSchema,
   CreateBotInput,
   ListedBotSchema,
   ReorderBotsInput,
+  SetBotAccessInput,
   UpdateBotInput,
 } from "./bot.js";
 import { BotEmailAddressesSchema, BotEmailAddressSchema, BotEmailNameSchema } from "./bot-email.js";
@@ -117,6 +119,11 @@ export const botsRpc = {
     duplicate: oc.input(botId).output(BotSchema),
     reorder: oc.input(ReorderBotsInput).output(z.object({ ok: z.literal(true) })),
     update: oc.input(UpdateBotInput).output(BotSchema),
+    getAccess: oc.input(botId).output(BotAccessDetailsSchema),
+    distribute: oc
+      .input(z.object({ botId: Id, userId: Id, expectedUpdatedAt: z.string() }))
+      .output(BotAccessDetailsSchema),
+    setAccess: oc.input(SetBotAccessInput).output(BotAccessDetailsSchema),
     restoreInstructions: oc
       .input(
         z.object({
@@ -311,9 +318,13 @@ export const botsRpc = {
   credentialProviders: credentialProvidersContract,
   botAvatars: {
     /** Whether the member's bots can make images. */
-    generation: oc.output(z.object({ available: z.boolean() })),
+    generation: oc.output(
+      z.object({ available: z.boolean(), canCreateDesigner: z.boolean().optional() }),
+    ),
     /** Creates a bot, with no intro, that the person asks for a matching picture for every bot in the space. */
-    createDesigner: oc.output(BotSchema),
+    createDesigner: oc
+      .input(z.object({ requestId: z.uuid().optional() }).optional())
+      .output(BotSchema),
   },
   /** The vault this Space uses, for apps that predate it. The bot only checks access. */
   botSecrets: {

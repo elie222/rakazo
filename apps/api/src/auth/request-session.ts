@@ -1,15 +1,15 @@
 import type { Auth } from "@rakazo/auth";
+import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, requireMembershipStatus, SpacePausedError, spacePaused } from "@rakazo/db";
 import { enrichLogContext, warnExpectedFailure } from "@rakazo/logging";
 import type { Hono, MiddlewareHandler } from "hono";
 
+import { noStore } from "../http/no-store.js";
+
 export function preventSessionResponseCaching(app: Hono) {
   for (const path of ["/api/auth/*", "/rpc/*"]) {
-    app.use(path, async (c, next) => {
-      await next();
-      c.header("cache-control", "no-store");
-    });
+    app.use(path, noStore);
   }
 }
 
@@ -65,6 +65,9 @@ export function requestSessions({ auth, prisma }: { auth: Auth; prisma: PrismaCl
     // The bearer plugin turns a signed `Authorization: Bearer` into the session cookie.
     const session = await readSession(request, disableRefresh);
     if (!session?.user) return null;
+    // A background request may outlive the browser account that started it.
+    const expectedUserId = request.headers.get("x-rakazo-expected-user-id");
+    if (expectedUserId !== null && expectedUserId !== session.user.id) return null;
     const membership = await actorFromMembership(
       requireMembershipStatus(prisma, session.user, spaceId, session.session),
     );
@@ -80,24 +83,25 @@ export function requestSessions({ auth, prisma }: { auth: Auth; prisma: PrismaCl
     );
   };
   /**
-   * The signed-in member, added to the request's log context; null answers 401. A request the
-   * browser makes itself carries no Space header, so its route may name the Space instead. A
-   * paused Space answers 403, as its RPC procedures do.
+   * Adds a member to the request's log context and answers its actor, or null for no member,
+   * which is a 401. A paused Space answers 403, as its RPC procedures do.
    */
-  const sessionActor = async (request: Request, spaceId?: string | null) => {
-    const resolved = await requestSession(request, false, spaceId ?? undefined);
-    const actor = resolved?.actor ?? null;
-    if (actor) enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
-    if (
-      actor &&
-      (resolved?.spacePaused === true ||
-        (resolved?.spacePaused === undefined && (await spacePaused(prisma, actor.spaceId))))
-    ) {
+  const admit = async (member: { actor: Actor; spacePaused?: boolean } | null) => {
+    if (!member) return null;
+    const { actor } = member;
+    enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
+    if (member.spacePaused ?? (await spacePaused(prisma, actor.spaceId))) {
       const refusal = new SpacePausedError();
       warnExpectedFailure("session refused: space paused", refusal);
       throw refusal;
     }
     return actor;
   };
-  return { readSession, sendRenewedCookies, requestSession, sessionActor };
+  /**
+   * The signed-in member. A request the browser makes itself carries no Space header, so its
+   * route may name the Space instead.
+   */
+  const sessionActor = async (request: Request, spaceId?: string | null) =>
+    admit(await requestSession(request, false, spaceId ?? undefined));
+  return { readSession, sendRenewedCookies, requestSession, sessionActor, admit };
 }

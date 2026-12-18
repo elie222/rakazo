@@ -14,16 +14,30 @@ import {
 } from "@rakazo/ui-web";
 import { SparklesIcon } from "lucide-react";
 import { useState } from "react";
+import { CreditAmountSelect } from "../../components/billing/PlanControls";
 import { FoundModelPicker } from "../../components/models/FoundModelPicker";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
+import { Notice } from "../../components/Notice";
 import { CompatibleKeyField } from "../model-settings/compatible-key-field";
+import { ModelApiKeyAdvice } from "../model-settings/ModelApiKeyAdvice";
 import type { OnboardingModel } from "./use-onboarding-model";
 
 const CUSTOM_MODEL_OPTION = "__rakazo_custom_model__";
 
-export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId: string }) {
+export function ModelStep({
+  model,
+  classic,
+  fieldId,
+  onRetryCatalog,
+}: {
+  classic: boolean;
+  model: OnboardingModel;
+  fieldId: string;
+  /** Set when the provider list failed to load. */
+  onRetryCatalog?: () => void;
+}) {
   const { t } = useLingui();
   const [showMoreProviders, setShowMoreProviders] = useState(false);
   const {
@@ -35,9 +49,15 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
     compatibleKeyRequired,
     chooseProvider,
     credits,
+    starterCredits,
+    continueWithCredits,
     endpointPreset,
     error,
-    fundWithCredits,
+    funding,
+    needsPlan,
+    amount,
+    setAmount,
+    offerCredits,
     gatewayId,
     projectId,
     region,
@@ -67,15 +87,31 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
   const selectedInRest = Boolean(
     providerValue && providerOptions.rest.some((option) => option.value === providerValue),
   );
-  const moreOpen = showMoreProviders || selectedInRest;
+  const moreOpen = classic || showMoreProviders || selectedInRest;
 
   return (
     <div>
       <h1 className="text-display font-medium text-foreground">
         <Trans>Connect a model</Trans>
       </h1>
+      {starterCredits ? (
+        <p className="mt-3 text-body text-muted-foreground">
+          <Trans>
+            Use your own AI account or API key. You can also try Rakazo with free starter credits,
+            then connect your AI or buy more credits.
+          </Trans>
+        </p>
+      ) : null}
+      {onRetryCatalog ? (
+        <Notice tone="error" className="mt-8">
+          <Trans>Could not load models.</Trans>{" "}
+          <Button type="button" variant="text" onClick={onRetryCatalog}>
+            <Trans>Try again</Trans>
+          </Button>
+        </Notice>
+      ) : null}
       <div className="mt-8 block text-body font-medium text-foreground">
-        {providerOptions.main.length > 0 ? (
+        {!classic && providerOptions.main.length > 0 ? (
           <div className="grid grid-cols-2 gap-2.5">
             {providerOptions.main.map((option) => {
               const active = providerValue === option.value;
@@ -104,12 +140,10 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
             })}
           </div>
         ) : null}
-        {providerOptions.rest.length > 0 ? (
+        {classic || providerOptions.rest.length > 0 ? (
           moreOpen ? (
-            <div className="mt-5">
-              <span>
-                <Trans>More providers</Trans>
-              </span>
+            <div className={classic ? undefined : "mt-5"}>
+              <span>{classic ? <Trans>Provider</Trans> : <Trans>More providers</Trans>}</span>
               <Select
                 value={providerValue}
                 onValueChange={(value) => {
@@ -205,6 +239,7 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
               >
                 <Input
                   aria-label={t`API key`}
+                  aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
                   required={compatibleKeyRequired}
@@ -222,6 +257,7 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
                 {subscriptionSignIn ? <Trans>Or paste an API key</Trans> : <Trans>API key</Trans>}
                 <Input
                   id={`${fieldId}-api-key`}
+                  aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
                   placeholder="sk-…"
@@ -231,6 +267,15 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
                 />
               </label>
             )
+          ) : null}
+          {acceptsKey ? (
+            <ModelApiKeyAdvice
+              id={`${fieldId}-key-advice`}
+              show={
+                Boolean(apiKey.trim()) ||
+                (isOpenAiCompatible ? compatibleKeyRequired : !subscriptionSignIn)
+              }
+            />
           ) : null}
           {isOpenAiCompatible ? <CompatibleModelSelection model={model} /> : null}
           {!isOpenAiCompatible && acceptsKey && modelItems.length ? (
@@ -266,13 +311,24 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
           ) : null}
         </>
       ) : null}
+      {credits && needsPlan ? (
+        <div className="mt-6 space-y-3">
+          <p className="text-body text-muted-foreground">
+            <Trans>
+              Your plan requires your own AI. Rakazo credits are billed immediately and your current
+              plan won’t renew.
+            </Trans>
+          </p>
+          <CreditAmountSelect monthly value={amount} onChange={setAmount} />
+        </div>
+      ) : null}
       {error ? <p className="mt-3 text-body text-destructive">{error}</p> : null}
       <Button
         className="mt-6"
-        disabled={!credits && !canSaveModel}
-        onClick={() => void (credits ? fundWithCredits() : saveModel())}
+        disabled={funding.pending || (credits ? !offerCredits : !canSaveModel)}
+        onClick={() => (credits ? continueWithCredits() : saveModel())}
       >
-        <Trans>Continue</Trans>
+        {credits && needsPlan ? <Trans>Subscribe</Trans> : <Trans>Continue</Trans>}
       </Button>
     </div>
   );

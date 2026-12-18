@@ -406,8 +406,8 @@ describe("plugin detail", () => {
   );
 
   it("shows inline OAuth client setup when a manageable server needs a client, saves with Google defaults, and signs in", async () => {
-    api.updateServer.mockResolvedValue({});
-    api.connect.mockResolvedValue("connected");
+    api.updateServer.mockResolvedValue({ ...server, oauthClientId: "client-id-1", revision: 2 });
+    api.connect.mockResolvedValueOnce("cancelled").mockResolvedValue("connected");
     const googleInstall = {
       ...install,
       config: {
@@ -423,6 +423,7 @@ describe("plugin detail", () => {
     } as CapabilityInstall;
     const needsClientServer = {
       ...server,
+      revision: 1,
       oauthRedirectUri: "https://deploy.example.test/mcp/oauth/callback",
       health: {
         status: "error",
@@ -464,9 +465,20 @@ describe("plugin detail", () => {
     expect(submitButton.disabled).toBe(false);
 
     await act(async () => submitButton.click());
-    await vi.waitFor(() => expect(api.connect).toHaveBeenCalledWith("server-1", null));
+    await vi.waitFor(() =>
+      expect(api.connect).toHaveBeenCalledWith(
+        "server-1",
+        null,
+        undefined,
+        expect.objectContaining({
+          expectedEndpoint: needsClientServer.endpoint,
+          signal: expect.any(AbortSignal),
+        }),
+      ),
+    );
     expect(api.updateServer).toHaveBeenCalledWith({
       id: "server-1",
+      expectedRevision: needsClientServer.revision,
       config: expect.objectContaining({
         oauthClient: {
           clientId: "client-id-1",
@@ -474,6 +486,21 @@ describe("plugin detail", () => {
         },
       }),
     });
+    // After cancelling, only the newly saved client can reuse the stored secret.
+    await act(async () => setInput(inputs[1]!, ""));
+    expect(submitButton.disabled).toBe(false);
+    await act(async () => setInput(inputs[0]!, "client-id-2"));
+    expect(submitButton.disabled).toBe(true);
+    await act(async () => setInput(inputs[1]!, "client-secret-2"));
+    await act(async () => submitButton.click());
+    expect(api.updateServer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        expectedRevision: 2,
+        config: expect.objectContaining({
+          oauthClient: expect.objectContaining({ clientId: "client-id-2" }),
+        }),
+      }),
+    );
     expect(onChanged).toHaveBeenCalled();
   });
 
@@ -707,5 +734,26 @@ describe("integration fallback icons", () => {
     const initials = [...container.querySelectorAll(".place-items-center")];
     expect(initials).toHaveLength(2);
     for (const initial of initials) expect(initial.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("opens the same destination from both a connected CatalogTile card and its Added button", async () => {
+    const item = { connectorId: "composio", slug: "postiz", name: "Postiz" } as never;
+    const onOpenApp = vi.fn();
+    const onOpenDetail = vi.fn();
+    const context = {
+      connections: { connections: [], itemConnected: () => true, pending: null, connect: vi.fn() },
+      pluginForApp: new Map(),
+      onOpenApp,
+      onOpenDetail,
+    } as unknown as TileContext;
+    await act(async () =>
+      root.render(<CatalogTile item={item} label="Postiz" context={context} />),
+    );
+    const [card, added] = [...container.querySelectorAll("button")];
+    expect(added?.getAttribute("aria-label")).toBe("Added: Postiz");
+    await act(async () => card?.click());
+    await act(async () => added?.click());
+    expect(onOpenApp).toHaveBeenCalledTimes(2);
+    expect(onOpenDetail).not.toHaveBeenCalled();
   });
 });

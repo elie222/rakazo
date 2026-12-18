@@ -27,17 +27,18 @@ import {
 } from "@rakazo/core";
 import type { BotTemplateShare as BotTemplateShareRow, PrismaClient } from "@rakazo/db";
 import {
+  availableSkillsIn,
   JsonColumnMismatchError,
-  personalOrOrganizationItemIn,
   readJsonColumn,
   reportJsonColumnOnce,
   runAsSystem,
 } from "@rakazo/db";
 import { redactSensitiveText } from "@rakazo/logging";
+import { hasServerAdmin } from "../auth/admins.js";
 
 /** A bot can have no name or instructions yet; sharing it is refused until it has both. */
 type ShareDraft = Omit<BotTemplateContent, "summary" | "sample" | "apps">;
-type DraftDb = Pick<PrismaClient, "bot" | "routine" | "agentSkill">;
+type DraftDb = Pick<PrismaClient, "bot" | "routine" | "agentSkill" | "space">;
 
 const SKILL = BotTemplateSchema.shape.skills.element;
 const ROUTINE = BotTemplateSchema.shape.routines.element;
@@ -126,7 +127,7 @@ export async function botTemplateDraft(
   // Match against every visible skill first so a longer plugin, org, or built-in name does not
   // fall back to a shorter personal skill, then keep only the user's own skills.
   const skillRows = await prisma.agentSkill.findMany({
-    where: personalOrOrganizationItemIn(actor),
+    where: await availableSkillsIn(prisma, actor),
     select: { name: true, content: true, source: true, organizationId: true },
     orderBy: VISIBLE_SKILL_ORDER,
   });
@@ -286,7 +287,7 @@ export async function shareBotTemplate(
   actor: Actor,
   input: { botId: string; fingerprint: string; summary: string },
 ): Promise<BotTemplateShare> {
-  if (deps.adminEmails.length === 0) {
+  if (!(await hasServerAdmin(deps.prisma, deps.adminEmails))) {
     throw new ClientError("CONFLICT", "This server has no admins to review shared bots.");
   }
   await ownBot(deps.prisma, actor, input.botId);

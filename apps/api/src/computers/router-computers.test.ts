@@ -1008,6 +1008,7 @@ describe("quarantined computer stop", () => {
         .spyOn(adapters, "checkpointAndStopComputer")
         .mockImplementation(async () => {
           if (race === "during-stop") row.state = "quarantined";
+          return "stopped" as const;
         });
       const deps = {
         prisma,

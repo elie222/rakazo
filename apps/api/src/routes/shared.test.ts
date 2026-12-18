@@ -1,9 +1,10 @@
 import { getEventListeners } from "node:events";
+import { queryObjects } from "node:v8";
 import { IDLE_TIMEOUT_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HEARTBEAT, HEARTBEAT_MS, withHeartbeats } from "./shared.js";
+import { HEARTBEAT, HEARTBEAT_MS, mergeStreams, withHeartbeats } from "./shared.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -35,6 +36,35 @@ describe("withHeartbeats", () => {
     await expect(first).resolves.toEqual({ done: false, value: "first" });
     await expect(stream.next()).resolves.toEqual({ done: false, value: "second" });
     expect(reads).toHaveBeenCalledOnce();
+    await stream.return(undefined);
+  });
+
+  it("adds no more waiters to the same read on idle heartbeats", async () => {
+    vi.useFakeTimers();
+    const release = deferred();
+    async function* follow() {
+      await release.promise;
+      yield "event";
+    }
+    const source = follow();
+    const reads = vi.spyOn(source, "next");
+    const stream = withHeartbeats({}, () => source);
+    const first = stream.next();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    await expect(first).resolves.toMatchObject({ value: HEARTBEAT });
+
+    const read = reads.mock.results[0]!.value;
+    const attached = vi.spyOn(read, "then");
+    for (let i = 0; i < 5; i++) {
+      const frame = stream.next();
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+      await expect(frame).resolves.toMatchObject({ value: HEARTBEAT });
+    }
+    expect(reads).toHaveBeenCalledOnce();
+    expect(attached).not.toHaveBeenCalled();
+    release.resolve();
+    await read;
+    await expect(stream.next()).resolves.toMatchObject({ value: "event" });
     await stream.return(undefined);
   });
 
@@ -226,5 +256,55 @@ describe("withHeartbeats", () => {
 
     await expect(stream.next()).resolves.toEqual({ done: false, value: "keep" });
     await expect(stream.next()).resolves.toEqual({ done: true, value: undefined });
+  });
+});
+
+describe("mergeStreams", () => {
+  it("releases delivered notifications while a sibling read stays pending", async () => {
+    class Notification {
+      constructor(readonly index: number) {}
+    }
+    const release = deferred();
+    async function* quiet() {
+      await release.promise;
+      yield "awake";
+    }
+    async function* busy() {
+      for (let i = 0; i < 50; i++) yield new Notification(i);
+    }
+    const stream = mergeStreams(quiet(), busy());
+    try {
+      for (let i = 0; i < 50; i++) {
+        expect(await stream.next()).toEqual({ done: false, value: { index: i } });
+      }
+      // The generator can still hold the current frame and one prefetched frame.
+      expect(queryObjects(Notification)).toBeLessThanOrEqual(2);
+    } finally {
+      release.resolve();
+      await stream.return(undefined);
+    }
+  });
+
+  it("propagates an error while paused and closes the other source", async () => {
+    const failure = deferred();
+    const closed = vi.fn();
+    async function* failing() {
+      await failure.promise;
+      yield "unreachable";
+    }
+    async function* busy() {
+      try {
+        yield "first";
+        yield "second";
+      } finally {
+        closed();
+      }
+    }
+    const stream = mergeStreams(busy(), failing());
+    expect((await stream.next()).value).toBe("first");
+    failure.reject(new Error("read failed"));
+    expect((await stream.next()).value).toBe("second");
+    await expect(stream.next()).rejects.toThrow("read failed");
+    expect(closed).toHaveBeenCalledOnce();
   });
 });

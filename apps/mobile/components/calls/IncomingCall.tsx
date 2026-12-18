@@ -6,7 +6,7 @@ import { errorText } from "../../lib/api/user-error";
 import { useCallSession } from "../../lib/calls/call-session";
 import {
   getIncomingCall,
-  respondToMobileCall,
+  respondInApp,
   subscribeIncomingCalls,
   usesNativeIncomingCallRingtone,
 } from "../../lib/calls/incoming-calls";
@@ -59,7 +59,7 @@ export function IncomingCall() {
     setBusy(true);
     setError(null);
     try {
-      await respondToMobileCall(incoming, action);
+      await respondInApp(incoming, action);
     } catch (error) {
       setError(errorText(error, t`Something went wrong. Try again.`));
     } finally {
