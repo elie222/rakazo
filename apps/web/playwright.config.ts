@@ -17,6 +17,7 @@ const heavySpecs = ["page-browser", "pages"];
 const prSmokeSpecs = [
   "golden.spec.ts",
   "account/first-account-setup.spec.ts",
+  "account/onboarding-model-required.spec.ts",
   "approvals/consequential-approval.spec.ts",
   "bots/bot-crud.spec.ts",
   "bots/routine-execution.spec.ts",

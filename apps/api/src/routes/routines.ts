@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import {
   botsWithEventRoutines,
+  captureRoutineCreated,
   eventFiltersAfterUpdate,
   firstWatchCheck,
   hasRoutineEvents,
@@ -377,20 +378,7 @@ export function routinesRoutes(ctx: RouterContext) {
         if (binding && input.watch)
           data.watch = { ...input.watch, ...binding } as Prisma.InputJsonValue;
         const row = await deps.prisma.routine.create({ data });
-        const triggerKind = row.webhookEnabled
-          ? "webhook"
-          : row.githubEnabled
-            ? "github"
-            : row.emailSenders
-              ? "email"
-              : row.watch
-                ? "watch"
-                : row.messageProvider
-                  ? "message"
-                  : row.crons.length > 0
-                    ? "schedule"
-                    : "manual";
-        deps.analytics?.capture(context.actor.userId, { name: "routine_created", triggerKind });
+        captureRoutineCreated(deps.analytics, context.actor.userId, row, "page");
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
           ...routineNoticeTarget(row),

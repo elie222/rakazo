@@ -1402,6 +1402,11 @@ msgstr "खाते"
 msgid "action"
 msgstr "कार्रवाई"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "कार्रवाई"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1449,10 +1454,17 @@ msgstr "सक्रिय: {name}"
 msgid "Activity"
 msgstr "गतिविधि"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "गतिविधि लॉग"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "कर्ता"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1501,8 +1513,7 @@ msgstr "{name} जोड़ें"
 msgid "Add a command to run"
 msgstr "चलाने के लिए कमांड जोड़ें"
 
-#: apps/mobile/components/thread/thread-composer-dock.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
 msgid "Add a comment"
 msgstr "टिप्पणी जोड़ें"
 
@@ -1585,6 +1596,11 @@ msgstr "ऑथेंटिकेटर कुंजी जोड़ें"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "एक HTTPS सर्वर URL दर्ज करें।"
+
+#: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Add an optional comment…"
+msgstr "वैकल्पिक टिप्पणी जोड़ें…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -1882,7 +1898,9 @@ msgid "AI usage this month"
 msgstr "इस महीने AI उपयोग"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2276,6 +2294,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "कोई भी"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "कोई भी तारीख"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "कोई भी मॉडल, अपनी कुंजी के साथ"
@@ -2382,7 +2404,9 @@ msgstr "रूप-रंग: {label}"
 msgid "Applies on next start."
 msgstr "अगली बार शुरू होने पर लागू होगा।"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "लागू करें"
@@ -3004,6 +3028,12 @@ msgstr "बॉट के ईमेल पते"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "इस सर्वर पर बॉट के ईमेल पते चालू नहीं हैं।"
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "बॉट इवेंट"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "बॉट देख रहा है, कार्रवाई नहीं कर रहा"
@@ -3287,6 +3317,14 @@ msgstr "कॉल के लिए ट्रांसक्रिप्शन �
 msgid "Calls, dictation, and replies read aloud."
 msgstr "कॉल, डिक्टेशन और ज़ोर से पढ़े जाने वाले जवाब।"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, known tokens: {tokens}"
+msgstr "कॉल: {calls}, ज्ञात टोकन: {tokens}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, tokens: {tokens}"
+msgstr "कॉल: {calls}, टोकन: {tokens}"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Camera"
@@ -3414,6 +3452,7 @@ msgstr "तस्वीरें नहीं पढ़ सकता"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/pages/PageAppButton.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -3431,6 +3470,7 @@ msgstr "तस्वीरें नहीं पढ़ सकता"
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -3908,6 +3948,12 @@ msgstr "चुने गए बॉट"
 msgid "CI result"
 msgstr "CI परिणाम"
 
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/pages/shell/chat/quote-selection-button.tsx
+msgid "Cite"
+msgstr "उद्धृत करें"
+
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -3935,8 +3981,10 @@ msgstr "Claude सब्सक्रिप्शन"
 msgid "Clean up"
 msgstr "साफ़ करें"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -4156,15 +4204,15 @@ msgstr "{host} से मिला कोड"
 msgid "Coffee"
 msgstr "कॉफ़ी"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Collapse {0}"
-msgstr "{0} संक्षिप्त करें"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Collapse {name}"
 msgstr "{name} समेटें"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Collapse {title}"
+msgstr "{title} समेटें"
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4883,6 +4931,10 @@ msgstr "पंक्तियाँ कॉपी करें"
 msgid "Copy text"
 msgstr "टेक्स्ट कॉपी करें"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "आमंत्रित से न भेजे गए लिंक कॉपी करें"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "URL कॉपी करें"
@@ -5374,6 +5426,7 @@ msgstr "ऑडियो एक्सपोर्ट नहीं हो सक�
 msgid "Could not export chat"
 msgstr "चैट एक्सपोर्ट नहीं हो सकी"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "लॉग एक्सपोर्ट नहीं हो सका।"
@@ -5419,6 +5472,11 @@ msgstr "प्लगइन इंस्टॉल नहीं हो सका"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "आमंत्रित नहीं किया जा सका"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "बाकी पतों को आमंत्रित नहीं किया जा सका"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -6066,6 +6124,11 @@ msgstr "बॉट सहेजा नहीं जा सका"
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Could not save browser routing"
 msgstr "ब्राउज़र रूटिंग सेव नहीं हो सकी"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not save budget"
+msgstr "बजट सहेजा नहीं जा सका"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not save computer settings"
@@ -6914,6 +6977,14 @@ msgstr "क्रेडिट"
 msgid "Credits ($)"
 msgstr "क्रेडिट ($)"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, budget: {limit}"
+msgstr "क्रेडिट: {spent}, बजट: {limit}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, held: {held}, budget: {limit}"
+msgstr "क्रेडिट: {spent}, रोके गए: {held}, बजट: {limit}"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
@@ -7389,7 +7460,9 @@ msgstr "डिलीट किया जा रहा है…"
 msgid "Deletion code"
 msgstr "हटाने का कोड"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "अस्वीकृत"
@@ -7736,8 +7809,10 @@ msgstr "नवीनीकरण पर डाउनग्रेड करें
 msgid "Download"
 msgstr "डाउनलोड करें"
 
+#. placeholder {0}: image.name
 #. placeholder {0}: props.name
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
+#: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Download {0}"
 msgstr "{0} डाउनलोड करें"
 
@@ -7836,6 +7911,20 @@ msgstr "संपादित करें"
 msgid "Edit avatar"
 msgstr "अवतार संपादित करें"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Edit budget"
+msgstr "बजट संपादित करें"
+
+#. placeholder {0}: quote.text
+#: apps/mobile/components/thread/thread-composer-dock.tsx
+msgid "Edit citation: {0}"
+msgstr "उद्धरण संपादित करें: {0}"
+
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Edit citation: {excerpt}"
+msgstr "उद्धरण संपादित करें: {excerpt}"
+
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Edit client for {0}"
@@ -7848,6 +7937,11 @@ msgstr "क्रेडेंशियल संपादित करें"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Edit entry"
 msgstr "इवेंट में बदलाव करें"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "फ़िल्टर संपादित करें"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -7954,6 +8048,11 @@ msgstr "हमें ईमेल करें"
 msgid "Email verification required"
 msgstr "ईमेल सत्यापन आवश्यक है"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "ईमेल, कॉमा से अलग किए हुए"
+
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "एम्बेडेड"
@@ -8034,6 +8133,11 @@ msgstr "पासवर्ड दर्ज करें"
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "सर्वर URL दर्ज करें"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Enter a USD amount with up to two decimal places."
+msgstr "दशमलव के अधिकतम दो अंकों तक USD राशि दर्ज करें।"
 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
@@ -8209,6 +8313,11 @@ msgstr "हर सोमवार"
 msgid "Every site"
 msgstr "हर साइट"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "सभी"
+
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
 msgstr "इस कार्यस्थान में पहले से मौजूद सभी लोगों की एक्सेस बनी रहती है। एक्सेस हटाने के लिए लोगों को एक-एक करके हटाएँ।"
@@ -8253,15 +8362,15 @@ msgstr "बाहर रखा गया"
 msgid "Expand"
 msgstr "विस्तृत करें"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Expand {0}"
-msgstr "{0} विस्तृत करें"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Expand {name}"
 msgstr "{name} फैलाएँ"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Expand {title}"
+msgstr "{title} फैलाएँ"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Expand table"
@@ -8309,6 +8418,7 @@ msgstr "{expiry} को समाप्त"
 msgid "Expiry"
 msgstr "समाप्ति तिथि"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8407,6 +8517,11 @@ msgstr "रोकने में विफल"
 msgid "Failed."
 msgstr "विफल।"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "विफल"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8472,11 +8587,18 @@ msgstr "संगठन के अनुसार फ़िल्टर कर�
 msgid "Filter by who made it"
 msgstr "किसने बनाया, उसके अनुसार फ़िल्टर करें"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "सदस्यों को फ़िल्टर करें"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
 msgstr "टास्क फ़िल्टर करें"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "फ़िल्टर"
@@ -8607,6 +8729,8 @@ msgstr "शुक्रवार"
 msgid "Friend, X, search…"
 msgstr "दोस्त, X, सर्च…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -9449,10 +9573,13 @@ msgstr "अंतराल इकाई"
 msgid "Invalid code"
 msgstr "अमान्य कोड"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
 msgstr "आमंत्रण भेजा गया"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
+msgstr "आमंत्रण भेजे गए"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
@@ -9612,6 +9739,10 @@ msgstr "नवीनतम पर जाएँ, नए संदेश"
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Jump to quoted message: {0}"
 msgstr "उद्धृत संदेश पर जाएँ: {0}"
+
+#: apps/mobile/components/thread/reply-line.tsx
+msgid "Jump to quoted message: {excerpt}"
+msgstr "उद्धृत संदेश पर जाएँ: {excerpt}"
 
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Jump to replied message: {excerpt}"
@@ -10405,6 +10536,10 @@ msgstr "MCP सर्वर"
 msgid "MCP servers that use it"
 msgstr "इसका उपयोग करने वाले MCP सर्वर"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Measured: {measured}, estimated: {estimated}"
+msgstr "मापे गए: {measured}, अनुमानित: {estimated}"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
 msgid "Medium"
@@ -10453,6 +10588,8 @@ msgstr "मीटिंग रिकॉर्डिंग"
 msgid "Meetings"
 msgstr "मीटिंग"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "सदस्य"
@@ -10775,6 +10912,11 @@ msgstr "महीना"
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "मासिक"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Monthly credit budget (USD)"
+msgstr "मासिक क्रेडिट बजट (USD)"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -11207,6 +11349,10 @@ msgstr "नया टास्क"
 msgid "New variable"
 msgstr "नया वेरिएबल"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "नए इवेंट"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "नवीनतम टिप्पणियाँ"
@@ -11380,6 +11526,10 @@ msgstr "कोई इंटीग्रेशन दर्ज नहीं ह�
 msgid "No items yet."
 msgstr "अभी कोई आइटम नहीं।"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "No limit"
+msgstr "कोई सीमा नहीं"
+
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
 msgstr "स्थानीय नेटवर्क का IP पता नहीं मिला। इस कंप्यूटर को Wi-Fi या Ethernet से कनेक्ट करें।"
@@ -11393,7 +11543,9 @@ msgid "No longer active"
 msgstr "अब सक्रिय नहीं"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -11415,6 +11567,11 @@ msgstr "इस पेज पर कोई मेल खाता आर्टि
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "कोई मेल खाता बॉट नहीं"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "कोई मेल खाता इवेंट नहीं"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11896,6 +12053,10 @@ msgstr "ठीक है, {name} पर स्विच कर रहे है�
 msgid "Older comments"
 msgstr "पुरानी टिप्पणियाँ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "पुराने इवेंट"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "{name} के साथ कॉल पर"
@@ -12025,11 +12186,6 @@ msgstr "सिर्फ़ आप"
 msgid "Open"
 msgstr "खोलें"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Open {0}"
-msgstr "{0} खोलें"
-
 #. placeholder {0}: new URL(server).host
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open {0} in a new window"
@@ -12046,8 +12202,9 @@ msgid "Open {host}"
 msgstr "{host} खोलें"
 
 #: apps/mobile/components/cards/ImportSetupCard.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/messages/message-text-card.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Open {name}"
 msgstr "{name} खोलें"
 
@@ -12348,6 +12505,11 @@ msgstr "अन्य मॉडल…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "स्टॉक में नहीं"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "परिणाम"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -13182,11 +13344,6 @@ msgstr "कतार में"
 msgid "Quit and stop bots"
 msgstr "बंद करें और बॉट्स रोकें"
 
-#: apps/mobile/components/thread/message-row.tsx
-#: apps/mobile/components/thread/quote-sheet.tsx
-msgid "Quote"
-msgstr "उद्धरण"
-
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Quote selection"
 msgstr "चयन उद्धृत करें"
@@ -13718,6 +13875,15 @@ msgstr "{0} का एक्सेस हटाएँ"
 msgid "Remove access?"
 msgstr "एक्सेस हटाएँ?"
 
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "बॉट इवेंट हटाएँ"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Remove budget"
+msgstr "बजट हटाएँ"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "बदलाव ट्रिगर हटाएँ"
@@ -13938,7 +14104,6 @@ msgstr "उत्तर"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
-#: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Reply"
 msgstr "उत्तर दें"
 
@@ -14513,6 +14678,7 @@ msgstr "शनिवार"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
 #: apps/mobile/components/ui/name-dialog.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
@@ -14542,6 +14708,7 @@ msgstr "शनिवार"
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -14561,6 +14728,11 @@ msgstr "पहुँच सहेजें"
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Save and sign in"
 msgstr "सहेजें और साइन इन करें"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Save budget"
+msgstr "बजट सहेजें"
 
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Save mine"
@@ -14835,6 +15007,11 @@ msgstr "मेल खोजें"
 msgid "Search mail…"
 msgstr "मेल खोजें…"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "सदस्य खोजें"
+
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
@@ -14990,6 +15167,7 @@ msgstr "सेल्फ़-होस्टिंग सेटअप: Rakazo च�
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send"
 msgstr "भेजें"
@@ -15252,6 +15430,10 @@ msgstr "सेटिंग्स"
 msgid "Settings for {0}"
 msgstr "{0} की सेटिंग्स"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
+msgid "Settings for {name}"
+msgstr "{name} की सेटिंग्स"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/app/(settings)/spaces.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
@@ -15373,6 +15555,10 @@ msgstr "इसमें शेयर करें"
 msgid "Share transcript with Space"
 msgstr "ट्रांसक्रिप्ट कार्यस्थान के साथ शेयर करें"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "आमंत्रित से न भेजे गए लिंक साझा करें"
+
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
 msgstr "{name} के साथ आवाज़ का डेटा साझा करें?"
@@ -15419,6 +15605,7 @@ msgstr "इस सर्वर पर शेयर किए गए"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Shared with guests"
 msgstr "मेहमानों के साथ शेयर किया गया"
 
@@ -16303,6 +16490,11 @@ msgstr "सब्सक्रिप्शन कनेक्ट हो गया
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Subscription required"
 msgstr "सब्सक्रिप्शन आवश्यक"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "सफल"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
@@ -17289,6 +17481,11 @@ msgstr "सोचा"
 msgid "Thread"
 msgstr "थ्रेड"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "तक"
+
 #: packages/i18n/src/cron.ts
 msgid "Thursday"
 msgstr "गुरुवार"
@@ -17760,6 +17957,10 @@ msgstr "साइडबार से अनपिन करें"
 msgid "Unpin message"
 msgstr "संदेश से पिन हटाएं"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Unpriced calls: {unpriced}"
+msgstr "बिना मूल्य वाली कॉल: {unpriced}"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "अपठित"
@@ -17966,6 +18167,16 @@ msgstr "उपयोग"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
 msgstr "समय के साथ उपयोग"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Usage this month (UTC)"
+msgstr "इस महीने का उपयोग (UTC)"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "USD (blank for no limit)"
+msgstr "USD (सीमा न हो तो खाली छोड़ें)"
 
 #. Switches the saved timezone to this device's, e.g. 'Use Pacific/Auckland'
 #. placeholder {0}: deviceTimezone.replaceAll("_", " ")
@@ -18758,6 +18969,7 @@ msgid "year"
 msgstr "वर्ष"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Yearly"
 msgstr "वार्षिक"

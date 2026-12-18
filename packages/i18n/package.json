@@ -22,6 +22,7 @@
     "./import-need": "./src/import-need.ts",
     "./integration-summary": "./src/integration-summary.ts",
     "./identity-display": "./src/identity-display.ts",
+    "./member-usage": "./src/account/member-usage.ts",
     "./meeting": "./src/meeting.ts",
     "./meeting-status": "./src/meeting-status.ts",
     "./model-disconnect": "./src/model-disconnect.ts",

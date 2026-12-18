@@ -68,6 +68,12 @@ export interface WorkspaceExportLimits {
   maxFiles: number;
 }
 
+/** Storage counted against a cap the provider enforces and `df` in the computer does not show. */
+export interface StorageCap {
+  usedBytes: bigint;
+  limitBytes: bigint;
+}
+
 export interface ComputerRef {
   id: string;
   botId: string;

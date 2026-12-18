@@ -1,4 +1,9 @@
-import type { ConnectorProvider, JobPublisher, SecretStore } from "@rakazo/adapter-kit";
+import type {
+  ConnectorProvider,
+  JobPublisher,
+  ProductAnalytics,
+  SecretStore,
+} from "@rakazo/adapter-kit";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
 import type { RoutineWatch } from "@rakazo/contracts";
 import { RoutineWatchSchema, TimeZoneSchema } from "@rakazo/contracts";
@@ -17,7 +22,11 @@ import { failurePausedRunErrors } from "../routines/routine-failure-pause.js";
 import { postRoutineNotice, routineNoticeTarget } from "../routines/routine-notice.js";
 import { modelSafeWatchState } from "../routines/routine-restock-watch.js";
 import type { RoutineEvents } from "../routines/routine-triggers.js";
-import { hasRoutineEvents, routineTriggerListView } from "../routines/routine-triggers.js";
+import {
+  captureRoutineCreated,
+  hasRoutineEvents,
+  routineTriggerListView,
+} from "../routines/routine-triggers.js";
 import {
   firstWatchCheck,
   parseRoutineWatchState,
@@ -103,6 +112,7 @@ export interface ScheduleToolDeps {
   inboundEmailDomain?: string;
   /** Holds the bot's webhook key, made when a routine first needs one. */
   secretStore?: Pick<SecretStore, "put" | "delete" | "isRemote">;
+  analytics?: ProductAnalytics;
 }
 
 const ONE_SHOT_FIELDS = ["runAt", "delayMinutes", "delaySeconds"] as const;
@@ -167,6 +177,8 @@ type ScheduleCreateInput = {
   on?: unknown;
   endAt?: string;
   endTimezone?: string;
+  /** Made in a person's own turn with their first bot in its first days (see firstBotEarlyTurn). */
+  firstBotEarly?: boolean;
 };
 
 /** Run the same checks before approval and again against the actual target at creation. */
@@ -341,6 +353,12 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
   } catch {
     // Match routines.create: the reminder is live even if the thread signal fails.
   }
+  captureRoutineCreated(
+    deps.analytics,
+    input.userId,
+    row,
+    input.firstBotEarly ? "first_bot" : "bot",
+  );
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await postRoutineNotice(deps, {
     ...routineNoticeTarget(row),
@@ -432,6 +450,7 @@ async function createWatchFromTool(
     schedule: Record<string, unknown>;
     events: RoutineEvents;
     endAt?: string;
+    firstBotEarly?: boolean;
   },
 ) {
   const parsed = scheduleWatch(input.schedule);
@@ -521,6 +540,12 @@ async function createWatchFromTool(
   } catch {
     // The watch is live even if the thread signal fails.
   }
+  captureRoutineCreated(
+    deps.analytics,
+    input.userId,
+    row,
+    input.firstBotEarly ? "first_bot" : "bot",
+  );
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await postRoutineNotice(deps, {
     ...routineNoticeTarget(row),
@@ -549,6 +574,7 @@ export async function listSchedulesFromTool(
     spaceId: string;
     botId: string;
     groupThreadId?: string;
+    routineId?: string;
     visible?: Prisma.RoutineWhereInput;
   },
 ) {
@@ -556,9 +582,10 @@ export async function listSchedulesFromTool(
     where: {
       spaceId: input.spaceId,
       botId: input.botId,
+      ...(input.routineId ? { id: input.routineId } : {}),
       ...(input.visible ? { AND: [input.visible] } : {}),
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   const lastRunErrors = await failurePausedRunErrors(deps.prisma, rows);
   return {

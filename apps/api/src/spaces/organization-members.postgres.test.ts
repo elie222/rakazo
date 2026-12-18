@@ -689,6 +689,21 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     expect(saved.json).toEqual([expect.objectContaining({ id: loginId, botIds: [bot.id] })]);
   });
 
+  it("deduplicates a batch and keeps valid invitations when another recipient is a member", async () => {
+    const owner = await person("owner");
+    const recipient = await person("recipient");
+    const input = {
+      organizationId: owner.organizationId,
+      emails: [owner.email, recipient.email, recipient.email.toUpperCase()],
+    };
+    expect(
+      (await call(recipient.actor, "organizations/invitations/createMany", input)).status,
+    ).toBe(404);
+    const response = await call(owner.actor, "organizations/invitations/createMany", input);
+    expect(response.json).toEqual({ failed: [owner.email], manual: [] });
+    expect(sent.filter((message) => message.to === recipient.email)).toHaveLength(1);
+  });
+
   it("emails an invitation the invited address alone can accept, once", async () => {
     const owner = await person("owner");
     const invitee = await person("invitee");
@@ -904,6 +919,66 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
         .status,
     ).toBe(404);
     await expect(role(owner.organizationId, joiner.id)).resolves.toBeNull();
+  });
+
+  it("restricts budgets and monthly costs to managers and isolates usage by organization", async () => {
+    const owner = await person("budget-owner");
+    const member = await person("budget-member");
+    const admin = await person("budget-admin");
+    const { organizationId } = owner;
+    const actor = await join(owner, member);
+    const manager = await join(owner, admin);
+    await call(owner.actor, "organizations/members/setRole", {
+      organizationId,
+      userId: admin.id,
+      role: "admin",
+    });
+    const budget = (by: Actor, userId: string, budgetCents: number | null) =>
+      call(by, "organizations/members/setBudget", { organizationId, userId, budgetCents });
+    expect((await budget(actor, member.id, 0)).status).toBe(403);
+    expect((await budget(manager, admin.id, 0)).status).toBe(403);
+    expect((await budget(manager, owner.id, 0)).status).toBe(403);
+    expect((await budget(manager, member.id, 0)).status).toBe(200);
+    const base = {
+      userId: member.id,
+      spaceId: actor.spaceId,
+      provider: "fixture",
+      model: "test",
+      costUsd: 1,
+      totalTokens: 10,
+      costSource: "provider-reported",
+    };
+    await system.usageRecord.createMany({
+      data: [
+        base,
+        { ...base, costSource: "pi-catalog-estimate", costUsd: 2 },
+        { ...base, costUsd: null, totalTokens: null },
+        { ...base, spaceId: member.actor.spaceId },
+        { ...base, fundingSource: "operator" },
+        { ...base, createdAt: new Date(0) },
+      ],
+    });
+    const list = async (by: Actor) =>
+      (await call(by, "organizations/members/list", { organizationId })).json.members as {
+        userId: string;
+        monthlyUsage?: unknown;
+      }[];
+    expect((await list(actor)).every((row) => !row.monthlyUsage)).toBe(true);
+    expect(
+      (await list(manager)).find((row) => row.userId === member.id)?.monthlyUsage,
+    ).toMatchObject({
+      calls: 3,
+      tokens: 20,
+      missingTokens: 1,
+      measuredUsd: 1,
+      estimatedUsd: 2,
+      unpriced: 1,
+      budgetCents: 0,
+    });
+    expect((await budget(owner.actor, member.id, null)).status).toBe(200);
+    expect(
+      (await list(owner.actor)).find((row) => row.userId === member.id)?.monthlyUsage,
+    ).toMatchObject({ budgetCents: null });
   });
 
   it("lets only the owner and admins manage members, and never the owner", async () => {
