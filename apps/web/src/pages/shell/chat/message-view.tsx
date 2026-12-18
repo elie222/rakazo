@@ -271,6 +271,7 @@ export const MessageView = memo(function MessageView({
         onReply={onReply}
         onMarkUnread={onMarkUnread}
         markedUnread={markedUnread}
+        pageTarget={isLive ? undefined : artifactTarget}
         skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
         onReact={onReact}
         speech={
