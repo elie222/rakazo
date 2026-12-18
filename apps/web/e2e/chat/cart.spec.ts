@@ -91,10 +91,13 @@ for (const theme of ["light", "dark"] as const) {
     await expect(sheet).toBeHidden();
     await expect(cartButton).toBeHidden();
     const draft = page.getByRole("combobox", { name: /^Message/ });
-    const [, listings] = (await draft.inputValue()).split("\n\n");
-    expect(listings?.split("\n").map((line) => JSON.parse(line))).toEqual(
-      items.map(({ title, price, href: url }) => ({ title, price, url })),
-    );
+    const [listings] = (await draft.inputValue()).split("\n\n");
+    expect(
+      listings
+        ?.split("\n")
+        .slice(1, -1)
+        .map((line) => JSON.parse(line)),
+    ).toEqual(items.map(({ title, price, href: url }) => ({ title, price, url })));
     await captureScreenshot(page, testInfo, `cart-checkout-${theme}`);
 
     await page.getByRole("button", { name: "Add Trail tumbler to cart" }).click();
