@@ -18,7 +18,6 @@
   "packages/adapters/src/providers/computer/createos/createos-sandbox.ts": 2,
   "packages/adapters/src/providers/computer/instabox/instabox-sandbox.ts": 2,
   "packages/adapters/src/providers/computer/novita/novita-sandbox.ts": 6,
-  "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 1,
   "packages/adapters/src/runs/lifecycle/work-activity.ts": 1,
   "packages/adapters/src/runs/tools/run-tools-memory.ts": 1,
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 1,

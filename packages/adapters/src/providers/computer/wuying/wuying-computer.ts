@@ -1,6 +1,9 @@
 import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
 
+/** Wuying's own MCP gateway, the same address for every desktop. */
+export const WUYING_MCP_URL = "https://mcp.wuying.aliyun.com/mcp";
+
 export const wuyingComputer: ComputerProviderDefinition = {
   capabilities: {
     terminal: false,
@@ -19,8 +22,11 @@ export const wuyingComputer: ComputerProviderDefinition = {
     wuyingRegionId: { name: "WUYING_REGION_ID" },
     wuyingDesktopId: { name: "WUYING_DESKTOP_ID", required: true },
     wuyingEndUserId: { name: "WUYING_END_USER_ID", required: true },
-    wuyingMcpUrl: { name: "WUYING_MCP_URL", required: true },
-    wuyingMcpToken: { name: "WUYING_MCP_TOKEN", required: true },
+    wuyingMcpUrl: { name: "WUYING_MCP_URL" },
+    wuyingMcpToken: { name: "WUYING_MCP_TOKEN" },
+  },
+  unavailable(source) {
+    return Boolean(source.WUYING_MCP_URL?.trim()) !== Boolean(source.WUYING_MCP_TOKEN?.trim());
   },
   settings: {
     displayName: "Wuying",
@@ -36,7 +42,13 @@ export const wuyingComputer: ComputerProviderDefinition = {
         label: "AccessKey secret",
         kind: "secret",
       },
-      { key: "mcpUrl", option: "wuyingMcpUrl", label: "MCP gateway URL", kind: "url" },
+      // A custom gateway needs both fields. Leave both blank for Wuying's gateway.
+      {
+        key: "mcpUrl",
+        option: "wuyingMcpUrl",
+        label: "MCP gateway URL",
+        kind: "url",
+      },
       {
         key: "mcpToken",
         option: "wuyingMcpToken",
@@ -46,13 +58,15 @@ export const wuyingComputer: ComputerProviderDefinition = {
       },
     ],
     validate(values) {
+      if (Boolean(values.mcpUrl?.trim()) !== Boolean(values.mcpToken?.trim()))
+        throw new Error("Set both MCP gateway URL and MCP token or leave both blank");
       if (values.regionId && !/^[a-z]+(-[a-z0-9]+)+$/.test(values.regionId))
         throw new Error("Invalid region");
     },
     async verifyConnection(values, signal) {
-      const [{ WuyingOpenApi }, { WuyingMcpTools }] = await Promise.all([
+      const [{ WuyingOpenApi }, { wuyingGateway, detectWuyingPlatform }] = await Promise.all([
         import("./wuying-openapi.js"),
-        import("./wuying-sandbox.js"),
+        import("./wuying-mcp.js"),
       ]);
       const settings = {
         accessKeyId: values.accessKeyId!,
@@ -60,19 +74,23 @@ export const wuyingComputer: ComputerProviderDefinition = {
         regionId: values.regionId || "cn-hangzhou",
         desktopId: values.desktopId!,
         endUserId: values.endUserId!,
-        mcpUrl: values.mcpUrl!,
-        mcpToken: values.mcpToken!,
+        mcpUrl: values.mcpUrl?.trim(),
+        mcpToken: values.mcpToken?.trim(),
       };
       const control = new WuyingOpenApi(settings);
       const status = await control.desktopStatus(settings.desktopId, signal);
       if (status === null) throw new Error("Desktop unavailable");
       await control.authCode(settings.endUserId, signal);
-      if (status === "Running")
-        await new WuyingMcpTools({ url: settings.mcpUrl, token: settings.mcpToken }).call(
-          "env_get",
-          { name: "USERPROFILE" },
-          signal,
-        );
+      // The same question a computer asks first, so a desktop it could not use fails here.
+      if (status === "Running") {
+        const gateway = wuyingGateway(settings, control);
+        try {
+          await detectWuyingPlatform(gateway, signal);
+        } finally {
+          gateway.close();
+        }
+      } else if (!settings.mcpUrl)
+        await control.gatewayToken(settings.desktopId, settings.endUserId, signal);
     },
   },
   async create(opts) {
@@ -83,8 +101,8 @@ export const wuyingComputer: ComputerProviderDefinition = {
       regionId: opts.wuyingRegionId,
       desktopId: opts.wuyingDesktopId!,
       endUserId: opts.wuyingEndUserId!,
-      mcpUrl: opts.wuyingMcpUrl!,
-      mcpToken: opts.wuyingMcpToken!,
+      mcpUrl: opts.wuyingMcpUrl,
+      mcpToken: opts.wuyingMcpToken,
       referenceInUse: opts.referenceInUse,
     });
   },

@@ -9,7 +9,7 @@
   "packages/adapters/src/models/model-selection.ts": 373,
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 260,
   "packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts": 13,
-  "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 294,
+  "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 267,
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 261,
   "packages/adapters/src/runtime/scripted-runtime.ts": 66,
   "packages/auth/src/index.ts": 269,
