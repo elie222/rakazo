@@ -4367,6 +4367,10 @@ msgstr "คอมพิวเตอร์"
 msgid "Computer access"
 msgstr "การเข้าถึงคอมพิวเตอร์"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "การดำเนินการของคอมพิวเตอร์"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4412,6 +4416,10 @@ msgstr "คอมพิวเตอร์หยุดทำงาน"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "คีย์บอร์ดคอมพิวเตอร์"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "รีสตาร์ทคอมพิวเตอร์แล้ว แต่รีเฟรชหน้าจอไม่ได้ เชื่อมต่อใหม่เพื่อลองอีกครั้ง"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5193,8 +5201,6 @@ msgid "Could not connect this voice provider"
 msgstr "เชื่อมต่อผู้ให้บริการเสียงนี้ไม่สำเร็จ"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "เชื่อมต่อหน้าจอคอมพิวเตอร์ไม่สำเร็จ"
 
@@ -6099,6 +6105,10 @@ msgstr "จัดเรียงบอทใหม่ไม่สำเร็จ
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Could not reset password"
 msgstr "รีเซ็ตรหัสผ่านไม่สำเร็จ"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "รีสตาร์ทคอมพิวเตอร์ไม่ได้"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
@@ -8781,6 +8791,18 @@ msgstr "ใช้ตามบอท"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "ใช้ตามโมเดลหลัก"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "บังคับรีสตาร์ท"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "บังคับรีสตาร์ทคอมพิวเตอร์"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "บังคับรีสตาร์ทคอมพิวเตอร์ไหม"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -14419,6 +14441,14 @@ msgstr "รีสตาร์ทเซิร์ฟเวอร์"
 msgid "Restart to update"
 msgstr "รีสตาร์ทเพื่ออัปเดต"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "การรีสตาร์ทจะขัดจังหวะงานและทำให้การเปลี่ยนแปลงที่ยังไม่ได้บันทึกสูญหาย หากคอมพิวเตอร์หายไป จะกู้คืนได้เฉพาะพื้นที่ทำงานที่บันทึกไว้ล่าสุดเท่านั้น"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "กำลังรีสตาร์ท…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14451,7 +14481,7 @@ msgstr "กู้คืนกลุ่ม ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "คืนค่าที่บันทึกล่าสุด"
@@ -15104,6 +15134,7 @@ msgid "Scopes (optional)"
 msgstr "ขอบเขต (ไม่บังคับ)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "ยังไม่ได้เชื่อมต่อหน้าจอ"
 
