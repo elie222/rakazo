@@ -134,6 +134,7 @@ export function ThreadMessageList({
                 paddingBottom: bottomInset + 12 + 44 + 16,
                 ...columnPadding,
               }}
+              keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
               maintainVisibleContentPosition={messageListPosition}
               scrollEventThrottle={16}
@@ -165,6 +166,7 @@ export function ThreadMessageList({
               extraData={extraData ?? renderMessageRow}
               style={styles.list}
               // On iOS a swipe down hides the keyboard, following the finger; Android keeps it open.
+              keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
               // Inverted, so the bottom padding is the visual top, clear of the transparent header.
               contentContainerStyle={listContentStyle}
@@ -186,6 +188,9 @@ export function ThreadMessageList({
               // batches, so opening a chat neither waits on rows off screen nor stalls behind them.
               initialNumToRender={6}
               maxToRenderPerBatch={4}
+              // Keyboard animation resizes the iOS list on every frame. Keep three screens
+              // buffered on either side instead of laying out up to ten in each direction.
+              windowSize={Platform.OS === "ios" ? 7 : undefined}
             />
           </ThreadScrollSurface>
         )}

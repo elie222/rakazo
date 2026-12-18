@@ -5,6 +5,7 @@ import {
   messagingInboundSettleJob,
   messagingSendJob,
   messagingSendJobKey,
+  routineWakeupJob,
 } from "@rakazo/adapter-kit";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -33,6 +34,8 @@ function handlers(): BackgroundJobHandlers {
     "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
     "phone_call.recover": vi.fn(async () => undefined),
+    "phone_call.hangup": vi.fn(async () => undefined),
+    "phone_call.wake": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
@@ -48,6 +51,9 @@ function handlers(): BackgroundJobHandlers {
     "connection.organization-cleanup": vi.fn(async () => undefined),
     "computer.machine-cleanup": vi.fn(async () => undefined),
     "computer.member-cleanup": vi.fn(async () => undefined),
+    "dev-sandbox.cleanup": vi.fn(async () => undefined),
+    "dev-sandbox.machine-delete": vi.fn(async () => undefined),
+    "dev-sandbox.template-delete": vi.fn(async () => undefined),
     "team_chat.engage": vi.fn(async () => undefined),
     "team_chat.ambient": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
@@ -386,6 +392,55 @@ describe("InMemoryJobQueue", () => {
     await queue.close();
   });
 
+  it("repairs a running occurrence only once its lock is stale", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const pending = deferred();
+    const wake = vi.fn(() => pending.promise);
+    await queue.start({ ...handlers(), "routine.wakeup": wake });
+    const job = routineWakeupJob("running", new Date());
+    try {
+      await queue.enqueue(job);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+      const repair = () =>
+        queue.enqueue({
+          ...job,
+          keepExisting: true,
+          replaceLockedBefore: new Date(Date.now() - 1000),
+        });
+      await repair();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1000);
+      await repair();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledTimes(2);
+    } finally {
+      pending.resolve();
+      await queue.close();
+    }
+  });
+
+  it("runs the repaired routine at its new time even when a later timer exists", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const due = new Date(Date.now() + 1000);
+    await queue.enqueue(routineWakeupJob("edited", new Date(Date.now() + 5000)));
+    await queue.enqueue({ ...routineWakeupJob("edited", due), keepExisting: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(target["routine.wakeup"]).toHaveBeenCalledWith(
+      { routineId: "edited", scheduledFor: due.toISOString() },
+      undefined,
+      LAST_ATTEMPT,
+    );
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(target["routine.wakeup"]).toHaveBeenCalledTimes(1);
+    await queue.close();
+  });
+
   it("keeps attempts and run_at when the keyed job is still in backoff", async () => {
     vi.useFakeTimers();
     const queue = new InMemoryJobQueue();
@@ -686,7 +741,8 @@ describe("createDeadJobPruner", () => {
     vi.spyOn(Date, "now").mockImplementation(() => now);
     const query = vi
       .fn()
-      // Each pass first looks for abandoned last attempts; none here.
+      // No abandoned seat updates or last attempts.
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({
         rows: [
@@ -706,10 +762,15 @@ describe("createDeadJobPruner", () => {
     await prune();
     await prune();
 
-    // The second pass, within the hour, only looks for abandoned last attempts.
-    expect(query).toHaveBeenCalledTimes(4);
-    const [sql, params] = query.mock.calls[1]!;
-    expect(params).toEqual([DEAD_JOB_RETENTION_DAYS, 1_000]);
+    // The second pass, within the hour, only looks for abandoned jobs.
+    expect(query).toHaveBeenCalledTimes(6);
+    const [sql, params] = query.mock.calls[2]!;
+    expect(params).toEqual([
+      DEAD_JOB_RETENTION_DAYS,
+      1_000,
+      "billing.sync-seats",
+      "billing.sync-seats:",
+    ]);
     // Only exhausted, unlocked rows, rechecked by the delete itself, and never retry notices.
     expect(sql).toContain("dead.attempts >= dead.max_attempts and dead.locked_at is null");
     expect(sql).toContain("jobs.attempts >= jobs.max_attempts and jobs.locked_at is null");
@@ -724,7 +785,7 @@ describe("createDeadJobPruner", () => {
 
     now += 60 * 60 * 1000;
     await prune();
-    expect(query).toHaveBeenCalledTimes(6);
+    expect(query).toHaveBeenCalledTimes(9);
     expect(sink.events.filter((event) => event.message === "jobs.dead_pruned")).toHaveLength(1);
   });
 });
@@ -737,8 +798,8 @@ describe("createDeadJobPruner when the abandoned-attempt scan fails", () => {
       .mockRejectedValueOnce(new Error("connection reset"))
       .mockResolvedValue({ rows: [] });
     await createDeadJobPruner({ query } as never)();
-    expect(query).toHaveBeenCalledTimes(2);
-    expect(String(query.mock.calls[1]![0])).toContain("delete from graphile_worker._private_jobs");
+    expect(query).toHaveBeenCalledTimes(3);
+    expect(String(query.mock.calls[2]![0])).toContain("delete from graphile_worker._private_jobs");
   });
 });
 

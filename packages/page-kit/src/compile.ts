@@ -1,11 +1,41 @@
-import type { PageLiveBinding } from "@rakazo/contracts";
+import type { PageLiveBinding, PageWidgetLayout } from "@rakazo/contracts";
 import {
   PAGE_LIVE_ARGS_MAX_BYTES,
   PAGE_LIVE_SOURCES_MAX,
   PAGE_SOURCE_ID_MAX_LENGTH,
   PageLiveBindingSchema,
+  WidgetLayoutSchema,
 } from "@rakazo/contracts";
 import { transform } from "sucrase";
+
+export { widgetValues } from "./widget.js";
+
+type DeclaredWidget = PageWidgetLayout & {
+  id: string;
+  snapshot: unknown;
+  live: PageLiveBinding | null;
+};
+
+export function pageWidget(source: string): DeclaredWidget | undefined {
+  let found: DeclaredWidget | undefined;
+  for (const [id, entry] of Object.entries(declaredObject(source) ?? {})) {
+    if (!entry || typeof entry !== "object" || !("widget" in entry)) continue;
+    if (found) throw new Error("Only one source can define a Home Screen widget.");
+    const layout = WidgetLayoutSchema.safeParse(entry.widget);
+    if (!layout.success)
+      throw new Error(
+        "A widget needs layout metrics or list and 1–6 fields with a label and a path array.",
+      );
+    const record = entry as Record<string, unknown>;
+    found = {
+      id,
+      ...layout.data,
+      snapshot: record.value ?? record.snapshot,
+      live: liveOf(id, entry),
+    };
+  }
+  return found;
+}
 
 /**
  * Page JSX to a CommonJS body. The save check compiles once and keeps the viewer code. The
@@ -87,6 +117,7 @@ export function pageLiveBindings(source: string): Record<string, PageLiveBinding
 export function declaredSources(source: string): string {
   const declared = declaredObject(source);
   if (!declared) return "";
+  pageWidget(source);
   const bindings = pageLiveBindings(source);
   const visible = Object.fromEntries(
     Object.entries(declared).map(([id, entry]) => {

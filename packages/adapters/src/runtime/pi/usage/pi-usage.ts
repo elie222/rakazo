@@ -139,6 +139,7 @@ type RawCost = { total?: unknown; byok?: unknown };
 type RawUsageEvent = {
   id?: unknown;
   usage?: RawUsage;
+  usageMetadata?: { cachedContentTokenCount?: unknown };
   cost?: RawCost;
   response?: { id?: unknown; usage?: RawUsage; cost?: RawCost };
   message?: { id?: unknown; usage?: RawUsage; cost?: RawCost };
@@ -164,9 +165,11 @@ async function observeUsageEvent(
   raw: unknown,
   reported: ReportedUsageFields,
   onRequestId?: (id: string) => void | Promise<void>,
+  googleUsage = false,
 ): Promise<void> {
   if (!raw || typeof raw !== "object") return;
   const event = raw as RawUsageEvent;
+  if (googleUsage) observeGoogleCacheRead(event, reported);
   await observeRequestId(
     event.response?.id ?? event.message?.id ?? event.id,
     reported,
@@ -246,6 +249,17 @@ async function observeUsageEvent(
   } catch {
     /* Invalid/non-JSON stream frames are handled by the provider parser. */
   }
+}
+
+/** Pi turns a Google cache count the response leaves out into zero, so only an explicit,
+ * valid cachedContentTokenCount in the raw chunk proves a reported zero. */
+function observeGoogleCacheRead(event: RawUsageEvent, reported: ReportedUsageFields) {
+  const cached = event.usageMetadata?.cachedContentTokenCount;
+  if (typeof cached !== "number" || !Number.isSafeInteger(cached) || cached < 0) return;
+  reported.add("cacheReadTokens");
+  const values = reportedValues.get(reported) ?? new Map();
+  values.set("cacheReadTokens", cached);
+  reportedValues.set(reported, values);
 }
 
 /** Read only bounded SSE frames, retaining field presence, never provider text or payloads. */
@@ -394,8 +408,13 @@ export function observedPiStream(
 ) {
   const stream = createAssistantMessageEventStream();
   const reported: ReportedUsageFields = new Set();
-  // Pi's Google adapters count every prompt token the response does not report as cached as input.
-  if (model.api === "google-generative-ai" || model.api === "google-vertex")
+  // Pi's Google and Mistral adapters count every prompt token the response does not report as
+  // cached as input, and raw usage is not collected for them.
+  if (
+    model.api === "google-generative-ai" ||
+    model.api === "google-vertex" ||
+    model.api === "mistral-conversations"
+  )
     cacheInclusivePrompts.add(reported);
   const callId = randomUUID();
   const emitUsage = async (usage: AgentUsage, operationKind = attribution.operationKind) => {
@@ -511,6 +530,9 @@ export function observedPiStream(
         // Some Pi adapters reject custom fetch outright. Only audited SSE families opt in.
         collectRawUsage =
           /^(openai-|anthropic-)/.test(model.api) && !model.provider.startsWith("google");
+        // Google's SDK streams hand each raw chunk, usage metadata included, to this hook.
+        const observeGoogleUsage =
+          model.api === "google-generative-ai" || model.api === "google-vertex";
         // Each guarded reservation covers one HTTP attempt, not hidden SDK retries.
         const historyOptions = withGoogleToolHistory(
           model,
@@ -545,22 +567,26 @@ export function observedPiStream(
           upstream = models.streamSimple(
             model,
             preparedContext,
-            collectRawUsage
+            collectRawUsage || observeGoogleUsage
               ? {
                   ...streamOptions,
-                  fetch: usageReportingFetch(
-                    model.provider === "openrouter"
-                      ? openRouterInferenceFetch(
-                          streamOptions?.fetch ?? globalThis.fetch,
-                          attribution.userId,
-                        )
-                      : (streamOptions?.fetch ?? globalThis.fetch),
-                    reported,
-                    reportRequestId,
-                  ),
+                  ...(collectRawUsage
+                    ? {
+                        fetch: usageReportingFetch(
+                          model.provider === "openrouter"
+                            ? openRouterInferenceFetch(
+                                streamOptions?.fetch ?? globalThis.fetch,
+                                attribution.userId,
+                              )
+                            : (streamOptions?.fetch ?? globalThis.fetch),
+                          reported,
+                          reportRequestId,
+                        ),
+                      }
+                    : {}),
                   onProviderStreamEvent: async (event, eventModel) => {
                     if (!sseObserved.has(reported)) {
-                      await observeUsageEvent(event, reported, reportRequestId);
+                      await observeUsageEvent(event, reported, reportRequestId, observeGoogleUsage);
                     }
                     await callerOnProviderStreamEvent?.(event, eventModel);
                   },

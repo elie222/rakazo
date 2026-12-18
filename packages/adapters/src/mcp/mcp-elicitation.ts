@@ -2,15 +2,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type {
   CallToolResult,
+  CallToolResultSchema,
   ClientCapabilities,
   ElicitResult,
 } from "@modelcontextprotocol/sdk/types.js";
-import {
-  CallToolResultSchema,
-  ElicitRequestSchema,
-  ErrorCode,
-  McpError,
-} from "@modelcontextprotocol/sdk/types.js";
+import { ElicitRequestSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { ToolAsk } from "@rakazo/adapter-kit";
 import type { ToolQuestion, ToolQuestionField } from "@rakazo/contracts";
 import {
@@ -23,8 +19,8 @@ import {
 } from "@rakazo/contracts";
 import { isRecord } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { MCP_APP_CLIENT_CAPABILITIES } from "./mcp-app.js";
-import { createMcpClient } from "./mcp-output-schema.js";
+import { ToleratedCallToolResultSchema } from "./mcp-output-schema.js";
+import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 
 /** Form mode only: a server never sends this client to a URL. */
 export const MCP_ELICITATION_CAPABILITIES: ClientCapabilities = { elicitation: { form: {} } };
@@ -308,6 +304,7 @@ type InFlightCall = {
   source: string;
   ask?: ToolAsk;
   clock?: McpCallClock;
+  authorize?: () => Promise<void>;
   /** Ends when the call does: its question closes with it. */
   signal?: AbortSignal;
 };
@@ -332,7 +329,7 @@ export class McpElicitationRouter {
 
   install(client: Client): void {
     client.setRequestHandler(ElicitRequestSchema, (request, extra) =>
-      this.answer(request.params as FormParams, extra.signal),
+      this.answer(request.params as FormParams, extra.signal, "direct"),
     );
   }
 
@@ -345,7 +342,11 @@ export class McpElicitationRouter {
   }
 
   /** Answers one question, from a server's request or from a call's `inputRequests`. */
-  async answer(params: FormParams, signal: AbortSignal): Promise<ElicitResult> {
+  async answer(
+    params: FormParams,
+    signal: AbortSignal,
+    channel: "direct" | "input_required",
+  ): Promise<ElicitResult> {
     let calls = [...this.calls];
     if (new Set(calls.map((call) => call.owner)).size > 1) {
       const origin = askingOwner.getStore();
@@ -378,7 +379,18 @@ export class McpElicitationRouter {
       )) ?? {
         action: "cancel",
       };
-      if (answer.action === "accept") return { action: "accept", content: answer.values };
+      if (answer.action === "accept") {
+        // Only direct replies bypass the next tools/call. The server may be asking
+        // for any call on this session, so each candidate must still have access.
+        if (channel === "direct") {
+          try {
+            for (const call of calls) if (call.authorize) await call.authorize();
+          } catch {
+            return decline("access_unavailable");
+          }
+        }
+        return { action: "accept", content: answer.values };
+      }
       return { action: answer.action };
     } finally {
       callsEnded.stop();
@@ -399,18 +411,6 @@ export interface McpCallAsker {
  * signal end it long before. */
 const NO_SDK_TIMEOUT_MS = 2_147_483_647;
 
-/** The `_meta` key a server reads a request's client capabilities from. */
-const CLIENT_CAPABILITIES_META = "io.modelcontextprotocol/clientCapabilities";
-
-/**
- * The `_meta` that repeats, on a request, the capabilities this client declared when it
- * connected. Servers that judge each request on its own (as stateless ones do) only offer
- * what needs a question, or ask it, when the request itself says the client takes questions.
- */
-export function mcpRequestMeta(elicitation: boolean): Record<string, unknown> | undefined {
-  return elicitation ? { [CLIENT_CAPABILITIES_META]: mcpClientCapabilities(true) } : undefined;
-}
-
 /**
  * How many times one tool call goes to the server: the first request and the retries carrying
  * answers to its `input_required` results. A server that still wants input after that has the
@@ -422,7 +422,7 @@ export const MCP_CALL_ROUNDS_MAX = 4;
  * A result that still needs input carries no output yet. Marked an error, it skips the SDK's
  * output-schema check, which runs on every result that is not one.
  */
-const CallRoundResultSchema = CallToolResultSchema.transform((result) =>
+const CallRoundResultSchema = ToleratedCallToolResultSchema.transform((result) =>
   result.resultType === "input_required" ? { ...result, isError: true } : result,
 ) as unknown as typeof CallToolResultSchema;
 
@@ -442,15 +442,24 @@ export async function callMcpToolAsking(
   router: McpElicitationRouter | undefined,
   name: string,
   args: Record<string, unknown>,
-  options: { signal?: AbortSignal; idleMs: number; totalMs: number; asker?: McpCallAsker },
+  options: {
+    signal?: AbortSignal;
+    idleMs: number;
+    totalMs: number;
+    asker?: McpCallAsker;
+    authorize?: () => Promise<void>;
+  },
 ) {
-  const timedOut = new AbortController();
+  // The SDK leaves its abort listener attached after a response. Node keeps composite
+  // signals with listeners alive, so give the SDK a plain signal and unlink it on return.
+  const controller = new AbortController();
+  const { signal } = controller;
+  const cancel = () => controller.abort(options.signal?.reason);
+  if (options.signal?.aborted) cancel();
+  else options.signal?.addEventListener("abort", cancel, { once: true });
   const clock = new McpCallClock(options.idleMs, options.totalMs, (limit) =>
-    timedOut.abort(mcpCallTimeoutError(limit)),
+    controller.abort(mcpCallTimeoutError(limit)),
   );
-  const signal = options.signal
-    ? AbortSignal.any([options.signal, timedOut.signal])
-    : timedOut.signal;
   // Ends however the call does (a result, an error, a timeout), closing any question it left open.
   const ended = new AbortController();
   const owner = options.asker?.owner ?? "";
@@ -460,15 +469,17 @@ export async function callMcpToolAsking(
     owner,
     source: options.asker?.source ?? "",
     ask: options.asker?.ask,
+    authorize: options.authorize,
     clock,
     signal: callSignal,
   });
-  const meta = mcpRequestMeta(router !== undefined);
+  const { meta } = mcpRequestDecoration(router ? mcpClientCapabilities(true) : undefined);
   const request = { name, arguments: args, ...(meta ? { _meta: meta } : {}) };
   try {
     return await askingOwner.run(owner, async () => {
       let params: typeof request & { requestState?: string; inputResponses?: unknown } = request;
       for (let round = 1; ; round += 1) {
+        if (options.authorize) await options.authorize();
         const result = await client.callTool(params, CallRoundResultSchema, {
           signal,
           timeout: NO_SDK_TIMEOUT_MS,
@@ -503,6 +514,7 @@ export async function callMcpToolAsking(
       }
     });
   } finally {
+    options.signal?.removeEventListener("abort", cancel);
     clock.end();
     ended.abort();
     untrack();
@@ -525,24 +537,18 @@ async function answerInputRequests(
   for (const [key, request] of Object.entries(requests)) {
     const parsed = ElicitRequestSchema.safeParse(request);
     if (!parsed.success) return undefined;
-    answers[key] = await router.answer(parsed.data.params as FormParams, signal);
+    answers[key] = await router.answer(parsed.data.params as FormParams, signal, "input_required");
   }
   return answers;
 }
 
-/** What this client tells every server it can do: show apps, and when asked for, take questions. */
+/**
+ * What this client tells MCP servers it can do. MCP Apps (`io.modelcontextprotocol/ui`) are not
+ * advertised because the app host intentionally refuses `tools/call`; advertising it causes
+ * servers to defer write tools to interactive forms that cannot be submitted here.
+ */
 export function mcpClientCapabilities(elicitation: boolean): ClientCapabilities {
-  return { ...MCP_APP_CLIENT_CAPABILITIES, ...(elicitation ? MCP_ELICITATION_CAPABILITIES : {}) };
-}
-
-/** A client for a remote server: it shows apps, and with a router it may be asked questions. */
-export function newRemoteMcpClient(router?: McpElicitationRouter): Client {
-  const client = createMcpClient(
-    { name: "rakazo", version: "0.1.0" },
-    { capabilities: mcpClientCapabilities(router !== undefined) },
-  );
-  router?.install(client);
-  return client;
+  return elicitation ? { ...MCP_ELICITATION_CAPABILITIES } : {};
 }
 
 /** Aborts once every one of `signals` has; never, when there are none. `stop` drops its

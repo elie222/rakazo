@@ -206,6 +206,15 @@ describe("error serialization", () => {
   it("redacts secrets in error names", () => {
     const error = Object.assign(new Error("failed"), { name: "Bearer supersecret" });
     expect(serializeError(error).name).not.toContain("supersecret");
+    const sink = createTestSink();
+    const logger = createLogger({ service: "test", sinks: [sink] });
+    const cause = Object.assign(new Error("connection failed"), { name: "DriverAdapterError" });
+    logger.warn("query.failed", { detail: Object.assign(error, { cause }) });
+    expect(sink.events[0]?.detail).toMatchObject({
+      name: "Bearer [Redacted]",
+      message: "failed",
+      cause: { name: "DriverAdapterError", message: "connection failed" },
+    });
   });
 
   it("redacts user profile paths in error messages and stacks", () => {

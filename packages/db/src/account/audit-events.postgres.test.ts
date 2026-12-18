@@ -75,6 +75,41 @@ describePostgres("audit events (PostgreSQL)", () => {
     ]);
   });
 
+  it("applies actor, outcome, action and half-open dates equally to pages and exports", async () => {
+    const filter = {
+      actorLabel: "Helper",
+      outcome: "denied" as const,
+      action: "test.filtered",
+      from: "2026-03-01T00:00:00Z",
+      to: "2026-03-02T00:00:00Z",
+    };
+    const match = {
+      organizationId,
+      actorType: "bot",
+      actorLabel: "helper",
+      action: filter.action,
+      outcome: filter.outcome,
+      createdAt: new Date(filter.from),
+    };
+    await prisma.auditEvent.createMany({
+      data: [
+        match,
+        { ...match, actorLabel: "Other" },
+        { ...match, outcome: "success" },
+        { ...match, action: "test.other" },
+        { ...match, createdAt: new Date(filter.to) },
+        { ...match, createdAt: new Date(Date.parse(filter.from) - 1) },
+      ],
+    });
+    const page = await listAuditEvents(prisma, organizationId, { ...filter, limit: 1 });
+    expect(page.events).toHaveLength(1);
+    expect(page.nextCursor).toBeNull();
+    const lines = [];
+    for await (const line of exportAuditEvents(prisma, organizationId, filter))
+      lines.push(JSON.parse(line));
+    expect(lines).toEqual(page.events);
+  });
+
   it("rejects rewriting an event", async () => {
     const row = await prisma.auditEvent.create({
       data: { organizationId, actorType: "system", action: "test.append_only", outcome: "success" },

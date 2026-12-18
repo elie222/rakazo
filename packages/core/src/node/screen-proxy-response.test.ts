@@ -99,12 +99,12 @@ describe("screen proxy response isolation", () => {
   });
 
   it("ignores prototype-mutating upstream header names", () => {
-    const raw = Object.assign(Object.create(null), {
-      __proto__: ["polluted"],
+    const raw = {
+      ["__proto__"]: ["polluted"],
       constructor: "bad",
       prototype: "bad",
       "content-type": "text/plain",
-    });
+    };
     const headers = safeScreenProxyResponseHeaders(raw);
     expect(Object.getPrototypeOf(headers)).toBe(Object.prototype);
     expect(Object.hasOwn(headers, "constructor")).toBe(false);

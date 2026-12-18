@@ -27,6 +27,8 @@ export async function changeMonthlyCreditAmount(
       throw new ClientError("FORBIDDEN", "This Space changed organizations. Open billing again.");
     const account = await billingAccountForOrganization(prisma, organizationId);
     if (!account) throw new ClientError("NOT_FOUND", "No billing account.");
+    if (account.storePurchaseToken)
+      throw new ClientError("CONFLICT", "Manage your subscription in the app store.");
 
     if (expectedAmountCents !== undefined) {
       // A provider change may have reached billing before its webhook reaches the app.

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { withoutSavedToolEvidence } from "../../runs/turn/turn-checkpoint.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { RECALLED_MEMORY_LEAD } from "../context/runtime-context.prompt.js";
+import type { TurnCache } from "../context/turn-cache.js";
+import { TurnCacheSchema } from "../context/turn-cache.js";
 
 /**
  * A finished turn as its last request sent it, and the reply, stored with that reply. The bot's
@@ -12,6 +14,7 @@ import { RECALLED_MEMORY_LEAD } from "../context/runtime-context.prompt.js";
  */
 interface TurnTranscript {
   version: 1;
+  cache?: TurnCache;
   /** The history messages the turn stands for: its prompt and steering it took up. */
   represents: string[];
   messages: Message[];
@@ -65,6 +68,7 @@ export function captureTurnTranscript(
   reply: Message | undefined,
   represents: readonly string[],
   promptId?: string,
+  cache?: TurnCache,
 ): string | undefined {
   if (!sent || reply?.role !== "assistant" || reply.stopReason !== "stop") return undefined;
   if (reply.content.some((part) => part.type === "toolCall")) return undefined;
@@ -87,11 +91,15 @@ export function captureTurnTranscript(
   if (hasImage) return undefined;
   const transcript: TurnTranscript = {
     version: 1,
+    cache,
     represents: [...represents],
     messages,
     ...(promptId ? { prompt: { at: promptAt - start, id: promptId } } : {}),
   };
-  const serialized = JSON.stringify(transcript);
+  let serialized = JSON.stringify(transcript);
+  // The optional hint must never cost a turn its full-fidelity replay.
+  if (cache && serialized.length > MAX_TRANSCRIPT_CHARS)
+    serialized = JSON.stringify({ ...transcript, cache: undefined });
   return serialized.length > MAX_TRANSCRIPT_CHARS ? undefined : serialized;
 }
 
@@ -128,6 +136,7 @@ const StoredMessage = z.discriminatedUnion("role", [
 
 const StoredTurnSchema = z.object({
   version: z.literal(1),
+  cache: TurnCacheSchema.optional().catch(undefined),
   represents: z.array(z.string()),
   // A turn ends in the model's reply; one that does not is not a turn this runtime wrote.
   messages: z
@@ -137,7 +146,7 @@ const StoredTurnSchema = z.object({
   prompt: z.object({ at: z.number().int().nonnegative(), id: z.string() }).optional(),
 });
 
-type StoredTurn = Pick<TurnTranscript, "represents" | "messages" | "prompt">;
+type StoredTurn = Pick<TurnTranscript, "represents" | "messages" | "prompt" | "cache">;
 
 /** A stored turn's messages and the history it stands for, or none when it cannot be read. */
 export function readTurnTranscript(serialized: string | undefined): StoredTurn | undefined {
@@ -151,6 +160,7 @@ export function readTurnTranscript(serialized: string | undefined): StoredTurn |
   const turn = parsed?.success
     ? {
         represents: parsed.data.represents,
+        cache: parsed.data.cache,
         messages: parsed.data.messages as unknown as Message[],
         ...(parsed.data.prompt ? { prompt: parsed.data.prompt } : {}),
       }

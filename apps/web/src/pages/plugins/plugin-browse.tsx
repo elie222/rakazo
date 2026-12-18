@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
   ConnectionCatalogItem,
   McpSourcePreset,
@@ -15,6 +16,7 @@ import {
   isRecommendedPlugin,
   managedAppFor,
   OTHER_PLUGINS,
+  PUBLIC_MCP_SEARCH_DEBOUNCE_MS,
   presetsOutsideCatalog,
   publicMcpCatalogQuery,
 } from "@rakazo/core";
@@ -104,6 +106,20 @@ export function PluginBrowse({
       : [];
   const addedEndpoints = addedMcpEndpoints(state.sources, state.mcpServers);
   const waitingForPublic = searchingPublic && publicCatalog.isFetching;
+  const noLocalMatch =
+    catalogsReady &&
+    !showFeatured &&
+    !presets.length &&
+    visible.length === 0 &&
+    !pluginMatches.length &&
+    !brandMatches.length;
+  const autoSearchPublic = browsePublic && noLocalMatch && !searchingPublic;
+  const publicSearchBusy = waitingForPublic || autoSearchPublic;
+  useTimeout(
+    () => onSearchPublic(term),
+    autoSearchPublic ? PUBLIC_MCP_SEARCH_DEBOUNCE_MS : null,
+    term,
+  );
 
   const installedPlugin = (installedSource: string) =>
     pluginInstalls.find((row) => row.source === installedSource);
@@ -302,15 +318,10 @@ export function PluginBrowse({
           <Trans>Could not load MCP servers.</Trans>
         </p>
       ) : null}
-      {catalogsReady &&
-      !waitingForPublic &&
+      {noLocalMatch &&
+      !publicSearchBusy &&
       !(searchingPublic && publicCatalog.isError) &&
-      !presets.length &&
-      !remoteMatches.length &&
-      visible.length === 0 &&
-      !showFeatured &&
-      !pluginMatches.length &&
-      !brandMatches.length ? (
+      !remoteMatches.length ? (
         <p className="pt-6 text-center text-body text-muted-foreground/80" role="status">
           {browsePublic && !searchingPublic ? (
             <Trans>No matches in your current catalogs.</Trans>
@@ -402,18 +413,18 @@ export function PluginBrowse({
               </div>
             </section>
           ) : null}
-          {browsePublic && (!searchingPublic || publicCatalog.isError || waitingForPublic) ? (
+          {browsePublic && (!searchingPublic || publicCatalog.isError || publicSearchBusy) ? (
             <div className="mt-4 flex justify-center first:mt-0">
               <Button
                 variant="outline"
                 size="sm"
-                disabled={waitingForPublic}
+                disabled={publicSearchBusy}
                 onClick={() => {
                   if (searchingPublic) void publicCatalog.refetch();
                   else onSearchPublic(term);
                 }}
               >
-                {waitingForPublic ? (
+                {publicSearchBusy ? (
                   <Trans>Searching…</Trans>
                 ) : (
                   <Trans>Search public MCP directory for “{term}”</Trans>

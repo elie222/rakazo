@@ -339,18 +339,14 @@ describe("builtin tools", () => {
         disabledBuiltinTools: ["read_meeting_transcript"],
       }).map((tool) => tool.name),
     ).not.toContain("read_meeting_transcript");
-    expect(enabled).not.toContain("read_memory_archive");
+    const native = { ...options, nativeMemoryEnabled: true };
+    const available = selectBuiltinToolsForRun(native).map((tool) => tool.name);
+    expect(available).toContain("recall_memory");
+    expect(available).not.toContain("read_memory_archive");
     expect(
-      selectBuiltinToolsForRun({ ...options, memoryArchiveAvailable: true }).map(
+      selectBuiltinToolsForRun({ ...native, disabledBuiltinTools: ["recall_memory"] }).map(
         (tool) => tool.name,
       ),
-    ).toContain("read_memory_archive");
-    expect(
-      selectBuiltinToolsForRun({
-        ...options,
-        memoryArchiveAvailable: true,
-        disabledBuiltinTools: ["read_memory_archive"],
-      }).map((tool) => tool.name),
-    ).not.toContain("read_memory_archive");
+    ).not.toContain("recall_memory");
   });
 });

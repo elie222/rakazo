@@ -100,6 +100,7 @@ describe("connections.begin", () => {
     ]);
     // Keyed to the reused row's creation, so a reconnect repeats the earlier event and is deduped.
     expect(analytics.capture.mock.calls).toEqual([
+      ["user-1", { name: "tool_connect_started", app: "gmail", reconnect: false }],
       [
         "user-1",
         { name: "tool_connected", app: "gmail" },

@@ -1,12 +1,15 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
+import { devSandboxTemplateDeleteJob } from "@rakazo/adapter-kit";
 import {
   destroyBot,
   forgetPageShareSecrets,
   removeDeletedBotsFromLegacyTeamHome,
+  toComputerRef,
 } from "@rakazo/adapters";
 import { requestDeadline } from "@rakazo/core";
 import type { HeldLease, Prisma, ThreadEvents } from "@rakazo/db";
 import {
+  accountDepartureTransferSpaces,
   assertLeaseHeld,
   assertNoOwnedOrganizationWithMembers,
   assertOrganizationOwner,
@@ -88,6 +91,48 @@ export async function deleteAccountContent(
     // refused by it, so nobody joins after this passes.
     await assertNoOwnedOrganizationWithMembers(deps.prisma, userId);
     const { claimId, spaceIds } = claim;
+    const leaving = { OR: [{ userId }, { spaceId: { in: spaceIds } }] };
+    lease.signal.throwIfAborted();
+    const checkConnection = deps.sandbox.assertDestroyConnection?.bind(deps.sandbox);
+    const checkConnections = async (transferring: string[]) => {
+      if (!checkConnection) return;
+      const removing = { ...leaving, spaceId: { notIn: transferring } };
+      const computers = await deps.prisma.computer.findMany({
+        where: {
+          providerRef: { not: null },
+          OR: [
+            {
+              ...removing,
+              bots: { every: removing },
+              memberBotId: null,
+            },
+            { ...leaving, scope: "member" },
+          ],
+        },
+        select: { homeKey: true, kind: true, providerRef: true },
+      });
+      await settleAll(
+        computers.map((computer) => checkConnection(toComputerRef(computer), lease.signal)),
+      );
+    };
+    const leaveOtherSpaces = () =>
+      leaveInvitedSpaces(deps, userId, (departure) =>
+        afterSpaceDeparture(deps, { spaceId: departure.spaceId, userId }, departure),
+      );
+    // Leave settings accessible if a removed provider connection blocks teardown.
+    const transfers = checkConnection
+      ? await accountDepartureTransferSpaces(deps.prisma, userId)
+      : [];
+    const transferring = transfers.filter((spaceId) => !spaceIds.includes(spaceId));
+    await checkConnections(transferring);
+    lease.signal.throwIfAborted();
+    if (transferring.length) {
+      // A peer can leave before handover. Check the actual owners before changing billing or
+      // disconnecting the remaining calendars.
+      await leaveOtherSpaces();
+      lease.signal.throwIfAborted();
+      await checkConnections([]);
+    }
     lease.signal.throwIfAborted();
     await disconnectMeetingCalendarsForDeletion(deps, { userId });
     lease.signal.throwIfAborted();
@@ -102,15 +147,18 @@ export async function deleteAccountContent(
       await handBack(claim);
       lease.signal.throwIfAborted();
     }
+    // The auth hook deletes the user after this lease ends. Keep workspace setup
+    // closed across that gap and any retry after partial teardown.
+    await deps.prisma.$transaction(async (tx) => {
+      await assertLeaseHeld(tx, lease);
+      await tx.user.updateMany({ where: { id: userId }, data: { accountTeardownStarted: true } });
+    });
     stage = "teardown";
-    const leaving = { OR: [{ userId }, { spaceId: { in: spaceIds } }] };
     // Then leave other people's Spaces, so what this account made there passes to their owners
     // instead of being torn down with it. None of them is claimed above: each keeps another full
     // member. As after leaving: tell members, stop the cancelled runs' work, free held screens,
     // and start others' waiting follow-ups.
-    await leaveInvitedSpaces(deps, userId, (departure) =>
-      afterSpaceDeparture(deps, { spaceId: departure.spaceId, userId }, departure),
-    );
+    if (!transferring.length) await leaveOtherSpaces();
     lease.signal.throwIfAborted();
     await deleteClaimedSpaces(deps, {
       userId,
@@ -470,9 +518,14 @@ async function deleteClaimedSpaces(
       input.onReleased?.(spaceId);
       continue;
     }
-    const cleanup = await Promise.allSettled(
-      deleted.artifactKeys.map((storageKey) => deps.artifacts.remove(storageKey, context(spaceId))),
-    );
+    const cleanup = await Promise.allSettled([
+      ...deleted.artifactKeys.map((storageKey) =>
+        deps.artifacts.remove(storageKey, context(spaceId)),
+      ),
+      ...(deleted.devSandboxTemplates ?? []).map((template) =>
+        deps.jobs.enqueue(devSandboxTemplateDeleteJob(template)),
+      ),
+    ]);
     for (const result of cleanup) {
       if (result.status === "rejected") getLogger().error("space file cleanup", result.reason);
     }

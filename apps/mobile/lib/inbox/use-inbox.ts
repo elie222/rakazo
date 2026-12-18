@@ -1,11 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { createRefreshCoalescer, isRetryableError, reportUiLocale } from "@rakazo/core";
 import { needsFirstBot } from "@rakazo/core/first-bot";
-import { useRouter } from "expo-router";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import { useFocusEffect, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { currentApiBase, rpc, selectedSpaceId } from "../api/api";
-import { selectInitialSpace } from "../api/api-server";
+import { currentApiBase, currentSpaceSelectionGeneration, rpc, selectedSpaceId } from "../api/api";
+import { acceptInboxSpace } from "../api/api-server";
 import type {
   MobileBot,
   MobileBotSection,
@@ -16,24 +17,59 @@ import type {
 import { currentSessionGeneration } from "../api/session";
 import type { LoadFailureKind } from "../api/user-error";
 import { errorText, loadFailureKind } from "../api/user-error";
+import { offerPasskeyOnce } from "../auth/passkey";
 import { isPaywallShown } from "../billing/billing";
 import { forgetReferrals, rememberReferral } from "../billing/referral";
+import { offerSelfHostedSupportOnce } from "../billing/self-hosted-support";
 import { checkDeviceTimezone } from "../i18n/device-timezone";
 import { getActiveUiLocale } from "../i18n/i18n";
 import { appBadgeGeneration } from "../notifications/app-badge";
+import { askForReviewIfDue } from "../platform/store-review";
 import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
-import { ensureOrganizations } from "../spaces/organizations";
+import { ensureOrganizations, organizationSwitchEpoch } from "../spaces/organizations";
 import { askFirstBot } from "./first-bot";
+import { useInboxReads } from "./inbox-reads";
 import { retainInboxValue } from "./inbox-retention";
+import { beginHomeBotsRead } from "./publish-home-bots";
 import { saveInbox } from "./saved-chats";
 
 /** The account this launch has saved its language to (see the inbox load). */
 let localeReportedFor: string | null = null;
 
+/** Runs one-time passkey, support, and rating prompts only while the inbox is visible and ready. */
+export function useInboxPrompts(
+  visible: boolean,
+  userId: string | undefined,
+  billingReady: boolean,
+) {
+  useFocusEffect(
+    useCallback(() => {
+      if (!visible || !userId || !billingReady || isPaywallShown()) return;
+      let active = true;
+      void bestEffort(
+        "inbox prompts",
+        (async () => {
+          if (await offerPasskeyOnce(userId, () => active && !isPaywallShown())) return;
+          if (await offerSelfHostedSupportOnce(() => active && !isPaywallShown())) return;
+          await askForReviewIfDue(() => active && !isPaywallShown());
+        })(),
+      );
+      return () => {
+        active = false;
+      };
+    }, [visible, userId, billingReady]),
+  );
+}
+
 /** The inbox's chats, Spaces, and account, and the load that fetches them. */
-export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: string | null }>) {
+export function useInbox(
+  spaceActionRef: RefObject<{ busy: boolean; recoveryId: string | null }>,
+  visible = true,
+) {
   const { t } = useLingui();
   const router = useRouter();
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
   const [bots, setBots] = useState<MobileBot[]>([]);
   const [groups, setGroups] = useState<MobileGroup[]>([]);
   const [botSections, setBotSections] = useState<MobileBotSection[]>([]);
@@ -41,7 +77,9 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
   // A cached inbox has no avatar set; the live load fills it in for the New bot preview.
   const [me, setMe] = useState<
     | (Pick<MobileMe, "userId" | "spaceId" | "name"> &
-        Partial<Pick<MobileMe, "botAvatarSet" | "labs">>)
+        Partial<
+          Pick<MobileMe, "botAvatarSet" | "labs" | "accountCreatedAt" | "dismissedChangelogIds">
+        >)
     | null
   >(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,31 +99,38 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
   const coalescerRef = useRef<ReturnType<typeof createRefreshCoalescer> | null>(null);
   const fetchBotsRef = useRef<() => Promise<boolean | undefined>>(async () => undefined);
 
+  const { unreadOverrides, dispatch } = useInboxReads();
   const fetchBots = useCallback(async () => {
     const badgeGeneration = appBadgeGeneration();
     if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
     const requestId = ++inboxRequestId.current;
+    dispatch({ type: "refreshStarted" });
     const apiBase = currentApiBase();
     const generation = currentSessionGeneration();
+    const organization = organizationSwitchEpoch();
+    const selection = currentSpaceSelectionGeneration();
+    const publish = beginHomeBotsRead();
+    const sameSession = () =>
+      generation === currentSessionGeneration() &&
+      organization === organizationSwitchEpoch() &&
+      apiBase === currentApiBase();
+    const isCurrent = () => requestId === inboxRequestId.current && sameSession();
     setError(null);
     setInboxLoading(true);
     try {
-      const [navigation, nextMe] = await Promise.all([rpc("spaces/list"), rpc("me")]);
-      if (
-        requestId !== inboxRequestId.current ||
-        generation !== currentSessionGeneration() ||
-        apiBase !== currentApiBase()
-      )
+      const [navigation, nextMe] = await Promise.all([
+        rpc("spaces/list", { inbox: true }),
+        rpc("me"),
+      ]);
+      if (!isCurrent()) return;
+      if (!(await acceptInboxSpace(selection, navigation.current.id, nextMe.spaceId))) {
+        // Selecting the same space changes its generation without reconnecting the roster stream.
+        if (isCurrent() && selection !== currentSpaceSelectionGeneration())
+          void coalescerRef.current?.invalidate();
         return;
-      if (!(await selectInitialSpace(nextMe.spaceId))) {
-        throw new Error(t`Could not save the default space`);
       }
-      if (
-        requestId !== inboxRequestId.current ||
-        generation !== currentSessionGeneration() ||
-        apiBase !== currentApiBase()
-      )
-        return;
+      if (!isCurrent() || navigation.current.id !== selectedSpaceId()) return;
+      dispatch({ type: "refreshed" });
       if (!nextMe.billingEnabled) {
         forgetReferrals();
         setBillingReady(true);
@@ -94,21 +139,25 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
         const spaceId = selectedSpaceId();
         void rpc("billing/status")
           .then((billing) => {
-            const current =
-              requestId === inboxRequestId.current &&
-              generation === currentSessionGeneration() &&
-              apiBase === currentApiBase();
+            const current = isCurrent();
             // Only while this session is still the live one: a reply after sign-out must not
             // restore the previous owner's link.
             if (current) {
               rememberReferral(spaceId, billing.referral);
               setBillingReady(Boolean(billing.access));
             }
-            if (current && billing.funding !== undefined && !billing.access && !isPaywallShown())
+            if (
+              current &&
+              visibleRef.current &&
+              billing.funding !== undefined &&
+              !billing.access &&
+              !isPaywallShown()
+            )
               router.push("/paywall");
           })
           .catch(() => undefined);
       }
+      publish(navigation);
       setBots((current) => retainInboxValue(current, navigation.current.bots));
       setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
       setGroups((current) => retainInboxValue(current, navigation.current.groups));
@@ -145,8 +194,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
           rpc("onboarding/firstBot"),
         )
           .then(async (botId) => {
-            if (botId && generation === currentSessionGeneration() && apiBase === currentApiBase())
-              await fetchBotsRef.current();
+            if (botId && sameSession()) await coalescerRef.current?.invalidate();
           })
           .finally(() => setCreatingFirstBot(false));
       }
@@ -163,12 +211,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
       );
       return true;
     } catch (err) {
-      if (
-        requestId !== inboxRequestId.current ||
-        generation !== currentSessionGeneration() ||
-        apiBase !== currentApiBase()
-      )
-        return;
+      if (!isCurrent()) return;
       setLoadFailure({
         kind: loadFailureKind(err),
         message: errorText(err, t`Could not load bots`),
@@ -184,6 +227,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
 
   useEffect(() => {
     return () => {
+      inboxRequestId.current += 1;
       coalescerRef.current?.dispose();
       coalescerRef.current = null;
     };
@@ -199,6 +243,13 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     return lastLoadResult.current;
   }, []);
 
+  const prevVisible = useRef(visible);
+  useEffect(() => {
+    const reopened = !prevVisible.current && visible;
+    prevVisible.current = visible;
+    if (reopened && inboxLoaded.current) bestEffort("refresh reopened inbox", loadBots());
+  }, [loadBots, visible]);
+
   const refreshBots = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -210,6 +261,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
 
   return {
     bots,
+    unreadOverrides,
     setBots,
     groups,
     setGroups,
