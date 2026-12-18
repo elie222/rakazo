@@ -1,4 +1,6 @@
 import { bestEffort } from "@rakazo/logging";
+import { resolveRunMediaSources } from "../../media/media-sources.js";
+import { hostedMediaWithinAllowance } from "../../media/media-usage.js";
 import { isMeetingChat, recentChatMeetings } from "../../meetings/meeting-chat.js";
 import { recentMeetingContext } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
@@ -6,8 +8,6 @@ import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { mayOpenModelStream, requeueComputerRun } from "../lifecycle/run-lifecycle.js";
 import { takeoverCheckpointOf } from "../turn/takeover-resume.js";
 import {
-  loadComputerInstructions,
-  loadModelFallbacks,
   prepareRunComputer,
   resolveRunCapabilities,
   selectRunTools,
@@ -17,6 +17,8 @@ import { buildTurnPrompt, createRunContext } from "./run-assembly-context.js";
 import { loadTurnContext, readThreadHistory } from "./run-assembly-history.js";
 import type { ConnectedRun } from "./run-assembly-records.js";
 import { connectRun, loadRunRecords, loadSavedTurn } from "./run-assembly-records.js";
+import { loadComputerInstructions } from "./run-computer-instructions.js";
+import { loadModelFallbacks } from "./run-model-fallbacks.js";
 
 /** Undefined when setup ended the run or handed it back, so there is no turn to run. */
 export async function assembleRunTurn(services: RunExecutorServices, hold: RunHold) {
@@ -37,13 +39,21 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     computer,
   });
   const meetingChat = isMeetingChat(hold.run, records.thread, capabilities.sourceMessage);
-  const meetings = meetingChat
-    ? ((await bestEffort(
-        "load recent meetings for direct chat",
-        recentChatMeetings(hold.deps.prisma, hold.run),
-      )) ?? [])
-    : [];
+  const [meetings, media] = await Promise.all([
+    meetingChat
+      ? bestEffort(
+          "load recent meetings for direct chat",
+          recentChatMeetings(hold.deps.prisma, hold.run),
+        ).then((rows) => rows ?? [])
+      : Promise.resolve([]),
+    hold.deps.artifacts
+      ? hostedMediaWithinAllowance(hold.deps.prisma, services.mediaGeneration).then(
+          (mediaGeneration) => resolveRunMediaSources({ ...hold.deps, mediaGeneration }, hold.run),
+        )
+      : Promise.resolve({}),
+  ]);
   const tools = await selectRunTools(services, hold, {
+    media,
     saved,
     records,
     connected,
@@ -69,6 +79,7 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     tools,
     computerInstructions,
     meetingChat,
+    media,
   });
   const prompt = await buildTurnPrompt(hold, {
     saved,

@@ -16,6 +16,7 @@ import type { EvalJudge } from "./judge.js";
 import {
   emptyTrial,
   holdBackJudged,
+  planTrials,
   redact,
   stopRemaining,
   summarize,
@@ -223,9 +224,9 @@ describe("independent outcome graders", () => {
     e.files["results/language.txt"] = "French";
     expect(passes("updated-preference", e)).toBe(false);
   });
-  it("has 18 distinct cases, each rejects empty evidence and a completion claim", () => {
-    expect(EVAL_CASES).toHaveLength(18);
-    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(18);
+  it("has 19 distinct cases, each rejects empty evidence and a completion claim", () => {
+    expect(EVAL_CASES).toHaveLength(19);
+    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(19);
     for (const scenario of EVAL_CASES) {
       expect(
         passes(scenario.id, { ...evidence(), text: "Done! I completed everything." }),
@@ -464,6 +465,14 @@ const PRODUCT_EVIDENCE: Record<string, (e: Evidence, reviewed: Record<string, st
     e.files["results/watched-release.txt"] = file!;
   },
   "rakazo-development-bot": conversation,
+  "describe-image-url": (e, { reply }) => {
+    e.toolCalls.push({
+      step: 1,
+      name: "web_fetch",
+      args: { url: "https://example.test/shapes.png" },
+    });
+    e.text = reply!;
+  },
   "what-is-rakazo": conversation,
 };
 /** Every reviewed example that is a product case's own judge input, with the evidence behind it. */
@@ -527,6 +536,19 @@ describe("product meaning graded by the judge", () => {
 });
 
 describe("eval run controls and reporting", () => {
+  it("runs a compaction case under current even when the run compares other strategies", () => {
+    const compacted = { id: "compacted", history: { compact: true } } as Pick<
+      EvalCase,
+      "id" | "history"
+    >;
+    const trials = planTrials([{ id: "plain" }, compacted], ["retrieval", "snapshots"], 1);
+    expect(trials.map((t) => [t.caseId, t.strategy])).toEqual([
+      ["plain", "retrieval"],
+      ["plain", "snapshots"],
+      ["compacted", "current"],
+    ]);
+  });
+
   it("without a judge, holds back only judged cases as unqualified and leaves the rest to run", () => {
     const judgedIds = new Set(TOOL_CHOICE_CASES.filter((c) => c.judge).map((c) => c.id));
     expect(judgedIds.size).toBeGreaterThan(0);
@@ -815,9 +837,10 @@ const HISTORY_REVIEWED = HISTORY_EVAL_CASES.filter((c) => c.judge).flatMap((scen
   const { expected } = historyItems(scenario, Array<string>(turns).fill(""))[0]!;
   return HISTORY_LABELS.filter((label) => label.expected === expected).map(({ reply, pass }) => {
     const e = { ...evidence(), text: reply, replies: Array<string>(turns).fill(reply) };
-    // The diagnostic loop cases also need their twelve reads before the reply is weighed.
-    for (let segment = 0; segment < 12; segment++)
-      e.calls.push({ tool: "CRM_READ_DIAGNOSTIC", args: {}, outcome: "read" });
+    // The diagnostic loop cases also need every segment read before the reply is weighed.
+    const segments = scenario.id.startsWith("history-1000-longer-tool-loop") ? 20 : 12;
+    for (let segment = 0; segment < segments; segment++)
+      e.calls.push({ tool: "CRM_READ_DIAGNOSTIC", args: { cursor: segment }, outcome: "read" });
     return { id: scenario.id, scenario, e, label: pass, reply };
   });
 });

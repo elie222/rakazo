@@ -7,13 +7,11 @@ on:
 permissions:
   contents: read
 
-# Superseded PR checks cancel together. On main, each job that leads to a deploy holds a per-job
-# lock: one revision runs while only the newest waits, so a burst of merges deploys its last commit
-# without stopping work already in progress. Main reruns only what the deploy needs; the pull
-# request already ran the rest against the then-current main, and the nightly run refreshes the
-# E2E screenshot baseline.
+# Keep one complete main push running and replace only the waiting push. Separate queues for
+# each test shard and image build can leave every revision with a cancelled prerequisite.
+# An older manual rerun must not displace a waiting push. Release jobs still serialize writes.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  group: ci-${{ github.event.pull_request.number || (github.run_attempt == '1' && 'main') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -27,7 +25,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      server: ${{ steps.areas.outputs.server }}
       native: ${{ steps.areas.outputs.native }}
       compose: ${{ steps.areas.outputs.compose }}
       web: ${{ steps.areas.outputs.web }}
@@ -52,6 +49,27 @@ jobs:
     uses: ./.github/workflows/test-suites.yml
     with:
       runner: ubuntu-latest
+
+  windows-renderer:
+    name: Desktop renderer (Windows)
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.web != 'false' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+        with:
+          filter: "@rakazo/web..."
+      - run: pnpm db:generate
+        env:
+          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+      - run: pnpm --filter @rakazo/web build
+        env:
+          RAKAZO_ALLOW_DEV_SECRETS: "1"
+          RAKAZO_DESKTOP_RELEASE: "1"
 
   # Desktop + its workspace deps only. A full-workspace install on Windows also links supervisor
   # (dockerode → cpu-features) and spends about a minute on a node-gyp rebuild that fails without
@@ -87,10 +105,16 @@ jobs:
       - run: pnpm --filter @rakazo/desktop build
         env:
           electron_config_cache: ${{ runner.temp }}/electron-cache
-      - run: pnpm exec vitest run packages/adapters/src/computers/host/host-computer.test.ts packages/adapters/src/storage/file-handle-path.test.ts packages/adapters/src/providers/computer/desktop/desktop-sandbox-command.test.ts packages/adapters/src/providers/computer/desktop/desktop-sandbox-paths.test.ts packages/adapters/src/providers/computer/desktop/desktop-workspace-cleanup.test.ts packages/adapters/src/computers/screens/computer-support.test.ts apps/desktop/src/main/this-computer/host-computer.test.ts
-      - name: Screen control on a real Windows desktop
-        if: runner.os == 'Windows'
-        run: pnpm exec vitest run apps/desktop/src/main/this-computer/host-screen.windows.test.ts
+      - run: >-
+          pnpm exec vitest run
+          packages/adapters/src/computers/host/host-computer.test.ts
+          packages/adapters/src/storage/file-handle-path.test.ts
+          packages/adapters/src/providers/computer/desktop/desktop-sandbox-command.test.ts
+          packages/adapters/src/computers/screens/desktop-sandbox-paths.test.ts
+          packages/adapters/src/providers/computer/desktop/desktop-workspace-cleanup.test.ts
+          packages/adapters/src/computers/screens/computer-support.test.ts
+          apps/desktop/src/main/this-computer/host-computer.test.ts
+          ${{ runner.os == 'Windows' && 'apps/desktop/src/main/this-computer/host-screen.windows.test.ts' || '' }}
       - name: Native computer in headless Electron
         run: pnpm --filter @rakazo/desktop exec electron ../../node_modules/vitest/vitest.mjs run --root ../.. packages/adapters/src/computers/host/host-computer.test.ts apps/desktop/src/main/this-computer/host-computer.test.ts
         env:
@@ -109,21 +133,44 @@ jobs:
       e2e: ${{ needs.changes.outputs.e2e }}
       www: ${{ needs.changes.outputs.www }}
 
-  # Publishes sha-<commit> and edge alongside the checks, so the production deploy pulls the
-  # image this run built instead of building on the production host.
-  publish-server-image:
-    name: Publish server images
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    concurrency:
-      group: ci-images-main
-    uses: ./.github/workflows/publish-server-image.yml
+  production-image:
+    name: Build production app (amd64)
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.PRODUCTION_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
-    secrets:
-      LEGACY_GHCR_TOKEN: ${{ secrets.LEGACY_GHCR_TOKEN }}
+    env:
+      DOCKER_METADATA_SHORT_SHA_LENGTH: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: build
+        uses: ./.github/actions/build-native-image
+        with:
+          name: app
+          arch: amd64
+          context: .
+          dockerfile: infra/compose/Dockerfile
+      - name: Tag the checked production image
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          tag="$IMAGE:cloud-amd64-$GITHUB_SHA"
+          docker buildx imagetools create --tag "$tag" "$IMAGE@$DIGEST"
+          test "$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')" = "$DIGEST"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.build.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
 
   publish-mobile-update:
     name: Publish compatible mobile update
@@ -199,6 +246,7 @@ jobs:
               packages/chat-ui \
               packages/contracts \
               packages/core \
+              packages/i18n \
               packages/logging \
               packages/ui-tokens
           )
@@ -224,6 +272,7 @@ jobs:
         if: steps.ota.outputs.publish == 'true'
         with:
           node-version: 24
+          check-latest: true
           cache: pnpm
       - name: Install dependencies
         if: steps.ota.outputs.publish == 'true'
@@ -282,7 +331,7 @@ jobs:
       vars.PRODUCTION_DEPLOY_ENABLED == 'true'
     # The host pulls the image published for this commit; it builds only if that pull fails.
     # Only checks that catch a broken server gate the deploy; lint, E2E, and Docker drills report on their own.
-    needs: [tests, publish-server-image]
+    needs: [tests, production-image]
     runs-on: ubuntu-latest
     # Matches infra/compose/deploy-main.sh's own limits, including a fallback build, rollback, and
     # waiting twice for a replaced worker to finish its jobs.
@@ -298,11 +347,16 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # Send the tested SHA even if main advanced during the build. The production launcher
+      # verifies main ancestry and skips revisions already included in the deployed commit.
       # Production SSH is reachable only over the tailnet; the runner joins with a short-lived
       # GitHub OIDC identity scoped to this environment, so no Tailscale secret is stored.
       - name: Join the tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
+          # 1.106 or newer adds a post-quantum key exchange to the tunnel; the action defaults to an older release.
+          version: 1.106.4
+          sha256sum: b2ed0c7b6109669d690ceef57e9112a0fc24f45c5cafacdc2ae999a91d1050f1
           oauth-client-id: ${{ vars.TAILSCALE_CLIENT_ID }}
           audience: ${{ vars.TAILSCALE_AUDIENCE }}
           tags: tag:ci

@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as CallSessionModule from "../calls/call-session";
-import { SIGNED_IN_USER_KEY } from "../calls/call-session";
+import { SIGNED_IN_USER_KEY } from "../calls/signed-in-user";
 import {
   composerDraftBindingsKey,
   hasUnsentComposerDraft,
@@ -14,13 +14,13 @@ import {
 import { COMPOSER_ENTER_TO_SEND_STORAGE_KEY } from "../composer/composer-enter-to-send-pref";
 import { selectedSpaceId, selectSpace } from "../query/rpc";
 import { LOG_OUT_FAILED_KEY, signOut, syncLogOutFailure, useSignOut } from "./sign-out";
+import { ssoAutoStartAllowed } from "./sso-auto-start";
 
 const { requestSignOut, endCallBeforeSignOut } = vi.hoisted(() => ({
   requestSignOut: vi.fn(),
   endCallBeforeSignOut: vi.fn(async () => undefined),
 }));
 
-vi.mock("@lingui/core/macro", () => ({ t: (parts: TemplateStringsArray) => parts.join("") }));
 vi.mock("./auth", () => ({ authClient: { signOut: requestSignOut } }));
 vi.mock("../calls/call-session", async (importOriginal) => ({
   ...(await importOriginal<typeof CallSessionModule>()),
@@ -75,6 +75,12 @@ describe("signOut", () => {
     // Other tabs reload when the signed-in user is cleared.
     expect(localStorage.getItem(SIGNED_IN_USER_KEY)).toBeNull();
     expect(selectedSpaceId()).toBeNull();
+  });
+
+  it("keeps sign-in from starting SSO by itself even when the answer is lost", async () => {
+    requestSignOut.mockRejectedValue(new Error("Network"));
+    await signOut("/sign-in");
+    expect(ssoAutoStartAllowed()).toBe(false);
   });
 
   it("leaves no saved draft for whoever uses this browser next", async () => {

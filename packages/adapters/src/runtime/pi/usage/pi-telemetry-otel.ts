@@ -5,7 +5,8 @@ import type {
   TelemetrySpan,
 } from "@earendil-works/pi-telemetry";
 import type { Attributes, Context, Link, Span, SpanContext, Tracer } from "@opentelemetry/api";
-import { getLogContext } from "@rakazo/logging";
+import type { SpanExporter } from "@opentelemetry/sdk-trace";
+import { getLogContext, getLogger } from "@rakazo/logging";
 
 // The OTel packages load on demand: this module is only reached through a dynamic import, and
 // bundling inlines it, so static imports here would still load with every server bundle.
@@ -123,6 +124,40 @@ export function otelPiContext(
   };
 }
 
+/** The standard protocol variables pick the encoding, the traces one first. Unset stays JSON. */
+function loadOtlpTraceExporter() {
+  const protocol =
+    process.env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL?.trim() ||
+    process.env.OTEL_EXPORTER_OTLP_PROTOCOL?.trim();
+  return protocol === "http/protobuf"
+    ? import("@opentelemetry/exporter-trace-otlp-proto")
+    : import("@opentelemetry/exporter-trace-otlp-http");
+}
+
+/**
+ * The SDK reports a refused export nowhere. Warns when exports start failing, then stays quiet
+ * until one succeeds again, so a collector outage is one line rather than one per batch.
+ */
+export function warnOnFailedExport(exporter: SpanExporter): SpanExporter {
+  let failing = false;
+  return {
+    export: (spans, done) =>
+      exporter.export(spans, (result) => {
+        // ExportResultCode.SUCCESS is 0; its package is not a direct dependency.
+        const failed = result.code !== 0;
+        if (failed && !failing) {
+          // The status and its text only: the error's other fields come from the request and reply.
+          const status = (result.error as { code?: unknown } | undefined)?.code;
+          getLogger().warn("OTLP trace export failed", { status, reason: result.error?.message });
+        }
+        failing = failed;
+        done(result);
+      }),
+    forceFlush: () => exporter.forceFlush?.() ?? Promise.resolve(),
+    shutdown: () => exporter.shutdown(),
+  };
+}
+
 export async function createPiTelemetryExporter() {
   const [
     { BatchSpanProcessor, TracerProvider },
@@ -130,7 +165,7 @@ export async function createPiTelemetryExporter() {
     { resourceFromAttributes },
   ] = await Promise.all([
     import("@opentelemetry/sdk-trace"),
-    import("@opentelemetry/exporter-trace-otlp-http"),
+    loadOtlpTraceExporter(),
     import("@opentelemetry/resources"),
   ]);
   const provider = new TracerProvider({
@@ -139,7 +174,10 @@ export async function createPiTelemetryExporter() {
     }),
     // The exporter honors standard OTLP endpoint and header env vars, including /v1/traces.
     spanProcessors: [
-      new BatchSpanProcessor({ exporter: new OTLPTraceExporter(), exportTimeoutMillis: 2_000 }),
+      new BatchSpanProcessor({
+        exporter: warnOnFailedExport(new OTLPTraceExporter()),
+        exportTimeoutMillis: 2_000,
+      }),
     ],
   });
   return {

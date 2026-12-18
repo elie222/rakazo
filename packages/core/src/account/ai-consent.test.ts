@@ -69,6 +69,27 @@ describe("foreground AI consent", () => {
     ).rejects.toThrow();
     expect(allow).not.toHaveBeenCalled();
   });
+  it("runs without an optional recipient once declined, and does not ask about it again", async () => {
+    const helper = { ...status.recipients[0]!, key: "helper", optional: true, declined: false };
+    const decline = vi.fn();
+    const prompt = vi.fn(async () => false);
+    const check = (declined: boolean) =>
+      ensureAiDataConsent({
+        uses: ["model"],
+        status: async () => ({ ...status, recipients: [{ ...helper, declined }] }),
+        prompt,
+        allow: vi.fn(),
+        decline,
+      });
+    await check(false);
+    expect(decline).toHaveBeenCalledWith({
+      scope: status.scope,
+      version: status.version,
+      keys: ["helper"],
+    });
+    await check(true);
+    expect(prompt).toHaveBeenCalledTimes(1);
+  });
   it("only grants the disclosed feature after explicit permission, bound to the account and version", async () => {
     const order: string[] = [];
     const allow = vi.fn(async () => {

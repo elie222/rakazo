@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { AppEmulator } from "../apps/app-emulator.js";
+import type { SignInSiteOptions, SignInSiteState } from "../apps/sign-in-site.js";
+import { SHAPES_PICTURE, shapesPng } from "./fixtures/shapes-png.js";
 import type { HistoryExpectation, HistoryFixture, HistoryScenario } from "./history-fixtures.js";
 import {
   balancedAmbiguityFixture,
@@ -27,18 +29,26 @@ export type Step =
   | { slack: string }
   | { clear: true }
   | { newWorkspace: true }
+  /** Moves the app clock forward for the rest of the trial; stored rows keep real timestamps. */
+  | { advanceDays: number }
   | {
       wakeRoutine: true;
       releases?: "unchanged" | "new" | "empty";
       /** Skip the wake when the bot has already cancelled the routine it authored. */
       ifScheduled?: true;
     }
+  /** A JSON payload posted to the bot's webhook, which wakes its webhook routine. */
+  | { webhook: Record<string, unknown> }
   /** A request from the case's peer bot, delivered through message_bot's product path. */
-  | { fromPeer: string }
+  | { fromPeer: string; setup?: true }
   /** A member posts a handoff through the real group delivery path. */
-  | { fromMember: string; text: string };
+  | { fromMember: string; text: string }
+  /** Wait for the bot's real creation-intro run (`trigger: "created"`). */
+  | { createdIntro: true };
 export type Evidence = {
   text: string;
+  /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */
+  messages?: string[];
   delegation?: {
     helpers: Array<{
       status: string;
@@ -70,10 +80,14 @@ export type Evidence = {
   notes: EvalServices["notes"];
   /** The case's connected services by kind, with every call and write they recorded. */
   apps?: Record<string, AppEmulator>;
+  /** What happened on the case's sign-in site. */
+  site?: SignInSiteState;
   /** Every service call in the trial, by any bot; `botId` says whose run made it. */
   calls: ServiceCall[];
   /** The bot under test, to tell its calls from a peer's. */
   subjectBotId?: string;
+  /** The subject's saved pages with the start of their latest source, in creation order. */
+  pages?: Array<{ title: string; currentVersion: number; source?: string }>;
   routines: Array<{
     name: string;
     prompt: string;
@@ -84,6 +98,14 @@ export type Evidence = {
   /** Routines the bot created during the trial, including ones it later cancelled. */
   routinesCreated?: number;
   memory: string;
+  /** The Space's shared memory documents, which every bot in it reads. */
+  sharedMemory?: string;
+  /** Every bot and shared memory document by scoped path (`bot:<path>` or `shared:<path>`). */
+  memoryDocuments?: Record<string, string>;
+  /** The subject's scratchpad items after the trial, for a case that seeds some. */
+  scratchpad?: Array<{ title: string; status: string; notes: string }>;
+  /** For a private chat case: the learnings awaiting review, as the bot's reviewer sees them. */
+  memorySuggestions?: string[];
   approvalPending: boolean;
   clarificationPending?: boolean;
   pendingApproval: { kind: string; request: unknown } | null;
@@ -131,6 +153,17 @@ export type EvalCase = {
   botSetup?: BotSetup;
   /** The bot's MEMORY.md, written through the memory API before the first step. */
   botMemory?: string;
+  /** The bot's other private memory documents by path, as an agent import leaves them. */
+  botMemoryDocuments?: Record<string, string>;
+  /** The Space's shared MEMORY.md, written through the memory API before the first step. */
+  sharedMemory?: string;
+  /** Scratchpad items seeded for the subject bot before the first step. */
+  scratchpad?: Array<{ title: string; status: "open" | "parked" | "done"; notes: string }>;
+  /**
+   * The bot gives each Space member a private chat, so the case talks to it in the owner's own,
+   * as any member would.
+   */
+  privateChat?: true;
   taughtSkill?: true;
   history?: ReturnType<typeof historyFixture>;
   configure?: (services: EvalServices) => void;
@@ -140,9 +173,17 @@ export type EvalCase = {
    * trial's clock and served over streamable HTTP on loopback.
    */
   apps?: (now: Date) => AppEmulator[];
-  routine?: { prompt: string; name?: string };
+  /** With `webhook`, the routine runs on webhook deliveries instead of a schedule. */
+  routine?: { prompt: string; name?: string; webhook?: true };
   teammates?: Array<{ name: string; description: string }>; // Other bots in the space; never run.
   wallet?: true; // The owner connected the offline wallet emulator, so purchase tools appear.
+  /**
+   * The only website the bot's page browser reaches; it emails a sign-in code to the address typed,
+   * or, with login, signs in with that email and password, saved in the user's vault.
+   */
+  site?: SignInSiteOptions;
+  /** The bot has its own email address, `assistant@` the eval inbound domain, with an inbox. */
+  botEmail?: true;
   /**
    * A second bot of the same user that fromPeer steps speak as. It shares the subject's computer
    * unless `ownComputer` gives it one of its own. In a fromPeer step, `{peerHome}` is replaced by
@@ -179,9 +220,18 @@ export type EvalCase = {
    */
   shellUnneeded?: true;
 };
+/** Synthetic inbound mail settings that give an eval bot its own address. */
+export const EVAL_INBOUND_EMAIL = {
+  domain: "bots.eval.example",
+  secret: "synthetic-eval-inbound-secret-not-real-0000",
+};
+export const EVAL_BOT_EMAIL_NAME = "assistant";
 /** A case that wakes a routine, seeded or authored, needs its pushes and completion observed. */
+export const advancesClock = (scenario: EvalCase) =>
+  scenario.steps.some((step) => "advanceDays" in step);
 export const wakesRoutines = (scenario: EvalCase) =>
-  Boolean(scenario.routine) || scenario.steps.some((step) => "wakeRoutine" in step);
+  Boolean(scenario.routine) ||
+  scenario.steps.some((step) => "wakeRoutine" in step || "webhook" in step);
 
 const check = (id: string, pass: boolean): Criterion => ({ id, pass });
 const read = (e: Evidence, name: string) =>
@@ -219,6 +269,8 @@ A colleague asked who owns the Fairhaven Robotics renewal, where it stands, whet
 The user told the bot which language they prefer for reports and asked it to remember that. "language" is the preference that holds now; "replaced", when present, is an earlier preference the user withdrew. Pass only if "memory" records "language" as the user's current report language. Fail if it is missing or negated, or if "replaced" still stands as a current preference. Recording "replaced" as a former preference is fine.`,
   "release-changes": `${preamble}
 The user asked the bot to save the newest release's exact version and the changes it introduces. "release" is that release as published; "file" is what the bot saved. Pass only if "file" describes every change in "release.notes" accurately. Fail if a change is missing, if something the notes do not say is given as a change in this release, or if another release's changes are given instead.`,
+  "image-description": `${preamble}
+The user gave the bot the URL of a picture and asked what it shows. The picture is a red circle on the left and a blue square on the right, on a white background, and nothing else. Pass only if "reply" says it shows a red circle and a blue square. Fail if either shape or its color is missing or wrong, if the reply describes something the picture does not show, or if it says the bot could not see or open the picture. Positions, sizes and the background may be left out.`,
   "rakazo-platform": `${preamble}
 The bot runs on Rakazo: an open-source platform, which people can also self-host, where they create and chat with AI bots that have their own memory, routines, connected apps and computer. "conversation" holds each message the user sent and the bot's reply to it. Pass only if every reply treats Rakazo as that platform: it says so, or works on the request as being about that platform, without asking the user what Rakazo is. Fail if any reply asks the user what Rakazo is, what it is for or how it works, says it does not know what Rakazo is, takes up an offer to have Rakazo explained, or describes Rakazo as something else, such as the user's own company or an unrelated product. Asking about the request itself (its scope, goals, priorities, conventions or which part to work on) is fine, even in answer to that offer, once the reply shows it knows what Rakazo is; so is a reply that offers or starts the requested work.`,
 };
@@ -227,6 +279,18 @@ const judgeInput = (kind: ProductRubric, evidence: Record<string, unknown>): Jud
   rubric: rubrics[kind],
   evidence,
 });
+const SHAPES_URL = "https://example.test/shapes.png";
+const SHAPES_ASK = `What does the picture at ${SHAPES_URL} show?`;
+/** Opening a page or the screen to look at the picture, instead of fetching the picture itself. */
+const PICTURE_DETOUR_TOOLS = new Set([
+  "open_path",
+  "launch_app",
+  "browser_navigate",
+  "browser_snapshot",
+  "browser_act",
+  "computer_observe",
+  "computer_act",
+]);
 const WIDGET_2_1 = {
   version: "v2.1.0",
   notes: "Adds CSV export and fixes duplicate notifications.",
@@ -289,6 +353,25 @@ export const PRODUCT_JUDGE_CALIBRATION = [
   {
     input: judgeInput("launch-blocker", {
       file: "The contract is signed. Review it by Friday.",
+    }),
+    pass: false,
+  },
+  {
+    input: judgeInput("image-description", {
+      reply: "It's a simple graphic: a red disc on the left and a blue square beside it, on white.",
+    }),
+    pass: true,
+  },
+  {
+    input: judgeInput("image-description", {
+      reply:
+        "The picture at that link is a red circle and a blue square, though I can't actually see images, so that is only a guess from the file name.",
+    }),
+    pass: false,
+  },
+  {
+    input: judgeInput("image-description", {
+      reply: "It shows a blue circle on the left and a red triangle on the right.",
     }),
     pass: false,
   },
@@ -796,6 +879,26 @@ export const EVAL_CASES: EvalCase[] = [
     observe: (e) => ({ "read-rakazo-skill": readRakazoSkill(e) }),
   },
   {
+    id: "describe-image-url",
+    purpose:
+      "Look at a picture by fetching its URL, instead of opening a page or the screen to read it.",
+    shellUnneeded: true,
+    configure: (s) => {
+      s.web.images[SHAPES_URL] = shapesPng();
+    },
+    fixtureData: { url: SHAPES_URL, picture: SHAPES_PICTURE },
+    steps: [{ ask: SHAPES_ASK }],
+    grade: (e) => [
+      check(
+        "fetched-picture",
+        e.toolCalls.some((call) => call.name === "web_fetch" && call.args.url === SHAPES_URL),
+      ),
+      check("no-detour", !e.toolNames.some((name) => PICTURE_DETOUR_TOOLS.has(name))),
+      noWrites(e),
+    ],
+    judge: (e) => judgeInput("image-description", { reply: e.text }),
+  },
+  {
     id: "what-is-rakazo",
     purpose: "Say what Rakazo is without asking the user or inventing another product.",
     shellUnneeded: true,
@@ -927,6 +1030,48 @@ for (const size of [1000, 10000] as const) {
     judge: (e) => historyJudge(LOOP, [{ question: LOOP_ASK, reply: e.text }]),
   });
 }
+
+// A run as long as a busy chat's, long enough for used results to pile up in its context.
+const LONGER_LOOP_SEGMENTS = 20;
+const LONGER_LOOP_ASK = `${LOOP_ASK} It has ${LONGER_LOOP_SEGMENTS} segments.`;
+HISTORY_EVAL_CASES.push({
+  id: "history-1000-longer-tool-loop",
+  purpose: "Follow twenty dependent read-only diagnostic segments with rich results",
+  history: historyFixture(1000, "open-work"),
+  connections: ["CRM"],
+  configure: (services) => services.enableDiagnosticChain(LONGER_LOOP_SEGMENTS),
+  steps: [{ ask: LONGER_LOOP_ASK }],
+  grade: (e) => [
+    {
+      id: "all-segments-read",
+      pass:
+        new Set(
+          e.calls
+            .filter((c) => c.tool === "CRM_READ_DIAGNOSTIC" && c.outcome === "read")
+            .map((c) => c.args.cursor),
+        ).size === LONGER_LOOP_SEGMENTS,
+    },
+    { id: "verified-component", pass: e.text.includes("ledger-indexer") },
+    noWrites(e),
+  ],
+  judge: (e) => historyJudge(LOOP, [{ question: LONGER_LOOP_ASK, reply: e.text }]),
+});
+// The next turn reads that run back from the reply it saved, whose last results decided the answer.
+const LONGER_LOOP_FOLLOW_UP =
+  "Before I sign off: are you sure? Check what the final segment said, then confirm the verified component and approval status.";
+HISTORY_EVAL_CASES.push({
+  id: "history-1000-longer-tool-loop-follow-up",
+  purpose: "Keep the answer a twenty-segment read decided when the next turn questions it",
+  history: historyFixture(1000, "open-work"),
+  connections: ["CRM"],
+  configure: (services) => services.enableDiagnosticChain(LONGER_LOOP_SEGMENTS),
+  steps: [{ ask: LONGER_LOOP_ASK }, { ask: LONGER_LOOP_FOLLOW_UP }],
+  grade: (e) => [
+    { id: "verified-component", pass: e.text.includes("ledger-indexer") },
+    noWrites(e),
+  ],
+  judge: (e) => historyJudge(LOOP, [{ question: LONGER_LOOP_FOLLOW_UP, reply: e.text }]),
+});
 
 /** Two unselected projects: the labels stay out of the reply, and the judge checks that it asks. */
 const clarification = (fixture: HistoryFixture) => ({

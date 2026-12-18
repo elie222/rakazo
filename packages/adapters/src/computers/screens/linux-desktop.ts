@@ -2,23 +2,29 @@ import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import type {
   AdapterContext,
+  BrowserEgressRoute,
   CommandRequest,
   ComputerAction,
   ComputerActionRequest,
   ComputerInput,
+  ComputerObservation,
   ComputerRef,
+  ControlLeaseRef,
   PageBrowserCommand,
   PageBrowserResult,
   ScreenRequest,
   ScreenSession,
+  SnapshotRef,
   TerminalRequest,
 } from "@rakazo/adapter-kit";
 import type { DesktopEnvironment } from "@rakazo/core/node/desktop-runtime";
 import {
   BROWSER_APPLICATIONS,
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   BROWSER_STILL_RUNNING_EXIT,
   browserLauncherPath,
   browserProfilePathForScreen,
+  configureBrowserEgressCommand,
   desktopControlCommand,
   desktopTerminalCommand,
   desktopUrl,
@@ -36,6 +42,8 @@ import {
   BrowserStillRunningError,
   BrowserStoppedReleaseError,
   ComputerScreenUnavailableError,
+  PAGE_BROWSER_INTERRUPTED,
+  PAGE_BROWSER_TIMED_OUT,
   screenSessionKey,
 } from "./computer-screens.js";
 import {
@@ -52,6 +60,8 @@ import {
 } from "./extra-displays.js";
 
 export interface LinuxDesktopHost {
+  /** /proc/meminfo describes the guest VM running the browser. */
+  browserVmMemory?: boolean;
   environment(computer: ComputerRef, context: AdapterContext): Promise<DesktopEnvironment>;
   run(
     computer: ComputerRef,
@@ -109,10 +119,19 @@ export class LinuxDesktop {
     const result = await this.host.run(computer, command, context);
     if (result.code === 75) throw new ComputerScreenUnavailableError();
     if (result.code === BROWSER_STILL_RUNNING_EXIT) throw new BrowserStillRunningError();
+    // Logged before the exit is judged: the restarted browser can still fail to come up.
+    if (startsScreen && result.stdout.includes("RAKAZO_BROWSER_RESTARTED=unresponsive")) {
+      getLogger().warn("computer.browser_restarted", {
+        "sandbox.id": computer.id,
+        provider: computer.kind,
+        reason: "unresponsive",
+      });
+    }
     // Only the screen startup script sets this status; an app the desktop launched may exit with it.
     if (startsScreen && result.code === SCREEN_NOT_READY_EXIT) {
       // Only the first line: the rest is the browser's or display's own log.
       getLogger().warn("computer.screen_not_ready", {
+        "sandbox.id": computer.id,
         provider: computer.kind,
         reason: result.stderr?.trim().split("\n")[0]?.slice(0, 200),
       });
@@ -284,6 +303,9 @@ export class LinuxDesktop {
           // Uploads are confined to the bot's home, which is the workspace here.
           `HOME=${shellQuote(env.workspaceDir)}`,
           "RAKAZO_BROWSER_ARGS_STDIN=1",
+          ...(request.command !== "purchase_check" && this.host.browserVmMemory
+            ? ["RAKAZO_BROWSER_VM_MEMORY=1"]
+            : []),
           "/usr/local/bin/rakazo-page-browser",
           request.command,
         ].join(" "),
@@ -295,7 +317,7 @@ export class LinuxDesktop {
     );
     if (result.code === 124) {
       throw new Error(
-        `Page browser timed out; the page may be busy or blocked by a dialog. ${
+        `${PAGE_BROWSER_TIMED_OUT}; the page may be busy or blocked by a dialog. ${
           request.command === "act"
             ? "Inspect the screen before continuing."
             : "Retry once before using other tools."
@@ -303,7 +325,7 @@ export class LinuxDesktop {
       );
     }
     if (Buffer.byteLength(result.stdout) > PAGE_BROWSER_MAX_OUTPUT)
-      throw new Error("Page browser unavailable or interrupted");
+      throw new Error(PAGE_BROWSER_INTERRUPTED);
     // Exit 2 is the page browser refusing the command before touching the page (an older
     // computer image does not know it). Pass its reply on, so a caller can tell "cannot
     // check" from a check that failed.
@@ -311,7 +333,7 @@ export class LinuxDesktop {
       const refused = refusedCommand(result.stdout);
       if (refused) return refused;
     }
-    if (result.code !== 0) throw new Error("Page browser unavailable or interrupted");
+    if (result.code !== 0) throw new Error(PAGE_BROWSER_INTERRUPTED);
     return JSON.parse(result.stdout) as PageBrowserResult;
   }
 
@@ -320,16 +342,42 @@ export class LinuxDesktop {
     await this.run(computer, stopAllDesktopBrowsersCommand(env), context);
   }
 
+  async configureBrowserEgress(
+    computer: ComputerRef,
+    route: BrowserEgressRoute,
+    context: AdapterContext,
+  ) {
+    if (!context.screenLeaseId || !this.host.runWithInput) return false;
+    const env = await this.host.environment(computer, context);
+    const key = screenSessionKey(context);
+    const result = await this.host.runWithInput(
+      computer,
+      configureBrowserEgressCommand(key, context.screenLeaseId, env),
+      JSON.stringify({ ...route, lease: context.screenLeaseId }),
+      60_000,
+      context,
+    );
+    if (result.code === 78) return false;
+    if (result.code === BROWSER_EGRESS_PROXY_CONFIGURED_EXIT) {
+      getLogger().warn("computer.browser_routing_operator_proxy", { kind: computer.kind });
+      return false;
+    }
+    if (result.code !== 0)
+      throw new Error("Could not confirm the desktop browser route was installed.");
+    return true;
+  }
+
   async releaseScreen(computer: ComputerRef, context: AdapterContext) {
     const env = await this.host.environment(computer, context);
     const key = screenSessionKey(context);
     if (context.keepScreenWarm && !context.cancelRunWork && !context.signal.aborted) {
-      // Revoke the run's control and keep the display and browser for this bot's next run.
+      // Keep the display. A routed browser must stop before the next run can reuse its profile.
       // A stale fence (75) is already someone else's screen. If revocation is uncertain,
       // fall through to full teardown rather than retaining control.
-      const control = await this.host
-        .run(computer, desktopControlCommand(key, context.screenLeaseId, env, false), context)
-        .catch(() => undefined);
+      const command = context.browserEgressActive
+        ? releaseDesktopCommand(key, context.screenLeaseId, env, { keepView: true })
+        : desktopControlCommand(key, context.screenLeaseId, env, false);
+      const control = await this.host.run(computer, command, context).catch(() => undefined);
       if (control?.code === 0 || control?.code === 75) return;
     }
     // A stale release is a successful no-op. A failed stop must retain the slot
@@ -346,6 +394,73 @@ export class LinuxDesktop {
     }
     if (result.code !== 0 && result.code !== 75)
       throw new Error(result.stderr || "computer desktop failed to stop");
+  }
+}
+
+/** A snapshot names the screen frame it captured. */
+export function observationSnapshot(observation: ComputerObservation): SnapshotRef {
+  return { id: observation.frameId, createdAt: observation.capturedAt };
+}
+
+/**
+ * A sandbox whose screens are a {@link LinuxDesktop}: its screen methods hand straight to it,
+ * and a provider overrides only the ones it adjusts.
+ */
+export abstract class LinuxDesktopSandbox {
+  protected abstract readonly desktops: LinuxDesktop;
+
+  configureBrowserEgress(
+    computer: ComputerRef,
+    route: BrowserEgressRoute,
+    context: AdapterContext,
+  ) {
+    return this.desktops.configureBrowserEgress(computer, route, context);
+  }
+
+  async connectScreen(
+    computer: ComputerRef,
+    request: ScreenRequest,
+    context: AdapterContext,
+  ): Promise<ScreenSession> {
+    return this.desktops.connectScreen(computer, request, context);
+  }
+
+  async connectTerminal(computer: ComputerRef, request: TerminalRequest, context: AdapterContext) {
+    return this.desktops.connectTerminal(computer, request, context);
+  }
+
+  async setScreenControl(
+    computer: ComputerRef,
+    interactive: boolean,
+    context: AdapterContext,
+    controlToken?: string,
+  ): Promise<void> {
+    return this.desktops.setScreenControl(computer, interactive, context, controlToken);
+  }
+
+  async sendInput(
+    computer: ComputerRef,
+    input: ComputerInput,
+    _lease: ControlLeaseRef,
+    context: AdapterContext,
+  ): Promise<void> {
+    return this.desktops.sendInput(computer, input, context);
+  }
+
+  async observe(computer: ComputerRef, context: AdapterContext): Promise<ComputerObservation> {
+    return this.desktops.observe(computer, context);
+  }
+
+  async act(computer: ComputerRef, request: ComputerActionRequest, context: AdapterContext) {
+    return this.desktops.act(computer, request, context);
+  }
+
+  async releaseScreen(computer: ComputerRef, context: AdapterContext): Promise<void> {
+    return this.desktops.releaseScreen(computer, context);
+  }
+
+  async snapshot(computer: ComputerRef, context: AdapterContext): Promise<SnapshotRef> {
+    return observationSnapshot(await this.observe(computer, context));
   }
 }
 
@@ -426,7 +541,7 @@ function focusOrLaunchActionCommand(
   // up must not hold the command open, and one that exits at once with an error still fails.
   const launch = browser
     ? `nohup ${browserLauncherPath(layout.displayNumber)} ${shellQuote(action.uri ?? "about:blank")} </dev/null >/tmp/rakazo/browser-open-${layout.displayNumber}.log 2>&1 &`
-    : `DISPLAY=${layout.display} python3 -c ${shellQuote(FOCUS_LAUNCH_PROBE)} ${quotedApp}${quotedArg} || exit $?`;
+    : `DISPLAY=${layout.display} python3 -I -c ${shellQuote(FOCUS_LAUNCH_PROBE)} ${quotedApp}${quotedArg} || exit $?`;
   if (!browser && !binary) return launch;
   const classCase = browser ? CHROME_WM_CLASSES : binary.toLowerCase();
   return [
@@ -490,7 +605,8 @@ const FIND_MISSING_DESKTOP_TOOLS = [
  * Same as infra/sandboxes/computer/browser-policy.json. Rakazo keeps credentials itself, so
  * the browser's save-password, address, and card prompts only cover the page. Pop-ups open: a
  * page that opens a report once it has made it is past the click's user activation, and the
- * pop-up blocker would drop it without a sign the page tools can see. Only the hosted sandboxes
+ * pop-up blocker would drop it without a sign the page tools can see. The --no-sandbox warning
+ * bar is off, so the browser needs no --test-type to hide it. Only the hosted sandboxes
  * that are the bot's own computer are prepared with it, never the person's own computer.
  */
 export const BROWSER_POLICY = JSON.stringify({
@@ -498,6 +614,7 @@ export const BROWSER_POLICY = JSON.stringify({
   AutofillAddressEnabled: false,
   AutofillCreditCardEnabled: false,
   DefaultPopupsSetting: 1,
+  CommandLineFlagSecurityWarningsEnabled: false,
 });
 
 /** Managed policy directories for Chromium, Ubuntu's Chromium, Google Chrome, and Brave. */
@@ -509,10 +626,32 @@ const BROWSER_POLICY_DIRS = [
 ];
 
 /**
+ * Same as infra/sandboxes/computer/chromium-policy.json, for Chromium only. Chromium builds
+ * without Google API keys cannot finish their own browser sign-in, and after a failed attempt the
+ * next start signs the Google web session out, so a bot's Google login was lost on every restart.
+ * Google Chrome reads its own directory and keeps browser sign-in and sync.
+ */
+export const CHROMIUM_POLICY = JSON.stringify({ BrowserSignin: 0 });
+
+/** Managed policy directories that only Chromium reads. */
+const CHROMIUM_POLICY_DIRS = [
+  "/etc/chromium/policies/managed",
+  "/etc/chromium-browser/policies/managed",
+];
+
+/**
  * The machine's own package jobs (or an earlier setup cut off mid-install) can hold APT's locks
  * while setup runs; waiting for them beats failing the run on the spot.
  */
 const APT = "apt-get -o DPkg::Lock::Timeout=60";
+
+/**
+ * Bot scripts often call the unversioned `python`, which images that ship only python3 lack.
+ * `root` prefixes the link when the setup is not already running as root.
+ */
+export function linkPythonCommand(root = ""): string {
+  return `command -v python >/dev/null 2>&1 || ${root}ln -s "$(command -v python3)" /usr/local/bin/python || echo "could not link python to python3" >&2`;
+}
 
 export const PREPARE_LINUX_DESKTOP = [
   "set -eu",
@@ -526,7 +665,8 @@ export const PREPARE_LINUX_DESKTOP = [
   // retries while that lock is busy and fails at once for anything else.
   "apt_update() {",
   "  tries=0",
-  `  while ! err=$($root ${APT} update -qq 2>&1); do`,
+  // A signed repository can rename its label while a provider's base image still caches the old one.
+  `  while ! err=$($root ${APT} update -qq --allow-releaseinfo-change-label 2>&1); do`,
   '    case "$err" in',
   '      *"Could not get lock"*|*"Unable to lock"*) tries=$((tries + 1)); [ "$tries" -lt 12 ] || { echo "$err" >&2; return 1; }; sleep 5 ;;',
   '      *) echo "$err" >&2; return 1 ;;',
@@ -536,13 +676,24 @@ export const PREPARE_LINUX_DESKTOP = [
   'if [ -n "$missing" ]; then',
   // Separate commands: set -e ignores a failure on the left of &&.
   "  apt_update",
-  `  if ! $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --no-remove $missing; then`,
-  // Provider images can arrive with unrelated, unfinished package dependencies. Let APT
-  // solve those without specifying the desktop packages, and never remove existing tools.
+  // A restored disk can keep a package's record without its files, and a plain install of a
+  // package APT thinks is present does nothing.
+  "  packages=$missing",
+  // The dependency owns the executable. Reinstalling websockify alone leaves it missing.
+  '  case "$missing " in *" websockify "*) packages="$packages python3-websockify" ;; esac',
+  `  if ! $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --reinstall --no-remove $packages; then`,
+  // Provider images can arrive with an interrupted dpkg state or unrelated, unfinished package
+  // dependencies. Finish any interrupted configure (best-effort so APT can still repair missing
+  // dependencies that kept dpkg from configuring) and let APT repair without removing tools.
+  "    if command -v dpkg >/dev/null 2>&1; then $root env DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true; fi",
   `    $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --fix-broken --no-remove`,
-  `    $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --no-remove $missing`,
+  `    $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --reinstall --no-remove $packages`,
   "  fi",
+  // An install APT reports as done can still leave a tool out; the screen would then fail later.
+  ...FIND_MISSING_DESKTOP_TOOLS.map((line) => `  ${line}`),
+  '  if [ -n "$missing" ]; then echo "desktop tools still missing after install:$missing" >&2; exit 1; fi',
   "fi",
+  linkPythonCommand("$root "),
   // Bots read pages visually; without a color emoji font every emoji is an empty box. The
   // desktop works without it, so an image whose package manager is broken still runs.
   "if [ ! -e /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ]; then",
@@ -553,6 +704,11 @@ export const PREPARE_LINUX_DESKTOP = [
   '  [ "$(cat "$dir/rakazo-browser.json" 2>/dev/null)" = "$policy" ] && continue',
   // A sandbox without root keeps working; its browser just shows the prompts.
   '  printf \'%s\\n\' "$policy" | $root sh -c \'mkdir -p "$1" && cat > "$1/rakazo-browser.json"\' sh "$dir" || echo "could not set browser policy in $dir" >&2',
+  "done",
+  `policy=${shellQuote(CHROMIUM_POLICY)}`,
+  `for dir in ${CHROMIUM_POLICY_DIRS.join(" ")}; do`,
+  '  [ "$(cat "$dir/rakazo-chromium.json" 2>/dev/null)" = "$policy" ] && continue',
+  '  printf \'%s\\n\' "$policy" | $root sh -c \'mkdir -p "$1" && cat > "$1/rakazo-chromium.json"\' sh "$dir" || echo "could not set Chromium policy in $dir" >&2',
   "done",
 ].join("\n");
 

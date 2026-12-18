@@ -75,6 +75,46 @@ attempts needing no computer before tuning `SANDBOX_IDLE_MS`. Increasing the idl
 resumes between nearby uses but increases billed runtime; changing it does not remove unnecessary
 starts caused by tools. Provider rolling-window limits remain the source of truth for quota.
 
+## Browser memory
+
+On Boat computers, `computer.page_browser_health` records available and total guest VM memory
+in bytes alongside the open tab count for the browser on the tool's display. Successful
+`browser_navigate`, `browser_snapshot`, and `browser_act` calls report at most once per browser
+per minute per process. A `computer.page_browser_failed` event includes the same measurements if
+the helper returned them. A call that could not finish counting tabs reports memory alone. Older helpers
+report failures without these measurements until the computer prepares the new helper.
+
+Use `sandbox.provider_ref` to find the VM in the provider dashboard and `sandbox.id` to find
+related Rakazo failures. The memory figures include the whole guest, so check the process list
+when memory falls with the tab count steady. The samples cover page-tool activity.
+
+For example, chart both series for an affected sandbox in Axiom:
+
+```apl
+['YOUR_DATASET']
+| where message in ('computer.page_browser_health', 'computer.page_browser_failed')
+| where ['sandbox.id'] == 'SANDBOX_ID'
+| summarize availableBytes=min(['computer.memory.available_bytes']),
+    openTabs=max(['browser.tabs']) by bin(_time, 1m)
+```
+
+For an alert, start by looking for sustained low available RAM across several sampled minutes
+for the same sandbox. Keep the tab count as diagnostic context.
+
+## Scheduled routines
+
+`routine.paused_after_failures` records an automatic pause with `routine.id`,
+`space.id`, `bot.id`, `routine.failure_count`, and a fixed `run.failure_kind`.
+Alert on this event if an operator should review routines that need attention.
+
+For routines that keep running, group `agent.tool.completed` events with
+`tool.outcome=error` by `routine.id` and `tool`. Count distinct `run.id` values
+in a short window so several retries inside one run do not look like a failing
+schedule. Nonzero shell exits count as tool errors. Use `run.trigger` to compare
+interactive and scheduled runs. A completed run can still have failed tool
+calls, and repeated tool errors warrant investigation even when the run
+finishes. These logs omit tool inputs, outputs, and error text.
+
 ## Error reporting
 
 Error reporting to Sentry or a Sentry-compatible collector such as GlitchTip is optional:
@@ -102,12 +142,16 @@ child commands do not receive them.
 
 ## Tracing
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` on the worker to enable optional OpenTelemetry traces
-(for example, `http://otel-collector:4318`). The OTLP/HTTP exporter appends `/v1/traces`
-to the base endpoint and honors standard `OTEL_EXPORTER_OTLP_HEADERS` (comma-separated
-`key=value` pairs) and `OTEL_SERVICE_NAME` (default `rakazo-worker`). Compose workers
-read these settings from `.env`. With an empty or unset endpoint, no tracing SDK loads
-or initializes. No collector or hosted service is required to run Rakazo.
+To enable OpenTelemetry traces on the worker, set either endpoint in `.env`:
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT` is a base URL (for example, `http://otel-collector:4318`).
+  The OTLP/HTTP exporter appends `/v1/traces`.
+- `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is the full trace URL. It takes precedence if both are set.
+
+The exporter honors `OTEL_EXPORTER_OTLP_HEADERS` (comma-separated `key=value` pairs),
+`OTEL_EXPORTER_OTLP_TRACES_HEADERS` and `OTEL_SERVICE_NAME` (default `rakazo-worker`).
+If both endpoints are empty or unset, the worker does not load or initialize the tracing SDK.
+No collector or hosted service is required to run Rakazo.
 
 Traces contain a `rakazo.agent.run` span with `pi.ai.request` model-call spans and
 `pi.agent.tool` steps, including duration, token usage, cost when known, and success/error
@@ -122,8 +166,12 @@ appropriate retention/access controls, since this content can contain secrets or
 data. Unknown attributes and exception messages/stacks stay excluded. Export is batched,
 best effort, and flushed when the worker shuts down; collector failures do not fail runs.
 
-The standard `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS` are
-also passed through, for a collector that takes traces at a different address.
+Traces are sent as JSON. For a collector that accepts only protobuf, set
+`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, or `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` to choose
+it for traces alone. gRPC is not supported.
+
+A worker that cannot deliver traces logs `OTLP trace export failed` once, and again only after an
+export has succeeded in between.
 
 ## Product analytics
 
@@ -137,16 +185,44 @@ secret to the browser or collector. Set `ANALYTICS_PROVIDER=none` to disable it.
 The public website uses its separate `PUBLIC_POSTHOG_KEY` configuration.
 
 The backend sends account creation, session creation, fixed screen names, message
-counts, and run starts/outcomes. Run events include the shared trigger enum;
+counts, run starts/outcomes, and (on billing deployments) signup survey answers with
+email addresses redacted from free-text responses (other user-typed text in those
+two optional fields is sent as entered). Run events include the shared trigger enum;
 analytics does not read or classify error text. User identifiers are pseudonymized
-with the server-only secret. No names,
+with the server-only secret. Aside from those email-redacted signup survey fields, no names,
 emails, prompts, responses, message text, DOM, URLs, search parameters, document
-contents, request metadata, or raw errors are exported. There is no browser or
+contents, raw request headers, or raw errors are exported. There is no browser or
 mobile analytics SDK, autocapture, session replay, or third-party script.
-Web, Electron, and mobile send only fixed screen/surface enums to the authenticated
-API; lifecycle events come from the shared backend. This works across clients
-without giving a collector access to their content. Local and self-hosted
-installations remain off until their backend is configured.
+
+### Client versions and desktop sign-in
+
+API request logs include `client.os` and `client.app_version` when available. Product
+events captured during that request inherit `os` and `appVersion`. Desktop uses the
+installed Rakazo version, mobile uses the store version plus the update suffix when
+available, and web uses the bundle build ID. The bundle ID is also logged separately
+as `client.build`. Background work and external browser callbacks may have no app
+version. Client-reported fields are for diagnostics only.
+
+For desktop browser sign-in, group `desktop.sso.event` by `desktop.sso.attempt` in the
+API logs. Each attempt gets a fresh random ID independent of the sign-in nonce.
+The same events go to the configured analytics provider under a pseudonym for that
+attempt, separate from account identities. These unverified client reports use
+`source=desktop_client_report` and a limited share of the analytics queue. Count
+attempts rather than people. Order by `desktop.sso.observed_at` (Unix milliseconds).
+The server uses receipt time if the client clock differs by more than five minutes.
+
+- `desktop_sso_started` marks the start of a browser sign-in attempt.
+- `desktop_sso_callback_received` means the app accepted the matching return before
+  exchanging the code. Older desktop builds can only report this after the exchange.
+- `desktop_sso_completed` means the app reported success and the page is navigating.
+- `desktop_sso_cancelled` means the page left the flow or a new attempt replaced it. Abrupt shutdown can still leave a start without an outcome.
+- `desktop_sso_setup_failed` means the app could not prepare a valid sign-in request.
+- `desktop_sso_handoff_failed` covers rejection by the desktop app during request validation or browser launch.
+- `desktop_sso_invalid_code` means the return carried `INVALID_SIGN_IN_CODE`. The provider can return it directly, or the desktop app can set it when the code is missing or the session exchange fails.
+- `desktop_sso_return_ambiguous` means an older shell returned a destination that already contained the same error. Exclude it from confirmed failures.
+- `desktop_sso_return_failed` means the callback carried another error, including a local cookie store failure (`SESSION_INSTALL_FAILED`) after a successful exchange.
+- `desktop_sso_timed_out` means the five-minute wait elapsed. A closed browser can
+  also cause this. Cancelling or replacing an attempt does not count as a timeout.
 
 Delivery is best effort: memory is bounded, requests time out, and shutdown flushes
 pending events. Analytics failure does not fail product operations. This is not a
@@ -188,6 +264,56 @@ The queries below are pseudo-SQL over the JSON log lines, so translate them to y
 names are the literal keys in each line: `message`, `security.event.type`, `client.ip`,
 `user_agent.original`, `user.id`, and the `security.event.metadata` object. Tune the thresholds to
 your traffic.
+
+### Model credential reads
+
+The API and worker emit `model.credential.read` when they load stored model credentials.
+Successful reads use `info` and failed reads use `warn`. Set `LOG_LEVEL=info` (the default)
+or `debug` on both services for the alerts below. At `warn`, the logger drops successful
+reads before they reach the sink. At `error` or `off`, it drops both outcomes.
+
+These events go only to the log sink. Restrict access and keep record identifiers private.
+The read purpose and outcome describe secret storage access. A successful read says nothing
+about provider acceptance or charges. A connection can serve many requests, and some reads
+only check settings.
+
+Pickers can show saved settings without opening the key. After restoring a backup
+or changing `ENCRYPTION_KEY`, verify that a model request succeeds. A listed connection
+alone does not confirm that the service can decrypt it.
+
+Configure alerts in your sink for an unusual number of distinct records per account or
+a burst of failed reads. Start with your deployment's normal volume. Existing connections
+can cause a one-time increase when their owners first open settings after the upgrade.
+Monitor worker events without a user context separately by service.
+
+In the examples below, replace `<window>` with the time interval to evaluate. Set
+`<account_limit>` and `<service_limit>` to the number of distinct credentials normally
+read per account and per service for each purpose during that interval. Set
+`<failure_limit>` separately for failed attempts. Keep the chosen values in your
+monitoring system.
+
+```sql
+SELECT "user.id", "model.read_purpose", count(DISTINCT "model.record_id")
+FROM logs WHERE message = 'model.credential.read' AND "user.id" IS NOT NULL
+GROUP BY 1, 2, bucket(<window>) HAVING count(DISTINCT "model.record_id") > <account_limit>;
+
+SELECT "service.name", "model.read_purpose", count(DISTINCT "model.record_id")
+FROM logs WHERE message = 'model.credential.read' AND "user.id" IS NULL
+  AND "model.read_success" = true
+GROUP BY 1, 2, bucket(<window>) HAVING count(DISTINCT "model.record_id") > <service_limit>;
+
+SELECT "service.name", "model.read_purpose", count(*)
+FROM logs WHERE message = 'model.credential.read' AND "model.read_success" = false
+GROUP BY 1, 2, bucket(<window>) HAVING count(*) > <failure_limit>;
+```
+
+If a key may have been exposed, preserve the relevant events, isolate the affected workload
+and have the key owner revoke the key at the provider. Disconnecting it in Rakazo only stops
+future use through that connection. Check provider usage, notify affected owners, and replace
+the key after securing the workload. Verify the new connection and review any further alerts.
+For a subscription, revoke the provider authorization and sign in again.
+
+### Other alerts
 
 Sign-up bursts from one address:
 

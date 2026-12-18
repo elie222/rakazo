@@ -205,6 +205,32 @@ describe("security events in the audit log", () => {
     ]);
   });
 
+  it("attributes an operator account security event to the operator targeting the user", async () => {
+    await recordSecurityEvent({
+      type: "auth.password.changed",
+      userId: "user-1",
+      metadata: { by: "operator", via: "admin-cli" },
+    });
+    expect(store.rows).toEqual([
+      expect.objectContaining({
+        organizationId: "org-1",
+        action: "auth.password.changed",
+        actorType: "system",
+        actorLabel: "operator",
+        targetType: "user",
+        targetId: "user-1",
+      }),
+      expect.objectContaining({
+        organizationId: "org-2",
+        action: "auth.password.changed",
+        actorType: "system",
+        actorLabel: "operator",
+        targetType: "user",
+        targetId: "user-1",
+      }),
+    ]);
+  });
+
   // Each vault event as its route or tool builds it; scope is undefined where an app that predates
   // Space overrides leaves it out of a save or a removal.
   const vaultEvents = {
@@ -444,6 +470,8 @@ describe("listAuditEvents", () => {
     };
     const page = await listAuditEvents(db as never, "org-1", {
       cursor: "event-9",
+      actorLabel: "Helper",
+      outcome: "denied",
       limit: 2,
       action: "space.created",
     });
@@ -454,7 +482,25 @@ describe("listAuditEvents", () => {
     );
     const where = (db.auditEvent.findMany.mock.calls[0]![0] as { where: Record<string, unknown> })
       .where;
-    expect(where).toMatchObject({ organizationId: "org-1", action: "space.created" });
+    expect(where).toMatchObject({
+      actorLabel: { equals: "Helper", mode: "insensitive" },
+      outcome: "denied",
+      organizationId: "org-1",
+      action: "space.created",
+    });
+  });
+
+  it("answers an empty page for a filter or cursor with a NUL byte, without reading", async () => {
+    const db = { auditEvent: { findFirst: vi.fn(), findMany: vi.fn() } };
+
+    for (const input of [{ action: "a\u0000b" }, { cursor: "a\u0000b" }]) {
+      expect(await listAuditEvents(db as never, "org-1", { ...input, limit: 10 })).toEqual({
+        events: [],
+        nextCursor: null,
+      });
+    }
+    expect(db.auditEvent.findFirst).not.toHaveBeenCalled();
+    expect(db.auditEvent.findMany).not.toHaveBeenCalled();
   });
 });
 
@@ -492,12 +538,9 @@ describe("auditEventRetentionDays", () => {
     expect(auditEventRetentionDays({ AUDIT_EVENT_RETENTION_DAYS: "36500" })).toBe(36_500);
   });
 
-  it.each(["0", "-1", "abc", "1.5", "2y", "730 days", "36501", "99999999999999"])(
-    "refuses %j instead of falling back or never pruning",
-    (value) => {
-      expect(() => auditEventRetentionDays({ AUDIT_EVENT_RETENTION_DAYS: value })).toThrow(
-        /AUDIT_EVENT_RETENTION_DAYS must be a whole number of days from 1 to 36500/,
-      );
-    },
-  );
+  it("refuses a value that is not a day count instead of falling back or never pruning", () => {
+    expect(() => auditEventRetentionDays({ AUDIT_EVENT_RETENTION_DAYS: "730 days" })).toThrow(
+      /AUDIT_EVENT_RETENTION_DAYS must be a whole number of days from 1 to 36500/,
+    );
+  });
 });

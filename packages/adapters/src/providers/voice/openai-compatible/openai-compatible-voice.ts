@@ -15,14 +15,21 @@ import {
   DEFAULT_COMPATIBLE_TTS_MODEL,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal, isAbortError, isTimeoutError, redactSecrets } from "@rakazo/core";
 import {
+  assertAllowedOpenAiCompatibleRequestUrl,
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
+  loopbackOnHost,
   normalizeOpenAiCompatibleBaseUrl,
   openAiCompatAllowPublicHosts,
 } from "../../../models/endpoints/openai-compatible-url.js";
-import { createOpenAiCompatibleFetch } from "../../../runtime/pi/models/pi-openai-compatible-provider.js";
+import {
+  createOpenAiCompatibleFetch,
+  createOpenAiCompatibleLookup,
+} from "../../../runtime/pi/models/pi-openai-compatible-provider.js";
+import { OPENAI_VOICES } from "../../../voice/openai-voices.js";
+import { openRealtimeAudioSession } from "../../../voice/realtime-audio-session.js";
 import {
   readVoiceAudio,
   readVoiceJson,
@@ -33,8 +40,10 @@ import {
   voiceLanguageHint,
   voiceRequestError,
 } from "../../../voice/voice-http.js";
-import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
-import { OPENAI_VOICES } from "../openai/openai-voice.js";
+import type {
+  VoiceProviderDefinition,
+  VoiceProviderOptions,
+} from "../../../voice/voice-provider-descriptor.js";
 
 export { DEFAULT_COMPATIBLE_STT_MODEL, DEFAULT_COMPATIBLE_TTS_MODEL };
 export const OPENAI_COMPATIBLE_VOICE_PROVIDER_ID = OPENAI_COMPATIBLE_PROVIDER_ID;
@@ -72,6 +81,7 @@ export interface OpenAiCompatibleVoiceSecret {
   sttApiKey?: string;
   ttsModel: string;
   sttModel: string;
+  transcriptionVocabulary?: string;
 }
 
 /** Names the field a refused transcription URL came from; any other failure passes through. */
@@ -106,6 +116,7 @@ export function serializeOpenAiCompatibleVoiceSecret(
     sttApiKey?: string;
     ttsModel?: string;
     sttModel?: string;
+    transcriptionVocabulary?: string;
   },
   previousPlaintext?: string,
   policy?: { allowPrivate?: boolean },
@@ -145,12 +156,15 @@ export function serializeOpenAiCompatibleVoiceSecret(
       throw transcriptionUrlError(error);
     }
   }
+  const transcriptionVocabulary =
+    input.transcriptionVocabulary?.trim() ?? sameStt?.transcriptionVocabulary;
   const secret: OpenAiCompatibleVoiceSecret = {
     kind: "openai_compatible",
     baseUrl,
     ...(sttBaseUrl ? { sttBaseUrl: sttBaseUrl } : {}),
     ...(apiKey ? { apiKey } : {}),
     ...(sttApiKey ? { sttApiKey } : {}),
+    ...(transcriptionVocabulary ? { transcriptionVocabulary } : {}),
     ttsModel: modelIdOrDefault(
       input.ttsModel || same?.ttsModel,
       DEFAULT_COMPATIBLE_TTS_MODEL,
@@ -194,6 +208,10 @@ export function parseOpenAiCompatibleVoiceSecret(plaintext: string): OpenAiCompa
     ...(typeof record.sttApiKey === "string" && record.sttApiKey
       ? { sttApiKey: record.sttApiKey }
       : {}),
+    transcriptionVocabulary:
+      typeof record.transcriptionVocabulary === "string"
+        ? record.transcriptionVocabulary
+        : undefined,
     ttsModel: typeof record.ttsModel === "string" ? record.ttsModel : DEFAULT_COMPATIBLE_TTS_MODEL,
     sttModel: typeof record.sttModel === "string" ? record.sttModel : DEFAULT_COMPATIBLE_STT_MODEL,
   };
@@ -206,6 +224,7 @@ export interface OpenAiCompatibleVoiceServer {
   sttEndpoint: string;
   ttsModel: string;
   sttModel: string;
+  transcriptionVocabulary?: string;
 }
 
 /** Undefined when the saved secret is unreadable. Never includes the key. */
@@ -220,6 +239,7 @@ export function openAiCompatibleVoiceServer(
       sttEndpoint: secret.sttBaseUrl ? normalizeOpenAiCompatibleBaseUrl(secret.sttBaseUrl) : "",
       ttsModel: secret.ttsModel,
       sttModel: secret.sttModel,
+      transcriptionVocabulary: secret.transcriptionVocabulary,
     };
   } catch {
     return undefined;
@@ -230,10 +250,14 @@ export function openAiCompatibleVoiceServer(
  * Any private address is allowed, so echo only a short, single-line error from the
  * server: enough for "model not found", too little to read another service through it.
  */
-function serverError(status: number, what: string, body: unknown, apiKey?: string): Error {
-  const raw = voiceErrorDetail(body);
-  const redacted = apiKey ? raw.replaceAll(apiKey, "[redacted]") : raw;
-  const short = redacted
+function serverError(
+  status: number,
+  what: string,
+  body: unknown,
+  ...privateValues: (string | undefined)[]
+): Error {
+  const secrets = privateValues.filter((value): value is string => Boolean(value));
+  const short = redactSecrets(voiceErrorDetail(body), secrets)
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ")
     .trim()
     .slice(0, MAX_SERVER_DETAIL_LENGTH);
@@ -328,7 +352,8 @@ function voiceInfo(id: string, name?: string): VoiceInfo {
       .slice(0, MAX_VOICE_LABEL_LENGTH);
     return { id, label: label || id };
   }
-  const [, lang, gender, base] = kokoro as unknown as [string, string, string, string];
+  const [, lang, gender, base] = kokoro;
+  if (!lang || !gender || !base) return { id, label: id };
   return {
     id,
     label: base.charAt(0).toUpperCase() + base.slice(1),
@@ -410,11 +435,33 @@ function endpoint(secret: OpenAiCompatibleVoiceSecret, path: string, baseUrl = s
  */
 export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
   private readonly fetch: typeof globalThis.fetch;
+  private readonly realtimeModel?: string;
+  readonly openRealtimeSession?: VoiceProvider["openRealtimeSession"];
 
-  constructor(options: { fetch?: typeof globalThis.fetch; allowPrivateEndpoint?: boolean } = {}) {
-    this.fetch = createOpenAiCompatibleFetch(options.fetch, undefined, {
-      allowPrivate: options.allowPrivateEndpoint,
-    });
+  constructor(options: VoiceProviderOptions & { fetch?: typeof globalThis.fetch } = {}) {
+    const policy = { allowPrivate: options.allowPrivateEndpoint };
+    this.fetch = createOpenAiCompatibleFetch(options.fetch, undefined, policy);
+    const model = options.realtimeModel;
+    if (model) {
+      this.realtimeModel = model;
+      this.openRealtimeSession = async (request, context) => {
+        const secret = parseOpenAiCompatibleVoiceSecret(request.apiKey);
+        const base = assertAllowedOpenAiCompatibleUrl(secret.baseUrl, policy);
+        const url = assertAllowedOpenAiCompatibleRequestUrl(loopbackOnHost(base).href, policy);
+        assertHttpsForKeyedOpenAiCompatibleUrl(url, secret.apiKey);
+        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+        url.pathname += "/realtime";
+        return openRealtimeAudioSession({ ...request, apiKey: secret.apiKey ?? "" }, context, {
+          providerName: PROVIDER_NAME,
+          url,
+          lookup: createOpenAiCompatibleLookup(url, undefined, policy),
+          model,
+          voice: request.voiceId,
+          transcriptionModel: secret.sttModel,
+          turnDetection: "server_vad",
+        });
+      };
+    }
   }
 
   describe(): AdapterDescriptor<VoiceCapabilities> {
@@ -422,7 +469,12 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
       id: OPENAI_COMPATIBLE_VOICE_PROVIDER_ID,
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { catalog: true, synthesize: true, transcribe: true },
+      capabilities: {
+        catalog: true,
+        synthesize: true,
+        transcribe: true,
+        realtime: Boolean(this.openRealtimeSession),
+      },
     };
   }
 
@@ -463,11 +515,18 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
     }
   }
 
-  async listVoices(apiKey: string, context: AdapterContext): Promise<VoiceInfo[]> {
+  async listVoices(
+    apiKey: string,
+    context: AdapterContext,
+    options?: Parameters<VoiceProvider["listVoices"]>[2],
+  ): Promise<VoiceInfo[]> {
     const secret = parseOpenAiCompatibleVoiceSecret(apiKey);
+    const model = options?.realtime ? this.realtimeModel : secret.ttsModel;
+    if (!model) return [];
+    const fallback = () => (options?.confirmedOnly ? [] : fallbackVoices(model));
     try {
       const res = await this.fetch(
-        `${endpoint(secret, "audio/voices")}?model=${encodeURIComponent(secret.ttsModel)}`,
+        `${endpoint(secret, "audio/voices")}?model=${encodeURIComponent(model)}`,
         {
           headers: headers(secret),
           signal: deadlineSignal(LIST_VOICES_DEADLINE_MS, context.signal),
@@ -475,15 +534,15 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
       );
       if (!res.ok) {
         await res.body?.cancel().catch(() => undefined);
-        return fallbackVoices(secret.ttsModel);
+        return fallback();
       }
       const voices = parseCompatibleVoiceList(await readVoiceJson(res));
-      return voices.length ? voices : fallbackVoices(secret.ttsModel);
+      return voices.length ? voices : fallback();
     } catch (error) {
       // A server that cannot list voices still speaks; a blocked address is a real error.
       if (context.signal.aborted || !(error instanceof Error) || !isNetworkError(error))
         throw error;
-      return fallbackVoices(secret.ttsModel);
+      return fallback();
     }
   }
 
@@ -551,6 +610,7 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
     form.set("response_format", "json");
     const language = voiceLanguageHint(request.language);
     if (language) form.set("language", language);
+    if (secret.transcriptionVocabulary) form.set("prompt", secret.transcriptionVocabulary);
     form.set(
       "file",
       new Blob([new Uint8Array(request.audio)], { type: request.mimeType || "audio/webm" }),
@@ -566,7 +626,13 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
     const raw = await readVoiceText(res);
     const type = mediaType(res);
     if (!res.ok) {
-      throw serverError(res.status, "transcribing", parseJson(raw), apiKey);
+      throw serverError(
+        res.status,
+        "transcribing",
+        parseJson(raw),
+        apiKey,
+        secret.transcriptionVocabulary,
+      );
     }
     if (type && type !== "text/plain" && type !== "application/json") {
       throw new Error(`${PROVIDER_NAME} did not return a transcript.`);
@@ -619,11 +685,12 @@ function mediaType(res: Response): string {
 }
 
 function isNetworkError(error: Error): boolean {
-  return error.name === "TypeError" || error.name === "AbortError" || error.name === "TimeoutError";
+  return error.name === "TypeError" || isAbortError(error) || isTimeoutError(error);
 }
 
 export const openAiCompatibleVoice: VoiceProviderDefinition = {
   customEndpoints: true,
+  customRealtime: true,
   validateConnection: ({ plaintext, baseUrl, ...connection }, { allowPrivateEndpoint }) => {
     serializeOpenAiCompatibleVoiceSecret(
       { ...connection, baseUrl: baseUrl ?? "", apiKey: plaintext },
@@ -634,10 +701,12 @@ export const openAiCompatibleVoice: VoiceProviderDefinition = {
   catalog: {
     name: "Self-hosted",
     description: "Any OpenAI-compatible speech server, like Kokoro or Whisper.",
+    serverEndpoint: true,
     transcribe: true,
+    transcriptionVocabulary: true,
     freeformVoice: true,
   },
   listed: ({ allowPrivateEndpoint }) =>
     allowPrivateEndpoint === true || openAiCompatAllowPublicHosts(),
-  create: ({ allowPrivateEndpoint }) => new OpenAiCompatibleVoiceProvider({ allowPrivateEndpoint }),
+  create: (options) => new OpenAiCompatibleVoiceProvider(options),
 };

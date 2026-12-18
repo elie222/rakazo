@@ -2,10 +2,10 @@ import type { ComputerRef } from "@rakazo/adapter-kit";
 import { encodeLoginSecret } from "@rakazo/contracts";
 import { installAuditEventStore } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { fakeAuditLog, fakeDatabase } from "../../secrets/bot-secrets.test-support.js";
 import { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakePrisma, fakeRuntime } from "./executor.test-support.js";
 
 const COMPUTER: ComputerRef = {
   id: "sandbox-1",
@@ -14,13 +14,11 @@ const COMPUTER: ComputerRef = {
   providerRef: "sandbox-1",
 };
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async () => null,
-  provisionComputer: async () => COMPUTER,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    provisionComputer: async () => COMPUTER,
+  }),
+);
 
 const USERNAME = "fake-user@example.test";
 const PASSWORD = "fake pass!word";
@@ -129,7 +127,7 @@ async function runAfterFill(
     // Ask: these cover loop guards and redaction, not what the approval model checks.
     userActionAutoReviewPreference: { findUnique: vi.fn(async () => ({ enabled: false })) },
     actionAutoReviewPreference: { findUnique: vi.fn(async () => ({ enabled: false })) },
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
     $transaction: vi.fn(async (write: (tx: unknown) => unknown) => write(prisma)),
     $queryRaw: vi.fn(async () => []),
@@ -263,21 +261,18 @@ async function runAfterFill(
     finalizeRun: vi.fn(async () => ({ continuationRunId: null })),
     pauseRunForTakeover: vi.fn(async () => false),
   };
-  const executor = createRunExecutor({
-    prisma: withEmptyModels(prisma),
-    deploymentModelKey: "fake-deployment-key",
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    sandbox,
-    secretStore,
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    artifacts: { get: vi.fn() },
-    events,
-    jobs: { enqueue: vi.fn(async () => undefined) },
-    notifications: { send: vi.fn(async () => undefined) },
-    secrets: [],
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+  const executor = createRunExecutor(
+    executorDeps({
+      prisma: fakePrisma(prisma),
+      deploymentModelKey: "fake-deployment-key",
+      runtime: fakeRuntime(runtimeRun),
+      sandbox,
+      secretStore,
+      artifacts: { get: vi.fn() },
+      events,
+      notifications: { send: vi.fn(async () => undefined) },
+    }),
+  );
 
   await executor.continueRun(run.id, "worker-1");
   const loginLoads = load.mock.calls.filter(([, recordId]) => recordId === "login-1").length;
@@ -470,17 +465,3 @@ describe("another bot's saved login on a Team Computer", () => {
     },
   );
 });
-
-/** Models the run reads but these tests do not care about behave as empty tables. */
-function withEmptyModels<T extends object>(prisma: T): T {
-  const empty = {
-    findMany: async () => [],
-    findFirst: async () => null,
-    findUnique: async () => null,
-    count: async () => 0,
-    updateMany: async () => ({ count: 0 }),
-  };
-  return new Proxy(prisma, {
-    get: (target, key) => (key in target ? target[key as keyof T] : empty),
-  });
-}

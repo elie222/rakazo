@@ -9,11 +9,14 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MeetingsDialog from "./meetings-dialog";
 
+const bot = {
+  id: "offline-bot",
+  name: "Notes",
+  spaceId: "space",
+  threadId: "current",
+  conversationMode: "shared",
+} as const;
 const { list } = vi.hoisted(() => ({ list: vi.fn() }));
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: String.raw }),
-}));
 vi.mock("../../../lib/query/query", () => ({
   useSpaceQueries: () => ({
     meetings: {
@@ -27,6 +30,7 @@ vi.mock("../../../lib/query/query", () => ({
   }),
   useSave: () => ({
     pending: false,
+    reset: vi.fn(),
     run: () => {
       throw new Error("Unexpected meeting action");
     },
@@ -44,16 +48,17 @@ vi.mock("@rakazo/ui-web", () => {
       variant?: string;
     }) => <button {...props} />,
     Dialog: Container,
+    SectionHeading: Container,
+    DialogClose: Container,
     DialogContent: Container,
     DialogHeader: Container,
     DialogTitle: Container,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
   };
 });
 vi.mock("./meeting-calendar", () => ({
-  MeetingCalendar: () => {
-    throw new Error("Unexpected calendar view");
-  },
+  MeetingCalendar: () => <div data-testid="calendar" />,
 }));
 vi.mock("./meeting-transcript", () => ({
   MeetingTranscript: ({ id }: { id: string }) => <output data-testid="transcript-id">{id}</output>,
@@ -105,13 +110,43 @@ afterEach(async () => {
   i18n.activate("en");
 });
 
+it.each(["provider", "space"])(
+  "explains missing %s setup alongside local recording",
+  async (setupRequired) => {
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("indexedDB", {});
+    vi.stubGlobal("navigator", {
+      locks: { request: vi.fn() },
+      mediaDevices: { getUserMedia: vi.fn() },
+    });
+    list.mockResolvedValue({ enabled: false, setupRequired, meetings: [] });
+    i18n.load("en", {});
+    i18n.activate("en");
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <MeetingsDialog bot={bot} showCalendar={false} onClose={vi.fn()} />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(flush);
+    expect(host.textContent).toContain("Record in-person meeting");
+    expect(host.textContent).toContain(
+      setupRequired === "space" ? "enable this Space" : "Google Meet",
+    );
+    expect(host.querySelector("a")?.href).toContain("self-host-meetings/#configure-a-deployment");
+    expect(host.querySelector('a[href$="#schedule-calendar-meetings"]')).not.toBeNull();
+    expect(host.querySelector("#meeting-link")).toBeNull();
+  },
+);
+
 it.each(["en", "fr"])("names transcripts using their platform and %s row date", async (locale) => {
   i18n.load(locale, {});
   i18n.activate(locale);
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <MeetingsDialog botId="offline-bot" showCalendar={false} onClose={vi.fn()} />
+        <MeetingsDialog bot={bot} showCalendar={false} onClose={vi.fn()} />
       </QueryClientProvider>,
     ),
   );
@@ -144,4 +179,27 @@ it.each(["en", "fr"])("names transcripts using their platform and %s row date", 
   await act(async () => buttons[1]?.click());
   expect(host.querySelector('[data-testid="transcript-id"]')?.textContent).toBe("second");
   expect(list).toHaveBeenCalledExactlyOnceWith({ botId: "offline-bot" });
+});
+
+it("discloses transcript sharing when a link is entered", async () => {
+  list.mockResolvedValue({ enabled: true, meetings: [] });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <MeetingsDialog bot={bot} showCalendar={false} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    ),
+  );
+  await act(flush);
+  const field = host.querySelector<HTMLInputElement>("#meeting-link")!;
+  expect(field.hasAttribute("aria-describedby")).toBe(false);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      field,
+      "https://meet.google.com/abc-defg-hij",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(field.getAttribute("aria-describedby")).toBe("meeting-capture-notice");
+  expect(host.querySelector("#meeting-capture-notice")?.textContent).toContain("transcript");
 });

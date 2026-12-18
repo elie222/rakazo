@@ -6,15 +6,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => `${text}${values[index - 1] ?? ""}${part}`),
-    i18n: { locale: "en" },
-  }),
-}));
-
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@rakazo/ui-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/ui-web")>()),
   Button: ({ children, ...props }: React.ComponentProps<"button">) => (
     <button type="button" {...props}>
       {children}
@@ -36,21 +29,20 @@ vi.mock("@rakazo/ui-web", () => ({
 }));
 
 vi.mock("./AccountSettingsOverlay", () => ({
-  ComputerSettingsPanel: () => null,
+  ComputerSettingsPanel: ({ children }: { children?: ReactNode }) => <>{children}</>,
   GeneralSettingsPanels: () => null,
-  UpdatesSettingsPanel: () => null,
 }));
 
 vi.mock("./UsageSettingsPanel", () => ({ UsageSettingsPanel: () => null }));
-const { memoryConfigs, memoryConfigChange, providerConfig, updaterStatus } = vi.hoisted(() => ({
-  memoryConfigs: [] as unknown[],
-  memoryConfigChange: { current: (_config: unknown) => {} },
-  providerConfig: vi.fn(async (_spaceId: string): Promise<unknown> => null),
+const { providerConfig, updaterStatus } = vi.hoisted(() => ({
+  providerConfig: vi.fn(async (_spaceId: string | null): Promise<unknown> => null),
   updaterStatus: vi.fn(async (): Promise<unknown> => ({ installKind: "compose" })),
 }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: { updater: { status: updaterStatus } },
-  createSpaceRpc: () => ({ memory: { providerConfig: () => providerConfig("") } }),
+  createSpaceRpc: (spaceId: string | null) => ({
+    memory: { providerConfig: () => providerConfig(spaceId) },
+  }),
   selectedSpaceId: () => null,
   rpcForSpace: (spaceId: string) => ({
     memory: { providerConfig: () => providerConfig(spaceId) },
@@ -58,19 +50,21 @@ vi.mock("../../lib/query/rpc", () => ({
 }));
 vi.mock("./BillingSettingsPanel", () => ({ BillingSettingsPanel: () => null }));
 vi.mock("./PaymentWalletSettingsPanel", () => ({ PaymentWalletSettingsPanel: () => null }));
-vi.mock("./MemorySettingsOverlay", () => ({
-  MemorySettingsOverlay: ({
-    config,
-    onConfigChange,
-  }: {
-    config: unknown;
-    onConfigChange: (config: unknown) => void;
-  }) => {
-    memoryConfigs.push(config);
-    memoryConfigChange.current = onConfigChange;
-    return null;
-  },
+vi.mock("./MemorySettingsOverlay", async () => {
+  const { useSpaceRpc } = await import("../../lib/query/space-rpc");
+  return {
+    MemorySettingsOverlay: () => {
+      void useSpaceRpc().memory.providerConfig();
+      return null;
+    },
+  };
+});
+vi.mock("../../components/spaces/SpaceMembersSettings", () => ({
+  SpaceMembersSettings: ({ space }: { space: { id: string } }) => (
+    <div data-testid="space-members">{space.id}</div>
+  ),
 }));
+vi.mock("./SpaceSettingOverrides", () => ({ SpaceSettingOverrides: () => null }));
 vi.mock("./SpaceSettingsPanel", () => ({
   SpaceSettingsPanel: ({
     space,
@@ -104,7 +98,6 @@ vi.mock("../../components/settings/ApprovalRulesSettings", () => ({
   ApprovalRulesSettings: recordScope("confirmations"),
 }));
 vi.mock("../../components/vault/VaultSettings", () => ({ VaultSettings: recordScope("vault") }));
-vi.mock("./LabsSettingsPanel", () => ({ LabsSettingsPanel: () => null }));
 vi.mock("./OrganizationSettingsPanel", () => ({
   OrganizationOptionsMenu: ({ onActivityLog }: { onActivityLog: () => void }) => (
     <button type="button" aria-label="Organization options" onClick={onActivityLog} />
@@ -123,18 +116,24 @@ vi.mock("./OrganizationSettingsPanel", () => ({
     </div>
   ),
 }));
-const { cloudComputerCount } = vi.hoisted(() => ({ cloudComputerCount: { current: 0 } }));
+const { cloudComputerSize, pairedPhones } = vi.hoisted(() => ({
+  cloudComputerSize: { current: false },
+  pairedPhones: { current: [] as { deviceId: string; name: string }[] },
+}));
 vi.mock("../../components/computers/CloudComputerSizes", () => ({
   CloudComputerSizes: () => <div data-testid="cloud-computers" />,
   useCloudComputers: () => ({
-    data: { computers: Array.from({ length: cloudComputerCount.current }) },
+    data: cloudComputerSize.current ? { savedSize: "standard" } : null,
     isError: false,
   }),
 }));
 vi.mock("../../components/computers/ComputerDeviceSettings", () => ({
   ComputerDeviceSettings: () => <div data-testid="computer-devices" />,
   useThisComputer: () => ({ thisComputer: null, plainHttp: false }),
-  userDevicesQuery: () => ({ queryKey: ["user:", "userDevices"], queryFn: async () => [] }),
+  userDevicesQuery: () => ({
+    queryKey: ["user:", "userDevices"],
+    queryFn: async () => ({ devices: [], phones: pairedPhones.current }),
+  }),
 }));
 vi.mock("../../components/computers/ComputersUnavailableHint", () => ({
   computersAreUnavailable: () => false,
@@ -161,9 +160,7 @@ async function render(props: Partial<React.ComponentProps<typeof SettingsOverlay
             onTimezoneChange={async () => undefined}
             labs={[]}
             labsAvailable={["board"]}
-            onLabsChange={async () => undefined}
-            memoryConfig={null}
-            onMemoryConfigChange={() => undefined}
+            onLabToggle={async () => undefined}
             onClose={() => undefined}
             section="general"
             onSectionChange={() => undefined}
@@ -194,32 +191,41 @@ function button(container: HTMLElement, label: string) {
   return match;
 }
 
-it("lists the spaces under General and opens the one picked", async () => {
+it("lists the spaces under Spaces and opens the one picked", async () => {
   const onOpenSpace = vi.fn();
-  const { container, cleanup } = await render({ spaces, onOpenSpace });
+  const { container, cleanup } = await render({ spaces, onOpenSpace, section: "spaces" });
   try {
     const list = container.querySelector('[data-testid="settings-spaces"]');
     expect(list?.textContent).toContain("Acme");
     expect(list?.textContent).toContain("Beta");
     await act(async () => button(container, "Manage Beta").click());
     expect(onOpenSpace).toHaveBeenCalledWith("space-b");
-    // Spaces live under General, not in the nav.
-    expect(container.querySelector('[data-testid="settings-nav-space"]')).toBeNull();
   } finally {
     await cleanup();
   }
 });
 
-it("lists no spaces when there is only one", async () => {
-  const { container, cleanup } = await render({ spaces: [acme], onOpenSpace: vi.fn() });
+it("lists a lone space by name and opens its own page", async () => {
+  const onOpenSpace = vi.fn();
+  const { container, cleanup } = await render({
+    space: acme,
+    spaces: [acme],
+    onOpenSpace,
+    section: "spaces",
+  });
   try {
-    expect(container.querySelector('[data-testid="settings-spaces"]')).toBeNull();
+    expect(container.querySelector('[data-testid="settings-spaces"]')?.textContent).toContain(
+      "Acme",
+    );
+    expect(container.querySelector('[data-testid="space-members"]')).toBeNull();
+    await act(async () => button(container, "Manage Acme").click());
+    expect(onOpenSpace).toHaveBeenCalledWith("space-a");
   } finally {
     await cleanup();
   }
 });
 
-it("titles a space's page with its name and leads back to General", async () => {
+it("titles a space's page with its name and leads back to Spaces", async () => {
   const onDeleteSpace = vi.fn(async () => undefined);
   const onSectionChange = vi.fn();
   const { container, cleanup } = await render({
@@ -232,13 +238,13 @@ it("titles a space's page with its name and leads back to General", async () => 
   try {
     expect(container.querySelector("h2")?.textContent).toBe("Acme");
     expect(
-      container.querySelector('[data-testid="settings-nav-general"]')?.getAttribute("aria-current"),
+      container.querySelector('[data-testid="settings-nav-spaces"]')?.getAttribute("aria-current"),
     ).toBe("page");
     const panel = container.querySelector<HTMLButtonElement>('[data-testid="space-settings"]');
     await act(async () => panel?.click());
     expect(onDeleteSpace).toHaveBeenCalledWith("space-a");
     await act(async () => button(container, "Back").click());
-    expect(onSectionChange).toHaveBeenCalledWith("general");
+    expect(onSectionChange).toHaveBeenCalledWith("spaces");
   } finally {
     await cleanup();
   }
@@ -293,28 +299,12 @@ it("edits the account's models, voice, confirmations, and vault", async () => {
   }
 });
 
-it("edits the memory of the space the app is showing, even after another space's page", async () => {
-  memoryConfigs.length = 0;
+it("reads account settings without naming the Space the app is showing", async () => {
   providerConfig.mockReset();
-  const shown = {
-    provider: "mem0",
-    settings: {},
-    defaultMemoryScope: "shared" as const,
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  };
-  const onMemoryConfigChange = vi.fn();
-  const { cleanup } = await render({
-    space: spaces[1],
-    spaces,
-    section: "memory",
-    memoryConfig: shown,
-    onMemoryConfigChange,
-  });
+  const { cleanup } = await render({ space: spaces[1], spaces, section: "memory" });
   try {
-    expect(memoryConfigs.at(-1)).toBe(shown);
-    await act(async () => memoryConfigChange.current(null));
-    expect(onMemoryConfigChange).toHaveBeenCalledWith(null);
-    expect(providerConfig).not.toHaveBeenCalled();
+    expect(providerConfig).toHaveBeenCalledWith(null);
+    expect(providerConfig).not.toHaveBeenCalledWith(spaces[1]!.id);
   } finally {
     await cleanup();
   }
@@ -390,7 +380,7 @@ it("says what a page is for only where its name does not", async () => {
   }
 });
 
-it("offers Computers once the Space has a cloud computer, with its sizes and paired computers", async () => {
+it("offers Computers once the account has a cloud computer, with its size and paired computers", async () => {
   const none = await render({ section: "computer" });
   try {
     expect(none.container.querySelector('[data-testid="settings-nav-computer"]')).toBeNull();
@@ -398,7 +388,7 @@ it("offers Computers once the Space has a cloud computer, with its sizes and pai
   } finally {
     await none.cleanup();
   }
-  cloudComputerCount.current = 1;
+  cloudComputerSize.current = true;
   const some = await render({ section: "computer" });
   try {
     expect(some.container.querySelector('[data-testid="settings-nav-computer"]')?.textContent).toBe(
@@ -407,8 +397,21 @@ it("offers Computers once the Space has a cloud computer, with its sizes and pai
     expect(some.container.querySelector('[data-testid="cloud-computers"]')).not.toBeNull();
     expect(some.container.querySelector('[data-testid="computer-devices"]')).not.toBeNull();
   } finally {
-    cloudComputerCount.current = 0;
+    cloudComputerSize.current = false;
     await some.cleanup();
+  }
+});
+
+it("offers Computers to an account whose only paired device is a phone", async () => {
+  pairedPhones.current = [{ deviceId: "phone-1", name: "Pixel 9" }];
+  const shown = await render({ section: "computer" });
+  try {
+    await vi.waitFor(() =>
+      expect(shown.container.querySelector('[data-testid="computer-devices"]')).not.toBeNull(),
+    );
+  } finally {
+    pairedPhones.current = [];
+    await shown.cleanup();
   }
 });
 
@@ -443,6 +446,57 @@ it("keeps the organization options in the page header, on the main Organization 
     );
     expect(page()).toBe("members");
     expect(options()).toBeNull();
+  } finally {
+    await cleanup();
+  }
+});
+
+it("finds a desktop shortcut from a different section and clears search on selection", async () => {
+  vi.stubGlobal("rakazoDesktop", { pointAskSettings: {} });
+  const onSectionChange = vi.fn();
+  const { container, cleanup } = await render({ section: "spaces", onSectionChange });
+  try {
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const nav = container.querySelector("nav")!;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    const search = (query: string) =>
+      act(async () => {
+        set.call(input, query);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await search("no-such-setting");
+    expect(nav.querySelector("button")).toBeNull();
+    await search("SHORTCUT");
+    expect(nav.querySelectorAll("button")).toHaveLength(1);
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onSectionChange).toHaveBeenCalledWith("general");
+    expect(input.value).toBe("");
+    expect(nav.querySelectorAll("button").length).toBeGreaterThan(1);
+  } finally {
+    await cleanup();
+  }
+});
+
+it("moves focus to the matching setting after its page mounts", async () => {
+  const onSectionChange = vi.fn();
+  const { container, rerender, cleanup } = await render({ section: "general", onSectionChange });
+  try {
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "kanban",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>("nav button")!.click());
+    expect(onSectionChange).toHaveBeenCalledWith("labs");
+    await rerender({ section: "labs" });
+    const toggle = container.querySelector('[data-testid="lab-board-toggle"]');
+    expect(toggle).not.toBeNull();
+    expect(document.activeElement).toBe(toggle);
   } finally {
     await cleanup();
   }

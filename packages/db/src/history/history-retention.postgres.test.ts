@@ -170,6 +170,20 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     expect(await seqs()).toEqual([0, 1]);
   });
 
+  it("prunes leftover old events even when no old messages remain in the chat", async () => {
+    // Reproduces an interrupted retention pass where old messages were already deleted while
+    // older events (seq 0, 1) remained ahead of recent messages and events (seq 2, 3).
+    await seed([90, 60, 5, 1], null);
+    await system.message.deleteMany({ where: { threadId, seq: { lt: 2 } } });
+    expect(await prune()).toBe(2);
+    expect(await seqs()).toEqual([2, 3]);
+    expect(
+      (await system.event.findMany({ where: { threadId }, orderBy: { seq: "asc" } })).map(
+        (event) => event.seq,
+      ),
+    ).toEqual([2, 3]);
+  });
+
   it("still recognizes a delivery whose message it deleted", async () => {
     await seed([90, 5], null);
     const clientNonce = "github:bot:delivery-digest";

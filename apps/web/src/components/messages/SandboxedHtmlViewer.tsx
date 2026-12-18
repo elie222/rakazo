@@ -1,4 +1,5 @@
 import { HTML_VIEWER_PATH } from "@rakazo/contracts/content-security-policy";
+import { PAGE_PREVIEW_SCROLL_MESSAGE, pagePreviewScrollGuard } from "@rakazo/core/page-viewer";
 import { useEffect, useRef, useState } from "react";
 import { useEventListener } from "../../lib/use-event-listener";
 
@@ -17,10 +18,17 @@ document.addEventListener("click", (event) => {
 document.addEventListener("submit", (event) => event.preventDefault(), true);
 </script>`;
 
-function previewDocument(html: string): string {
+function previewDocument(html: string, scrollable: boolean): string {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}">`;
   const referrer = `<meta name="referrer" content="no-referrer">`;
-  return `${meta}${referrer}${PREVIEW_GUARD}${html}`;
+  return `${meta}${referrer}${PREVIEW_GUARD}${scrollable ? pagePreviewScrollGuard(true) : ""}${html}`;
+}
+
+function sendPreviewScroll(frame: HTMLIFrameElement | null, top: number) {
+  frame?.contentWindow?.postMessage(
+    { type: PAGE_PREVIEW_SCROLL_MESSAGE, top: Math.max(0, top) },
+    "*",
+  );
 }
 
 /**
@@ -32,27 +40,46 @@ export function SandboxedHtmlViewer({
   html,
   title,
   className = "bg-white",
+  previewScrollTop,
   onFrameMessage,
+  onEscape,
 }: {
   html: string;
   title: string;
   className?: string;
+  /** For a Page card, scroll the rendered document to match the card's native scroll position. */
+  previewScrollTop?: number;
   /**
    * Messages the shown document sends up through the viewer shell; `answer` posts back down, and
    * `focused` says whether this frame holds the app's focus as the message arrives.
    */
   onFrameMessage?: (data: unknown, answer: (message: object) => void, focused: boolean) => void;
+  /** Called when the user presses an unhandled Escape while focus is inside the viewer frame. */
+  onEscape?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   // Every shell load starts empty, so each one gets the document again.
   const [loads, setLoads] = useState(0);
+  const scrollable = previewScrollTop !== undefined;
   useEffect(() => {
     // The sandboxed shell has an opaque origin, so there is no narrower target origin to name.
-    if (loads > 0) frame.current?.contentWindow?.postMessage(previewDocument(html), "*");
-  }, [loads, html]);
-  useEventListener(onFrameMessage ? window : null, "message", (event) => {
+    if (loads > 0)
+      frame.current?.contentWindow?.postMessage(previewDocument(html, scrollable), "*");
+  }, [loads, html, scrollable]);
+  useEffect(() => {
+    if (previewScrollTop !== undefined) sendPreviewScroll(frame.current, previewScrollTop);
+  }, [previewScrollTop]);
+  useEventListener(onFrameMessage || onEscape || scrollable ? window : null, "message", (event) => {
     // Only this viewer's own frame speaks for its document.
     if (event.source !== frame.current?.contentWindow) return;
+    if (event.data?.type === "rakazo-page:escape") {
+      if (onEscape && document.activeElement === frame.current) onEscape();
+      return;
+    }
+    // A newly mounted document may have missed the last scroll message during navigation.
+    if (previewScrollTop !== undefined && event.data?.type === "rakazo-page:height") {
+      sendPreviewScroll(frame.current, previewScrollTop);
+    }
     onFrameMessage?.(
       event.data,
       (message) => frame.current?.contentWindow?.postMessage(message, "*"),

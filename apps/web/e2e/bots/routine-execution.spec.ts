@@ -19,7 +19,7 @@ test(
     await completeOnboarding(page);
 
     await page.getByRole("button", { name: new RegExp(userName) }).click();
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     const settings = page.getByTestId("user-settings");
     await settings.getByTestId("ui-locale-select").click();
     await page.getByRole("option", { name: "한국어", exact: true }).click();
@@ -56,9 +56,9 @@ test("routine test-run completes and survives reload", async ({ page }, testInfo
   await openBotPanel(page);
   await expect(page.getByRole("button", { name: "Run now" })).toHaveCount(0);
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Daily verification");
+  await page.getByLabel("Name").fill("Daily verification");
   await page
-    .locator("label:has-text('Instruction') textarea")
+    .getByLabel("Instruction")
     .fill("write routine-run-now-ok into the durable task result");
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "On a schedule" }).hover();

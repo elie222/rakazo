@@ -1,6 +1,11 @@
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { WebSocketServer } from "ws";
 import { PRIVATE_MODEL_ENDPOINT_MESSAGE } from "../../../models/endpoints/openai-compatible-url.js";
+import { createVoiceProvider } from "../../../voice/voice-factory.js";
 import {
   DEFAULT_COMPATIBLE_STT_MODEL,
   DEFAULT_COMPATIBLE_TTS_MODEL,
@@ -52,6 +57,98 @@ function calledInit(fetchMock: ReturnType<typeof vi.fn>, call = 0) {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+it("keeps clip servers turn-based and rechecks private access before opening a live socket", async () => {
+  expect(new OpenAiCompatibleVoiceProvider().openRealtimeSession).toBeUndefined();
+  const live = new OpenAiCompatibleVoiceProvider({ realtimeModel: "local-live" });
+  await expect(
+    live.openRealtimeSession!(
+      { apiKey: keyed, instructions: "", tools: [], onEvent: vi.fn() },
+      ctx,
+    ),
+  ).rejects.toThrow(PRIVATE_MODEL_ENDPOINT_MESSAGE);
+});
+
+it("confirms bot voice overrides against the model that will speak", async () => {
+  const live = new OpenAiCompatibleVoiceProvider({
+    allowPrivateEndpoint: true,
+    realtimeModel: "local/live",
+    fetch: async (input) => {
+      const model = new URL(String(input)).searchParams.get("model");
+      return Response.json({ voices: [model === "local/live" ? "live-only" : "clip-only"] });
+    },
+  });
+  const ids = async (realtime: boolean) =>
+    (await live.listVoices(keyed, ctx, { realtime, confirmedOnly: true })).map((voice) => voice.id);
+  expect(await ids(false)).toEqual(["clip-only"]);
+  expect(await ids(true)).toEqual(["live-only"]);
+});
+
+it("streams audio through the main server with its own key and custom voice", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  try {
+    const apiKey = serializeAsOwner({
+      baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/speech/v1/`,
+      apiKey: "test-live-key",
+      sttBaseUrl: "https://other.example.test/v1",
+      sttApiKey: "test-recognition-key",
+      sttModel: "local-asr",
+    });
+    let path: string | undefined;
+    let authorization: string | undefined;
+    const received: unknown[] = [];
+    server.on("connection", (socket, request) => {
+      path = request.url;
+      authorization = request.headers.authorization;
+      socket.on("message", (raw) => {
+        const event = JSON.parse(raw.toString());
+        received.push(event);
+        if (event.type === "session.update")
+          socket.send(JSON.stringify({ type: "session.updated" }));
+        if (event.type === "input_audio_buffer.append")
+          socket.send(JSON.stringify({ type: "response.output_audio.delta", delta: "AwQ=" }));
+      });
+    });
+    const provider = createVoiceProvider("openai-compatible", {
+      allowPrivateEndpoint: true,
+      realtimeModel: "local/live",
+    });
+    const audio = deferred<string>();
+    const session = await provider.openRealtimeSession!(
+      {
+        apiKey,
+        voiceId: "custom-voice",
+        audioFormat: "pcm16_24k",
+        instructions: "Answer briefly.",
+        tools: [],
+        onEvent: (event) => {
+          if (event.type === "audio") audio.resolve(event.payload);
+        },
+      },
+      ctx,
+    );
+    session.appendAudio("AQI=");
+    expect(await audio.promise).toBe("AwQ=");
+    await session.close();
+    expect(path).toBe("/speech/v1/realtime?model=local%2Flive");
+    expect(authorization).toBe("Bearer test-live-key");
+    expect(received[0]).toMatchObject({
+      type: "session.update",
+      session: {
+        model: "local/live",
+        audio: {
+          input: { transcription: { model: "local-asr" }, turn_detection: { type: "server_vad" } },
+          output: { voice: "custom-voice", format: { type: "audio/pcm", rate: 24000 } },
+        },
+      },
+    });
+    expect(received[1]).toEqual({ type: "input_audio_buffer.append", audio: "AQI=" });
+  } finally {
+    for (const socket of server.clients) socket.terminate();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 describe("serializeOpenAiCompatibleVoiceSecret", () => {
@@ -172,6 +269,23 @@ describe("serializeOpenAiCompatibleVoiceSecret", () => {
       serializeAsOwner({ baseUrl: "http://192.168.1.20:8880", sttBaseUrl: "" }, split),
     );
     expect(backToMain.sttModel).toBe(DEFAULT_COMPATIBLE_STT_MODEL);
+  });
+
+  it("keeps vocabulary only for the same transcription server and lets the user clear it", () => {
+    const connection = {
+      baseUrl: "http://192.168.1.20:8880",
+      sttBaseUrl: "http://192.168.1.30:9000",
+    };
+    const saved = serializeAsOwner({ ...connection, transcriptionVocabulary: " Acme, Xyla " });
+    const savedHint = (value: string) =>
+      openAiCompatibleVoiceServer(value)?.transcriptionVocabulary;
+
+    expect(savedHint(saved)).toBe("Acme, Xyla");
+    expect(savedHint(serializeAsOwner(connection, saved))).toBe("Acme, Xyla");
+    expect(
+      savedHint(serializeAsOwner({ ...connection, transcriptionVocabulary: "" }, saved)),
+    ).toBeUndefined();
+    expect(savedHint(serializeAsOwner({ ...connection, sttBaseUrl: "" }, saved))).toBeUndefined();
   });
 
   it("keeps a transcription key when both servers use the same address", () => {
@@ -438,6 +552,7 @@ describe("OpenAiCompatibleVoiceProvider", () => {
     );
     const missing = vi.fn().mockResolvedValue(new Response("Not Found", { status: 404 }));
     const fallback = await provider(missing).listVoices(keyless, ctx);
+    expect(await provider(missing).listVoices(keyless, ctx, { confirmedOnly: true })).toEqual([]);
     expect(fallback[0]).toEqual({
       id: "af_heart",
       label: "Heart",
@@ -766,8 +881,28 @@ describe("OpenAiCompatibleVoiceProvider", () => {
     const form = calledInit(fetchMock).body as FormData;
     expect(form.get("model")).toBe(DEFAULT_COMPATIBLE_STT_MODEL);
     expect(form.get("response_format")).toBe("json");
+    expect(form.has("prompt")).toBe(false);
     expect(form.get("language")).toBe("en");
     expect((form.get("file") as File).name).toBe("speech.m4a");
+  });
+
+  it("redacts vocabulary and its embedded API key when echoed in a transcription error", async () => {
+    const apiKey = serializeAsOwner({
+      baseUrl: "http://192.168.1.20:8880",
+      apiKey: "example-key",
+      transcriptionVocabulary: "Acme, example-key, Xyla",
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ detail: 'Unsupported prompt "Acme, example-key, Xyla"' }, { status: 400 }),
+      );
+    await expect(
+      provider(fetchMock).transcribe(
+        { audio: new Uint8Array([1]), mimeType: "audio/webm", apiKey },
+        ctx,
+      ),
+    ).rejects.toThrow('Unsupported prompt "[redacted]"');
   });
 
   it("transcribes on the separate transcription server and speaks on the main one", async () => {
@@ -776,6 +911,7 @@ describe("OpenAiCompatibleVoiceProvider", () => {
       sttBaseUrl: "http://192.168.1.30:9000",
       apiKey: "main-test-key",
       sttApiKey: "stt-test-key",
+      transcriptionVocabulary: "Acme, Xyla",
     });
     const fetchMock = vi
       .fn()
@@ -790,6 +926,8 @@ describe("OpenAiCompatibleVoiceProvider", () => {
     await provider(fetchMock).synthesize({ text: "hi", voiceId: "af_heart", apiKey: split }, ctx);
     expect(calledUrl(fetchMock, 0)).toBe("http://192.168.1.30:9000/v1/audio/transcriptions");
     expect(calledInit(fetchMock, 0).headers).toEqual({ authorization: "Bearer stt-test-key" });
+    expect((calledInit(fetchMock, 0).body as FormData).get("prompt")).toBe("Acme, Xyla");
+    expect(JSON.parse(calledInit(fetchMock, 1).body as string)).not.toHaveProperty("prompt");
     expect(calledUrl(fetchMock, 1)).toBe("http://192.168.1.20:8880/v1/audio/speech");
     expect(calledInit(fetchMock, 1).headers).toMatchObject({
       authorization: "Bearer main-test-key",

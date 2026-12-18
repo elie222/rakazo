@@ -1,7 +1,7 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, ModelOAuthBegin } from "@rakazo/contracts";
 import type { StepperStep } from "@rakazo/ui-web";
-import { Button, buttonVariants, Input, Stepper } from "@rakazo/ui-web";
+import { Button, buttonVariants, FormActions, Input, Stepper } from "@rakazo/ui-web";
 import { ArrowUpRight, Check } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -24,6 +24,7 @@ export function SubscriptionSignInSteps({
   onPasteCodeChange,
   onSubmitCode,
   onPageOpened,
+  endAligned = false,
 }: {
   oauth: ModelOAuthBegin | null;
   setup: ModelCatalogEntry["signInSetup"];
@@ -40,6 +41,8 @@ export function SubscriptionSignInSteps({
   onPasteCodeChange: (code: string) => void;
   onSubmitCode: () => void;
   onPageOpened: () => void;
+  /** Puts the lone start button at the end of the row, as settings forms place their action. */
+  endAligned?: boolean;
 }) {
   const { t } = useLingui();
   const start = (
@@ -47,7 +50,7 @@ export function SubscriptionSignInSteps({
       {starting ? <Trans>Starting…</Trans> : startLabel}
     </Button>
   );
-  if (!oauth && !setup) return start;
+  if (!oauth && !setup) return endAligned ? <FormActions>{start}</FormActions> : start;
 
   const setupStep: StepperStep[] = setup
     ? [
@@ -56,15 +59,18 @@ export function SubscriptionSignInSteps({
           status: oauth ? "complete" : "current",
           title: setup.label,
           description: (
-            <a
-              href={setup.url}
-              target="_blank"
-              rel="noreferrer"
-              className={buttonVariants({ variant: "outline", className: "mt-2" })}
-            >
-              <Trans>Open settings</Trans>
-              <ArrowUpRight aria-hidden="true" />
-            </a>
+            <>
+              {setup.note ? <span className="block">{setup.note}</span> : null}
+              <a
+                href={setup.url}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ variant: "secondary", className: "mt-2" })}
+              >
+                <Trans>Open settings</Trans>
+                <ArrowUpRight aria-hidden="true" />
+              </a>
+            </>
           ),
         },
       ]
@@ -160,7 +166,7 @@ export function SubscriptionSignInSteps({
                 autoComplete="off"
                 spellCheck={false}
               />
-              <Button variant="outline" disabled={!pasteCode.trim()} onClick={onSubmitCode}>
+              <Button variant="secondary" disabled={!pasteCode.trim()} onClick={onSubmitCode}>
                 <Trans>Submit</Trans>
               </Button>
             </span>

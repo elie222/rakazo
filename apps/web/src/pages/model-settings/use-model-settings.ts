@@ -18,7 +18,9 @@ import {
   savedCompatibleModelIds,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
+import { modelDisconnectWarning } from "@rakazo/i18n/model-disconnect";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { toast } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
@@ -107,7 +109,6 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     setError,
     setHeaderRows,
     setModelId,
-    setNotice,
     setProvider,
     setThinkingLevel,
     thinkingLevel,
@@ -125,6 +126,8 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   const refreshRevisionRef = useRef(0);
   const selectionRevisionRef = useRef(0);
   const formRevisionRef = useRef(0);
+  // Bumped when the user leaves a form, so a save still running there reports no failure.
+  const leftFormRef = useRef(0);
   const selectedLabelRef = useRef<string | undefined>(undefined);
 
   const {
@@ -139,13 +142,19 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   } = useModelOAuthSignIn({
     onClearError: () => setError(null),
     onError: setError,
-    onFinished: async (_controller, credentialId) => {
+    onFinished: async (_controller, saved) => {
       // A new account's later saves update it rather than adding another.
-      setCredentialId(credentialId);
-      await refresh();
+      setCredentialId(saved.id);
+      // A new subscription can save a stronger model than the one the form showed.
+      await refresh({ modelId: saved.modelId });
       const started = oauthChoiceRef.current;
       oauthChoiceRef.current = null;
-      if (started) await started.intent?.onConnected?.({ ...started.choice, credentialId });
+      if (started)
+        await started.intent?.onConnected?.({
+          ...started.choice,
+          modelId: saved.modelId ?? started.choice.modelId,
+          credentialId: saved.id,
+        });
     },
   });
   const copyOAuthCode = (code: string) => {
@@ -162,19 +171,29 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   async function refresh({
     keepForm = false,
     reuse = false,
+    modelId: savedModelId,
   }: {
     keepForm?: boolean;
     reuse?: boolean;
+    modelId?: string;
   } = {}) {
     const refreshRevision = ++refreshRevisionRef.current;
     const selectionRevision = keepForm ? -1 : selectionRevisionRef.current;
+    if (!reuse) {
+      const filters = { queryKey: queries.models.forRole.key() };
+      await queryClient.cancelQueries(filters);
+      await queryClient.invalidateQueries(filters);
+    }
     const [nextCatalog, nextCredentials, nextMe] = await Promise.all([
       fetchFresh(queryClient, catalogQuery, { reuse }),
       fetchFresh(queryClient, credentialsQuery, { reuse }),
       fetchFresh(queryClient, meQuery, { reuse }),
     ]);
+    if (!reuse) {
+      void queryClient.invalidateQueries({ queryKey: queries.usage.limits.key() });
+    }
     if (refreshRevision !== refreshRevisionRef.current) return undefined;
-    applyLoaded(nextCatalog, nextCredentials, nextMe, selectionRevision);
+    applyLoaded(nextCatalog, nextCredentials, nextMe, selectionRevision, savedModelId);
     return nextCredentials;
   }
 
@@ -184,6 +203,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     nextCredentials: typeof credentials,
     nextMe: Me,
     selectionRevision: number,
+    savedModelId?: string,
   ) {
     const nextProvider =
       provider && nextCatalog.some((entry) => entry.provider === provider)
@@ -199,7 +219,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
       provider: nextProvider,
       credential: nextCredential,
       defaults: nextMe,
-      current: modelId,
+      current: savedModelId ?? modelId,
     });
     if (selectionRevision === selectionRevisionRef.current) {
       resetOpenAiCompatibleProbe();
@@ -263,13 +283,28 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     ? modelConnectionNames(selectedEntry, credential).connectionName
     : selectedProviderName;
   const disconnectName = selectedConnectionName;
+  // Read when the question opens. A failed read must not keep Disconnect disabled.
+  const disconnectPreview = useQuery({
+    ...queries.models.disconnectPreview.queryOptions({
+      input: { provider: credential?.provider ?? "", credentialId: credential?.id ?? "" },
+    }),
+    enabled: confirmDisconnect && Boolean(credential),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const disconnectPreviewLoading = confirmDisconnect && disconnectPreview.isFetching;
+  // A read that failed leaves the plain question, never a warning kept from an earlier one.
+  const disconnectWarning = modelDisconnectWarning(
+    disconnectPreview.isError ? null : (disconnectPreview.data ?? null),
+  );
   const hostCredentialSource = me?.hostCredentialSource ?? "";
   const currentEntry = catalog.find(
     (entry) => entry.provider === me?.defaultProvider && entry.id === me?.defaultModel,
   );
   // Space still bills the host while this provider matches; model id alone is not credentials.
   const usingServerCredentials = provider === me?.hostCredentialProvider;
-  const acceptsKey = selected?.auth !== "oauth";
+  const acceptsKey = selected?.auth !== "oauth" && selected?.auth !== "cli";
   const subscriptionSignIn = selected?.signIn !== undefined;
   // Effort levels for the staged catalog model — "off" stays out, matching the
   // per-bot Thinking picker.
@@ -363,12 +398,12 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     if (request.status === "incomplete") return;
     const { input, savingWithoutKey, activeModelId } = request;
     setError(null);
-    setNotice(null);
     setPending(settingsOnly ? "settings" : "connect");
     // Opening another connection while this saves leaves that form alone; field edits
     // in this form still adopt the connection the save creates.
     const form = formRevisionRef.current;
     const stillSelected = () => form === formRevisionRef.current;
+    const left = leftFormRef.current;
     try {
       const saved = await rpc.models.connect({ ...input, surface: analyticsSurface() });
       if (!stillSelected()) {
@@ -387,27 +422,30 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
           credentialId: saved?.id,
         });
       // A fresh connection speaks for itself through the Active model row.
-      if (isOpenAiCompatible || savingWithoutKey) setNotice(t`Saved.`);
+      if (isOpenAiCompatible || savingWithoutKey) toast.success(t`Saved`);
     } catch (err) {
-      if (stillSelected()) setError(connectionErrorText(err, t`Could not connect this provider`));
+      if (stillSelected() && left === leftFormRef.current)
+        setError(connectionErrorText(err, t`Could not connect this provider`));
     } finally {
       setPending(null);
     }
   }
 
   async function disconnectCredential() {
-    if (!selected || !credential) return;
+    if (!credential) return;
     cancelOAuthAttempt();
     setError(null);
-    setNotice(null);
     setPending("disconnect");
     try {
-      await rpc.models.disconnect({ provider: selected.provider, credentialId: credential.id });
+      await rpc.models.disconnect({
+        provider: selected?.provider ?? credential.provider,
+        credentialId: credential.id,
+      });
       setCredentialId(null);
       setApiKey("");
       setThinkingLevel(null);
       await refresh();
-      setNotice(t`Disconnected ${disconnectName}.`);
+      toast.success(t`Disconnected ${disconnectName}`);
     } catch (err) {
       setError(errorText(err, t`Could not disconnect this provider`));
     } finally {
@@ -422,7 +460,6 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
 
   function beginSelectedSubscriptionSignIn() {
     if (!selected) return;
-    setNotice(null);
     const intent = intentRef.current;
     oauthChoiceRef.current = {
       choice: { provider: selected.provider, modelId: selected.id },
@@ -442,9 +479,16 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     });
   }
 
+  /** Drops the form's failure as the user leaves it, including one a running save has yet to report. */
+  function leaveForm() {
+    leftFormRef.current += 1;
+    setError(null);
+  }
+
   return {
     ...form,
     intentRef,
+    leaveForm,
     refresh,
     savedHeaderEndpointMatches,
     acceptsKey,
@@ -466,6 +510,8 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     currentEntry,
     disconnectCredential,
     disconnectName,
+    disconnectPreviewLoading,
+    disconnectWarning,
     groups,
     handleClose,
     hostCredentialSource,

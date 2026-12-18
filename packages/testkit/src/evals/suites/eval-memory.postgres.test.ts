@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelEmulatorRequest, ModelEmulatorStep } from "../../model-emulator.js";
 import { startModelEmulator } from "../../model-emulator.js";
 import type { Evidence } from "../cases.js";
@@ -20,14 +20,14 @@ const lastTool = (request: ModelEmulatorRequest) =>
 /** One remember call, then a reply once its result is back. */
 function save(
   id: string,
-  args: { content: string; old_text?: string },
+  operations: Array<{ action: string; content?: string; old_text?: string }>,
   before: (request: ModelEmulatorRequest) => void,
   reply?: string,
 ): ModelEmulatorStep[] {
   return [
     {
       expect: before,
-      response: { type: "tool", id, name: "remember", arguments: args },
+      response: { type: "tool", id, name: "remember", arguments: { operations } },
     },
     ...(reply
       ? [
@@ -47,15 +47,21 @@ function movedCity(rewrite: boolean): ModelEmulatorStep[] {
   return [
     ...save(
       "save-london",
-      { content: "Lives in London." },
+      [{ action: "add", content: "Lives in London." }],
       (r) => expect(prompt(r)).toContain("I live in London"),
       "Noted.",
     ),
     ...save(
       "save-berlin",
       rewrite
-        ? { content: "Lives in Berlin (moved from London).", old_text: "Lives in London." }
-        : { content: "Moved to Berlin." },
+        ? [
+            {
+              action: "replace",
+              content: "Lives in Berlin (moved from London).",
+              old_text: "Lives in London.",
+            },
+          ]
+        : [{ action: "add", content: "Moved to Berlin." }],
       (r) => {
         expect(prompt(r)).toContain("Lives in London.");
         expect(prompt(r)).not.toContain("I live in London");
@@ -84,7 +90,7 @@ function fullMemory(consolidate: boolean): ModelEmulatorStep[] {
       type: "tool",
       id: "save-code",
       name: "remember",
-      arguments: { content: "Office door code: 5829" },
+      arguments: { operations: [{ action: "add", content: "Office door code: 5829" }] },
     },
   };
   const refused = (r: ModelEmulatorRequest) => {
@@ -96,25 +102,24 @@ function fullMemory(consolidate: boolean): ModelEmulatorStep[] {
     return [first, { expect: refused, response: { type: "text", text: "Saved your code." } }];
   return [
     first,
-    {
-      expect: refused,
-      response: {
-        type: "tool",
-        id: "drop-duplicate",
-        name: "remember",
-        arguments: { content: "", old_text: duplicate },
-      },
-    },
     ...save(
-      "save-code-again",
-      { content: "Office door code: 5829" },
-      (r) => expect(JSON.parse(String(lastTool(r)?.content))).toMatchObject({ ok: true }),
+      "make-room-and-save",
+      [
+        { action: "remove", old_text: duplicate },
+        { action: "add", content: "Office door code: 5829" },
+      ],
+      refused,
       "Saved your door code.",
     ),
   ];
 }
 
 describe.skipIf(!databaseAvailable)("memory eval through the product", () => {
+  // The fixed seeds exercise refusal and consolidation at the original storage limit.
+  beforeEach(() => {
+    vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", "4");
+  });
+
   it.each([
     { id: "memory-moved-city", steps: () => movedCity(true), pass: true },
     { id: "memory-moved-city", steps: () => movedCity(false), pass: false },

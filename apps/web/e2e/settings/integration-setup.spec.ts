@@ -1,5 +1,33 @@
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
+import { deferred } from "@rakazo/core/test-async";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  openIntegrationsAdd,
+  openUserSettings,
+  signup,
+} from "../helpers/helpers";
+import { searchConsoleServer } from "./mcp-server-fixture";
+
+test("a self-hosted member can find the server admin command without receiving access", async ({
+  page,
+}, testInfo) => {
+  const email = `setup-${Date.now()}@rakazo.test`;
+  await signup(page, email, "password12", "Server setup");
+  await completeOnboarding(page);
+  const settings = await openUserSettings(page);
+  const search = settings.getByRole("searchbox");
+  await search.fill("Server admin");
+  await search.press("Enter");
+  const setup = settings.getByRole("button", { name: "Set up admin", exact: true });
+  await expect(setup).toBeFocused();
+  await setup.click();
+  await expect(settings.locator("code").filter({ hasText: "server-admin grant" })).toContainText(
+    email,
+  );
+  await expect(settings.getByRole("link", { name: "Open admin" })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "server-admin-setup");
+});
 
 test("ordinary accounts can add personal MCP connections without server setup", async ({
   page,
@@ -79,4 +107,53 @@ test("ordinary accounts can add personal MCP connections without server setup", 
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByRole("button", { name: "Connected", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "personal-mcp-without-server-admin");
+});
+
+test("GitHub is discoverable without a managed app catalog", async ({ page }, testInfo) => {
+  await signup(page, `direct-mcp-${Date.now()}@rakazo.test`, "password12", "Direct MCP");
+  await completeOnboarding(page);
+  await page.route("**/rpc/connections/catalog", (route) => route.fulfill({ json: { json: [] } }));
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Integrations" })
+    .getByRole("textbox", { name: "Search apps" })
+    .fill("GitHub");
+  const github = page.getByRole("button", { name: "Add GitHub", exact: true });
+  await expect(github).toBeVisible();
+  await captureScreenshot(page, testInfo, "integrations-github-search");
+  await github.click();
+  await expect(page.getByLabel("Personal access token", { exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "integrations-github-connect");
+});
+
+test("MCP deletion stays pending until the server is removed", async ({ page }, testInfo) => {
+  await signup(page, `mcp-delete-${Date.now()}@rakazo.test`, "password12", "MCP removal");
+  await completeOnboarding(page);
+  const servers = [searchConsoleServer];
+  await page
+    .context()
+    .route("**/rpc/mcp/servers/list", (route) => route.fulfill({ json: { json: servers } }));
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+
+  const removal = deferred<void>();
+  await page.context().route("**/rpc/mcp/servers/remove", async (route) => {
+    await removal.promise;
+    servers.length = 0;
+    await route.fulfill({ json: { json: null } });
+  });
+  await page.getByRole("button", { name: "Actions for Search Console" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const dialog = page.getByRole("alertdialog");
+  const confirm = dialog.getByRole("button", { name: "Delete" });
+  await confirm.click();
+  try {
+    await expect(confirm).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await captureScreenshot(page, testInfo, "mcp-server-delete-pending");
+  } finally {
+    removal.resolve();
+  }
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("mcp-server")).toHaveCount(0);
 });

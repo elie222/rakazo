@@ -6,18 +6,35 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { routineHomeThreadId } from "./routine-thread.js";
 import { stableStringify } from "./routine-watch.js";
 
-export type RoutineNoticeDeps = { prisma: PrismaClient; events: ThreadEvents };
+export type RoutineNoticeDeps = { prisma: PrismaClient; events: Pick<ThreadEvents, "notify"> };
 
-export type RoutineNoticeInput = {
+type RoutineNoticeTarget = {
   spaceId: string;
-  /** The routine's chat; without one the bot's own chat is used. */
+  userId: string;
+  memberUserId: string | null;
   threadId: string | null | undefined;
   botId: string;
+};
+
+export type RoutineNoticeInput = RoutineNoticeTarget & {
   change: RoutineEventChange;
   name: string;
+  /** The saved routine's state, which decides whether its row can show the bot's webhook key. */
+  routine?: { webhookEnabled: boolean; active: boolean };
 };
+
+export function routineNoticeTarget({
+  spaceId,
+  botId,
+  threadId,
+  userId,
+  memberUserId,
+}: RoutineNoticeTarget): RoutineNoticeTarget {
+  return { spaceId, botId, threadId, userId, memberUserId };
+}
 
 /** What an edit means for the chat: an on/off flip reads as enabled or disabled. */
 export function routineEditChange(
@@ -41,11 +58,14 @@ const EDITABLE_FIELDS = [
   "githubEnabled",
   "messageProvider",
   "emailSenders",
+  "eventFilters",
+  "spaceEvents",
   "modelProvider",
   "modelId",
   "thinkingLevel",
   "watch",
   "nextRunAt",
+  "endsAt",
 ] as const;
 
 const comparable = (value: unknown) =>
@@ -59,19 +79,24 @@ export function routineEdited(
   return EDITABLE_FIELDS.some((key) => comparable(before[key]) !== comparable(after[key]));
 }
 
-/** The bot's own chat, for a routine saved without one. */
-async function botThreadId(prisma: PrismaClient, botId: string): Promise<string | undefined> {
+/** A live routine a webhook starts, on a bot that already holds a key to show. */
+async function offersWebhookKey(prisma: PrismaClient, input: RoutineNoticeInput) {
+  if (!input.routine?.webhookEnabled || !input.routine.active) return false;
+  if (input.change === "deleted" || input.change === "disabled") return false;
   const bot = await prisma.bot.findUnique({
-    where: { id: botId },
-    select: { thread: { select: { id: true } } },
+    where: { id: input.botId },
+    select: { webhookSecretId: true },
   });
-  return bot?.thread?.id;
+  return Boolean(bot?.webhookSecretId);
 }
 
 /**
  * The small row a routine change leaves in its chat: a system message with one `routine_event`
- * block holding the routine's name and what happened, never the prompt or schedule. A system
- * message is not unread, and the block has no text, so the model never sees it. Never throws: the change is already saved, so a failure is only logged.
+ * block holding the routine's name and what happened, never the prompt or schedule. A live
+ * routine a webhook starts is flagged, so its creator can read the key back from the row; the
+ * key itself never enters the message. A system message is not unread, and the block has no
+ * text, so the model never sees it. Never throws: the change is already saved, so a failure is
+ * only logged.
  */
 export async function postRoutineNotice(
   deps: RoutineNoticeDeps,
@@ -81,10 +106,20 @@ export async function postRoutineNotice(
 }
 
 async function writeRoutineNotice(deps: RoutineNoticeDeps, input: RoutineNoticeInput) {
-  const threadId = input.threadId ?? (await botThreadId(deps.prisma, input.botId));
+  const threadId =
+    input.threadId ??
+    (await routineHomeThreadId(deps.prisma, { ...input, threadId: null }, input.botId));
   if (!threadId) return;
   const name = input.name.slice(0, 200);
-  const blocks = [{ kind: "routine_event" as const, change: input.change, name }];
+  const showsWebhook = await offersWebhookKey(deps.prisma, input);
+  const blocks = [
+    {
+      kind: "routine_event" as const,
+      change: input.change,
+      name,
+      ...(showsWebhook ? { webhook: true as const } : {}),
+    },
+  ];
   const seq = await deps.prisma.$transaction(async (tx) => {
     const message = await createThreadMessageInTransaction(tx, {
       threadId,
@@ -101,5 +136,5 @@ async function writeRoutineNotice(deps: RoutineNoticeDeps, input: RoutineNoticeI
     });
     return event.seq;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  await bestEffort("routine notice notify", deps.events.notify(threadId, seq));
+  await deps.events.notify(threadId, seq);
 }

@@ -4,6 +4,7 @@ import {
   TICKET_TITLE_MAX_LENGTH,
 } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import {
   commentTicket,
   createTicket,
@@ -56,6 +57,7 @@ function ticket(overrides: Record<string, unknown> = {}) {
     createdAt: NOW,
     updatedAt: NOW,
     completedAt: null,
+    archivedAt: null,
     ...overrides,
   };
 }
@@ -74,7 +76,7 @@ describe("ticket tools", () => {
     });
 
     expect(findMany).toHaveBeenCalledWith({
-      where: { spaceId: "ws", boardId: "board-1", status: "doing" },
+      where: { spaceId: "ws", boardId: "board-1", archivedAt: null, status: "doing" },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 51,
     });
@@ -91,7 +93,7 @@ describe("ticket tools", () => {
 
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { spaceId: "ws", boardId: "board-1", status: { not: "closed" } },
+        where: { spaceId: "ws", boardId: "board-1", archivedAt: null, status: { not: "closed" } },
         take: 51,
       }),
     );
@@ -111,6 +113,22 @@ describe("ticket tools", () => {
 
     const listed = (result as { tickets: { description: string }[] }).tickets[0]!;
     expect(listed.description).toBe(`${"x".repeat(198)}…`);
+  });
+
+  it("can list archived tickets regardless of whether their status is closed", async () => {
+    const findMany = vi.fn(async () => [ticket({ status: "closed", archivedAt: NOW })]);
+    const prisma = { ...boardSpace(), ticket: { findMany } };
+
+    await expect(
+      listBoardTickets({ prisma } as never, { spaceId: "ws", archived: true }),
+    ).resolves.toEqual({
+      tickets: [expect.objectContaining({ status: "closed", archivedAt: NOW.toISOString() })],
+    });
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { spaceId: "ws", boardId: "board-1", archivedAt: { not: null } },
+      }),
+    );
   });
 
   it("pages older tickets with a cursor and rejects a bad one", async () => {
@@ -143,6 +161,7 @@ describe("ticket tools", () => {
       where: {
         spaceId: "ws",
         boardId: "board-1",
+        archivedAt: null,
         status: { not: "closed" },
         OR: [
           { createdAt: { lt: rows[49]!.createdAt } },
@@ -159,10 +178,147 @@ describe("ticket tools", () => {
     });
     expect(invalid).toEqual({ error: "cursor is invalid." });
   });
+
+  it("returns compact rows for scanning and omits board, space, and creator detail fields", async () => {
+    const findMany = vi.fn(async () => [
+      ticket({
+        id: "t1",
+        number: 1,
+        title: "Ship release",
+        description: "Short note",
+        priority: "high",
+        createdByBotId: "bot-creator",
+        createdByUserId: "user-1",
+        completedAt: NOW,
+      }),
+    ]);
+    const prisma = { ...boardSpace(), ticket: { findMany } };
+
+    const result = await listBoardTickets({ prisma } as never, { spaceId: "ws" });
+
+    expect(result).toEqual({
+      tickets: [
+        {
+          id: "t1",
+          ref: "RAK-1",
+          title: "Ship release",
+          description: "Short note",
+          status: "todo",
+          priority: "high",
+          assigneeBotId: "bot-1",
+          updatedAt: NOW.toISOString(),
+        },
+      ],
+    });
+  });
+
+  it("keeps every page within the tool result limit and walks all tickets via nextCursor", async () => {
+    const allRows = Array.from({ length: 60 }, (_, index) =>
+      ticket({
+        id: `cma_ticket_${String(index).padStart(14, "0")}`,
+        boardId: "cma_board_000000000000001",
+        spaceId: "cma_space_000000000000001",
+        number: index + 1,
+        title: `Ticket ${index + 1}: ${'"'.repeat(40)}`,
+        description: `${'"'.repeat(180)} detail ${index + 1}`,
+        assigneeBotId: "cma_bot_00000000000000001",
+        createdByBotId: "cma_bot_00000000000000002",
+        createdByUserId: "cma_user_0000000000000001",
+        createdAt: new Date(NOW.getTime() - index * 1000),
+        updatedAt: new Date(NOW.getTime() - index * 1000),
+      }),
+    );
+    const findMany = vi.fn(
+      async (query: {
+        where: { OR?: [{ createdAt: { lt: Date } }, { createdAt: Date; id: { lt: string } }] };
+        take: number;
+      }) => {
+        const filtered = query.where.OR
+          ? allRows.filter((row) => {
+              const cursorTime = query.where.OR![0].createdAt.lt.getTime();
+              const cursorId = query.where.OR![1].id.lt;
+              return (
+                row.createdAt.getTime() < cursorTime ||
+                (row.createdAt.getTime() === cursorTime && row.id < cursorId)
+              );
+            })
+          : allRows;
+        return filtered.slice(0, query.take);
+      },
+    );
+    const prisma = { ...boardSpace(), ticket: { findMany } };
+
+    const seenIds: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = (await listBoardTickets({ prisma } as never, {
+        spaceId: "ws",
+        cursor,
+      })) as { tickets: { id: string }[]; nextCursor?: string };
+      expect(JSON.stringify(page).length).toBeLessThanOrEqual(TOOL_RESULT_TEXT_LIMIT);
+      expect(page.tickets.length).toBeGreaterThan(0);
+      seenIds.push(...page.tickets.map((item) => item.id));
+      cursor = page.nextCursor;
+      pages += 1;
+    } while (cursor && pages <= 20);
+
+    expect(cursor).toBeUndefined();
+    expect(pages).toBeGreaterThan(2);
+    expect(seenIds).toEqual(allRows.map((row) => row.id));
+  });
+
+  it("shortens oversized legacy titles without splitting emojis so pages stay within budget", async () => {
+    const oversizedTitle = `${"x".repeat(TICKET_TITLE_MAX_LENGTH - 2)}😀tail`;
+    const findMany = vi.fn(async () => [
+      ticket({ id: "t1", number: 1, title: oversizedTitle }),
+      ticket({ id: "t2", number: 2, title: "Next", createdAt: new Date(NOW.getTime() - 1000) }),
+    ]);
+    const prisma = { ...boardSpace(), ticket: { findMany } };
+
+    const result = (await listBoardTickets({ prisma } as never, { spaceId: "ws" })) as {
+      tickets: { title: string }[];
+    };
+
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(TOOL_RESULT_TEXT_LIMIT);
+    expect(result.tickets[0]?.title).toBe(`${"x".repeat(TICKET_TITLE_MAX_LENGTH - 2)}…`);
+    expect(result.tickets).toHaveLength(2);
+  });
+
+  it("falls back to ticket id as ref when an imported board prefix exceeds the tool result limit", async () => {
+    const oversizedBoard = board({ ticketPrefix: "A".repeat(TOOL_RESULT_TEXT_LIMIT) });
+    const rows = Array.from({ length: 52 }, (_, index) =>
+      ticket({
+        id: `t${String(index).padStart(2, "0")}`,
+        number: index + 1,
+        title: `Ticket ${index + 1}`,
+        createdAt: new Date(NOW.getTime() - index * 1000),
+      }),
+    );
+    const prisma = {
+      ...boardSpace(),
+      board: {
+        ...boardSpace().board,
+        findUnique: vi.fn(async () => oversizedBoard),
+      },
+      ticket: { findMany: vi.fn(async () => rows.slice(0, 51)) },
+    };
+
+    const result = (await listBoardTickets({ prisma } as never, { spaceId: "ws" })) as {
+      tickets: { id: string; ref: string }[];
+      nextCursor?: string;
+    };
+
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(TOOL_RESULT_TEXT_LIMIT);
+    expect(result.tickets).toHaveLength(50);
+    expect(result.tickets[0]).toMatchObject({ id: "t00", ref: "t00" });
+    expect(result.tickets[49]).toMatchObject({ id: "t49", ref: "t49" });
+    expect(result.nextCursor).toEqual(expect.any(String));
+  });
 });
 
-function mutationDeps() {
-  let current = ticket();
+function mutationDeps(initial = ticket()) {
+  let current = initial;
   const changes = vi.fn(async (_change: { wakeAssignee: boolean }) => {});
   const tx = {
     board: { update: vi.fn(async () => ({ nextNumber: 2 })) },
@@ -205,6 +361,47 @@ function mutationDeps() {
 }
 
 describe("ticket mutations", () => {
+  it("archives and restores a ticket without changing its status or reference", async () => {
+    const { deps } = mutationDeps();
+    const input = { spaceId: "ws", userId: "user-1", id: "t1" };
+    const archived = await updateTicket(deps, { ...input, archived: true });
+    expect(archived).toHaveProperty("ticket.archivedAt", expect.any(String));
+    await expect(updateTicket(deps, { ...input, archived: false })).resolves.toEqual({
+      ticket: expect.objectContaining({ ref: "RAK-1", status: "todo", archivedAt: null }),
+    });
+  });
+
+  it("wakes the existing assignee once when an archived ticket is restored", async () => {
+    const { deps, changes } = mutationDeps(ticket({ archivedAt: NOW }));
+    const restore = { spaceId: "ws", userId: "user-1", id: "t1", archived: false };
+
+    await updateTicket(deps, restore);
+    await updateTicket(deps, restore);
+
+    expect(changes).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ assigneeBotId: "bot-1", wakeAssignee: true }),
+    );
+    expect(changes).toHaveBeenNthCalledWith(2, expect.objectContaining({ wakeAssignee: false }));
+  });
+
+  it("restores another member's archived ticket without waking that member's bot", async () => {
+    const s = mutationDeps(ticket({ archivedAt: NOW }));
+    s.prisma.bot.findFirst.mockResolvedValue(null as never);
+
+    await expect(
+      updateTicket(s.deps, { spaceId: "ws", userId: "user-2", id: "t1", archived: false }),
+    ).resolves.toEqual({ ticket: expect.objectContaining({ archivedAt: null }) });
+
+    expect(s.prisma.bot.findFirst).toHaveBeenCalledWith({
+      where: { id: "bot-1", spaceId: "ws", userId: "user-2", archivedAt: null },
+      select: { id: true },
+    });
+    expect(s.changes).toHaveBeenCalledWith(
+      expect.objectContaining({ assigneeBotId: "bot-1", wakeAssignee: false }),
+    );
+  });
+
   it.each([
     ["create", "title", TICKET_TITLE_MAX_LENGTH],
     ["create", "description", TICKET_DESCRIPTION_MAX_LENGTH],

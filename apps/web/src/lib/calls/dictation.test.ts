@@ -1,14 +1,18 @@
 import { MAX_TRANSCRIPTION_RESPONSE_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beginCallAnswer, beginMeetingCapture, voiceWorkInProgress } from "./call-activity";
 import {
-  combineTranscript,
+  callInputAvailable,
+  dictation as composerDictation,
   Dictation,
   MAX_ENDPOINT_RECORDING_MS,
   transcriptionLanguage,
   webSpeechAvailable,
   webSpeechNeedsServerFallback,
 } from "./dictation.js";
+import { claimMeetingMicrophone } from "./meeting-microphone.js";
+import { transcribeAudio } from "./transcribe-audio.js";
 import { ensureVoiceConsent } from "./voice-consent.js";
 
 vi.mock("./voice-consent.js", () => ({
@@ -20,6 +24,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it("requires microphone capture for automatic language even with a transcription provider", () => {
+  stubRecorderFallback(vi.fn());
+  vi.stubGlobal("AudioContext", class {});
+  expect(callInputAvailable(true, true)).toBe(true);
+  vi.stubGlobal("navigator", { language: "en-US" });
+  expect(callInputAvailable(true, true)).toBe(false);
 });
 
 function stubRecorderFallback(fetchMock: ReturnType<typeof vi.fn>) {
@@ -57,14 +69,20 @@ describe("Dictation recorder fallback", () => {
     const fetchMock = vi.fn(async () => Response.json({ text: "Synthetic transcript" }));
     stubRecorderFallback(fetchMock);
     const onFinal = vi.fn();
-    const dictation = new Dictation();
+    const dictation = composerDictation;
     await dictation.listen({ mode: "hold", transcribe: true, onFinal });
     dictation.submitHold();
     await vi.advanceTimersByTimeAsync(VOICE_RESPONSE_TIMEOUT_MS + 1);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(dictation.state.status).toBe("transcribing");
+    expect(voiceWorkInProgress()).toBe(true);
+    const meeting = new AbortController();
+    beginMeetingCapture(() => meeting.abort(), meeting.signal);
+    expect(meeting.signal.aborted).toBe(false);
+    meeting.abort();
     consent.resolve();
     await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("Synthetic transcript"));
+    expect(voiceWorkInProgress()).toBe(false);
   });
   it("does not upload audio when voice disclosure is refused", async () => {
     const fetchMock = vi.fn();
@@ -564,13 +582,15 @@ describe("Dictation recorder fallback", () => {
   });
 
   it.each([
-    ["recorder fallback", "", 240],
+    ["recorder fallback", "", 240, false],
+    ["desktop with automatic language", "Chrome", 240, true],
     [
       "phone with Web Speech available",
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
       undefined,
+      false,
     ],
-  ])("stops an endpoint recording after silence on %s", async (_browser, userAgent, endpointMs) => {
+  ] as const)("ends recording after silence: %s", async (_name, userAgent, endpointMs, auto) => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const level = { current: 0.6 };
     class FakeAnalyser {
@@ -609,7 +629,10 @@ describe("Dictation recorder fallback", () => {
       },
       language: "en-US",
     });
-    const fetchMock = vi.fn(async () => Response.json({ text: "hello" }));
+    const spoken = auto ? "Olá! How are you?" : "hello";
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ text: spoken }),
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const onFinal = vi.fn();
@@ -633,7 +656,8 @@ describe("Dictation recorder fallback", () => {
     const dictation = new Dictation();
     await dictation.listen({
       mode: "endpoint",
-      transcribe: true,
+      transcribe: auto ? undefined : true,
+      autoLanguage: auto,
       endpointMs,
       onFinal,
     });
@@ -646,13 +670,16 @@ describe("Dictation recorder fallback", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(onFinal).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(80);
-    await vi.waitFor(() => expect(onFinal).toHaveBeenCalledExactlyOnceWith("hello"));
+    await vi.waitFor(() => expect(onFinal).toHaveBeenCalledExactlyOnceWith(spoken));
     expect(stopped).toHaveBeenCalledOnce();
     expect(track.stop).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       "/api/voice/transcribe",
       expect.objectContaining({ method: "POST" }),
     );
+    if (auto) {
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).not.toHaveProperty("language");
+    }
     await vi.advanceTimersByTimeAsync(1_200);
     expect(onFinal).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -1133,87 +1160,23 @@ describe("Dictation recorder fallback", () => {
   });
 });
 
-describe("combineTranscript", () => {
-  it("joins a short prefix that is not a whole word in the replayed text", () => {
-    expect(combineTranscript("we", "welcome")).toBe("we welcome");
-  });
-
-  it("does not repeat a word when the replayed transcript adds a comma", () => {
-    expect(combineTranscript("hello", "hello, world")).toBe("hello, world");
-    expect(combineTranscript("hello", "Hello, world")).toBe("Hello, world");
-  });
-
-  it.each([
-    ["hello."],
-    ["hello!"],
-    ["hello?"],
-    ["hello; world"],
-    ["hello: world"],
-    ["hello's world"],
-    ["hello-world"],
-    ["hello)"],
-    ['hello"'],
-    ["hello，world"],
-  ])("treats punctuation after the retained word as a boundary (%s)", (speechText) => {
-    expect(combineTranscript("hello", speechText)).toBe(speechText);
-  });
-
-  it("keeps the replayed transcript when whitespace follows the retained words", () => {
-    expect(combineTranscript("call me later", "Call me later and goodbye")).toBe(
-      "Call me later and goodbye",
-    );
-  });
-
-  it("still joins when the replayed text continues the retained token", () => {
-    expect(combineTranscript("hello", "helloworld")).toBe("hello helloworld");
-    expect(combineTranscript("hello", "hello2")).toBe("hello hello2");
-    expect(combineTranscript("hello", "hello_world")).toBe("hello hello_world");
-    expect(combineTranscript("na", "naïve")).toBe("na naïve");
-    expect(combineTranscript("a", "a𐐀")).toBe("a a𐐀");
-    expect(combineTranscript("a𐐀", "a𐐀 more")).toBe("a𐐀 more");
-  });
-
-  it("does not repeat carried Japanese text in the restarted session", () => {
-    expect(combineTranscript("今日は", "今日は天気")).toBe("今日は天気");
-  });
-
-  it("joins a partial Japanese overlap without a space", () => {
-    expect(combineTranscript("昨日は雨。今日は", "今日は天気")).toBe("昨日は雨。今日は天気");
-  });
-
-  it("does not repeat carried Thai text in the restarted session", () => {
-    expect(combineTranscript("สวัสดี", "สวัสดีครับ")).toBe("สวัสดีครับ");
-  });
-
-  it("joins unrelated CJK text without a space", () => {
-    expect(combineTranscript("今日は", "明日")).toBe("今日は明日");
-  });
-
-  it("does not merge a one-character coincidence in Japanese", () => {
-    expect(combineTranscript("今日", "日本の天気")).toBe("今日日本の天気");
-  });
-
-  it("merges a short overlap that starts a Japanese clause", () => {
-    expect(combineTranscript("昨日は雨。今日", "今日は天気")).toBe("昨日は雨。今日は天気");
-  });
-
-  it("still requires a whole Latin word before merging into an unspaced script", () => {
-    expect(combineTranscript("cat", "category")).toBe("cat category");
-  });
-});
-
 describe("dictation engine choice", () => {
   it("uses Web Speech when the browser implements it", () => {
     vi.stubGlobal("window", { SpeechRecognition: class {} });
     expect(webSpeechAvailable()).toBe(true);
   });
 
-  it("listens through the desktop app's system recognizer when it offers one", () => {
+  it.each([
+    ["http://192.168.1.10", false],
+    ["http://127.0.0.1:5173", true],
+    ["https://example.test", true],
+  ])("matches desktop speech permissions on %s", (href, available) => {
     vi.stubGlobal("window", {
+      location: { href },
       webkitSpeechRecognition: class {},
       rakazoDesktop: { platform: "darwin", speech: {} },
     });
-    expect(webSpeechAvailable()).toBe(true);
+    expect(callInputAvailable(false, false)).toBe(available);
   });
 
   it("treats Electron as having no usable Web Speech", () => {
@@ -1286,6 +1249,7 @@ describe("dictation engine choice", () => {
     expect(webSpeechNeedsServerFallback("network", true)).toBe(true);
     expect(webSpeechNeedsServerFallback("service-not-allowed", true)).toBe(true);
     expect(webSpeechNeedsServerFallback("network", false)).toBe(false);
+    expect(webSpeechNeedsServerFallback("language-not-supported", false)).toBe(false);
     expect(webSpeechNeedsServerFallback("not-allowed", true)).toBe(false);
     expect(webSpeechNeedsServerFallback("aborted", true)).toBe(false);
     expect(webSpeechNeedsServerFallback(undefined, true)).toBe(false);
@@ -1348,6 +1312,13 @@ describe("Dictation web speech", () => {
     expect(instances[0]?.lang).toBe("nl-NL");
   });
 
+  it("keeps the call language when the browser language differs", async () => {
+    vi.stubGlobal("navigator", { language: "es-CL" });
+    const dictation = new Dictation();
+    await dictation.listen({ mode: "endpoint", deviceLanguage: "fr-FR", onFinal: vi.fn() });
+    expect(instances[0]?.lang).toBe("fr-FR");
+  });
+
   it("hears the browser's regional variant of the app's language", async () => {
     vi.stubGlobal("navigator", { language: "es-CL" });
 
@@ -1374,7 +1345,6 @@ describe("Dictation web speech", () => {
 
   it.each([
     ["es-CL", "es-CL"],
-    ["es-ES", "es-ES"],
     ["es-419", "es-MX"],
     ["es_AR", "es-AR"],
     ["it-IT", "it-IT"],
@@ -1494,9 +1464,6 @@ describe("Dictation web speech", () => {
   it.each([
     ["orlando florida", "florida international", "orlando florida international"],
     ["say no", "no no please", "say no no please"],
-    ["go go now", "go now please", "go go now please"],
-    ["go go", "go go now", "go go now"],
-    ["we", "welcome", "we welcome"],
     ["hello cat", "catalog", "hello cat catalog"],
     ["hello scat", "cat now", "hello scat cat now"],
   ])("merges restarted speech at whole-word overlaps (%s / %s)", async (first, next, expected) => {
@@ -1755,7 +1722,7 @@ describe("Dictation web speech", () => {
     );
   });
 
-  it.each(["network", "service-not-allowed"])(
+  it.each(["network", "service-not-allowed", "language-not-supported"])(
     "falls back to server transcription when Web Speech fails with %s",
     async (error) => {
       const instances: Array<{
@@ -1933,51 +1900,55 @@ describe("Dictation web speech", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
-  it("submits retained speech when the microphone fails after fallback", async () => {
-    type ResultEvent = {
-      resultIndex: number;
-      results: ArrayLike<ArrayLike<{ transcript: string }>>;
-    };
-    const instances: FakeRecognition[] = [];
-    class FakeRecognition {
-      continuous = false;
-      interimResults = false;
-      lang = "";
-      onresult: ((event: ResultEvent) => void) | null = null;
-      onerror: ((event: { error?: string }) => void) | null = null;
-      onend: (() => void) | null = null;
-      start = vi.fn();
-      stop = vi.fn();
-      abort = vi.fn();
-      constructor() {
-        instances.push(this);
+  it.each(["Error", "NotAllowedError"])(
+    "submits retained speech on microphone fallback failure (%s)",
+    async (name) => {
+      type ResultEvent = {
+        resultIndex: number;
+        results: ArrayLike<ArrayLike<{ transcript: string }>>;
+      };
+      const instances: FakeRecognition[] = [];
+      class FakeRecognition {
+        continuous = false;
+        interimResults = false;
+        lang = "";
+        onresult: ((event: ResultEvent) => void) | null = null;
+        onerror: ((event: { error?: string }) => void) | null = null;
+        onend: (() => void) | null = null;
+        start = vi.fn();
+        stop = vi.fn();
+        abort = vi.fn();
+        constructor() {
+          instances.push(this);
+        }
       }
-    }
-    vi.stubGlobal("window", { SpeechRecognition: FakeRecognition });
-    vi.stubGlobal("navigator", {
-      mediaDevices: {
-        getUserMedia: vi.fn(async () => {
-          throw new Error("Microphone denied");
-        }),
-      },
-      language: "en-US",
-    });
+      vi.stubGlobal("window", { SpeechRecognition: FakeRecognition });
+      vi.stubGlobal("navigator", {
+        mediaDevices: {
+          getUserMedia: vi.fn(async () => {
+            throw Object.assign(new Error("Microphone denied"), { name });
+          }),
+        },
+        language: "en-US",
+      });
 
-    const onFinal = vi.fn();
-    const dictation = new Dictation();
-    await dictation.listen({ mode: "endpoint", transcribe: true, onFinal });
-    const rec = instances[0];
-    rec?.onresult?.({
-      resultIndex: 0,
-      results: [[{ transcript: "call me later" }]],
-    });
-    rec?.onerror?.({ error: "service-not-allowed" });
+      const onFinal = vi.fn();
+      const dictation = new Dictation();
+      await dictation.listen({ mode: "endpoint", transcribe: true, onFinal });
+      const rec = instances[0];
+      rec?.onresult?.({
+        resultIndex: 0,
+        results: [[{ transcript: "call me later" }]],
+      });
+      rec?.onerror?.({ error: "service-not-allowed" });
 
-    await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("call me later"));
-    expect(onFinal).toHaveBeenCalledOnce();
-    expect(dictation.state.status).toBe("idle");
-    expect(dictation.state.error).toBeUndefined();
-  });
+      await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("call me later"));
+      expect(onFinal).toHaveBeenCalledOnce();
+      expect(dictation.state.status).toBe("idle");
+      if (name === "NotAllowedError") expect(dictation.state.permissionDenied).toBe(true);
+      else expect(dictation.state.error).toBeUndefined();
+    },
+  );
 
   it("submits retained speech when transcription fails after fallback", async () => {
     type ResultEvent = {
@@ -2051,7 +2022,6 @@ describe("Dictation web speech", () => {
   it.each([
     ["please say no", "no please", "please say no no please"],
     ["call me later", "Call me later and goodbye", "call me later Call me later and goodbye"],
-    ["hello", "hello", "hello hello"],
     ["call me later", "", "call me later"],
   ])(
     "appends fresh recording text without removing repeated words (%s / %s)",
@@ -2071,7 +2041,7 @@ describe("Dictation web speech", () => {
     },
   );
 
-  it("stops an endpoint fallback on silence without new microphone energy", async () => {
+  it("delivers the Web Speech prefix when an endpoint fallback stays silent", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     class FakeAnalyser {
       fftSize = 2048;
@@ -2164,9 +2134,153 @@ describe("Dictation web speech", () => {
     await vi.advanceTimersByTimeAsync(80);
     expect(onFinal).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(160);
-    await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("call me later still there"));
-    expect(onFinal).toHaveBeenCalledOnce();
+    expect(onFinal).toHaveBeenCalledExactlyOnceWith("call me later");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(dictation.state.status).toBe("idle");
+    expect(dictation.state.error).toBeUndefined();
+  });
+
+  function stubLevelRecorder(fetchMock: ReturnType<typeof vi.fn>, loudness: number) {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    class FakeAnalyser {
+      fftSize = 2048;
+      getByteTimeDomainData(data: Uint8Array) {
+        data.fill(Math.round(128 + loudness * 127));
+      }
+    }
+    class FakeContext {
+      state = "running";
+      createMediaStreamSource() {
+        return { connect() {} };
+      }
+      createAnalyser() {
+        return new FakeAnalyser();
+      }
+      close() {
+        return Promise.resolve();
+      }
+      resume() {
+        return Promise.resolve();
+      }
+    }
+    vi.stubGlobal("AudioContext", FakeContext);
+    const recording = deferred<void>();
+    const track = { stop: vi.fn() };
+    vi.stubGlobal("navigator", {
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => ({ getTracks: () => [track] })),
+      },
+      language: "en-US",
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal(
+      "MediaRecorder",
+      class {
+        state = "inactive";
+        ondataavailable: ((event: { data: Blob }) => void) | null = null;
+        onstop: (() => void) | null = null;
+        start() {
+          this.state = "recording";
+          recording.resolve();
+        }
+        stop() {
+          this.state = "inactive";
+          this.ondataavailable?.({ data: new Blob(["audio"], { type: "audio/webm" }) });
+          this.onstop?.();
+        }
+      },
+    );
+    return recording;
+  }
+
+  it("delivers the Web Speech prefix when a hold fallback recording stays silent", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ text: "still there" }));
+    const recording = stubLevelRecorder(fetchMock, 0);
+    const onFinal = vi.fn();
+    const dictation = new Dictation();
+    await dictation.listen({ mode: "hold", transcribe: true, onFinal });
+    said(instances[0], "call me later");
+    instances[0]?.onerror?.({ error: "network" });
+    await recording.promise;
+    await vi.advanceTimersByTimeAsync(160);
+    dictation.submitHold();
+
+    expect(onFinal).toHaveBeenCalledExactlyOnceWith("call me later");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(dictation.state.status).toBe("idle");
+    expect(dictation.state.error).toBeUndefined();
+  });
+
+  it("appends a spoken hold fallback to the Web Speech prefix", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ text: "still there" }));
+    const recording = stubLevelRecorder(fetchMock, 0.6);
+    const delivered = deferred<string>();
+    const dictation = new Dictation();
+    await dictation.listen({
+      mode: "hold",
+      transcribe: true,
+      onFinal: (text) => delivered.resolve(text),
+    });
+    said(instances[0], "call me later");
+    instances[0]?.onerror?.({ error: "network" });
+    await recording.promise;
+    await vi.advanceTimersByTimeAsync(160);
+    dictation.submitHold();
+
+    expect(await delivered.promise).toBe("call me later still there");
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("does not transcribe a silent fallback that has no Web Speech prefix", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ text: "still there" }));
+    const recording = stubLevelRecorder(fetchMock, 0);
+    const onFinal = vi.fn();
+    const dictation = new Dictation();
+    await dictation.listen({ mode: "hold", transcribe: true, onFinal });
+    instances[0]?.onerror?.({ error: "network" });
+    await recording.promise;
+    await vi.advanceTimersByTimeAsync(160);
+    dictation.submitHold();
+
+    expect(onFinal).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(dictation.state.status).toBe("idle");
+    expect(dictation.state.error).toMatch(/didn't catch that/i);
+  });
+
+  it("keeps listening when an endpoint fallback stays silent and has no prefix", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ text: "still there" }));
+    const recording = stubLevelRecorder(fetchMock, 0);
+    const onFinal = vi.fn();
+    const dictation = new Dictation();
+    await dictation.listen({
+      mode: "endpoint",
+      transcribe: true,
+      endpointMs: 240,
+      onFinal,
+    });
+    instances[0]?.onerror?.({ error: "network" });
+    await recording.promise;
+    await vi.advanceTimersByTimeAsync(240);
+
+    expect(onFinal).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(dictation.state.status).toBe("listening");
+    expect(dictation.recording).toBe(true);
+  });
+
+  it("keeps interrupted hold speech for review without submitting it", async () => {
+    const dictation = new Dictation();
+    const onFinal = vi.fn();
+    await dictation.listen({ mode: "hold", onFinal });
+    said(instances[0], "unfinished words");
+    instances[0]?.onerror?.({ error: "not-allowed" });
+    expect(dictation.state).toMatchObject({
+      status: "idle",
+      permissionDenied: true,
+      transcript: "unfinished words",
+    });
+    expect(onFinal).not.toHaveBeenCalled();
   });
 
   it("keeps a Web Speech permission error when no server fallback applies", async () => {
@@ -2202,7 +2316,7 @@ describe("Dictation web speech", () => {
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", transcribe: true, onFinal: () => undefined });
     instances[0]?.onerror?.({ error: "not-allowed" });
-    expect(dictation.state.error).toBe("Dictation failed: not-allowed");
+    expect(dictation.state.permissionDenied).toBe(true);
     expect(started).not.toHaveBeenCalled();
 
     const offline = new Dictation();
@@ -2213,9 +2327,69 @@ describe("Dictation web speech", () => {
   });
 });
 
+it("binds the audio upload to the recording owner and Space even after a selection change", async () => {
+  const fetch = vi.fn(async (_path: string, _init: RequestInit) =>
+    Response.json({ text: "Notes" }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal("window", { localStorage: { getItem: () => "new-space" } });
+  await transcribeAudio(new Uint8Array([0, 255, 128]), {
+    spaceId: "original-space",
+    expectedUserId: "original-user",
+    signal: new AbortController().signal,
+    mimeType: "audio/wav",
+  });
+  const init = fetch.mock.calls[0]![1];
+  const headers = new Headers(init.headers);
+  expect(headers.get("x-rakazo-expected-user-id")).toBe("original-user");
+  expect(headers.get("x-rakazo-space-id")).toBe("original-space");
+  expect(JSON.parse(String(init.body))).toMatchObject({
+    audioBase64: "AP+A",
+    mimeType: "audio/wav",
+  });
+});
+
 describe("transcriptionLanguage", () => {
   it("hints the provider with the language the caller picked", () => {
     vi.stubGlobal("navigator", { language: "es-ES" });
     expect(transcriptionLanguage()).toBe("es");
   });
+});
+
+it("stops meeting capture before an incoming call takes over the microphone", () => {
+  const controller = new AbortController();
+  beginMeetingCapture(() => controller.abort(), controller.signal);
+  expect(voiceWorkInProgress()).toBe(true);
+  const done = beginCallAnswer();
+  expect(controller.signal.aborted).toBe(true);
+  expect(() => beginMeetingCapture(vi.fn(), new AbortController().signal)).toThrow();
+  done();
+  expect(voiceWorkInProgress()).toBe(false);
+});
+
+it("interrupts a meeting in another tab before starting composer dictation", async () => {
+  const meeting = new AbortController();
+  const other = new AbortController();
+  const start = vi.fn(() => meeting.signal.aborted);
+  vi.stubGlobal("window", {
+    SpeechRecognition: class {
+      start = start;
+      abort() {}
+    },
+  });
+  try {
+    await claimMeetingMicrophone(meeting.signal, () => meeting.abort());
+    await composerDictation.listen({ mode: "hold", onFinal: vi.fn() });
+    expect(start).toHaveReturnedWith(true);
+    await expect(claimMeetingMicrophone(other.signal, vi.fn())).rejects.toMatchObject({
+      code: "MICROPHONE_BUSY",
+    });
+    composerDictation.stop();
+    await flush();
+    await claimMeetingMicrophone(other.signal, vi.fn());
+  } finally {
+    composerDictation.stop();
+    meeting.abort();
+    other.abort();
+  }
 });

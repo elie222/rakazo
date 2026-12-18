@@ -1,0 +1,163 @@
+name: PR metadata
+
+# Only a default-branch workflow can publish the verdict. Never load artifacts or code from the request.
+on:
+  workflow_run:
+    workflows: [PR metadata request]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  # A report-only rerun must never evict a queued edit from the first-attempt group.
+  group: pr-metadata-${{ github.run_attempt }}-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.display_title }}
+
+env:
+  PR_HEAD: ${{ github.event.workflow_run.head_sha }}
+  METADATA: "[.head.sha, .base.ref, .title, .body]"
+
+jobs:
+  identify:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: read
+    outputs:
+      number: ${{ steps.pull.outputs.number }}
+    steps:
+      - id: pull
+        env: &request
+          GH_TOKEN: ${{ github.token }}
+          REQUEST: ${{ github.event.workflow_run.display_title }}
+          REQUEST_PATH: ${{ github.event.workflow_run.path }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.id }}
+          HEAD_REF: ${{ github.event.workflow_run.head_branch }}
+        run: &identify |
+          # GitHub can append the source ref to the workflow path.
+          [[ "${REQUEST_PATH%%@*}" == ".github/workflows/pr-metadata-request.yml" ]] || exit 0
+          # The title is only a hint, including for forks where pull_requests can be empty.
+          [[ "$REQUEST" =~ ^PR\ metadata\ request\ #([1-9][0-9]*)$ ]]
+          number=${BASH_REMATCH[1]}
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$number" > "$RUNNER_TEMP/pr.json"
+          if jq -e '.state == "open" and .head.sha == env.PR_HEAD and .head.ref == env.HEAD_REF
+            and (.head.repo.id | tostring) == env.HEAD_REPO' "$RUNNER_TEMP/pr.json" > /dev/null; then
+            echo "number=$number" >> "$GITHUB_OUTPUT"
+            echo "PR_NUMBER=$number" >> "$GITHUB_ENV"
+          fi
+
+  pending:
+    needs: identify
+    if: needs.identify.outputs.number != '' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      statuses: write
+    env:
+      PR_NUMBER: ${{ needs.identify.outputs.number }}
+      STATE: pending
+    steps:
+      - &publish
+        name: Publish metadata status
+        if: ${{ always() && env.PR_NUMBER != '' && env.STALE != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$PR_HEAD" \
+            -f description="PR metadata ${METADATA_HASH:-$STATE}" \
+            -f context="PR metadata #$PR_NUMBER" -f state="$STATE" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  check:
+    needs: identify
+    if: needs.identify.outputs.number != ''
+    env:
+      PR_NUMBER: ${{ needs.identify.outputs.number }}
+    outputs:
+      digest: ${{ steps.metadata.outputs.digest }}
+      base: ${{ steps.validate.outputs.base }}
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # Reruns retain the original event SHA. Refresh trusted code, never the PR checkout.
+          ref: refs/heads/${{ github.event.repository.default_branch }}
+          # Private repositories need the read-only checkout token for the merge ref fetch.
+          persist-credentials: ${{ github.event.repository.private }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Read current metadata, including edits since the original event
+        id: metadata
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
+          digest=$(jq -ce "$METADATA" "$RUNNER_TEMP/pr.json" | sha256sum)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          test "$(jq -r .head.sha "$RUNNER_TEMP/pr.json")" = "$PR_HEAD"
+      - id: validate
+        run: |
+          git fetch --no-tags --depth=2 origin "refs/pull/$PR_NUMBER/merge"
+          test "$(git rev-parse FETCH_HEAD^2)" = "$PR_HEAD"
+          BASE_SHA="$(git rev-parse FETCH_HEAD^1)"
+          # Apply the trusted default-branch policy to the actual target's diff and allowances.
+          echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
+          test "$BASE_SHA" = "$(jq -r .base.sha "$RUNNER_TEMP/pr.json")"
+          export BASE_SHA
+          PR_TITLE="$(jq -r .title "$RUNNER_TEMP/pr.json")"
+          PR_BODY="$(jq -r '.body // ""' "$RUNNER_TEMP/pr.json")"
+          PR_AUTHOR_TYPE="$(jq -er .user.type "$RUNNER_TEMP/pr.json")"
+          export PR_TITLE PR_BODY PR_AUTHOR_TYPE
+          node scripts/checks/pr-metadata.mjs FETCH_HEAD
+
+  report:
+    needs: [identify, pending, check]
+    # A rerun can only report a checked digest. Failed lookups have no freshness proof.
+    if: >-
+      always() &&
+      (github.run_attempt == 1 || needs.check.outputs.digest != '') &&
+      (needs.identify.result == 'failure' || needs.identify.outputs.number != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      statuses: write
+      pull-requests: read
+    env:
+      PR_NUMBER: ${{ needs.identify.outputs.number }}
+      STATE: error
+    steps:
+      # A timed-out lookup has no outputs. Revalidate the association before posting an error.
+      - name: Recover the PR for a failed lookup
+        if: needs.identify.result == 'failure'
+        env: *request
+        run: *identify
+      # A report-only rerun must not replace a verdict for newer text on the same head.
+      - name: Verify the checked metadata is current
+        if: ${{ always() && needs.check.outputs.digest != '' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.check.result == 'success' && 'success' || 'failure' }}
+          CHECKED: ${{ needs.check.outputs.digest }}
+          BASE_SHA: ${{ needs.check.outputs.base }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/current.json"
+          current=$(jq -ce "$METADATA" "$RUNNER_TEMP/current.json" | sha256sum)
+          base=$(jq -er '.base.sha | select(type == "string" and length > 0)' "$RUNNER_TEMP/current.json")
+          if [[ "$current" != "$CHECKED" ]]; then
+            echo "STALE=true" >> "$GITHUB_ENV"
+          elif [[ -n "$BASE_SHA" && "$BASE_SHA" != "$base" ]]; then
+            echo "::error::The base advanced during validation. Rerun the workflow."
+            exit 1
+          else
+            echo "METADATA_HASH=${CHECKED%% *}" >> "$GITHUB_ENV"
+            echo "STATE=$RESULT" >> "$GITHUB_ENV"
+          fi
+      - *publish

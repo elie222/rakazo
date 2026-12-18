@@ -71,6 +71,7 @@ vi.mock("../api/api", () => ({
   captureApiRequestContext: async (spaceId: string) => ({ headers: { space: spaceId } }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("expo-router", () => {
   // The same object on every render, as the app's navigation is.
   const navigation = { setOptions: (options: unknown) => state.setOptions(options) };
@@ -455,6 +456,9 @@ beforeEach(() => {
     }
     if (proc === "spaces/list") return { spaces: state.spaces };
     if (proc === "spaceSettings/overrides") return state.overrides;
+    // A deployment that names no credential provider.
+    if (proc === "credentialProviders/status")
+      return { available: false, origins: [], connections: [] };
     throw new Error(`Unexpected RPC: ${proc}`);
   });
   container = document.createElement("div");
@@ -504,6 +508,27 @@ it("filters by kind only once there are two kinds, and searches only a long list
   await act(async () => button("Variables")!.click());
   expect(rows()).toEqual(["netbird-key: $NETBIRD_KEY"]);
   expect(container.querySelector('input[aria-label="Search"]')).not.toBeNull();
+});
+
+it("keeps the search box while a search is active, after the list gets short", async () => {
+  state.credentials = Array.from({ length: 8 }, (_, index) =>
+    credential({ name: `key-${index}`, title: `Key ${index}` }),
+  );
+  await render();
+  const search = () => container.querySelector<HTMLInputElement>('input[aria-label="Search"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search(),
+      "Key 7",
+    );
+    search()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(rows()).toEqual(["Key 7: API key · api.github.com"]);
+
+  await act(async () => button("Remove", menu("Key 7"))!.click());
+  await act(async () => alertButton("Remove").onPress?.());
+  expect(rows()).toEqual([]);
+  expect(search()?.value).toBe("Key 7");
 });
 
 it("edits a Space's own vault through that Space", async () => {
@@ -893,7 +918,13 @@ it("shows an error when removing fails and keeps the item", async () => {
 });
 
 it("offers a retry when the vault fails to load", async () => {
-  state.rpc.mockRejectedValueOnce(new Error("offline"));
+  // Only the list fails, once: the screen also reads its credential providers.
+  const answer = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation(async (proc: string, input: Record<string, unknown>) => {
+    if (proc !== "vault/list") return answer(proc, input);
+    state.rpc.mockImplementation(answer);
+    throw new Error("offline");
+  });
   await render();
   expect(rows()).toEqual([]);
 

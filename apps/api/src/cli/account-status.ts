@@ -7,6 +7,7 @@ import {
   MeetingCalendarService,
   meetingCalendarScope,
   PostgresRealtimeFanout,
+  PrismaMeetingCalendarAccounts,
   PrismaPushTokenStore,
   UserDevices,
   unwrapEnvFromKeyManager,
@@ -20,7 +21,6 @@ import {
   installSecurityEventStore,
   runAsSystem,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import { setAccountActive } from "../account/account-status.js";
 import { loadEnv } from "../env.js";
 
@@ -60,7 +60,14 @@ try {
   } else {
     const active = action === "reactivate";
     const events = createThreadEvents(prisma, realtime);
-    const provider = active ? undefined : (await configuredMeetingProviders()).calendar;
+    const provider = active
+      ? undefined
+      : (
+          await configuredMeetingProviders(
+            process.env,
+            new PrismaMeetingCalendarAccounts(prisma, env.encryptionKey),
+          )
+        ).calendar;
     const meetingCalendar =
       provider &&
       new MeetingCalendarService({
@@ -81,6 +88,7 @@ try {
     const outcome = await setAccountActive(
       {
         prisma,
+        jobs,
         pushTokens: new PrismaPushTokenStore(prisma, env.encryptionKey),
         devices: {
           prisma,
@@ -94,10 +102,7 @@ try {
         // Without the API's computers and jobs: open chats hear of it now, and screens and
         // waiting follow-ups are picked up by lease expiry and the job reconciler.
         afterDeparture: async (_actor, departure) => {
-          for (const { threadId, seq } of departure.events)
-            await events.notify(threadId, seq).catch((error) => {
-              getLogger().error("space departure realtime notification", error);
-            });
+          for (const { threadId, seq } of departure.events) await events.notify(threadId, seq);
         },
       },
       user.id,

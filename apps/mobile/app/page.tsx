@@ -1,19 +1,38 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { PageDetail } from "@rakazo/contracts";
-import { pageCopyRequest, pageCopyResult, pageLinkRequest, pageReplyText } from "@rakazo/core";
+import { pageOffersRoutine } from "@rakazo/contracts";
+import {
+  pageAskAnswer,
+  pageAskRequest,
+  pageCopyRequest,
+  pageCopyResult,
+  pageLinkRequest,
+  pageReplyText,
+  pageRoutineActionRequest,
+  pageSourceAnswer,
+  pageSourceRequest,
+  pageStateRequest,
+} from "@rakazo/core";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
-import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { currentApiBase } from "../lib/api/api";
+import { useTopBarInset } from "../lib/layout/floating-header";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
+import { askPageBot } from "../lib/pages/page-ask";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
+import { usePageRoutineAction } from "../lib/pages/page-routine-action";
+import { createPageSourceReader } from "../lib/pages/page-source";
+import { usePageStateSaver } from "../lib/pages/page-state";
+import { openWidgetSpace, usePageWidgetAction } from "../lib/pages/page-widget";
 import {
   getLatestPage,
   offerPageReply,
@@ -31,10 +50,11 @@ type Loaded =
 
 /** A page full screen: the page itself under a close button and a share button. */
 export default function PageScreen() {
-  const { pageId } = useLocalSearchParams<{ pageId: string }>();
+  const { pageId, widgetOpen } = useLocalSearchParams<{ pageId: string; widgetOpen?: string }>();
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const sideInsets = useSideInsets();
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const theme = useResolvedAppearance();
@@ -42,31 +62,57 @@ export default function PageScreen() {
   const pageBackground = webTokensForAppearance(theme).background;
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+
+  const topBarInset = useTopBarInset();
+  const contentTop = Platform.OS === "ios" ? topBarInset : insets.top + HEADER_CONTROL_SIZE;
+  const round = [styles.round, { backgroundColor: tokens.card }];
+  const close = () => (router.canGoBack() ? router.back() : router.replace("/"));
+  const review = () => router.push({ pathname: "/page-review", params: { pageId } });
+  const share = () => router.push({ pathname: "/page-share", params: { pageId } });
+
+  // Questions a page is still waiting on end when it reloads or closes.
+  // The same end closes the page's live sources, and their stream with them: a document that
+  // loads again (a theme change too) is a new WebView, so it gets a reader of its own, whose
+  // pushes reach it and not the one that unmounted.
+  const asking = useRef<AbortController | null>(null);
+  const { prepare: offerRoutine } = usePageRoutineAction();
+  const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
   const focusedOnce = useRef(false);
   useFocusEffect(
     useCallback(() => {
       if (focusedOnce.current) setAttempt((count) => count + 1);
       focusedOnce.current = true;
+      // A screen pushed over the page ends its questions and live sources; focus reloads it.
+      return () => asking.current?.abort();
     }, []),
   );
-
-  // iOS keeps the native glass button as it is; Android's bordered button becomes a card circle.
-  const round =
-    Platform.OS === "ios" ? undefined : [styles.round, { backgroundColor: tokens.card }];
-
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    asking.current = controller;
+    sources.current = null;
     // A tap on the page before it reloads is not one on the new page.
     tappedAt.current = null;
     setLoaded({ status: "loading" });
-    void getLatestPage(pageId, { refresh: true })
+    const load = async () => {
+      if (widgetOpen) await openWidgetSpace(pageId, controller.signal);
+      controller.signal.throwIfAborted();
+      return getLatestPage(pageId, { refresh: true });
+    };
+    void load()
       .then(async (page) => {
         const document = await pageDocument(
           currentApiBase(),
-          page.code,
+          { ...page, pageId: page.id },
           theme,
           t`This page couldn't be shown.`,
-          { reply: pageChat(page) !== null },
+          {
+            reply: pageChat(page) !== null,
+            ask: pageAsks(page),
+            runRoutine: pageOffersRoutine(page),
+            live: true,
+            state: page.readerState,
+          },
         );
         if (!active) return;
         setLoaded({ status: "ready", page, document });
@@ -76,20 +122,65 @@ export default function PageScreen() {
       });
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [pageId, theme, t, attempt]);
+  }, [pageId, widgetOpen, theme, t, attempt]);
 
   const openLink = useNativeLinkConfirm();
   // The app sees every touch on the WebView too (React Native's root handler, on iOS and Android),
   // and the page can't fake one.
   const tapStart = useRef<ReturnType<typeof pageTapStart>>(null);
   const tappedAt = useRef<number | null>(null);
+  const stateSaver = usePageStateSaver(pageId);
+  // A page still on screen while another loads saves nothing under the new page.
+  const saving =
+    loaded.status === "ready" && loaded.page.id === pageId && loaded.page.readerState !== undefined;
   const receive = useCallback(
     (data: string, answer: (message: object) => void) => {
-      if (!pageActionAllowed(tappedAt.current, Date.now())) return;
+      const values = saving ? pageStateRequest(pageMessage(data)) : null;
+      if (values) {
+        stateSaver.save(values);
+        return;
+      }
+      const allowed = pageActionAllowed(tappedAt.current, Date.now());
       const message = pageMessage(data) as { type?: unknown; text?: unknown } | null;
-      const reply = message?.type === "rakazo-page:reply" ? pageReplyText(message.text) : null;
       const page = loaded.status === "ready" ? loaded.page : null;
+      const source = pageSourceRequest(message);
+      if (source) {
+        // Reads need no tap, and only this screen's own page is read: the page names the source.
+        const signal = asking.current?.signal ?? AbortSignal.abort();
+        if (!page || page.id !== pageId) {
+          answer(pageSourceAnswer(source.id, { error: "failed" }));
+          return;
+        }
+        sources.current ??= createPageSourceReader(page, signal);
+        // `push` carries the readings made on the server's signals, to this page alone.
+        const push = (result: Parameters<typeof pageSourceAnswer>[1]) =>
+          answer(pageSourceAnswer(source.id, result));
+        void sources.current(source.id, push).then(push);
+        return;
+      }
+      const ask = pageAskRequest(message);
+      if (ask) {
+        // A page waits on every question, so one it may not send is answered at once.
+        if (!allowed || !page || !pageAsks(page)) {
+          answer(pageAskAnswer(ask.id, null));
+          return;
+        }
+        tappedAt.current = null;
+        const signal = asking.current?.signal ?? AbortSignal.abort();
+        void askPageBot(page, ask.text, signal).then((text) => answer(pageAskAnswer(ask.id, text)));
+        return;
+      }
+      if (!allowed) return;
+      const routineId = pageRoutineActionRequest(message);
+      if (routineId && page?.id === pageId && pageOffersRoutine(page)) {
+        tappedAt.current = null;
+        const signal = asking.current?.signal;
+        if (signal) void offerRoutine({ pageId, version: page.version, routineId }, signal);
+        return;
+      }
+      const reply = message?.type === "rakazo-page:reply" ? pageReplyText(message.text) : null;
       const chat = reply && page ? pageChat(page) : null;
       const url = pageLinkRequest(message);
       const copy = pageCopyRequest(message);
@@ -115,15 +206,14 @@ export default function PageScreen() {
           .then((ok) => answer(pageCopyResult(copy.id, ok !== false)));
       }
     },
-    [openLink, loaded, navigation, router],
+    [openLink, loaded, navigation, offerRoutine, pageId, router, saving, stateSaver],
   );
 
   return (
-    <View style={[styles.screen, { backgroundColor: pageBackground }]}>
+    <View style={[styles.screen, { backgroundColor: pageBackground }, sideInsets]}>
       {loaded.status === "ready" ? (
-        // The page starts below the round buttons; its own top padding keeps the title clear.
         <View
-          style={[styles.screen, { paddingTop: insets.top + HEADER_CONTROL_SIZE }]}
+          style={[styles.screen, { paddingTop: contentTop }]}
           onTouchStart={({ nativeEvent }) => {
             // A second finger makes it a pinch.
             const { pageX, pageY, touches } = nativeEvent;
@@ -159,35 +249,93 @@ export default function PageScreen() {
           <ActivityIndicator color={tokens.mutedForeground} />
         </View>
       )}
-      <View pointerEvents="box-none" style={[styles.controls, { top: insets.top + 6 }]}>
-        <NativeActionButton
-          accessibilityLabel={t`Close`}
-          icon={{ ios: "xmark", android: "close", size: 20 }}
-          prominence="secondary"
-          style={round}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-        />
-        {loaded.status === "ready" ? (
-          <View style={styles.actions}>
-            <NativeActionButton
-              accessibilityLabel={t`Review page`}
-              icon={{ ios: "bubble", android: "chatbubble-outline", size: 20 }}
-              prominence="secondary"
-              style={round}
-              onPress={() => router.push({ pathname: "/page-review", params: { pageId } })}
-            />
-            <NativeActionButton
-              accessibilityLabel={t`Share`}
-              icon={{ ios: "square.and.arrow.up", android: "share-outline", size: 20 }}
-              prominence="secondary"
-              style={round}
-              onPress={() => router.push({ pathname: "/page-share", params: { pageId } })}
-            />
-          </View>
-        ) : null}
-      </View>
+      {saving && stateSaver.failed ? (
+        <Text
+          accessibilityRole="alert"
+          style={[
+            styles.saveFailed,
+            {
+              top: contentTop + 10,
+              color: tokens.destructive,
+              backgroundColor: pageBackground,
+            },
+          ]}
+        >
+          {t`Your changes aren't saved. Check your connection.`}
+        </Text>
+      ) : null}
+      {Platform.OS === "ios" ? (
+        <>
+          <Stack.Toolbar placement="left">
+            <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t`Close`} onPress={close} />
+          </Stack.Toolbar>
+          {loaded.status === "ready" ? (
+            <PageActions page={loaded.page} review={review} share={share} />
+          ) : null}
+        </>
+      ) : (
+        <View
+          pointerEvents="box-none"
+          style={[styles.controls, { top: insets.top + 6 }, sideInsets]}
+        >
+          <NativeActionButton
+            accessibilityLabel={t`Close`}
+            icon={{ ios: "xmark", android: "close", size: 20 }}
+            prominence="secondary"
+            style={round}
+            onPress={close}
+          />
+          {loaded.status === "ready" ? (
+            <View style={styles.actions}>
+              <NativeActionButton
+                accessibilityLabel={t`Review page`}
+                icon={{ ios: "bubble", android: "chatbubble-outline", size: 20 }}
+                prominence="secondary"
+                style={round}
+                onPress={review}
+              />
+              <NativeActionButton
+                accessibilityLabel={t`Share`}
+                icon={{ ios: "square.and.arrow.up", android: "share-outline", size: 20 }}
+                prominence="secondary"
+                style={round}
+                onPress={share}
+              />
+            </View>
+          ) : null}
+        </View>
+      )}
     </View>
   );
+}
+
+function PageActions({
+  page,
+  review,
+  share,
+}: {
+  page: PageDetail;
+  review: () => void;
+  share: () => void;
+}) {
+  const { t } = useLingui();
+  const widget = usePageWidgetAction(page);
+  return (
+    <Stack.Toolbar placement="right">
+      {widget ? <Stack.Toolbar.Button icon="rectangle.grid.2x2" {...widget} /> : null}
+      <Stack.Toolbar.Button icon="bubble" accessibilityLabel={t`Review page`} onPress={review} />
+      <Stack.Toolbar.Button
+        icon="square.and.arrow.up"
+        accessibilityLabel={t`Share`}
+        onPress={share}
+      />
+    </Stack.Toolbar>
+  );
+}
+
+/** A page that uses askBot and has a chat to ask in; an older server may not say what it uses. */
+function pageAsks(page: PageDetail): boolean {
+  return pageChat(page) !== null && page.abilities?.includes("ask") === true;
 }
 
 const styles = StyleSheet.create({
@@ -201,6 +349,16 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   actions: { flexDirection: "row", gap: 8 },
+  saveFailed: {
+    position: "absolute",
+    alignSelf: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 12,
+    overflow: "hidden",
+    textAlign: "center",
+    fontSize: 13,
+  },
   round: {
     width: HEADER_CONTROL_SIZE,
     minHeight: HEADER_CONTROL_SIZE,

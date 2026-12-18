@@ -15,6 +15,8 @@ import { hasUnsentSends } from "../thread/send/thread-feedback";
 const server = vi.hoisted(() => ({
   base: "https://one.example.test",
   custom: false,
+  mode: undefined as string | undefined,
+  headers: {} as Record<string, string>,
   options: {} as Record<string, unknown>,
 }));
 const api = vi.hoisted(() => ({
@@ -35,6 +37,7 @@ vi.mock("expo-router", () => ({
       return null;
     },
   },
+  useLocalSearchParams: () => ({ mode: server.mode }),
   useRouter: () => ({ back: vi.fn(), canGoBack: () => false, replace: vi.fn() }),
 }));
 vi.mock("react-native", () => {
@@ -47,10 +50,12 @@ vi.mock("react-native", () => {
     StyleSheet: { create: <T,>(styles: T) => styles },
     Text: View,
     TextInput: ({
+      editable,
       onChangeText,
       placeholder,
       value,
     }: {
+      editable?: boolean;
       onChangeText?: (value: string) => void;
       placeholder?: string;
       value?: string;
@@ -58,6 +63,7 @@ vi.mock("react-native", () => {
       <input
         onChange={(event) => onChangeText?.(event.target.value)}
         placeholder={placeholder}
+        readOnly={editable === false}
         value={value}
       />
     ),
@@ -121,7 +127,11 @@ vi.mock("../../components/native/sheet-header", () => ({
   }),
 }));
 vi.mock("../api/api", () => ({ currentApiBase: () => server.base }));
-vi.mock("../api/api-server", () => ({ resetApiBase: api.reset, saveApiBase: api.save }));
+vi.mock("../api/api-server", () => ({
+  forgetSavedServer: saved.remove,
+  resetApiBase: api.reset,
+  saveApiBase: api.save,
+}));
 vi.mock("../api/endpoint", async () => {
   const endpoint = await vi.importActual<typeof Endpoint>("../api/endpoint");
   return {
@@ -136,11 +146,8 @@ vi.mock("../native/native", () => ({
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
 }));
-vi.mock("../api/saved-servers", () => ({
-  removeSavedServer: saved.remove,
-  savedServers: () => saved.list,
-}));
-vi.mock("../api/server-headers", () => ({ serverHeaders: () => ({}) }));
+vi.mock("../api/saved-servers", () => ({ savedServers: () => saved.list }));
+vi.mock("../api/server-headers", () => ({ serverHeaders: () => server.headers }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
 vi.mock("../thread/send/unsent-sends", () => ({ unsentSendsRestored: vi.fn(async () => true) }));
@@ -155,6 +162,8 @@ let container: HTMLDivElement | undefined;
 beforeEach(() => {
   vi.clearAllMocks();
   server.custom = false;
+  server.mode = undefined;
+  server.headers = {};
   saved.list = [];
   saved.remove.mockResolvedValue(true);
   api.probe.mockImplementation(async (draft: string) => ({ ok: true, url: draft }));
@@ -176,14 +185,16 @@ async function renderServer(draft?: string) {
   document.body.append(container);
   root = createRoot(container);
   await act(async () => root?.render(<Server />));
-  if (draft) {
-    const input = container.querySelector("input")!;
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      setter.call(input, draft);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  }
+  if (draft) await editAddress(draft);
+}
+
+async function editAddress(value: string) {
+  const input = container!.querySelector("input")!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 
 async function pressSave() {
@@ -201,6 +212,38 @@ async function pressButton(label: string) {
 function alertButtons(index = 0) {
   return vi.mocked(Alert.alert).mock.calls[index]![2]!;
 }
+
+it("does not send the current server's headers when adding another server", async () => {
+  server.mode = "add";
+  server.headers = { authorization: "fake-current-server-credential" };
+  await renderServer();
+  expect(container?.querySelector("input")?.value).toBe("");
+  await editAddress("https://another.example.test");
+  await pressSave();
+  expect(api.probe).toHaveBeenCalledWith("https://another.example.test", expect.any(Function), {});
+});
+
+it("keeps the address read-only during a pending probe and accepts edits after it fails", async () => {
+  const checked = deferred<{ ok: false; error: string }>();
+  api.probe.mockReturnValueOnce(checked.promise);
+  await renderServer("https://two.example.test");
+  const address = container!.querySelector("input")!;
+
+  expect(address.readOnly).toBe(false);
+  await pressSave();
+  expect(address.readOnly).toBe(true);
+  expect(address.value).toBe("https://two.example.test");
+
+  await act(async () => checked.resolve({ ok: false, error: "Could not reach this server" }));
+  expect(api.save).not.toHaveBeenCalled();
+  expect(container?.textContent).toContain("Could not reach this server");
+  expect(address.readOnly).toBe(false);
+
+  await editAddress("https://three.example.test");
+  expect(address.value).toBe("https://three.example.test");
+  await pressSave();
+  expect(api.probe.mock.lastCall?.[0]).toBe("https://three.example.test");
+});
 
 it("asks before switching servers deletes unsent messages", async () => {
   vi.mocked(hasUnsentSends).mockReturnValue(true);
@@ -274,9 +317,12 @@ it("holds the save lock while the unsent-message confirmation is open", async ()
     await pressSave();
     await pressSave();
     expect(Alert.alert).toHaveBeenCalledOnce();
+    const address = container!.querySelector("input")!;
+    expect(address.readOnly).toBe(true);
 
     await act(async () => alertButtons()[0]!.onPress?.());
     expect(api.save).not.toHaveBeenCalled();
+    expect(address.readOnly).toBe(false);
     // Cancelling released the lock, so a later save asks again.
     await pressSave();
     expect(Alert.alert).toHaveBeenCalledTimes(2);

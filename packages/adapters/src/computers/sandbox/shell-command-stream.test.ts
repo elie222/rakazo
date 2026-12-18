@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it } from "vitest";
 import { automated } from "../../messaging/automated-messages.prompt.js";
@@ -47,6 +48,56 @@ describe("observeShellCommand", () => {
     expect(seen).toEqual(["hello\n"]);
     expect(observed.completion).toBeUndefined();
     expect(observed.result).toEqual({ stdout: "hello\n", stderr: "", code: 0 });
+  });
+
+  it("keeps the head and a late sign-in prompt after large output", async () => {
+    const exit = deferred();
+    const observed = await observeShellCommand(
+      (async function* () {
+        yield { type: "stdout" as const, data: "started\n" };
+        for (let i = 0; i < 32; i++) {
+          yield { type: "stdout" as const, data: "x".repeat(16 * 1024) };
+        }
+        yield { type: "stdout" as const, data: SIGN_IN };
+        await exit.promise;
+        yield { type: "exit" as const, code: 0 };
+      })(),
+      { secrets: [], idleMs: 0 },
+    );
+    expect(isRunningShellCommand(observed.result)).toBe(true);
+    expect(observed.result.stdout.length).toBeLessThan(256 * 1024);
+    expect(observed.result.stdout).toMatch(/^started\n.*output omitted/s);
+    expect(observed.result.stdout.endsWith(SIGN_IN)).toBe(true);
+    exit.resolve();
+    await observed.completion;
+  });
+
+  it("hides secrets cut through at either edge in live and finished output", async () => {
+    const half = 64 * 1024;
+    const secret = "prefixSECRET-suffixSECRET";
+    const input =
+      "start:" +
+      "x".repeat(half - "start:".length - 12) +
+      secret +
+      "x".repeat(half) +
+      secret +
+      "x".repeat(half - 12 - ":end".length) +
+      ":end";
+    const check = (text: string) => {
+      expect(text).toMatch(/^start:.*output omitted.*:end$/s);
+      expect(text).not.toContain("prefixSECRET");
+      expect(text).not.toContain("suffixSECRET");
+    };
+    const seen: string[] = [];
+    const observed = await observeShellCommand(
+      (async function* () {
+        yield { type: "stdout" as const, data: input.slice(0, -half) };
+        yield { type: "stdout" as const, data: input.slice(-half) };
+      })(),
+      { secrets: [secret], onOutput: (snapshot) => seen.push(snapshot.stdout) },
+    );
+    check(seen.at(-1)!);
+    check(observed.result.stdout);
   });
 
   it.each([
@@ -498,5 +549,18 @@ describe("formatFinishedShellCommand", () => {
     expect(body).not.toMatch(LONE_SURROGATE);
     expect(body.startsWith("a😀")).toBe(true);
     expect(body.endsWith("😀b")).toBe(true);
+  });
+
+  it("removes the abort listener when a finished shell completes before abort", async () => {
+    const controller = new AbortController();
+    const delivered: string[] = [];
+    await deliverFinishedShells(
+      (text) => delivered.push(text),
+      [Promise.resolve({ stdout: "hi", stderr: "", code: 0 })],
+      { toolResults: [] },
+      controller.signal,
+    );
+    expect(delivered).toHaveLength(1);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
   });
 });

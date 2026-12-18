@@ -36,8 +36,19 @@ describe("incoming-call stream snapshots", () => {
           thread: {
             userId: "user-1",
             groupId: null,
+            space: {
+              pausedAt: null,
+              deletingAt: null,
+              memberships: { some: { userId: "user-1" } },
+            },
             externalConversationId: null,
-            bot: { userId: "user-1", archivedAt: null },
+            OR: [
+              { bot: { userId: "user-1", archivedAt: null, conversationMode: "shared" } },
+              {
+                memberUserId: "user-1",
+                memberBot: { archivedAt: null, conversationMode: "private" },
+              },
+            ],
           },
         }),
       }),

@@ -1,6 +1,8 @@
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { DISK_NOTE_INSTRUCTION } from "./computer-disk.prompt.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
 const MEASURE_TIMEOUT_MS = 5_000;
@@ -15,14 +17,51 @@ export interface ComputerDisk {
 }
 type StoredDisk = { diskUsedBytes?: bigint | null; diskFreeBytes?: bigint | null };
 
-/** The home filesystem's use, or undefined where the computer is the user's own or cannot say. */
+/**
+ * The use of whichever is fuller, the home filesystem or the provider's own storage cap.
+ * Undefined where the computer is the user's own or cannot say.
+ */
 export async function measureComputerDisk(
   sandbox: SandboxProvider,
   computer: ComputerRef,
   context: AdapterContext,
 ): Promise<ComputerDisk | undefined> {
-  if (sandboxKindCapabilities(computer.kind).nativeShell || computer.kind === "none")
+  const capabilities = sandboxKindCapabilities(computer.kind);
+  if (capabilities.nativeShell || capabilities.unavailable) return undefined;
+  const [home, capped] = await Promise.all([
+    measureHomeFilesystem(sandbox, computer, context),
+    measureStorageCap(sandbox, computer, context),
+  ]);
+  if (!home || !capped) return home ?? capped;
+  return diskUsedPercent(capped)! > (diskUsedPercent(home) ?? 0) ? capped : home;
+}
+
+async function measureStorageCap(
+  sandbox: SandboxProvider,
+  computer: ComputerRef,
+  context: AdapterContext,
+): Promise<ComputerDisk | undefined> {
+  try {
+    const capped = await sandbox.storageCap?.(computer, {
+      ...context,
+      signal: deadlineSignal(MEASURE_TIMEOUT_MS, context.signal),
+    });
+    if (!capped) return undefined;
+    const { usedBytes, limitBytes } = capped;
+    return {
+      diskUsedBytes: usedBytes,
+      diskFreeBytes: limitBytes > usedBytes ? limitBytes - usedBytes : 0n,
+    };
+  } catch {
     return undefined;
+  }
+}
+
+async function measureHomeFilesystem(
+  sandbox: SandboxProvider,
+  computer: ComputerRef,
+  context: AdapterContext,
+): Promise<ComputerDisk | undefined> {
   let stdout = "";
   let exitCode: number | undefined;
   try {
@@ -89,7 +128,5 @@ export function diskUsedPercent(disk: StoredDisk): number | null {
 export function diskNoteInstruction(disk: StoredDisk): string | undefined {
   const percent = diskUsedPercent(disk);
   if (percent === null || percent < DISK_NOTE_PERCENT) return undefined;
-  const free = Number(disk.diskFreeBytes);
-  const size = free >= 1e9 ? `${Math.round(free / 1e9)} GB` : `${Math.round(free / 1e6)} MB`;
-  return `The computer's disk is ${percent}% full (${size} free). Free space by removing build output and caches you no longer need, or tell the user.`;
+  return DISK_NOTE_INSTRUCTION;
 }

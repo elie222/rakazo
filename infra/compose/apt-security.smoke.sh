@@ -27,21 +27,28 @@ expect_unknown() {
   fi
 }
 
-expect_vulnerable bookworm 2.6.1
-expect_vulnerable bookworm "2.6.1+deb12u1"
-expect_vulnerable bookworm "2.6.2~deb12u1"
-expect_ok bookworm 2.6.2
-expect_ok bookworm "2.6.2+b1"
-expect_ok bookworm 2.6.10
-expect_vulnerable trixie 3.0.3
-expect_ok trixie 3.0.4
-expect_ok trixie "3.0.4+b1"
-# 3.0.3 is newer than bookworm's floor and still vulnerable on trixie.
-dpkg --compare-versions 3.0.3 ge 2.6.2 || fail "3.0.3 should sort after 2.6.2"
 expect_unknown sid
 expect_unknown forky
 expect_unknown ""
-expect_vulnerable bookworm ""
+
+# Version comparison needs dpkg, which macOS and other non-Debian systems lack.
+# CI never skips it, so a runner that lost dpkg fails instead of losing the check.
+if [[ -n "${CI:-}" ]] || command -v dpkg >/dev/null; then
+  expect_vulnerable bookworm 2.6.1
+  expect_vulnerable bookworm "2.6.1+deb12u1"
+  expect_vulnerable bookworm "2.6.2~deb12u1"
+  expect_ok bookworm 2.6.2
+  expect_ok bookworm "2.6.2+b1"
+  expect_ok bookworm 2.6.10
+  expect_vulnerable trixie 3.0.3
+  expect_ok trixie 3.0.4
+  expect_ok trixie "3.0.4+b1"
+  # 3.0.3 is newer than bookworm's floor and still vulnerable on trixie.
+  dpkg --compare-versions 3.0.3 ge 2.6.2 || fail "3.0.3 should sort after 2.6.2"
+  expect_vulnerable bookworm ""
+else
+  echo "apt-security smoke: version comparisons skipped because dpkg is not installed"
+fi
 
 expect_selected() {
   apt_security_package_selected "$1" || fail "expected package $1 to be checked"

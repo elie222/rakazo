@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
 import { foldPeerReplies } from "@rakazo/core";
-import type { ComponentProps, ReactNode, RefObject } from "react";
+import type { ComponentProps, RefObject } from "react";
 import { act } from "react";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
@@ -10,19 +10,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { useShellShortcuts } from "../shell-shortcuts";
 import { Transcript } from "./transcript";
-
-const stableT = (strings: TemplateStringsArray, ...values: unknown[]) =>
-  String.raw(strings, ...values);
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: stableT }),
-}));
-
-vi.mock("@lingui/core/macro", () => ({
-  plural: (count: number, forms: { one: string; other: string }) =>
-    (count === 1 ? forms.one : forms.other).replace("#", String(count)),
-}));
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: {} }));
 
@@ -200,6 +187,21 @@ it("shares the armed quote action with the pill and replaces quotes on new selec
   act(() => document.querySelector<HTMLButtonElement>('[data-testid="quote-selection"]')!.click());
   expect(props.onQuote).toHaveBeenLastCalledWith(expect.objectContaining({ id: "m2" }), "Zakopane");
   expect(props.onQuote).toHaveBeenCalledTimes(3);
+});
+
+it("clears the selection before quoting so the composer keeps its caret", () => {
+  Range.prototype.getBoundingClientRect = () =>
+    ({ top: 100, bottom: 120, left: 100, width: 40 }) as DOMRect;
+  const rangeCounts: number[] = [];
+  const props = baseProps(history());
+  props.onQuote = vi.fn(() => {
+    rangeCounts.push(window.getSelection()?.rangeCount ?? -1);
+  });
+  act(() => root.render(<Transcript {...props} />));
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
+  act(() => document.querySelector<HTMLButtonElement>('[data-testid="quote-selection"]')!.click());
+  expect(props.onQuote).toHaveBeenCalledTimes(1);
+  expect(rangeCounts).toEqual([0]);
 });
 
 it("keeps the quote draft for an Escape another handler consumed", () => {
@@ -525,28 +527,103 @@ it("follows later messages to the end once a reply that fit has finished", () =>
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 5_000, behavior: "auto" });
 });
 
-it("lets a tap at a held reply near the end resume following", () => {
+it("keeps following until Page preview input scrolls the transcript", () => {
   const sent = history();
   render(baseProps(sent));
-  render({ ...baseProps(sent), followRequest: 1 });
-  const { transcript, size, scrollTo } = measuredTranscript({ m5: 0 });
-  const reply = textMessage("m5", "bot", "Here are three cabins");
-  transcript.scrollTop = 1_000;
-  size.content = 1_530;
-  render({ ...baseProps([...sent, reply]), followRequest: 1 });
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  transcript.scrollTop = size.content - transcript.clientHeight;
+  const preview = document.createElement("div");
+  preview.setAttribute("data-page-preview-scroll", "");
+  preview.scrollTop = 60;
+  const previewBody = preview.appendChild(document.createElement("span"));
+  transcript.appendChild(preview);
+  const wheel = () => {
+    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -60 });
+    expect(previewBody.dispatchEvent(event)).toBe(true);
+  };
 
   act(() => {
-    transcript.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    // Chromium can update the preview's position before delivering the passive wheel event.
+    preview.scrollTop = 0;
+    wheel();
+    preview.dispatchEvent(new Event("scroll"));
+    // An unrelated layout adjustment near the tail must not pick up the consumed wheel.
+    transcript.scrollTop -= 10;
+    transcript.dispatchEvent(new Event("scroll"));
+  });
+  const reply = textMessage("new-reply", "bot", "A routine finished");
+  size.content = 1_400;
+  render(baseProps([...sent, reply]));
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_400, behavior: "auto" });
+
+  act(() => {
+    preview.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+  });
+  const next = textMessage("next-reply", "bot", "A new notification");
+  size.content = 1_800;
+  render(baseProps([...sent, reply, next]));
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_800, behavior: "auto" });
+
+  // At the preview's top the next wheel moves the transcript, even within its near-end band.
+  act(() => {
+    transcript.scrollTop = size.content - transcript.clientHeight;
+    transcript.dispatchEvent(new Event("scroll"));
+    transcript.scrollTop -= 20;
+    wheel();
+    transcript.dispatchEvent(new Event("scroll"));
   });
   scrollTo.mockClear();
-  size.content = 3_000;
-  render({
-    ...baseProps([...sent, { ...reply, blocks: [{ kind: "text", text: "Long" }] }]),
-    followRequest: 1,
+  size.content = 1_820;
+  const later = [...sent, reply, next, textMessage("last-reply", "bot", "Another update")];
+  render(baseProps(later));
+  expect(scrollTo).not.toHaveBeenCalled();
+
+  act(() => {
+    transcript.dispatchEvent(new Event("scrollend"));
   });
-  expect(scrollTo).toHaveBeenLastCalledWith({ top: 3_000, behavior: "auto" });
+  size.content = 1_860;
+  render(baseProps([...later, textMessage("followed-reply", "bot", "Followed update")]));
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_860, behavior: "auto" });
 });
+
+it.each(["mouse", "touch", "fling", "carousel"])(
+  "follows near the end only after %s input settles",
+  (input) => {
+    const sent = history();
+    render(baseProps(sent));
+    render({ ...baseProps(sent), followRequest: 1 });
+    const { transcript, size, scrollTo } = measuredTranscript({ m5: 0 });
+    const reply = textMessage("m5", "bot", "Here are three cabins");
+    transcript.scrollTop = 1_000;
+    size.content = 1_530;
+    render({ ...baseProps([...sent, reply]), followRequest: 1 });
+
+    act(() => {
+      transcript.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      if (input !== "mouse") {
+        transcript.dispatchEvent(new TouchEvent("touchstart", { bubbles: true }));
+        if (input === "carousel") {
+          const carousel = document.createElement("ul");
+          transcript.append(carousel);
+          carousel.scrollLeft = 100;
+          carousel.dispatchEvent(new Event("scroll"));
+        } else if (input === "fling") {
+          transcript.scrollTop -= 20;
+          transcript.dispatchEvent(new Event("scroll"));
+        }
+        transcript.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
+      } else document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    scrollTo.mockClear();
+    size.content = 3_000;
+    render({
+      ...baseProps([...sent, { ...reply, blocks: [{ kind: "text", text: "Long" }] }]),
+      followRequest: 1,
+    });
+    if (input === "fling" || input === "carousel") expect(scrollTo).not.toHaveBeenCalled();
+    else expect(scrollTo).toHaveBeenLastCalledWith({ top: 3_000, behavior: "auto" });
+  },
+);
 
 it("holds the new reply, not older history that loads after the send", () => {
   const sent = history();
@@ -599,4 +676,46 @@ it("announces the first reply in a thread that opened empty", () => {
   expect(liveRegion()).toBe("");
   render(baseProps([{ ...textMessage("m1", "bot", "Hello there"), botId: "bot" }]));
   expect(liveRegion()).toBe("Atlas: Hello there");
+});
+
+it("reads forward from a search hit without following the live tail until requested", () => {
+  const messages = history();
+  const onLoadNewer = vi.fn(async () => {});
+  const onShowLatest = vi.fn();
+  render({ ...baseProps(messages), onLoadNewer, onShowLatest });
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  size.content = 2_000;
+  act(() => {
+    transcript.dispatchEvent(new Event("scroll"));
+  });
+  expect(onLoadNewer).not.toHaveBeenCalled();
+  transcript.scrollTop = 1_500;
+  act(() => {
+    transcript.dispatchEvent(new Event("scroll"));
+  });
+  expect(onLoadNewer).toHaveBeenCalledOnce();
+  scrollTo.mockClear();
+  size.content = 3_000;
+  render({
+    ...baseProps([...messages, textMessage("later", "bot", "More options")]),
+    onShowLatest,
+  });
+  expect(scrollTo).not.toHaveBeenCalled();
+  const latest = container.querySelector<HTMLButtonElement>('[aria-label="Jump to latest"]');
+  expect(latest?.tabIndex).toBe(0);
+  act(() => latest?.click());
+  expect(onShowLatest).toHaveBeenCalledOnce();
+  expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 3_000 }));
+});
+
+it("follows an attachment send past existing replies when leaving older history", () => {
+  const older = [textMessage("hit", "bot", "Search result")];
+  const latest = history();
+  const onShowLatest = () => [...older, ...latest];
+  render({ ...baseProps(older), onShowLatest });
+  const { size, scrollTo } = measuredTranscript({ m2: 0 });
+  render({ ...baseProps(older), onShowLatest, followRequest: 1 });
+  size.content = 2_000;
+  render({ ...baseProps(latest), followRequest: 1 });
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 2_000, behavior: "auto" });
 });

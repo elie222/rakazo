@@ -8,6 +8,7 @@ import {
   readVoiceJson,
   readVoiceText,
   speechUploadName,
+  VoiceProviderRefusedError,
   verifyVoiceHttpGet,
   voiceAccountIssue,
   voiceLanguageHint,
@@ -230,12 +231,12 @@ describe("voiceAccountIssue", () => {
   it.each([
     ["a rate limit", 429, { error: { message: "Slow down", code: "rate_limit_exceeded" } }],
     [
-      "an OpenAI per-minute limit",
+      "an OpenAI per-minute limit that points to billing",
       429,
       {
         error: {
           message:
-            "Rate limit reached for tts-1 on requests per min (RPM). Please try again in 20s.",
+            "Rate limit reached for tts-1 on requests per min (RPM). Please try again in 20s. Visit https://platform.openai.com/account/billing to add a payment method.",
           code: "rate_limit_exceeded",
         },
       },
@@ -278,6 +279,14 @@ describe("voiceAccountIssue", () => {
     expect(voiceRequestError(400, "ElevenLabs", "speaking", null)).not.toBeInstanceOf(
       VoiceAccountError,
     );
+  });
+
+  it("keeps the status and reason code of other refusals for the logs", () => {
+    const error = voiceRequestError(400, "ElevenLabs", "speaking", {
+      detail: { status: "voice_not_found", message: "A voice with that id was not found." },
+    });
+    expect(error).toBeInstanceOf(VoiceProviderRefusedError);
+    expect(error).toMatchObject({ status: 400, reason: "voice_not_found" });
   });
 });
 

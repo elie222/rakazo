@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runWithLogContext } from "./context.js";
 import {
   createJobCorrelation,
+  jobPayloadBindings,
   runCorrelatedJob,
   unwrapJobPayload,
   wrapJobPayload,
@@ -109,6 +110,25 @@ describe("job correlation envelope", () => {
       level: "error",
     });
   });
+  it("logs a job held or deferred to be tried later as waiting, not as an error", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
+    const later = (deferral: "held" | "deferred") =>
+      runCorrelatedJob({
+        name: "routine.wakeup",
+        payload: {},
+        deferral: () => deferral,
+        run: async () => {
+          throw new Error("retry later");
+        },
+      });
+    await expect(later("held")).rejects.toThrow("retry later");
+    await expect(later("deferred")).rejects.toThrow("retry later");
+    expect(sink.events.map((event) => [event.level, event["job.outcome"]])).toEqual([
+      ["info", "held"],
+      ["warn", "deferred"],
+    ]);
+  });
   it("keeps failed queue outcomes without reporting an already reported cause twice", async () => {
     const sink = createTestSink();
     const logger = createLogger({ service: "rakazo-worker", sinks: [sink] });
@@ -136,5 +156,11 @@ describe("job correlation envelope", () => {
       }),
     ).rejects.toThrow("different failure");
     expect(sink.events.at(-1)).toMatchObject({ "error.report": true });
+  });
+
+  it("ignores prototype property names in jobPayloadBindings", () => {
+    expect(jobPayloadBindings({ toString: "abc", constructor: "def", runId: "r1" })).toEqual({
+      "run.id": "r1",
+    });
   });
 });

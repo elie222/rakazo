@@ -4,7 +4,7 @@
     "slug": "rakazo",
     "owner": "inbox-zero",
     "scheme": "rakazo",
-    "version": "1.0.17",
+    "version": "1.0.32",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -26,17 +26,24 @@
         "expo-audio",
         {
           "enableBackgroundPlayback": false,
-          "microphonePermission": "Rakazo uses the microphone for voice calls with your bots."
+          "microphonePermission": "Rakazo uses the microphone for voice calls and to record meetings, including while the screen is locked."
         }
       ],
       [
         "expo-speech-recognition",
         {
           "speechRecognitionPermission": "Rakazo turns your speech into messages during voice calls.",
-          "microphonePermission": "Rakazo uses the microphone for voice calls with your bots."
+          "microphonePermission": "Rakazo uses the microphone for voice calls and to record meetings, including while the screen is locked."
         }
       ],
       "expo-localization",
+      [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "Rakazo saves photos and videos you download from Artifacts to your photo library.",
+          "granularPermissions": []
+        }
+      ],
       [
         "expo-calendar",
         {
@@ -57,7 +64,7 @@
         {
           "photosPermission": "Rakazo uses your photo library so you can attach images to a bot message.",
           "cameraPermission": "Rakazo uses the camera so you can attach photos to a bot message.",
-          "microphonePermission": "Rakazo uses the microphone for voice calls with your bots."
+          "microphonePermission": "Rakazo uses the microphone for voice calls and to record meetings, including while the screen is locked."
         }
       ],
       "./plugins/with-share-extension",
@@ -96,18 +103,37 @@
           }
         }
       ],
+      "./plugins/with-ios-text-cache",
       "./plugins/with-worklets-headers",
       "./plugins/with-lan-cleartext",
       "./plugins/with-android-no-gwp-asan",
       "./plugins/with-agent-notifications",
       "./plugins/with-app-intents",
+      "./plugins/with-alternate-app-icons",
       "./plugins/with-apple-watch",
       "expo-apple-authentication"
     ],
     "locales": {
+      "ar": "./locales/ar.json",
+      "de": "./locales/de.json",
       "es": "./locales/es.json",
+      "fr": "./locales/fr.json",
+      "he": "./locales/he.json",
+      "hi": "./locales/hi.json",
+      "id": "./locales/id.json",
+      "it": "./locales/it.json",
+      "ja": "./locales/ja.json",
+      "ko": "./locales/ko.json",
+      "nl": "./locales/nl.json",
       "pl": "./locales/pl.json",
-      "th": "./locales/th.json"
+      "pt-BR": "./locales/pt-BR.json",
+      "ru": "./locales/ru.json",
+      "th": "./locales/th.json",
+      "tr": "./locales/tr.json",
+      "uk": "./locales/uk.json",
+      "vi": "./locales/vi.json",
+      "zh-Hans": "./locales/zh-Hans.json",
+      "zh-Hant": "./locales/zh-Hant.json"
     },
     "ios": {
       "bundleIdentifier": "com.rakazo.app",
@@ -133,6 +159,7 @@
       }
     },
     "android": {
+      "blockedPermissions": ["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"],
       "package": "com.rakazo.app",
       "versionCode": 10,
       "softwareKeyboardLayoutMode": "resize",
@@ -157,11 +184,24 @@
               "appExtensions": [
                 {
                   "targetName": "RakazoWatch",
-                  "bundleIdentifier": "com.rakazo.app.watchkitapp"
+                  "bundleIdentifier": "com.rakazo.app.watchkitapp",
+                  "entitlements": {
+                    "com.apple.security.application-groups": ["group.com.rakazo.app"]
+                  }
+                },
+                {
+                  "targetName": "RakazoWatchComplications",
+                  "bundleIdentifier": "com.rakazo.app.watchkitapp.complications",
+                  "entitlements": {
+                    "com.apple.security.application-groups": ["group.com.rakazo.app"]
+                  }
                 },
                 {
                   "targetName": "RakazoWidgets",
-                  "bundleIdentifier": "com.rakazo.app.widgets"
+                  "bundleIdentifier": "com.rakazo.app.widgets",
+                  "entitlements": {
+                    "com.apple.security.application-groups": ["group.com.rakazo.app"]
+                  }
                 },
                 {
                   "targetName": "expo-sharing-extension",

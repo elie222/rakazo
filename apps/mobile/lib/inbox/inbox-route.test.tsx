@@ -5,6 +5,7 @@ import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { inboxHeaderPaddingTop } from "../../components/inbox/inbox-styles";
 import { PickChatPane } from "../../components/inbox/pick-chat-pane";
 import { resetI18nForTests } from "../i18n/i18n";
 import { useInboxHeader } from "./use-inbox-header";
@@ -21,7 +22,6 @@ type HeaderOptions = {
   headerShown?: boolean;
   headerTransparent?: boolean;
   headerStyle?: { backgroundColor: string };
-  unstable_headerLeftItems?: () => HeaderItem[];
   unstable_headerRightItems?: () => HeaderItem[];
 };
 
@@ -40,6 +40,7 @@ const { styled } = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: styled("span"),
   View: styled("div"),
@@ -58,7 +59,7 @@ vi.mock("../native/native", () => ({
 }));
 vi.mock("../layout/split-view", () => ({ useSplitView: () => ({ inboxShown: home.inboxShown }) }));
 vi.mock("../../components/native/glass-surface", () => ({
-  GlassSurface: ({ children }: { children?: ReactNode }) => children,
+  GlassSurface: styled("div"),
 }));
 vi.mock("../../components/thread/header/chat-route-header", () => ({
   ShowChatsButton: () => createElement("button", { type: "button", "aria-label": "Show chats" }),
@@ -72,7 +73,6 @@ function Inbox({ embedded = false }: { embedded?: boolean }) {
     nativeHeader: !embedded,
     ready: true,
     hasSession: true,
-    initials: "A",
     activityMode: false,
     toggleActivityMode,
     runCreateAction,
@@ -124,9 +124,6 @@ it.each([false, true])(
       if (!split) {
         expect(home.options.headerTransparent).toBe(true);
         expect(home.options.headerStyle).toEqual({ backgroundColor: "transparent" });
-        expect(home.options.unstable_headerLeftItems?.().map((item) => item.label)).toEqual([
-          "Account",
-        ]);
         const right = home.options.unstable_headerRightItems?.() ?? [];
         expect(right.map((item) => item.accessibilityLabel)).toEqual([
           "Activity",
@@ -148,15 +145,13 @@ it("leaves the navigation bar alone from the embedded inbox", () => {
 
 it("wires the compact header items to their actions", () => {
   act(() => root.render(<Inbox />));
-  const [account] = home.options.unstable_headerLeftItems?.() ?? [];
   const [activity, search, create] = home.options.unstable_headerRightItems?.() ?? [];
-  account?.onPress();
   search?.onPress();
   activity?.onPress();
   for (const item of create?.menu?.items ?? []) item.onPress();
-  expect(home.push.mock.calls).toEqual([["/account"], ["/search"]]);
+  expect(home.push.mock.calls).toEqual([["/search"]]);
   expect(toggleActivityMode).toHaveBeenCalledOnce();
-  expect(runCreateAction.mock.calls).toEqual([["bot"], ["group"], ["space"]]);
+  expect(runCreateAction.mock.calls).toEqual([["bot"], ["group"], ["section"], ["space"]]);
 });
 
 it("shows a translated, safe-area-centred placeholder only in the split pane", () => {
@@ -173,11 +168,23 @@ it("shows a translated, safe-area-centred placeholder only in the split pane", (
   expect(container.querySelector("span")!.style.color).toBe("gray");
 });
 
-it("offers to show the hidden chat list from the empty pane", () => {
+it("offers to show the hidden chat list from the empty pane and respects expanded top insets", () => {
   act(() => root.render(<PickChatPane />));
   expect(container.querySelector('[aria-label="Show chats"]')).toBeNull();
   home.inboxShown = false;
+  home.insets = { top: 59, bottom: 30, left: 0, right: 12 };
   act(() => root.render(<PickChatPane />));
-  expect(container.querySelector('[aria-label="Show chats"]')).not.toBeNull();
+  const button = container.querySelector('[aria-label="Show chats"]');
+  expect(button).not.toBeNull();
+  expect((button!.parentElement as HTMLElement).style.top).toBe("61px");
   home.inboxShown = true;
+  home.insets = { top: 20, bottom: 30, left: 0, right: 12 };
+});
+
+it("aligns the embedded iOS sidebar header with the native navigation bar", () => {
+  expect(inboxHeaderPaddingTop(24, true, true)).toBe(26);
+  expect(inboxHeaderPaddingTop(59, true, true)).toBe(26);
+  expect(inboxHeaderPaddingTop(0, true, true)).toBe(2);
+  expect(inboxHeaderPaddingTop(24, true, false)).toBe(32);
+  expect(inboxHeaderPaddingTop(24, false, true)).toBe(32);
 });

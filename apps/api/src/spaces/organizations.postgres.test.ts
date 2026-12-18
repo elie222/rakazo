@@ -9,7 +9,12 @@ import type {
   JobPublisher,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import { BillingEmulator, ObjectAgentHomeStore, PrismaAgentHomeRecords } from "@rakazo/adapters";
+import {
+  BillingEmulator,
+  ObjectAgentHomeStore,
+  PrismaAgentHomeRecords,
+  PrismaPushTokenStore,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
@@ -19,16 +24,21 @@ import {
   bootstrapUserSpace,
   ContentKeyRing,
   claimOrganizationForDeletion,
+  clearAccountIdentity,
   createDb,
+  createSpaceForMember,
+  createThreadEvents,
   deleteClaimedSpace,
   extendByokFreePeriod,
   IsolationError,
   installAuditEventStore,
   LeaseLostError,
   LocalKeyProvider,
+  lockOrganizationSpaces,
   personalOrganizationIds,
   requireMembership,
   runAsSystem,
+  SpaceDeletionInProgressError,
   setOrganizationDeletionLease,
 } from "@rakazo/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,6 +48,7 @@ import {
   deleteOrganization,
   finishStalledOrganizationDeletions,
 } from "../account/account-deletion.js";
+import { accountDeletionHooks } from "../auth/session-hooks.js";
 import { createBillingService } from "../billing/billing.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -62,7 +73,8 @@ describePostgres("organizations (PostgreSQL)", () => {
   const deps = () =>
     ({
       prisma,
-      env: {},
+      env: { defaultProvider: "fake", defaultModel: "test", sandboxProvider: "fake" },
+      events: {},
       sandbox: sandbox as unknown as SandboxProvider,
       home,
       jobs: { cancel: vi.fn(), enqueue: vi.fn() } as unknown as JobPublisher,
@@ -179,18 +191,24 @@ describePostgres("organizations (PostgreSQL)", () => {
           name: "Personal",
           defaultSpaceId: ada.spaceId,
           spaceIds: [ada.spaceId],
+          pausedSpaceIds: [],
           canManage: true,
           role: "owner",
           memberCount: 1,
+          hasUnread: false,
+          policy: expect.objectContaining({ allowGuests: true }),
         },
         {
           id: work.id,
           name: "Work",
           defaultSpaceId: work.id,
           spaceIds: [work.id],
+          pausedSpaceIds: [],
           canManage: true,
           role: "owner",
           memberCount: 1,
+          hasUnread: false,
+          policy: expect.objectContaining({ allowGuests: true }),
         },
       ],
     });
@@ -212,8 +230,26 @@ describePostgres("organizations (PostgreSQL)", () => {
       (await client(asUser(ada, work.id)).spaces.list()).spaces.map((space) => space.id),
     ).toEqual([work.id, side.id]);
 
+    const inbox = await client(ada).spaces.list({ inbox: true });
+    expect(inbox.spaces.map((space) => space.id)).toEqual([ada.spaceId, work.id, side.id]);
+    expect(inbox.spaces[2]?.canDelete).toBe(true);
+    expect(inbox.spaces[2]?.inboxOrganization).toEqual({ id: work.id, name: "Work" });
+    const saved = await client(ada).preferences.update({
+      chatPreferences: { unifiedInbox: false },
+    });
+    expect(saved.chatPreferences?.unifiedInbox).toBe(false);
+    expect(
+      (await client(asUser(ada, work.id)).spaces.list({ inbox: true })).spaces.map(
+        (space) => space.id,
+      ),
+    ).toEqual([work.id, side.id]);
+    await client(ada).preferences.update({ chatPreferences: { unifiedInbox: true } });
+
     // An organization whose default Space is being deleted is already gone from the list.
     await system.space.update({ where: { id: work.id }, data: { deletingAt: new Date() } });
+    expect(
+      (await client(ada).spaces.list({ inbox: true })).spaces.map((space) => space.id),
+    ).toEqual([ada.spaceId]);
     expect((await client(ada).organizations.list()).organizations.map((org) => org.id)).toEqual([
       ada.spaceId,
     ]);
@@ -271,6 +307,17 @@ describePostgres("organizations (PostgreSQL)", () => {
     });
   });
 
+  it("keeps the current membership usable while its organization is being removed", async () => {
+    const actor = await signup();
+    const departing = await client(actor).organizations.create({ name: "Leaving" });
+    const side = await client(asUser(actor, departing.id)).spaces.create({ name: "Side" });
+    await client(actor).organizations.create({ name: "Other" });
+    await client(actor).organizations.create({ name: "Third" });
+    await system.space.update({ where: { id: departing.id }, data: { deletingAt: new Date() } });
+    const inbox = await client(asUser(actor, side.id)).spaces.list({ inbox: true });
+    expect(inbox.current.id).toBe(side.id);
+  });
+
   it("caps organizations at ten per person, even when two creates race", async () => {
     const ada = await signup();
     for (let index = 2; index <= 9; index += 1)
@@ -296,6 +343,27 @@ describePostgres("organizations (PostgreSQL)", () => {
     await system.space.update({ where: { id: stuck.id }, data: { deletingAt: new Date() } });
     await expect(client(ada).organizations.create({ name: "Eleventh" })).resolves.toMatchObject({
       name: "Eleventh",
+    });
+  });
+
+  it("does not offer deletion of a member's only Space in another organization", async () => {
+    const owner = await signup();
+    const member = await signup();
+    const team = await client(owner).organizations.create({ name: "Team" });
+    const side = await client(asUser(owner, team.id)).spaces.create({ name: "Side" });
+    const membership = { organizationId: team.id, userId: member.userId, createdAt: new Date() };
+    await system.member.create({ data: { ...membership, id: randomUUID(), role: "member" } });
+    await system.spaceMember.create({
+      data: { ...membership, id: randomUUID(), spaceId: side.id, role: "owner" },
+    });
+    // Joining creates a default membership. Leave it so Side is the member's only team Space.
+    await system.spaceMember.delete({
+      where: { spaceId_userId: { spaceId: team.defaultSpaceId, userId: member.userId } },
+    });
+    const inbox = await client(member).spaces.list({ inbox: true });
+    expect(inbox.spaces.find((space) => space.id === side.id)).toMatchObject({
+      canRename: true,
+      canDelete: false,
     });
   });
 
@@ -341,6 +409,47 @@ describePostgres("organizations (PostgreSQL)", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
+  it("hides an untouched sign-up organization from someone who joined a team, until they use it", async () => {
+    const ada = await signup();
+    const grace = await signup();
+    const team = await client(grace).organizations.create({ name: "Team" });
+    await system.member.create({
+      data: {
+        id: `member-${ada.userId}-team`,
+        organizationId: team.id,
+        userId: ada.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    const listed = async () =>
+      (await client(asUser(ada, team.id)).organizations.list()).organizations.map(
+        (organization) => organization.name,
+      );
+
+    expect(await listed()).toEqual(["Team"]);
+    const teamInbox = async () =>
+      (await client(asUser(ada, team.id)).spaces.list({ inbox: true })).spaces;
+    expect((await teamInbox()).map((space) => space.id)).toEqual([team.id]);
+    await expect(
+      requireMembership(system, { id: ada.userId, email: ada.email }),
+    ).resolves.toMatchObject({ spaceId: team.id });
+
+    await system.bot.create({
+      data: {
+        spaceId: ada.spaceId,
+        userId: ada.userId,
+        name: "Helper",
+        color: "blue",
+        thread: { create: { spaceId: ada.spaceId, userId: ada.userId } },
+      },
+    });
+    expect(await listed()).toEqual(["Personal", "Team"]);
+    expect((await teamInbox()).find((space) => space.id === ada.spaceId)?.bots).toMatchObject([
+      { name: "Helper" },
+    ]);
+  });
+
   it("lets only the owner rename or delete an organization, and never their last one", async () => {
     const ada = await signup();
     const grace = await signup();
@@ -379,6 +488,49 @@ describePostgres("organizations (PostgreSQL)", () => {
       name: "Theirs",
     });
   });
+
+  it.each(["deletion", "demotion"])(
+    "refuses Space creation waiting on a team %s",
+    async (change) => {
+      const owner = await signup();
+      const team = await client(owner).organizations.create({ name: "Team" });
+      const locked = deferred<number>();
+      const release = deferred<void>();
+      const claim = system.$transaction(async (tx) => {
+        await lockOrganizationSpaces(tx, team.id);
+        if (change === "deletion")
+          await tx.space.update({ where: { id: team.id }, data: { deletingAt: new Date() } });
+        else
+          await tx.member.updateMany({
+            where: { organizationId: team.id, userId: owner.userId },
+            data: { role: "guest" },
+          });
+        const [row] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+        locked.resolve(row!.pid);
+        await release.promise;
+      });
+      const pid = await locked.promise;
+      const creation = createSpaceForMember(system, {
+        currentSpaceId: team.id,
+        userId: owner.userId,
+        name: "Late",
+      });
+      try {
+        await vi.waitFor(async () => {
+          const rows = await system.$queryRaw<Array<{ pid: number }>>`
+          SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+          expect(rows).not.toHaveLength(0);
+        });
+      } finally {
+        release.resolve();
+      }
+      await claim;
+      if (change === "deletion")
+        await expect(creation).rejects.toBeInstanceOf(SpaceDeletionInProgressError);
+      else await expect(creation).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(await system.space.count({ where: { organizationId: team.id } })).toBe(1);
+    },
+  );
 
   it("cancels the organization's billing and deletes its content, leaving the other intact", async () => {
     const ada = await signup();
@@ -510,7 +662,7 @@ describePostgres("organizations (PostgreSQL)", () => {
         {
           ...deps(),
           billing: {
-            cancelForDeletedOrganization: async () => {
+            cancelOrganizationSubscriptions: async () => {
               called.resolve();
               await held.promise;
             },
@@ -665,7 +817,7 @@ describePostgres("organizations (PostgreSQL)", () => {
         {
           ...deps(),
           billing: {
-            cancelForDeletedOrganization: async () => {
+            cancelOrganizationSubscriptions: async () => {
               called.resolve();
               await held.promise;
             },
@@ -691,7 +843,7 @@ describePostgres("organizations (PostgreSQL)", () => {
     const work = await client(ada).organizations.create({ name: "Work" });
     const ref = `sb-held-rpc-${suffix}`;
     await botWithComputer(work.id, ada.userId, ref);
-    const cancel = vi.spyOn(billing, "cancelForDeletedOrganization");
+    const cancel = vi.spyOn(billing, "cancelOrganizationSubscriptions");
     const release = sandbox.hold(ref);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
@@ -720,7 +872,7 @@ describePostgres("organizations (PostgreSQL)", () => {
     const ref = `sb-held-sweep-${suffix}`;
     await botWithComputer(work.id, ada.userId, ref);
     await failRemoval(ada, work.id, ref);
-    const cancel = vi.spyOn(billing, "cancelForDeletedOrganization");
+    const cancel = vi.spyOn(billing, "cancelOrganizationSubscriptions");
     const release = sandbox.hold(ref);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
@@ -839,7 +991,7 @@ describePostgres("organizations (PostgreSQL)", () => {
           ...deps(),
           prisma: recordingQueries(prisma, () => billingReturned, queriesAfterBilling),
           billing: {
-            cancelForDeletedOrganization: async () => {
+            cancelOrganizationSubscriptions: async () => {
               called.resolve();
               await held.promise;
             },
@@ -886,7 +1038,7 @@ describePostgres("organizations (PostgreSQL)", () => {
           {
             ...deps(),
             billing: {
-              cancelForDeletedOrganization: async () => {
+              cancelOrganizationSubscriptions: async () => {
                 called.resolve();
                 await held.promise;
               },
@@ -1091,7 +1243,7 @@ describePostgres("organizations (PostgreSQL)", () => {
         {
           ...deps(),
           billing: {
-            cancelForDeletedOrganization: async () => {
+            cancelOrganizationSubscriptions: async () => {
               placed.resolve();
               await stalled.promise;
               throw new Error("billing unavailable");
@@ -1319,6 +1471,47 @@ describePostgres("organizations (PostgreSQL)", () => {
       system.space.count({ where: { id: { in: [ada.spaceId, work.id] } } }),
     ).resolves.toBe(0);
     expect(sandbox.destroyed).toEqual([`sb-account-${suffix}`]);
+  });
+
+  it("recounts the seats of a surviving co-owned organization when an owner is deleted", async () => {
+    const ada = await signup();
+    const grace = await signup();
+    const work = await client(grace).organizations.create({ name: "Work" });
+    await system.member.create({
+      data: {
+        id: randomUUID(),
+        organizationId: work.id,
+        userId: ada.userId,
+        role: "owner",
+        createdAt: new Date(),
+      },
+    });
+    const customerId = await subscribe(asUser(grace, work.id));
+    await expect(emulator.getCustomerSubscription(customerId)).resolves.toMatchObject({
+      status: "active",
+      seats: 2,
+    });
+
+    const hooks = accountDeletionHooks({
+      spaceDeletion: deps() as Parameters<typeof accountDeletionHooks>[0]["spaceDeletion"],
+      events: createThreadEvents(system),
+      billing,
+      pushTokens: new PrismaPushTokenStore(system, "fixture-encryption-key-for-push-token-store"),
+      workActivities: undefined,
+    });
+    await runAsSystem("delete a co-owner account", async () => {
+      await hooks.beforeDeleteUser(ada.userId);
+      await system.$transaction(async (tx) => {
+        await clearAccountIdentity(tx, ada.userId);
+        await tx.user.delete({ where: { id: ada.userId } });
+      });
+      await hooks.afterDeleteUser(ada.userId);
+    });
+
+    await expect(emulator.getCustomerSubscription(customerId)).resolves.toMatchObject({
+      status: "active",
+      seats: 1,
+    });
   });
 });
 

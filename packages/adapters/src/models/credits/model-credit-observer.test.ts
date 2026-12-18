@@ -1,5 +1,6 @@
 import type { ModelCallObserver } from "@rakazo/adapter-kit";
 import {
+  claimFirstGrantSpend,
   creditAccount,
   organizationForMember,
   recordModelCreditReceipt,
@@ -10,6 +11,7 @@ import { HttpDecisionProvider } from "../../approvals/http-decisions.js";
 import { hostedModelCreditObserver } from "./model-credit-observer.js";
 
 vi.mock("@rakazo/db", () => ({
+  claimFirstGrantSpend: vi.fn(),
   organizationForMember: vi.fn(),
   creditAccount: vi.fn(),
   reserveModelCredits: vi.fn(),
@@ -38,6 +40,29 @@ describe("hosted model credit gate", () => {
   it("lets a BYOK account with a balance reserve credits", async () => {
     vi.mocked(creditAccount).mockResolvedValue({ mode: "byok", balanceMicros: 1n } as never);
     await expect(hostedModelCreditObserver({} as never, scope)).resolves.toBeDefined();
+  });
+  it("reports the first spend of a grant once", async () => {
+    vi.mocked(creditAccount).mockResolvedValue({
+      mode: "byok",
+      balanceMicros: 2_000_000n,
+      grantSpentAt: null,
+    } as never);
+    vi.mocked(claimFirstGrantSpend).mockResolvedValueOnce(false).mockResolvedValue(true);
+    const capture = vi.fn();
+    const observer = await hostedModelCreditObserver({} as never, scope, {
+      capture,
+      setPersonProperties: vi.fn(),
+      flush: async () => {},
+    });
+    const usage = { inputTokens: 10, outputTokens: 5, usageSource: "provider" } as const;
+    await observer.afterCall("reservation-1", { ...usage, costUsd: 0, usageSource: "not-started" });
+    expect(claimFirstGrantSpend).not.toHaveBeenCalled();
+    await observer.afterCall("reservation-2", { ...usage, costUsd: 0.01 });
+    await observer.afterCall("reservation-3", { ...usage, costUsd: 0.01 });
+    expect(capture).toHaveBeenCalledOnce();
+    await observer.afterCall("reservation-4", { ...usage, costUsd: 0.01 });
+    expect(claimFirstGrantSpend).toHaveBeenCalledTimes(2);
+    expect(capture).toHaveBeenCalledExactlyOnceWith("user-1", { name: "model_credit_grant_spent" });
   });
   it("requires a reservation before a funded-mode account may use the server key", async () => {
     vi.mocked(creditAccount).mockResolvedValue({ mode: "credits" } as never);

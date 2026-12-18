@@ -10,11 +10,12 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  ListSearchInput,
   SectionHeading,
   Spinner,
 } from "@rakazo/ui-web";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Globe, MoreHorizontal, Search, Users } from "lucide-react";
+import { ChevronRight, Globe, MoreHorizontal, Users } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { pageMutationOptions } from "../../lib/pages/page-actions";
@@ -100,7 +101,8 @@ function OwnerPages({
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
   if (preview && !pages.isError && !pages.data?.pages.some((read) => read.items.length > 0))
     return null;
-  if (pages.isPending) {
+  // A search with nothing to show yet waits under its field, so the field stays editable.
+  if (pages.isPending && !query) {
     return (
       <div className="grid place-items-center py-6 text-muted-foreground">
         <Spinner />
@@ -108,8 +110,8 @@ function OwnerPages({
     );
   }
   const items = uniquePages((pages.data?.pages ?? []).flatMap((read) => read.items));
-  // A failed read is not an empty list: say so, and offer to read it again.
-  if (pages.isError && items.length === 0) {
+  // Keep an active search editable when its results cannot be loaded.
+  if (pages.isError && items.length === 0 && !query) {
     return (
       <div role="alert" className="flex flex-col items-start gap-2 px-1 py-2">
         <p className="text-body-sm text-muted-foreground">
@@ -301,20 +303,20 @@ function OwnerPages({
   return (
     <div data-testid="bot-pages" className="flex flex-col gap-3">
       {searchable ? (
-        <label className="flex h-9 items-center gap-2 rounded-md bg-muted px-2.5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
-          <Search aria-hidden="true" className="size-4 shrink-0" />
-          <input
-            type="search"
-            aria-label={t`Find a page`}
-            placeholder={t`Find a page`}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground"
-          />
-        </label>
+        <ListSearchInput
+          query={search}
+          setQuery={setSearch}
+          label={t`Find a page`}
+          placeholder={t`Find a page`}
+          type="search"
+        />
       ) : null}
       {actionError}
-      {items.length === 0 ? (
+      {pages.isPending ? (
+        <div className="grid place-items-center py-6 text-muted-foreground">
+          <Spinner />
+        </div>
+      ) : !pages.isError && items.length === 0 ? (
         <p className="px-2 py-1 text-body-sm text-muted-foreground">
           <Trans>No pages match “{query}”.</Trans>
         </p>

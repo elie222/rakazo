@@ -1,7 +1,8 @@
-import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, Group, RunActivityRow, RunStatus } from "@rakazo/contracts";
+import type { Bot, Group, RunActivityRow } from "@rakazo/contracts";
 import { activitySections } from "@rakazo/core";
+import { ACTIVITY_STATUSES } from "@rakazo/core/activity-filters";
+import { activityBrowserRouteLabel, activityPreview, runStatusLabel } from "@rakazo/i18n/activity";
 import {
   BotAvatar,
   Button,
@@ -22,7 +23,6 @@ import { useId, useMemo, useState } from "react";
 import type { ActivityListFilters } from "../../lib/activity-list-filters";
 import {
   activityFiltersActive,
-  activityPreview,
   clearActivityFilterField,
   emptyActivityFilters,
   filterActivityRuns,
@@ -215,17 +215,6 @@ export function ActivityList({
   );
 }
 
-const STATUS_FILTERS: RunStatus[] = [
-  "running",
-  "queued",
-  "leased",
-  "waiting_input",
-  "waiting_takeover",
-  "completed",
-  "failed",
-  "cancelled",
-];
-
 function ActivityError({
   error,
   onRetry,
@@ -256,12 +245,13 @@ function ActivityFilters({
   filters: ActivityListFilters;
   onChange: (next: ActivityListFilters) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
+  const day = (isoDate: string) => i18n.date(`${isoDate}T00:00:00`, { dateStyle: "medium" });
   const statusId = useId();
   const fromId = useId();
   const toId = useId();
   const filtersOn = activityFiltersActive(filters);
-  const statusLabelText = filters.status === "all" ? null : statusLabel(filters.status);
+  const statusLabelText = filters.status === "all" ? null : runStatusLabel(filters.status);
 
   return (
     <div className="flex flex-col">
@@ -280,9 +270,9 @@ function ActivityFilters({
                 className="mt-1"
                 options={[
                   { value: "all", label: t`All statuses` },
-                  ...STATUS_FILTERS.map((status) => ({
+                  ...ACTIVITY_STATUSES.map((status) => ({
                     value: status,
-                    label: statusLabel(status),
+                    label: runStatusLabel(status),
                   })),
                 ]}
               />
@@ -346,13 +336,13 @@ function ActivityFilters({
           ) : null}
           {filters.dateRange.from ? (
             <FilterChip
-              label={t`From ${filters.dateRange.from}`}
+              label={t`From ${day(filters.dateRange.from)}`}
               onClear={() => onChange(clearActivityFilterField(filters, "from"))}
             />
           ) : null}
           {filters.dateRange.to ? (
             <FilterChip
-              label={t`To ${filters.dateRange.to}`}
+              label={t`To ${day(filters.dateRange.to)}`}
               onClear={() => onChange(clearActivityFilterField(filters, "to"))}
             />
           ) : null}
@@ -435,13 +425,14 @@ function ActivityRow({
 }) {
   const { t } = useLingui();
   const title = run.groupName ? `${run.botName}, ${run.groupName}` : run.botName;
-  const label = statusLabel(run.status);
+  const label = runStatusLabel(run.status);
   const activityLabel = t`${title}, ${label}`;
+  const route = activityBrowserRouteLabel(run.browserEgressRoute);
   const preview = activityPreview(run);
   return (
     <button
       type="button"
-      aria-label={activityLabel}
+      aria-label={route ? `${activityLabel}, ${route}` : activityLabel}
       onClick={onOpen}
       className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start hover:bg-accent"
     >
@@ -514,27 +505,4 @@ function ChatRow({
       </div>
     </button>
   );
-}
-
-export function statusLabel(status: RunActivityRow["status"]): string {
-  switch (status) {
-    case "queued":
-      return t`Queued`;
-    case "leased":
-      return t`Starting`;
-    case "running":
-      return t`Running`;
-    case "waiting_input":
-      return t`Needs input`;
-    case "waiting_takeover":
-      return t`Needs takeover`;
-    case "completed":
-      return t`Done`;
-    case "failed":
-      return t`Failed`;
-    case "cancelled":
-      return t`Cancelled`;
-    default:
-      return status;
-  }
 }

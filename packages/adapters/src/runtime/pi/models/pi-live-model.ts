@@ -1,5 +1,7 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import { DEFAULT_MODEL_CONTEXT_WINDOW } from "@rakazo/contracts";
+import { decisionModel } from "../../../approvals/decision-models.js";
+import { REASONING_MODEL_MAX_TOKENS } from "../pi-runtime-limits.js";
 
 /** Models endpoints often mix chat models with tools and media endpoints. */
 export function isChatModelId(id: string): boolean {
@@ -41,13 +43,16 @@ export function withModelCapabilities(
   return { ...withImages, reasoning: settings.reasoning };
 }
 
-/** A deterministic fallback shared by listing and execution; never changes provider or host. */
-export function liveModelSibling(
+/**
+ * A deterministic fallback shared by listing and execution; never changes provider or host.
+ * `sameFamily` is true only for a date/alias variant whose limits came from a matching card.
+ */
+export function resolveLiveModelSibling(
   models: Models,
   provider: string,
   id: string,
-): Model<Api> | undefined {
-  if (!isChatModelId(id)) return undefined;
+): { model: Model<Api>; sameFamily: boolean } | undefined {
+  if (!isChatModelId(id) || decisionModel(provider, id)) return undefined;
   const siblings =
     models
       .getProvider?.(provider)
@@ -70,12 +75,29 @@ export function liveModelSibling(
   const family = (value: string) => value.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{4,8}|latest)$/, "");
   const sameFamily = family(id) === family(sibling.id);
   return {
-    ...sibling,
-    id,
-    name: id,
-    reasoning: sameFamily && sibling.reasoning,
-    input: sameFamily ? [...sibling.input] : ["text"],
-    // An unrelated sibling's window says nothing about this model's.
-    contextWindow: sameFamily ? sibling.contextWindow : DEFAULT_MODEL_CONTEXT_WINDOW,
+    sameFamily,
+    model: {
+      ...sibling,
+      // A similar model name cannot establish a price. Keep any provider-reported cost.
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      id,
+      name: id,
+      reasoning: sameFamily && sibling.reasoning,
+      input: sameFamily ? [...sibling.input] : ["text"],
+      // An unrelated sibling's limits say nothing about this model's.
+      contextWindow: sameFamily ? sibling.contextWindow : DEFAULT_MODEL_CONTEXT_WINDOW,
+      maxTokens: sameFamily
+        ? sibling.maxTokens
+        : Math.min(sibling.maxTokens, REASONING_MODEL_MAX_TOKENS),
+    },
   };
+}
+
+/** A deterministic fallback shared by listing and execution; never changes provider or host. */
+export function liveModelSibling(
+  models: Models,
+  provider: string,
+  id: string,
+): Model<Api> | undefined {
+  return resolveLiveModelSibling(models, provider, id)?.model;
 }

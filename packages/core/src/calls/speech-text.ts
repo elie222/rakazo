@@ -1,4 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { feedbackReceiptText } from "../messages/message-text.js";
+import { productTextLines } from "../messages/product-text.js";
 import { isToolActivityBlock } from "../runs/tool-activity.js";
 
 /** A fenced block becomes a mention of itself, with its language if known. */
@@ -303,6 +305,7 @@ export function narrateTool(toolName: string): string | null {
     [/^list_bots$/, "checking who's around"],
     [/^ask_bot$/, "asking a teammate"],
     [/^run_subagent$/, "starting a subagent"],
+    [/^stop_subagent$/, "stopping a subagent"],
     [/^spawn_bot$/, "creating a bot"],
     [/^create_space$/, "creating a space"],
     [/^list_fleet$/, "checking your bots"],
@@ -314,8 +317,9 @@ export function narrateTool(toolName: string): string | null {
     [/^create_child_routine$/, "scheduling a routine"],
     [/^archive_bot$/, "archiving a bot"],
     [/^remember$/, "writing a memory"],
-    [/^save_shared_memory$/, "saving shared memory"],
+    [/^read_memory_archive$/, "checking the memory archive"],
     [/^delete_shared_memory$/, "deleting shared memory"],
+    [/^suggest_team_learning$/, "suggesting a team learning"],
     [/^attach_file$/, "attaching a file"],
     [/^request_takeover$/, "asking you to take over"],
   ];
@@ -326,7 +330,7 @@ export function narrateTool(toolName: string): string | null {
   return /^[\w .:/-]+$/.test(short) ? `running ${short}` : null;
 }
 
-/** What a voice reads from a message: the bot's own words, never its tool activity. */
+/** What a voice reads from a message, leaving out tool activity. */
 export function speechFromBlocks(blocks: MessageBlock[]): string {
   return blocks
     .map((block) => {
@@ -334,6 +338,8 @@ export function speechFromBlocks(blocks: MessageBlock[]): string {
       if (block.kind === "text" || block.kind === "progress" || block.kind === "meta")
         return block.text;
       if (block.kind === "ask") return block.text;
+      if (block.kind === "feedback_receipt") return feedbackReceiptText(block);
+      if (block.kind === "products") return productTextLines(block, { links: false }).join("\n");
       if (block.kind === "cloud_agent")
         return `${block.title}: ${block.status}${block.prUrl ? ` ${block.prUrl}` : ""}`;
       if (block.kind === "computer") return block.text;

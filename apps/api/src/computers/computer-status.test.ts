@@ -14,6 +14,17 @@ describe("toComputerStatus", () => {
       }),
     ).toMatchObject({ state: "error", screenAvailable: false });
   });
+  it("blocks in-place recovery while the computer shuts down", () => {
+    expect(
+      toComputerStatus("bot", {
+        kind: "docker",
+        state: "suspending",
+        scope: "team",
+        controlHolder: "none",
+        homeRevision: "saved",
+      }),
+    ).toMatchObject({ state: "running", canUpdate: true, repairBlocked: true });
+  });
   it("reads a computer whose provider this build does not have without throwing", () => {
     const status = toComputerStatus("bot", {
       kind: "a-provider-since-removed",
@@ -178,7 +189,11 @@ describe("resolveComputerWork", () => {
           findUnique: async () => (runStatus ? { status: runStatus } : null),
         },
       } as unknown as Parameters<typeof resolveComputerWork>[0],
-      { computerId: "computer-1", botId: "bot-1", botName: "Writer" },
+      {
+        computer: { id: "computer-1", scope: "team", userId: "user-1" },
+        botId: "bot-1",
+        botName: "Writer",
+      },
     );
 
   it.each(["queued", "running"])(

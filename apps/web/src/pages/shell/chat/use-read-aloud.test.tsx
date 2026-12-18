@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { Bot, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
-import { act } from "react";
+import { act, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -18,13 +18,19 @@ const speakerMock = vi.hoisted(() => ({
 }));
 const speak = speakerMock.speak;
 
-vi.mock("../../../lib/calls/tts", () => ({ speaker: speakerMock }));
-vi.mock("@rakazo/ui-web", () => ({ toast: { error: vi.fn() } }));
+const NOT_READY = "Add a voice provider key and pick a voice in Voice settings.";
+vi.mock("../../../lib/calls/tts", () => ({
+  speaker: speakerMock,
+  voiceNotReadyText: () => NOT_READY,
+}));
+const toastError = vi.hoisted(() => vi.fn());
+const toastDismiss = vi.hoisted(() => vi.fn());
+vi.mock("@rakazo/ui-web", () => ({ toast: { error: toastError, dismiss: toastDismiss } }));
 
 const speaking: Bot = { id: "bot-b", autoSpeak: true } as unknown as Bot;
 
-function message(id: string, text: string): ThreadMessage {
-  return { id, role: "bot", blocks: [{ kind: "text", text }] } as unknown as ThreadMessage;
+function message(id: string, text: string, runId?: string): ThreadMessage {
+  return { id, role: "bot", runId, blocks: [{ kind: "text", text }] } as unknown as ThreadMessage;
 }
 
 function snapshot(messages: ThreadMessage[]): ThreadSnapshot {
@@ -35,29 +41,46 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 let latest: ReturnType<typeof useReadAloud>;
 
-function renderRead(props: { snapshot: ThreadSnapshot; callBotId?: string }) {
+type ReadProps = {
+  snapshot: ThreadSnapshot;
+  callBotId?: string;
+  openVoiceSettings?: () => void;
+  sentRunIds?: ReadonlySet<string>;
+  pendingSendBotId?: string;
+};
+const noSentRuns = new Set<string>();
+
+function renderRead(props: ReadProps) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   rerenderRead(props);
 }
 
-function rerenderRead({ snapshot, callBotId }: { snapshot: ThreadSnapshot; callBotId?: string }) {
+function rerenderRead(props: ReadProps) {
   act(() => {
-    root?.render(<ReadHarness active={speaking} snapshot={snapshot} callBotId={callBotId} />);
+    root?.render(<ReadHarness {...props} />);
   });
 }
 
 function ReadHarness({
-  active,
   snapshot,
   callBotId,
-}: {
-  active: Bot;
-  snapshot: ThreadSnapshot;
-  callBotId?: string;
-}) {
-  latest = useReadAloud({ active, snapshot, callBotId, activeBotId: { current: active.id } });
+  openVoiceSettings = () => {},
+  sentRunIds = noSentRuns,
+  pendingSendBotId,
+}: ReadProps) {
+  const sentRunIdsRef = useRef(sentRunIds);
+  sentRunIdsRef.current = sentRunIds;
+  latest = useReadAloud({
+    active: speaking,
+    snapshot,
+    callBotId,
+    sentRunIds: sentRunIdsRef,
+    pendingSendBotId,
+    activeBotId: { current: speaking.id },
+    openVoiceSettings,
+  });
   return null;
 }
 
@@ -67,6 +90,7 @@ afterEach(() => {
   root = null;
   container = null;
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("does not auto-speak a reply while a call with another bot is active", () => {
@@ -92,14 +116,128 @@ it("auto-speaks a new reply when no call is active", () => {
   expect(speak).toHaveBeenCalledWith("second reply", { botId: "bot-b", messageId: "m2" });
 });
 
+it("silently handles a hidden tab's remote reply and still reads new visible replies", () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const first = message("m1", "first reply");
+  const remote = message("m2", "remote reply", "remote-run");
+  renderRead({ snapshot: snapshot([first]) });
+  rerenderRead({ snapshot: snapshot([first, remote]), sentRunIds: new Set(["local-run"]) });
+  expect(speak).not.toHaveBeenCalled();
+
+  visibility.mockReturnValue("visible");
+  rerenderRead({ snapshot: snapshot([first, remote]) });
+  expect(speak).not.toHaveBeenCalled();
+
+  rerenderRead({ snapshot: snapshot([first, remote, message("m3", "visible reply")]) });
+  expect(speak).toHaveBeenCalledExactlyOnceWith("visible reply", {
+    botId: "bot-b",
+    messageId: "m3",
+  });
+});
+
+it("auto-speaks its own reply in a hidden tab", () => {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const first = message("m1", "first reply");
+  renderRead({ snapshot: snapshot([first]) });
+  rerenderRead({
+    snapshot: snapshot([first, message("m2", "local reply", "local-run")]),
+    sentRunIds: new Set(["local-run"]),
+  });
+  expect(speak).toHaveBeenCalledExactlyOnceWith("local reply", {
+    botId: "bot-b",
+    messageId: "m2",
+  });
+});
+
+it.each(["local-run", "remote-run"])(
+  "checks a hidden reply against a pending send receipt for %s",
+  (receivedRunId) => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const first = message("m1", "first reply");
+    const finished = snapshot([first, message("m2", "reply", "local-run")]);
+    renderRead({ snapshot: snapshot([first]), pendingSendBotId: "bot-b" });
+    rerenderRead({ snapshot: finished, pendingSendBotId: "bot-b" });
+    expect(speak).not.toHaveBeenCalled();
+
+    if (receivedRunId === "remote-run") visibility.mockReturnValue("visible");
+    rerenderRead({ snapshot: finished, sentRunIds: new Set([receivedRunId]) });
+    expect(speak).toHaveBeenCalledTimes(receivedRunId === "local-run" ? 1 : 0);
+  },
+);
+
 it("does not start a manual read while a call is active", () => {
   renderRead({ snapshot: snapshot([message("m1", "first reply")]), callBotId: "bot-a" });
   act(() => latest.speakMessage(message("m2", "spoken words")));
   expect(speak).not.toHaveBeenCalled();
 });
 
-it("reads a message on request when no call is active", () => {
+it("reads a message on request in a hidden tab when no call is active", () => {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
   renderRead({ snapshot: snapshot([message("m1", "first reply")]) });
   act(() => latest.speakMessage(message("m2", "spoken words")));
   expect(speak).toHaveBeenCalledWith("spoken words", { botId: "bot-b", messageId: "m2" });
+});
+
+type ToastOptions = { id: string; action?: { label: string; onClick: () => void } };
+
+it("offers Voice settings from the toast when a manual read finds no voice connected", async () => {
+  speak.mockResolvedValueOnce(NOT_READY as never);
+  const openVoiceSettings = vi.fn();
+  renderRead({ snapshot: snapshot([message("m1", "first reply")]), openVoiceSettings });
+  act(() => latest.speakMessage(message("m2", "spoken words")));
+  await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+  const [text, options] = toastError.mock.calls[0] as [string, ToastOptions];
+  expect(text).toBe(NOT_READY);
+  expect(options.action?.label).toBe("Open Voice settings");
+  options.action?.onClick();
+  expect(openVoiceSettings).toHaveBeenCalledTimes(1);
+});
+
+it("offers Voice settings when an automatic read finds no voice connected", async () => {
+  speak.mockResolvedValueOnce(NOT_READY as never);
+  const openVoiceSettings = vi.fn();
+  renderRead({ snapshot: snapshot([message("m1", "first reply")]), openVoiceSettings });
+  rerenderRead({
+    snapshot: snapshot([message("m1", "first reply"), message("m2", "second reply")]),
+    openVoiceSettings,
+  });
+  await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+  const [, options] = toastError.mock.calls[0] as [string, ToastOptions];
+  options.action?.onClick();
+  expect(openVoiceSettings).toHaveBeenCalledTimes(1);
+});
+
+it("opens Voice settings through the latest callback when the toast is clicked after a rerender", async () => {
+  speak.mockResolvedValueOnce(NOT_READY as never);
+  const stale = vi.fn();
+  const latestCallback = vi.fn();
+  renderRead({ snapshot: snapshot([message("m1", "first reply")]), openVoiceSettings: stale });
+  act(() => latest.speakMessage(message("m2", "spoken words")));
+  await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+  rerenderRead({
+    snapshot: snapshot([message("m1", "first reply")]),
+    openVoiceSettings: latestCallback,
+  });
+  const [, options] = toastError.mock.calls[0] as [string, ToastOptions];
+  options.action?.onClick();
+  expect(stale).not.toHaveBeenCalled();
+  expect(latestCallback).toHaveBeenCalledTimes(1);
+});
+
+it("keeps other read-aloud failures as a plain toast", async () => {
+  speak.mockResolvedValueOnce("Could not play that clip." as never);
+  renderRead({ snapshot: snapshot([message("m1", "first reply")]), openVoiceSettings: vi.fn() });
+  act(() => latest.speakMessage(message("m2", "spoken words")));
+  await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+  const [text, options] = toastError.mock.calls[0] as [string, ToastOptions];
+  expect(text).toBe("Could not play that clip.");
+  // Set explicitly: the shared toast id keeps an earlier toast's action unless it is cleared.
+  expect(options).toHaveProperty("action", undefined);
+});
+
+it("dismisses its toast when the shell unmounts", () => {
+  renderRead({ snapshot: snapshot([message("m1", "first reply")]) });
+  act(() => root?.unmount());
+  root = null;
+  expect(toastDismiss).toHaveBeenCalledWith("read-aloud-error");
 });

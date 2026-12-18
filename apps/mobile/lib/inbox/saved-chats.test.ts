@@ -1,7 +1,7 @@
 import { displayIdentityResult, displayMessageBlock } from "@rakazo/core";
+import { identityLabels } from "@rakazo/i18n/identity-display";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MobileMe, MobileSnapshot, MobileSpaceNavigation } from "../api/mobile-types";
-import { identityLabels } from "../bots/identity-display";
 import { resetI18nForTests } from "../i18n/i18n";
 import type { SavedChatsScope } from "./saved-chats";
 import {
@@ -34,17 +34,18 @@ vi.mock("../api/api", () => ({
   currentApiBase: () => "https://api.example.test",
   selectedSpaceId: () => state.selection,
 }));
-vi.mock("../integrations/integrations-cache", () => ({
-  isIntegrationsScopeCurrent: () => state.current,
-  integrationsCacheScope: async () => {
+vi.mock("../api/verified-scope", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isVerifiedScopeCurrent: () => state.current,
+  verifiedScope: async () => {
     throw new Error("offline");
   },
 }));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => 1,
   loadSessionToken: async () => "fake-token",
-  loadVerifiedIntegrationsScope: async () => state.verified,
-  saveVerifiedIntegrationsScope: vi.fn(),
+  loadVerifiedScope: async () => state.verified,
+  saveVerifiedScope: vi.fn(),
 }));
 vi.mock("expo-file-system", () => {
   class Directory {
@@ -177,6 +178,13 @@ beforeEach(() => {
 });
 
 const verified = { ...scope };
+it("does not restore the old transcript when the same bot changes chats", () => {
+  const snapshot = thread(1);
+  writeSavedThread(scope, "bot:bot-a", snapshot);
+  expect(readSavedThread(scope, "bot:bot-a", "new-thread")).toBeNull();
+  expect(readSavedThread(scope, "bot:bot-a", snapshot.threadId)?.messages).toHaveLength(1);
+});
+
 it("round trips only what the inbox shows", () => {
   expect(readSavedInbox(scope)).toBeNull();
   writeSavedInbox(scope, navigation, me);
@@ -188,7 +196,9 @@ it("round trips only what the inbox shows", () => {
   const saved = readSavedThread(scope, "bot:bot-a")!;
   expect(saved.messages).toHaveLength(SAVED_CHAT_MESSAGES);
   expect(saved.run).toBeNull();
-  expect(saved).not.toHaveProperty("cursor");
+  // The event cursor is retained so a failed opening fetch can resume the subscription from
+  // the saved watermark instead of replaying from -1 (rakazo#8448).
+  expect(saved.cursor).toBe(42);
 });
 
 it.each([{ apiBase: "https://other.example.test" }, { userId: "user-b" }, { spaceId: "space-b" }])(

@@ -10,10 +10,37 @@ trim() {
   value="${value#"${value%%[![:space:]]*}"}"
   printf '%s' "${value%"${value##*[![:space:]]}"}"
 }
+# Unwraps a double-quoted value up to its first unescaped closing quote and decodes Compose escapes.
+unquote_double() {
+  local input="$1" out="" ch next i=1 len=${#1}
+  while ((i < len)); do
+    ch="${input:i:1}"
+    if [[ "${ch}" == '"' ]]; then
+      printf '%s' "${out}"
+      return 0
+    fi
+    if [[ "${ch}" == '\' ]] && ((i + 1 < len)); then
+      i=$((i + 1))
+      next="${input:i:1}"
+      case "${next}" in
+        n) out+=$'\n' ;;
+        r) out+=$'\r' ;;
+        t) out+=$'\t' ;;
+        '"' | '\' | '$') out+="${next}" ;;
+        *) out+="\\${next}" ;;
+      esac
+    else
+      out+="${ch}"
+    fi
+    i=$((i + 1))
+  done
+  return 1
+}
+
 # A setting from this service's environment, else from the deployment's .env, where the updater's
 # copy of it lives. The file is read, never sourced; a later assignment wins, as in Compose.
 setting() {
-  local line value="" quoted
+  local line raw value="" quoted decoded
   if [[ -n "${!1:-}" ]]; then
     trim "${!1}"
     return
@@ -23,13 +50,16 @@ setting() {
     line="$(trim "${line%$'\r'}")"
     [[ "${line}" != "export"[[:space:]]* ]] || line="$(trim "${line#export}")"
     [[ "${line}" == *=* && "$(trim "${line%%=*}")" == "$1" ]] || continue
-    value="$(trim "${line#*=}")"
+    raw="${line#*=}"
+    value="$(trim "${raw}")"
     quoted="${value:0:1}"
-    if [[ "${quoted}" == '"' || "${quoted}" == "'" ]] && [[ "${value:1}" == *"${quoted}"* ]]; then
+    if [[ "${quoted}" == '"' ]] && decoded="$(unquote_double "${value}")"; then
+      value="${decoded}"
+    elif [[ "${quoted}" == "'" && "${value:1}" == *"'"* ]]; then
       value="${value:1}"
-      value="${value%%"${quoted}"*}"
+      value="${value%%"'"*}"
     else
-      value="$(trim "${value%%[[:space:]]#*}")"
+      value="$(trim "${raw%%[[:space:]]#*}")"
     fi
   done <"${ENV_FILE}"
   printf '%s' "${value}"

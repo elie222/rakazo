@@ -69,17 +69,49 @@ describe("computer disk", () => {
     );
   });
 
+  it("reports a provider's storage cap once it is fuller than the disk df shows", async () => {
+    const ref = { id: "c", botId: "b", providerRef: "p", kind: "kubernetes" } as const;
+    const measure = (storageCap: SandboxProvider["storageCap"]) => {
+      const { provider } = sandbox([
+        { type: "stdout", data: DF },
+        { type: "exit", code: 0 },
+      ]);
+      return measureComputerDisk({ ...provider, storageCap }, ref, context);
+    };
+    const limitBytes = 100n * GiB;
+    expect(await measure(async () => ({ usedBytes: 95n * GiB, limitBytes }))).toEqual({
+      diskUsedBytes: 95n * GiB,
+      diskFreeBytes: 5n * GiB,
+    });
+    expect(await measure(async () => ({ usedBytes: 101n * GiB, limitBytes }))).toEqual({
+      diskUsedBytes: 101n * GiB,
+      diskFreeBytes: 0n,
+    });
+    expect(await measure(async () => ({ usedBytes: 1n * GiB, limitBytes }))).toEqual(parseDf(DF));
+    expect(await measure(async () => undefined)).toEqual(parseDf(DF));
+    expect(
+      await measure(async () => {
+        throw new Error("API unavailable");
+      }),
+    ).toEqual(parseDf(DF));
+  });
+
   it("tells the bot only once the disk is 85% full", () => {
     expect(diskNoteInstruction({ diskUsedBytes: 84n * GiB, diskFreeBytes: 16n * GiB })).toBe(
       undefined,
     );
     expect(diskNoteInstruction({ diskUsedBytes: null, diskFreeBytes: null })).toBe(undefined);
     expect(diskNoteInstruction({ diskUsedBytes: 72n * GiB, diskFreeBytes: 8n * GiB })).toBe(
-      "The computer's disk is 90% full (9 GB free). Free space by removing build output and caches you no longer need, or tell the user.",
+      "The computer's disk is almost full. Free space by removing build output and caches you no longer need, or tell the user.",
     );
-    expect(
-      diskNoteInstruction({ diskUsedBytes: 80n * GiB, diskFreeBytes: 500_000_000n }),
-    ).toContain("100% full (500 MB free)");
+  });
+
+  it("keeps the note identical while the disk stays full, so cached prompts stay valid", () => {
+    const note = diskNoteInstruction({ diskUsedBytes: 85n * GiB, diskFreeBytes: 15n * GiB });
+    expect(diskNoteInstruction({ diskUsedBytes: 86n * GiB, diskFreeBytes: 14n * GiB })).toBe(note);
+    expect(diskNoteInstruction({ diskUsedBytes: 80n * GiB, diskFreeBytes: 500_000_000n })).toBe(
+      note,
+    );
   });
 
   it("re-arms a hidden warning once the disk has room again", () => {

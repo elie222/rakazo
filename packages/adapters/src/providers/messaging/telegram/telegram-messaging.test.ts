@@ -8,6 +8,7 @@ import {
   messagingPlatformsFromEnv,
   splitOutboundBody,
 } from "../../../messaging/messaging-platforms.js";
+import { telegramOutbound } from "./telegram-messaging.js";
 
 const context: AdapterContext = {
   operationId: "op-test",
@@ -271,6 +272,42 @@ describe("Telegram authenticated linking destination", () => {
   });
 });
 
+describe("Telegram deep link start", () => {
+  it("delivers a /start link code as a message instead of a dropped command", async () => {
+    const { surface } = createSurface();
+    const inbound: MessagingInboundEvent[] = [];
+    surface.onInbound(async (event) => {
+      inbound.push(event);
+    });
+    await surface.initialize();
+    const text = "/start ABCD2345";
+    const response = await surface.handleWebhook(
+      "telegram",
+      new Request("https://rakazo.test/api/v1/messaging/webhook/telegram", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-telegram-bot-api-secret-token": "test-webhook-secret",
+        },
+        body: JSON.stringify({
+          update_id: 1,
+          message: {
+            message_id: 7,
+            date: 1_700_000_000,
+            chat: { id: 123, type: "private", first_name: "Ada" },
+            from: { id: 123, is_bot: false, first_name: "Ada" },
+            text,
+            entities: [{ type: "bot_command", offset: 0, length: 6 }],
+          },
+        }),
+      }),
+    );
+    expect(response?.status).toBe(200);
+    expect(inbound).toMatchObject([{ provider: "telegram", from: "123", content: text }]);
+    await surface.shutdown();
+  });
+});
+
 describe("Telegram messaging Markdown", () => {
   it.each([
     ["a".repeat(9000), "a".repeat(9000)],
@@ -280,7 +317,7 @@ describe("Telegram messaging Markdown", () => {
     [`\`\`\`text\n${"\\".repeat(4090)}\n\`\`\``, "\\".repeat(4090)],
   ])("sends every split part without adapter truncation", async (body, expected) => {
     const { surface, sends, threadId } = createSurface();
-    const parts = splitOutboundBody("telegram", body);
+    const parts = splitOutboundBody(telegramOutbound, body);
     for (const part of parts) {
       await surface.sendToThread({ threadId, body: part }, context);
     }
@@ -304,7 +341,7 @@ describe("Telegram messaging Markdown", () => {
 
   async function sendSplit(body: string): Promise<string[]> {
     const { surface, sends, threadId } = createSurface();
-    for (const part of splitOutboundBody("telegram", body)) {
+    for (const part of splitOutboundBody(telegramOutbound, body)) {
       await surface.sendToThread({ threadId, body: part }, context);
     }
     return sends.map(({ text }) => text);
@@ -349,7 +386,7 @@ describe("Telegram messaging Markdown", () => {
 
   it("keeps the address of a link in a reply that fits in one message", () => {
     const body = "Read [the docs](https://example.com/docs/start) first.";
-    expect(splitOutboundBody("telegram", body)).toEqual([body]);
+    expect(splitOutboundBody(telegramOutbound, body)).toEqual([body]);
   });
 
   it("keeps every split part in the plain-text fallback after Markdown rejection", async () => {
@@ -359,7 +396,7 @@ describe("Telegram messaging Markdown", () => {
       "Bad Request: can't parse entities",
     ]);
     const body = "!".repeat(4096);
-    for (const part of splitOutboundBody("telegram", body)) {
+    for (const part of splitOutboundBody(telegramOutbound, body)) {
       await surface.sendToThread({ threadId, body: part }, context);
     }
 
@@ -423,7 +460,7 @@ describe("Telegram messaging Markdown", () => {
       { length: 90 },
       (_, row) => `- [Article ${row}](https://example.com/articles/${row}/${"path/".repeat(8)})`,
     );
-    const parts = splitOutboundBody("telegram", rows.join("\n"));
+    const parts = splitOutboundBody(telegramOutbound, rows.join("\n"));
     const { surface, sends, threadId } = createSurface(
       parts.flatMap(() => ["Bad Request: can't parse entities", ""]),
     );
@@ -990,6 +1027,7 @@ describe("Telegram messaging files", () => {
     const surface = new ChatSdkMessagingSurface([
       {
         provider: "telegram",
+        outbound: telegramOutbound,
         capabilities: { direct: true, groups: false, receipt: null, files: true },
         adapter,
       },

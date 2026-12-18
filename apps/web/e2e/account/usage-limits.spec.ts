@@ -6,6 +6,7 @@ import {
   chooseOption,
   completeOnboarding,
   openUserSettings,
+  rpc,
   signup,
 } from "../helpers/helpers";
 
@@ -44,7 +45,7 @@ const summary = {
   models: [
     {
       provider: "subscription",
-      model: "example-large",
+      model: "claude-sonnet-4-5",
       inputTokens: 910_000,
       outputTokens: 86_000,
       totalTokens: 996_000,
@@ -70,7 +71,8 @@ const breakdown = {
     },
   ],
   modelOptions: [
-    { provider: "subscription", model: "example-large" },
+    { provider: "subscription", model: "claude-sonnet-4-5" },
+    { provider: "openrouter", model: "google/gemini-2.5-flash-image" },
     { provider: "retired", model: "opaque-legacy-id" },
   ],
   totals: {
@@ -78,8 +80,8 @@ const breakdown = {
     inputTokens: 910_000,
     outputTokens: 86_000,
     totalTokens: 996_000,
-    costUsd: 4.2,
-    modelCalls: 180,
+    costUsd: 4.44,
+    modelCalls: 186,
   },
   models: [
     ...summary.models.map((model) => ({
@@ -91,6 +93,17 @@ const breakdown = {
       modelCalls: model.modelCalls - 1,
       cachedTokens: 0,
     })),
+    // Images made on the member's own key count no tokens.
+    {
+      provider: "openrouter",
+      model: "google/gemini-2.5-flash-image",
+      inputTokens: null,
+      outputTokens: null,
+      totalTokens: null,
+      costUsd: 0.24,
+      modelCalls: 6,
+      cachedTokens: null,
+    },
     {
       provider: "retired",
       model: "opaque-legacy-id",
@@ -100,6 +113,30 @@ const breakdown = {
       costUsd: 0.001,
       modelCalls: 1,
       cachedTokens: 0,
+    },
+  ],
+  routines: [
+    {
+      id: "routine-1",
+      name: "Morning brief",
+      botName: "Assistant",
+      runs: 30,
+      inputTokens: 700_000,
+      outputTokens: 60_000,
+      totalTokens: 760_000,
+      costUsd: 3.2,
+      modelCalls: 140,
+    },
+    {
+      id: null,
+      name: null,
+      botName: null,
+      runs: 12,
+      inputTokens: 210_000,
+      outputTokens: 26_000,
+      totalTokens: 236_000,
+      costUsd: 1.24,
+      modelCalls: 46,
     },
   ],
   overTimeUnit: "day",
@@ -181,16 +218,48 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
           ...body.json,
           {
             provider: "subscription",
-            providerName: "Example Provider",
-            id: "example-large",
-            label: "Example Large",
+            providerName: "Anthropic",
+            id: "claude-sonnet-4-5",
+            label: "Claude Sonnet 4.5",
             billing: "subscription",
           },
         ],
       },
     });
   });
-  await page.route("**/rpc/usage/limits", (route) => route.fulfill({ json: { json: plans } }));
+  const draw = {
+    credentialId: "media-key",
+    modelId: "google/gemini-2.5-flash-image",
+    label: "Google: Gemini 2.5 Flash Image",
+    provider: "openrouter",
+    connectionLabel: "OpenRouter",
+  };
+  await page.route("**/rpc/models/media", (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          image: { options: [draw], selected: draw },
+          video: { options: [], selected: null },
+        },
+      },
+    }),
+  );
+  let refreshed = false;
+  await page.route("**/rpc/usage/limits", (route) => {
+    const body = route.request().postDataJSON() as {
+      json?: { refresh?: boolean; credentialId?: string };
+    } | null;
+    if (body?.json?.refresh && body.json.credentialId === "claude") refreshed = true;
+    return route.fulfill({
+      json: {
+        json: refreshed
+          ? plans.map((plan) =>
+              plan.credentialId === "claude" ? { ...plan, status: "stale" } : plan,
+            )
+          : plans,
+      },
+    });
+  });
   await page.route("**/rpc/usage/summary", (route) => route.fulfill({ json: { json: summary } }));
   await page.route("**/rpc/usage/breakdown", (route) => {
     const { json: input } = route.request().postDataJSON() as { json: UsageBreakdownInput };
@@ -204,10 +273,17 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
           overTime: input.range === "30d" ? monthlyUsage : breakdown.overTime,
           ...(filtered
             ? {
-                totals: { ...point, runs: 14, tokensPartial: true },
+                totals: { ...point, runs: 14, partial: ["inputTokens", "totalTokens"] },
                 models: [
-                  { provider: "subscription", model: "example-large", ...point, cachedTokens: 0 },
+                  {
+                    provider: "subscription",
+                    model: "claude-sonnet-4-5",
+                    ...point,
+                    cachedTokens: 0,
+                    partial: ["inputTokens", "totalTokens"],
+                  },
                 ],
+                routines: [],
                 overTime: [point],
               }
             : {}),
@@ -222,7 +298,7 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   await page.getByTestId("user-menu-trigger").click();
   const usage = page.getByRole("button", { name: /^Usage/ });
   // ChatGPT is nearly out for this session, but Claude still has room.
-  await expect(usage).toContainText("64% used");
+  await expect(usage).toContainText("36% left");
   await captureScreenshot(page, testInfo, "usage-limits-account-menu");
 
   await usage.click();
@@ -231,21 +307,34 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   const cards = settings.getByTestId("plan-limits");
   await expect(cards).toHaveCount(2);
   await expect(cards.first()).toContainText("Claude");
+  await expect(cards.first()).toContainText("36% left");
   await expect(cards.first().getByRole("progressbar", { name: "Weekly" })).toHaveAttribute(
     "aria-valuenow",
-    "64",
+    "36",
   );
   await expect(cards.nth(1)).toContainText("work@example.com");
+  await cards.first().getByRole("button", { name: "Refresh Claude allowance" }).click();
+  await expect(cards.first().getByTestId("plan-limits-stale")).toBeVisible();
   await expect(settings.getByTestId("credit-balance")).toHaveCount(0);
-  await expect(settings.getByRole("cell", { name: /Example Large/ })).toBeVisible();
-  await expect(settings.getByRole("cell", { name: /Example Large/ })).toContainText(
-    "Example Provider",
+  await expect(settings.getByRole("cell", { name: /Claude Sonnet 4.5/ })).toBeVisible();
+  await expect(settings.getByRole("cell", { name: /Claude Sonnet 4.5/ })).toContainText(
+    "Anthropic",
   );
   const unlisted = settings.getByRole("cell", { name: "Unlisted model", exact: true });
   await expect(unlisted).toBeVisible();
+  await expect(settings.getByRole("row").filter({ hasText: "Gemini 2.5 Flash Image" })).toHaveText(
+    /Google: Gemini 2\.5 Flash ImageOpenRouter6—{3}\$0\.24/,
+  );
   await expect(settings).not.toContainText("opaque-legacy-id");
   await unlisted.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "usage-model-labels");
+  const routineUsage = settings.getByRole("table").filter({
+    has: page.getByRole("columnheader", { name: "Routine" }),
+  });
+  await expect(routineUsage.getByRole("row", { name: /Morning brief/ })).toContainText("$3.20");
+  await expect(routineUsage.getByRole("row", { name: /Chats and other work/ })).toBeVisible();
+  await routineUsage.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "usage-by-routine");
   const botFilter = settings.getByRole("combobox", { name: "Bot" });
   await expect(botFilter).toHaveText("All bots");
   await botFilter.click();
@@ -282,14 +371,14 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   await expect(totals).toContainText("330,000+");
   await captureScreenshot(page, testInfo, "usage-tokens-partial");
   await expect(totals).toContainText("$1.40");
-  await expect(settings.getByRole("row").filter({ hasText: "Example Large" })).toContainText(
+  await expect(settings.getByRole("row").filter({ hasText: "Claude Sonnet 4.5" })).toContainText(
     "300,000",
   );
   await expect(settings.getByRole("button", { name: "Nov 12: 330,000 tokens, $1.40" })).toHaveCount(
     1,
   );
   await captureScreenshot(page, testInfo, "usage-limits-settings-filtered");
-  await settings.getByRole("cell", { name: /Example Large/ }).scrollIntoViewIfNeeded();
+  await settings.getByRole("cell", { name: /Claude Sonnet 4.5/ }).scrollIntoViewIfNeeded();
   const bar = settings.getByRole("button", { name: "Nov 12: 330,000 tokens, $1.40" });
   await bar.focus();
   await page.keyboard.press("Shift+Tab");
@@ -314,4 +403,40 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   await openUserSettings(page, "usage");
   await expect(page.getByTestId("credit-balance")).toContainText("$12.50 left");
   await captureScreenshot(page, testInfo, "usage-limits-settings-credits");
+
+  // A paid plan's media balance sits beside credits, apart from computer hours.
+  await page.route("**/rpc/billing/status", (route) =>
+    route.fulfill({
+      json: { json: { ...creditStatus, media: { leftCents: 62, limitCents: 100 } } },
+    }),
+  );
+  await page.reload();
+  await openUserSettings(page, "usage");
+  await expect(page.getByTestId("media-balance")).toContainText("$0.62 of $1.00 left");
+  await captureScreenshot(page, testInfo, "usage-media-balance");
+});
+
+test("Usage adds up every Space, and breaks it down by Space once there are two", async ({
+  page,
+}, testInfo) => {
+  const inputs: UsageBreakdownInput[] = [];
+  await page.route("**/rpc/usage/breakdown", (route) => {
+    const { json: input } = route.request().postDataJSON() as { json: UsageBreakdownInput };
+    inputs.push(input);
+    return route.fulfill({ json: { json: { ...breakdown, range: input.range } } });
+  });
+  const stamp = Date.now();
+  await signup(page, `usage-spaces-${stamp}@rakazo.test`, "password12", "Usage spaces");
+  await completeOnboarding(page);
+  const work = await rpc<{ id: string }>(page, "spaces/create", { name: "Work" });
+
+  const settings = await openUserSettings(page, "usage");
+  const spaceFilter = settings.getByRole("combobox", { name: "Space" });
+  await expect(spaceFilter).toHaveText("All Spaces");
+  await expect.poll(() => inputs.at(-1)).toEqual({ range: "30d" });
+  await captureScreenshot(page, testInfo, "usage-all-spaces");
+
+  await chooseOption(spaceFilter, "Work");
+  await expect.poll(() => inputs.at(-1)).toEqual({ range: "30d", spaceId: work.id });
+  await captureScreenshot(page, testInfo, "usage-one-space");
 });

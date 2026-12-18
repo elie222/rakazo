@@ -13,28 +13,47 @@ const state = vi.hoisted(() => ({
   focused: true,
 }));
 
-vi.mock("expo-router", () => ({
-  useNavigation: () => ({ isFocused: () => state.focused }),
-}));
+vi.mock("expo-router", () => {
+  // Real `useNavigation()` returns a stable object; keep the mock stable too so effect deps
+  // only change for real inputs.
+  let navigation: { isFocused: () => boolean } | undefined;
+  return {
+    useNavigation: () => (navigation ??= { isFocused: () => state.focused }),
+  };
+});
 vi.mock("react-native", () => ({
   Alert: { alert: state.alert },
   AppState: { currentState: "active" },
 }));
-vi.mock("../api/api", () => ({ rpc: state.rpc }));
+vi.mock("../api/api", () => ({ rpc: state.rpc, selectedSpaceId: () => "s" }));
+vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../notifications/live-notifications", () => ({
   dismissThreadNotifications: vi.fn(async () => {}),
 }));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
 
+import { useInboxReads } from "../inbox/inbox-reads";
+import { applyUnreadOverrides } from "../inbox/inbox-swipe";
 import { useThreadRead } from "./thread-read";
 
 type ThreadRead = ReturnType<typeof useThreadRead>;
-type Props = { botId?: string; groupId?: string; focused: boolean };
+type Props = {
+  botId?: string;
+  groupId?: string;
+  focused: boolean;
+  displayedSeq?: number;
+  snapshotReady?: boolean;
+  hasNewerMessages?: boolean;
+};
 
 let root: Root;
 let latest: ThreadRead;
 
+let dispatch: ReturnType<typeof useInboxReads>["dispatch"];
+let overrides: ReadonlyMap<string, boolean>;
+
 function Probe(props: Props) {
+  ({ unreadOverrides: overrides, dispatch } = useInboxReads());
   latest = useThreadRead({ ...props, readOnly: false });
   return null;
 }
@@ -157,4 +176,159 @@ it("releases the hold and alerts when marking unread fails", async () => {
   act(() => latest.markReadIfVisible());
   await flush();
   expect(calls("threads/markRead")).toBe(1);
+});
+
+it("sends the displayed frontier as displayedSeq so a cached transcript cannot over-read (#8449)", async () => {
+  state.rpc.mockResolvedValue({ unreadAfterSeq: 10 });
+  render({ botId: "bot-1", focused: true, displayedSeq: 10 });
+  act(() => latest.markReadIfVisible());
+  await flush();
+  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1", displayedSeq: 10 });
+});
+
+it("acknowledges again when the rendered frontier advances while the chat stays visible", async () => {
+  state.rpc.mockResolvedValue({ unreadAfterSeq: 10 });
+  render({ botId: "bot-1", focused: true, displayedSeq: 10 });
+  await flush();
+  // The focus/effect ack at seq 10 is deduplicated; advance the rendered frontier to 11.
+  state.rpc.mockResolvedValue({ unreadAfterSeq: null });
+  render({ botId: "bot-1", focused: true, displayedSeq: 11 });
+  await flush();
+  const readCalls = state.rpc.mock.calls.filter(([name]) => name === "threads/markRead");
+  const caps = readCalls.map(([, input]) => (input as { displayedSeq?: number }).displayedSeq);
+  expect(caps).toContain(10);
+  expect(caps).toContain(11);
+});
+
+it("waits for the snapshot frontier before the first acknowledgement (#8449)", async () => {
+  state.rpc.mockResolvedValue({ unreadAfterSeq: 10 });
+  // The screen focuses before the cached snapshot has hydrated: an immediate ack must not be
+  // sent uncapped, because it would read past the frontier that is about to render.
+  render({ botId: "bot-1", focused: true, snapshotReady: false });
+  act(() => latest.markReadIfVisible());
+  await flush();
+  expect(calls("threads/markRead")).toBe(0);
+
+  // Once the cached transcript is committed, the effect acknowledges exactly its frontier.
+  render({ botId: "bot-1", focused: true, snapshotReady: true, displayedSeq: 10 });
+  await flush();
+  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1", displayedSeq: 10 });
+});
+
+it("acknowledges without a cap once an empty snapshot is ready", async () => {
+  state.rpc.mockResolvedValue({ unreadAfterSeq: null });
+  render({ botId: "bot-1", focused: true, snapshotReady: true });
+  await flush();
+  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1" });
+});
+
+it("keeps the last rendered read when switching chats with one-second RPC latency", async () => {
+  vi.useFakeTimers();
+  try {
+    const seen = new Map<string, number>();
+    state.rpc.mockImplementation(async (_, { botId, displayedSeq }) => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      seen.set(botId, displayedSeq);
+      return { unreadAfterSeq: null };
+    });
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    render({ botId: "a", focused: true, displayedSeq: 10 });
+    await advance(100);
+    render({ botId: "a", focused: true, displayedSeq: 11 });
+    await advance(100);
+    render({ botId: "b", focused: true, displayedSeq: 5 });
+    await advance(100);
+    expect(seen.size).toBe(0);
+    await advance(2000);
+    expect(seen.get("b")).toBe(5);
+    expect(seen.get("a")).toBe(11);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("clears the inbox immediately and rolls back a partial read before confirming the latest message", async () => {
+  const other = { id: "other", unread: true };
+  const bots = [{ id: "bot-1", unread: true }, other];
+  const read = deferred<{ unreadAfterSeq: number; unread: boolean }>();
+  state.rpc.mockReturnValueOnce(read.promise);
+  const visible = () => applyUnreadOverrides("bot", bots, overrides);
+  render({ botId: "bot-1", focused: true, displayedSeq: 4 });
+  await flush();
+  expect(visible()[0]?.unread).toBe(false);
+  expect(visible()[1]).toBe(other);
+  read.resolve({ unreadAfterSeq: 3, unread: true });
+  await flush();
+  expect(visible()[0]?.unread).toBe(true);
+
+  state.rpc.mockResolvedValueOnce({ unreadAfterSeq: 4, unread: false });
+  render({ botId: "bot-1", focused: true, displayedSeq: 5 });
+  await flush();
+  expect(visible()[0]?.unread).toBe(false);
+  expect(visible()[1]).toBe(other);
+
+  state.rpc.mockResolvedValueOnce({ ok: true });
+  act(() => latest.markUnreadFrom(message));
+  await flush();
+  expect(visible()[0]?.unread).toBe(true);
+});
+
+it("keeps a group read across overlapping requests and restores its unread dot on failure", async () => {
+  const first = deferred<{ unread: boolean }>();
+  const second = deferred();
+  state.rpc.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const rows = [{ id: "g", unread: true }];
+  const unread = () => applyUnreadOverrides("group", rows, overrides)[0]?.unread;
+  render({ groupId: "g", focused: true, snapshotReady: false });
+  expect(unread()).toBe(true);
+  render({ groupId: "g", focused: true, displayedSeq: 4 });
+  expect(unread()).toBe(false);
+  render({ groupId: "g", focused: true, displayedSeq: 5 });
+  rows[0]!.unread = false; // A stale list refresh missed the newer reply.
+  first.resolve({ unread: true });
+  await flush();
+  expect(unread()).toBe(false);
+  second.reject(new Error("offline"));
+  await flush();
+  expect(unread()).toBe(true);
+});
+
+it("leaves the unread dot alone when viewing older messages with newer replies hidden", async () => {
+  state.rpc.mockResolvedValue({ unread: true });
+  render({ botId: "bot-1", focused: true, displayedSeq: 4, hasNewerMessages: true });
+  expect(overrides.size).toBe(0);
+  await flush();
+});
+
+it("ignores an old inbox snapshot for a confirmed read and accepts a later unread reply", async () => {
+  state.rpc.mockResolvedValue({ unread: false });
+  render({ botId: "bot-1", focused: true, snapshotReady: false });
+  const refresh = (type: "refreshStarted" | "refreshed") => act(() => dispatch({ type }));
+  refresh("refreshStarted");
+  render({ botId: "bot-1", focused: true, displayedSeq: 5 });
+  await flush();
+  refresh("refreshed");
+  expect(overrides.get("bot:bot-1")).toBe(false);
+  refresh("refreshStarted");
+  refresh("refreshed");
+  expect(overrides.size).toBe(0);
+});
+
+it("keeps a manual unread visible while an older automatic read finishes", async () => {
+  const automatic = deferred<{ unread: boolean }>();
+  const manual = deferred<{ ok: boolean }>();
+  state.rpc.mockReturnValueOnce(automatic.promise).mockReturnValueOnce(manual.promise);
+  render({ botId: "bot-1", focused: true, displayedSeq: 4 });
+  await flush();
+  act(() => latest.markUnreadFrom(message));
+  expect(overrides.get("bot:bot-1")).toBe(true);
+  automatic.resolve({ unread: false });
+  await flush();
+  expect(overrides.get("bot:bot-1")).toBe(true);
+  manual.resolve({ ok: true });
+  await flush();
+  expect(overrides.get("bot:bot-1")).toBe(true);
 });

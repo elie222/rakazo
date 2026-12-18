@@ -4,6 +4,7 @@ import {
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
   botMessageHopExhausted,
+  mentionSpans,
   nextBotMessageHop,
   renderBotGroupDirectory,
   renderGroupMembersContext,
@@ -12,13 +13,13 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertRunCanWriteHistory,
   createThreadMessageInTransaction,
   IsolationError,
   lockSpaceGroup,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -88,6 +89,7 @@ export async function handoffToGroupBot(
       },
     });
     if (!activeSource) return { error: "source run is no longer active" } as const;
+    await assertRunCanWriteHistory(tx, run.id, { lease: runLeaseFor(deps, run.id) });
     const inGroup = targetThreadId === run.threadId;
     if (!inGroup && activeSource.thread.groupId) {
       return { error: "group handoffs must stay in the current group" } as const;
@@ -166,7 +168,10 @@ export async function handoffToGroupBot(
       kind: "handoff",
       fromBotId: run.botId,
       toBotId: targetId,
-      text,
+      // History shows a handoff as its text alone, so the text names who takes over.
+      text: mentionSpans(text, [target.name]).some((mention) => mention.start === 0)
+        ? text
+        : `@${target.name} ${text}`,
       hop,
     };
     const message = await createThreadMessageInTransaction(tx, {
@@ -226,9 +231,7 @@ export async function handoffToGroupBot(
     } as const;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if ("error" in committed) return committed;
-  await deps.events.notify(committed.threadId, committed.eventSeq).catch((error) => {
-    getLogger().error("group handoff realtime notification", error);
-  });
+  await deps.events.notify(committed.threadId, committed.eventSeq);
   await wakeRun(deps.jobs, committed.runId);
   return {
     ok: true,

@@ -1,15 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
 import { ModelPickerList } from "../../components/models/model-picker-list";
-import { modelPickerRequest, selectPickerModel } from "../../lib/models/model-picker-selection";
+import { SettingsFooter } from "../../components/settings/settings-group";
+import { selectPickerModel, useModelPickerRequest } from "../../lib/models/model-picker-selection";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 
 export default function SettingsModelPickerScreen() {
   const { requestId = "" } = useLocalSearchParams<{ requestId?: string }>();
   const router = useRouter();
   const { t } = useLingui();
-  const [request] = useState(() => modelPickerRequest(requestId));
+  const request = useModelPickerRequest(requestId);
   useScreenHeader({ title: request?.title ?? t`Model` });
   return (
     <ModelPickerList
@@ -17,6 +17,11 @@ export default function SettingsModelPickerScreen() {
       connectChoices={request?.connectChoices}
       selectedKey={request?.selectedKey ?? ""}
       providerLabel={request?.providerLabel}
+      header={
+        request?.connectionNotice ? (
+          <SettingsFooter>{request.connectionNotice}</SettingsFooter>
+        ) : undefined
+      }
       emptyMessage={request?.emptyMessage}
       error={request ? null : t`Could not load model settings`}
       onSelect={(choice) => {

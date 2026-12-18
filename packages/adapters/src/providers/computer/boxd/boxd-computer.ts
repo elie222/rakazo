@@ -1,8 +1,10 @@
 import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
+import { linuxComputerBrowsers } from "../../../computers/computer-provider-descriptor.js";
 
 export const boxdComputer: ComputerProviderDefinition = {
   capabilities: {
+    browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
     nativeShell: false,
@@ -11,6 +13,7 @@ export const boxdComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
+    remoteDiskMount: "in-guest",
   },
   env: {
     boxdApiKey: { name: "BOXD_API_KEY", required: true },

@@ -1,9 +1,16 @@
 import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, BOT_COLORS } from "@rakazo/contracts";
+import {
+  BOT_COLOR_LIST,
+  BOT_COLORS,
+  isIllustratedSet,
+  parseBotAvatarValue,
+} from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
+  avatarPhaseMs,
+  avatarSharedTimeMs,
   botEyeTone,
   DEFAULT_BOT_AVATAR_COLOR,
   isRunWorking,
@@ -19,12 +26,22 @@ import {
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
 import type { ComponentProps, CSSProperties } from "react";
-import { memo, useEffect, useMemo, useSyncExternalStore } from "react";
+import { lazy, memo, Suspense, useLayoutEffect, useMemo, useState } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
+import { useAvatarGaze } from "./hooks/use-avatar-gaze.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
+import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
 import "./styles.css";
+
+const IllustratedAvatar = lazy(() =>
+  import("./illustrated-avatar.js").catch(() => ({
+    default: ({ color, identity, size }: BotAvatarProps) => (
+      <BotAvatar color={color} identity={identity} size={size} activity="idle" />
+    ),
+  })),
+);
 
 export type { BotColorDef };
 export { BOT_COLOR_LIST, BOT_COLORS, DEFAULT_BOT_AVATAR_COLOR, resolvePersonaColorDef };
@@ -48,24 +65,14 @@ export function parseBotAvatar(
   isImage: boolean;
   imageUrl?: string;
 } {
-  if (!rawColor) return { color: "#F97316", isImage: false };
-  // Only data: image URLs are rendered. Arbitrary http(s)/blob values in `color`
-  // must not become <img src> (SSRF / tracking when other members view the bot).
-  if (rawColor.startsWith("data:image/")) {
-    return { color: "#F97316", isImage: true, imageUrl: rawColor };
+  const parsed = parseBotAvatarValue(rawColor);
+  if (parsed.kind === "image") {
+    return { color: "#F97316", isImage: true, imageUrl: parsed.imageUrl };
   }
-  if (rawColor.includes("::shape_")) {
-    const parts = rawColor.split("::shape_");
-    const rawShapeIdx = parts[1] ?? "0";
-    const parsedShapeIdx = /^\d+$/.test(rawShapeIdx) ? Number(rawShapeIdx) : 0;
-    const shapeIdx = Number.isSafeInteger(parsedShapeIdx) ? parsedShapeIdx : 0;
-    return {
-      color: parts[0] || "#F97316",
-      shapeIndex: shapeIdx % SHIPPED_SHAPE_KEYS.length,
-      isImage: false,
-    };
+  if (parsed.kind === "shape") {
+    return { color: parsed.color, shapeIndex: parsed.shapeIndex, isImage: false };
   }
-  return { color: rawColor, isImage: false };
+  return { color: parsed.kind === "color" ? parsed.color : rawColor || "#F97316", isImage: false };
 }
 
 const AVATAR_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -87,7 +94,7 @@ export interface BotAvatarProps {
 }
 
 export const BotAvatar = memo(function BotAvatar({
-  color,
+  color = "#F97316",
   avatarSet,
   activity,
   size = 36,
@@ -96,25 +103,49 @@ export const BotAvatar = memo(function BotAvatar({
   className,
 }: BotAvatarProps) {
   const isWorking = isRunWorking(status);
+  const [failedImage, setFailedImage] = useState<string>();
 
   const parsed = useMemo(() => parseBotAvatar(color, identity), [color, identity]);
-  const effectiveId = identity || parsed.color || "agent";
+  const { imageUrl, shapeIndex } = parsed;
+  const avatarColor = parsed.isImage ? DEFAULT_BOT_AVATAR_COLOR : parsed.color;
+  const effectiveId = identity || avatarColor || "agent";
 
   const colorDef = useMemo(
-    () => resolvePersonaColorDef(effectiveId, parsed.color),
-    [effectiveId, parsed.color],
+    () => resolvePersonaColorDef(effectiveId, avatarColor),
+    [effectiveId, avatarColor],
   );
 
-  if (parsed.isImage && parsed.imageUrl) {
+  const portrait = isIllustratedSet(avatarSet) && parseBotAvatarValue(color).kind === "color";
+  const moving = portrait && size >= 32;
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(moving);
+  if (portrait || (imageUrl && imageUrl !== failedImage)) {
     return (
       <div
+        ref={ref}
         className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
         data-working={isWorking}
         style={{ width: size, height: size }}
       >
-        <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
-          <img src={parsed.imageUrl} alt="" className="h-full w-full object-cover" />
-        </div>
+        {portrait ? (
+          <Suspense fallback={null}>
+            <IllustratedAvatar
+              animate={moving && visible && !reducedMotion}
+              avatarSet={avatarSet}
+              color={color}
+              identity={effectiveId}
+              size={size}
+            />
+          </Suspense>
+        ) : (
+          <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
+            <img
+              src={imageUrl}
+              alt=""
+              className="h-full w-full object-cover"
+              onError={() => setFailedImage(imageUrl)}
+            />
+          </div>
+        )}
         {isWorking ? (
           <svg
             className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
@@ -142,10 +173,12 @@ export const BotAvatar = memo(function BotAvatar({
     );
   }
 
-  if (parsed.shapeIndex === undefined && avatarSet === "rakazo") {
+  if (shapeIndex === undefined && avatarSet === "rakazo") {
     const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
       <Avatar
+        // Another bot brings new CSS loops; a fresh avatar joins them to the shared clock.
+        key={effectiveId}
         avatarValue={color ? colorDef.hex : undefined}
         identity={effectiveId}
         size={size}
@@ -155,7 +188,7 @@ export const BotAvatar = memo(function BotAvatar({
       />
     );
   }
-  if (parsed.shapeIndex === undefined) {
+  if (shapeIndex === undefined) {
     return (
       <OrganicAvatar
         color={colorDef.hex}
@@ -171,7 +204,7 @@ export const BotAvatar = memo(function BotAvatar({
     <MascotAvatar
       color={colorDef.hex}
       seed={avatarIdentitySeed(effectiveId)}
-      body={shippedBotAvatarShapePath(parsed.shapeIndex)}
+      body={shippedBotAvatarShapePath(shapeIndex)}
       viewBox={VIEWBOX}
       eyes={SHIPPED_BOT_AVATAR_EYES}
       size={size}
@@ -242,18 +275,26 @@ function MascotAvatar({
   isWorking: boolean;
   className?: string;
 }) {
-  const reducedMotion = useSyncExternalStore(
-    subscribeToReducedMotion,
-    reducedMotionSnapshot,
-    () => false,
-  );
-  const { ref, visible } = useAvatarMotionVisibility(!reducedMotion);
-  useEffect(() => {
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility(true);
+  // Like the logo set: an avatar too small to read as a face stays still.
+  useAvatarGaze(ref, size >= 24 && !isWorking && visible && !reducedMotion, viewBoxWidth(viewBox));
+  const morphMs = 4800 + (seed % 24) * 100;
+  // The CSS loops take their timing from the shape family alone; this offset keeps two
+  // different bots of one family from moving in unison while copies of one bot still match.
+  const phaseMs = avatarPhaseMs(seed);
+  useLayoutEffect(() => {
+    const svg = ref.current;
+    if (!svg) return;
+    // Every copy of a bot's avatar moves together, however long each has been on screen.
+    syncAvatarAnimations(svg, phaseMs);
     // jsdom has no SMIL clock, so these are optional.
-    if (visible) ref.current?.unpauseAnimations?.();
-    else ref.current?.pauseAnimations?.();
-  }, [ref, visible]);
-  const duration = `${4.8 + (seed % 24) / 10}s`;
+    if (!visible) {
+      svg.pauseAnimations?.();
+      return;
+    }
+    svg.unpauseAnimations?.();
+    svg.setCurrentTime?.(((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000);
+  }, [ref, visible, isWorking, reducedMotion, morphMs, phaseMs]);
   const eyeOrigin = `${(eyes.leftCx + eyes.rightCx) / 2}px ${eyes.cy}px`;
   const unit = viewBoxWidth(viewBox) / viewBoxWidth(ORGANIC_AVATAR_VIEWBOX);
 
@@ -281,6 +322,7 @@ function MascotAvatar({
         <path
           key={mode}
           className={`rakazo-mascot-avatar-body rakazo-mascot-avatar-body-${mode}`}
+          data-avatar-gaze={mode === "idle" ? "head" : undefined}
           d={body}
           fill={color}
           style={
@@ -293,27 +335,33 @@ function MascotAvatar({
             } as CSSProperties
           }
         >
-          {/* Only a working body morphs. A late <animate> joins the svg clock mid-loop. */}
+          {/* Only a working body morphs, on the svg clock the effect above sets. */}
           {morph && !reducedMotion && mode === "working" && isWorking ? (
             <animate
               attributeName="d"
               values={`${body};${morph};${body}`}
-              dur={duration}
+              dur={`${morphMs}ms`}
               repeatCount="indefinite"
             />
           ) : null}
         </path>
       ))}
-      <g transform={`rotate(${eyeTilt})`}>
-        {(["idle", "working"] as const).map((mode) => (
-          <g
-            key={mode}
-            className={`rakazo-mascot-avatar-eyes rakazo-mascot-avatar-eyes-${mode} ${eyeFill(color)}`}
-            style={{ transformOrigin: eyeOrigin }}
-          >
-            <BarEyes eyes={eyes} />
-          </g>
-        ))}
+      <g
+        className="rakazo-mascot-avatar-gaze"
+        data-avatar-gaze="eyes"
+        style={{ transformOrigin: eyeOrigin }}
+      >
+        <g transform={`rotate(${eyeTilt})`}>
+          {(["idle", "working"] as const).map((mode) => (
+            <g
+              key={mode}
+              className={`rakazo-mascot-avatar-eyes rakazo-mascot-avatar-eyes-${mode} ${eyeFill(color)}`}
+              style={{ transformOrigin: eyeOrigin }}
+            >
+              <BarEyes eyes={eyes} />
+            </g>
+          ))}
+        </g>
       </g>
     </svg>
   );
@@ -323,77 +371,16 @@ function viewBoxWidth(viewBox: string): number {
   return Number(viewBox.split(" ")[2]);
 }
 
-function BarEyes({ eyes }: { eyes: AvatarEyes }) {
+export function BarEyes({ eyes }: { eyes: AvatarEyes }) {
   return avatarEyeRects(eyes).map((rect) => <rect key={rect.x} {...rect} />);
 }
 
 /** Eyes are cut-outs in the page color unless the body is nearly white or black. */
-function eyeFill(bodyHex: string): string {
+export function eyeFill(bodyHex: string): string {
   const tone = botEyeTone(bodyHex);
   if (tone === "dark") return "fill-foreground dark:fill-background";
   if (tone === "light") return "fill-background dark:fill-foreground";
   return "fill-background";
-}
-
-const reducedMotionMedia = "(prefers-reduced-motion: reduce)";
-
-function reducedMotionSnapshot(): boolean {
-  return window.matchMedia(reducedMotionMedia).matches;
-}
-
-function subscribeToReducedMotion(onChange: () => void): () => void {
-  const media = window.matchMedia(reducedMotionMedia);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-}
-
-export function BotShapePreview({
-  shapeIndex,
-  identity,
-  label,
-  color,
-  selected,
-  onClick,
-}: {
-  /** An Avatar Studio shape; omit it to draw the organic body `identity` gets. */
-  shapeIndex?: number;
-  identity?: string;
-  label?: string;
-  color: string;
-  selected?: boolean;
-  onClick?: () => void;
-}) {
-  const key =
-    shapeIndex === undefined
-      ? undefined
-      : (SHIPPED_SHAPE_KEYS[shapeIndex % SHIPPED_SHAPE_KEYS.length] ?? "hex");
-  const colorDef = resolvePersonaColorDef("preview", color);
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label ?? key}
-      aria-pressed={selected ?? false}
-      className={cn(
-        "relative flex size-11 items-center justify-center rounded-xl transition-transform hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover",
-        selected
-          ? "ring-2 ring-primary ring-offset-2 ring-offset-popover bg-white/10"
-          : "hover:bg-white/5",
-      )}
-    >
-      {shapeIndex === undefined ? (
-        <BotAvatar color={color} identity={identity} size={32} />
-      ) : (
-        <svg viewBox={VIEWBOX} className="size-8 overflow-visible" aria-hidden="true">
-          <path d={shippedBotAvatarShapePath(shapeIndex)} fill={colorDef.hex} />
-          <g className={eyeFill(colorDef.hex)}>
-            <BarEyes eyes={SHIPPED_BOT_AVATAR_EYES} />
-          </g>
-        </svg>
-      )}
-    </button>
-  );
 }
 
 export function Wordmark({ className }: { className?: string }) {

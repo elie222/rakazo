@@ -67,7 +67,7 @@ export async function createReplyState(
     workingNotes: [],
     textSinceLastStep: "",
     narrationSoFar: "",
-    narrationStatusShowing: false,
+    narrationStatus: undefined,
     pendingToolNames: [],
     toolCalls: [],
     toolOutcomes: new Map(),
@@ -104,6 +104,19 @@ export function canPublishDurableProgress(reply: ReplyState) {
   return (
     reply.steeringReplyPending ||
     midTurnProgressBudgetAllows(progressSinceBudgetStart(reply), Date.now() - reply.turnStartedAtMs)
+  );
+}
+
+/**
+ * A scheduled or delivered run has nobody watching its working line, so an update meant for the
+ * person is posted at once, within the run's cap.
+ */
+export function canPostUnwatchedUpdate(ctx: RunContext) {
+  const { trigger } = ctx.run;
+  return (
+    runAllowsSilentEmpty(trigger) &&
+    !isConversationalRun(trigger) &&
+    midTurnProgressBudgetAllows(progressSinceBudgetStart(ctx.state.reply), Infinity)
   );
 }
 
@@ -218,26 +231,32 @@ export function tryFlushPendingTools(reply: ReplyState) {
  * Silent-allowed runs keep a possible silence sentinel out of the live stream.
  * Once the text turns into a reply it all shows.
  */
-export function progressHeldForSilence(ctx: RunContext) {
+function progressHeldForSilence(ctx: RunContext) {
   const { reply } = ctx.state;
   return !reply.hasStreamedText && mayBeSilentEnding(ctx, reply.pendingProgress);
 }
 
-/** Text that may still become an allowed silent ending. */
+/** Live streamed prefix that may still become a silent sentinel or an allowed group placeholder. */
 export function mayBeSilentEnding(
   ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
   text: string,
 ) {
-  return (
-    ((ctx.groupReplyOptional || ctx.allowSilentEmptyRun) && couldBecomeNoResponse(text)) ||
-    (ctx.groupReplyOptional && isPlaceholderText(text))
-  );
+  return couldBecomeNoResponse(text) || (ctx.groupReplyOptional && isPlaceholderText(text));
+}
+
+/** Finished turn text that is itself a silent sentinel or an allowed group placeholder. */
+export function isSilentEnding(
+  ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
+  text: string,
+) {
+  return isExactNoResponse(text) || (ctx.groupReplyOptional && isPlaceholderText(text));
 }
 
 /** Keep transient activity private for runs whose final reply may be silent. */
 export function holdsTransientProgress(ctx: Pick<RunContext, "run" | "allowSilentEmptyRun">) {
   return (
     ctx.run.trigger === "routine" ||
+    ctx.run.trigger === "webhook" ||
     isBackgroundRunTrigger(ctx.run.trigger) ||
     (ctx.allowSilentEmptyRun && ctx.run.trigger === "follow_up")
   );
@@ -247,15 +266,15 @@ export function holdsTransientProgress(ctx: Pick<RunContext, "run" | "allowSilen
  * Marks streamed text the person reads as the reply, so a call can say it while it is written.
  * Messages-mode text stays private and is never marked.
  */
-export function shownProgress(ctx: Pick<RunContext, "replyMode">) {
+function shownProgress(ctx: Pick<RunContext, "replyMode">) {
   return ctx.replyMode === "chat" ? { shown: true as const } : {};
 }
 
 export async function flushProgress(ctx: RunContext) {
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
-  // Routines may finish silently. Do not leak narration or a partial silence
-  // sentinel before the final outcome is known.
+  // Routines and webhook deliveries may finish silently. Do not leak narration or a
+  // partial silence sentinel before the final outcome is known.
   if (
     ctx.scripted ||
     !reply.pendingProgress ||
@@ -288,6 +307,16 @@ export async function flushProgress(ctx: RunContext) {
 export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard = false) {
   const { run } = ctx;
   const { reply } = ctx.state;
+  // A live voice call speaks only the reply's text, never a step's note, so text written
+  // before a step stays in the reply, ahead of the step. The call-end wrap-up is not spoken.
+  if (ctx.source.voiceCall && !ctx.source.callEndRun) {
+    const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment).text;
+    const text = redactSecretsAfter(reply.narrationSoFar, before, ctx.secrets).trim();
+    if (text && !isSilentEnding(ctx, text)) {
+      flushPendingTools(reply);
+      return undefined;
+    }
+  }
   const extracted = extractNarrationText(reply.messageSegments, reply.currentTextSegment);
   reply.messageSegments = extracted.remaining;
   reply.currentTextSegment = "";
@@ -299,13 +328,17 @@ export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard
   reply.pendingProgress = "";
   // Text the redactor still holds back belongs to the text just taken out.
   reply.redactor.skip();
+  if (isSilentEnding(ctx, text)) {
+    recordExplicitNoResponse(reply, text);
+    return undefined;
+  }
   const promotes = runPromotesMidTurnNarration(run.trigger);
   if (
     text.length <= USER_PROGRESS_MESSAGE_MAX_LENGTH &&
     (canPublishDurableNarration(ctx) || (beforeConnectCard && narrationBecomesMessages(ctx)))
   ) {
     reply.workingNotes.length = 0;
-    reply.narrationStatusShowing = false;
+    reply.narrationStatus = undefined;
     await publishInterimMessage(ctx, text);
     return undefined;
   }
@@ -340,7 +373,7 @@ export async function publishNarrationBeforeAsk(ctx: RunContext) {
   reply.messageSegments = extracted.remaining;
   reply.currentTextSegment = "";
   reply.workingNotes.length = 0;
-  reply.narrationStatusShowing = false;
+  reply.narrationStatus = undefined;
   reply.assembled = "";
   reply.hasStreamedText = false;
   reply.pendingProgress = "";
@@ -361,13 +394,13 @@ export async function showNarrationStatus(ctx: RunContext, note: string | undefi
     isBackgroundRunTrigger(run.trigger)
   )
     return;
-  ctx.state.reply.narrationStatusShowing = true;
+  ctx.state.reply.narrationStatus = narrationStatusLine(note);
   await deps.events.append({
     spaceId: run.spaceId,
     threadId: thread.id,
     botId: bot.id,
     type: "thread.progress",
     runId,
-    payload: { reset: true, text: narrationStatusLine(note), activity: true },
+    payload: { reset: true, text: ctx.state.reply.narrationStatus, activity: true },
   });
 }

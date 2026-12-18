@@ -138,6 +138,19 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "stop_subagent",
+    label: "Stopping a subagent",
+    description:
+      "Stop a working subagent when the user cancels or changes its task. Returns what it had already done. For a change, then start a new one with the corrected task and what is done.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Id run_subagent returned." },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "create_space",
     description:
       "Propose a new space in the current organization when the user asks for a separate data boundary. A space can contain many bots and groups, but its chats, files, memory, tools, and integrations stay isolated from other spaces. Creating the space is the whole action; do not create bots in it unless the user asks later.",
@@ -157,7 +170,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "spawn_bot",
     description:
-      "Create a full, regular bot — the same kind the user creates from the + button. It gets its own thread, computer, and memory, and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it. Otherwise creating the bot is the whole action.",
+      "Create a regular bot once per distinct name in this run. It gets its own thread, screen, and memory, and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it. Otherwise creating the bot is the whole action.",
     inputSchema: {
       type: "object",
       properties: {
@@ -183,7 +196,7 @@ export const fleetTools: ConnectorTool[] = [
           type: "string",
           enum: ["team", "dedicated"],
           description:
-            "Optional. team shares one screen with other Team bots; dedicated (Private) gets its own. Defaults to team.",
+            "Optional. team shares a computer with other Team bots and gives each bot its own screen. dedicated (Private) gives the bot its own computer. Defaults to team.",
         },
       },
       required: ["name"],
@@ -192,7 +205,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "update_bot",
     description:
-      "Read or change your own settings. Call with no fields to read them and the models and thinking levels you can pick. Long instructions come in pages; follow instructionsNextOffset before replacing them. If a read comes back with contextTruncated, it was shortened: say so, do not rewrite. Pass fields to change them, only when the user asks; setting your name, description and first instructions when you have none is fine. Never claim a change without calling this.",
+      "Read or change your own settings. Call with no fields to read them and the models and thinking levels you can pick; read another bot's with list_fleet. Long instructions come in pages; follow instructionsNextOffset before replacing them. If a read comes back with contextTruncated, it was shortened: say so, do not rewrite. Pass fields to change them, only when the user asks; setting your name, description and first instructions when you have none is fine. Never claim a change without calling this.",
     inputSchema: {
       type: "object",
       properties: {
@@ -257,7 +270,7 @@ export const fleetTools: ConnectorTool[] = [
         replyMode: {
           type: "string",
           enum: [...ReplyModeSchema.options],
-          description: "messages: only what you send reaches people.",
+          description: "messages: reply in short texts, with working kept private.",
         },
         teamChatAmbientEnabled: {
           type: "boolean",
@@ -285,14 +298,14 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "list_fleet",
     description:
-      "List the bots and groups in this space with their ids, sections, pinned state and models. You can manage every bot listed; createdByMe only says which ones you created. Pass bot_id of a bot in this space to read only its full instructions and instructionsVersion, which set_child_instructions needs as expected_version. Call this before changing the bots you manage.",
+      "List the bots and groups in this space with their ids, sections, pinned state and models. You can manage every bot listed; createdByMe only says which ones you created. Pass bot_id of a bot in this space to read only its settings, full instructions and instructionsVersion, which set_child_instructions needs as expected_version. Call this before changing the bots you manage.",
     inputSchema: {
       type: "object",
       properties: {
         bot_id: {
           type: "string",
           description:
-            "A bot in this space, to read its instructions and version instead of the roster.",
+            "A bot in this space, to read its settings and instructions instead of the roster.",
         },
       },
       additionalProperties: false,
@@ -384,13 +397,13 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "create_child_routine",
     description:
-      "Schedule a routine that wakes a bot in this space in its own thread. Identify it by bot_id or bot_name (exact). Repeats: cron or every/unit (min 1 minute). One-shot: runAt, delayMinutes, or delaySeconds. on: events, as in schedule_create.",
+      "Schedule a routine that wakes a bot in this space in its own thread. Identify it by bot_id or bot_name (exact). Repeats: cron or every/unit (min 1 minute), optionally until endAt. One-shot: runAt, delayMinutes, or delaySeconds. on: events, as in schedule_create.",
     inputSchema: createChildRoutineInputSchema,
   },
   {
     name: "archive_bot",
     description:
-      "Archive another bot in this space. Archiving stops its work and routines, hides it from the active list, and preserves its conversation, memory, and files for the user to restore or delete later. confirm_name must exactly match its name. This cannot archive you.",
+      "Archive a bot in this space, yourself included. Archiving stops its work and routines, hides it from the active list, and preserves its conversation, memory, and files for the user to restore or delete later. confirm_name must exactly match its name. Archiving yourself ends your work once this reply is sent.",
     inputSchema: {
       type: "object",
       properties: {
@@ -407,7 +420,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "message_bot",
     description:
-      'Send an update, question or result to another of the user\'s bots. Only this tool delivers it: a message written in your reply, such as "[to Comms] …", never reaches them. Delivery is async, so keep working; send no acknowledgements or repeats.',
+      "Message a teammate directly. For a delegated request or question, your final reply goes back automatically. Never send that result twice. Skip acknowledgements and routine progress.",
     inputSchema: {
       type: "object",
       properties: {
@@ -484,9 +497,30 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "emit_event",
+    description:
+      "Announce something that already happened, for any of the user's routines listening for it. Name it as a past-tense fact (server.disk.measured), never a request. Only matching routines of the same owner in this Space receive it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        topic: {
+          type: "string",
+          description:
+            "3 to 6 lower-case parts joined by dots: subject area, thing, what happened. a-z, 0-9 and _.",
+        },
+        data: {
+          type: "object",
+          description:
+            "Facts listeners need, as small JSON. Point to big things (a path, a link) instead of including them.",
+        },
+      },
+      required: ["topic"],
+    },
+  },
+  {
     name: "update_preferences",
     description:
-      "Read or change the user's own account preferences: timezone and Rakazo marketing emails. Change them only when the user asks. Call with no fields to read the current values. Email, password, sign-in, billing and account deletion are only in the app's settings.",
+      "Read or change the user's app preferences. Change only what the user asks. Omit fields to read. A null result for a chat preference means there is no account override. Use update_bot for the agent's own model. Email, password, sign-in, billing and deletion require the app's settings.",
     inputSchema: {
       type: "object",
       properties: {
@@ -498,7 +532,31 @@ export const fleetTools: ConnectorTool[] = [
           type: "boolean",
           description: "false unsubscribes from Rakazo's product emails; true resubscribes.",
         },
+        composerModelPicker: {
+          type: "boolean",
+          description: "Enable inline model switching in the chat composer.",
+        },
+        streamReplies: {
+          type: "boolean",
+          description: "Show replies as they are written.",
+        },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "suggest_approval_rule",
+    description:
+      "Offer the user one change to their approval rules: allow a tool or site without asking, always ask first, block it, or remove their rule. It only posts a card; nothing changes until they approve it. Use it only when the user asks to stop or start being asked about something, or never to do it; end with one short sentence asking them to look at the card.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        change: { type: "string", enum: ["allow", "ask", "block", "remove"] },
+        tool: { type: "string", description: "Exact tool name, built-in or app." },
+        site: { type: "string", description: "A site such as example.com, instead of a tool." },
+        reason: { type: "string", maxLength: 200, description: "Shown on the card." },
+      },
+      required: ["change"],
       additionalProperties: false,
     },
   },

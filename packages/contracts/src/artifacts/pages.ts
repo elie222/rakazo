@@ -1,5 +1,7 @@
 import * as z from "zod";
 import { Id, IsoDate } from "../ids.js";
+import { PageAbilitiesSchema } from "./page-abilities.js";
+import { PageStateSchema } from "./page-reader-state.js";
 
 export const PAGE_TITLE_MAX_LENGTH = 200;
 export const PAGE_LIST_MAX_LIMIT = 60;
@@ -19,6 +21,43 @@ export const PageSourceSchema = z
     (source) => pageSourceBytes(source) <= PAGE_SOURCE_MAX_BYTES,
     `Page source must fit within ${PAGE_SOURCE_MAX_BYTES} UTF-8 bytes`,
   );
+
+export const PAGE_IMAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+export const PAGE_IMAGE_PREFIX = "image:";
+export const PAGE_IMAGES_MAX = 24;
+
+export const PageImagesSchema = z
+  .record(z.string().regex(PAGE_IMAGE_NAME), Id)
+  .refine((images) => Object.keys(images).length <= PAGE_IMAGES_MAX);
+export type PageImages = z.infer<typeof PageImagesSchema>;
+
+export const PageImageSourceSchema = z.strictObject({ src: z.string().startsWith("data:image/") });
+export type PageImageSource = z.infer<typeof PageImageSourceSchema>;
+
+/** Colors a page's app icon can take; each names a gradient in the UI tokens. */
+export const PAGE_ICON_COLORS = [
+  "blue",
+  "indigo",
+  "purple",
+  "pink",
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "teal",
+  "gray",
+] as const;
+export const PageIconColorSchema = z.enum(PAGE_ICON_COLORS);
+export type PageIconColor = z.infer<typeof PageIconColorSchema>;
+
+/** UI affordance only; the server still checks Page ownership and the run's destination. */
+export function pageOffersRoutine(page: {
+  botId: string | null;
+  groupId: string | null;
+  visibility: string;
+}): boolean {
+  return !!page.botId && !page.groupId && page.visibility === "private";
+}
 
 export const PageVisibilitySchema = z.enum(["private", "people", "link"]);
 export type PageVisibility = z.infer<typeof PageVisibilitySchema>;
@@ -40,20 +79,59 @@ export const PageSummarySchema = z.strictObject({
   visibility: PageVisibilitySchema,
   currentVersion: z.number().int().positive(),
   pinned: z.boolean(),
+  /** The page-kit icon and color its app icon is drawn with; null until the bot picks them. */
+  icon: z.string().nullable(),
+  iconColor: PageIconColorSchema.nullable(),
   createdAt: IsoDate,
   updatedAt: IsoDate,
 });
 export type PageSummary = z.infer<typeof PageSummarySchema>;
 
+export const WidgetLayoutSchema = z.strictObject({
+  layout: z.enum(["metrics", "list"]),
+  fields: z
+    .array(
+      z.strictObject({
+        label: z.string().trim().min(1).max(32),
+        path: z.array(z.string().min(1).max(100)).max(8),
+      }),
+    )
+    .min(1)
+    .max(6),
+});
+
+export type PageWidgetLayout = z.infer<typeof WidgetLayoutSchema>;
+
+const PageWidgetSchema = z.strictObject({
+  layout: WidgetLayoutSchema.shape.layout,
+  items: z
+    .array(z.strictObject({ label: z.string(), value: z.string() }))
+    .min(1)
+    .max(6),
+  binding: z.string(),
+});
+export type PageWidget = z.infer<typeof PageWidgetSchema>;
+
 export const PageDetailSchema = z.strictObject({
   ...PageSummarySchema.shape,
+  widget: PageWidgetSchema.optional(),
+  /** Keep source reads in the Space where the signed-in viewer opened the page. */
+  viewerSpaceId: Id.optional(),
   /** The version shown; `currentVersion` is the newest. */
   version: z.number().int().positive(),
   /** The version's source compiled for the viewer, which carries no compiler. */
   code: z.string(),
+  images: PageImagesSchema,
+  /** What the version shown may ask its host for. */
+  abilities: PageAbilitiesSchema,
   owner: z.strictObject({ name: z.string(), image: z.string().nullable() }),
   /** Set while anyone with the link can open the page. */
   shareUrl: z.string().nullable(),
+  /** Signed-in print view, returned alongside links when requested. */
+  printUrl: z.url().optional(),
+  /** Signed-in view that the browser can install as this page’s own app. */
+  appUrl: z.url().optional(),
+  readerState: PageStateSchema.optional(),
 });
 export type PageDetail = z.infer<typeof PageDetailSchema>;
 
@@ -62,6 +140,7 @@ export const SharedPageSchema = z.strictObject({
   title: z.string().max(PAGE_TITLE_MAX_LENGTH),
   /** Compiled for the viewer, as in PageDetail. */
   code: z.string(),
+  images: PageImagesSchema,
   version: z.number().int().positive(),
   updatedAt: IsoDate,
 });

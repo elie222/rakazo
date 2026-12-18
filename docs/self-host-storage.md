@@ -121,6 +121,35 @@ OBJECT_STORAGE_ACCESS_KEY_ID=mystorageaccount
 OBJECT_STORAGE_SECRET_ACCESS_KEY=replace-me
 ```
 
+**Entra ID instead of the account key.** `OBJECT_STORAGE_AUTH` selects how the backend
+authenticates, so no account key needs to live in the configuration. The access key ID keeps its
+meaning — the storage account name — for every kind, and each kind adds its own settings:
+
+| `OBJECT_STORAGE_AUTH` | Settings                                                                                                                | Use                                                                      |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| unset (default)       | `OBJECT_STORAGE_SECRET_ACCESS_KEY` (the account key)                                                                    | the account key, as above                                                |
+| `client-secret`       | `OBJECT_STORAGE_TENANT`, `OBJECT_STORAGE_CLIENT_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY` (the client secret)             | a service principal with a secret                                        |
+| `client-certificate`  | `OBJECT_STORAGE_TENANT`, `OBJECT_STORAGE_CLIENT_ID`, `OBJECT_STORAGE_CERTIFICATE` (a PEM bundle path or the PEM itself) | a service principal with a certificate                                   |
+| `federated-identity`  | `OBJECT_STORAGE_TENANT`, `OBJECT_STORAGE_CLIENT_ID`, `OBJECT_STORAGE_FEDERATED_TOKEN_FILE`                              | workload identity federation, such as a Kubernetes service account token |
+| `managed-identity`    | `OBJECT_STORAGE_CLIENT_ID` optional (user-assigned)                                                                     | a managed identity on the host                                           |
+
+```env
+OBJECT_STORAGE_PROTOCOL=azure-blob
+OBJECT_STORAGE_BUCKET=rakazo-homes
+OBJECT_STORAGE_ACCESS_KEY_ID=mystorageaccount
+OBJECT_STORAGE_AUTH=client-secret
+OBJECT_STORAGE_TENANT=00000000-0000-0000-0000-000000000000
+OBJECT_STORAGE_CLIENT_ID=11111111-1111-1111-1111-111111111111
+OBJECT_STORAGE_SECRET_ACCESS_KEY=replace-me
+```
+
+Whatever the identity is, give it the **Storage Blob Data Contributor** role on the storage
+account (or a narrower custom role with the same data actions). Entra ID tokens travel over TLS
+only, so these kinds need an `https` endpoint or the default account URL; a plain-`http`
+emulator endpoint keeps working with the account key. A certificate or federated-token file is
+read when the server starts, so under Compose it must be mounted into the containers and named
+by its in-container path.
+
 Only the API and worker read these settings. Bot computers never receive the credentials or
 links to stored objects; files still reach them through the server, as before. The settings
 apply to every provider, including Docker computers, which keep mounting their cached home.
@@ -154,8 +183,16 @@ objects within the hour, along with any revision an interrupted save left behind
 **The cache.** `DATA_DIR/homes` holds a copy of homes in use. A copy whose revision matches the
 bucket is downloaded again whenever it is missing, so you can remove it. Docker computers work
 directly in their copy until their next save, so only remove the copy of a Docker computer that
-is stopped. Remote computers save straight from their files to the bucket; the worker removes
-their copies after an hour unread. Homes never saved to the bucket keep their only copy.
+is stopped. Remote computers save straight from their files to the bucket. Each API and worker
+cleans its local cache at startup and every ten minutes. The idle cutoff is an hour, or fifteen
+minutes when less than 25% of the disk is free. Homes never saved to the bucket keep their only copy.
+
+If a remote checkpoint wins a race with an import, the server keeps the conflicting import in
+version history before opening the checkpoint or clearing the idle copy. If saving fails, cleanup
+leaves the edit in place for a later attempt. If the rejected import is too large to save,
+the server sets its local copy aside in `DATA_DIR/homes/.recovery-*/<home key>` instead.
+An operator can recover files there until the next cleanup after the same idle cutoff.
+Import staging lives beside the homes so that scratch storage can use a separate volume.
 
 **Saving large homes.** A save streams files through `DATA_DIR/staging` on the data volume,
 so memory use does not grow with file or home size. A computer with more than 5 GiB (the
@@ -191,6 +228,36 @@ Once a run reports no failures and nothing left to upload, remove the local copi
 computers, stop the API and worker, move `DATA_DIR/homes` and `DATA_DIR/home-revisions` aside,
 start them again and check a few bots' files, then delete the moved directories.
 
+### Keeping homes on local disk
+
+`HOME_STORAGE=local` keeps homes under `DATA_DIR/homes` even when object storage is configured,
+so the bucket holds only files and other uploads. Saving a home is then a local write, which
+matters on a small server where many bots share a large home. The default, `object`, stores
+homes in the bucket whenever it is set. Local homes have no copy off the server, so back up
+`DATA_DIR` yourself.
+
+The API and worker must share the same persistent data volume in local mode. To switch an
+existing deployment, stop the computers and wait for their final saves to finish. Then stop all
+API and worker replicas and leave the database and storage running. Run the conversion on the
+shared data volume while the home writers are stopped:
+
+```sh
+docker compose -f docker-compose.images.yml stop api worker
+docker compose -f docker-compose.images.yml run --rm --no-deps api pnpm --filter @rakazo/api home-storage localize --dry-run
+docker compose -f docker-compose.images.yml run --rm --no-deps api pnpm --filter @rakazo/api home-storage localize
+```
+
+The dry run lists candidates. After a successful conversion, set `HOME_STORAGE=local` in
+`.env` and recreate the API and worker with `docker compose up -d api worker` using the same
+Compose file. Keep the bucket's stored revisions for recovery and version history.
+
+To return to object storage, stop the computers and home writers the same way. Run
+`home-storage migrate` in the one-off API container while `HOME_STORAGE=local` is still set.
+This uploads and verifies all local homes, including edits to homes previously stored in the
+bucket. If interrupted, run it again before switching modes. After it succeeds, set
+`HOME_STORAGE=object` and recreate the API and worker. Space transfers require object mode so
+the transfer includes the current homes.
+
 ## Shared storage migration
 
 Push notification registrations now live in Postgres, encrypted with `ENCRYPTION_KEY`.
@@ -203,6 +270,7 @@ before upload using the space's content key and authenticated segments bound to 
 artifact identity. This applies even with `CONTENT_ENCRYPTION=off`. Metadata and access
 checks remain in Postgres; clients and sandboxes receive neither bucket credentials nor
 public object URLs. Without object storage, artifacts continue using the local volume.
+Pictures shown on pages are stored, encrypted and migrated the same way as other artifacts.
 
 Existing artifact rows continue reading their local files until migrated. Before spreading
 API or worker replicas across machines, migrate files from every original application
@@ -245,6 +313,25 @@ Restart API and worker processes after both commands finish. A schema-only rollb
 compatible with the previous release, but the old code does not read database registrations
 or object-backed artifacts.
 
+## Remote home disks
+
+Set `REMOTE_DISK_PROVIDER=archil` and `REMOTE_DISK_API_KEY` on the API and worker to back each bot computer's home with an Archil POSIX disk. Leave `REMOTE_DISK_PROVIDER` unset or `none` to keep local or object storage homes.
+
+```env
+REMOTE_DISK_PROVIDER=archil
+REMOTE_DISK_API_KEY=replace-me
+# Optional: defaults to aws-us-east-1.
+REMOTE_DISK_REGION=aws-us-east-1
+# Optional: unique prefix when multiple deployments share one remote-disk account.
+REMOTE_DISK_PREFIX=rakazo
+```
+
+On FUSE-capable Linux VM providers (`boat`, `daytona`, `e2b`, `novita`, `boxd`, `instabox`, `createos`), Rakazo mounts the computer's disk directly at the workspace root during startup using a per-session disk-scoped mount token, skips tar export and import on start and checkpoint, flushes and unmounts cleanly (`archil unmount`) before stopping, and revokes the session token. The `archil` CLI must be pre-installed in the sandbox image or template for in-guest mounts (images without `/dev/fuse` or `archil` fall back automatically to the direct object API); Rakazo never executes an unpinned remote installer at runtime. Switching a computer between supported providers or recovering a failed VM attaches the same disk without copying workspace archives.
+
+Non-FUSE providers (such as `docker`, `railway`, and `digitalocean`) and stopped-computer file reads access the same disk through its direct object API. Existing computers with a saved local or object-storage home copy their files into the new disk once when it is first attached; if a computer is already running with unsaved local files when remote disks are enabled, Rakazo waits until its next checkpoint to populate the disk instead of shadowing live work. Set `HOME_STORAGE=local` to keep homes on local disk even when `REMOTE_DISK_PROVIDER` is configured. Disabling `REMOTE_DISK_PROVIDER` does not copy files back from remote disks automatically; export or migrate homes before switching back.
+
+**Encryption.** Unlike object-storage home archives, files written through a live FUSE mount are stored as readable POSIX files on the remote disk (protected by the disk provider's transport and at-rest encryption, not Rakazo's `ENCRYPTION_KEY`). Only the API and worker hold `REMOTE_DISK_API_KEY`; sandboxes receive only a single-disk mount token revoked on stop. Custom `REMOTE_DISK_ENDPOINT` and `REMOTE_DISK_OBJECT_ENDPOINT` values require `https://` (`http://` is accepted only for loopback addresses).
+
 ## Upload size
 
 `MAX_UPLOAD_SIZE_MB` sets the per-file chat attachment and computer file transfer limit
@@ -257,7 +344,7 @@ Files sent in direct messages from chat apps download in the background, up to
 `MAX_UPLOAD_SIZE_MB`, with retries. The sender is told when a file can't be received.
 
 `MAX_ATTACHMENTS_PER_MESSAGE` sets the chat attachment count per message. It defaults
-to `4` and accepts integers from `1` to `100`. Set it in `.env` and restart the API.
-Web, desktop, and mobile use the advertised count; older clients and clients connected
-to older servers keep the default of four. Chat bridges retain their existing safe
-platform limits, and model image budgets still apply.
+to `10` and accepts integers from `1` to `100`. Set the same value for the API and
+worker, then restart both. Web, desktop, and mobile use the server's advertised
+count when both sides support it and fall back to four otherwise. Chat bridges
+retain their platform limits, and model image budgets still apply.

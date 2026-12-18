@@ -39,6 +39,7 @@ function recordingDeps(skill: ReturnType<typeof skillRow>) {
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn(async () => []),
     taughtSkill: {
+      findUnique: vi.fn(async () => current),
       findUniqueOrThrow: vi.fn(async () => current),
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         current = { ...current, ...data };
@@ -57,6 +58,7 @@ function recordingDeps(skill: ReturnType<typeof skillRow>) {
       findUnique: vi.fn(),
     },
     thread: {
+      findUnique: vi.fn(async () => ({ id: "thread-1" })),
       update: vi.fn(async () => ({ nextEventSeq: 2 })),
     },
     event: {
@@ -82,6 +84,7 @@ function recordingDeps(skill: ReturnType<typeof skillRow>) {
         bot: {
           findUnique: vi.fn(),
         },
+        thread: { findUnique: vi.fn(async () => ({ id: "thread-1" })) },
         computer: { findUnique: vi.fn().mockResolvedValue(null) },
         message: {
           findMany: vi
@@ -472,6 +475,24 @@ describe("recordTeachingInputEvent", () => {
       { at: expect.any(String), kind: "clipboard", sensitive: true },
     ]);
     expect(JSON.stringify(current().recording)).not.toContain("hunter2");
+  });
+
+  it("does not apply input queued for an earlier recording", async () => {
+    const { deps, current, tx } = recordingDeps(skillRow({ id: "skill-b" }));
+    tx.bot.findUnique = vi.fn(async () => ({
+      id: "bot-1",
+      computer: { id: "computer-1", homeKey: "bot-1", kind: "e2b", providerRef: "boat-1" },
+    }));
+    await expect(
+      recordTeachingInputEvent(
+        deps as never,
+        { spaceId: "workspace-1", userId: "user-1" } as never,
+        "bot-1",
+        { kind: "pointer", type: "up", x: 10, y: 20, button: "left", skillId: "skill-a" },
+      ),
+    ).resolves.toBe("stale");
+    expect(deps.sandbox.sendInput).not.toHaveBeenCalled();
+    expect(current().recording.events).toHaveLength(0);
   });
 
   it("drops protected input when the recording changes before it is typed", async () => {

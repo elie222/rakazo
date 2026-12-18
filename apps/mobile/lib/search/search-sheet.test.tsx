@@ -10,7 +10,6 @@ import SearchSheet from "../../app/search";
 import { selectSpace } from "../api/api-server";
 import type { InboxSpace } from "../inbox/inbox-spaces";
 import type * as Search from "./search";
-import { searchKindLabel } from "./search-sheet";
 
 const state = vi.hoisted(() => ({
   search: vi.fn(),
@@ -27,7 +26,11 @@ const state = vi.hoisted(() => ({
   dismiss: vi.fn(),
   alert: vi.fn(),
   announce: vi.fn(),
-  platform: { OS: "ios" },
+  platform: {
+    OS: "ios",
+    select: <T,>(values: { ios?: T; android?: T; default?: T }) =>
+      (state.platform.OS === "ios" ? values.ios : values.android) ?? values.default,
+  },
 }));
 const bot = {
   id: "bot-a",
@@ -86,8 +89,13 @@ vi.mock("../api/api", () => ({
   spaceSelectionSeq: () => state.selectionSeq,
   selectedSpaceId: () => state.spaceId,
   currentApiBase: () => state.apiBase,
+  captureApiRequestContext: async () => ({ apiBase: state.apiBase, headers: {} }),
+  rpc: async () => ({ organizations: [] }),
 }));
-vi.mock("../api/session", () => ({ currentSessionGeneration: () => state.generation }));
+vi.mock("../api/session", () => ({
+  currentSessionGeneration: () => state.generation,
+  currentSessionAccountGeneration: () => state.generation,
+}));
 vi.mock("./search", async (importOriginal) => ({
   ...(await importOriginal<typeof Search>()),
   querySpaceSearch: state.search,
@@ -102,6 +110,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("react-native-keyboard-controller", () => ({
@@ -407,16 +416,6 @@ it("says the search failed instead of no results, ignoring superseded and cleare
   expect(container.textContent).not.toContain("Search is unavailable right now");
   expect(state.search).toHaveBeenCalledTimes(6);
 });
-it.each([
-  ["conversation", "Bot"],
-  ["message", "Message"],
-  ["file", "File"],
-  ["link", "Link"],
-  ["routine", "Routine"],
-] as const)("labels %s hits", (kind, label) => {
-  expect(searchKindLabel({ ...message, kind })).toBe(label);
-});
-
 it("retries focus after the sheet attaches and keeps the native search keyboard options", () => {
   const field = container.querySelector("input")!;
   const focus = vi.spyOn(field, "focus");
@@ -466,7 +465,6 @@ it.each(["space switch", "keyboard dismiss"] as const)(
     }
     const focus = vi.spyOn(container.querySelector("input")!, "focus");
     await act(async () => row("Team, Group").click());
-    // A second tap must not start another attempt while the first is pending.
     await act(async () => row("Scout, Bot").click());
     expect(state.selectSpace).toHaveBeenCalledOnce();
     await act(async () =>

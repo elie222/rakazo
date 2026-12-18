@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { Bot, ComputerReleaseReason, ComputerStatus, TaughtSkill } from "@rakazo/contracts";
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
+import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { BotAvatar, Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -20,7 +21,7 @@ import {
   windowChromeKind,
 } from "../../../lib/platform/desktop";
 import { ComputerReleaseActions } from "./computer-release-actions";
-import { computerLabel, DesktopKindEmptyState } from "./computer-view";
+import { DesktopKindEmptyState } from "./computer-view";
 
 type ComputerOverlayProps = {
   bot: Bot;
@@ -30,7 +31,7 @@ type ComputerOverlayProps = {
   teachBusy: boolean;
   hasControl: boolean;
   composerRunning: boolean;
-  sending: boolean;
+  stopping: boolean;
   booting: boolean;
   sendError: string | null;
   embeddedScreenUrl: string | null;
@@ -57,7 +58,7 @@ export function ComputerOverlay({
   teachBusy,
   hasControl,
   composerRunning,
-  sending,
+  stopping,
   booting,
   sendError,
   embeddedScreenUrl,
@@ -135,7 +136,7 @@ export function ComputerOverlay({
                 aria-label={t`Stop`}
                 data-testid="computer-overlay-stop"
                 onClick={() => void onStopRun()}
-                disabled={sending}
+                disabled={stopping}
               >
                 <Trans>Stop</Trans>
               </Button>

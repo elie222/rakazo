@@ -212,7 +212,21 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
       expect(
         await runAsTenant(memberActor, () => manager.canLinkPersonalMessages(memberActor)),
       ).toBe(true);
-      expect(await runAsTenant(memberActor, () => manager.list(memberActor))).toEqual([]);
+      // Neither the owner's workspace nor the owner's bots in the shared space are the member's;
+      // the member's own bot in their other space is.
+      expect(await runAsTenant(memberActor, () => manager.list(memberActor))).toEqual({
+        installations: [],
+        bots: [{ id: bots[1]!, name: expect.any(String) }],
+      });
+      await expect(
+        runAsTenant(memberActor, () => manager.start(memberActor, bots[0]!)),
+      ).rejects.toThrow("Bot not found");
+      const url = await runAsTenant(memberActor, () => manager.start(memberActor, bots[1]!));
+      const session = await asSystem(prisma).messagingInstallSession.findFirstOrThrow({
+        where: { userId: memberActor.userId, botId: bots[1]! },
+      });
+      expect(session.spaceId).toBe(actors[1]!.spaceId);
+      expect(url).toContain("state=");
       const ownerMembership = await asSystem(prisma).spaceMember.findUniqueOrThrow({
         where: { spaceId_userId: { spaceId: space.id, userId: actors[0]!.userId } },
       });
@@ -238,7 +252,7 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
   it("cannot move another tenant's workspace or disconnect its installation", async () => {
     const state = await start(1);
     await expect(manager.complete(actors[1]!, state, "code")).rejects.toThrow("already connected");
-    const row = (await runAsTenant(actors[0]!, () => manager.list(actors[0]!)))[0]!;
+    const row = (await runAsTenant(actors[0]!, () => manager.list(actors[0]!))).installations[0]!;
     await runAsTenant(actors[1]!, () => manager.remove(actors[1]!, row.id));
     expect((await manager.get("slack", "T-TEST"))?.spaceId).toBe(actors[0]!.spaceId);
     const personal = await asSystem(prisma).bot.create({

@@ -15,12 +15,20 @@ import { useSave } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 
+// A fresh account read may come from a different landing Space while this one is paused.
+export function withHostComputerChoice(previous: Me | null | undefined, next: Me) {
+  if (!previous) return next;
+  if (previous.userId !== next.userId) return previous;
+  const { computerHost, canChooseHostComputer, sandboxProvider } = next;
+  return { ...previous, computerHost, canChooseHostComputer, sandboxProvider };
+}
+
 export function HostComputerPrompt({
   initialMe,
   onMeUpdated,
 }: {
   initialMe?: Me;
-  onMeUpdated?: (me: Me) => void;
+  onMeUpdated?: (update: (previous: Me | null | undefined) => Me | null | undefined) => void;
 }) {
   const desktop = desktopBridge();
   const [configuring, setConfiguring] = useState(false);
@@ -62,7 +70,9 @@ export function HostComputerPrompt({
     <HostComputerDialog
       configuring={configuring}
       onClose={() => setOpen(false)}
-      onMeUpdated={onMeUpdated}
+      onMeUpdated={
+        onMeUpdated && ((me) => onMeUpdated((previous) => withHostComputerChoice(previous, me)))
+      }
     />
   );
 }
@@ -148,7 +158,7 @@ function HostComputerDialog({
           <DialogDescription className="space-y-2 leading-relaxed">
             <span className="block">
               <Trans>
-                Docker limits access to your computer for added security. Using {hostLabel} lets
+                A sandbox limits access to your computer for added security. Using {hostLabel} lets
                 bots work with your local files and tools.
               </Trans>
             </span>
@@ -167,7 +177,7 @@ function HostComputerDialog({
         ) : null}
         <div className="flex flex-col gap-2">
           <Button variant="outline" size="lg" disabled={busy} onClick={() => choose("docker")}>
-            <Trans>Docker</Trans>
+            <Trans>Sandbox</Trans>
           </Button>
           <Button variant="outline" size="lg" disabled={busy} onClick={() => choose("this-mac")}>
             <Trans>Use {hostLabel}</Trans>

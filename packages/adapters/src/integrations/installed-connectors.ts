@@ -7,14 +7,14 @@ import type {
   ConnectorTool,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import type { McpSourcePreset } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { cancelResponseBody } from "@rakazo/core";
+import { cancelResponseBody, MCP_SOURCE_PRESETS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { availableInSpace, itemSecretIn } from "@rakazo/db";
+import { allowedCapabilityInstallWhere, availableInSpace, itemSecretIn } from "@rakazo/db";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { readMcpApp } from "../mcp/mcp-app.js";
+import { mcpContinuationApproval } from "../mcp/mcp-tool-permissions.js";
 import type { RemoteTransportDependencies, RemoteUrlPolicy } from "../mcp/remote-mcp.js";
 import {
   assertSafeRemoteUrl,
@@ -25,6 +25,7 @@ import {
   readRemoteMcpResource,
 } from "../mcp/remote-mcp.js";
 import { localSchemaReference } from "../models/endpoints/openai-tool-parameters.js";
+import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import {
   CATALOG_EXECUTE,
   catalogEntries,
@@ -36,6 +37,7 @@ import {
   lazyCatalogTools,
   MAX_DESCRIPTION_LENGTH,
   resolveCatalogCall,
+  resolveInstalledAlias,
   SELECTED_SCHEMA_MAX_BYTES,
 } from "../tools/lazy-tool-catalog.js";
 import {
@@ -75,13 +77,7 @@ const McpAuthSchema = z
   })
   .default({ type: "none" });
 
-/** MCP services offered as one-step sources. A preset with a URL always connects there. */
-export const MCP_SOURCE_PRESETS: McpSourcePreset[] = [
-  // A self-hosted Executor serves the same endpoint at its own origin, so the URL stays editable.
-  { id: "executor", name: "Executor", defaultUrl: "https://mcp.executor.sh/mcp", signIn: true },
-];
-
-/** Applies a preset named in an MCP install: its fixed URL and bearer auth, so clients send
+/** Applies a preset named in an MCP install: its fixed URL and bearer (or no) auth, so clients send
  * only the id. A sign-in preset is saved as an MCP server instead; older clients that still
  * send its id with a token install it here. Stored configs keep only fixed-URL preset ids; the rest store as custom. */
 export function applyMcpSourcePreset(
@@ -92,7 +88,11 @@ export function applyMcpSourcePreset(
   if (!preset) return { source, config: { ...config, preset: "custom" } };
   return {
     source: preset.url ?? source,
-    config: { ...config, preset: preset.url ? preset.id : "custom", auth: { type: "bearer" } },
+    config: {
+      ...config,
+      preset: preset.url ? preset.id : "custom",
+      auth: { type: preset.noAuth ? "none" : "bearer" },
+    },
   };
 }
 
@@ -127,7 +127,7 @@ const ApiOperationSchema = z.object({
     .optional(),
 });
 
-const ApiConfigSchema = z.object({
+export const ApiConfigSchema = z.object({
   auth: AuthSchema,
   headers: PublicHeadersSchema,
   operations: z.array(ApiOperationSchema).min(1).max(100),
@@ -219,6 +219,11 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     call: ConnectorCall,
     context: AdapterContext,
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
+    if (!call.route && call.tool.startsWith("installed__")) {
+      const entries = catalogEntries(await this.authorizedTools(context));
+      // Only the current authorized catalog may supply the saved install's route.
+      return resolveInstalledAlias(call, entries);
+    }
     // Wrappers have no resourceId; real tools always do.
     if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
     return resolveCatalogCall(call, catalogEntries(await this.authorizedTools(context)));
@@ -229,6 +234,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       where: {
         ...availableInSpace(context),
         kind: { in: ["mcp", "api", "graphql"] },
+        AND: [await allowedCapabilityInstallWhere(this.prisma, context.spaceId)],
       },
       orderBy: { createdAt: "asc" },
     });
@@ -245,7 +251,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       );
       tools.push(...groups.flat());
     }
-    return disambiguateInstalledToolNames(tools);
+    return disambiguateInstalledToolNames(tools, BUILTIN_AGENT_TOOL_NAMES);
   }
 
   private async discoverInstall(
@@ -268,6 +274,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         });
         return tools.map((tool) => ({
           ...tool,
+          ...mcpContinuationApproval(tool.name),
           route: {
             connectorId: "installed",
             resourceId: install.id,
@@ -346,6 +353,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         id: installId,
         ...availableInSpace(context),
         kind: { in: ["mcp", "api", "graphql"] },
+        AND: [await allowedCapabilityInstallWhere(this.prisma, context.spaceId)],
       },
     });
     if (!install) {

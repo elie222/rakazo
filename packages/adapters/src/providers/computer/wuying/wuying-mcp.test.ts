@@ -202,4 +202,26 @@ describe("Wuying gateway reconnection", () => {
     expect(connect).toHaveBeenCalledTimes(2);
     expect(call.mock.contexts[2]).toBe(call.mock.contexts[3]);
   });
+
+  it("keeps a shared gateway connect alive when one concurrent caller aborts", async () => {
+    const connectGate = deferred<typeof connected>();
+    const connect = vi
+      .spyOn(McpSession.prototype, "connectRemote")
+      .mockImplementation(() => connectGate.promise);
+    const call = vi.spyOn(McpSession.prototype, "callTool").mockResolvedValue(response);
+    const client = tools();
+
+    const abortA = new AbortController();
+    const abortB = new AbortController();
+    const first = client.call("env_get", {}, abortA.signal);
+    const second = client.call("fs_info", {}, abortB.signal);
+
+    abortA.abort(new DOMException("Aborted", "AbortError"));
+    await expect(first).rejects.toHaveProperty("name", "AbortError");
+
+    connectGate.resolve(connected);
+    await expect(second).resolves.toMatchObject({ data: { ready: true } });
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
 });

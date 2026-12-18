@@ -6,19 +6,12 @@ import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot } from "../../lib/query/query-root.test-support";
 import { rpc } from "../../lib/query/rpc";
-import { HostComputerPrompt } from "./host-computer-prompt";
+import { HostComputerPrompt, withHostComputerChoice } from "./host-computer-prompt";
 
 const dialog = vi.hoisted(() => ({
   onOpenChange: undefined as ((open: boolean) => void) | undefined,
 }));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => {
   const Block = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -88,6 +81,12 @@ function macWith(computer: Record<string, unknown>) {
 
 const docker = { canChooseHostComputer: true, computerHost: "docker" } as Me;
 
+it("updates the computer choice without switching the open chat to the landing Space", () => {
+  const open = { ...docker, spaceId: "paused" };
+  const landing = { ...docker, spaceId: "home", computerHost: "this-mac" as const };
+  expect(withHostComputerChoice(open, landing)).toEqual({ ...open, computerHost: "this-mac" });
+});
+
 async function renderPrompt() {
   await act(async () => root.render(<HostComputerPrompt initialMe={docker} />));
 }
@@ -130,7 +129,7 @@ it("opens each time without the failure from the last attempt", async () => {
   await openFromMenu();
   expect(dialogIsOpen()).toBe(true);
 
-  await click("Docker");
+  await click("Sandbox");
   expect(alertText()).toBe("Computer access was refused");
   expect(button("Check again")).toBeDefined();
 
@@ -150,7 +149,7 @@ it("stays open while a choice or a check is still running", async () => {
   vi.mocked(rpc.me).mockResolvedValueOnce(docker).mockReturnValueOnce(check.promise);
   await renderPrompt();
   await openFromMenu();
-  await click("Docker");
+  await click("Sandbox");
   await act(async () => dialog.onOpenChange?.(false));
   expect(dialogIsOpen()).toBe(true);
 
@@ -179,7 +178,7 @@ it("opens without a failed check from the last attempt", async () => {
   vi.mocked(rpc.me).mockResolvedValueOnce(docker).mockRejectedValueOnce(new Error("Still refused"));
   await renderPrompt();
   await openFromMenu();
-  await click("Docker");
+  await click("Sandbox");
   await click("Check again");
   expect(alertText()).toBe("Still refused");
 

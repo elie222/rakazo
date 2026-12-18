@@ -4,33 +4,27 @@ import type { CreateSandboxFromSnapshotParams, DaytonaConfig, Sandbox } from "@d
 import type {
   AdapterContext,
   CommandRequest,
-  ComputerActionRequest,
   ComputerFileEntry,
-  ComputerInput,
-  ComputerObservation,
   ComputerRef,
-  ControlLeaseRef,
   PageBrowserCommand,
   PageBrowserResult,
   PortableFile,
   ProcessEvent,
   SandboxProvider,
-  ScreenRequest,
-  ScreenSession,
-  TerminalRequest,
   UnreferencedMachine,
   UnreferencedMachineRecords,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError, SandboxRateLimitError } from "@rakazo/adapter-kit";
-import { abortableDelay, parseRetryAfter } from "@rakazo/core";
+import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { abortableDelay, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { getLogger } from "@rakazo/logging";
 import {
   installPageBrowserCommand,
   privatePageInput,
 } from "../../../browser/page-browser-install.js";
-import { PortableFileBatcher } from "../../../computers/computer-workspace.js";
+import { ComputerPreparation } from "../../../computers/computer-preparation.js";
+import { writePortableFilesInBatches } from "../../../computers/computer-workspace.js";
 import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
@@ -44,20 +38,23 @@ import {
   isSandboxGoneError,
   sandboxNotFoundError,
 } from "../../../computers/sandbox/sandbox-errors.js";
-import { screenSessionKey } from "../../../computers/screens/computer-screens.js";
+import {
+  PAGE_BROWSER_INTERRUPTED,
+  screenSessionKey,
+} from "../../../computers/screens/computer-screens.js";
 import {
   normalizeWorkspacePath,
   shellQuote,
   workspaceCwd,
   workspacePath,
+  workspaceRelativePath,
 } from "../../../computers/screens/computer-support.js";
 import {
   LinuxDesktop,
+  LinuxDesktopSandbox,
   onBotScreen,
   PREPARE_LINUX_DESKTOP,
 } from "../../../computers/screens/linux-desktop.js";
-import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
-import { withAbort } from "../../../web/web-ssrf.js";
 import { daytonaRateLimitError } from "./daytona-rate-limit.js";
 import { isDaytonaExecutable, walkDaytonaWorkspace } from "./daytona-workspace.js";
 
@@ -111,7 +108,7 @@ export interface DaytonaSandboxSdk {
 
 type ProviderConfig = { snapshot?: string; unreferencedMachines?: UnreferencedMachineRecords };
 
-export class DaytonaSandboxProvider implements SandboxProvider {
+export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements SandboxProvider {
   billsWhileRunning(): boolean {
     return true;
   }
@@ -124,8 +121,8 @@ export class DaytonaSandboxProvider implements SandboxProvider {
     Promise<{ sandbox: DaytonaSandbox; started: boolean }>
   >();
   private readonly workspaceRoots = new Map<string, string>();
-  private readonly prepared = new Set<string>();
-  private readonly desktops = new LinuxDesktop({
+  private readonly preparations = new ComputerPreparation("Daytona workspace");
+  protected readonly desktops = new LinuxDesktop({
     environment: async (computer) => {
       const sandbox = await this.box(computer);
       return {
@@ -181,7 +178,7 @@ export class DaytonaSandboxProvider implements SandboxProvider {
           if (error instanceof (await daytonaSdk()).DaytonaProcessExecutionTimeoutError)
             return { code: 124, stdout: "" };
           context.signal.throwIfAborted();
-          throw new Error("Page browser unavailable or interrupted");
+          throw new Error(PAGE_BROWSER_INTERRUPTED);
         }
       } finally {
         let cleaned = false;
@@ -212,7 +209,6 @@ export class DaytonaSandboxProvider implements SandboxProvider {
       return url.toString();
     },
   });
-  private readonly preparations = new Map<string, Promise<void>>();
   private readonly screenPreviews = new Map<
     string,
     { url: string; token: string; expiresAt: number; viewPort: number }
@@ -227,6 +223,7 @@ export class DaytonaSandboxProvider implements SandboxProvider {
   private readonly machines: UnreferencedMachineRecords | undefined;
 
   constructor(config: ProviderConfig, client: DaytonaSandboxSdk) {
+    super();
     this.snapshotName =
       config.snapshot?.trim() || process.env.DAYTONA_SNAPSHOT?.trim() || undefined;
     this.client = client;
@@ -258,6 +255,7 @@ export class DaytonaSandboxProvider implements SandboxProvider {
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
+    context.signal.throwIfAborted();
     if (request.providerRef && request.providerKind === "daytona") {
       try {
         const { sandbox, started } = await withAbort(
@@ -295,6 +293,10 @@ export class DaytonaSandboxProvider implements SandboxProvider {
     }
     const machine = { provider: "daytona", machineId: sandbox.id, homeKey: request.botId };
     await recordUnreferencedMachine(this.machines, machine);
+    if (context.signal.aborted) {
+      await this.deleteAbandoned(sandbox.id, request.botId);
+      context.signal.throwIfAborted();
+    }
     this.boxes.set(sandbox.id, sandbox);
     this.checkedAt.set(sandbox.id, Date.now());
     return this.ref(sandbox, request.botId, true, false);
@@ -334,7 +336,9 @@ export class DaytonaSandboxProvider implements SandboxProvider {
     try {
       const result = await sandbox.process.executeCommand(
         sandboxCommandArgv(request).map(shellQuote).join(" "),
-        workspaceCwd(root, request.cwd, ["/home/user", "/home/daytona"]),
+        request.outsideWorkspace
+          ? "/tmp"
+          : workspaceCwd(root, request.cwd, ["/home/user", "/home/daytona"]),
         request.env,
         Math.max(1, Math.ceil(timeoutMs / 1_000)),
       );
@@ -353,39 +357,6 @@ export class DaytonaSandboxProvider implements SandboxProvider {
     }
   }
 
-  async connectScreen(
-    computer: ComputerRef,
-    request: ScreenRequest,
-    context: AdapterContext,
-  ): Promise<ScreenSession> {
-    return this.desktops.connectScreen(computer, request, context);
-  }
-  async connectTerminal(computer: ComputerRef, request: TerminalRequest, context: AdapterContext) {
-    return this.desktops.connectTerminal(computer, request, context);
-  }
-  async setScreenControl(
-    computer: ComputerRef,
-    interactive: boolean,
-    context: AdapterContext,
-    controlToken?: string,
-  ): Promise<void> {
-    return this.desktops.setScreenControl(computer, interactive, context, controlToken);
-  }
-  async sendInput(
-    computer: ComputerRef,
-    input: ComputerInput,
-    _lease: ControlLeaseRef,
-    context: AdapterContext,
-  ): Promise<void> {
-    return this.desktops.sendInput(computer, input, context);
-  }
-  async observe(computer: ComputerRef, context: AdapterContext): Promise<ComputerObservation> {
-    return this.desktops.observe(computer, context);
-  }
-  async act(computer: ComputerRef, request: ComputerActionRequest, context: AdapterContext) {
-    return this.desktops.act(computer, request, context);
-  }
-
   async pageBrowser(
     computer: ComputerRef,
     request: PageBrowserCommand,
@@ -400,9 +371,10 @@ export class DaytonaSandboxProvider implements SandboxProvider {
     _context: AdapterContext,
   ): Promise<ComputerFileEntry[]> {
     const sandbox = await this.box(computer);
-    const relative = normalizeWorkspacePath(directory);
+    const root = await this.workspaceRoot(sandbox);
+    const relative = workspaceRelativePath(root, directory);
     const entries = await sandbox.fs
-      .listFiles(workspacePath(await this.workspaceRoot(sandbox), relative))
+      .listFiles(workspacePath(root, relative))
       .catch(async (error: unknown) => {
         throw (await daytonaRateLimitError(error)) ?? error;
       });
@@ -462,32 +434,17 @@ export class DaytonaSandboxProvider implements SandboxProvider {
   ): Promise<void> {
     const sandbox = await this.box(computer);
     await this.desktops.stopBrowsers(computer, context);
-    const batcher = new PortableFileBatcher<PortableFile>(8, (file) => file.content.byteLength);
-    const flush = async (batch: PortableFile[]) => {
-      if (!batch.length) return;
-      await this.writeFiles(sandbox, batch);
-    };
-    for await (const file of files) {
-      if (shouldSkipPortableWorkspaceFile(file.path)) continue;
-      if (context.signal.aborted) throw context.signal.reason ?? new Error("import aborted");
-      const full = batcher.add(file);
-      if (full) await flush(full);
-    }
-    await flush(batcher.take());
+    await writePortableFilesInBatches(
+      files,
+      8,
+      (batch) => this.writeFiles(sandbox, batch),
+      context.signal,
+    );
     // Browser profiles are imported without opening a shared browser.
-  }
-
-  async snapshot(computer: ComputerRef, context: AdapterContext) {
-    const observation = await this.observe(computer, context);
-    return { id: observation.frameId, createdAt: observation.capturedAt };
   }
 
   async keepAlive(computer: ComputerRef): Promise<void> {
     await (await this.box(computer)).refreshActivity();
-  }
-
-  async releaseScreen(computer: ComputerRef, context: AdapterContext): Promise<void> {
-    return this.desktops.releaseScreen(computer, context);
   }
 
   async stop(computer: ComputerRef, _context: AdapterContext): Promise<void> {
@@ -639,11 +596,7 @@ export class DaytonaSandboxProvider implements SandboxProvider {
   }
 
   private async prepareWorkspace(sandbox: DaytonaSandbox): Promise<void> {
-    if (this.prepared.has(sandbox.id)) return;
-    const pending = this.preparations.get(sandbox.id);
-    if (pending) return pending;
-    let preparation!: Promise<void>;
-    preparation = (async () => {
+    return this.preparations.prepare(sandbox.id, async () => {
       const root = await this.workspaceRoot(sandbox);
       const result = await sandbox.process.executeCommand(`mkdir -p -- ${shellQuote(root)}`);
       if (result.exitCode !== 0) {
@@ -655,7 +608,14 @@ export class DaytonaSandboxProvider implements SandboxProvider {
         undefined,
         300,
       );
-      if (runtime.exitCode !== 0) throw new Error("could not prepare computer desktop tools");
+      if (runtime.exitCode !== 0) {
+        const output = runtime.result?.trim().split("\n").at(-1)?.slice(0, 300);
+        throw new Error("could not prepare computer desktop tools", {
+          cause: new Error(
+            output ? `exit ${runtime.exitCode}: ${output}` : `exit ${runtime.exitCode}`,
+          ),
+        });
+      }
       const pageBrowser = await sandbox.process
         .executeCommand(
           `bash -c ${shellQuote(installPageBrowserCommand())}`,
@@ -669,17 +629,7 @@ export class DaytonaSandboxProvider implements SandboxProvider {
           provider: "daytona",
           outcome: "install_failed",
         });
-      if (this.preparations.get(sandbox.id) !== preparation) {
-        throw new Error("Daytona workspace preparation was invalidated during teardown");
-      }
-      this.prepared.add(sandbox.id);
-    })().finally(() => {
-      if (this.preparations.get(sandbox.id) === preparation) {
-        this.preparations.delete(sandbox.id);
-      }
     });
-    this.preparations.set(sandbox.id, preparation);
-    return preparation;
   }
 
   private async writeFiles(sandbox: DaytonaSandbox, files: readonly PortableFile[]): Promise<void> {
@@ -763,8 +713,7 @@ export class DaytonaSandboxProvider implements SandboxProvider {
     this.checkedAt.delete(id);
     this.connections.delete(id);
     this.workspaceRoots.delete(id);
-    this.prepared.delete(id);
-    this.preparations.delete(id);
+    this.preparations.forget(id);
     for (const key of [...this.screenPreviews.keys()]) {
       if (key.startsWith(`${id}:`)) this.screenPreviews.delete(key);
     }

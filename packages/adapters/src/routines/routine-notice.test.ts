@@ -13,7 +13,7 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
 import { postRoutineNotice, routineEditChange, routineEdited } from "./routine-notice.js";
 
 const tx = {};
-function deps(overrides: { thread?: string | null } = {}) {
+function deps(overrides: { thread?: string | null; key?: null } = {}) {
   const notify = vi.fn(async () => undefined);
   return {
     notify,
@@ -21,8 +21,11 @@ function deps(overrides: { thread?: string | null } = {}) {
       prisma: {
         $transaction: async (run: (client: unknown) => Promise<unknown>) => run(tx),
         bot: {
-          findUnique: vi.fn(async () => ({
+          findFirst: vi.fn(async () => ({
             thread: overrides.thread === null ? null : { id: overrides.thread ?? "bot-thread" },
+          })),
+          findUnique: vi.fn(async () => ({
+            webhookSecretId: overrides.key === null ? null : "secret-1",
           })),
         },
       },
@@ -51,6 +54,8 @@ describe("postRoutineNotice", () => {
     const { deps: d, notify } = deps();
     await expect(
       postRoutineNotice(d, {
+        userId: "user-1",
+        memberUserId: null,
         spaceId: "space-1",
         threadId: "thread-1",
         botId: "bot-1",
@@ -76,6 +81,8 @@ describe("postRoutineNotice", () => {
 
   it("keeps a long name to 200 characters and never has any other field", async () => {
     await postRoutineNotice(deps().deps, {
+      userId: "user-1",
+      memberUserId: null,
       spaceId: "s",
       threadId: "t",
       botId: "b",
@@ -89,6 +96,8 @@ describe("postRoutineNotice", () => {
 
   it("never reaches the model: the block has no text for the history", async () => {
     await postRoutineNotice(deps().deps, {
+      userId: "user-1",
+      memberUserId: null,
       spaceId: "s",
       threadId: "t",
       botId: "b",
@@ -99,8 +108,64 @@ describe("postRoutineNotice", () => {
     expect(blocksToAgentHistoryText(message.blocks)).toBe("");
   });
 
+  it("flags a live webhook routine so its row can show the key, never the key itself", async () => {
+    const changes = ["created", "updated", "enabled", "disabled", "deleted"] as const;
+    for (const change of changes) {
+      await postRoutineNotice(deps().deps, {
+        userId: "user-1",
+        memberUserId: null,
+        spaceId: "s",
+        threadId: "t",
+        botId: "b",
+        change,
+        name: "Deploy hook",
+        routine: { webhookEnabled: true, active: true },
+      });
+    }
+    const blocks = db.createThreadMessageInTransaction.mock.calls.map(
+      ([, message]) => message.blocks[0],
+    );
+    expect(blocks.map((block) => block.webhook)).toEqual([true, true, true, undefined, undefined]);
+    for (const block of blocks) {
+      expect(
+        Object.keys(block).every((key) => ["kind", "change", "name", "webhook"].includes(key)),
+      ).toBe(true);
+    }
+    expect(blocksToAgentHistoryText(blocks)).toBe("");
+  });
+
+  it("offers no key for a paused routine, one no webhook starts, or a bot with no key", async () => {
+    const notice = {
+      userId: "user-1",
+      memberUserId: null,
+      spaceId: "s",
+      threadId: "t",
+      botId: "b",
+      change: "updated" as const,
+      name: "n",
+    };
+    await postRoutineNotice(deps().deps, {
+      ...notice,
+      routine: { webhookEnabled: true, active: false },
+    });
+    await postRoutineNotice(deps().deps, {
+      ...notice,
+      routine: { webhookEnabled: false, active: true },
+    });
+    await postRoutineNotice(deps({ key: null }).deps, {
+      ...notice,
+      routine: { webhookEnabled: true, active: true },
+    });
+    const flags = db.createThreadMessageInTransaction.mock.calls.map(
+      ([, message]) => message.blocks[0].webhook,
+    );
+    expect(flags).toEqual([undefined, undefined, undefined]);
+  });
+
   it("falls back to the bot's own chat, and writes nothing when there is none", async () => {
     await postRoutineNotice(deps().deps, {
+      userId: "user-1",
+      memberUserId: null,
       spaceId: "s",
       threadId: null,
       botId: "b",
@@ -111,6 +176,8 @@ describe("postRoutineNotice", () => {
     db.createThreadMessageInTransaction.mockClear();
     await expect(
       postRoutineNotice(deps({ thread: null }).deps, {
+        userId: "user-1",
+        memberUserId: null,
         spaceId: "s",
         threadId: undefined,
         botId: "b",
@@ -125,6 +192,8 @@ describe("postRoutineNotice", () => {
     db.createThreadMessageInTransaction.mockRejectedValueOnce(new Error("boom"));
     await expect(
       postRoutineNotice(deps().deps, {
+        userId: "user-1",
+        memberUserId: null,
         spaceId: "s",
         threadId: "t",
         botId: "b",

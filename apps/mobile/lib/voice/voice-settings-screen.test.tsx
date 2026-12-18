@@ -33,6 +33,7 @@ vi.mock("expo-router", () => ({
     }, [callback, mocks.focused]);
   },
   useLocalSearchParams: () => ({}),
+  useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock("../calls/call-sounds", () => ({
   loadCallSoundsEnabled: mocks.calls,
@@ -65,6 +66,7 @@ vi.mock("./voice", () => ({ speakText: vi.fn() }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({ destructive: "red" }) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red" }),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../../components/ui/row-accessories", () => ({
@@ -152,6 +154,10 @@ vi.mock("react-native", () => {
         {children}
       </button>
     ),
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     StyleSheet: { create: (styles: unknown) => styles },
     useWindowDimensions: () => ({ fontScale: 1 }),
   };
@@ -237,6 +243,20 @@ it("saves the call greeting switch without a preview", async () => {
   await act(async () => toggle("Call greeting").click());
   expect(mocks.saveGreeting).toHaveBeenLastCalledWith(true);
   expect(mocks.cue).not.toHaveBeenCalled();
+});
+
+it("keeps automatic call language off by default and restores the choice on reopen", async () => {
+  const label = "Detect call language automatically";
+  await render();
+  expect(toggle(label).checked).toBe(false);
+  await act(async () => toggle(label).click());
+  await act(async () => root.render(null));
+  await render();
+  expect(toggle(label).checked).toBe(true);
+  await act(async () => toggle(label).click());
+  await act(async () => root.render(null));
+  await render();
+  expect(toggle(label).checked).toBe(false);
 });
 
 it("rolls a failed save back without playing a preview", async () => {
@@ -436,4 +456,18 @@ it("picks a listed speech model and moves to a voice the new model has", async (
   expect(calls.some(([method]) => method === "voice/setVoice")).toBe(false);
   expect(button("Voxtral")?.getAttribute("aria-pressed")).toBe("true");
   expect(button("en_paul")?.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("lists This device after voice providers and warns about quality only when selected", async () => {
+  await render();
+  const labels = [...container.querySelectorAll("button")].map((node) => node.textContent);
+  expect(labels.indexOf("ElevenLabs")).toBeLessThan(labels.indexOf("This device"));
+  expect(container.textContent).not.toContain("System voice quality varies by device");
+
+  mocks.loadDevice.mockResolvedValue(true);
+  mocks.focused = false;
+  await render();
+  mocks.focused = true;
+  await render();
+  expect(container.textContent).toContain("System voice quality varies by device");
 });

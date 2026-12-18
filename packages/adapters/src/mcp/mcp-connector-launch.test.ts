@@ -12,6 +12,7 @@ import {
 import * as installer from "./mcp-package-installer.js";
 import { mcpPackageDir } from "./mcp-package-installer.js";
 import { McpSession } from "./mcp-transport.js";
+import { McpSessions } from "./sessions/mcp-sessions.js";
 
 // No server is shared with every agent, so only assignments reach a bot.
 const NO_SHARED_SERVERS = { findMany: async () => [], findFirst: async () => null };
@@ -92,7 +93,10 @@ describe("MCP connector managed stdio launch", () => {
   let env: Record<string, string>;
   let args: string[] | undefined;
   const updateMany = vi.fn(
-    async (_args: { where?: { revision?: number }; data: Record<string, unknown> }) => ({
+    async (_args: {
+      where?: { revision?: number; healthStatus?: string; healthCheckedAt?: Date };
+      data: Record<string, unknown>;
+    }) => ({
       count: 1,
     }),
   );
@@ -131,6 +135,7 @@ describe("MCP connector managed stdio launch", () => {
       server,
     });
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       botMcpServer: {
         findMany: vi.fn(async ({ where }: { where: { botId: string } }) => [
           assignment(where.botId),
@@ -309,7 +314,7 @@ describe("MCP connector managed stdio launch", () => {
     }
   });
 
-  it("records installing while another process installs the package, then uses it", async () => {
+  async function holdPackageLock() {
     const dir = mcpPackageDir(SPEC, root);
     const lock = `${dir}.lock`;
     await mkdir(lock, { recursive: true });
@@ -322,6 +327,18 @@ describe("MCP connector managed stdio launch", () => {
         expiresAt: Date.now() + 60_000,
       }),
     );
+    return async () => {
+      // Join the real shared install before publishing so it settles before test cleanup.
+      const joined = deferred();
+      const waiting = installer.ensureMcpPackage(SPEC, { root, onInstall: joined.resolve });
+      await joined.promise;
+      await publishPackage(root);
+      await waiting;
+    };
+  }
+
+  it("records installing while another process installs the package, then uses it", async () => {
+    const publish = await holdPackageLock();
     const connector = connectorFor();
     try {
       const discovering = connector.discoverTools(contextFor());
@@ -330,8 +347,7 @@ describe("MCP connector managed stdio launch", () => {
           expect.objectContaining({ healthStatus: "installing" }),
         ),
       );
-      await publishPackage(root);
-      await rm(lock, { recursive: true, force: true });
+      await publish();
       expect((await discovering).map((tool) => tool.name)).toEqual(["mcp__mail__hello"]);
     } finally {
       await connector.close();
@@ -395,9 +411,27 @@ describe("MCP connector managed stdio launch", () => {
       const server: typeof SERVER & { healthStatus?: string; healthCheckedAt?: Date } = {
         ...SERVER,
       };
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const failure = Date.now();
+      const closing = deferred();
+      const release = deferred();
+      // Delay only completion of the real eviction to exercise the overlap deterministically.
+      const evict = McpSessions.prototype.evictOnFailure;
+      vi.spyOn(McpSessions.prototype, "evictOnFailure").mockImplementationOnce(async function (
+        this: McpSessions,
+        ...args
+      ) {
+        await evict.apply(this, args);
+        vi.setSystemTime(failure + 2_000);
+        closing.resolve();
+        await release.promise;
+      });
       const launches = vi.spyOn(McpSession.prototype, "connectStdio");
       const connector = connectorFor({ server, discoveryTimeoutMs: 5_000 });
+      const first = connector.discoverTools(contextFor());
       try {
+        await closing.promise;
+        // Other turns must respect the retry deadline while the first session drains.
         expect(await connector.discoverTools(contextFor())).toMatchObject([
           { name: "mcp__mail__unavailable" },
         ]);
@@ -411,31 +445,25 @@ describe("MCP connector managed stdio launch", () => {
         ]);
         expect(launches).toHaveBeenCalledTimes(1);
 
-        // Test connection in the API passed after it: the next run tries the server again.
+        // The API recovered between failure and cleanup. The next run must retry.
         env = {};
-        server.healthCheckedAt = new Date(Date.now() + 1_000);
+        server.healthCheckedAt = new Date(failure + 1_000);
         expect((await connector.discoverTools(contextFor())).map((tool) => tool.name)).toEqual([
           "mcp__mail__hello",
         ]);
         expect(launches).toHaveBeenCalledTimes(2);
+        release.resolve();
+        await first;
+        expect(healthWrites().at(-1)?.healthStatus).toBe("ok");
       } finally {
+        release.resolve();
+        await first;
         await connector.close();
       }
     });
 
     it("lets a run go on while its package installs, and uses it on a later turn", async () => {
-      const dir = mcpPackageDir(SPEC, root);
-      const lock = `${dir}.lock`;
-      await mkdir(lock, { recursive: true });
-      await writeFile(
-        join(lock, "owner"),
-        JSON.stringify({
-          token: "other",
-          pid: process.pid,
-          host: hostname(),
-          expiresAt: Date.now() + 60_000,
-        }),
-      );
+      const publish = await holdPackageLock();
       // Also bounds the launch once installed, so leave room for a loaded machine.
       const connector = connectorFor({ discoveryTimeoutMs: 2_000 });
       try {
@@ -450,8 +478,7 @@ describe("MCP connector managed stdio launch", () => {
           expect.objectContaining({ healthStatus: "error" }),
         );
 
-        await publishPackage(root);
-        await rm(lock, { recursive: true, force: true });
+        await publish();
         await vi.waitFor(
           async () =>
             expect((await connector.discoverTools(contextFor())).map((tool) => tool.name)).toEqual([
@@ -489,23 +516,21 @@ describe("MCP connector managed stdio launch", () => {
     const close = vi.spyOn(McpSession.prototype, "close").mockResolvedValue(undefined);
     await publishPackage(root);
     const connector = connectorFor({ idleMs: 1_000 });
-    const sessions = (connector as unknown as { sessions: Map<string, unknown> }).sessions;
     try {
       const [tool] = await connector.discoverTools(contextFor());
       const calling = callTool(connector, tool!);
       await vi.waitFor(() => expect(McpSession.prototype.callTool).toHaveBeenCalled());
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(sessions.size).toBe(1);
       expect(close).not.toHaveBeenCalled();
 
       call.resolve({ content: [] });
       await calling;
       // Reaped within one sweep interval after it went idle.
       await vi.advanceTimersByTimeAsync(2_500);
-      expect(sessions.size).toBe(0);
       expect(close).toHaveBeenCalledTimes(1);
 
       await connector.discoverTools(contextFor());
+      expect(McpSession.prototype.connectStdio).toHaveBeenCalledTimes(2);
       expect(vi.getTimerCount()).toBe(1);
     } finally {
       await connector.close();
@@ -513,56 +538,52 @@ describe("MCP connector managed stdio launch", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("resets installing health after a cancelled discovery's shared install settles", async () => {
-    let finishInstall: (() => Promise<void> | undefined) | undefined;
-    vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {
-      options?.onInstall?.();
-      finishInstall = options?.onSettled;
-      return new Promise((_resolve, reject) => {
-        options?.signal?.addEventListener("abort", () => reject(options.signal?.reason), {
-          once: true,
-        });
-      });
-    });
-    const controller = new AbortController();
-    const connector = connectorFor();
-    try {
-      const discovery = connector.discoverTools({
-        operationId: "test",
-        traceId: "test",
-        spaceId: "w1",
-        userId: "u1",
-        botId: "bot-1",
-        signal: controller.signal,
-      });
-      await vi.waitFor(() => expect(finishInstall).toBeDefined());
-      controller.abort(new Error("cancelled"));
-      await discovery;
-      await finishInstall?.();
-      expect(healthWrites().at(-1)).toMatchObject({ healthStatus: "unknown" });
-    } finally {
-      await connector.close();
-    }
-  });
-
-  it("keeps a newer revision's health when an older install settles", async () => {
-    const stored = { revision: 1, healthStatus: "unknown" as unknown };
-    updateMany.mockImplementation(async (args) => {
-      const revision = args.where?.revision;
-      if (revision !== undefined && revision !== stored.revision) return { count: 0 };
-      stored.healthStatus = args.data.healthStatus;
+  it("starts a ready server while the installing write is pending", async () => {
+    const publish = await holdPackageLock();
+    const release = deferred();
+    const writing = deferred();
+    updateMany.mockImplementationOnce(async () => {
+      writing.resolve();
+      await release.promise;
       return { count: 1 };
     });
-    let finishInstall: (() => Promise<void> | undefined) | undefined;
-    vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {
-      options?.onInstall?.();
-      finishInstall = options?.onSettled;
-      return new Promise((_resolve, reject) => {
-        options?.signal?.addEventListener("abort", () => reject(options.signal?.reason), {
-          once: true,
-        });
-      });
-    });
+    const connector = connectorFor();
+    try {
+      const discovery = connector.discoverTools(contextFor());
+      await writing.promise;
+      await publish();
+      const tools = await discovery;
+      expect(tools).toHaveLength(1);
+      expect(healthWrites().map((write) => write.healthStatus)).toEqual(["installing"]);
+      const beforeRelease = Date.now();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(beforeRelease + 10_000);
+      release.resolve();
+      await vi.waitFor(() => expect(healthWrites().at(-1)?.healthStatus).toBe("ok"));
+      expect(Number(healthWrites().at(-1)?.healthCheckedAt)).toBeLessThanOrEqual(beforeRelease);
+    } finally {
+      release.resolve();
+      await connector.close();
+    }
+  });
+
+  it("clears discovery health on shutdown without waiting for shared npm", async () => {
+    const publish = await holdPackageLock();
+    const connector = connectorFor();
+    const discovery = connector.discoverTools(contextFor());
+    await vi.waitFor(() => expect(healthWrites()[0]?.healthStatus).toBe("installing"));
+    try {
+      await connector.close();
+      expect(healthWrites().at(-1)?.healthStatus).toBe("unknown");
+      expect(healthWrites().at(-1)?.healthCheckedAt).toBeUndefined();
+    } finally {
+      await publish();
+      await discovery;
+    }
+  });
+
+  it("resets installing health after a cancelled discovery's shared install settles", async () => {
+    const publish = await holdPackageLock();
     const controller = new AbortController();
     const connector = connectorFor();
     try {
@@ -574,36 +595,68 @@ describe("MCP connector managed stdio launch", () => {
         botId: "bot-1",
         signal: controller.signal,
       });
-      await vi.waitFor(() => expect(finishInstall).toBeDefined());
-      // An edit elsewhere moved the server on and its check failed.
-      Object.assign(stored, { revision: 2, healthStatus: "error" });
+      await vi.waitFor(() => expect(healthWrites()[0]?.healthStatus).toBe("installing"));
       controller.abort(new Error("cancelled"));
       await discovery;
-      await finishInstall?.();
-      expect(stored).toEqual({ revision: 2, healthStatus: "error" });
-      expect(updateMany.mock.calls.map(([args]) => args.where)).toEqual([
-        { id: "server-1", revision: 1 },
-        { id: "server-1", revision: 1 },
-      ]);
+      await publish();
+      await vi.waitFor(() => expect(healthWrites().at(-1)?.healthStatus).toBe("unknown"));
     } finally {
-      updateMany.mockImplementation(async () => ({ count: 1 }));
       await connector.close();
     }
   });
 
-  it("resets installing health after a timed out discovery's shared install settles", async () => {
-    let finishInstall: (() => Promise<void> | undefined) | undefined;
-    vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {
-      options?.onInstall?.();
-      finishInstall = options?.onSettled;
-      return new Promise((_resolve, reject) => {
-        options?.signal?.addEventListener("abort", () => reject(options.signal?.reason), {
-          once: true,
-        });
+  it.each([
+    { revision: 1, healthStatus: "installing" },
+    { revision: 2, healthStatus: "installing" },
+    { revision: 1, healthStatus: "ok" },
+  ])(
+    "preserves another worker's $healthStatus result on revision $revision after a late install",
+    async (newer) => {
+      const stored = { revision: 1, healthStatus: "unknown" as unknown };
+      let checkedAt = 0;
+      updateMany.mockImplementation(async (args) => {
+        const revision = args.where?.revision;
+        if (revision !== undefined && revision !== stored.revision) return { count: 0 };
+        if (args.where?.healthStatus && args.where.healthStatus !== stored.healthStatus)
+          return { count: 0 };
+        if (args.where?.healthCheckedAt && args.where.healthCheckedAt.getTime() !== checkedAt)
+          return { count: 0 };
+        stored.healthStatus = args.data.healthStatus;
+        return { count: 1 };
       });
-    });
+      const publish = await holdPackageLock();
+      const controller = new AbortController();
+      const connector = connectorFor();
+      try {
+        const discovery = connector.discoverTools({
+          operationId: "test",
+          traceId: "test",
+          spaceId: "w1",
+          userId: "u1",
+          botId: "bot-1",
+          signal: controller.signal,
+        });
+        await vi.waitFor(() => expect(healthWrites()[0]?.healthStatus).toBe("installing"));
+        // Change one guard at a time so each independently protects the newer result.
+        checkedAt = Number(healthWrites()[0]?.healthCheckedAt);
+        if (newer.revision === 1 && newer.healthStatus === "installing") checkedAt++;
+        Object.assign(stored, newer);
+        controller.abort(new Error("cancelled"));
+        await discovery;
+        await publish();
+        await vi.waitFor(() => expect(healthWrites().at(-1)?.healthStatus).toBe("unknown"));
+        expect(stored).toEqual(newer);
+      } finally {
+        updateMany.mockImplementation(async () => ({ count: 1 }));
+        await connector.close();
+      }
+    },
+  );
+
+  it("resets installing health after a timed out discovery's shared install settles", async () => {
+    const publish = await holdPackageLock();
     const controller = new AbortController();
-    const connector = connectorFor({ discoveryTimeoutMs: 20 });
+    const connector = connectorFor({ discoveryTimeoutMs: 1_000 });
     try {
       const discovery = connector.discoverTools({
         operationId: "test",
@@ -613,10 +666,10 @@ describe("MCP connector managed stdio launch", () => {
         botId: "bot-1",
         signal: controller.signal,
       });
-      await vi.waitFor(() => expect(finishInstall).toBeDefined());
+      await vi.waitFor(() => expect(healthWrites()[0]?.healthStatus).toBe("installing"));
       await discovery;
-      await finishInstall?.();
-      expect(healthWrites().at(-1)).toMatchObject({ healthStatus: "unknown" });
+      await publish();
+      await vi.waitFor(() => expect(healthWrites().at(-1)?.healthStatus).toBe("unknown"));
     } finally {
       controller.abort();
       await connector.close();
@@ -660,9 +713,15 @@ describe("MCP connector managed stdio launch", () => {
       const connector = connectorFor();
       try {
         const result = await connector.probe(SERVER as never, { spaceId: "w1", userId: "u1" });
-        expect(result).toEqual({ status: "ok", message: null, toolCount: 1 });
+        expect(result).toEqual({
+          status: "ok",
+          observedAt: expect.any(Date),
+          message: null,
+          toolCount: 1,
+          tools: [{ name: "hello", description: "hello", approvalKey: "mcp__mail__hello" }],
+        });
         expect(close).toHaveBeenCalledTimes(1);
-        expect((connector as unknown as { sessions: Map<string, unknown> }).sessions.size).toBe(0);
+        expect(await connector.reapIdle(Number.MAX_SAFE_INTEGER)).toBe(0);
         expect(healthWrites()).toEqual([
           expect.objectContaining({ healthStatus: "ok", healthToolCount: 1 }),
         ]);

@@ -2,6 +2,7 @@ import type { ProductEvent } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Deferred } from "../primitives/async.test-support.js";
 import { deferred } from "../primitives/async.test-support.js";
+import { signalSpaceAvailabilityChange } from "../primitives/follow-stream.js";
 import { RECONNECT_SPREAD_MS } from "../primitives/retry-policy.js";
 import type { LiveThreadSnapshot } from "./thread-snapshot-events.js";
 import { mergeThreadSnapshot, reduceThreadSnapshot } from "./thread-snapshot-events.js";
@@ -591,6 +592,28 @@ describe("thread subscription recovery", () => {
     expect(callbacks.refresh).not.toHaveBeenCalled();
   });
 
+  it("waits for a Space change after a paused refresh and resumes at the last cursor", async () => {
+    vi.useFakeTimers();
+    const { abort, channel, callbacks } = setup();
+    callbacks.refresh.mockRejectedValueOnce({ status: 403, code: "SPACE_PAUSED" });
+    const running = runThreadSubscription(callbacks);
+    await vi.advanceTimersByTimeAsync(0);
+    channel.send(event(11));
+    await vi.advanceTimersByTimeAsync(0);
+    channel.end();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(callbacks.subscribe).toHaveBeenCalledOnce();
+    expect(callbacks.refresh).toHaveBeenCalledOnce();
+    signalSpaceAvailabilityChange();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callbacks.refresh).toHaveBeenCalledTimes(2);
+    expect(callbacks.subscribe).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(callbacks.subscribe).toHaveBeenLastCalledWith(11, expect.anything());
+    abort.abort();
+    await running;
+  });
+
   it("stops reconnecting when its refresh rejects the session", async () => {
     vi.useFakeTimers();
     const { channel, callbacks } = setup();
@@ -642,10 +665,10 @@ describe("thread subscription recovery", () => {
     },
   );
 
-  it.each([403, 404, 426])("stops reconnecting on a %i", async (status) => {
+  it("stops reconnecting once the server retires this build", async () => {
     vi.useFakeTimers();
     const { callbacks } = setup();
-    callbacks.subscribe.mockRejectedValue(Object.assign(new Error("Refused"), { status }));
+    callbacks.subscribe.mockRejectedValue(Object.assign(new Error("Refused"), { status: 426 }));
     await expect(runThreadSubscription(callbacks)).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(callbacks.subscribe).toHaveBeenCalledTimes(1);

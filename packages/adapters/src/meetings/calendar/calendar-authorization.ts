@@ -4,12 +4,13 @@ import {
   MeetingCalendarConnectRejected,
   MeetingCalendarConnectUnavailable,
 } from "@rakazo/adapter-kit";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, MeetingCalendarAccount } from "@rakazo/contracts";
 import {
   DESKTOP_MEETING_CALENDAR_LAUNCH_PATH,
   MEETING_CALENDAR_CALLBACK_PATH,
 } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import { assertLeaseHeld, runAsSystem, runAsTenant, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { MeetingCalendarOptions } from "./calendar-service.js";
@@ -34,7 +35,7 @@ export class CalendarAuthorization {
   constructor(
     private readonly options: Pick<
       MeetingCalendarOptions,
-      "prisma" | "jobs" | "provider" | "webOrigin" | "oauthStateKey" | "enabled"
+      "prisma" | "jobs" | "provider" | "webOrigin" | "oauthStateKey" | "enabled" | "accounts"
     >,
     private readonly scheduler: {
       backup: (connectionId: string, workMs: number) => CalendarSyncJob;
@@ -43,9 +44,23 @@ export class CalendarAuthorization {
     private readonly now: () => Date,
   ) {}
 
+  async connection({ spaceId, userId }: Owner) {
+    const connection = await this.options.prisma.meetingCalendarConnection.findFirst({
+      where: { spaceId, userId },
+    });
+    // The old provider alone can release its reservations. Keep its handles intact.
+    if (connection && connection.provider !== this.options.provider.id) {
+      throw new ClientError(
+        "CONFLICT",
+        "Ask your administrator to restore the previous calendar provider so you can disconnect your calendar.",
+      );
+    }
+    return connection;
+  }
+
   async begin(
     { spaceId, userId }: Owner,
-    client: "web" | "mobile" | "desktop",
+    client: "web" | "mobile" | "desktop" | "exact",
     options?: {
       botId?: string;
       loopbackPort?: number;
@@ -54,12 +69,14 @@ export class CalendarAuthorization {
   ) {
     if (!this.options.enabled(spaceId))
       throw new ClientError("FORBIDDEN", "Calendar scheduling is unavailable in this Space.");
+    if (this.options.provider.signIn === "password") {
+      throw new ClientError(
+        "BAD_REQUEST",
+        "Connect this calendar with its server and app password.",
+      );
+    }
     const { prisma, webOrigin } = this.options;
-    if (
-      await prisma.meetingCalendarConnection.findFirst({
-        where: { spaceId, userId, provider: this.options.provider.id },
-      })
-    ) {
+    if (await this.connection({ spaceId, userId })) {
       throw new ClientError(
         "CONFLICT",
         "Disconnect the current calendar before connecting another.",
@@ -79,10 +96,12 @@ export class CalendarAuthorization {
         "Desktop calendar sign-in requires a public HTTPS address.",
       );
     }
+    if (client === "exact" && !options?.sessionId)
+      throw new ClientError("BAD_REQUEST", "Start the calendar sign-in again.");
     const authorization = {
       id: state,
       expiresAt: new Date(this.now().getTime() + OAUTH_SESSION_MS),
-      sessionId: client === "desktop" ? options?.sessionId : null,
+      sessionId: client === "desktop" || client === "exact" ? options?.sessionId : null,
       botId: client === "web" ? (options?.botId ?? null) : null,
     };
     await prisma.meetingCalendarAuthorization.upsert({
@@ -170,7 +189,8 @@ export class CalendarAuthorization {
       async (lease) => {
         await prisma.$transaction(async (tx) => {
           await assertLeaseHeld(tx, lease);
-          if (this.desktopLoopback(state) && !sessionId) {
+          const sessionBound = state.startsWith("exact-") || this.desktopLoopback(state) !== null;
+          if (sessionBound && !sessionId) {
             throw new ClientError("BAD_REQUEST", "Start the calendar sign-in again.");
           }
           const consumed = await tx.meetingCalendarAuthorization.deleteMany({
@@ -178,30 +198,16 @@ export class CalendarAuthorization {
               ...scope,
               id: state,
               expiresAt: { gt: this.now() },
-              sessionId: this.desktopLoopback(state) ? sessionId : null,
+              sessionId: sessionBound ? sessionId : null,
             },
           });
           if (!consumed.count) {
             throw new ClientError("BAD_REQUEST", "Start the calendar sign-in again.");
           }
-          if (await tx.meetingCalendarConnection.findUnique({ where: { spaceId_userId: scope } })) {
-            throw new ClientError("CONFLICT", "A calendar is already connected in this Space.");
-          }
-          // Keep access checks and the reservation in one transaction. Revocation and
-          // deletion either precede this check or see the row they must disconnect.
-          const [member] = await tx.$queryRaw<{ id: string }[]>`
-            SELECT sm.id
-            FROM space_members sm
-            JOIN "user" u ON u.id = sm."userId"
-            JOIN spaces s ON s.id = sm."spaceId"
-            WHERE sm."spaceId" = ${scope.spaceId} AND sm."userId" = ${scope.userId}
-              AND u."deactivatedAt" IS NULL AND s."deletionClaimId" IS NULL
-            FOR SHARE OF sm, u, s
-          `;
-          if (!member)
-            throw new ClientError("FORBIDDEN", "Calendar access is no longer available.");
-          await tx.meetingCalendarConnection.create({
-            data: { ...scope, id: connectionId, provider: provider.id, createdAt: this.now() },
+          await reserveConnection(tx, scope, {
+            id: connectionId,
+            provider: provider.id,
+            createdAt: this.now(),
           });
           await this.options.jobs.enqueueIn(tx, backup);
         });
@@ -262,6 +268,51 @@ export class CalendarAuthorization {
     await bestEffort("reconcile newly connected calendar", this.scheduler.run(backup));
   }
 
+  /** Connects a calendar account reached with a password, such as CalDAV with an app password. */
+  async connectAccount(actor: Owner, account: MeetingCalendarAccount) {
+    if (!this.options.enabled(actor.spaceId))
+      throw new ClientError("FORBIDDEN", "Calendar scheduling is unavailable in this Space.");
+    const { prisma, provider, accounts } = this.options;
+    if (provider.signIn !== "password" || !provider.verifyAccount || !accounts) {
+      throw new ClientError("BAD_REQUEST", "This calendar connects through its sign-in page.");
+    }
+    const scope = { spaceId: actor.spaceId, userId: actor.userId };
+    if (await this.connection(scope)) {
+      throw new ClientError(
+        "CONFLICT",
+        "Disconnect the current calendar before connecting another.",
+      );
+    }
+    let details: string;
+    try {
+      details = await provider.verifyAccount(account, deadlineSignal(CONNECT_TIMEOUT_MS));
+    } catch (error) {
+      if (error instanceof MeetingCalendarConnectRejected)
+        throw new ClientError("BAD_REQUEST", error.message);
+      if (!(error instanceof MeetingCalendarConnectUnavailable)) throw error;
+      throw new ClientError(
+        "SERVICE_UNAVAILABLE",
+        "Could not reach the calendar server. Try again shortly.",
+        undefined,
+        { cause: error },
+      );
+    }
+    const connectionId = randomUUID();
+    const accountCiphertext = await accounts.seal(connectionId, details, scope);
+    const backup = this.scheduler.backup(connectionId, CONNECT_TIMEOUT_MS);
+    await prisma.$transaction(async (tx) => {
+      await reserveConnection(tx, scope, {
+        id: connectionId,
+        provider: provider.id,
+        externalCalendarId: randomUUID(),
+        accountCiphertext,
+        createdAt: this.now(),
+      });
+      await this.options.jobs.enqueueIn(tx, backup);
+    });
+    await bestEffort("reconcile newly connected calendar", this.scheduler.run(backup));
+  }
+
   private providerAuthorizationUrl(state: string) {
     const challenge = createHash("sha256").update(this.verifier(state)).digest("base64url");
     return this.options.provider.authorizationUrl({
@@ -287,4 +338,29 @@ export class CalendarAuthorization {
   private redirectUri(webOrigin: string) {
     return new URL(MEETING_CALENDAR_CALLBACK_PATH, webOrigin).toString();
   }
+}
+
+async function reserveConnection(
+  tx: Prisma.TransactionClient,
+  scope: Owner,
+  data: Omit<Prisma.MeetingCalendarConnectionCreateManyInput, "spaceId" | "userId">,
+) {
+  // Keep access checks and the reservation in one transaction. Revocation and
+  // deletion either precede this check or see the row they must disconnect.
+  const [member] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT sm.id
+    FROM space_members sm
+    JOIN "user" u ON u.id = sm."userId"
+    JOIN spaces s ON s.id = sm."spaceId"
+    WHERE sm."spaceId" = ${scope.spaceId} AND sm."userId" = ${scope.userId}
+      AND u."deactivatedAt" IS NULL AND s."deletionClaimId" IS NULL
+    FOR SHARE OF sm, u, s
+  `;
+  if (!member) throw new ClientError("FORBIDDEN", "Calendar access is no longer available.");
+
+  const { count } = await tx.meetingCalendarConnection.createMany({
+    data: [{ ...scope, ...data }],
+    skipDuplicates: true,
+  });
+  if (!count) throw new ClientError("CONFLICT", "A calendar is already connected in this Space.");
 }

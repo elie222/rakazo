@@ -1,23 +1,31 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ConnectionCatalogItem, PluginMarketplaceEntry } from "@rakazo/contracts";
-import { CATALOG_SEARCH_QUERY_MAX_LENGTH, SUBMIT_PLUGIN_URL } from "@rakazo/contracts";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
+import type {
+  ConnectionCatalogItem,
+  McpSourcePreset,
+  PluginMarketplaceEntry,
+} from "@rakazo/contracts";
+import { SUBMIT_PLUGIN_URL } from "@rakazo/contracts";
+import type { CatalogMcpServer } from "@rakazo/core";
 import {
+  addedMcpEndpoints,
+  browseMcpPresets,
   CONNECTION_CATALOG_PAGE_SIZE,
   catalogItemKey,
+  catalogMcpServers,
   isRecommendedPlugin,
   managedAppFor,
   OTHER_PLUGINS,
+  PUBLIC_MCP_SEARCH_DEBOUNCE_MS,
+  presetsOutsideCatalog,
+  publicMcpCatalogQuery,
 } from "@rakazo/core";
 import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
-import { ArrowUpRight, Search } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowUpRight } from "lucide-react";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
-import {
-  PluginRow,
-  pluginSelection,
-  ROW_BUTTON,
-  ROW_HOVER,
-  ROW_SHELL,
-} from "../../components/integrations/plugin-marketplace";
+import { PluginRow, pluginSelection } from "../../components/integrations/plugin-marketplace";
+import { useSpaceQueries } from "../../lib/query/query";
 import type { TileContext } from "./parts";
 import { CatalogTile } from "./parts";
 import type { CatalogBrowse } from "./use-catalog-browse";
@@ -32,17 +40,22 @@ export function PluginBrowse({
   state,
   tileContext,
   onOpenPlugin,
+  publicTerm,
   onSearchPublic,
+  onOpenPreset,
+  onOpenMcp,
 }: {
   browse: CatalogBrowse;
   state: PluginConnections;
   tileContext: TileContext;
   onOpenPlugin: (selection: PluginSelection) => void;
-  /** Opens the public MCP catalog searched for the query. */
-  onSearchPublic: (query: string) => void;
+  publicTerm: string;
+  onSearchPublic: (term: string) => void;
+  onOpenPreset: (preset: McpSourcePreset) => void;
+  onOpenMcp: (server: CatalogMcpServer) => void;
 }) {
   const { t } = useLingui();
-  const { catalogLoaded, catalog, pluginCatalog, pluginInstalls } = state;
+  const { catalogLoaded, catalog, pluginCatalog, pluginInstalls, sourcePresets } = state;
   const {
     query,
     setVisibleCount,
@@ -65,6 +78,49 @@ export function PluginBrowse({
     searching,
     pluginMatches,
   } = browse;
+  const search = publicMcpCatalogQuery(query, publicTerm);
+  const term = search.input.query;
+  const directReady = !state.loading && !state.mcpQuery.isPending;
+  const browsePublic = directReady && !category && search.eligible;
+  const searchingPublic = browsePublic && search.requested;
+  const queries = useSpaceQueries();
+  const publicCatalog = useQuery({
+    ...queries.capabilities.catalogSearch.queryOptions({ input: search.input }),
+    enabled: searchingPublic,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const managedNames = new Set(catalog.map(({ name }) => name.toLowerCase()));
+  const presets =
+    category || !directReady
+      ? []
+      : presetsOutsideCatalog(
+          browseMcpPresets(sourcePresets, term, { catalogEmpty: catalogLoaded && !catalog.length }),
+          catalog,
+        );
+  const remoteMatches =
+    searchingPublic && publicCatalog.data
+      ? catalogMcpServers(publicCatalog.data.results, {
+          excludedNames: [...managedNames, ...presets.map(({ name }) => name)],
+        })
+      : [];
+  const addedEndpoints = addedMcpEndpoints(state.sources, state.mcpServers);
+  const waitingForPublic = searchingPublic && publicCatalog.isFetching;
+  const noLocalMatch =
+    catalogsReady &&
+    !showFeatured &&
+    !presets.length &&
+    visible.length === 0 &&
+    !pluginMatches.length &&
+    !brandMatches.length;
+  const autoSearchPublic = browsePublic && noLocalMatch && !searchingPublic;
+  const publicSearchBusy = waitingForPublic || autoSearchPublic;
+  useTimeout(
+    () => onSearchPublic(term),
+    autoSearchPublic ? PUBLIC_MCP_SEARCH_DEBOUNCE_MS : null,
+    term,
+  );
+
   const installedPlugin = (installedSource: string) =>
     pluginInstalls.find((row) => row.source === installedSource);
 
@@ -110,7 +166,10 @@ export function PluginBrowse({
       );
     const unavailable =
       pluginCatalog.error || pluginCatalog.data?.unavailableRegistries.length ? (
-        <div role="alert" className="mt-6 flex items-center gap-3 text-body text-muted-foreground">
+        <div
+          role="alert"
+          className="mt-6 flex items-center gap-3 text-body text-muted-foreground first:mt-0"
+        >
           <Trans>Some plugins could not be loaded.</Trans>
           <Button variant="outline" size="sm" onClick={() => void pluginCatalog.refetch()}>
             <Trans>Retry</Trans>
@@ -128,7 +187,7 @@ export function PluginBrowse({
   function renderPluginResults() {
     if (category || searching)
       return pluginMatches.length || brandMatches.length ? (
-        <section data-testid="plugin-results" className="mt-2">
+        <section data-testid="plugin-results" className="mt-2 first:mt-0">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {brandMatches.map(({ item }) => catalogTile(item, item.name, item.logo))}
             {pluginMatches.slice(0, pluginCount).map(renderPluginRow)}
@@ -166,7 +225,7 @@ export function PluginBrowse({
     return (
       <>
         {recommended.length ? (
-          <section data-testid="plugin-section" className="mt-8">
+          <section data-testid="plugin-section" className="mt-8 first:mt-0">
             <SectionHeading as="h2" className="mb-2 px-2.5">
               <Trans>Recommended</Trans>
             </SectionHeading>
@@ -178,7 +237,7 @@ export function PluginBrowse({
           </section>
         ) : null}
         {sections.map(([name, label, entries]) => (
-          <section key={name} data-testid="plugin-section" className="mt-8">
+          <section key={name} data-testid="plugin-section" className="mt-8 first:mt-0">
             <div className="mb-2 flex items-center justify-between px-2.5">
               <SectionHeading as="h2">{label}</SectionHeading>
               {entries.length > SECTION_SIZE ? (
@@ -196,92 +255,86 @@ export function PluginBrowse({
     );
   }
 
-  /** Nothing leaves for the public catalog until the person picks this row. */
-  function renderPublicCatalogRow(query: string) {
-    return (
-      <div className={`mt-2 ${ROW_SHELL} ${ROW_HOVER}`}>
-        <button
-          type="button"
-          className={ROW_BUTTON}
-          onClick={() => {
-            onSearchPublic(query);
-          }}
-        >
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border/60 bg-favicon-plate text-muted-foreground">
-            <Search className="size-4" />
-          </div>
-          <span className="min-w-0 flex-1 truncate text-body-lg font-medium text-foreground">
-            <Trans>Search MCP servers for “{query}”</Trans>
-          </span>
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <>
-      {catalogLoaded && showFeatured && !category ? (
+    <div>
+      {presets.length ? (
+        <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {presets.map((preset) => (
+            <PluginRow
+              key={preset.id}
+              name={preset.name}
+              description={preset.description ?? ""}
+              logo={preset.logo}
+              site={preset.site}
+              installed={Boolean(preset.url && addedEndpoints.has(preset.url))}
+              onOpen={() => onOpenPreset(preset)}
+            />
+          ))}
+        </div>
+      ) : null}
+      {catalogLoaded && showFeatured && !category && catalog.length > 0 ? (
         <div className="mb-6" data-testid="featured-connectors">
-          {catalog.length === 0 ? (
-            !catalogsReady || plugins.length ? null : (
-              <p className="text-body leading-6 text-muted-foreground/80">
-                <Trans>Configure a plugin catalog on the server to connect apps.</Trans>
-              </p>
-            )
-          ) : (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {featuredTiles.map((tile) => {
-                const item = tile.item;
-                const key = item ? catalogItemKey(item) : tile.id;
-                const disabled = tile.missing || !item;
-                if (item && !tile.missing) {
-                  // Featured is the stable hit target for connection-tile-* in E2E.
-                  return catalogTile(item, tile.label, item.logo, {
-                    tileTestId: true,
-                  });
-                }
-                return (
-                  <div
-                    key={key}
-                    className={`flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 ${
-                      disabled ? "opacity-70" : ""
-                    }`}
-                  >
-                    <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-body font-semibold text-foreground">
-                      {tile.label[0]}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-body-lg font-medium text-foreground">
-                        {tile.label}
-                      </div>
-                      {disabled ? (
-                        <div className="truncate text-body-sm text-muted-foreground">
-                          <Trans>Not in the plugin catalog</Trans>
-                        </div>
-                      ) : null}
-                    </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {featuredTiles.map((tile) => {
+              const item = tile.item;
+              const key = item ? catalogItemKey(item) : tile.id;
+              if (!item && presets.some(({ name }) => name === tile.label)) return null;
+              const disabled = tile.missing || !item;
+              if (item && !tile.missing) {
+                // Featured is the stable hit target for connection-tile-* in E2E.
+                return catalogTile(item, tile.label, item.logo, {
+                  tileTestId: true,
+                });
+              }
+              return (
+                <div
+                  key={key}
+                  className={`flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 ${
+                    disabled ? "opacity-70" : ""
+                  }`}
+                >
+                  <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-body font-semibold text-foreground">
+                    {tile.label[0]}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-body-lg font-medium text-foreground">
+                      {tile.label}
+                    </div>
+                    {disabled ? (
+                      <div className="truncate text-body-sm text-muted-foreground">
+                        <Trans>Not in the plugin catalog</Trans>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       ) : null}
 
-      {catalogsReady &&
-      visible.length === 0 &&
-      !showFeatured &&
-      !pluginMatches.length &&
-      !brandMatches.length ? (
-        <p className="text-muted-foreground/80" role="status">
-          <Trans>No apps match your search.</Trans>
+      {searchingPublic && publicCatalog.isError && !waitingForPublic ? (
+        <p role="status" className="pt-6 text-center text-body text-muted-foreground">
+          <Trans>Could not load MCP servers.</Trans>
+        </p>
+      ) : null}
+      {noLocalMatch &&
+      !publicSearchBusy &&
+      !(searchingPublic && publicCatalog.isError) &&
+      !remoteMatches.length ? (
+        <p className="pt-6 text-center text-body text-muted-foreground/80" role="status">
+          {browsePublic && !searchingPublic ? (
+            <Trans>No matches in your current catalogs.</Trans>
+          ) : (
+            <Trans>No apps match your search.</Trans>
+          )}
         </p>
       ) : null}
       {showFeatured ? (
         <>
           {renderPluginSections()}
           {catalogLoaded && catalog.length > 0 && !category ? (
-            <SectionHeading as="h2" className="mt-8 mb-2 px-2.5">
+            <SectionHeading as="h2" className="mt-8 mb-2 px-2.5 first:mt-0">
               <Trans>More apps</Trans>
             </SectionHeading>
           ) : null}
@@ -319,7 +372,7 @@ export function PluginBrowse({
           ) : null}
           {renderPluginSections()}
           {rendered.length > 0 && !category ? (
-            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="mt-2 grid grid-cols-1 gap-2 first:mt-0 sm:grid-cols-2">
               {rendered.map((item) =>
                 catalogTile(item, item.name, item.logo, { tileTestId: true }),
               )}
@@ -337,11 +390,48 @@ export function PluginBrowse({
               </Button>
             </div>
           ) : null}
-          {query.trim().length >= 2 &&
-          query.trim().length <= CATALOG_SEARCH_QUERY_MAX_LENGTH &&
-          !category
-            ? renderPublicCatalogRow(query.trim())
-            : null}
+
+          {remoteMatches.length ? (
+            <section data-testid="public-mcp-results" className="mt-8 first:mt-0">
+              <SectionHeading as="h2" className="mb-2 px-2.5">
+                <Trans>Public MCP directory</Trans>
+              </SectionHeading>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {remoteMatches.map((server) => {
+                  const host = new URL(server.source).host;
+                  return (
+                    <PluginRow
+                      key={server.source}
+                      name={server.name}
+                      description={host === server.name ? "" : host}
+                      site={server.source}
+                      installed={addedEndpoints.has(server.source)}
+                      onOpen={() => onOpenMcp(server)}
+                    />
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+          {browsePublic && (!searchingPublic || publicCatalog.isError || publicSearchBusy) ? (
+            <div className="mt-4 flex justify-center first:mt-0">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={publicSearchBusy}
+                onClick={() => {
+                  if (searchingPublic) void publicCatalog.refetch();
+                  else onSearchPublic(term);
+                }}
+              >
+                {publicSearchBusy ? (
+                  <Trans>Searching…</Trans>
+                ) : (
+                  <Trans>Search public MCP directory for “{term}”</Trans>
+                )}
+              </Button>
+            </div>
+          ) : null}
         </>
       )}
       {catalogLoaded && !category ? (
@@ -357,6 +447,6 @@ export function PluginBrowse({
           </a>
         </div>
       ) : null}
-    </>
+    </div>
   );
 }

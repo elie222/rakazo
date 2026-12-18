@@ -33,6 +33,11 @@ const EXISTING = new Set([
   // process that took it (a takeover keeps it for hours and a later worker takes it back by run id),
   // it is taken inside other transactions, and those transactions end it by run id.
   "ComputerExecutionLease.fence",
+  // OAuth claims describe identity information in tokens, independent of work ownership.
+  "OauthResource.customClaims",
+  "OauthRefreshToken.requestedUserInfoClaims",
+  "OauthAccessToken.requestedUserInfoClaims",
+  "OauthConsent.requestedUserInfoClaims",
 ]);
 
 const LEASE_LIKE = /(?<!re)lease|claim|attempt|fence|lockedAt/i;

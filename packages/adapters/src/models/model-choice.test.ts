@@ -1,7 +1,17 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { credentialDigest } from "../secrets/credential-digest.js";
 import type { ModelChoice } from "./model-choice.js";
-import { matchModelChoice, resolveModelChoice, words } from "./model-choice.js";
+import {
+  connectedModelChoices,
+  matchModelChoice,
+  resolveModelChoice,
+  words,
+} from "./model-choice.js";
+import { listModelCredentials } from "./model-credential-list.js";
+import { modelDisplay } from "./model-display.js";
+import { serializeModelSecret } from "./model-secret.js";
+import { modelCredentialAuthKindsForSpace } from "./model-selection.js";
 
 const choice = (provider: string, providerName: string, id: string, label: string) => ({
   provider,
@@ -164,7 +174,7 @@ describe("resolveModelChoice", () => {
   it("says when no model anywhere matches", async () => {
     expect(await resolveModelChoice(connected([]), scope, { model: "zzz-unknown" })).toEqual({
       ok: false,
-      error: 'No model matches "zzz-unknown".',
+      error: 'No model matches "zzz-unknown". The user can connect a model provider in Settings.',
     });
   });
 
@@ -182,5 +192,185 @@ describe("resolveModelChoice", () => {
     });
     expect(nowhere).toMatchObject({ ok: false });
     if (!nowhere.ok) expect(nowhere.error.length).toBeLessThan(400);
+  });
+});
+
+/** A custom server connection the user named, serving two ids it lists itself. */
+function customServer(
+  load: () => Promise<string> = async () => secret,
+  provider = "openai-compatible",
+  stored: { id: string; ciphertext: string; modelDisplay: unknown } = {
+    id: "secret-custom",
+    ciphertext: "fake",
+    modelDisplay: null,
+  },
+) {
+  const credential = {
+    id: "cred-custom",
+    provider,
+    label: "Home server",
+    secretId: "secret-custom",
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    userPreferences: [
+      {
+        credentialId: "cred-custom",
+        modelId: "local-llama",
+        thinkingLevel: null,
+        updatedAt: new Date(0),
+      },
+    ],
+  };
+  const prisma = {
+    userModelCredential: { findMany: vi.fn(async () => [credential]) },
+    secret: {
+      findMany: vi.fn(async () => [stored]),
+      updateMany: async ({ data }: { data: { modelDisplay: unknown } }) =>
+        Object.assign(stored, data),
+    },
+  };
+  return {
+    prisma: prisma as unknown as PrismaClient,
+    secretStore: { load },
+  };
+}
+
+const secret = JSON.stringify({
+  kind: "openai_compatible",
+  baseUrl: "http://models.example.test/v1",
+  enabledModelIds: ["local-llama", "local-qwen"],
+});
+
+it("upgrades old API keys once, without trusting display settings for runs or after replacement", async () => {
+  const stored = { id: "secret-custom", ciphertext: "v2:first", modelDisplay: null };
+  const load = vi.fn(async () =>
+    serializeModelSecret({ kind: "api_key", key: "fixture-private-key", maxTokens: 500 }),
+  );
+  const deps = customServer(load, "anthropic", stored);
+  const catalog = () =>
+    modelCredentialAuthKindsForSpace(deps.prisma, deps.secretStore, scope, undefined, "display");
+  await catalog();
+  expect(stored.modelDisplay).toMatchObject({ hasKey: true, maxTokens: 500 });
+  expect(JSON.stringify(stored)).not.toContain("fixture-private-key");
+  await catalog();
+  expect(await listModelCredentials(deps, scope)).toMatchObject([{ hasKey: true, maxTokens: 500 }]);
+  expect(load).toHaveBeenCalledTimes(1);
+  load.mockRejectedValue(new Error("unreadable"));
+  expect(await listModelCredentials(deps, scope, { runnable: true })).toEqual([]);
+  stored.ciphertext = "v2:changed";
+  expect(await listModelCredentials(deps, scope)).toMatchObject([{ hasKey: false }]);
+  expect(load).toHaveBeenCalledTimes(3);
+  load.mockResolvedValue(
+    serializeModelSecret({ kind: "api_key", key: "replacement", maxTokens: 900 }),
+  );
+  for (let i = 0; i < 2; i++)
+    expect(await listModelCredentials(deps, scope)).toMatchObject([{ maxTokens: 900 }]);
+  expect(load).toHaveBeenCalledTimes(4);
+});
+
+it("reads rotated remote credentials even when their reference has not changed", async () => {
+  const ref = "infisical:v1:example";
+  const key = { kind: "api_key" as const, key: "fixture", maxTokens: 500 };
+  expect(modelDisplay(key, ref)).toBeUndefined();
+  const stored = {
+    id: "secret-custom",
+    ciphertext: ref,
+    modelDisplay: { kind: "api_key", hasKey: true, maxTokens: 500, version: credentialDigest(ref) },
+  };
+  const load = vi.fn(async () => serializeModelSecret({ ...key, maxTokens: 900 }));
+  const deps = customServer(load, "anthropic", stored);
+  expect(await listModelCredentials(deps, scope)).toMatchObject([{ maxTokens: 900 }]);
+  load.mockRejectedValue(new Error("removed"));
+  expect(await listModelCredentials(deps, scope)).toMatchObject([{ hasKey: false }]);
+});
+
+it("retains hosted endpoint header names without keys, header values or arbitrary URLs", async () => {
+  const hosted = {
+    kind: "openai_compatible" as const,
+    baseUrl: "https://ollama.com/v1",
+    apiKey: "fixture-private-key",
+    headers: { "X-Account": "fixture-private-value" },
+    enabledModelIds: ["local-llama"],
+  };
+  const display = modelDisplay(hosted, "v2:fake");
+  expect(display).toMatchObject({ hasKey: true, headerNames: ["X-Account"] });
+  expect(JSON.stringify(display)).not.toContain("fixture-private");
+  expect(
+    modelDisplay({ ...hosted, baseUrl: "https://example.test/private" }, "v2:fake"),
+  ).toBeUndefined();
+  const load = vi.fn(async () => serializeModelSecret(hosted));
+  const deps = customServer(load, "openai-compatible", {
+    id: "secret-custom",
+    ciphertext: "v2:fake",
+    modelDisplay: display,
+  });
+  expect(await listModelCredentials(deps, scope)).toEqual(
+    await listModelCredentials(deps, scope, { runnable: true }),
+  );
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+describe("custom server models", () => {
+  it("lists the ids a custom connection serves under its own name", async () => {
+    expect(await connectedModelChoices(customServer(), scope)).toEqual([
+      {
+        provider: "openai-compatible",
+        providerName: "Home server",
+        id: "local-llama",
+        label: "local-llama",
+      },
+      {
+        provider: "openai-compatible",
+        providerName: "Home server",
+        id: "local-qwen",
+        label: "local-qwen",
+      },
+    ]);
+  });
+
+  it("lists nothing from a connection whose secret cannot be read", async () => {
+    const unreadable = customServer(async () => {
+      throw new Error("bad ciphertext");
+    });
+    expect(await connectedModelChoices(unreadable, scope)).toEqual([]);
+  });
+
+  it("leaves out only a connection whose secret is damaged", async () => {
+    const damaged = customServer(async () => JSON.stringify({ kind: "openai_compatible" }));
+    expect(await listModelCredentials(damaged, scope, { runnable: true })).toEqual([]);
+  });
+
+  it("adds no saved free-form id from a connection that is not a custom server", async () => {
+    const deps = customServer(async () => "fake-api-key", "anthropic");
+    const choices = await connectedModelChoices(deps, scope);
+    expect(choices.map((choice) => choice.id)).not.toContain("local-llama");
+  });
+
+  it("leaves out a connection that must be signed in again, though settings still show it", async () => {
+    const deps = customServer(
+      async () => serializeModelSecret({ kind: "oauth", reconnectRequired: true }),
+      "anthropic",
+    );
+    expect(await listModelCredentials(deps, scope, { runnable: true })).toEqual([]);
+    expect(await listModelCredentials(deps, scope)).toMatchObject([{ reconnectRequired: true }]);
+  });
+
+  it("skips a provider the deployment does not allow without loading its secret", async () => {
+    vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "anthropic");
+    const load = vi.fn(async () => secret);
+    try {
+      expect(await connectedModelChoices(customServer(load), scope)).toEqual([]);
+      expect(load).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("resolves a custom model by its id alone, as a catalog model is", async () => {
+    expect(await resolveModelChoice(customServer(), scope, { model: "local-qwen" })).toEqual({
+      ok: true,
+      provider: "openai-compatible",
+      model: "local-qwen",
+    });
   });
 });

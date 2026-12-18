@@ -622,6 +622,12 @@ describe("GraphQL execution failures", () => {
   async function executeGraphqlProvider(fetchImpl: typeof globalThis.fetch) {
     const install = graphqlInstall();
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
+      space: {
+        findUniqueOrThrow: async () => ({
+          organization: { allowPersonalMcp: true, allowCustomApis: true },
+        }),
+      },
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -901,6 +907,12 @@ describe("GraphQL execution failures", () => {
 describe("GraphQL optional-off", () => {
   it("keeps core discovery empty when no GraphQL source is installed", async () => {
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
+      space: {
+        findUniqueOrThrow: async () => ({
+          organization: { allowPersonalMcp: true, allowCustomApis: true },
+        }),
+      },
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn(),

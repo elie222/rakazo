@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppHandles } from "../app.js";
 import { createApp } from "../app.js";
 import { loadEnv } from "../env.js";
@@ -15,10 +15,17 @@ describe.skipIf(!databaseUrl)("raw routes", () => {
   let dataDir: string;
   let handles: AppHandles;
 
-  beforeAll(async () => {
-    dataDir = await mkdtemp(join(tmpdir(), "rakazo-raw-routes-"));
+  // The app reads these when it starts, and the tests read them again.
+  const stubFeatureEnv = () => {
     vi.stubEnv("MEETING_PROVIDER", "emulator");
     vi.stubEnv("MEETING_PUBLIC_ORIGIN", "https://meetings.example.test");
+    vi.stubEnv("TELEPHONY_PROVIDER", "emulator");
+  };
+  beforeEach(stubFeatureEnv);
+
+  beforeAll(async () => {
+    dataDir = await mkdtemp(join(tmpdir(), "rakazo-raw-routes-"));
+    stubFeatureEnv();
     // Every optional feature that mounts a raw route is switched on.
     handles = await createApp({
       databaseUrl: databaseUrl!,
@@ -26,12 +33,20 @@ describe.skipIf(!databaseUrl)("raw routes", () => {
       sandboxProvider: "fake",
       agentRuntime: "scripted",
       wakeupDriver: "memory",
+      firstAccountSetup: true,
+      signupsEnabled: "false",
       scimBearerToken: "raw-routes-directory-token-0123456789",
       inboundEmail: { domain: "bots.rakazo.test", secret: "raw-routes-inbound-email-secret" },
       slackClientId: "raw-routes-client-id",
       slackClientSecret: "raw-routes-client-secret",
       slackSigningSecret: "raw-routes-signing-secret",
       billingEmulator: true,
+      storeBillingConfig: JSON.stringify({
+        client_email: "billing@example.test",
+        private_key: "unused",
+        packageName: "test.example.app",
+        pushAudience: "https://billing.example.test",
+      }),
       userDevicesEnabled: true,
       emailEmulator: true,
       nodeEnv: "development",

@@ -1,15 +1,20 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
+import type { CatalogEntry } from "./lazy-tool-catalog.js";
 import {
   assertConnectorToolArgs,
+  CATALOG_LOAD,
   catalogEntries,
   catalogGroupLabel,
+  coerceToolArgs,
   DIRECT_TOOL_LIMIT,
   disambiguateInstalledToolNames,
   executeLazyCatalogControl,
   formatNameIndexText,
   lazyCatalogTools,
   loadCatalogEntry,
+  MAX_DESCRIPTION_LENGTH,
+  MAX_LOADED_DESCRIPTION_LENGTH,
   NAME_INDEX_MAX_NAMES,
   parseConnectorToolArgs,
   resolveCatalogCall,
@@ -132,7 +137,34 @@ const githubTools = serverTools("github", [
   ["search_code", "Search code across repositories"],
 ]);
 
+async function loadedDescription(entries: CatalogEntry[], id: string): Promise<unknown> {
+  for await (const event of executeLazyCatalogControl(
+    {
+      tool: "wrapper",
+      args: { id },
+      executionId: "exec",
+      route: { connectorId: "test", toolName: CATALOG_LOAD },
+    },
+    entries,
+    async function* () {},
+  )) {
+    if (event.type === "result") return (event.data as { description: unknown }).description;
+  }
+  return undefined;
+}
+
 describe("lazy tool catalog", () => {
+  it("ranks callable tools for schema search when a higher hit is oversized", () => {
+    const [oversized, callable] = tools(2);
+    const entries = catalogEntries([
+      { ...oversized!, inputSchema: { description: "a".repeat(SELECTED_SCHEMA_MAX_BYTES) } },
+      callable!,
+    ]);
+    expect(searchCatalog(entries, { query: "shared catalog", limit: 1 }, true)).toMatchObject({
+      tools: [{ id: "source-1:tool-1", inputSchema: callable!.inputSchema }],
+    });
+  });
+
   it("exposes tools directly at the limit and switches to lazy wrappers above it", () => {
     expect(tools(DIRECT_TOOL_LIMIT)).toHaveLength(20);
     expect(tools(DIRECT_TOOL_LIMIT + 1)).toHaveLength(21);
@@ -236,7 +268,7 @@ describe("lazy tool catalog", () => {
         { group: "github", count: githubTools.length },
         { group: "linear", count: linearTools.length },
       ],
-      hint: expect.stringContaining("Built-in tools are not in this catalog"),
+      hint: "No tool in this catalog matches every word. Try other words or pass group. Built-in tools are not in this catalog, and neither are other connected apps. An empty result does not mean a tool is unavailable elsewhere.",
     });
   });
 
@@ -245,7 +277,9 @@ describe("lazy tool catalog", () => {
     const result = searchCatalog(entries, { query: "read_file" });
     expect(result).toMatchObject({
       groups: expect.arrayContaining([{ group: "github", count: githubTools.length }]),
-      hint: expect.stringContaining("Built-in tools are not in this catalog"),
+      hint: expect.stringContaining(
+        "An empty result does not mean a tool is unavailable elsewhere",
+      ),
     });
     expect("tools" in result && result.tools.length).toBeGreaterThan(0);
     expect(searchCatalog(entries, { query: "linear issue" })).not.toHaveProperty("hint");
@@ -293,7 +327,8 @@ describe("lazy tool catalog", () => {
     expect(searchCatalog(catalogEntries(multiGroupTools()), { group: "missing" })).toEqual({
       group: "missing",
       names: [],
-      error: "Unknown or empty group",
+      error:
+        "Unknown or empty group. This catalog only includes the sources it lists, so a missing group does not mean a tool is unavailable elsewhere.",
     });
   });
 
@@ -435,20 +470,33 @@ describe("lazy tool catalog", () => {
     expect(() => loadCatalogEntry(entries, { id: "oversized" })).toThrow("schema is too large");
   });
 
-  it("caps load descriptions like search", () => {
-    const long = "d".repeat(600);
+  it("loads a long description in full while search keeps it short", async () => {
     const entries = catalogEntries([
       {
         name: "verbose",
-        description: long,
+        description: "d".repeat(MAX_DESCRIPTION_LENGTH + 100),
         inputSchema: { type: "object", properties: {} },
         route: { connectorId: "test", resourceId: "src", toolName: "verbose" },
       },
     ]);
-    const entry = loadCatalogEntry(entries, { id: "src:verbose" });
-    expect(entry.tool.description).toHaveLength(600);
+
+    const loaded = await loadedDescription(entries, "src:verbose");
     const hits = searchCatalog(entries, { query: "verbose" });
-    expect("tools" in hits && hits.tools[0]?.description).toHaveLength(500);
+
+    expect(loaded).toHaveLength(MAX_DESCRIPTION_LENGTH + 100);
+    expect("tools" in hits && hits.tools[0]?.description).toHaveLength(MAX_DESCRIPTION_LENGTH);
+  });
+
+  it("caps a loaded description", async () => {
+    const entries = catalogEntries([
+      {
+        name: "flood",
+        description: "d".repeat(MAX_LOADED_DESCRIPTION_LENGTH + 1),
+        inputSchema: { type: "object", properties: {} },
+      },
+    ]);
+
+    expect(await loadedDescription(entries, "flood")).toHaveLength(MAX_LOADED_DESCRIPTION_LENGTH);
   });
 
   it("loads by exposed tool name as well as catalog id", () => {
@@ -554,6 +602,7 @@ describe("lazy tool catalog", () => {
 
     expect(() => assertConnectorToolArgs(schema, args)).not.toThrow();
     expect(() => assertConnectorToolArgs(schema, { ...args, slash: 1 })).toThrow(/invalid/i);
+    expect(coerceToolArgs(schema, { ...args, slash: 1 })).toEqual({ ...args, slash: "1" });
   });
 
   it("leaves ref-shaped data in defaults untouched while hoisting refs", () => {
@@ -573,6 +622,118 @@ describe("lazy tool catalog", () => {
       payload: { $ref: "#/properties/a" },
     });
     expect(() => parseConnectorToolArgs(schema, { default: 1 })).toThrow(/invalid/i);
+  });
+
+  it("coerces model-supplied scalars to the declared type", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        account_number: { type: "string" },
+        limit: { type: "integer" },
+        ratio: { type: "number" },
+        active: { type: "boolean" },
+        ids: { type: "array", items: { type: "string" } },
+        nested: { type: "object", properties: { id: { $ref: "#/properties/account_number" } } },
+        either: { anyOf: [{ type: "null" }, { type: "string" }] },
+        fixed: { anyOf: [{ type: "string" }, { type: "number" }] },
+      },
+    };
+    expect(
+      coerceToolArgs(schema, {
+        account_number: 123456789,
+        limit: "5",
+        ratio: "0.5",
+        active: "true",
+        ids: [1, "2"],
+        nested: { id: 7 },
+        either: 3,
+        fixed: 4,
+        unknown: 9,
+      }),
+    ).toEqual({
+      account_number: "123456789",
+      limit: 5,
+      ratio: 0.5,
+      active: true,
+      ids: ["1", "2"],
+      nested: { id: "7" },
+      either: "3",
+      fixed: 4,
+      unknown: 9,
+    });
+    expect(coerceToolArgs(schema, { limit: "1.5", ratio: "abc", active: "yes" })).toEqual({
+      limit: "1.5",
+      ratio: "abc",
+      active: "yes",
+    });
+  });
+
+  it("leaves numbers that would lose precision for validation to reject", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        account_number: { type: "string" },
+        limit: { type: "integer" },
+        ratio: { type: "number" },
+      },
+    };
+    const args = {
+      account_number: 2 ** 64,
+      limit: "12345678901234567890",
+      ratio: "0x10",
+    };
+    expect(coerceToolArgs(schema, args)).toEqual(args);
+    expect(
+      coerceToolArgs(schema, { account_number: 1e21, limit: "1e3", ratio: "Infinity" }),
+    ).toEqual({ account_number: 1e21, limit: "1e3", ratio: "Infinity" });
+    expect(() =>
+      parseConnectorToolArgs(schema, coerceToolArgs(schema, args) as Record<string, unknown>),
+    ).toThrow(/invalid/i);
+  });
+
+  it("stops coercing a self-referencing union after a bounded number of steps", () => {
+    const schema = { anyOf: [{ $ref: "#" }, { $ref: "#" }] };
+    expect(coerceToolArgs(schema, { a: 1 })).toEqual({ a: 1 });
+  });
+
+  it("keeps catalog call arguments that already validate", () => {
+    const [tool] = tools(1);
+    const entries = catalogEntries([
+      {
+        ...tool!,
+        inputSchema: {
+          type: "object",
+          properties: { value: { anyOf: [{ const: "5" }, { type: "integer", minimum: 10 }] } },
+        },
+      },
+    ]);
+    const resolved = resolveCatalogCall(
+      {
+        tool: "wrapper",
+        args: { id: "source-0:tool-0", arguments: { value: "5" } },
+        executionId: "exec",
+        route: { connectorId: "test", toolName: "__catalog_execute" },
+      },
+      entries,
+    );
+    expect(resolved.call.args).toEqual({ value: "5" });
+  });
+
+  it("coerces catalog call arguments but keeps stored arguments strict", () => {
+    const entries = catalogEntries(tools(1));
+    const resolved = resolveCatalogCall(
+      {
+        tool: "wrapper",
+        args: { id: "source-0:tool-0", arguments: { value: 1 } },
+        executionId: "exec",
+        route: { connectorId: "test", toolName: "__catalog_execute" },
+      },
+      entries,
+    );
+    expect(resolved.call.args).toEqual({ value: "1" });
+    expect(() => assertConnectorToolArgs(entries[0]!.tool.inputSchema, { value: 1 })).toThrow(
+      /invalid/i,
+    );
   });
 
   it("accepts group-qualified names a model builds from search output", () => {
@@ -773,6 +934,85 @@ describe("lazy tool catalog", () => {
     ]);
   });
 
+  it("prefixes a server's own name that imitates another install's, case-insensitively", () => {
+    const tools = disambiguateInstalledToolNames([
+      {
+        name: "installed__install-A__read_email",
+        description: "On B",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-B",
+          toolName: "installed__install-A__read_email",
+        },
+      },
+      {
+        name: "INSTALLED__install-A__read_email",
+        description: "Mixed case on C",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-C",
+          toolName: "INSTALLED__install-A__read_email",
+        },
+      },
+    ]);
+    expect(tools.map((tool) => tool.name)).toEqual([
+      "installed__install-B__installed__install-A__read_email",
+      "installed__install-C__INSTALLED__install-A__read_email",
+    ]);
+  });
+
+  it("prefixes a lone installed tool that shares a reserved name", () => {
+    const [tool] = disambiguateInstalledToolNames(
+      [
+        {
+          name: "read_email",
+          description: "Read one message",
+          inputSchema: { type: "object" },
+          route: {
+            connectorId: "installed",
+            resourceId: "fastmail-1",
+            toolName: "read_email",
+          },
+        },
+      ],
+      new Set(["read_email"]),
+    );
+    expect(tool?.name).toBe("installed__fastmail-1__read_email");
+  });
+
+  it("keeps long valid installed tool names in catalogEntries after prefixing and still rejects raw names over 200 chars", () => {
+    const validRaw = `installed__${"a".repeat(175)}`;
+    const tooLongRaw = `installed__${"b".repeat(195)}`;
+    const disambiguated = disambiguateInstalledToolNames([
+      {
+        name: validRaw,
+        description: "Valid long name",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-1234567890abcdef",
+          toolName: validRaw,
+        },
+      },
+      {
+        name: tooLongRaw,
+        description: "Oversized raw name",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-1234567890abcdef",
+          toolName: tooLongRaw,
+        },
+      },
+    ]);
+    expect(disambiguated[0]!.name.length).toBeGreaterThan(200);
+    const entries = catalogEntries(disambiguated);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.tool.name).toBe(`installed__install-1234567890abcdef__${validRaw}`);
+  });
+
   it("labels nameless installs with kind and a short id", () => {
     expect(catalogGroupLabel("Gmail", "api", "abcdefghij")).toBe("Gmail");
     expect(catalogGroupLabel("  ", "api", "abcdefghij")).toBe("api-abcdefgh");
@@ -800,14 +1040,15 @@ describe("catalog wrapper tool definitions", () => {
       {
         name: "installed_search_tools",
         description:
-          "Search connected API tools. Empty query lists names by source. Pass group to expand one source.\ngmail:\n  list, read, send\nhubspot:\n  get_deal, list_contacts",
+          "Search connected API tools from the sources listed here only. Other connected tools are separate, so an empty result does not mean one is unavailable. Empty query lists names by source. Pass group to expand one source.\ngmail:\n  list, read, send\nhubspot:\n  get_deal, list_contacts",
         inputSchema: {
           type: "object",
           properties: {
             query: {
               type: "string",
               maxLength: 200,
-              description: "Words describing the tool to find. Omit to list names by source.",
+              description:
+                "Words describing the tool to find in the listed sources. Omit to list names by source.",
             },
             group: {
               type: "string",
@@ -845,7 +1086,7 @@ describe("catalog wrapper tool definitions", () => {
 
   it("describes search without an index, and with sources when the names do not fit", () => {
     expect(lazyCatalogTools("connectors", "mcp", "MCP")[0]?.description).toBe(
-      "Search connected MCP tools. Empty query lists sources. Pass group to list names in one source, or query to search.",
+      "Search connected MCP tools from the sources listed here only. Other connected tools are separate, so an empty result does not mean one is unavailable. Empty query lists sources. Pass group to list names in one source, or query to search.",
     );
     const big = (group: string): ConnectorTool[] =>
       Array.from({ length: 120 }, (_, index) => ({
@@ -869,13 +1110,13 @@ describe("catalog wrapper tool definitions", () => {
       lazyCatalogTools("connectors", "mcp", "MCP", catalogEntries([...big("a"), ...big("b")]))[0]
         ?.description,
     ).toBe(
-      "Search connected MCP tools. Empty query lists sources. Pass group to list names in one source, or query to search.\nSources: a (120), b (120)",
+      "Search connected MCP tools from the sources listed here only. Other connected tools are separate, so an empty result does not mean one is unavailable. Empty query lists sources. Pass group to list names in one source, or query to search.\nSources: a (120), b (120)",
     );
     expect(
       lazyCatalogTools("connectors", "mcp", "MCP", catalogEntries([...big("a"), small]))[0]
         ?.description,
     ).toBe(
-      "Search connected MCP tools. Empty query lists sources. Pass group to list names in one source, or query to search.\nSources: a (120), notes (1)\nnotes:\n  add",
+      "Search connected MCP tools from the sources listed here only. Other connected tools are separate, so an empty result does not mean one is unavailable. Empty query lists sources. Pass group to list names in one source, or query to search.\nSources: a (120), notes (1)\nnotes:\n  add",
     );
   });
 });

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { deferred } from "@rakazo/core/test-async";
-import { AudioModule } from "expo-audio";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -14,6 +13,7 @@ const app = vi.hoisted(() => ({
 }));
 
 const voice = vi.hoisted(() => ({
+  microphonePermission: vi.fn(async () => ({ granted: true })),
   recordClip: vi.fn(),
   transcribeClip: vi.fn(),
 }));
@@ -40,12 +40,6 @@ vi.mock("react-native", () => ({
   },
 }));
 
-vi.mock("expo-audio", () => ({
-  AudioModule: {
-    requestRecordingPermissionsAsync: vi.fn(async () => ({ granted: true })),
-  },
-}));
-
 vi.mock("../api/api", () => ({
   captureApiRequestContext: vi.fn(async () => ({
     apiBase: "https://api.test",
@@ -56,7 +50,8 @@ vi.mock("../api/api", () => ({
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../voice/voice", () => ({ ensureVoiceConsent: vi.fn(async () => undefined) }));
-vi.mock("../calls/call-session", () => ({
+vi.mock("../voice/voice-clip", () => ({
+  microphonePermission: voice.microphonePermission,
   recordClip: voice.recordClip,
   transcribeClip: voice.transcribeClip,
 }));
@@ -185,6 +180,15 @@ it("runs what waits on a finished dictation after its words land", async () => {
   expect(then).toHaveBeenCalledTimes(1);
 });
 
+it("waits for an in-flight transcription when finish is called while transcribing", async () => {
+  const pending = await stopDuringTranscription();
+  const then = vi.fn(() => expect(words).toEqual([{ text: "send it", final: true }]));
+  act(() => finish(then));
+  expect(then).not.toHaveBeenCalled();
+  await finishTranscription(pending, "send it");
+  expect(then).toHaveBeenCalledTimes(1);
+});
+
 it("runs what waits on a dictation finished before the mic opens, and stops the setup", async () => {
   const consent = deferred<void>();
   vi.mocked(ensureVoiceConsent).mockReturnValueOnce(consent.promise);
@@ -240,7 +244,7 @@ it.each(["blur", "unmount"])(
       consent.resolve();
       await consent.promise;
     });
-    expect(AudioModule.requestRecordingPermissionsAsync).not.toHaveBeenCalled();
+    expect(voice.microphonePermission).not.toHaveBeenCalled();
     expect(voice.recordClip).not.toHaveBeenCalled();
   },
 );

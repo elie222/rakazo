@@ -115,6 +115,12 @@ describe("resolveSandboxProvider", () => {
       expect(resolveSandboxProvider({ ...configured, [key]: " " })).toBe("none");
   });
 
+  it("keeps exe.dev only when its SSH key is set", () => {
+    const configured = { SANDBOX_PROVIDER: "exe", EXE_SANDBOX_KEY: "exe1.test-key" };
+    expect(resolveSandboxProvider(configured)).toBe("exe");
+    expect(resolveSandboxProvider({ ...configured, EXE_SANDBOX_KEY: " " })).toBe("none");
+  });
+
   it("falls back to none in production when Docker has no supervisor token", () => {
     expect(
       resolveSandboxProvider({
@@ -172,6 +178,7 @@ describe("sandboxProviderOptionsFromEnv", () => {
         KUBERNETES_SANDBOX_COMPUTER_IMAGE: "ghcr.io/elie222/rakazo/computer@sha256:abc",
         KUBERNETES_SANDBOX_CPU_LIMIT: "2",
         KUBERNETES_SANDBOX_MEMORY_LIMIT: "4Gi",
+        KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT: "8Gi",
         KUBERNETES_SANDBOX_POD_LABELS: '{"team":"bots"}',
         KUBERNETES_SANDBOX_POD_ANNOTATIONS: '{"example.test/owner":"rakazo"}',
         KUBERNETES_SANDBOX_READY_TIMEOUT_MS: "90000",
@@ -182,6 +189,7 @@ describe("sandboxProviderOptionsFromEnv", () => {
       kubernetesComputerImage: "ghcr.io/elie222/rakazo/computer@sha256:abc",
       kubernetesCpuLimit: "2",
       kubernetesMemoryLimit: "4Gi",
+      kubernetesEphemeralStorageLimit: "8Gi",
       kubernetesPodLabels: { team: "bots" },
       kubernetesPodAnnotations: { "example.test/owner": "rakazo" },
       kubernetesReadyTimeoutMs: 90_000,
@@ -214,6 +222,24 @@ describe("sandboxProviderOptionsFromEnv", () => {
       incusProcessLimit: "1024",
     });
     expect(sandboxProviderOptionsFromEnv({}).incusServerCert).toBeUndefined();
+  });
+
+  it("loads exe.dev settings", () => {
+    expect(
+      sandboxProviderOptionsFromEnv({
+        EXE_SANDBOX_KEY: "exe1.test-key",
+        EXE_SANDBOX_TAG: "rakazo-computers",
+        EXE_SANDBOX_COMPUTER_IMAGE: "ghcr.io/elie222/rakazo/computer:v1.2.3",
+        EXE_SANDBOX_CPUS: "4",
+        EXE_SANDBOX_MEMORY: "8GB",
+      }),
+    ).toMatchObject({
+      exeKey: "exe1.test-key",
+      exeTag: "rakazo-computers",
+      exeComputerImage: "ghcr.io/elie222/rakazo/computer:v1.2.3",
+      exeCpus: 4,
+      exeMemory: "8GB",
+    });
   });
 
   it("loads the Kubernetes home claim and its pod-affinity target", () => {

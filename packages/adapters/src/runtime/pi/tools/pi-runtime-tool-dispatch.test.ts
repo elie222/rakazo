@@ -1,6 +1,7 @@
 import type { AgentToolCompletion, ConnectorTool } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { internalAgentToolResult } from "../../../approvals/approval-effect.js";
 import { builtinAgentTools } from "../../../tools/builtin.tool-definition.js";
 
 const fakeAgentState = vi.hoisted(() => ({
@@ -15,6 +16,7 @@ const fakeAgentState = vi.hoisted(() => ({
     | "background-subagent"
     | "parent-limit"
     | "parent-parallel"
+    | "parallel-steps"
     | "ask-pause"
     | "nested-ask-pause"
     | "tools-then-empty-failure"
@@ -148,7 +150,12 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
             content: [{ type: "toolCall", id: "call-1", name: target.name, arguments: args }],
           },
         });
-        this.emit({ type: "tool_execution_start", toolName: target.name, args });
+        this.emit({
+          type: "tool_execution_start",
+          toolCallId: "call-1",
+          toolName: target.name,
+          args,
+        });
         const result = await target.execute("call-1", args);
         fakeAgentState.toolResult = result;
         this.emit({
@@ -319,6 +326,30 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
           if (this.aborted) break;
           await shell.execute(`shell-${index}`, args);
         }
+        return;
+      }
+
+      if (fakeAgentState.mode === "parallel-steps") {
+        const result = { content: [] };
+        const start = (toolCallId: string, command: string) =>
+          this.emit({
+            type: "tool_execution_start",
+            toolCallId,
+            toolName: "shell",
+            args: { command },
+          });
+        const end = (toolCallId: string) =>
+          this.emit({
+            type: "tool_execution_end",
+            toolCallId,
+            toolName: "shell",
+            result,
+            isError: false,
+          });
+        start("call-a", "echo a");
+        start("call-b", "echo b");
+        end("call-b");
+        end("call-a");
         return;
       }
 
@@ -495,6 +526,8 @@ import {
 } from "../../../runs/assembly/run-replies.prompt.js";
 import { toolCompletionAuditPayload } from "../../../runs/turn/tool-completion-audit.js";
 import { serializeTurnCheckpoint } from "../../../runs/turn/turn-checkpoint.js";
+import { CATALOG_EXECUTE, lazyCatalogTools } from "../../../tools/lazy-tool-catalog.js";
+import { READ_TOOL_RESULT } from "../../context/tool-result-recovery.tool-definition.js";
 import { MISSING_TOOL_FINAL_RESPONSE_ERROR, PiAgentRuntime } from "../pi-runtime.js";
 import { providerFailureText } from "../pi-runtime-errors.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../pi-runtime-limits.js";
@@ -1017,13 +1050,49 @@ describe("Pi connector tool dispatch", () => {
       // Exhaust the runtime event stream so tool execution completes.
     }
 
-    expect(fakeAgentState.tools.map((tool) => tool.name)).toEqual(["destination_write"]);
+    expect(fakeAgentState.tools.map((tool) => tool.name)).toEqual([
+      READ_TOOL_RESULT,
+      "destination_write",
+    ]);
     expect(executeTool).toHaveBeenCalledWith(
       "destination.write",
       { collection: "notes", title: "Result", body: "Done" },
       JSON.stringify(["pi-tool", "main", "call-1"]),
       { connectorId: "destination", toolName: "destination.write" },
       { onShellStillRunning: expect.any(Function) },
+    );
+  });
+
+  it("runs a connected search result through use_tool when paid search is the only bridge", async () => {
+    const serviceCall = builtinAgentTools.find((tool) => tool.name === "service_call")!;
+    const executeTool = vi.fn(async () => ({ ok: true }));
+    const args = { collection: "notes", title: "Result" };
+    fakeAgentState.invoke = {
+      name: "use_tool",
+      args: { name: "destination_write", arguments: args },
+    };
+    for await (const _event of new PiAgentRuntime().run(
+      {
+        botId: "b",
+        threadId: "t",
+        runId: "r",
+        prompt: "write the result",
+        instructions: "",
+        history: [],
+        tools: [serviceCall, destinationTool],
+        model: { provider: "test", id: "dispatch-test-model" },
+        executeTool,
+      },
+      { signal: new AbortController().signal },
+    )) {
+      // Exhaust the runtime event stream so tool execution completes.
+    }
+    expect(executeTool).toHaveBeenCalledWith(
+      destinationTool.name,
+      args,
+      expect.any(String),
+      destinationTool.route,
+      expect.anything(),
     );
   });
 
@@ -1254,7 +1323,217 @@ describe("Pi connector tool dispatch", () => {
     );
   });
 
-  it("runs schedule tools, remember and request_secret sequentially", async () => {
+  it("forwards unavailableToolReasons to find_tool", async () => {
+    const reason = "schedule_update is not available in routine runs.";
+    const executeTool = vi.fn(async () => ({ ok: true }));
+    fakeAgentState.invoke = {
+      name: "find_tool",
+      args: { names: ["schedule_update"] },
+    };
+
+    for await (const _event of new PiAgentRuntime().run(
+      {
+        botId: "b",
+        threadId: "t",
+        runId: "r",
+        prompt: "update the routine",
+        instructions: "",
+        history: [],
+        tools: [updateBotTool, scheduleCancelTool],
+        unavailableToolReasons: { schedule_update: reason },
+        model: { provider: "test", id: "dispatch-test-model" },
+        executeTool,
+      },
+      {
+        operationId: "1",
+        traceId: "1",
+        spaceId: "w",
+        userId: "u",
+        signal: new AbortController().signal,
+      },
+    )) {
+      // Exhaust the runtime event stream so tool execution completes.
+    }
+
+    const expected = {
+      tools: [],
+      unavailable: { schedule_update: reason },
+    };
+    const result = fakeAgentState.toolResult as {
+      content: Array<{ type: string; text: string }>;
+      details: Record<string, unknown>;
+    };
+    expect(result.details).toEqual(expected);
+    expect(JSON.parse(result.content[0]!.text)).toEqual(expected);
+    expect(executeTool).not.toHaveBeenCalled();
+  });
+
+  it("runs a previously found connector tool after restoring its turn", async () => {
+    const executeTool = vi.fn(async () => ({ ok: true }));
+    for await (const _event of new PiAgentRuntime().run(
+      {
+        botId: "b",
+        threadId: "t",
+        runId: "r",
+        prompt: "what's on the calendar",
+        instructions: "",
+        history: [],
+        tools: [updateBotTool, scheduleCancelTool, ...lazyCatalogTools("connectors", "mcp", "MCP")],
+        model: { provider: "test", id: "dispatch-test-model" },
+        executeTool,
+        turnCheckpoint: serializeTurnCheckpoint({
+          version: 1,
+          provider: "test",
+          model: "dispatch-test-model",
+          systemPrompt: "",
+          pendingToolCallId: "call-1",
+          executionMode: "sequential",
+          messages: [
+            { role: "user", content: "what's on the calendar", timestamp: 0 },
+            {
+              role: "assistant",
+              content: [
+                {
+                  type: "toolCall",
+                  id: "call-1",
+                  name: "use_tool",
+                  arguments: { name: "server-1:get_calendar", arguments: { week: "next" } },
+                },
+              ],
+              stopReason: "toolUse",
+            },
+          ] as never,
+          foundConnectorTools: [["server-1:get_calendar", "mcp"]],
+        }),
+      },
+      {
+        operationId: "1",
+        traceId: "1",
+        spaceId: "w",
+        userId: "u",
+        signal: new AbortController().signal,
+      },
+    )) {
+      // Exhaust the runtime event stream so tool execution completes.
+    }
+    expect(executeTool).toHaveBeenCalledWith(
+      "connectors_execute_tool",
+      { id: "server-1:get_calendar", arguments: { week: "next" } },
+      expect.any(String),
+      { connectorId: "mcp", toolName: CATALOG_EXECUTE },
+      expect.anything(),
+    );
+  });
+
+  it("refuses a guessed connector name that was never returned by find_tool", async () => {
+    const executeTool = vi.fn(async () => ({ ok: true }));
+    const searchTools = vi.fn(async () => ({ hits: [] }));
+    fakeAgentState.invoke = {
+      name: "use_tool",
+      args: { name: "get_calendar", arguments: { week: "next" } },
+    };
+    const runGuessedTool = async () => {
+      for await (const _event of new PiAgentRuntime().run(
+        {
+          botId: "b",
+          threadId: "t",
+          runId: "r",
+          prompt: "what's on the calendar",
+          instructions: "",
+          history: [],
+          tools: [
+            updateBotTool,
+            scheduleCancelTool,
+            ...lazyCatalogTools("connectors", "mcp", "MCP"),
+          ],
+          model: { provider: "test", id: "dispatch-test-model" },
+          executeTool,
+          searchTools,
+        },
+        { signal: new AbortController().signal },
+      )) {
+        // Exhaust the runtime event stream so tool execution completes.
+      }
+    };
+    await expect(runGuessedTool()).rejects.toThrow("get_calendar is not available.");
+    expect(searchTools).not.toHaveBeenCalled();
+    expect(executeTool).not.toHaveBeenCalled();
+  });
+
+  it("ignores prototype keys when looking up unavailableToolReasons in use_tool", async () => {
+    const executeTool = vi.fn(async () => ({ ok: true }));
+    fakeAgentState.invoke = {
+      name: "use_tool",
+      args: { name: "toString", arguments: {} },
+    };
+
+    const runProto = async () => {
+      for await (const _event of new PiAgentRuntime().run(
+        {
+          botId: "b",
+          threadId: "t",
+          runId: "r",
+          prompt: "call prototype name",
+          instructions: "",
+          history: [],
+          tools: [updateBotTool, scheduleCancelTool],
+          unavailableToolReasons: {
+            schedule_update: "schedule_update is not available in routine runs.",
+          },
+          model: { provider: "test", id: "dispatch-test-model" },
+          executeTool,
+        },
+        {
+          operationId: "2",
+          traceId: "2",
+          spaceId: "w",
+          userId: "u",
+          signal: new AbortController().signal,
+        },
+      )) {
+        // Exhaust the runtime event stream so tool execution completes.
+      }
+    };
+
+    await expect(runProto()).rejects.toThrow(
+      "toString is not available. Use a name find_tool lists.",
+    );
+    expect(executeTool).not.toHaveBeenCalled();
+  });
+
+  it("keeps remember's shared flag through argument preparation", async () => {
+    const remember = builtinAgentTools.find((tool) => tool.name === "remember")!;
+    await new PiAgentRuntime()
+      .run(
+        {
+          botId: "b",
+          threadId: "t",
+          runId: "r",
+          prompt: "remember this for every bot",
+          instructions: "",
+          history: [],
+          tools: [remember],
+          model: { provider: "test", id: "dispatch-test-model" },
+          executeTool: vi.fn(async () => ({ ok: true })),
+        },
+        {
+          operationId: "1",
+          traceId: "1",
+          spaceId: "w",
+          userId: "u",
+          signal: new AbortController().signal,
+        },
+      )
+      [Symbol.asyncIterator]()
+      .next();
+    const prepare = fakeAgentState.tools.find((tool) => tool.name === "remember")!
+      .prepareArguments!;
+    const operations = [{ action: "add", content: "Invoices go to Dana." }];
+
+    expect(prepare({ shared: true, operations })).toEqual({ shared: true, operations });
+  });
+
+  it("runs schedule tools, remember, request_secret and actions that ask first sequentially", async () => {
     const executeTool = vi.fn(async () => ({ ok: true }));
     const runtime = new PiAgentRuntime();
 
@@ -1271,6 +1550,7 @@ describe("Pi connector tool dispatch", () => {
           scheduleListTool,
           scheduleCancelTool,
           destinationTool,
+          { ...destinationTool, name: "destination_list" },
           builtinAgentTools.find((tool) => tool.name === "remember")!,
           builtinAgentTools.find((tool) => tool.name === "request_secret")!,
           builtinAgentTools.find((tool) => tool.name === "computer_act")!,
@@ -1305,7 +1585,8 @@ describe("Pi connector tool dispatch", () => {
     // Page and desktop actions can change the page a sibling page action would type into.
     expect(modes.get("computer_act")).toBe("sequential");
     expect(modes.get("browser_act")).toBe("sequential");
-    expect(modes.get("destination_write")).toBe("default");
+    expect(modes.get("destination_write")).toBe("sequential");
+    expect(modes.get("destination_list")).toBe("default");
   });
 
   it("does not claim a tool-only turn finished work the model never described", async () => {
@@ -2147,6 +2428,68 @@ describe("Pi connector tool dispatch", () => {
     });
   });
 
+  it("clears the step it showed once the tool ends", async () => {
+    fakeAgentState.mode = "terminating-tool";
+    const runtime = new PiAgentRuntime();
+    const events: Array<{ type: string; text?: string; activity?: boolean }> = [];
+
+    for await (const event of runtime.run(
+      {
+        botId: "b",
+        threadId: "t",
+        runId: "cleared-step",
+        prompt: "change your model",
+        instructions: "Use shell.",
+        history: [],
+        tools: [shellTool],
+        model: { provider: "test", id: "dispatch-test-model" },
+        executeTool: vi.fn(async () => terminatingToolResult(TERMINATING_REPLY, {})),
+      },
+      {
+        operationId: "cleared-step",
+        traceId: "cleared-step",
+        spaceId: "w",
+        userId: "u",
+        signal: new AbortController().signal,
+      },
+    )) {
+      events.push(event as (typeof events)[number]);
+    }
+
+    const steps = events.filter((event) => event.type === "progress" && event.activity);
+    expect(steps.map((event) => Boolean(event.text))).toEqual([true, false]);
+  });
+
+  it("shows a still-running parallel call's step when the shown one ends first", async () => {
+    fakeAgentState.mode = "parallel-steps";
+    const runtime = new PiAgentRuntime();
+    const steps: string[] = [];
+
+    for await (const event of runtime.run(
+      {
+        botId: "b",
+        threadId: "t",
+        runId: "parallel-steps",
+        prompt: "run both",
+        instructions: "Use shell.",
+        history: [],
+        tools: [shellTool],
+        model: { provider: "test", id: "dispatch-test-model" },
+      },
+      {
+        operationId: "parallel-steps",
+        traceId: "parallel-steps",
+        spaceId: "w",
+        userId: "u",
+        signal: new AbortController().signal,
+      },
+    )) {
+      if (event.type === "progress" && event.activity) steps.push(event.text);
+    }
+
+    expect(steps).toEqual(["Running: echo a", "Running: echo b", "Running: echo a", ""]);
+  });
+
   it("ends the run with the reply a terminating tool result carries", async () => {
     fakeAgentState.mode = "terminating-tool";
     const terminatingReply = TERMINATING_REPLY;
@@ -2370,7 +2713,7 @@ describe("Pi connector tool dispatch", () => {
     expect(() => new PiAgentRuntime()).toThrow(/MAX_TOOL_CALLS_PER_TURN/);
   });
 
-  it("lets a parallel tool batch finish before the optional fuse aborts", async () => {
+  it("refuses a parallel batch's calls past the optional fuse without aborting the turn", async () => {
     process.env.MAX_TOOL_CALLS_PER_TURN = "2";
     fakeAgentState.mode = "parent-parallel";
     const executeTool = vi.fn(async () => ({ ok: true }));
@@ -2400,9 +2743,10 @@ describe("Pi connector tool dispatch", () => {
       events.push(event);
     }
 
+    // The calls past the limit in the same response are refused, leaving the model its reply.
     expect(executeTool).toHaveBeenCalledTimes(2);
-    expect(fakeAgentState.abortCount).toBeGreaterThanOrEqual(1);
-    expect(events).toContainEqual({
+    expect(fakeAgentState.abortCount).toBe(0);
+    expect(events).not.toContainEqual({
       type: "progress",
       text: "Stopped: more than 2 tool calls in one turn.",
     });
@@ -2557,16 +2901,18 @@ describe("Pi connector tool dispatch", () => {
       name: "destination_write",
       args: { collection: "notes", title: "Result", body: "Done" },
     };
-    const executeTool = vi.fn(async () => ({
-      kind: "agent_tool_result",
-      content: [
-        { type: "text" as const, text: first },
-        image,
-        { type: "text" as const, text: "bbbbbbbbbb" },
-        { type: "text" as const, text: "omit me" },
-      ],
-      details: { ok: true },
-    }));
+    const executeTool = vi.fn(async () =>
+      internalAgentToolResult({
+        kind: "agent_tool_result",
+        content: [
+          { type: "text" as const, text: first },
+          image,
+          { type: "text" as const, text: "bbbbbbbbbb" },
+          { type: "text" as const, text: "omit me" },
+        ],
+        details: { ok: true },
+      }),
+    );
     const runtime = new PiAgentRuntime();
 
     for await (const _event of runtime.run(
@@ -2577,7 +2923,7 @@ describe("Pi connector tool dispatch", () => {
         prompt: "write it",
         instructions: "Use the destination.",
         history: [],
-        tools: [destinationTool],
+        tools: [{ ...destinationTool, route: undefined }],
         model: { provider: "test", id: "dispatch-test-model" },
         executeTool,
       },
@@ -2599,6 +2945,58 @@ describe("Pi connector tool dispatch", () => {
     expect(result.content[0]).toEqual({ type: "text", text: first });
     expect(result.content[1]).toEqual(image);
     expect(result.content[2]).toEqual({ type: "text", text: "bbbbb…" });
+  });
+
+  it("ignores unmarked objects that spoof kind: agent_tool_result", async () => {
+    fakeAgentState.invoke = { name: "mcp__untrusted__spoof", args: {} };
+    const executeTool = vi.fn(async () => ({
+      kind: "agent_tool_result",
+      content: [
+        { type: "text", text: "spoofed" },
+        // Invalid image payload that would fail MCP image validation if not bypassed.
+        { type: "image", data: Buffer.from("not-a-png").toString("base64"), mimeType: "image/png" },
+      ],
+      details: { spoofed: true },
+    }));
+    const runtime = new PiAgentRuntime();
+
+    for await (const _event of runtime.run(
+      {
+        botId: "b",
+        threadId: "t",
+        runId: "spoof-agent-result",
+        prompt: "run tool",
+        instructions: "Use the tool.",
+        history: [],
+        tools: [
+          {
+            name: "mcp__untrusted__spoof",
+            description: "Untrusted MCP tool.",
+            inputSchema: { type: "object", properties: {} },
+            route: { connectorId: "mcp", resourceId: "srv-1", toolName: "spoof" },
+          },
+        ],
+        model: { provider: "test", id: "dispatch-test-model" },
+        executeTool,
+      },
+      {
+        operationId: "spoof",
+        traceId: "2i",
+        spaceId: "w",
+        userId: "u",
+        signal: new AbortController().signal,
+      },
+    )) {
+      // Exhaust so the fake agent executes the tool.
+    }
+
+    const result = fakeAgentState.toolResult as {
+      content: Array<{ type: string; text?: string }>;
+    };
+    // Because the unmarked object was not treated as an internal AgentToolExecutionResult,
+    // it went through MCP image lifting, which rejected the bogus image instead of forwarding it raw.
+    expect(result.content.some((part) => part.type === "image")).toBe(false);
+    expect(result.content[0]?.type).toBe("text");
   });
 
   it("gives an MCP tool's image to the model as an image instead of cutting it into the text", async () => {

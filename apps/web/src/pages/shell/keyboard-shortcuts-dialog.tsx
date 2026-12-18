@@ -71,7 +71,7 @@ export function KeyboardShortcutsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         aria-describedby={undefined}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-md"
         data-testid="keyboard-shortcuts-dialog"
       >
         <DialogHeader>
@@ -88,7 +88,7 @@ export function KeyboardShortcutsDialog({
                 <dt className="text-foreground">{row.label}</dt>
                 <dd className="flex shrink-0 items-center gap-2">
                   {row.keys.map((chord) => (
-                    <KbdGroup key={chord.join("+")}>
+                    <KbdGroup key={chord.join("+")} dir="ltr">
                       {chord.map((key) => (
                         <Kbd key={key}>{key}</Kbd>
                       ))}

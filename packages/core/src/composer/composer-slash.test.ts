@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   composerSlashOptions,
@@ -68,6 +68,13 @@ describe("composerSlashQuery", () => {
     });
   });
 
+  it("lists the skills for a bare / that opens a later line", () => {
+    expect(composerSlashQuery("draft the notes\n/")).toEqual({ start: 16, end: 17, query: "" });
+    expect(composerSlashQuery("draft\n  /")).toEqual({ start: 8, end: 9, query: "" });
+    expect(composerSlashQuery("draft\nis it 1 /")).toBeNull();
+    expect(composerSlashQuery("draft\n/ ")).toBeNull();
+  });
+
   it("treats a / followed by a space as prose, and a bare / mid-message too", () => {
     expect(composerSlashQuery("is it yes / no")).toBeNull();
     expect(composerSlashQuery("salt / pepper / set")).toBeNull();
@@ -104,21 +111,31 @@ describe("composerSlashQuery", () => {
 
 describe("serializeComposerPrompt", () => {
   it("returns draft when no skill or mentions", () => {
-    expect(serializeComposerPrompt("  hello", null)).toBe("hello");
+    expect(serializeComposerPrompt("  hello", [])).toBe("hello");
   });
 
   it("prefixes skill slash name alone", () => {
-    expect(serializeComposerPrompt("", { name: "Daily standup" })).toBe("/Daily standup");
+    expect(serializeComposerPrompt("", [{ name: "Daily standup" }])).toBe("/Daily standup");
   });
 
   it("combines a skill and inline mentions in the draft", () => {
     expect(
-      serializeComposerPrompt("ask @Research Writer to check blockers", { name: "Daily standup" }),
+      serializeComposerPrompt("ask @Research Writer to check blockers", [
+        { name: "Daily standup" },
+      ]),
     ).toBe("/Daily standup\nask @Research Writer to check blockers");
   });
 
+  it("gives each skill its own line, in the order picked", () => {
+    const skills = [{ name: "Daily standup" }, { name: "Write" }];
+    expect(serializeComposerPrompt("", skills)).toBe("/Daily standup\n/Write");
+    expect(serializeComposerPrompt(" focus on blockers", skills)).toBe(
+      "/Daily standup\n/Write\nfocus on blockers",
+    );
+  });
+
   it("keeps mentions at their original position", () => {
-    expect(serializeComposerPrompt("ask @everyone to go", null)).toBe("ask @everyone to go");
+    expect(serializeComposerPrompt("ask @everyone to go", [])).toBe("ask @everyone to go");
   });
 });
 
@@ -144,6 +161,30 @@ describe("truncateSlashDescription", () => {
 
   it("counts emoji as one code point with a custom limit", () => {
     expect(truncateSlashDescription("😀😀😀😀😀", 4)).toBe("😀😀😀…");
+  });
+
+  it.each(["👍🏽", "🇨🇦", "👩‍💻", "e\u0301"])("keeps %s whole at the cutoff", (grapheme) => {
+    const codePointCount = Array.from(grapheme).length;
+    const text = `ab${grapheme}cd`;
+    expect(truncateSlashDescription(text, codePointCount + 2)).toBe("ab…");
+    expect(truncateSlashDescription(text, codePointCount + 3)).toBe(`ab${grapheme}…`);
+    expect(truncateSlashDescription(`ab${grapheme}`, codePointCount + 2)).toBe(`ab${grapheme}`);
+  });
+
+  it("respects a budget with room for at most the ellipsis", () => {
+    expect(truncateSlashDescription("text", 0)).toBe("");
+    expect(truncateSlashDescription("👍🏽", 1)).toBe("…");
+    expect(truncateSlashDescription("a", 1)).toBe("a");
+  });
+
+  it("keeps the code point limit and whole graphemes without Intl.Segmenter", () => {
+    vi.stubGlobal("Intl", Object.create(Intl, { Segmenter: { value: undefined } }));
+    try {
+      expect(truncateSlashDescription("每週進度👍🏽報告", 6)).toBe("每週進度…");
+      expect(truncateSlashDescription("每週進度👍🏽報告", 7)).toBe("每週進度👍🏽…");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("normalizes whitespace and trims before the ellipsis", () => {

@@ -4,8 +4,10 @@ import type {
   BotMcpServer,
   CapabilityInstall,
   McpServer,
+  OrganizationList,
 } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { mcpAppLogo } from "@rakazo/core";
 import {
   activeBotId,
   captureScreenshot,
@@ -76,6 +78,9 @@ test("Integrations installs a plugin, completes real broker OAuth against a fake
   ).toBeVisible();
   await expect(dialog.getByText(/^Not added/)).toHaveCount(0);
   expect(await rpc(page, "capabilities/list", undefined)).toEqual([]);
+  await expect(
+    dialog.getByRole("checkbox", { name: "Install for organization" }),
+  ).not.toBeChecked();
   await captureScreenshot(page, testInfo, "integrations-plugin-detail");
 
   // Connecting adds only the connector; the skills are a separate choice.
@@ -158,6 +163,9 @@ test("Integrations installs a plugin, completes real broker OAuth against a fake
   await page.setViewportSize({ width: 390, height: 844 });
   const packs = skillsDialog.getByTestId("skill-packs");
   await packs.scrollIntoViewIfNeeded();
+  await expect(packs.getByText("last30days", { exact: true })).toBeVisible();
+  await expect(packs.getByText("Review Kit", { exact: true })).toHaveCount(0);
+  await skillsDialog.getByRole("textbox", { name: "Search skills" }).fill("Review");
   await expect(packs.getByText("Review Kit", { exact: true })).toBeVisible();
   expect(await packs.evaluate((grid) => getComputedStyle(grid).display)).toBe("grid");
   expect(
@@ -175,6 +183,18 @@ test("shows directly registered MCP servers in Integrations without catalog conn
 }, testInfo) => {
   await signup(page, `direct-mcp-list-${Date.now()}@rakazo.test`, "password12", "Direct MCP List");
   await completeOnboarding(page);
+  let role: "member" | "admin" = "member";
+  await page.route("**/rpc/organizations/list", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { json: OrganizationList };
+    const organizations = body.json.organizations.map((organization) => ({
+      ...organization,
+      name: "Example Team",
+      role,
+      memberCount: 2,
+    }));
+    await route.fulfill({ response, json: { ...body, json: { ...body.json, organizations } } });
+  });
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
@@ -199,8 +219,18 @@ test("shows directly registered MCP servers in Integrations without catalog conn
       "Connected",
       (s) => ({ ...s, health: { ...s.health, status: phase === "down" ? "error" : "ok" } }),
     ],
-    GitHub: ["Needs sign-in", (s) => ({ ...s, oauthStatus: "reconnect" })],
-    Linear: ["Not connected", (s) => ({ ...s, health: { ...s.health, status: "unknown" } })],
+    GitHub: [
+      "Needs sign-in",
+      (s) => ({ ...s, oauthStatus: "reconnect", organization: true, manageable: role === "admin" }),
+    ],
+    Gmail: [
+      "Not connected",
+      (s) => ({
+        ...s,
+        logo: mcpAppLogo("https://gmailmcp.googleapis.com/mcp/v1"),
+        health: { ...s.health, status: "unknown" },
+      }),
+    ],
     Notion: ["Not working", (s) => ({ ...s, health: { ...s.health, status: "error" } })],
     Figma: [
       "Needs an OAuth client ID",
@@ -272,7 +302,16 @@ test("shows directly registered MCP servers in Integrations without catalog conn
       has: page.getByText(name, { exact: true }),
     });
     await expect(server.getByText(label, { exact: true })).toBeVisible();
-    await expect(server.getByText(name.charAt(0), { exact: true })).toBeVisible();
+    if (name === "Gmail") {
+      const logo = server.locator("img");
+      await expect(logo).toBeVisible();
+      await expect(logo).toHaveJSProperty("complete", true);
+      expect(await logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(
+        0,
+      );
+    } else {
+      await expect(server.getByText(name.charAt(0), { exact: true })).toBeVisible();
+    }
     await expect(server.getByRole("button")).toHaveCount(0);
     const tone =
       label === "Connected"
@@ -290,6 +329,9 @@ test("shows directly registered MCP servers in Integrations without catalog conn
     );
   }
   await expect(servers).not.toContainText("fake-mcp-credential");
+  await expect(
+    servers.getByTestId("registered-mcp-server").filter({ hasText: "GitHub" }),
+  ).toContainText("Organization");
   await captureScreenshot(page, testInfo, "integrations-direct-mcp-servers");
   await page.setViewportSize({ width: 390, height: 844 });
   await captureScreenshot(page, testInfo, "integrations-direct-mcp-mobile");
@@ -298,12 +340,20 @@ test("shows directly registered MCP servers in Integrations without catalog conn
     .getByRole("button", { name: "Manage MCP servers", exact: true })
     .click();
   await expect(page.getByRole("heading", { name: "MCP servers", exact: true })).toBeVisible();
-  await expect(page.getByRole("dialog").getByText("GitHub", { exact: true })).toBeVisible();
+  const mcpDialog = page.getByRole("dialog", { name: "MCP servers", exact: true });
+  const sharedServer = mcpDialog.getByTestId("mcp-server").filter({
+    has: page.getByText("GitHub", { exact: true }),
+  });
+  await expect(sharedServer.getByText("Organization", { exact: true })).toBeVisible();
+  await expect(sharedServer.getByRole("button", { name: "Actions for GitHub" })).toHaveCount(0);
+  await expect(sharedServer.getByRole("button", { name: "Reconnect OAuth" })).toHaveCount(0);
+  await expect(mcpDialog.getByRole("button", { name: "Actions for Dropbox" })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await captureScreenshot(page, testInfo, "integrations-organization-mcp-member");
 
   // Once both of its servers are connected, Docs counts once.
   phase = "all";
   await page.getByRole("button", { name: "Close MCP servers", exact: true }).click();
-  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
   await expect(page.getByRole("button", { name: "2 connected", exact: true })).toBeVisible();
   await expect(marks("2 connected")).toHaveText("D");
@@ -319,6 +369,20 @@ test("shows directly registered MCP servers in Integrations without catalog conn
   await expect(
     servers.getByTestId("registered-mcp-server").filter({ hasText: "Dropbox" }),
   ).toContainText("Not working");
+  await page.getByRole("button", { name: "Close integrations", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Integrations", exact: true })).toBeHidden();
+  role = "admin";
+  await page.reload();
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+  await mcpDialog.getByRole("button", { name: "Add server", exact: true }).click();
+  await mcpDialog.getByText("Available to", { exact: true }).waitFor();
+  await mcpDialog.locator("#mcp-owner").click();
+  await expect(page.getByRole("option", { name: "Just me", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "Everyone in Example Team Organization", exact: true }),
+  ).toBeVisible();
+  await captureScreenshot(page, testInfo, "integrations-organization-mcp-availability");
   await page.unrouteAll({ behavior: "wait" });
 });
 
@@ -380,7 +444,7 @@ test("integration fallback icons preserve non-BMP initials", async ({ page }, te
   await connected.click();
   const tile = dialog.getByTestId("connected-apps");
   await expect(tile.getByText("𠮷", { exact: true })).toBeVisible();
-  await tile.getByRole("button", { name: "Added", exact: true }).click();
+  await tile.getByRole("button", { name: "𠮷野", exact: true }).click();
   await expect(
     dialog.getByTestId("connection-detail").getByText("𠮷", { exact: true }),
   ).toBeVisible();
@@ -425,6 +489,9 @@ test("an app that is also a chat app here leads to messaging settings", async ({
 });
 
 test("Skills search explains an empty result", async ({ page }, testInfo) => {
+  await page.route("**/rpc/marketplace/skillDirectorySearch", (route) =>
+    route.fulfill({ json: { json: { results: [] } } }),
+  );
   await signup(page, `skills-search-${Date.now()}@rakazo.test`, "password12", "Skills Search");
   await completeOnboarding(page);
   await page.getByTestId("user-menu-trigger").click();

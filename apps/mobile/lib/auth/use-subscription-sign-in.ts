@@ -10,7 +10,7 @@ import { clampCatalogThinkingLevel } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import type { RefObject } from "react";
 import { useCallback, useRef, useState } from "react";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 import type { rpc as apiRpc } from "../api/api";
 import type { MobileModel, MobileModelCredential } from "../api/mobile-types";
 import { errorText } from "../api/user-error";
@@ -19,7 +19,7 @@ import {
   finishModelOAuthAttempt,
   waitForModelOAuth,
 } from "../models/model-auth";
-import { analyticsSurface } from "../native/analytics-surface";
+import { analyticsClient } from "../native/analytics-surface";
 import type { SettingsTarget } from "../query/settings-target";
 
 type SubscriptionSignInOptions = {
@@ -98,7 +98,12 @@ export function useSubscriptionSignIn({
         reportSignInStep("code_copied", loginId);
       }
       error = t`Could not open the sign-in page. Try again.`;
-      await Linking.openURL(login.verificationUri);
+      // Android hands provider links to the provider's own app (auth.openai.com opens the
+      // ChatGPT app), which cannot finish this sign-in, so open a browser tab there.
+      if (Platform.OS === "android") {
+        const browser = await import("expo-web-browser");
+        await browser.openBrowserAsync(login.verificationUri);
+      } else await Linking.openURL(login.verificationUri);
       reportSignInStep("page_opened", loginId);
     } catch {
       if (oauthLoginIdRef.current === loginId) publishFeedback("connection", { error });
@@ -141,10 +146,12 @@ export function useSubscriptionSignIn({
     setCredentialId(saved.id);
     onSaved?.(saved);
     setOauth(null);
-    if (await finishConnecting(selected?.id ?? modelId, saved.id)) return;
-    await load({ modelId });
+    // A new subscription can save a stronger model than the one the form showed.
+    const savedModelId = saved.modelId ?? selected?.id ?? modelId;
+    if (await finishConnecting(savedModelId, saved.id)) return;
+    await load({ modelId: savedModelId });
     if (controller.signal.aborted) return;
-    publishFeedback("connection", { notice: t`Saved.` });
+    publishFeedback("connection", { notice: t`Subscription connected.` });
   }
 
   async function startSubscriptionSignIn() {
@@ -169,7 +176,7 @@ export function useSubscriptionSignIn({
           label: selected.providerName ?? selected.provider,
           credentialId: credentialIdRef.current,
           codePage: true,
-          surface: analyticsSurface(),
+          ...analyticsClient(),
         },
         { signal: controller.signal },
       );

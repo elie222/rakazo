@@ -11,9 +11,11 @@ import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
 import {
-  COMPOSIO_CONNECTOR_CAPABILITIES,
   ComposioConnector,
+  sanitizeIntegrationError,
 } from "../providers/integration/composio/composio-connector.js";
+import { COMPOSIO_CONNECTOR_CAPABILITIES } from "../providers/integration/composio/composio-reads.js";
+import { DigitalOceanConnector } from "../providers/integration/digitalocean/digitalocean-connector.js";
 import {
   PIPEDREAM_CONNECTOR_CAPABILITIES,
   PipedreamConnector,
@@ -30,6 +32,7 @@ const IntegrationProviderConfigSchema = z.discriminatedUnion("provider", [
     projectId: z.string().trim().min(1).max(512),
     environment: z.enum(["production", "development"]).default("production"),
   }),
+  z.object({ provider: z.literal("digitalocean"), token: z.string().trim().min(1).max(16384) }),
 ]);
 type IntegrationProviderConfig = z.infer<typeof IntegrationProviderConfigSchema>;
 type IntegrationProviderId = IntegrationProviderConfig["provider"];
@@ -39,6 +42,7 @@ const INTEGRATION_PROVIDER_IDS = IntegrationProviderConfigSchema.options.map(
 
 /** Known before a provider is configured, so its tools are vetted the same either way. */
 const INTEGRATION_PROVIDER_CAPABILITIES: Record<IntegrationProviderId, ConnectorCapabilities> = {
+  digitalocean: { discover: true, oauth: true, secretsBrokered: true },
   composio: COMPOSIO_CONNECTOR_CAPABILITIES,
   pipedream: PIPEDREAM_CONNECTOR_CAPABILITIES,
 };
@@ -69,9 +73,17 @@ export class IntegrationProviderSettings {
 
   private create(config: IntegrationProviderConfig): ManagedConnectorProvider {
     if (this.factory) return this.factory(config);
-    return config.provider === "composio"
-      ? new ComposioConnector({ apiKey: config.apiKey })
-      : new PipedreamConnector({ ...config, identitySecret: this.identitySecret });
+    switch (config.provider) {
+      case "composio":
+        return new ComposioConnector({ apiKey: config.apiKey });
+      case "pipedream":
+        return new PipedreamConnector({ ...config, identitySecret: this.identitySecret });
+      case "digitalocean":
+        return new DigitalOceanConnector({
+          token: config.token,
+          identitySecret: this.identitySecret,
+        });
+    }
   }
 
   /** Whether this build has an integration provider with that id. */
@@ -89,6 +101,13 @@ export class IntegrationProviderSettings {
         }),
       ) || Boolean(this.fallbacks[id])
     );
+  }
+
+  /** The providers this deployment has credentials for. */
+  async configuredIds(): Promise<IntegrationProviderId[]> {
+    const saved = await this.prisma.integrationProviderConfig.findMany({ select: { id: true } });
+    const ids = new Set(saved.map(({ id }) => id));
+    return INTEGRATION_PROVIDER_IDS.filter((id) => ids.has(id) || this.fallbacks[id]);
   }
 
   async resolve(id: string): Promise<ManagedConnectorProvider | undefined> {
@@ -193,13 +212,21 @@ export class IntegrationProviderSettings {
     for (const id of INTEGRATION_PROVIDER_IDS) {
       void this.resolve(id)
         .then((provider) => provider?.warmDirectory?.())
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          getLogger().warn(`${id} catalog could not be loaded`, {
+            error: sanitizeIntegrationError(error),
+          });
+        });
     }
   }
 }
 
 class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
+  readonly prepareAccountIdentityLookup?: ManagedConnectorProvider["prepareAccountIdentityLookup"];
+  readonly connectedAccountIdentity?: ManagedConnectorProvider["connectedAccountIdentity"];
   readonly resolveConnectedAccountId?: ManagedConnectorProvider["resolveConnectedAccountId"];
+  readonly legacySignInLifetimeMs?: number;
+  readonly listAccountsBeforeSignIn?: ManagedConnectorProvider["listAccountsBeforeSignIn"];
   readonly cancelAuthorizationRequest?: ManagedConnectorProvider["cancelAuthorizationRequest"];
   readonly revokeUnreferencedAccounts?: ManagedConnectorProvider["revokeUnreferencedAccounts"];
 
@@ -209,7 +236,11 @@ class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
     private readonly prepared?: ManagedConnectorProvider,
   ) {
     // Only a prepared provider is known up front; callers branch on which of these exist.
+    this.prepareAccountIdentityLookup = prepared?.prepareAccountIdentityLookup?.bind(prepared);
+    this.connectedAccountIdentity = prepared?.connectedAccountIdentity?.bind(prepared);
     this.resolveConnectedAccountId = prepared?.resolveConnectedAccountId?.bind(prepared);
+    this.legacySignInLifetimeMs = prepared?.legacySignInLifetimeMs;
+    this.listAccountsBeforeSignIn = prepared?.listAccountsBeforeSignIn?.bind(prepared);
     this.cancelAuthorizationRequest = prepared?.cancelAuthorizationRequest?.bind(prepared);
     this.revokeUnreferencedAccounts = prepared?.revokeUnreferencedAccounts?.bind(prepared);
   }

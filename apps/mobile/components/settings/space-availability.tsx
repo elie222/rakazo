@@ -6,9 +6,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { announceToScreenReader } from "../../lib/native/announce";
+import { useMobileTokens } from "../../lib/native/native";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { MenuPicker } from "../ui/menu-picker";
+
+export { reachesOtherSpaces } from "@rakazo/core";
 
 type Space = { id: string; name: string };
 
@@ -16,11 +19,6 @@ type Space = { id: string; name: string };
 export function useOwnSpaces(): Space[] {
   const { data } = useQuery(rpcQuery("spaces/list"), queryClient);
   return useMemo(() => (data?.spaces ?? []).map(({ id, name }) => ({ id, name })), [data]);
-}
-
-/** True when removing an item takes it from more than this one space. */
-export function reachesOtherSpaces(availability: SpaceAvailability | undefined, spaces: number) {
-  return spaces > 1 && Boolean(availability?.allSpaces || (availability?.spaceIds.length ?? 0) > 1);
 }
 
 /**
@@ -40,16 +38,18 @@ export function SpaceAvailabilityPicker({
   stale: readonly QueryKey[];
 }) {
   const { t } = useLingui();
+  const tokens = useMobileTokens();
   const spaces = useOwnSpaces();
+  const saveFailure = (failure: Error) =>
+    errorText(failure, t`Could not change where this is available`);
   // A refused choice, such as a name already used in another space, says why; choosing again retries.
   const change = useSave({
     save: (next: { allSpaces: boolean; spaceIds: string[] }, send) =>
       send("availability/set", { kind, id, ...next }),
     stale,
+    onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
-  const error = change.error
-    ? errorText(change.error, t`Could not change where this is available`)
-    : null;
+  const error = change.error ? saveFailure(change.error) : null;
   if (spaces.length < 2 || !availability) return null;
   const several = !availability.allSpaces && availability.spaceIds.length > 1;
   const value = availability.allSpaces ? "all" : several ? "several" : availability.spaceIds[0]!;
@@ -75,7 +75,7 @@ export function SpaceAvailabilityPicker({
         }}
       />
       {error ? (
-        <Text accessibilityRole="alert" style={{ color: mobileTokens().destructive, fontSize: 13 }}>
+        <Text accessibilityRole="alert" style={{ color: tokens.destructive, fontSize: 13 }}>
           {error}
         </Text>
       ) : null}

@@ -131,9 +131,15 @@ test("the chat's model can be changed from the message box once turned on", asyn
     modelId: "e2e-smart",
     thinkingLevel: null,
   });
+
+  // A write outside the settings UI reaches the open chat through the live stream.
+  await rpc(page, "preferences/update", { chatPreferences: { composerModelPicker: false } });
+  await expect(picker).toHaveCount(0);
+  await rpc(page, "preferences/update", { chatPreferences: { composerModelPicker: true } });
+  await expect(picker).toBeVisible();
 });
 
-test("the message box lists a provider's newest models first", async ({ page }, testInfo) => {
+test("the message box lists each model's newest version first", async ({ page }, testInfo) => {
   const stamp = Date.now();
   await signup(page, `composer-model-order-${stamp}@rakazo.test`, "password12", "Model Order");
   await completeOnboarding(page);
@@ -160,15 +166,71 @@ test("the message box lists a provider's newest models first", async ({ page }, 
   );
 
   const settings = await openUserSettings(page);
-  await settings.getByTestId("composer-model-picker-toggle").click();
+  const toggle = settings.getByTestId("composer-model-picker-toggle");
+  await toggle.click();
+  await expect(toggle).toBeChecked();
   await page.goto(`/app/${botId}`);
   const picker = page.getByTestId("composer-bar").getByRole("button", { name: /^Model/ });
   await expect(picker).toBeVisible();
   await picker.click();
+  // Older versions wait behind Show more.
+  await expect(page.getByRole("option", { name: /^demo-/ })).toHaveText([/demo-5/]);
+  await captureScreenshot(page, testInfo, "composer-model-picker-latest");
+  await page.getByRole("option", { name: "Show more" }).click();
   await expect(page.getByRole("option", { name: /^demo-/ })).toHaveText([
     /demo-5/,
     /demo-4\.5/,
     /demo-4\.1/,
   ]);
   await captureScreenshot(page, testInfo, "composer-model-picker-newest-first");
+});
+
+test("the message box lists each connection of a provider on its own", async ({
+  page,
+}, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `composer-model-connections-${stamp}@rakazo.test`, "password12", "Two Keys");
+  await completeOnboarding(page);
+  await page.goto("/app");
+  await page.waitForURL(/\/app\/[^/]+$/);
+  const botId = new URL(page.url()).pathname.split("/").at(-1)!;
+  const bot = (await rpc<BotRow[]>(page, "bots/list", {})).find((row) => row.id === botId)!;
+
+  const connection = (id: string, label: string, preferenceRank: number) => ({
+    id,
+    provider: "openai",
+    label,
+    hasKey: true,
+    preferenceRank,
+    enabledModelIds: ["e2e-fast"],
+  });
+  await page.route("**/rpc/models/credentials", (route) =>
+    route.fulfill({
+      json: {
+        json: [connection("cred-work", "Work", 0), connection("cred-personal", "Personal", 1)],
+      },
+    }),
+  );
+  let sent: Record<string, unknown> | null = null;
+  await page.route("**/rpc/bots/update", async (route) => {
+    sent = (route.request().postDataJSON() as { json: Record<string, unknown> }).json;
+    await route.fulfill({ json: { json: { ...bot, ...sent } } });
+  });
+
+  const settings = await openUserSettings(page);
+  const toggle = settings.getByTestId("composer-model-picker-toggle");
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await page.goto(`/app/${botId}`);
+  const picker = page.getByTestId("composer-bar").getByRole("button", { name: /^Model/ });
+  await picker.click();
+  await expect(page.getByRole("option", { name: /^e2e-fast/ })).toHaveCount(2);
+  await captureScreenshot(page, testInfo, "composer-model-picker-connections");
+  await page.getByRole("option", { name: /^e2e-fast.*Personal/ }).click();
+  expect(sent).toMatchObject({
+    botId,
+    modelProvider: "openai",
+    modelId: "e2e-fast",
+    modelCredentialId: "cred-personal",
+  });
 });

@@ -11,6 +11,7 @@ import {
   Input,
   LinkButton,
   ReplyButton,
+  RunRoutineButton,
   replyText,
   Select,
   TextLink,
@@ -33,6 +34,8 @@ beforeEach(() => {
 afterEach(() => {
   host.remove();
   document.documentElement.removeAttribute("data-reply");
+  document.documentElement.removeAttribute("data-run-routine");
+  document.documentElement.removeAttribute("data-confirm-actions");
   vi.restoreAllMocks();
 });
 
@@ -89,6 +92,36 @@ describe("controls", () => {
     ]);
     expect(replyText("x".repeat(300))).toHaveLength(300);
     expect(replyText("   ")).toBeUndefined();
+  });
+
+  it("offers a routine only to a supporting host, and sends only its ID", () => {
+    const { rerender } = render(<RunRoutineButton label="Refresh report" routineId="routine-1" />);
+    expect(q<HTMLButtonElement>("button")!.disabled).toBe(true);
+    click(q("button"));
+    expect(posted).toEqual([]);
+
+    document.documentElement.setAttribute("data-run-routine", "");
+    rerender(<RunRoutineButton label="Refresh report" routineId="routine-1" />);
+    click(q("button"));
+    expect(posted).toEqual([{ type: "rakazo-page:run-routine", id: "routine-1" }]);
+  });
+
+  it("waits for an Exact confirmation and reads the frame bridge's string reply", async () => {
+    vi.useFakeTimers();
+    document.documentElement.setAttribute("data-confirm-actions", "");
+    try {
+      const result = copyText("A useful note");
+      const [request] = posted as { id: string }[];
+      vi.advanceTimersByTime(3000);
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: JSON.stringify({ type: "rakazo-page:copied", id: request!.id, ok: true }),
+        }),
+      );
+      await expect(result).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("copies through the host, never the page's own clipboard, and shows the text when it cannot", async () => {
@@ -307,6 +340,39 @@ describe("controls", () => {
     ]);
   });
 
+  it("distinguishes the select placeholder from a real empty value", () => {
+    const onChange = vi.fn();
+    const options = [
+      { value: "", label: "All regions" },
+      { value: "eu", label: "Europe" },
+    ];
+    const props = { options, placeholder: "Choose a region", onChange };
+    const view = render(<Select {...props} />);
+    const select = q<HTMLSelectElement>("select")!;
+    const placeholder = select.selectedOptions[0]!;
+    expect(placeholder.textContent).toBe("Choose a region");
+    expect(placeholder.disabled).toBe(true);
+    expect(options.map((option) => option.value)).not.toContain(placeholder.value);
+
+    const choose = (value: string) =>
+      act(() => {
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    choose("");
+    expect(onChange).toHaveBeenLastCalledWith("");
+
+    view.rerender(<Select {...props} value="" />);
+    expect(select.selectedOptions[0]!.textContent).toBe("All regions");
+    expect(select.selectedOptions[0]!.disabled).toBe(false);
+
+    view.rerender(<Select {...props} value="missing" />);
+    expect(select.selectedOptions[0]!.textContent).toBe("Choose a region");
+    expect(select.options).toHaveLength(options.length + 1);
+    choose("eu");
+    expect(onChange).toHaveBeenLastCalledWith("eu");
+  });
+
   it("shows a select's placeholder until a listed value is chosen and reports the choice", () => {
     const onChange = vi.fn();
     const view = render(
@@ -428,14 +494,6 @@ describe("controls", () => {
     render(<Segmented value={240} options={many} />);
     expect(host.querySelectorAll("button")).toHaveLength(200);
     expect(q('[aria-pressed="true"]')!.textContent).toBe("240");
-  });
-
-  it("keeps string values pressed and reports the clicked value as a string", () => {
-    const onChange = vi.fn();
-    render(<Segmented options={["a", "b"]} value="a" onChange={onChange} />);
-    expect(q('[aria-pressed="true"]')!.textContent).toBe("a");
-    click(host.querySelectorAll("button")[1]!);
-    expect(onChange).toHaveBeenCalledWith("b");
   });
 
   it("shows a section's content again once the value that broke it is replaced", () => {

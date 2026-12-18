@@ -1,40 +1,37 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import { MODEL_SUBSCRIPTION_NAMES } from "@rakazo/core";
-import { Text } from "react-email";
-import { Button, emailText, greeting, message } from "./email.js";
+import { Link, Text } from "react-email";
+import { Button, emailText, greeting, linkStyle, message } from "./email.js";
+import { emailCopy } from "./email-copy/deployment-copy.js";
 
 /** Opens the connect step, through sign-in when the browser has no session. */
-export function modelConnectionUrl(webOrigin: string): string {
+function modelConnectionUrl(webOrigin: string): string {
   const url = new URL("/sign-in", webOrigin);
   url.searchParams.set("next", "/onboarding/model");
   return url.href;
 }
 
-export function modelConnectionEmail(
+/** Sent with the one-time model credit: chat now, or connect a model of their own. */
+export function modelCreditEmail(
   user: { email: string; name: string },
   links: { webOrigin: string; unsubscribeUrl: string },
   locale = "en",
 ): Promise<TransactionalEmail> {
   const say = emailText(locale);
-  const subscriptions = new Intl.ListFormat(locale, { type: "disjunction" }).format(
-    MODEL_SUBSCRIPTION_NAMES,
-  );
+  const copy = emailCopy("model-credit", locale);
   return message(
     user.email,
     locale,
-    say("Connect a model to start using Rakazo"),
+    copy("subject"),
     <>
       <Text>{greeting(say, user.name)}</Text>
+      <Text>{copy("intro")}</Text>
+      <Button href={new URL("/app", links.webOrigin).href}>{copy("button")}</Button>
       <Text>
-        {say("Your Rakazo plan has started, but your bots can't reply until a model is connected.")}
+        <Link href={modelConnectionUrl(links.webOrigin)} style={linkStyle}>
+          {copy("connect")}
+        </Link>
       </Text>
-      <Text>
-        {say("Sign in with your {subscriptions} subscription, or paste an API key.", {
-          subscriptions,
-        })}
-      </Text>
-      <Button href={modelConnectionUrl(links.webOrigin)}>{say("Connect a model")}</Button>
     </>,
     links.unsubscribeUrl,
   );

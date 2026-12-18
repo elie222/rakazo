@@ -30,14 +30,13 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({ voice }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { OptionSelect } = await importOriginal<typeof UiWeb>();
+  const { Disclosure, FormActions, Label, OptionSelect, Switch, useCopyText } =
+    await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    toast,
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
     Button: ({
       variant: _variant,
@@ -54,6 +53,11 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     OptionSelect,
+    Switch,
+    Label,
+    Disclosure,
+    FormActions,
+    useCopyText,
   };
 });
 
@@ -117,7 +121,7 @@ describe("a save that succeeded stays a success when the read after it fails", (
     });
   };
   const errorShown = (container: HTMLElement) =>
-    container.querySelector("p.text-destructive")?.textContent ?? null;
+    container.querySelector('[role="alert"]')?.textContent ?? null;
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -169,10 +173,8 @@ describe("a save that succeeded stays a success when the read after it fails", (
         reconnect.click();
       });
       await vi.waitFor(() => expect(voice.credentials).toHaveBeenCalledTimes(2));
-      // The test catalog leaves the provider name out of "Connected {name}.".
-      await vi.waitFor(() =>
-        expect(container.querySelector("p.text-success")?.textContent).toBe("Connected ."),
-      );
+      // The test catalog leaves the provider name out of "Connected {name}".
+      await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Connected Self-hosted"));
       expect(errorShown(container)).not.toBe("Could not connect this voice provider");
     } finally {
       await close();

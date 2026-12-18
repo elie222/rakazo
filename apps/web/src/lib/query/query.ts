@@ -2,12 +2,14 @@ import type { RouterUtils } from "@orpc/tanstack-query";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import type { AppBootstrap } from "@rakazo/contracts";
 import { isRetryableError, retryDelayMs } from "@rakazo/core";
+import { toast } from "@rakazo/ui-web";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { QueryClient, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { RpcClient } from "./rpc";
 import { createSpaceRpc, rpcForSpace, selectedSpaceId } from "./rpc";
 import { useBoundSpaceId } from "./space-rpc";
+import { errorText } from "./user-error";
 
 /**
  * Screens paint what they last saw and refresh it in the background, so moving between
@@ -95,9 +97,11 @@ export function seedOnLeave(
   latest: Omit<AppBootstrap, "thread" | "routines" | "firstBotDue">,
   chat: ChatTarget | undefined,
   snapshot: AppBootstrap["thread"],
+  pinnedThreadId?: string,
 ): AppBootstrap {
   const selected =
     snapshot &&
+    (!pinnedThreadId || snapshot.threadId !== pinnedThreadId) &&
     chat &&
     (chat.groupId
       ? snapshot.groupId === chat.groupId
@@ -136,24 +140,31 @@ export function useSpaceQueries(): SpaceQueries {
  * cancelled.
  */
 export function useSave<Input = void, Saved = unknown>(options: {
+  /** Pin this action to the space that supplied its data, even outside a space provider. */
+  spaceId?: string | null;
+  /** Keep credentials out of the pending and settled state exposed to the screen. */
+  sensitive?: boolean;
   save: (input: Input, rpc: RpcClient) => Promise<Saved>;
   /** The reads the save makes out of date, which may depend on what was saved. */
   stale?: readonly QueryKey[] | ((input: Input) => readonly QueryKey[]);
   onSaved?: (saved: Saved, input: Input) => unknown;
-  /** For a toast or undoing an optimistic change; `error` is for showing the failure inline. */
+  /** What a failure toast says when the error carries no message the user can act on. */
+  failed?: string;
+  /** For undoing an optimistic change; `error` is for a failure a field or section must keep showing. */
   onFailed?: (error: Error, input: Input) => unknown;
   /** `onSaved` leaves the screen, so a success stays pending instead of offering the controls again. */
   closesScreen?: boolean;
 }) {
   const queryClient = useQueryClient();
   const userId = useQueryUserId();
-  const boundSpaceId = useBoundSpaceId();
+  const inheritedSpaceId = useBoundSpaceId();
+  const boundSpaceId = options.spaceId === undefined ? inheritedSpaceId : options.spaceId;
   const scopeNow = () => {
     const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
     return { spaceId, key: scopePath(userId, spaceId).join("\n") };
   };
   const [saves, setSaves] = useState<
-    Record<string, { input: Input; pending: boolean; error: Error | null }>
+    Record<string, { input: Input | undefined; pending: boolean; error: Error | null }>
   >({});
   // React state is a render behind; this is what a second call in the same tick is checked against.
   const inFlight = useRef(new Set<string>());
@@ -173,13 +184,14 @@ export function useSave<Input = void, Saved = unknown>(options: {
       const { spaceId, key } = scopeNow();
       if (inFlight.current.has(key)) return;
       inFlight.current.add(key);
-      setSaves((now) => ({ ...now, [key]: { input, pending: true, error: null } }));
-      const { save, stale = [], onSaved, onFailed, closesScreen } = options;
+      const visibleInput = options.sensitive ? undefined : input;
+      setSaves((now) => ({ ...now, [key]: { input: visibleInput, pending: true, error: null } }));
+      const { save, stale = [], onSaved, failed, onFailed, closesScreen } = options;
       const shown = () => mounted.current && shownScope.current().key === key;
       const finish = (error: Error | null) => {
         inFlight.current.delete(key);
         if (mounted.current)
-          setSaves((now) => ({ ...now, [key]: { input, pending: false, error } }));
+          setSaves((now) => ({ ...now, [key]: { input: visibleInput, pending: false, error } }));
       };
       const rpc = spaceId ? rpcForSpace(spaceId) : createSpaceRpc(null);
       void (async () => save(input, rpc))().then(
@@ -196,11 +208,14 @@ export function useSave<Input = void, Saved = unknown>(options: {
             // The save went through; what failed came after it, such as leaving the screen. The
             // controls come back with the reason instead of staying held.
             finish(error as Error);
+            if (failed && shown()) toast.error(errorText(error, failed));
           }
         },
         (error: Error) => {
           finish(error);
-          if (shown()) void onFailed?.(error, input);
+          if (!shown()) return;
+          if (failed) toast.error(errorText(error, failed));
+          void onFailed?.(error, input);
         },
       );
     },
