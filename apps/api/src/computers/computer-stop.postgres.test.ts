@@ -12,6 +12,7 @@ import {
   provisionComputer,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { DEFAULT_LOCAL_COMPUTER_RESOURCES } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -295,6 +296,93 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject(
       retained,
     );
+  });
+
+  it.each([
+    { kind: "fake", state: "error", recorded: 8, kept: 8 },
+    { kind: "fake", state: "booting", recorded: 8, kept: 8 },
+    { kind: "local-vm", state: "booting", recorded: 8, kept: 8 },
+    // The previous release starts local VMs without recording their memory.
+    {
+      kind: "local-vm",
+      state: "booting",
+      recorded: null,
+      kept: DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb,
+    },
+  ])(
+    "keeps the memory of a VM an interrupted $kind start left when Restart cannot reach its host ($state, $recorded GB)",
+    async ({ kind, state, recorded, kept }) => {
+      const { computer, sandbox, restart } = await runningComputer();
+      const provision = vi.spyOn(sandbox, "provision");
+      await system.computer.update({
+        where: { id: computer.id },
+        data: {
+          kind,
+          state,
+          localMemoryGb: recorded,
+          updatedAt: new Date(Date.now() - 60 * 60_000),
+          ...(kind === "local-vm" ? { providerRef: null } : {}),
+        },
+      });
+
+      expect(await restart()).toBe(409);
+
+      expect(sandbox.stopped).not.toHaveBeenCalled();
+      expect(provision).not.toHaveBeenCalled();
+      expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject(
+        {
+          state: "error",
+          localMemoryGb: kept,
+        },
+      );
+    },
+  );
+
+  it("refuses a Team switch that would mark a computer started meanwhile as stopped", async () => {
+    const { actor, bot, computer, router, staleRead } = await runningComputer();
+    const where = { id: computer.id };
+    await system.computer.update({
+      where,
+      data: {
+        scopeKey: computerScopeKey({ ...actor, mode: "dedicated", botId: bot.id }),
+        scope: "dedicated",
+        kind: "local-vm",
+        state: "stopped",
+      },
+    });
+    const started = { state: "running", providerRef: "replacement-vm", localMemoryGb: 8 };
+    staleRead(() => system.computer.update({ where, data: started }));
+    const client = createRouterClient(router, { context: { actor } });
+
+    await expect(client.bots.setComputer({ botId: bot.id, mode: "team" })).rejects.toThrow(
+      "The computer is busy; try again in a moment.",
+    );
+
+    expect(await system.computer.findUniqueOrThrow({ where })).toMatchObject(started);
+    expect(await system.bot.findUniqueOrThrow({ where: { id: bot.id } })).toMatchObject({
+      computerId: computer.id,
+      computerSwitching: false,
+    });
+  });
+
+  it("refreshes the memory totals when a bot with its own local computer is deleted", async () => {
+    const { actor, bot, computer, router, events } = await runningComputer();
+    await system.computer.update({
+      where: { id: computer.id },
+      data: {
+        scopeKey: computerScopeKey({ ...actor, mode: "dedicated", botId: bot.id }),
+        scope: "dedicated",
+        kind: "local-vm",
+        localMemoryGb: 8,
+      },
+    });
+    const publish = vi.spyOn(events, "publishSpaceChange");
+    const client = createRouterClient(router, { context: { actor } });
+
+    await client.bots.remove({ botId: bot.id });
+
+    expect(await system.computer.findUnique({ where: { id: computer.id } })).toBeNull();
+    expect(publish).toHaveBeenCalledWith(deploymentModelChangesScope, "computerUpdates");
   });
 
   it.each(["archive", "team"] as const)(

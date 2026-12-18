@@ -340,7 +340,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Switch server": "Đổi máy chủ",
 
   // Local runtime
-  "Restart local runtime?": "Khởi động lại runtime cục bộ?",
+  "Restart local runtime?": "Khởi động lại môi trường chạy cục bộ?",
   "Stop local computers first. Restarting interrupts running tasks and the local server.":
     "Hãy dừng các máy tính cục bộ trước. Khởi động lại sẽ làm gián đoạn các tác vụ đang chạy và máy chủ cục bộ.",
 };

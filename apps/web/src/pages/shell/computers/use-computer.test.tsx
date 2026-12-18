@@ -504,7 +504,7 @@ it("gives a configured local screen its 60s connect deadline instead of the defa
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1_000);
   });
-  expect(state.screenLoadError).toBe("Could not connect to the computer screen");
+  expect(state.screenLoadError).toBe("Screen not connected");
 });
 
 it("gives a reconnect read a configured local screen's 60s deadline", async () => {
@@ -527,7 +527,7 @@ it("gives a reconnect read a configured local screen's 60s deadline", async () =
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1_000);
   });
-  expect(state.screenLoadError).toBe("Could not connect to the computer screen");
+  expect(state.screenLoadError).toBe("Screen not connected");
 });
 
 const proxied = (policy: "view" | "control", token: string) =>
@@ -552,7 +552,7 @@ it("keeps a configured screen timeout with its bot across switches and the cache
   await act(async () => {
     await vi.advanceTimersByTimeAsync(SCREEN_FRAME_LOAD_TIMEOUT_MS);
   });
-  expect(state.screenLoadError).toBe("Could not connect to the computer screen");
+  expect(state.screenLoadError).toBe("Screen not connected");
 
   activeId = "bot-1";
   activeBotId.current = activeId;
@@ -570,7 +570,7 @@ it("keeps a configured screen timeout with its bot across switches and the cache
   await act(async () => {
     await vi.advanceTimersByTimeAsync(45_000);
   });
-  expect(state.screenLoadError).toBe("Could not connect to the computer screen");
+  expect(state.screenLoadError).toBe("Screen not connected");
 });
 
 it("leaves a reconnected screen showing when its hung read runs out of time", async () => {
