@@ -12,7 +12,6 @@ import {
   RemoteRequestSentError,
 } from "../mcp/remote-mcp.js";
 import { isEgressRefused } from "../network/network-address.js";
-import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import { readBodyCapped } from "../web/web-ssrf.js";
 import {
   allowPrivateHttpSecretOrigins,
@@ -329,42 +328,24 @@ export async function requestWithBotSecret(input: {
             error: "The request was sent, but its response could not be saved to that path.",
           };
     }
-    const whole = { status: response.status, ...paging, body: redacted, truncated: false };
-    if (
-      request.offset === 0 &&
-      safe.length <= request.maxChars &&
-      JSON.stringify(whole).length <= TOOL_RESULT_TEXT_LIMIT
-    )
-      return whole;
-    const rest = safe.slice(request.offset);
-    const pageOf = (length: number) => {
-      const page = sliceWellFormed(rest, length);
-      const end = request.offset + page.length;
-      const truncated = end < safe.length;
-      return {
-        status: response.status,
-        ...paging,
-        body: page,
-        offset: request.offset,
-        totalChars: safe.length,
-        truncated,
-        ...(truncated
-          ? request.method === "GET"
-            ? { nextOffset: end, note: SECRET_PAGE_READ_ON_NOTE }
-            : { note: SECRET_PAGE_GET_ONLY_NOTE }
-          : {}),
-      };
+    if (request.offset === 0 && safe.length <= request.maxChars)
+      return { status: response.status, ...paging, body: redacted, truncated: false };
+    const page = sliceWellFormed(safe.slice(request.offset), request.maxChars);
+    const end = request.offset + page.length;
+    const truncated = end < safe.length;
+    return {
+      status: response.status,
+      ...paging,
+      body: page,
+      offset: request.offset,
+      totalChars: safe.length,
+      truncated,
+      ...(truncated
+        ? request.method === "GET"
+          ? { nextOffset: end, note: SECRET_PAGE_READ_ON_NOTE }
+          : { note: SECRET_PAGE_GET_ONLY_NOTE }
+        : {}),
     };
-    // The longest page whose whole result, escapes included, the runtime passes on uncut, so
-    // nextOffset follows exactly the text the model received.
-    let low = 0;
-    let high = Math.min(request.maxChars, rest.length);
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      if (JSON.stringify(pageOf(middle)).length <= TOOL_RESULT_TEXT_LIMIT) low = middle;
-      else high = middle - 1;
-    }
-    return pageOf(low);
   } catch (error) {
     // Sent and cut off, redirected, or cancelled or timed out while out: the key may have
     // reached the site.
