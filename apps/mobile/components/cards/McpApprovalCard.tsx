@@ -90,11 +90,7 @@ export function McpApprovalCard({
   }
 
   return (
-    <ThreadCard
-      sizing="fill"
-      gap={8}
-      accessibilityLabel={t`${ph({ name: block.name })} connection`}
-    >
+    <ThreadCard gap={8} accessibilityLabel={t`${ph({ name: block.name })} connection`}>
       <View style={styles.header}>
         <PluginIcon
           name={block.name}
