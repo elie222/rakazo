@@ -112,6 +112,50 @@ function renderView(
   );
 }
 
+async function openContextMenu(element: Element, pointerType = "mouse") {
+  const event = new PointerEvent("contextmenu", {
+    bubbles: true,
+    cancelable: true,
+    button: 2,
+    pointerType,
+  });
+  await act(async () => {
+    element.dispatchEvent(event);
+  });
+  return event.defaultPrevented;
+}
+
+it.each(["user", "bot"] as const)(
+  "copies the whole %s message from a right-click",
+  async (role) => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    renderView(role, [
+      { kind: "text", text: "First line" },
+      { kind: "text", text: "Second line" },
+    ]);
+    const bubbles = container.querySelectorAll(`[data-testid="message-${role}-bubble"]`);
+    expect(await openContextMenu(bubbles[bubbles.length - 1]!)).toBe(true);
+    const copy = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent === "Copy",
+    );
+    await act(async () => copy?.click());
+    expect(writeText).toHaveBeenCalledWith("First line\nSecond line");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Copied");
+  },
+);
+
+it("keeps the native context menu for touch, links and selected text", async () => {
+  renderView("user", [{ kind: "text", text: "Read https://example.com" }]);
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
+  expect(await openContextMenu(bubble, "touch")).toBe(false);
+  expect(await openContextMenu(bubble.querySelector("a")!)).toBe(false);
+  window.getSelection()?.selectAllChildren(bubble);
+  expect(await openContextMenu(bubble)).toBe(false);
+  window.getSelection()?.removeAllRanges();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+});
+
 function renderMessage(
   blocks: ThreadMessage["blocks"],
   peerBot: PeerBot,

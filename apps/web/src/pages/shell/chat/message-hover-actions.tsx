@@ -37,13 +37,13 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
-import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useSave } from "../../../lib/query/query";
 
 import { useMessagePins } from "./message-pins";
 
 type MessageHoverActionsProps = {
+  contextMenu?: { getBoundingClientRect: () => DOMRect; close: () => void } | null;
   message: ThreadMessage;
   side: "start" | "end";
   /** Names whose message this is, when the chat names speakers. */
@@ -97,6 +97,7 @@ function PinMessageMenuItem({ message }: { message: ThreadMessage }) {
 }
 
 function MessageActions({
+  contextMenu,
   message,
   side,
   speakerName,
@@ -118,13 +119,13 @@ function MessageActions({
   // The text the last successful copy put on the clipboard: a message that changes during the
   // confirmation no longer shows as copied.
   const [copiedText, setCopiedText] = useState("");
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [triggerOpen, setTriggerOpen] = useState(false);
+  const moreOpen = triggerOpen || Boolean(contextMenu);
+  function setMoreOpen(open: boolean) {
+    setTriggerOpen(open);
+    if (!open) contextMenu?.close();
+  }
   const [reactionsOpen, setReactionsOpen] = useState(false);
-
-  // Streaming progress bubbles keep hover free for selection / stop clicks.
-  if (message.id.startsWith("progress:")) return null;
-  // A send the server has not confirmed has no stored message to act on yet.
-  if (isPendingSendMessage(message)) return null;
 
   const when = formatTimeSeparator(message.createdAt, i18n.locale || "en", {
     today: t`Today`,
@@ -219,7 +220,11 @@ function MessageActions({
               <MoreHorizontal size={15} strokeWidth={1.7} />
             )}
           </DropdownMenuTrigger>
-          <DropdownMenuContent align={side === "end" ? "start" : "end"} className="w-auto">
+          <DropdownMenuContent
+            anchor={contextMenu}
+            align={contextMenu || side === "end" ? "start" : "end"}
+            className="w-auto"
+          >
             {moreOpen ? (
               <>
                 {canMarkMessageUnread(message) && !markedUnread ? (

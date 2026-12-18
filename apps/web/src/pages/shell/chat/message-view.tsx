@@ -14,6 +14,7 @@ import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
   composerDraftKey,
+  copyableMessageText,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
@@ -23,7 +24,8 @@ import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
-import { memo, Suspense, use, useCallback, useMemo } from "react";
+import type { MouseEvent } from "react";
+import { memo, Suspense, use, useCallback, useMemo, useState } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -50,6 +52,7 @@ import {
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
 import { offerComposerText } from "../../../lib/composer/composer-draft";
+import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -260,9 +263,31 @@ export const MessageView = memo(function MessageView({
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  // All bubbles of a message share one More menu, even when its trigger is on another block.
+  const [menuPoint, setMenuPoint] = useState<DOMRect | null>(null);
+  function openMessageMenu(event: MouseEvent<HTMLDivElement>) {
+    if (
+      event.defaultPrevented ||
+      ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") ||
+      window.getSelection()?.isCollapsed === false ||
+      !(event.target instanceof Element) ||
+      !event.currentTarget.contains(event.target) ||
+      event.target.closest(
+        "a, button, input, textarea, select, [contenteditable], img, video, audio",
+      ) ||
+      !copyableMessageText(message)
+    )
+      return;
+    event.preventDefault();
+    setMenuPoint(new DOMRect(event.clientX, event.clientY));
+  }
+  // Live progress and unconfirmed sends have no stored message to act on.
   const hoverActions =
-    peerReceipt || pointPanel ? null : (
+    peerReceipt || pointPanel || isLive || isPendingSendMessage(message) ? null : (
       <MessageHoverActions
+        contextMenu={
+          menuPoint && { getBoundingClientRect: () => menuPoint, close: () => setMenuPoint(null) }
+        }
         message={message}
         side={message.role === "user" ? "start" : "end"}
         speakerName={speakerName ?? author?.name}
@@ -272,12 +297,13 @@ export const MessageView = memo(function MessageView({
         skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
         onReact={onReact}
         speech={
-          voiceReady && !isLive && canReadAloud && message.role !== "user"
+          voiceReady && canReadAloud && message.role !== "user"
             ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
             : undefined
         }
       />
     );
+  const bubbleActions = hoverActions ? { onContextMenu: openMessageMenu } : undefined;
   const messageContext = (
     <>
       {hideSenderLabel ? null : speakerName ? (
@@ -357,6 +383,7 @@ export const MessageView = memo(function MessageView({
         <div className="relative w-fit max-w-full [@media(hover:none)]:w-full">
           <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
             <div
+              {...bubbleActions}
               data-testid="message-bot-bubble"
               className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
               dir="auto"
@@ -528,6 +555,7 @@ export const MessageView = memo(function MessageView({
                 className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full"
               >
                 <div
+                  {...bubbleActions}
                   data-testid="message-bot-bubble"
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
@@ -759,6 +787,7 @@ export const MessageView = memo(function MessageView({
               >
                 {i === firstTextIndex ? pointMark : null}
                 <div
+                  {...bubbleActions}
                   data-testid="message-user-bubble"
                   data-quote-message-id={quoteMessageId}
                   className={cn(
@@ -784,6 +813,7 @@ export const MessageView = memo(function MessageView({
                 className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
               >
                 <div
+                  {...bubbleActions}
                   data-testid="message-bot-bubble"
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
