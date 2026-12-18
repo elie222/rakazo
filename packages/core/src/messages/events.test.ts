@@ -25,7 +25,6 @@ import {
   redactSecretsAfter,
   reduceLiveMessageBlocks,
   responseStreamingEnabled,
-  runFailureError,
   sanitizeJsonValue,
   sanitizeUtf16ForJson,
   splitToolHistory,
@@ -38,6 +37,7 @@ import {
   withToolHistory,
   withToolStepOutcomes,
 } from "./events.js";
+import { runFailureError } from "./run-failure.js";
 
 describe("containsSecret", () => {
   it("matches a numeric password literally without treating it as a shared location", () => {
