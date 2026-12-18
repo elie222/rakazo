@@ -74,6 +74,11 @@ export const TR_MESSAGES: Record<string, string> = {
     "Siz konuşurken ses hizmeti sağlayıcınızın {app} uygulamasının içeriğini okumasına ve uygulamayı kontrol etmesine izin verilsin mi?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Sağlayıcı sesinizi ve penceredeki metni alır. Ayrıca uygulama penceresinin tamamının görüntülerini görebilir.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Ses sağlayıcınızın bu oturumda {app} ile başlayarak geçiş yaptığınız uygulamaları okumasına ve kontrol etmesine izin verilsin mi?",
+  "Live control": "Canlı kontrol",
+  "Click the app you want to control by voice.":
+    "Sesinizle kontrol etmek istediğiniz uygulamaya tıklayın.",
   "Start live control": "Canlı kontrolü başlat",
   "Allow local computer access?": "Yerel bilgisayara erişime izin verilsin mi?",
   "Allow bots to use this computer?": "Botların bu bilgisayarı kullanmasına izin verilsin mi?",

@@ -74,6 +74,11 @@ export const DE_MESSAGES: Record<string, string> = {
     "Darf dein Sprachdienst während des Gesprächs den Inhalt von {app} lesen und die App steuern?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Der Dienst erhält deine Audiodaten und den Fenstertext und kann Bilder des gesamten App-Fensters sehen.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Darf dein Sprachanbieter in dieser Sitzung die Apps lesen und steuern, zu denen du wechselst, beginnend mit {app}?",
+  "Live control": "Live-Steuerung",
+  "Click the app you want to control by voice.":
+    "Klicke auf die App, die du per Sprache steuern möchtest.",
   "Start live control": "Live-Steuerung starten",
   "Allow local computer access?": "Zugriff auf den lokalen Computer erlauben?",
   "Allow bots to use this computer?": "Bots die Nutzung dieses Computers erlauben?",

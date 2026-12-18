@@ -79,6 +79,11 @@ export const ID_MESSAGES: Record<string, string> = {
     "Izinkan penyedia layanan suara Anda membaca isi {app} dan mengontrol aplikasi saat Anda berbicara?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Penyedia akan menerima audio Anda dan teks di jendela, serta mungkin melihat gambar seluruh jendela aplikasi.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Izinkan penyedia suara membaca dan mengontrol aplikasi yang Anda pilih selama sesi ini, dimulai dengan {app}?",
+  "Live control": "Kontrol langsung",
+  "Click the app you want to control by voice.":
+    "Klik aplikasi yang ingin Anda kendalikan dengan suara.",
   "Start live control": "Mulai kontrol langsung",
   "Allow local computer access?": "Izinkan akses komputer lokal?",
   "Allow bots to use this computer?": "Izinkan bot menggunakan komputer ini?",

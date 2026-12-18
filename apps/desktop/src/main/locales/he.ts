@@ -72,6 +72,10 @@ export const HE_MESSAGES: Record<string, string> = {
     "לאפשר לספק השירות הקולי לקרוא את התוכן של {app} ולשלוט ביישום במהלך השיחה?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "הספק יקבל את השמע שלך ואת הטקסט שבחלון, וייתכן שיוכל לראות תמונות של חלון היישום כולו.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "לאפשר לספק הקול לקרוא את תוכן היישומים שאליהם עוברים במהלך ההפעלה הזו ולשלוט בהם, החל מ־{app}?",
+  "Live control": "שליטה בזמן אמת",
+  "Click the app you want to control by voice.": "יש ללחוץ על היישום שבו רוצים לשלוט באמצעות הקול.",
   "Start live control": "התחלת שליטה בזמן אמת",
   "Allow local computer access?": "לאפשר גישה למחשב המקומי?",
   "Allow bots to use this computer?": "לאפשר לבוטים להשתמש במחשב הזה?",

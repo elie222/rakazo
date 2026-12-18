@@ -70,6 +70,10 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
     "允許語音服務供應商在你說話時讀取 {app} 的內容並控制該應用程式嗎？",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "供應商會收到你的音訊和視窗中的文字，也可能看到整個應用程式視窗的影像。",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "是否允許語音服務供應商在本次工作階段讀取及控制你切換至的應用程式，從 {app} 開始？",
+  "Live control": "即時控制",
+  "Click the app you want to control by voice.": "按一下要用語音控制的應用程式。",
   "Start live control": "開始即時控制",
   "Allow local computer access?": "要允許存取本機電腦嗎？",
   "Allow bots to use this computer?": "要允許機器人使用這台電腦嗎？",

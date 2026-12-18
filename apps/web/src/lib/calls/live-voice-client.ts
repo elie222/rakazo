@@ -6,6 +6,7 @@ import { bytesToBase64, LiveVoiceLink, voiceTiming } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { analyticsSurface } from "../platform/desktop.js";
 import { createSpaceRpc } from "../query/rpc.js";
+import { liveUtterance } from "./live-utterance.js";
 import { speechRate } from "./speech-rate-preference.js";
 
 const FAREWELL_DRAIN_MS = 4_000;
@@ -31,10 +32,12 @@ export interface LiveVoiceClient {
 
 interface LiveVoiceSessionHost {
   screen?: LiveScreenTarget;
+  transcribe?: (pcm: Uint8Array) => Promise<string | null>;
   onTextAccepted?: (text: string) => void;
   onApproval?: (action?: ScreenApproval) => void;
+  onApp?: (name: string) => void;
   onHighlight?: (label: string, window?: string) => void;
-  botId: string;
+  botId?: string;
   callId: string;
   spaceId?: string | null;
   language?: string;
@@ -47,6 +50,7 @@ interface LiveVoiceSessionHost {
     heard?: string;
     muted?: boolean;
     microphoneError?: string;
+    microphoneReady?: boolean;
     /** The connection is lost and the call is being taken back. */
     reconnecting?: boolean;
     exchange?: { role: "user" | "bot"; text: string };
@@ -61,8 +65,10 @@ interface LiveVoiceSessionHost {
 export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClient {
   return openLiveVoiceClient({
     screen: host.screen,
+    transcribe: host.transcribe,
     onTextAccepted: host.onTextAccepted,
     onApproval: host.onApproval,
+    onApp: host.onApp,
     onHighlight: host.onHighlight,
     botId: host.botId,
     callId: host.callId,
@@ -89,6 +95,9 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
         exchange: { role, text: trimmed },
       });
     },
+    onMicReady: () => {
+      if (host.isActive()) host.onUpdate({ microphoneReady: true });
+    },
     onReconnecting: (reconnecting) => {
       if (host.isActive()) host.onUpdate({ reconnecting });
     },
@@ -109,10 +118,12 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
 
 interface LiveVoiceClientOptions {
   screen?: LiveScreenTarget;
+  transcribe?: (pcm: Uint8Array) => Promise<string | null>;
   onTextAccepted?: (text: string) => void;
   onApproval?: (action?: ScreenApproval) => void;
+  onApp?: (name: string) => void;
   onHighlight?: (label: string, window?: string) => void;
-  botId: string;
+  botId?: string;
   callId: string;
   spaceId?: string | null;
   language?: string;
@@ -128,6 +139,7 @@ interface LiveVoiceClientOptions {
     farewell?: string;
     beforeReady: boolean;
   }) => void;
+  onMicReady: () => void;
   onMicError: (message: string) => void;
 }
 
@@ -213,7 +225,20 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     oscillator.stop(end);
   };
 
+  const transcribe = options.transcribe;
+  const stopCommand = /^(?:stop live control|stop controlling my computer)[.!?]*$/i;
+  const utterance = transcribe ? liveUtterance() : undefined;
+  let generation = 0;
+  let recognizing = false;
+  const waiting: Uint8Array[] = [];
+  function discardSpeech() {
+    generation++;
+    if (recognizing && !closed) options.onPhase("listening");
+    waiting.length = 0;
+    utterance?.reset();
+  }
   const stopCapture = () => {
+    discardSpeech();
     processor?.disconnect();
     sourceNode?.disconnect();
     processor = null;
@@ -295,6 +320,51 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     node.start(startAt);
   };
 
+  async function recognize(pcm: Uint8Array) {
+    if (!transcribe) return;
+    // The Mac accepts one utterance at a time. Preserve short follow-ups, but
+    // never let a stalled recognizer build up a backlog of delayed actions.
+    if (recognizing) {
+      if (waiting.length < 2) waiting.push(pcm);
+      else {
+        stopCapture();
+        options.onMicError(
+          t`Speech recognition fell behind. Restart Live to use the microphone again.`,
+        );
+      }
+      return;
+    }
+    recognizing = true;
+    const turn = ++generation;
+    link.send({ type: "recognizing", turn });
+    options.onPhase("thinking");
+    try {
+      const text = (await bestEffort("live-voice.transcribe", transcribe(pcm))) ?? null;
+      if (turn !== generation || closed || userMuted || options.isMuted()) return;
+      options.onPhase("listening");
+      if (text === null) {
+        stopCapture();
+        options.onMicError(
+          t`On-device transcription is unavailable. Check your Mac’s speech language or turn off local transcription in Live control.`,
+        );
+        return;
+      }
+      if (!text.trim() || text.length > 2000) return;
+      if (options.screen && stopCommand.test(text.trim())) {
+        teardown({});
+        return;
+      }
+      flushPlayback();
+      options.onHighlight?.("");
+      options.onCaption?.("user", text);
+      link.send({ type: "text", text, turn });
+    } finally {
+      recognizing = false;
+      const next = waiting.shift();
+      if (next && !closed && !userMuted && !options.isMuted()) void recognize(next);
+    }
+  }
+
   const startCapture = async (): Promise<boolean> => {
     if (closed || !navigator.mediaDevices?.getUserMedia) {
       options.onMicError("Microphone access is not available in this browser.");
@@ -346,14 +416,20 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         const pcm = float32ToPcm16AtTargetRate(
           input,
           audioCtx?.sampleRate ?? VOICE_LIVE_SAMPLE_RATE,
-          VOICE_LIVE_SAMPLE_RATE,
+          utterance ? 16000 : VOICE_LIVE_SAMPLE_RATE,
         );
+        if (utterance) {
+          const command = utterance.push(input, pcm);
+          if (command) void recognize(command);
+          return;
+        }
         timing?.mark("firstFrameMs");
         link.sendAudio(bytesToBase64(pcm));
       };
       sourceNode.connect(processor);
       processor.connect(silentGain);
       silentGain.connect(audioCtx.destination);
+      if (options.screen) options.onMicReady();
       return true;
     } catch {
       if (options.screen) {
@@ -440,6 +516,9 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         timing?.mark("firstAudioReceivedMs");
         schedulePlayback(msg.payload);
         return;
+      case "active_app":
+        options.onApp?.(msg.name);
+        return;
       case "highlight":
         options.onHighlight?.(msg.label, msg.window);
         return;
@@ -452,6 +531,10 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         options.onCaption?.(msg.speaker, msg.text);
         return;
       case "transcript":
+        if (options.screen && msg.speaker === "user" && stopCommand.test(msg.text.trim())) {
+          teardown({});
+          return;
+        }
         if (msg.speaker === "user" && msg.text.trim()) timing?.mark("firstTranscriptMs");
         options.onTranscript(msg.speaker, msg.text);
         return;
@@ -477,12 +560,14 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     },
     sendText(text) {
       if (ready && options.screen) {
+        discardSpeech();
         options.onHighlight?.("");
         flushPlayback();
         link.send({ type: "text", text });
       }
     },
     setMuted(next) {
+      if (next) discardSpeech();
       userMuted = next;
     },
     close() {

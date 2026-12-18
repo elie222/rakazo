@@ -75,6 +75,11 @@ export const RU_MESSAGES: Record<string, string> = {
     "Разрешить поставщику голосовых услуг читать содержимое приложения {app} и управлять им во время разговора?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Поставщик получит аудио и текст из окна и может увидеть снимки всего окна приложения.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Разрешить голосовому сервису читать содержимое приложений, на которые вы переключаетесь в этом сеансе, и управлять ими, начиная с {app}?",
+  "Live control": "Управление в реальном времени",
+  "Click the app you want to control by voice.":
+    "Нажмите на приложение, которым хотите управлять голосом.",
   "Start live control": "Начать управление в реальном времени",
   "Allow local computer access?": "Разрешить доступ к локальному компьютеру?",
   "Allow bots to use this computer?": "Разрешить ботам использовать этот компьютер?",

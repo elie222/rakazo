@@ -74,6 +74,10 @@ export const NL_MESSAGES: Record<string, string> = {
     "Mag je spraakdienst tijdens het gesprek de inhoud van {app} lezen en de app bedienen?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "De dienst ontvangt je audio en de tekst in het venster en kan afbeeldingen van het hele appvenster zien.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Mag je spraakprovider tijdens deze sessie de apps waarnaar je overschakelt lezen en bedienen, te beginnen met {app}?",
+  "Live control": "Livebediening",
+  "Click the app you want to control by voice.": "Klik op de app die je met je stem wilt bedienen.",
   "Start live control": "Livebediening starten",
   "Allow local computer access?": "Toegang tot de lokale computer toestaan?",
   "Allow bots to use this computer?": "Bots toestaan deze computer te gebruiken?",

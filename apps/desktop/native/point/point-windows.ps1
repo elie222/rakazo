@@ -242,6 +242,7 @@ public static class RakazoPoint {
       if (op == "hit") Hit(reply, Convert.ToInt32(request["x"]), Convert.ToInt32(request["y"]), ownPid);
       else if (op == "highlight") Highlight(reply, Convert.ToInt32(request["pid"]), Convert.ToString(request["label"]), Convert.ToString(request["window"]), ownPid);
       else if (op == "windows") ListWindows(reply, request, ownPid);
+      else if (op == "switchApp") SwitchApp(reply, Convert.ToString(request["name"]), ownPid);
       else if (op == "front") Front(reply, ownPid);
       else if (op == "restore") Restore(reply);
       else reply["status"] = "unsupported";
@@ -326,6 +327,29 @@ public static class RakazoPoint {
     }
   }
 
+  static void SwitchApp(Dictionary<string, object> reply, string name, int ownPid) {
+    reply["status"] = "none";
+    IntPtr target = IntPtr.Zero;
+    uint selected = 0;
+    foreach (var pair in Windows(ownPid)) {
+      uint pid;
+      GetWindowThreadProcessId(pair.Key, out pid);
+      if (pid == 0 || pid == selected) continue;
+      Dictionary<string, object> info;
+      try { info = WindowInfo(pair.Key, pid, pair.Value); }
+      catch (ArgumentException) { continue; }
+      if (!string.Equals((string)info["app"], name, StringComparison.OrdinalIgnoreCase) &&
+          !string.Equals((string)info["appId"], name, StringComparison.OrdinalIgnoreCase)) continue;
+      if (selected != 0) return;
+      selected = pid;
+      target = pair.Key;
+      reply["appId"] = info["appId"];
+      reply["app"] = info["app"];
+      reply["pid"] = info["pid"];
+    }
+    if (selected != 0 && !Locked()) Activate(reply, target);
+  }
+
   static void Front(Dictionary<string, object> reply, int ownPid) {
     IntPtr front = GetForegroundWindow();
     uint pid;
@@ -338,6 +362,10 @@ public static class RakazoPoint {
     IntPtr target = remembered;
     remembered = IntPtr.Zero;
     if (target == IntPtr.Zero || !IsWindow(target) || IsIconic(target)) { reply["status"] = "none"; return; }
+    Activate(reply, target);
+  }
+
+  static void Activate(Dictionary<string, object> reply, IntPtr target) {
     uint pid;
     uint front = GetWindowThreadProcessId(GetForegroundWindow(), out pid);
     uint own = GetCurrentThreadId();

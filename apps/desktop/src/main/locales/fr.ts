@@ -75,6 +75,11 @@ export const FR_MESSAGES: Record<string, string> = {
     "Autoriser votre fournisseur de services vocaux à lire le contenu de {app} et à contrôler l’application pendant que vous parlez ?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Il recevra votre audio et le texte de la fenêtre et pourra voir des images de toute la fenêtre de l’application.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Autoriser votre fournisseur vocal à lire et contrôler les applications que vous sélectionnez pendant cette session, à commencer par {app} ?",
+  "Live control": "Contrôle en direct",
+  "Click the app you want to control by voice.":
+    "Cliquez sur l’application que vous souhaitez contrôler à la voix.",
   "Start live control": "Démarrer le contrôle en direct",
   "Allow local computer access?": "Autoriser l’accès à l’ordinateur local ?",
   "Allow bots to use this computer?": "Autoriser les bots à utiliser cet ordinateur ?",

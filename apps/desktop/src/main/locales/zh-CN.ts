@@ -69,6 +69,10 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
     "允许语音服务提供商在你说话时读取 {app} 的内容并控制该应用吗？",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "服务提供商将收到你的音频和窗口中的文本，还可能看到整个应用窗口的图像。",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "是否允许语音服务提供商在本次会话中读取和控制你切换到的应用，从 {app} 开始？",
+  "Live control": "实时控制",
+  "Click the app you want to control by voice.": "点击要用语音控制的应用。",
   "Start live control": "开始实时控制",
   "Allow local computer access?": "允许访问本地电脑？",
   "Allow bots to use this computer?": "允许 Bot 使用这台电脑？",

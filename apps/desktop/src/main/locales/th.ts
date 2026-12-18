@@ -70,6 +70,10 @@ export const TH_MESSAGES: Record<string, string> = {
     "อนุญาตให้ผู้ให้บริการเสียงอ่านเนื้อหาและควบคุม {app} ขณะที่คุณพูดไหม",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "ผู้ให้บริการจะได้รับเสียงของคุณและข้อความในหน้าต่าง และอาจเห็นภาพของหน้าต่างแอปทั้งบาน",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "อนุญาตให้ผู้ให้บริการเสียงอ่านและควบคุมแอปที่คุณสลับไปใช้ในเซสชันนี้ โดยเริ่มจาก {app} ไหม",
+  "Live control": "ควบคุมแบบเรียลไทม์",
+  "Click the app you want to control by voice.": "คลิกแอปที่ต้องการควบคุมด้วยเสียง",
   "Start live control": "เริ่มควบคุมแบบเรียลไทม์",
   "Allow local computer access?": "อนุญาตให้เข้าถึงคอมพิวเตอร์ในเครื่องไหม",
   "Allow bots to use this computer?": "อนุญาตให้บอทใช้คอมพิวเตอร์เครื่องนี้ไหม",

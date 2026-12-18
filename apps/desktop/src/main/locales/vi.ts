@@ -73,6 +73,11 @@ export const VI_MESSAGES: Record<string, string> = {
     "Cho phép nhà cung cấp dịch vụ giọng nói đọc nội dung và điều khiển {app} trong khi bạn nói?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Nhà cung cấp sẽ nhận âm thanh của bạn và văn bản trong cửa sổ, đồng thời có thể xem hình ảnh toàn bộ cửa sổ ứng dụng.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Cho phép nhà cung cấp giọng nói đọc và điều khiển các ứng dụng bạn chuyển đến trong phiên này, bắt đầu với {app}?",
+  "Live control": "Điều khiển trực tiếp",
+  "Click the app you want to control by voice.":
+    "Nhấp vào ứng dụng bạn muốn điều khiển bằng giọng nói.",
   "Start live control": "Bắt đầu điều khiển trực tiếp",
   "Allow local computer access?": "Cho phép truy cập máy tính cục bộ?",
   "Allow bots to use this computer?": "Cho phép trợ lý dùng máy tính này?",

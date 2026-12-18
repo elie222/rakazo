@@ -27,15 +27,6 @@ export function useSettingsSearch(
       case "general":
         add(t`Account`, t`Name`, t`Email`);
         if (showServerAdmin) add(t`Server admin`, t`Set up admin`);
-        if (desktop?.pointAskSettings)
-          add(
-            t`Point and Ask`,
-            t`Point Ask`,
-            t`Keyboard shortcut`,
-            t`Live control`,
-            t`Menu bar`,
-            t`Tray`,
-          );
         add(t`Appearance`, t`Theme`, t`Dark mode`);
         add(t`Sidebar density`, t`Compact`, t`Comfortable`);
         if (desktop?.appIcon) add(t`App icon`);

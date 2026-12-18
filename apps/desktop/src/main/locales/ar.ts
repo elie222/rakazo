@@ -77,6 +77,10 @@ export const AR_MESSAGES: Record<string, string> = {
     "هل تسمح لمزوّد الخدمة الصوتية بقراءة محتوى {app} والتحكم فيه أثناء حديثك؟",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "سيتلقى المزوّد صوتك ونص النافذة، وقد يرى صورًا لنافذة التطبيق بأكملها.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "هل تسمح لمزوّد الصوت بقراءة التطبيقات التي تنتقل إليها والتحكم فيها خلال هذه الجلسة، بدءًا من {app}؟",
+  "Live control": "التحكم المباشر",
+  "Click the app you want to control by voice.": "انقر على التطبيق الذي تريد التحكم فيه بصوتك.",
   "Start live control": "بدء التحكم المباشر",
   "Allow local computer access?": "هل تسمح بالوصول إلى الحاسوب المحلي؟",
   "Allow bots to use this computer?": "هل تسمح للبوتات باستخدام هذا الحاسوب؟",

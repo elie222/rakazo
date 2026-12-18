@@ -75,6 +75,10 @@ export const JA_MESSAGES: Record<string, string> = {
     "会話中に音声サービスの提供元が {app} の内容を読み取り、操作することを許可しますか？",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "音声とウィンドウ内のテキストが提供元に送信されます。アプリのウィンドウ全体の画像も提供元に表示される場合があります。",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "このセッション中、音声プロバイダーが {app} をはじめ、切り替え先のアプリを読み取って操作することを許可しますか？",
+  "Live control": "ライブ操作",
+  "Click the app you want to control by voice.": "音声で操作したいアプリをクリックしてください。",
   "Start live control": "ライブ操作を開始",
   "Allow local computer access?": "ローカルコンピュータへのアクセスを許可しますか？",
   "Allow bots to use this computer?": "ボットにこのコンピュータの使用を許可しますか？",

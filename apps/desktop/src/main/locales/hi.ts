@@ -73,6 +73,11 @@ export const HI_MESSAGES: Record<string, string> = {
     "क्या बोलते समय अपनी वॉइस सेवा के प्रदाता को {app} का कॉन्टेंट पढ़ने और ऐप को नियंत्रित करने की अनुमति दें?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "प्रदाता को आपका ऑडियो और विंडो का टेक्स्ट मिलेगा। वह ऐप की पूरी विंडो की तस्वीरें भी देख सकता है।",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "क्या इस सत्र में आपके वॉइस प्रदाता को {app} से शुरू करके उन ऐप्स को पढ़ने और नियंत्रित करने की अनुमति दें जिन पर आप स्विच करते हैं?",
+  "Live control": "लाइव नियंत्रण",
+  "Click the app you want to control by voice.":
+    "जिस ऐप को आप आवाज़ से नियंत्रित करना चाहते हैं, उस पर क्लिक करें।",
   "Start live control": "लाइव नियंत्रण शुरू करें",
   "Allow local computer access?": "लोकल कंप्यूटर एक्सेस की अनुमति दें?",
   "Allow bots to use this computer?": "बॉट को इस कंप्यूटर का इस्तेमाल करने दें?",
