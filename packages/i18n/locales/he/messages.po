@@ -10097,6 +10097,26 @@ msgstr "בדיקה אחרונה {checkedAt}: היה שינוי"
 msgid "Last check {checkedAt}: no changes"
 msgstr "בדיקה אחרונה {checkedAt}: אין שינויים"
 
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Command"
+msgstr "שלב אחרון · פקודה"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Files"
+msgstr "שלב אחרון · קבצים"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web browsing"
+msgstr "שלב אחרון · גלישה באינטרנט"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web page request"
+msgstr "שלב אחרון · בקשת דף אינטרנט"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web search"
+msgstr "שלב אחרון · חיפוש באינטרנט"
+
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Last synced {synced}"
@@ -12858,6 +12878,10 @@ msgstr "קישור לדף"
 msgid "Page not found"
 msgstr "הדף לא נמצא"
 
+#: packages/i18n/src/chat/working-label.ts
+msgid "Page requests · {count}"
+msgstr "בקשות דפים · {count}"
+
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Page title"
@@ -13587,6 +13611,7 @@ msgid "Put your bots to work"
 msgstr "שימו את הבוטים שלכם לעבודה"
 
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
+#: packages/i18n/src/chat/working-label.ts
 msgid "Putting it together"
 msgstr "מרכיב את התשובה"
 
@@ -14870,13 +14895,9 @@ msgstr "פועל"
 msgid "Running"
 msgstr "פועל"
 
-#: apps/mobile/components/thread/thread-screen.tsx
-msgid "Running {name}…"
-msgstr "מריץ את {name}…"
-
-#: apps/web/src/pages/shell/chat/transcript.tsx
-msgid "Running {workingRoutine}…"
-msgstr "מריץ את {workingRoutine}…"
+#: packages/i18n/src/chat/working-label.ts
+msgid "Running {routine}…"
+msgstr "מריץ את {routine}…"
 
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 msgid "Running…"
@@ -17372,11 +17393,10 @@ msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "חשיבה: {thinkingLabel} ({name})"
 
 #: apps/mobile/components/calls/floating-call.ios.tsx
-#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
-#: apps/web/src/pages/shell/chat/transcript.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
+#: packages/i18n/src/chat/working-label.ts
 msgid "Thinking…"
 msgstr "חושב…"
 
@@ -18979,6 +18999,10 @@ msgstr "הער"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Wallet"
 msgstr "ארנק"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Web searches · {count}"
+msgstr "חיפושים באינטרנט · {count}"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Web, desktop and mobile"

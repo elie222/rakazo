@@ -10091,6 +10091,26 @@ msgstr "ตรวจสอบล่าสุด {checkedAt}: มีการเ�
 msgid "Last check {checkedAt}: no changes"
 msgstr "ตรวจสอบล่าสุด {checkedAt}: ไม่มีการเปลี่ยนแปลง"
 
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Command"
+msgstr "ขั้นตอนล่าสุด · คำสั่ง"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Files"
+msgstr "ขั้นตอนล่าสุด · ไฟล์"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web browsing"
+msgstr "ขั้นตอนล่าสุด · การเรียกดูเว็บ"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web page request"
+msgstr "ขั้นตอนล่าสุด · คำขอหน้าเว็บ"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web search"
+msgstr "ขั้นตอนล่าสุด · การค้นหาเว็บ"
+
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Last synced {synced}"
@@ -12852,6 +12872,10 @@ msgstr "ลิงก์เพจ"
 msgid "Page not found"
 msgstr "ไม่พบหน้า"
 
+#: packages/i18n/src/chat/working-label.ts
+msgid "Page requests · {count}"
+msgstr "คำขอหน้าเว็บ · {count}"
+
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Page title"
@@ -13581,6 +13605,7 @@ msgid "Put your bots to work"
 msgstr "ปล่อยบอทให้ทำงาน"
 
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
+#: packages/i18n/src/chat/working-label.ts
 msgid "Putting it together"
 msgstr "กำลังเรียบเรียงคำตอบ"
 
@@ -14864,13 +14889,9 @@ msgstr "กำลังรัน"
 msgid "Running"
 msgstr "กำลังรัน"
 
-#: apps/mobile/components/thread/thread-screen.tsx
-msgid "Running {name}…"
-msgstr "กำลังรัน {name}…"
-
-#: apps/web/src/pages/shell/chat/transcript.tsx
-msgid "Running {workingRoutine}…"
-msgstr "กำลังรัน {workingRoutine}…"
+#: packages/i18n/src/chat/working-label.ts
+msgid "Running {routine}…"
+msgstr "กำลังรัน {routine}…"
 
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 msgid "Running…"
@@ -17366,11 +17387,10 @@ msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "การคิด: {thinkingLabel} ({name})"
 
 #: apps/mobile/components/calls/floating-call.ios.tsx
-#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
-#: apps/web/src/pages/shell/chat/transcript.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
+#: packages/i18n/src/chat/working-label.ts
 msgid "Thinking…"
 msgstr "กำลังคิด…"
 
@@ -18973,6 +18993,10 @@ msgstr "ปลุก"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Wallet"
 msgstr "กระเป๋าเงิน"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Web searches · {count}"
+msgstr "การค้นหาเว็บ · {count}"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Web, desktop and mobile"
