@@ -122,8 +122,7 @@ export const memoryTools: ConnectorTool[] = [
         text: { type: "string", description: "The body." },
         markdown: {
           type: "boolean",
-          description:
-            "Send text formatted as Markdown, for tables, lists and links. Images are not shown.",
+          description: "Render Markdown in text. No images.",
         },
         inReplyTo: { type: "string", description: "The id of an email in your inbox to answer." },
       },

@@ -459,7 +459,7 @@
     "d3-dsv": "3.0.2",
     "dotenv": "17.4.2",
     "fflate": "0.8.3",
-    "hast-util-to-html": "9.0.5",
+    "hast-util-to-html": "9.0.7",
     "hast-util-to-text": "4.0.5",
     "json5": "2.2.3",
     "mdast-util-to-hast": "13.2.2",

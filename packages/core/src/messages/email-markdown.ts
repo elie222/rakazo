@@ -81,20 +81,14 @@ function contentLength(nodes: readonly RootContent[]): number {
   return length;
 }
 
-/**
- * The HTML part of an email whose text is Markdown, drawn as the chat draws a bot's message.
- * Raw HTML, images and links other than web and mailto addresses stay out, so the email shows
- * only what its plain-text part says. `redact` sees every decoded value, since a character
- * reference spells out what the text itself does not; `visibleText` is what a reader sees, so
- * the caller can check a value that formatting splits across elements. Undefined past
- * `maxChars` of content, measured before anything is copied out.
- */
+/** Check expanded content before copying it, then redact values decoded by Markdown. */
 export function emailHtmlFromMarkdown(
   markdown: string,
   { redact, maxChars }: { redact: Redact; maxChars: number },
 ): { html: string; visibleText: string } | undefined {
-  const mdast = markdownParser.runSync(markdownParser.parse(markdown));
-  const root = toHast(mdast as Parameters<typeof toHast>[0]) as Root;
+  const mdast = markdownParser.parse(markdown);
+  markdownParser.runSync(mdast);
+  const root = toHast(mdast) as Root;
   if (contentLength(root.children) > maxChars) return undefined;
   const safe: Root = { type: "root", children: emailSafe(root.children, redact) };
   return {
