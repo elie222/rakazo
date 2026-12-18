@@ -7,7 +7,7 @@ import type {
   McpSourcePreset,
 } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED, mcpServerConnection } from "@rakazo/contracts";
-import type { connectedAppMarks } from "@rakazo/core";
+import type { CatalogMcpServer, connectedAppMarks } from "@rakazo/core";
 import {
   addedMcpEndpoints,
   CONNECTION_CATALOG_PAGE_SIZE,
@@ -70,16 +70,19 @@ export function PluginsOverlay({
   onConnectedAppsChange,
   onClose,
   onOpenMcp,
+  renderMcpForm,
   onOpenMessaging,
   activeBotId,
 }: {
   onConnectedAppsChange?: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onClose: () => void;
   onOpenMcp?: () => void;
+  renderMcpForm?: (catalog: CatalogMcpServer | undefined, onBack: () => void) => React.ReactNode;
   onOpenMessaging?: () => void;
   activeBotId?: string;
 }) {
   const { t } = useLingui();
+  const [addingMcp, setAddingMcp] = useState<{ catalog?: CatalogMcpServer }>();
   const [confirmingSource, setConfirmingSource] = useState<string | null>(null);
   const client = useSpaceRpc();
   const boundSpaceId = useBoundSpaceId();
@@ -281,14 +284,23 @@ export function PluginsOverlay({
     if (pending === "install-source") setPending(null);
   }
 
+  function openCatalogServer(server: CatalogMcpServer) {
+    if (addedMcpEndpoints(sources, mcpServers).has(server.source)) openAddView("manage");
+    else setAddingMcp({ catalog: server });
+  }
+
   function beginCatalogSurface(
     result: IntegrationCatalogResult,
     surface: IntegrationCatalogSurface,
   ) {
     if (!surface.source || (surface.kind !== "mcp" && surface.kind !== "openapi")) return;
+    if (surface.kind === "mcp") {
+      openCatalogServer({ name: result.name, source: surface.source, auth: surface.auth });
+      return;
+    }
     setSourceBack("domain");
     setView("source");
-    sourceForm.startFromCatalog(surface.kind, result.name, surface.source, surface.auth);
+    sourceForm.startFromCatalog(result.name, surface.source, surface.auth);
     setSourceError(null);
     setOauthError(null);
     sourceAction.current += 1;
@@ -296,17 +308,8 @@ export function PluginsOverlay({
   }
 
   async function installSource() {
-    const {
-      sourceKind,
-      sourcePreset,
-      sourceName,
-      sourceUrl,
-      credential,
-      authType,
-      authName,
-      oauthClientId,
-      oauthClientSecret,
-    } = sourceForm;
+    const { sourceKind, sourcePreset, sourceName, sourceUrl, credential, authType, authName } =
+      sourceForm;
     if (!sourceKind) return;
     const name =
       sourceName.trim() ||
@@ -320,17 +323,7 @@ export function PluginsOverlay({
     try {
       // OAuth is the MCP server itself signing in, so it is saved first and then authorized.
       if (sourceKind === "mcp" && authType === "oauth") {
-        const trimmedClientId = oauthClientId.trim();
-        const oauthClient = trimmedClientId
-          ? {
-              clientId: trimmedClientId,
-              ...(oauthClientSecret ? { clientSecret: oauthClientSecret } : {}),
-            }
-          : undefined;
-        const server = await client.mcp.servers.create({
-          ...customMcpServerInput(name, sourceUrl),
-          ...(oauthClient ? { oauthClient } : {}),
-        });
+        const server = await client.mcp.servers.create(customMcpServerInput(name, sourceUrl));
         savedForOauth = true;
         if (action !== sourceAction.current) {
           await refresh().catch(() => undefined);
@@ -338,9 +331,6 @@ export function PluginsOverlay({
         }
         setPending(null);
         sourceForm.setCredential("");
-        sourceForm.setOauthClientId("");
-        sourceForm.setOauthClientSecret("");
-        sourceForm.setOauthClientOpen(false);
         sourceForm.setSourceKind(null);
         setView("manage");
         await refresh().catch(() => undefined);
@@ -437,6 +427,8 @@ export function PluginsOverlay({
     setView(sourceBack);
   }
 
+  if (addingMcp && renderMcpForm)
+    return renderMcpForm(addingMcp.catalog, () => setAddingMcp(undefined));
   return (
     <Dialog
       open
@@ -497,7 +489,7 @@ export function PluginsOverlay({
                 onSource={beginSource}
                 onBrowseMcp={() => openAddView("browseMcp")}
                 onDomainSearch={catalogFeedEnabled ? () => openAddView("domain") : undefined}
-                onOpenMcp={onOpenMcp}
+                onAddMcp={() => setAddingMcp({})}
               />
             </div>
           ) : null}
@@ -677,15 +669,7 @@ export function PluginsOverlay({
                 title={<Trans>Browse MCP servers</Trans>}
                 onBack={() => setView("browse")}
               />
-              <IntegrationSetup
-                botId={activeBotId}
-                onDone={() => {
-                  setView("manage");
-                  void refresh().catch((err: unknown) =>
-                    setCatalogError(errorText(err, t`Could not load integrations`)),
-                  );
-                }}
-              />
+              <IntegrationSetup onPick={openCatalogServer} />
             </div>
           ) : (
             <PluginBrowse
@@ -696,14 +680,7 @@ export function PluginsOverlay({
               publicTerm={publicTerm}
               onSearchPublic={setPublicTerm}
               onOpenPreset={(preset) => beginSource("mcp", preset)}
-              onOpenMcp={(server) => {
-                if (addedMcpEndpoints(sources, mcpServers).has(server.source)) {
-                  openAddView("manage");
-                  return;
-                }
-                beginSource("mcp");
-                sourceForm.startFromCatalog("mcp", server.name, server.source, server.auth);
-              }}
+              onOpenMcp={openCatalogServer}
             />
           )}
         </div>

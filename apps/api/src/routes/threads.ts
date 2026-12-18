@@ -40,6 +40,7 @@ import {
 import { bestEffort } from "@rakazo/logging";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed, teachingHoldsChat } from "../bots/taught-skills.js";
+import { createReplyPage } from "../content/reply-page.js";
 import {
   createRoutineTestRun,
   manualRoutineInstructions,
@@ -209,6 +210,7 @@ export function threadsRoutes(ctx: RouterContext) {
         runId: input.runId,
         messageId: input.messageId,
         answeredByUserId: actor.userId,
+        approvalEffectId: input.approvalEffectId,
         answer: input.answer,
         clientNonce: input.clientNonce,
         fields: input.fields,
@@ -258,6 +260,10 @@ export function threadsRoutes(ctx: RouterContext) {
           includeArchived: true,
         });
         return listMessagePins(deps.prisma, threadId);
+      }),
+      createReplyPage: authed.threads.createReplyPage.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return createReplyPage(deps, context.actor, threadId, input.messageId);
       }),
       setPin: authed.threads.setPin.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);

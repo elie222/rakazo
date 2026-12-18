@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   create: vi.fn(),
   createForBots: vi.fn(),
+  createInSpaces: vi.fn(),
   createForOrganization: vi.fn(),
   test: vi.fn(),
   tools: vi.fn(),
@@ -29,15 +30,8 @@ const api = vi.hoisted(() => ({
   mcp: { servers: mocks, assignments: { all: access.all }, oauth: { disconnect: vi.fn() } },
   bots: { list: access.bots },
   me: vi.fn(),
+  spaces: { list: vi.fn() },
 }));
-// One space, so no "Available in" choice appears.
-vi.mock("../../components/integrations/space-availability", () => ({
-  AvailabilityControl: () => null,
-  AvailabilityLabel: () => null,
-  reachesOtherSpaces: () => false,
-  useOwnSpaces: () => [],
-}));
-
 const organizations = vi.hoisted(() => ({
   current: {
     organizations: [] as Array<{
@@ -93,6 +87,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "DropdownMenuSeparator",
       "Field",
       "FieldError",
+      "FieldDescription",
       "FieldGroup",
       "FieldLabel",
       "FieldTitle",
@@ -227,6 +222,7 @@ beforeEach(() => {
   mocks.agents.mockReset();
   access.bots.mockReset().mockResolvedValue([]);
   organizations.current = { organizations: [], activeOrganizationId: null };
+  api.spaces.list.mockReset().mockResolvedValue({ spaces: [] });
   api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
 });
 
@@ -1098,6 +1094,54 @@ it("keeps Save off while a stored header is renamed without a new value", async 
     expect(saveButton()?.disabled).toBe(true);
     await act(async () => type("Header value", "new"));
     expect(saveButton()?.disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("opens a directory result for the active bot and saves its space selection atomically", async () => {
+  const created = server("catalog");
+  mocks.list.mockReset().mockResolvedValue([server("existing")]);
+  mocks.createInSpaces.mockReset().mockResolvedValue(created);
+  mocks.test.mockReset().mockResolvedValue(created);
+  access.bots.mockResolvedValue([{ id: "bot_1", name: "Ada", color: "#F97316" }]);
+  api.spaces.list.mockResolvedValue({
+    spaces: [
+      { id: "space_1", name: "Work" },
+      { id: "space_2", name: "Home" },
+    ],
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (text: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === text);
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <McpServersOverlay
+            onClose={() => {}}
+            stdioEnabled={false}
+            startAdding={{
+              botId: "bot_1",
+              onBack: () => {},
+              catalog: { name: "Tracker", source: "https://tracker.example.test/mcp", auth: null },
+            }}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(() => expect(button("Home")).toBeDefined());
+    await act(async () => button("Home")!.click());
+    await act(async () => button("Add server")!.click());
+    expect(mocks.createInSpaces).toHaveBeenCalledWith({
+      config: expect.objectContaining({
+        name: "Tracker",
+        endpoint: "https://tracker.example.test/mcp",
+      }),
+      access: { allBots: false, botIds: ["bot_1"] },
+      spaceIds: ["space_1"],
+    });
   } finally {
     await act(async () => root.unmount());
   }

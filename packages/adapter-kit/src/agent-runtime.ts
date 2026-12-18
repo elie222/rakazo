@@ -191,6 +191,8 @@ export interface AgentRunRequest {
   verbatimMcpServers?: { ids: readonly string[]; slugs: readonly string[] };
   /** Exclusive workflow cost bucket; retrieval tool turns are detected for answer calls. */
   usageOperationKind?: UsageOperationKind;
+  /** Distinguishes user turns from automatic work in cache measurements. */
+  userTriggered?: boolean;
   botId: string;
   threadId: string;
   runId: string;
@@ -437,6 +439,7 @@ export type AgentRuntimeEvent =
       executionId?: string;
       text: string;
       detail?: string;
+      detailMarkdown?: true;
       actions?: Array<{ id: string; label: string }>;
     }
   | { type: "takeover"; reason: string; executionId?: string }

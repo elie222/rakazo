@@ -7,10 +7,11 @@ import {
   useLinkFavicon,
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
+import { productIllustration } from "@rakazo/chat-ui/product-art";
 import type { ProductItem } from "@rakazo/contracts";
 import {
-  productBuyTarget,
   productLinkHref,
+  productListingTarget,
   productPhotos,
   productRestockCard,
   productStoreName,
@@ -111,6 +112,7 @@ export function ProductsBlockView({
             <ProductCard
               key={`${item.title}-${index}`}
               item={item}
+              index={index}
               width={cardWidth}
               actionProps={actionProps}
               onNotifyRestock={onNotifyRestock}
@@ -146,6 +148,7 @@ export function ProductsBlockView({
 
 function ProductCard({
   item,
+  index,
   width,
   actionProps,
   onNotifyRestock,
@@ -157,6 +160,7 @@ function ProductCard({
   inCart,
   onCart,
 }: {
+  index: number;
   item: ProductItem;
   width: number;
   actionProps: MessageActionProps;
@@ -173,10 +177,11 @@ function ProductCard({
   const { t } = useLingui();
   const open = useNativeLinkConfirm();
   const order = productLinkHref(item.orderHref);
-  const buy = productBuyTarget(item) ? onBuy : undefined;
+  const buy = productListingTarget(item) ? onBuy : undefined;
   // Swiping between a product's photos would fight the swipe between products, so the card shows
   // the first photo that loads.
   const photo = productPhotos(item).find(loads);
+  const booking = item.isHotel && Boolean(buy);
   const stock = productRestockCard(item);
   const badge = stock.outOfStockBadge ? t`Out of stock` : item.badge;
   const notify = stock.watchUrl ? onNotifyRestock : undefined;
@@ -188,6 +193,7 @@ function ProductCard({
         <View
           style={[
             styles.photo,
+            (item.isHotel || !item.images.length) && styles.cover,
             { height: Math.round(width * 0.55) },
             { backgroundColor: photo ? tokens.faviconPlate : tokens.muted },
           ]}
@@ -196,9 +202,16 @@ function ProductCard({
             <Image
               key={photo}
               source={{ uri: photo }}
-              resizeMode="contain"
+              resizeMode={item.isHotel ? "cover" : "contain"}
               accessibilityIgnoresInvertColors
               onError={() => onFail(photo)}
+              style={styles.photoImage}
+            />
+          ) : item.isHotel || !item.images.length ? (
+            <Image
+              source={productIllustration(item.isHotel, index)}
+              accessible={false}
+              resizeMode="cover"
               style={styles.photoImage}
             />
           ) : (
@@ -211,21 +224,27 @@ function ProductCard({
           )}
         </View>
         <View style={styles.details}>
-          <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
-            {item.title}
-          </Text>
+          <View style={styles.headline}>
+            <Text
+              numberOfLines={item.isHotel ? 2 : 1}
+              style={[styles.title, styles.shrink, { color: tokens.foreground }]}
+            >
+              {item.title}
+            </Text>
+            {item.isHotel && <ProductMeta item={item} tokens={tokens} />}
+          </View>
           {item.variant && (
             <Text numberOfLines={1} style={[styles.detail, { color: tokens.mutedForeground }]}>
               {item.variant}
             </Text>
           )}
-          <ProductMeta item={item} tokens={tokens} />
-          {item.price && (
+          {!item.isHotel && <ProductMeta item={item} tokens={tokens} />}
+          {!booking && item.price && (
             <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
               {item.price}
             </Text>
           )}
-          {productStoreName(item) && (
+          {!item.isHotel && productStoreName(item) && (
             <View style={styles.store}>
               <StoreMark item={item} size={20} radius={6} tokens={tokens} />
               <Text
@@ -251,15 +270,25 @@ function ProductCard({
       ) : (
         buy && (
           <View style={styles.actions}>
+            {booking && item.price && (
+              <Text style={[styles.title, styles.rate, { color: tokens.foreground }]}>
+                {item.price}
+              </Text>
+            )}
             <NativeActionButton
-              label={t`Buy`}
-              accessibilityLabel={t`Buy ${ph({ title: item.title })}`}
-              prominence="secondary"
+              label={item.isHotel ? t`Book` : t`Buy`}
+              accessibilityLabel={
+                item.isHotel
+                  ? t`Book ${ph({ title: item.title })}`
+                  : t`Buy ${ph({ title: item.title })}`
+              }
+              prominence={item.isHotel ? "primary" : "secondary"}
+              fill={false}
               size="compact"
               disabled={buyDisabled}
               onPress={() => buy(item)}
             />
-            {inCart !== undefined && (
+            {inCart !== undefined && !item.isHotel && (
               <NativeActionButton
                 label={inCart ? t`In cart` : t`Add to cart`}
                 accessibilityLabel={
@@ -397,7 +426,10 @@ const styles = StyleSheet.create({
   card: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   link: { flexGrow: 1 },
   action: { alignSelf: "flex-start", marginHorizontal: 16, marginBottom: 16 },
+  headline: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  rate: { flex: 1 },
   actions: {
+    alignItems: "center",
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
@@ -405,6 +437,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   photo: { alignItems: "center", justifyContent: "center", padding: 12 },
+  cover: { padding: 0 },
   photoImage: { width: "100%", height: "100%" },
   badge: {
     ...typeScale.caption,

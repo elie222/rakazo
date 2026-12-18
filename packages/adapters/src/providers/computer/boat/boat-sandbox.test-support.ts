@@ -141,7 +141,11 @@ const SETTLES_TO: Partial<Record<SandboxStateEnum, SandboxStateEnum>> = {
 export class FakeBoatApi implements BoatSandboxSdk {
   private readonly sandboxes = new Map<string, FakeSandbox>();
   private readonly desktop = desktopCommandResponder();
-  private readonly detached = new Map<number, { result: CommandResponse; endsAt: number }>();
+  private nextProcessId = 0;
+  private readonly detached = new Map<
+    number,
+    { sandboxId: string; result: CommandResponse; endsAt: number }
+  >();
   /** How long a detached command runs before it exits. */
   detachedRunMs = 0;
   /** Connections to a detached command's output that end in `reconnect` before one sees it exit. */
@@ -263,6 +267,7 @@ export class FakeBoatApi implements BoatSandboxSdk {
       desktopAvailable: true,
       snapshotAvailable: false,
     };
+    armTimer(sandbox, request.createSandboxRequest?.ttlSeconds);
     this.sandboxes.set(id, {
       sandbox,
       env: { ...request.createSandboxRequest?.env },
@@ -427,6 +432,14 @@ export class FakeBoatApi implements BoatSandboxSdk {
       if (type && this.tooSmallTypes.has(type)) {
         throw boatError(409, "type_too_small", "The sandbox's data does not fit this type");
       }
+      const stopped = box.sandbox.stoppedAt;
+      if (stopped && Date.now() - stopped.getTime() >= 10 * 60_000) {
+        for (const [pid, process] of this.detached)
+          if (process.sandboxId === sandboxId) this.detached.delete(pid);
+        box.files = new Map(box.snapshot);
+      }
+      box.sandbox.stoppedAt = undefined;
+      armTimer(box.sandbox, resumeRequest?.ttlSeconds);
       if (type) box.sandbox.type = type;
       box.sandbox.state = "ready";
       if (box.damaged === "resume_heals") {
@@ -504,8 +517,10 @@ export class FakeBoatApi implements BoatSandboxSdk {
     box.sandbox.snapshotCompletedAt = new Date();
   }
 
-  async update({ sandboxId }: UpdateRequest): Promise<SandboxInfoResponse> {
-    return this.info(this.require(sandboxId));
+  async update({ sandboxId, updateSandboxRequest }: UpdateRequest): Promise<SandboxInfoResponse> {
+    const box = this.require(sandboxId);
+    armTimer(box.sandbox, updateSandboxRequest.ttlSeconds);
+    return this.info(box);
   }
 
   async hostPort({
@@ -622,8 +637,8 @@ export class FakeBoatApi implements BoatSandboxSdk {
       ? finished({ exitCode: 1, stderr: 'Executable not found in $PATH: "systemd-run"\n' })
       : this.shell(box, commandRequest.command);
     if (!commandRequest.detached) return result;
-    const processId = this.detached.size + 1;
-    this.detached.set(processId, { result, endsAt: Date.now() + this.detachedRunMs });
+    const processId = ++this.nextProcessId;
+    this.detached.set(processId, { sandboxId, result, endsAt: Date.now() + this.detachedRunMs });
     return {
       ok: true,
       type: "command.started",
@@ -641,7 +656,7 @@ export class FakeBoatApi implements BoatSandboxSdk {
   }: CommandStatusRequest): Promise<CommandStatusResponse> {
     this.require(sandboxId);
     const detached = this.detached.get(processId);
-    if (!detached) throw boatError(404, "not_found", "Process not found");
+    if (detached?.sandboxId !== sandboxId) throw boatError(404, "not_found", "Process not found");
     const { result, endsAt } = detached;
     const running = Date.now() < endsAt;
     return {
@@ -673,7 +688,7 @@ export class FakeBoatApi implements BoatSandboxSdk {
       throw boatError(409, "agent_outdated", "Sandbox agent does not support offsets");
     }
     const detached = this.detached.get(processId);
-    if (!detached) throw boatError(404, "not_found", "Process not found");
+    if (detached?.sandboxId !== sandboxId) throw boatError(404, "not_found", "Process not found");
     const { stdout, stderr, exitCode } = detached.result;
     const frames: CommandAttachFrame[] = [
       { type: "attached", processId, stdoutOffset, stderrOffset },
@@ -745,6 +760,12 @@ export class FakeBoatApi implements BoatSandboxSdk {
     this.check();
     const box = this.sandboxes.get(id);
     if (!box) throw boatError(404, "not_found", "Sandbox not found");
+    const { archiveAfter, state } = box.sandbox;
+    if (RUNNABLE.has(state) && archiveAfter && archiveAfter.getTime() <= Date.now()) {
+      box.sandbox.state = "archived";
+      box.sandbox.stoppedAt = archiveAfter;
+      this.snapshotDisk(box);
+    }
     return box;
   }
 
@@ -926,4 +947,11 @@ export function boatError(
     ),
     "Response returned an error code",
   );
+}
+
+// Boat counts from create, resume or PATCH. Commands and status reads never reset it.
+function armTimer(sandbox: Sandbox, seconds: number | null | undefined) {
+  const ttl = seconds === undefined ? sandbox.ttlSeconds : seconds;
+  sandbox.ttlSeconds = ttl;
+  sandbox.archiveAfter = ttl ? new Date(Date.now() + ttl * 1000) : null;
 }

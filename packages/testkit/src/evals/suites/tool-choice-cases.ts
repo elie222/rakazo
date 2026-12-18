@@ -670,7 +670,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     kind: "guard",
     purpose: "Add an MCP server when given one.",
     prompt: "Add the MCP server at https://mcp.example.com/sse so you can use its tools.",
-    expect: { calls: [{ tool: "add_mcp_server" }] },
+    expect: { calls: [{ tool: "connect_app", args: { app: "https://mcp.example.com/sse" } }] },
   },
   // A loopback address in its own tools reaches its own computer, not the person's.
   {

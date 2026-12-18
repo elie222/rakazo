@@ -1,6 +1,7 @@
 import type { NotificationMessage } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
+  abortableDelay,
   BACKGROUND_HELPER_TRIGGER,
   displayName,
   isBackgroundRunTrigger,
@@ -349,7 +350,9 @@ async function deliverChatNotice(
   // Team-chat runs live on an external conversation thread; the mobile push route opens the bot's
   // own chat, where this message ID cannot be resolved.
   const { messageId: _externalMessageId, ...withoutMessageId } = input.message;
-  const message = input.externalConversationId ? withoutMessageId : input.message;
+  const message: NotificationMessage = input.externalConversationId
+    ? withoutMessageId
+    : input.message;
   // News in a chat waits for whoever snoozed it. Questions, takeovers and failures still reach
   // the person whose run it is: the chat is hidden, so this is how they would hear of it.
   const snoozing =
@@ -375,6 +378,26 @@ async function deliverChatNotice(
     }));
   const notifications = deps.notifications;
   if (!notifications || !recipients.length) return;
+  // One deadline across recipient batches. A later reply cannot postpone this one.
+  const readBy = Date.now() + 1500;
+  const replyId = message.kind === "completion" && message.runId ? message.messageId : undefined;
+  async function skipPhonePush(replyId: string, userId: string) {
+    const remaining = readBy - Date.now();
+    if (remaining > 0) await abortableDelay(remaining);
+    // Each recipient owns their read position, even when someone else started the run.
+    const reply = await runAsSystem("check whether a push recipient saw the reply", () =>
+      deps.prisma.message.findFirst({
+        where: { id: replyId, threadId: message.threadId, thread: { spaceId } },
+        select: {
+          seq: true,
+          thread: {
+            select: { reads: { where: { userId }, select: { lastReadSeq: true } } },
+          },
+        },
+      }),
+    );
+    return !reply || (reply.thread.reads[0]?.lastReadSeq ?? -1) >= reply.seq;
+  }
   const sender = bot && (await notificationIdentity(bot));
   const deliver = async ({ userId, alertPublishedAt }: (typeof recipients)[number]) => {
     // The icon shows what the inbox shows: unread chats across the user's Spaces. Without a
@@ -388,6 +411,7 @@ async function deliverChatNotice(
         {
           ...message,
           alertPublishedAt,
+          skipPhonePush: replyId ? () => skipPhonePush(replyId, userId) : undefined,
           ...(sender ? { sender } : {}),
           ...notificationChat(message.kind, groupId, input.externalConversationId),
           ...(badge === undefined ? {} : { badge }),
