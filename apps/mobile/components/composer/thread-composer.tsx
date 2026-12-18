@@ -66,8 +66,9 @@ type NativeEdit = {
 };
 
 export type ThreadComposerHandle = {
+  dictationPending: boolean;
   focus: () => void;
-  snapshot: () => ComposerSnapshot;
+  snapshot: (appendReply?: string) => ComposerSnapshot;
   reset: () => void;
   insert: (text: string) => void;
   /** A page's reply, added on the same line as the web composer does. */
@@ -242,16 +243,24 @@ export function ThreadComposer({
       flushDraftSave();
     };
   }, []);
+  function withReply(text: string) {
+    const current = draftRef.current.trimEnd();
+    return current ? `${current} ${text}` : text;
+  }
   useImperativeHandle(ref, () => ({
+    dictationPending: recording || sendAfterDictation,
     focus: () => inputRef.current?.focus(),
-    snapshot: () => ({
-      promptText: serializeComposerPrompt(draft, selectedSkills),
-      mentions: composerMentionsForPrompt(draft, selectedSkills, mentionBindings),
-      skills: selectedSkills,
-      replyTargetId,
-      replyQuotes,
-      attachmentIds,
-    }),
+    snapshot: (appendReply) => {
+      const text = appendReply === undefined ? draftRef.current : withReply(appendReply);
+      return {
+        promptText: serializeComposerPrompt(text, selectedSkills),
+        mentions: composerMentionsForPrompt(text, selectedSkills, bindingsRef.current),
+        skills: selectedSkills,
+        replyTargetId,
+        replyQuotes,
+        attachmentIds,
+      };
+    },
     reset: () => {
       dictation.cancel();
       // Empty the native field as well. It measures its height from the text it last reported,
@@ -283,8 +292,7 @@ export function ThreadComposer({
     addReply: (text) => {
       setSlashQuery(null);
       setMentionQuery(null);
-      const current = draftRef.current;
-      draftRef.current = current.trim() ? `${current.trimEnd()} ${text}` : text;
+      draftRef.current = withReply(text);
       setDraft(draftRef.current);
       // Typing continues after the reply, not where the caret was left earlier.
       const end = draftRef.current.length;

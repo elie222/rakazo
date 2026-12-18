@@ -1,7 +1,16 @@
-import type { ProductItem } from "@rakazo/contracts";
+import type { MessageBlock, ProductItem } from "@rakazo/contracts";
 import { isRoutineWatchHttpsUrl, ProductsBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { stripDirectionalControls } from "./text-safety.js";
+
+export function messageProductItems(blocks: readonly MessageBlock[]): ProductItem[] {
+  return blocks.flatMap((block) => (block.kind === "products" ? block.items : []));
+}
+
+/** Cart positions count every product in the message, including those in preceding blocks. */
+export function productOffset(blocks: readonly MessageBlock[], blockIndex: number) {
+  return messageProductItems(blocks.slice(0, blockIndex)).length;
+}
 
 /**
  * A product field as text-only readers show it: one line, directional controls dropped. Joiners

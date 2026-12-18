@@ -17,7 +17,14 @@ import {
 } from "@rakazo/core";
 import { Badge, Button, buttonVariants } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
-import { BellIcon, ChevronLeftIcon, ChevronRightIcon, ImageIcon } from "lucide-react";
+import {
+  BellIcon,
+  Check,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ImageIcon,
+  ShoppingCart,
+} from "lucide-react";
 import type { ReactNode, RefObject, UIEvent } from "react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -27,13 +34,21 @@ type RowEdges = { start: boolean; end: boolean; rtl: boolean };
 export function ProductsBlockView({
   items,
   onBuy,
+  onBuyFromCart,
   onNotifyRestock,
+  inCart,
+  onCart,
 }: {
   items: readonly ProductItem[];
   /** Offers to buy an item; absent where the reader cannot write in the chat. */
   onBuy?: (item: ProductItem) => void;
+  onBuyFromCart?: (index: number) => void;
   /** Offers to watch a sold-out item; absent where the reader cannot write in the chat. */
   onNotifyRestock?: (item: ProductItem) => void;
+  /** Whether the item at this position is in the chat's cart. */
+  inCart?: (index: number) => boolean;
+  /** Adds or removes the item at this position; absent where the cart cannot change now. */
+  onCart?: (index: number, inCart: boolean) => void;
 }) {
   const { t } = useLingui();
   const container = useRef<HTMLDivElement>(null);
@@ -100,7 +115,11 @@ export function ProductsBlockView({
               item={item}
               loads={loads}
               onBuy={onBuy}
+              onBuyFromCart={onBuyFromCart && (() => onBuyFromCart(index))}
               onNotifyRestock={onNotifyRestock}
+              inCart={inCart?.(index) ?? false}
+              onCart={onCart && ((next) => onCart(index, next))}
+              showsCart={Boolean(inCart)}
             />
           ))}
         </ul>
@@ -174,12 +193,20 @@ function ProductCard({
   item,
   loads,
   onBuy,
+  onBuyFromCart,
   onNotifyRestock,
+  inCart,
+  onCart,
+  showsCart,
 }: {
   item: ProductItem;
   loads: (src: string) => boolean;
   onBuy?: (item: ProductItem) => void;
+  onBuyFromCart?: () => void;
   onNotifyRestock?: (item: ProductItem) => void;
+  inCart: boolean;
+  onCart?: (inCart: boolean) => void;
+  showsCart: boolean;
 }) {
   const { t } = useLingui();
   const { title } = item;
@@ -285,16 +312,35 @@ function ProductCard({
         </div>
       ) : (
         buy && (
-          <div className="px-4 pb-4">
+          <div className="flex flex-wrap gap-2 px-4 pb-4">
             <Button
               type="button"
               variant="outline"
               size="sm"
               aria-label={t`Buy ${title}`}
-              onClick={() => buy(item)}
+              disabled={inCart && !onBuyFromCart}
+              onClick={() => (inCart ? onBuyFromCart?.() : buy(item))}
             >
               {t`Buy`}
             </Button>
+            {showsCart && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                aria-pressed={inCart}
+                aria-label={inCart ? t`Remove ${title} from cart` : t`Add ${title} to cart`}
+                disabled={!onCart}
+                onClick={() => onCart?.(!inCart)}
+              >
+                {inCart ? (
+                  <Check data-icon="inline-start" aria-hidden="true" />
+                ) : (
+                  <ShoppingCart data-icon="inline-start" aria-hidden="true" />
+                )}
+                {inCart ? t`In cart` : t`Add to cart`}
+              </Button>
+            )}
           </div>
         )
       )}
