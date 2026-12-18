@@ -97,6 +97,7 @@ async function conversation(
     let transcript: string | undefined;
     for await (const _event of runtime.run(
       {
+        contextStrategy: "retrieval",
         botId: "bot",
         threadId: "thread",
         runId: `run-${turn}`,
@@ -267,6 +268,21 @@ describe("Pi turn transcript", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("extends the cached request after older exchanges fall out of history", async () => {
+    const { bodies } = await conversation(
+      Array.from({ length: 14 }, (_, i) => ({
+        ask: `Save note ${i}`,
+        steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+      })),
+      9500,
+    );
+    const prior = bodies.at(-2)!.at(-1)!;
+    const next = bodies.at(-1)![0]!;
+    expect(content(prior.messages)).not.toContain("Save note 0");
+    expect(next.system).toEqual(prior.system);
+    expect(content(next.messages.slice(0, prior.messages.length))).toBe(content(prior.messages));
   });
 
   it("replays a turn from its stored reply when the message it answered is gone", async () => {

@@ -125,7 +125,15 @@ export function warmHistory(
   if (age < 0 || age >= retention) return;
   const start = end - prior.count;
   // A cache hit must never bring superseded page text into a new turn.
-  const messages = pruneStalePageStateContext(ctx.messages).slice(start);
+  // Selection keeps system messages even when older exchanges fall out of the window.
+  // Drop only conversation messages so shortened indexes and the digest still line up.
+  let remaining = start;
+  const messages = pruneStalePageStateContext(ctx.messages).filter((message, index) => {
+    if (!remaining || index >= end || message.role === "system") return true;
+    remaining--;
+    return false;
+  });
+  if (remaining) return;
   for (const index of prior.shortened) {
     const result = messages[index];
     if (index >= prior.count || result?.role !== "toolResult") return;
