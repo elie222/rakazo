@@ -18,7 +18,7 @@ import { ClientError } from "@rakazo/core";
 import { Prisma, recordSecurityEvent, runAsSystem, withTransactionRetry } from "@rakazo/db";
 import { requireAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
-import { modelConnectionErrorMessage } from "./model-credentials.js";
+import { modelConnectionRefusal } from "./model-credentials.js";
 
 export type DeploymentModelSettingsDeps = Pick<
   RouterDeps,
@@ -230,11 +230,7 @@ async function verifyKey(
   } catch (error) {
     // A cancelled save is not a rejected key.
     if (signal?.aborted) throw error;
-    // The checks refuse a key with plain errors, as for a member's own connection.
-    throw new ClientError(
-      "BAD_REQUEST",
-      modelConnectionErrorMessage(error, "Invalid model connection", { apiKey }),
-    );
+    throw modelConnectionRefusal(error, { apiKey });
   }
 }
 

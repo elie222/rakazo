@@ -40,13 +40,14 @@ import {
   navigationSnapshotsPrompt,
   RECALLED_MEMORY_LEAD,
 } from "./runtime-context.prompt.js";
-import type { Size, TurnCache } from "./turn-cache.js";
+import type { Size, TurnCache, TurnDiagnostic } from "./turn-cache.js";
 import {
+  COMPACTED_LEAD,
+  makeTurnCache,
   REBUILD_HEADROOM,
   REBUILD_MAX_STALE_IMAGES,
   REBUILD_MIN_SAVED_TOKENS,
   rebuildPaysOff,
-  turnDigest,
   UNCACHED_REBUILD_MIN_SAVED_TOKENS,
   warmHistory,
 } from "./turn-cache.js";
@@ -146,6 +147,8 @@ export interface Prepared {
 /** What the run last sent: the source messages it came from and the exact messages sent. */
 interface SentTranscript {
   head: string;
+  systemPrompt?: string;
+  tools?: Context["tools"];
   source: string[];
   messages: Message[];
   projection: ProjectionEntry[];
@@ -182,6 +185,7 @@ export interface RuntimeContextDecision {
   droppedMessages: number;
   truncatedToolResults: number;
   observedReuse: boolean | null;
+  turnReuse?: TurnDiagnostic;
 }
 /** Applies one shared free context policy immediately before every model call.
  * Original history is untrusted evidence. A cache hint can only retain authorized context.
@@ -257,7 +261,7 @@ export function createRuntimeContextPolicy(
     return reserve;
   }
   let sent: SentTranscript | undefined;
-  let lastRequest: { model: Model<Api>; startedAt: number } | undefined;
+  let lastRequest: { model: Model<Api>; startedAt: number; inputTokens?: number } | undefined;
 
   // Only remember shortening actually sent, never speculative rebuild candidates.
   const shortenedResults = new Map<string, Message>();
@@ -548,7 +552,7 @@ export function createRuntimeContextPolicy(
       (message) =>
         (message as Message & OriginalMetadata).rakazoHistory &&
         !(message as Message & OriginalMetadata).rakazoMessageId &&
-        (text(message).startsWith("Rakazo-owned compacted context through message sequence ") ||
+        (text(message).startsWith(COMPACTED_LEAD) ||
           text(message).startsWith(`${RECALLED_MEMORY_LEAD} `)),
     );
     for (const summary of summaries) {
@@ -804,14 +808,8 @@ export function createRuntimeContextPolicy(
         .digest("hex");
       const source = ctx.messages.map(hash);
       const previous = sent;
-      if (
-        !previous &&
-        !request.turnCheckpoint &&
-        !request.recentRoutineHistory &&
-        (built.decision.strategy === "retrieval" || built.decision.strategy === "cache-aware")
-      ) {
-        const candidate = warmHistory(ctx, model, built, {
-          config: request.model,
+      if (!previous) {
+        const candidate = warmHistory(request, ctx, model, built, {
           head,
           available: windowOf(model) - reserve,
           hash,
@@ -819,7 +817,8 @@ export function createRuntimeContextPolicy(
           recoveryNotice: options.toolResultRecoveryNotice,
           firstChange,
         });
-        if (candidate) built = candidate;
+        if ("reason" in candidate) built.decision.turnReuse = candidate;
+        else built = candidate;
       }
       const appended =
         previous?.head === head &&
@@ -919,6 +918,8 @@ export function createRuntimeContextPolicy(
       }
       sent = {
         head,
+        systemPrompt: ctx.systemPrompt,
+        tools: ctx.tools,
         source,
         // A copy, so a caller that later grows the array it passed in cannot change the record.
         messages: [...messages],
@@ -958,7 +959,14 @@ export function createRuntimeContextPolicy(
       ) {
         const retention = turnRetentionMs(pendingModel, request.model.cacheCapabilities);
         if (retention === undefined ? (usage?.cacheReadTokens ?? 0) > 0 : retention > 0)
-          lastRequest = { model: pendingModel, startedAt: pending.startedAt };
+          lastRequest = {
+            model: pendingModel,
+            startedAt: pending.startedAt,
+            inputTokens:
+              usage?.inputTokens != null && usage.cacheReadTokens != null
+                ? usage.inputTokens + usage.cacheReadTokens + (usage.cacheWriteTokens ?? 0)
+                : undefined,
+          };
       }
       const observation = cache.record(pending, usage?.cacheReadTokens);
       if (decision) decision.observedReuse = observation.observedReuse;
@@ -972,13 +980,7 @@ export function createRuntimeContextPolicy(
     },
     turnCache(): TurnCache | undefined {
       if (!lastRequest || !sent?.messages.length) return;
-      const shortened = new Set(shortenedResults.values());
-      return {
-        startedAt: lastRequest.startedAt,
-        count: sent.messages.length,
-        digest: turnDigest(request.model, lastRequest.model, sent.head, sent.messages, hash),
-        shortened: sent.messages.flatMap((message, i) => (shortened.has(message) ? [i] : [])),
-      };
+      return makeTurnCache(request.model, lastRequest, sent, hash, shortenedResults.values());
     },
     getDecision(): RuntimeContextDecision | undefined {
       return decision ? { ...decision } : undefined;

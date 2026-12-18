@@ -40,7 +40,10 @@ import {
   attachFileWithScreenshot,
   shellDescription,
 } from "../../tools/builtin-computer.tool-definition.js";
-import { searchHistoryThisChat } from "../../tools/builtin-memory.tool-definition.js";
+import {
+  EMAIL_ADDRESS_SETUP,
+  searchHistoryThisChat,
+} from "../../tools/builtin-memory.tool-definition.js";
 import { scheduleCreateWithTeammates } from "../../tools/builtin-work.tool-definition.js";
 import { uniquifyInstalledToolName } from "../../tools/lazy-tool-catalog.js";
 import {
@@ -67,7 +70,6 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_fleet",
   "read_file",
   "read_history",
-  "read_memory_archive",
   READ_MEETING_TRANSCRIPT,
   GET_TEAM_CHAT_MESSAGE_LINK,
   READ_USAGE,
@@ -322,7 +324,8 @@ export function selectBuiltinToolsForRun(options: {
   const ownChatRun = ownerStartedRun && !options.groupId && !options.messagingChannelRun;
   // Claiming is offered only in the owner's own chat, so once the bot claims an address there it
   // can read the mail that follows, such as a sign-up code, in the same run.
-  const emailClaimOffered = Boolean(options.emailClaimable) && ownChatRun;
+  const emailClaimOffered =
+    Boolean(options.emailClaimable) && ownChatRun && !disabled.has("claim_email_address");
   // A run nobody is watching is offered them too; its writes wait for the owner's approval.
   const fleetToolsOffered =
     Boolean(options.fleetManagement) && (ownerStartedRun || approvalCardExpires(options.trigger));
@@ -339,6 +342,8 @@ export function selectBuiltinToolsForRun(options: {
       (options.peerIntent === "request" || options.peerIntent === "question")
     )
       return { ...tool, deferred: true };
+    if (tool.name === "send_email" && emailClaimOffered)
+      return { ...tool, description: `${EMAIL_ADDRESS_SETUP} ${tool.description}` };
     if (tool.name === "search_history" && !options.historyMyChats) return searchHistoryThisChat;
     if (tool.name === "attach_file" && screenshotAllowed) return attachFileWithScreenshot;
     if (tool.name === CONNECT_CREDENTIAL_PROXY && options.credentialProxy) {
@@ -429,14 +434,12 @@ export function selectBuiltinToolsForRun(options: {
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
       (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
-      tool.name !== "read_memory_archive" &&
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&
           !COLLECTION_TOOL_NAMES.has(tool.name) &&
           ![
             "remember",
-            "read_memory_archive",
             "delete_shared_memory",
             "suggest_team_learning",
             "remove_mcp_server",
@@ -574,7 +577,7 @@ export function offeredFleetTools(tools: readonly { name: string }[]): string[] 
 
 const FOLLOW_UP_TOOL_NAMES = [
   "scratchpad_add",
-  "scratchpad_complete",
+  "scratchpad_update",
   "schedule_create",
   "schedule_cancel",
 ];
