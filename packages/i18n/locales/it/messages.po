@@ -14686,6 +14686,7 @@ msgstr "Esegui nella chat"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
 msgid "Run now"
 msgstr "Esegui ora"
 
@@ -17370,6 +17371,10 @@ msgstr "Questo file non è un testo UTF-8 valido."
 msgid "This file is too large to import."
 msgstr "Questo file è troppo grande per essere importato."
 
+#: apps/mobile/app/artifact.tsx
+msgid "This file is too large to preview. Share it to open it in another app."
+msgstr "Questo file è troppo grande per essere visualizzato in anteprima. Condividilo per aprirlo in un'altra app."
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -19155,6 +19160,7 @@ msgid "Yes"
 msgstr "Sì"
 
 #: apps/mobile/components/thread/time-separator.tsx
+#: apps/mobile/lib/inbox/inbox.ts
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
