@@ -29,6 +29,7 @@ import {
   messagingPlatformsFromEnv,
   splitOutboundBody,
 } from "./messaging-platforms.js";
+import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 
 // Fake credentials: adapters are constructed offline, never called.
 const fullEnv: MessagingEnvironmentValues = {
@@ -412,7 +413,7 @@ describe("messagingPlatformsFromEnv", () => {
         .sort();
     expect(property("markdown")).toEqual(["lark", "photon", "slack", "telegram", "whatsapp"]);
     // Only the platforms that own a limit have a splitter, so nothing is split by accident.
-    expect(property("split")).toEqual(["slack", "telegram", "whatsapp"]);
+    expect(property("split")).toEqual(["lark", "slack", "telegram", "whatsapp"]);
     expect(mounted.telegram?.outbound?.attachmentLimitBytes).toBe(50_000_000);
     expect(mounted.telegram?.outbound?.photo?.maxBytes).toBe(10_000_000);
     // Sendblue sends plain text as one message: it declares no facts at all.
@@ -425,7 +426,14 @@ describe("messagingPlatformsFromEnv", () => {
       platforms.map((platform) => [platform.provider, platform.capabilities]),
     );
     expect(capabilities.sendblue).toEqual({ direct: true, groups: true, receipt: "typing" });
-    expect(capabilities.slack).toEqual({ direct: true, groups: true, receipt: "reaction" });
+    expect(capabilities.slack).toEqual({
+      direct: true,
+      groups: true,
+      receipt: "reaction",
+      broadcastReply: true,
+      messageLinks: true,
+      deleteOwnMessage: true,
+    });
     expect(capabilities.whatsapp).toEqual({
       direct: true,
       groups: false,
@@ -917,5 +925,21 @@ describe("enrichSlackTeamRoom", () => {
     };
     expect(enrichSlackTeamRoom(raw, { ...base, mentionsBot: true }).kind).toBe("mention");
     expect(enrichSlackTeamRoom(raw, base).kind).toBe("ambient");
+  });
+
+  it("answers a top-level message in its own thread after a later message in the channel", () => {
+    const asked = enrichSlackTeamRoom(
+      { team_id: "T1", event: { type: "app_mention", channel: "C1", ts: "1.000", user: "U_A" } },
+      { ...base, threadId: "slack:C1:1.000" },
+    );
+    // A later top-level message in the channel leaves the room's conversation id naming its thread.
+    expect(resolveMessagingThreadId("slack:C1:2.000", asked.replyThreadId ?? null)).toBe(
+      "slack:C1:1.000",
+    );
+  });
+
+  it("leaves a top-level direct message unthreaded", () => {
+    const raw = { team_id: "T1", event: { type: "message", channel: "D1", ts: "1.000" } };
+    expect(enrichSlackTeamRoom(raw, { ...base, isDirect: true }).replyThreadId).toBeNull();
   });
 });

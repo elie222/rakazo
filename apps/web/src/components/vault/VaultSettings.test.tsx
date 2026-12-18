@@ -12,7 +12,6 @@ import {
 } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -25,6 +24,7 @@ const vault = vi.hoisted(() => ({
   reveal: vi.fn(),
   activity: vi.fn(),
   import: vi.fn(),
+  bots: vi.fn(),
 }));
 // No bot has an email address unless a test gives it one.
 const bots = vi.hoisted(() => ({
@@ -34,6 +34,28 @@ const bots = vi.hoisted(() => ({
 }));
 const spaces = vi.hoisted(() => ({ list: vi.fn() }));
 const spaceSettings = vi.hoisted(() => ({ overrides: vi.fn() }));
+// A deployment that names no credential provider.
+const credentialProviders = vi.hoisted(() => ({
+  status: vi.fn(async () => ({ available: false, origins: [], connections: [] })),
+}));
+type ListedBot = { id: string; name: string; color: string };
+/** Every Space's bots as the account vault offers them: here, this Space's active and archived. */
+const everyBot = async (spaceName = "Home") => [
+  ...((await bots.list()) as ListedBot[]).map((bot) => ({
+    ...bot,
+    spaceId: "space-1",
+    spaceName,
+    archived: false,
+  })),
+  ...((await bots.listArchived()) as ListedBot[]).map(({ id, name, color }) => ({
+    id,
+    name,
+    color,
+    spaceId: "space-1",
+    spaceName,
+    archived: true,
+  })),
+];
 
 // The dialog itself is tested on its own; here it is a pair of buttons that settle it.
 vi.mock("../account/ConfirmIdentityDialog", async () => {
@@ -64,16 +86,11 @@ vi.mock("../account/ConfirmIdentityDialog", async () => {
 });
 
 vi.mock("../../lib/query/rpc", () => ({
-  rpc: { vault, bots, spaces, spaceSettings },
-  rpcForSpace: () => ({ vault, bots, spaces, spaceSettings }),
-  createSpaceRpc: () => ({ vault, bots, spaces, spaceSettings }),
+  rpc: { vault, bots, spaces, spaceSettings, credentialProviders },
+  rpcForSpace: () => ({ vault, bots, spaces, spaceSettings, credentialProviders }),
+  createSpaceRpc: () => ({ vault, bots, spaces, spaceSettings, credentialProviders }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 
 import { REVEAL_MS, VaultSettings } from "./VaultSettings";
 
@@ -105,7 +122,7 @@ const rows: BotSecretMetadata[] = [
     note: "For travel",
     auth: { type: "card" },
     preview: {
-      card: { brand: "Visa", last4: "4242", expMonth: 8, expYear: 2030, billing: "home" },
+      card: { brand: "Visa", last4: "4242", expMonth: 8, expYear: 2099, billing: "home" },
     },
   }),
   item({
@@ -224,6 +241,7 @@ beforeEach(() => {
     { id: "bot-2", name: "Grace", color: "#6366F1" },
   ]);
   bots.listArchived.mockReset().mockResolvedValue([]);
+  vault.bots.mockReset().mockImplementation(() => everyBot());
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -393,71 +411,48 @@ describe("an item for chosen bots", () => {
     expect(vault.put.mock.lastCall?.[0]).not.toHaveProperty("botIds");
   });
 
-  it("says an account item's other Spaces choose their own bots, and offers none from a Space with its own vault", async () => {
+  it("offers every Space's bots, named with their Space, and saves the choice for every Space", async () => {
     vi.stubGlobal("matchMedia", () => ({
       matches: false,
       addEventListener() {},
       removeEventListener() {},
     }));
-    const otherSpaces =
-      "This limits only this Space's bots. Your other Spaces choose for their own.";
     const custom = { ...rows[3]!, allBots: false, botIds: ["bot-1"] };
     vault.list.mockResolvedValue([...rows.slice(0, 3), custom, rows[4]]);
+    vault.put.mockResolvedValue(custom);
     spaces.list.mockResolvedValue({
       spaces: [
         { id: "space-1", name: "Home" },
-        { id: "space-2", name: "Work" },
+        { id: "space-2", name: "Acme team" },
       ],
     });
+    vault.bots.mockResolvedValue([
+      { ...(await everyBot())[0]!, spaceName: "Home" },
+      {
+        id: "bot-9",
+        name: "Research",
+        color: "#6366F1",
+        spaceId: "space-2",
+        spaceName: "Acme team",
+        archived: false,
+      },
+    ]);
     await render();
+    expect(vault.list.mock.calls[0]?.[0]).toEqual({ scope: "account", everySpace: true });
     await click(rowNamed("custom"));
-    await click("vault-item-edit");
     await vi.waitFor(() =>
-      expect(byTestId("vault-item-access").textContent).toContain(otherSpaces),
-    );
-    await click(buttonIn(byTestId("vault-item-access"), "Block")!);
-    expect(byTestId("vault-item-access").textContent).not.toContain(otherSpaces);
-    // Seen from a Space with its own vault, the account item says why no bots can be chosen.
-    await act(async () => root.unmount());
-    root = createRoot(container);
-    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    spaceSettings.overrides.mockResolvedValue(["credentials"]);
-    await render();
-    await click(rowNamed("custom"));
-    // Its details don't present the choice saved for it as this Space's either.
-    await vi.waitFor(() =>
-      expect(byTestId("vault-item-access-detail").textContent).toBe(
-        "BotsThis Space keeps its own vault, so its bots can't use account items.",
-      ),
+      expect(byTestId("vault-item-access-detail").textContent).toBe("BotsAda"),
     );
     await click("vault-item-edit");
-    await vi.waitFor(() =>
-      expect(byTestId("vault-item-access").textContent).toContain(
-        "This Space keeps its own vault, so its bots can't use account items.",
-      ),
-    );
-    expect(find("agent-access")).toBeNull();
+    await openPicker();
+    await act(async () => menuItem("ResearchAcme team")!.click());
     await click("vault-editor-save");
-    expect(vault.put.mock.lastCall?.[0]).not.toHaveProperty("botIds");
-  });
-
-  it("offers no bots for an account item until it knows whether this Space keeps its own vault", async () => {
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      addEventListener() {},
-      removeEventListener() {},
-    }));
-    spaceSettings.overrides.mockReturnValue(new Promise(() => {}));
-    const custom = { ...rows[3]!, allBots: false, botIds: ["bot-1"] };
-    vault.list.mockResolvedValue([...rows.slice(0, 3), custom, rows[4]]);
-    await render();
-    await click(rowNamed("custom"));
-    await click("vault-item-edit");
-    expect(editor()).not.toBeNull();
-    expect(find("agent-access")).toBeNull();
-    await click("vault-editor-save");
-    expect(vault.put.mock.lastCall?.[0]).not.toHaveProperty("allBots");
-    expect(vault.put.mock.lastCall?.[0]).not.toHaveProperty("botIds");
+    expect(vault.put.mock.lastCall?.[0]).toMatchObject({
+      scope: "account",
+      everySpace: true,
+      allBots: false,
+      botIds: ["bot-1", "bot-9"],
+    });
   });
 
   it("offers the bots once it knows, in an editor opened before, keeping what was changed", async () => {
@@ -466,8 +461,8 @@ describe("an item for chosen bots", () => {
       addEventListener() {},
       removeEventListener() {},
     }));
-    const loaded = deferred<string[]>();
-    spaceSettings.overrides.mockReturnValue(loaded.promise);
+    const loaded = deferred<Awaited<ReturnType<typeof everyBot>>>();
+    vault.bots.mockReturnValue(loaded.promise);
     const custom = { ...rows[3]!, allBots: false, botIds: ["bot-1"] };
     vault.list.mockResolvedValue([...rows.slice(0, 3), custom, rows[4]]);
     vault.put.mockResolvedValue(custom);
@@ -476,7 +471,7 @@ describe("an item for chosen bots", () => {
     await click("vault-item-edit");
     await click(buttonIn(byTestId("vault-item-access"), "Block")!);
     expect(find("agent-access")).toBeNull();
-    await act(async () => loaded.resolve([]));
+    await act(async () => loaded.resolve(await everyBot()));
     await act(flush);
     // Blocked, the bots aren't offered; allowed again, they are, as saved.
     expect(find("agent-access")).toBeNull();
@@ -494,8 +489,8 @@ describe("an item for chosen bots", () => {
       addEventListener() {},
       removeEventListener() {},
     }));
-    const loaded = deferred<string[]>();
-    spaceSettings.overrides.mockReturnValue(loaded.promise);
+    const loaded = deferred<Awaited<ReturnType<typeof everyBot>>>();
+    vault.bots.mockReturnValue(loaded.promise);
     bots.list.mockResolvedValue([{ id: "bot-1", name: "Ada", color: "#F97316" }]);
     bots.listArchived.mockResolvedValue([
       { id: "bot-old", name: "Old", color: "#6366F1", archivedAt: "2026-10-01T00:00:00.000Z" },
@@ -507,7 +502,7 @@ describe("an item for chosen bots", () => {
     await click(rowNamed("custom"));
     await click("vault-item-edit");
     expect(find("agent-access")).toBeNull();
-    await act(async () => loaded.resolve([]));
+    await act(async () => loaded.resolve(await everyBot()));
     await act(flush);
     await openPicker();
     await act(async () => menuItem("Old · Archived")!.click());
@@ -521,13 +516,13 @@ describe("an item for chosen bots", () => {
       addEventListener() {},
       removeEventListener() {},
     }));
-    const loaded = deferred<string[]>();
-    spaceSettings.overrides.mockReturnValue(loaded.promise);
+    const loaded = deferred<Awaited<ReturnType<typeof everyBot>>>();
+    vault.bots.mockReturnValue(loaded.promise);
     vault.list.mockResolvedValue([{ ...rows[2]!, allBots: true, botIds: [] }]);
     await render();
     await startNew("api_key");
     expect(find("agent-access")).toBeNull();
-    await act(async () => loaded.resolve([]));
+    await act(async () => loaded.resolve(await everyBot()));
     await act(flush);
     await vi.waitFor(() => expect(find("agent-access")).not.toBeNull());
   });
@@ -708,7 +703,7 @@ describe("an item for chosen bots", () => {
     await render();
     await startNew("contact");
     expect(find("vault-item-access")).toBeNull();
-    expect(bots.list).not.toHaveBeenCalled();
+    expect(vault.bots).not.toHaveBeenCalled();
   });
 });
 
@@ -1003,36 +998,6 @@ describe("an older server", () => {
 });
 
 describe("VaultSettings list", () => {
-  it.each([false, true])(
-    "points to this Space's own vault with an empty list %s",
-    async (empty) => {
-      spaceSettings.overrides.mockResolvedValue(["credentials"]);
-      if (empty) vault.list.mockResolvedValue([]);
-      await render();
-      const note = byTestId("vault-own-space-note");
-      expect(note.textContent).toBe(
-        "This Space keeps its own vault. Its bots save and use items there, not here: open the Space's settings, then Vault.",
-      );
-      if (empty) expect(find("vault-card")).toBeNull();
-      else
-        expect(note.compareDocumentPosition(byTestId("vault-card"))).toBe(
-          Node.DOCUMENT_POSITION_FOLLOWING,
-        );
-    },
-  );
-
-  it.each([
-    ["account", ["models"]],
-    ["space", ["credentials"]],
-  ] as const)(
-    "omits the own vault note for %s scope with overrides %j",
-    async (scope, overrides) => {
-      spaceSettings.overrides.mockResolvedValue(overrides);
-      await render(scope);
-      expect(find("vault-own-space-note")).toBeNull();
-    },
-  );
-
   it("shows each item's title and what tells it apart, never a value", async () => {
     await render();
     expect(
@@ -1041,13 +1006,13 @@ describe("VaultSettings list", () => {
       ),
     ).toEqual([
       "Ggithub.comocto@example.com",
-      "Visa ·· 4242Expires 08/30 · For travel",
+      "Visa ·· 4242Expires 08/99 · For travel",
       "HomeAlex Rivera · Springfield",
       "svc.example.comAPI key",
       "deploy-token$DEPLOY_TOKEN",
     ]);
     expect(document.body.innerHTML).not.toContain(FAKE_VALUE);
-    expect(vault.list.mock.calls[0]?.[0]).toEqual({ scope: "account" });
+    expect(vault.list.mock.calls[0]?.[0]).toEqual({ scope: "account", everySpace: true });
   });
 
   it("shows only New until there is something to list", async () => {
@@ -1107,6 +1072,22 @@ describe("VaultSettings list", () => {
     ).toEqual(["key-3"]);
   });
 
+  it("finds an accented title typed in the other normalization form", async () => {
+    const many = Array.from({ length: 8 }, (_, index) =>
+      item({ name: `key-${index}`, title: `Key ${index}`, auth: { type: "command" } }),
+    );
+    many[0] = item({ name: "jose-key", title: "José key", auth: { type: "command" } });
+    vault.list.mockResolvedValue(many);
+    await render();
+    const search = document.querySelector<HTMLInputElement>('input[aria-label="Search Vault"]')!;
+    await type(search, "JOSÉ");
+    expect(
+      [...document.querySelectorAll('[data-testid="vault-credential-row"]')].map((row) =>
+        row.getAttribute("data-name"),
+      ),
+    ).toEqual(["jose-key"]);
+  });
+
   it("reads and writes the Space's own vault when scoped to the Space", async () => {
     await render("space");
     expect(vault.list.mock.calls[0]?.[0]).toEqual({ scope: "space" });
@@ -1129,6 +1110,7 @@ describe("VaultSettings new items", () => {
     await click(buttonIn(editor(), "Save")!);
     expect(vault.put).toHaveBeenCalledWith({
       scope: "account",
+      everySpace: true,
       destination: { name: undefined, origin: "", auth: { type: "card" } },
       value: encodeCardSecret({
         number: "4242424242424242",
@@ -1142,6 +1124,14 @@ describe("VaultSettings new items", () => {
     expect(editor()).toBeNull();
   });
 
+  it("keeps a one-digit expiry month typed with its separator", async () => {
+    await render();
+    await startNew("card");
+    const expiry = () => field("Expiry") as HTMLInputElement;
+    for (const key of "5/27") await type(expiry(), expiry().value + key);
+    expect(expiry().value).toBe("05/27");
+  });
+
   it("saves a contact under its label, with a note added on request", async () => {
     await render();
     await startNew("contact");
@@ -1152,6 +1142,7 @@ describe("VaultSettings new items", () => {
     await click(buttonIn(editor(), "Save")!);
     expect(vault.put).toHaveBeenCalledWith({
       scope: "account",
+      everySpace: true,
       destination: { name: undefined, origin: "", auth: { type: "contact" } },
       value: JSON.stringify({ line1: "1 Main St" }),
       title: "Office",
@@ -1180,6 +1171,7 @@ describe("VaultSettings new items", () => {
     await click(buttonIn(editor(), "Save")!);
     expect(vault.put).toHaveBeenCalledWith({
       scope: "account",
+      everySpace: true,
       destination: {
         name: undefined,
         origin: "https://portal.example.com",
@@ -1242,6 +1234,7 @@ describe("VaultSettings new items", () => {
     await click(buttonIn(editor(), "Save")!);
     expect(vault.put).toHaveBeenCalledWith({
       scope: "account",
+      everySpace: true,
       destination: {
         name: undefined,
         origin: "https://api.example.com",
@@ -1265,6 +1258,7 @@ describe("VaultSettings new items", () => {
     await click(buttonIn(editor(), "Save")!);
     expect(vault.put).toHaveBeenCalledWith({
       scope: "account",
+      everySpace: true,
       destination: { name: "netbird_setup_key", origin: "", auth: { type: "command" } },
       value: FAKE_VALUE,
     });
@@ -1417,6 +1411,7 @@ describe("VaultSettings item details", () => {
     await click(buttonIn(editor(), "Save")!);
     expect(vault.put).toHaveBeenCalledWith({
       scope: "account",
+      everySpace: true,
       destination: { name: "visa", origin: "", auth: { type: "card" } },
       value: encodeCardSecret({
         number: "4242424242424242",
@@ -1438,6 +1433,7 @@ describe("VaultSettings item details", () => {
     await click(buttonIn(editor(), "Save")!);
     expect(vault.put).toHaveBeenCalledWith({
       scope: "account",
+      everySpace: true,
       destination: {
         name: "custom",
         origin: "https://svc.example.com",
@@ -1609,7 +1605,7 @@ describe("VaultSettings item details", () => {
     });
     await act(flush);
     // The first login was saved before the server failed on the second.
-    vault.import.mockRejectedValueOnce(new Error("Internal server error"));
+    vault.import.mockRejectedValueOnce(new Error("Vault is full"));
     const saved = item({
       name: "a",
       origin: "https://a.example.com",
@@ -1622,9 +1618,8 @@ describe("VaultSettings item details", () => {
     // Two sentences on two lines: joining them would need punctuation each language writes its way.
     const alert = find("vault-import-page")?.querySelector("[role=alert]");
     expect(alert?.textContent).toBe(
-      "Internal server error\nSome logins may have been saved. Importing the file again skips them.",
+      "Vault is full\nSome logins may have been saved. Importing the file again skips them.",
     );
-    expect(alert?.className).toContain("whitespace-pre-line");
     const counts = [...document.querySelectorAll("[data-testid=vault-import-count]")].map(
       (row) => row.textContent,
     );

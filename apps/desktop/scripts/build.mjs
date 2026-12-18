@@ -27,6 +27,7 @@ const result = await build({
   format: "esm",
   target: "node24",
   sourcemap: true,
+  minifySyntax: true,
   metafile: true,
   plugins: [zodEnglishLocaleOnly, desktopLocaleCatalogFiles(localeTags)],
   banner: {
@@ -38,6 +39,7 @@ const result = await build({
     "process.env.RAKAZO_DESKTOP_RELEASE": JSON.stringify(process.env.RAKAZO_DESKTOP_RELEASE ?? ""),
     // Self-hosted builds associated with their own passkey domain (see src/main/auth/passkeys.ts).
     "process.env.RAKAZO_PASSKEY_RP_ID": JSON.stringify(process.env.RAKAZO_PASSKEY_RP_ID ?? ""),
+    "process.env.RAKAZO_DESKTOP_PUSH": JSON.stringify(process.env.RAKAZO_DESKTOP_PUSH ?? ""),
   },
 });
 
@@ -47,6 +49,27 @@ const leakedCatalogs = Object.keys(result.metafile.inputs).filter(
 if (leakedCatalogs.length > 0) {
   throw new Error(`desktop main.js includes locale catalogs:\n${leakedCatalogs.join("\n")}`);
 }
+
+// An installed page app's main process: launch.ts loads it instead of main.js inside such an app.
+await build({
+  absWorkingDir: root,
+  entryPoints: ["src/main/page-app.ts"],
+  outfile: path.join(root, "dist", "page-app.js"),
+  bundle: true,
+  charset: "utf8",
+  platform: "node",
+  format: "esm",
+  target: "node24",
+  sourcemap: true,
+  plugins: [zodEnglishLocaleOnly, desktopLocaleCatalogFiles(localeTags)],
+  banner: {
+    js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+  },
+  external: ["electron", "electron-updater", "koffi", "@sentry/electron"],
+  define: {
+    "process.env.RAKAZO_DESKTOP_RELEASE": JSON.stringify(process.env.RAKAZO_DESKTOP_RELEASE ?? ""),
+  },
+});
 
 // The entry Electron starts: turns on the compile cache, then loads the bundle above.
 await build({

@@ -522,6 +522,37 @@ describe("web external link confirmation", () => {
     await view.cleanup();
   });
 
+  it("refuses a link drawn inside an SVG that is not a web address", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    // Assembled so the literal is not written as JSX, which the lint rules reject.
+    const script = `${"java"}${"script"}:alert(1)`;
+    function Drawing() {
+      const ref = useRef<HTMLDivElement>(null);
+      const dialog = useLinkPrompt(ref);
+      return (
+        <div ref={ref}>
+          <svg>
+            <a href={script}>
+              <circle r={4} />
+            </a>
+          </svg>
+          {dialog}
+        </div>
+      );
+    }
+    const view = await render(<Drawing />);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    await act(async () => {
+      view.container.querySelector("circle")?.dispatchEvent(click);
+    });
+    // The click never reaches the browser, and the reader sees no prompt for it.
+    expect(click.defaultPrevented).toBe(true);
+    expect(document.querySelector("[role='alertdialog']")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+    await view.cleanup();
+  });
+
   it("asks before an external bot link and opens it only after confirmation", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const view = await render(
@@ -756,8 +787,103 @@ describe("web markdown line breaks", () => {
       <ChatMarkdown>{"Which one?\n\nA. First\nB. Second"}</ChatMarkdown>,
     );
     const options = holder.querySelectorAll("p")[1];
+    expect(options?.getAttribute("dir")).toBe("auto");
     expect(options?.querySelectorAll("br")).toHaveLength(1);
     expect(options?.textContent).toBe("A. First\nB. Second");
+  });
+});
+
+describe("web markdown direction", () => {
+  function renderDirection(source: string) {
+    const holder = document.createElement("div");
+    holder.innerHTML = renderToStaticMarkup(<ChatMarkdown>{source}</ChatMarkdown>);
+    return holder;
+  }
+
+  it("gives each standalone paragraph and heading its own direction", () => {
+    const headings = Array.from({ length: 6 }, (_, index) => `${"#".repeat(index + 1)} عنوان`);
+    const holder = renderDirection(["English intro.", "مرحبا API.", ...headings].join("\n\n"));
+    const blocks = holder.querySelectorAll("p, h1, h2, h3, h4, h5, h6");
+    expect([...blocks].map((block) => block.getAttribute("dir"))).toEqual([
+      "auto",
+      "rtl",
+      ...Array(6).fill("rtl"),
+    ]);
+  });
+
+  it("follows the majority script when a Latin label opens an Arabic paragraph", () => {
+    const holder = renderDirection(
+      "worldranklist: لينك الليكدإن اللي بعته باسم OTG مش RiwaQ، والفورم طالب تحديداً. أعمل إيه؟",
+    );
+    expect(holder.querySelector("p")?.getAttribute("dir")).toBe("rtl");
+  });
+
+  it("counts the visible link label, including formatted words but excluding a hidden query", () => {
+    const href = "https://example.com/x?tracking=abcdefghijklmnopqrstuvwxyz";
+    const holder = renderDirection(
+      `API: هذه صفحة التعليمات الخاصة بالفريق بالكامل ${href}\n\nAPI: [**شرح مفصل**](${href})`,
+    );
+    const [bare, authored] = holder.querySelectorAll("p");
+    expect(bare?.querySelector("a")?.textContent).toBe("example.com/x");
+    expect(bare?.getAttribute("dir")).toBe("rtl");
+    expect(authored?.querySelector("a strong")?.textContent).toBe("شرح مفصل");
+    expect(authored?.getAttribute("dir")).toBe("rtl");
+  });
+
+  it("sets direction independently on tight and nested list items", () => {
+    const holder = renderDirection("- First item\n- عنصر عربي طويل جدا وواضح\n  1. Nested item");
+    const items = holder.querySelectorAll("li");
+    expect([...items].map((item) => item.getAttribute("dir"))).toEqual(["auto", "rtl", "auto"]);
+  });
+
+  it("keeps a nested list item's script out of its parent item's direction", () => {
+    const holder = renderDirection("- Setup\n  - OTG صفحة رواق موجودة على لينكدإن طويلة جدا");
+    const items = holder.querySelectorAll("li");
+    expect([...items].map((item) => item.getAttribute("dir"))).toEqual(["auto", "rtl"]);
+  });
+
+  it.each([
+    "> هذا اقتباس عربي طويل",
+    "# هذا عنوان عربي طويل",
+    "```js\n  // هذا تعليق عربي طويل\n  ```",
+  ])("keeps an English list label independent of a following block: %s", (block) => {
+    const holder = renderDirection(`- Setup\n  ${block}`);
+    const item = holder.querySelector("li");
+    expect(item?.textContent).toContain("عربي");
+    expect(item?.getAttribute("dir")).toBe("auto");
+  });
+
+  it("pins a tight item that opens with inline code by its majority script", () => {
+    const holder = renderDirection("- `API` صفحة رواق طويلة جدا وواضحة تماما");
+    expect(holder.querySelector("li")?.getAttribute("dir")).toBe("rtl");
+  });
+
+  it("directs a loose list item and its paragraphs independently", () => {
+    const holder = renderDirection("1. English\n\n2. عنصر عربي\n\n   Another paragraph.");
+    const item = holder.querySelectorAll("ol > li")[1];
+    // The item aggregates both paragraphs (Latin majority, so auto); each paragraph keeps its own.
+    expect(item?.getAttribute("dir")).toBe("auto");
+    expect(item?.children[0]?.getAttribute("dir")).toBe("rtl");
+    expect(item?.children[1]?.getAttribute("dir")).toBe("auto");
+  });
+
+  it("sets direction independently on each quoted paragraph", () => {
+    const holder = renderDirection("> اقتباس\n>\n> A second paragraph.");
+    const paragraphs = holder.querySelectorAll("blockquote > p");
+    expect([...paragraphs].map((paragraph) => paragraph.getAttribute("dir"))).toEqual([
+      "rtl",
+      "auto",
+    ]);
+  });
+
+  it("isolates inline code and math while leaving code and prose fences to their own styles", () => {
+    const holder = renderDirection(
+      "`npm install` لتثبيت الحزم.\n\n$x + y$ يساوي الصفر.\n\n```sh\nnpm install\n```\n\n```text\nمرحبا\n```",
+    );
+    expect(holder.querySelector("p > code")?.getAttribute("dir")).toBe("ltr");
+    expect(holder.querySelectorAll("p")[1]?.querySelector("span")?.getAttribute("dir")).toBe("ltr");
+    expect(holder.querySelectorAll("pre > code[dir], pre[dir]")).toHaveLength(0);
+    expect(holder.querySelector("pre.rk-chat-markdown-pre-prose")).not.toBeNull();
   });
 });
 
@@ -869,12 +995,18 @@ describe("web markdown streaming", () => {
       "End.",
       "",
       "Really.",
+      "",
+      "> اقتباس",
+      ">",
+      "> `npm install` لتثبيت الحزم.",
     ].join("\n");
     const shape = (node: Node): string =>
       [...node.childNodes]
-        .map((child) =>
-          child instanceof Element ? `<${child.tagName}>${shape(child)}</>` : child.textContent,
-        )
+        .map((child) => {
+          if (!(child instanceof Element)) return child.textContent;
+          const dir = child.getAttribute("dir");
+          return `<${child.tagName}${dir ? ` dir=${dir}` : ""}>${shape(child)}</>`;
+        })
         .join("");
     const streamed = document.createElement("div");
     const whole = document.createElement("div");
@@ -979,7 +1111,9 @@ describe("web markdown parser failure", () => {
     await act(async () => {
       root.render(<ChatMarkdown>{nested}</ChatMarkdown>);
     });
-    expect(container.querySelector(".rk-chat-markdown p")?.textContent).toBe(nested);
+    const fallback = container.querySelector(".rk-chat-markdown p");
+    expect(fallback?.textContent).toBe(nested);
+    expect(fallback?.getAttribute("dir")).toBe("auto");
 
     await act(async () => {
       root.render(<ChatMarkdown>{"**fine**"}</ChatMarkdown>);

@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { SpaceMember } from "@rakazo/contracts";
 import { accountDisplay, spaceInvitee } from "@rakazo/core";
+import { spaceSharingConfirmation } from "@rakazo/i18n/space-sharing";
 import {
   Badge,
   Button,
@@ -22,8 +23,9 @@ import { useRef, useState } from "react";
 import { spaceQueries, useQueryUserId, useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { useCopyInviteLink } from "../../lib/spaces/use-copy-invite-link";
+import { useSpaceInviteRequests } from "../../lib/spaces/use-space-invite-requests";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { SettingsGroup } from "../settings/SettingsRows";
+import { SettingsGroup, SettingsSwitchRow } from "../settings/SettingsRows";
 import { PersonRow } from "./PersonRow";
 
 /** A removal or a leave, with the Space it was asked for. */
@@ -48,11 +50,17 @@ export function SpaceMembersSettings({
   const { manualLink: inviteUrl, copyLink, dismissManualLink } = useCopyInviteLink();
   /** The address being invited; null while the form is closed. */
   const [email, setEmail] = useState<string | null>(null);
+  const [enrollment, setEnrollment] = useState<{
+    spaceId: string;
+    spaceName: string;
+    enabled: boolean;
+  } | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   /** The Space the form and link below belong to; another one's never show. */
   const [formSpace, setFormSpace] = useState(space.id);
   if (formSpace !== space.id) {
     setFormSpace(space.id);
+    setEnrollment(null);
     setEmail(null);
     setConfirm(null);
     dismissManualLink();
@@ -61,14 +69,19 @@ export function SpaceMembersSettings({
   const shownSpace = useRef(space.id);
   shownSpace.current = space.id;
 
+  const requests = useSpaceInviteRequests(space.id);
   const linking = useSave({
-    save: (ask: { spaceId: string }, client) => client.spaces.invites.create(ask),
+    save: (ask: { spaceId: string }, client) =>
+      requests.track("creating", () => client.spaces.invites.create(ask)),
     stale,
+    onFailed: (_, ask) => forgetFailures(ask.spaceId, "linking"),
     onSaved: (link) => copyLink(link.url),
   });
   const cancelling = useSave({
-    save: (ask: { spaceId: string }, client) => client.spaces.invites.cancel(ask),
+    save: (ask: { spaceId: string }, client) =>
+      requests.track("cancelling", () => client.spaces.invites.cancel(ask)),
     stale,
+    onFailed: (_, ask) => forgetFailures(ask.spaceId, "cancelling"),
     onSaved: dismissManualLink,
   });
   const confirming = useSave({
@@ -84,13 +97,27 @@ export function SpaceMembersSettings({
       if (left) onLeft(left.activeSpaceId);
     },
   });
+  const sharing = useSave({
+    save: (ask: NonNullable<typeof enrollment>, client) => client.spaces.members.setEnrollment(ask),
+    stale,
+    onSaved: () => setEnrollment(null),
+    failed: t`Could not update sharing`,
+    onFailed: (_, ask) => {
+      if (ask.spaceId !== shownSpace.current) return;
+      setEnrollment(null);
+      void query.refetch();
+    },
+  });
   const adding = useSave({
     save: (ask: { spaceId: string; userId: string }, client) => client.spaces.members.add(ask),
     stale,
+    onFailed: (_, ask) => forgetFailures(ask.spaceId, "adding"),
   });
   const emailing = useSave({
-    save: (ask: { spaceId: string; email: string }, client) => client.spaces.invites.create(ask),
+    save: (ask: { spaceId: string; email: string }, client) =>
+      requests.track("creating", () => client.spaces.invites.create(ask)),
     stale,
+    onFailed: (_, ask) => forgetFailures(ask.spaceId, "emailing"),
     onSaved: async (sent, ask) => {
       if (ask.spaceId !== shownSpace.current) return;
       setEmail(null);
@@ -98,9 +125,19 @@ export function SpaceMembersSettings({
       else await copyLink(sent.url);
     },
   });
-  /** The error line shows one failure: starting an action forgets the earlier ones. */
-  function forgetFailures() {
-    for (const save of [linking, cancelling, adding, emailing]) save.reset();
+  // Local saves stay pending through the refresh. The shared counts also cover requests
+  // that started before this screen mounted.
+  const cancelRunning = cancelling.pending || requests.cancelling > 0;
+  const inviteCreating = linking.pending || emailing.pending || requests.creating > 0;
+  // Concurrent requests may finish in either order. Keep only the latest failure.
+  function forgetFailures(
+    spaceId = space.id,
+    keep?: "linking" | "cancelling" | "adding" | "emailing",
+  ): void {
+    if (spaceId !== shownSpace.current) return;
+    for (const [name, save] of Object.entries({ linking, cancelling, adding, emailing })) {
+      if (name !== keep) save.reset();
+    }
   }
   const loadError = query.error ? errorText(query.error, t`Could not load members`) : null;
   // A failure in another Space stays with that Space.
@@ -133,6 +170,7 @@ export function SpaceMembersSettings({
   function inviteByEmail() {
     if (!invitee || email === null) return;
     if (invitee.kind === "outside") {
+      if (cancelRunning) return;
       forgetFailures();
       emailing.run({ spaceId: space.id, email: email.trim() });
       return;
@@ -140,6 +178,16 @@ export function SpaceMembersSettings({
     // Someone in the organization joins directly, and someone already here needs nothing.
     if (invitee.kind === "addable") addMember(invitee.userId);
     setEmail(null);
+  }
+  function copyInviteLink() {
+    if (cancelRunning) return;
+    forgetFailures();
+    linking.run({ spaceId: space.id });
+  }
+  function cancelOpenInvites() {
+    if (cancelRunning || inviteCreating) return;
+    forgetFailures();
+    cancelling.run({ spaceId: space.id });
   }
   function addMember(userId: string) {
     forgetFailures();
@@ -176,6 +224,7 @@ export function SpaceMembersSettings({
           ))}
           {addable.length ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem
+            disabled={cancelRunning}
             onClick={() => {
               emailing.reset();
               setEmail("");
@@ -184,12 +233,7 @@ export function SpaceMembersSettings({
             <Mail />
             <Trans>Invite by email</Trans>
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => {
-              forgetFailures();
-              linking.run({ spaceId: space.id });
-            }}
-          >
+          <DropdownMenuItem disabled={cancelRunning} onClick={copyInviteLink}>
             <Link />
             <Trans>Copy invite link</Trans>
           </DropdownMenuItem>
@@ -206,12 +250,8 @@ export function SpaceMembersSettings({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-auto min-w-44">
             <DropdownMenuItem
-              // A link still being created would outlive the cancel.
-              disabled={linking.pending}
-              onClick={() => {
-                forgetFailures();
-                cancelling.run({ spaceId: space.id });
-              }}
+              disabled={inviteCreating || cancelRunning}
+              onClick={cancelOpenInvites}
             >
               <Trans>Cancel open invites</Trans>
             </DropdownMenuItem>
@@ -232,6 +272,17 @@ export function SpaceMembersSettings({
   return (
     <div data-testid="space-members-settings" className="space-y-2">
       <SettingsGroup title={t`Members`} action={action}>
+        {members?.enrollOrganizationMembers !== undefined ? (
+          <SettingsSwitchRow
+            label={t`Automatically add organization members`}
+            checked={members.enrollOrganizationMembers}
+            disabled={sharing.pending || query.isFetching || query.isError}
+            onCheckedChange={(enabled) => {
+              sharing.reset();
+              setEnrollment({ spaceId: space.id, spaceName: members.spaceName, enabled });
+            }}
+          />
+        ) : null}
         {members ? (
           <ul className="divide-y divide-border" aria-label={t`Members`}>
             {members.members.map((member) => (
@@ -276,7 +327,11 @@ export function SpaceMembersSettings({
                 emailing.reset();
               }}
             />
-            <Button type="submit" size="lg" disabled={emailing.pending || !invitee}>
+            <Button
+              type="submit"
+              size="lg"
+              disabled={emailing.pending || cancelRunning || !invitee}
+            >
               <Trans>Invite</Trans>
             </Button>
           </div>
@@ -306,6 +361,15 @@ export function SpaceMembersSettings({
             </InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
+      ) : null}
+      {enrollment ? (
+        <ConfirmDialog
+          {...spaceSharingConfirmation(enrollment.enabled, enrollment.spaceName, organizationName)}
+          variant="default"
+          onCancel={() => setEnrollment(null)}
+          onConfirm={() => sharing.run(enrollment)}
+          busy={sharing.pending}
+        />
       ) : null}
       {confirm ? (
         <ConfirmDialog

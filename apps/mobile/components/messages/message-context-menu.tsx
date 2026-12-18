@@ -10,12 +10,15 @@ import type { MessageMenuEntry, MessageMenuSymbol } from "../../lib/messages/mes
 const symbols = {
   reply: "arrowshape.turn.up.left",
   copy: "doc.on.doc",
+  copyId: "number",
   react: "face.smiling",
   quote: "text.quote",
   speak: "speaker.wave.2",
   select: "character.cursor.ibeam",
   selectMessages: "checkmark.circle",
   unread: "message.badge",
+  pin: "pin",
+  unpin: "pin.slash",
 } as const satisfies Record<MessageMenuSymbol, Extract<NonNullable<MenuAction["image"]>, string>>;
 
 const tapPoint = (event: GestureResponderEvent) => ({
@@ -33,6 +36,8 @@ export function MessageContextMenu({
   onAction,
   onLongPress,
   onDoubleTap,
+  onSwipeStart,
+  onSwipeCancel,
 }: {
   actions: readonly MessageMenuEntry[];
   children: ReactNode;
@@ -41,12 +46,18 @@ export function MessageContextMenu({
   fullWidth?: boolean;
   onAction: (id: string) => void;
   onLongPress?: (event: GestureResponderEvent) => void;
+  onSwipeStart?: (event: GestureResponderEvent) => void;
+  onSwipeCancel?: () => void;
   /** Double tapping the message, used to react with a thumbs up. */
   onDoubleTap?: () => void;
 }) {
   const detector = useMemo(() => createDoubleTapDetector(), [onDoubleTap]);
   // Touches reach these handlers only when no inner link, image or control claimed them,
   // so inner taps stay immediate and never count toward a double tap.
+  const start = (event: GestureResponderEvent) => {
+    if (onDoubleTap) detector.start(tapPoint(event));
+    onSwipeStart?.(event);
+  };
   const release = (event: GestureResponderEvent) => {
     if (detector.end(tapPoint(event))) onDoubleTap?.();
   };
@@ -55,7 +66,7 @@ export function MessageContextMenu({
       <Pressable
         accessible={false}
         onLongPress={onLongPress}
-        onPressIn={onDoubleTap ? (event) => detector.start(tapPoint(event)) : undefined}
+        onPressIn={onDoubleTap || onSwipeStart ? start : undefined}
         // A touch that slides is not a tap, so movement and cancellation end it here
         // as they do in the iOS responder below.
         onTouchMove={onDoubleTap ? (event) => detector.move(tapPoint(event)) : undefined}
@@ -78,12 +89,15 @@ export function MessageContextMenu({
       {/* The SwiftUI bridge measures its trigger without a horizontal constraint. */}
       <View
         style={{ maxWidth, width: fullWidth ? maxWidth : undefined, flexShrink: 1 }}
-        onStartShouldSetResponder={() => Boolean(onDoubleTap)}
-        onResponderGrant={(event) => detector.start(tapPoint(event))}
+        onStartShouldSetResponder={() => Boolean(onDoubleTap || onSwipeStart)}
+        onResponderGrant={start}
         onResponderMove={(event) => detector.move(tapPoint(event))}
         onResponderRelease={release}
         onResponderTerminationRequest={() => true}
-        onResponderTerminate={() => detector.cancel()}
+        onResponderTerminate={() => {
+          detector.cancel();
+          onSwipeCancel?.();
+        }}
       >
         {children}
       </View>

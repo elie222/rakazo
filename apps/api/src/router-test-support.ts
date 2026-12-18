@@ -15,8 +15,30 @@ export {
   withModelRoles,
 } from "../../../packages/adapters/src/models/model-roles.test-support.js";
 
+/** Mocked clients without a Space table have unpaused, unrestricted Spaces. */
+function withUnpausedSpaces(prisma: RouterDeps["prisma"]) {
+  const client = prisma as unknown as {
+    space?: { findUnique?: unknown; findUniqueOrThrow?: unknown };
+  } | null;
+  if (!client || typeof client !== "object") return;
+  client.space ??= {};
+  client.space.findUnique ??= async () => null;
+  client.space.findUniqueOrThrow ??= async () => ({
+    organization: {
+      allowPersonalModels: true,
+      allowNeverAsk: true,
+      allowPermanentApprovals: true,
+      allowPersonalMcp: true,
+      allowCustomApis: true,
+      allowPersonalPlugins: true,
+      allowGuests: true,
+    },
+  });
+}
+
 const withRoleDeps = (deps: RouterDeps) => {
   withModelRoles(deps.prisma);
+  withUnpausedSpaces(deps.prisma);
   return deps;
 };
 export const createRouter = (deps: RouterDeps) => createRouterWith(withRoleDeps(deps));

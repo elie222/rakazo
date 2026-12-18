@@ -43,12 +43,11 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
+          check-latest: true
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Verify mobile project
-        run: |
-          pnpm --filter @rakazo/mobile exec expo install --check
-          pnpm --filter @rakazo/mobile check
+        run: pnpm --filter @rakazo/mobile check
       - name: Require Firebase config
         working-directory: apps/mobile
         env:

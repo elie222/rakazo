@@ -5,7 +5,7 @@ import { cloudAgentHttpsUrl, helperCardState, displayName as safeDisplayName } f
 import { typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -13,11 +13,13 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import type { MobileBot, MobileSnapshot } from "../../lib/api/mobile-types";
+import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { withUserBubble } from "../../lib/messages/user-bubble";
 import { useResolvedAppearance } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
+import { PhoneCallCard } from "../cards/PhoneCallCard";
 import { BotMention } from "../messages/bot-mention";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
@@ -30,11 +32,16 @@ const openHelpers = new Set<string>();
 
 export type SpecialMessageBlock = Extract<
   MessageBlock,
-  { kind: "subagent" | "child_bot" | "cloud_agent" }
+  { kind: "subagent" | "child_bot" | "cloud_agent" | "phone_call" }
 >;
 
 export function isSpecialMessageBlock(block: MessageBlock): block is SpecialMessageBlock {
-  return block.kind === "subagent" || block.kind === "child_bot" || block.kind === "cloud_agent";
+  return (
+    block.kind === "subagent" ||
+    block.kind === "child_bot" ||
+    block.kind === "cloud_agent" ||
+    block.kind === "phone_call"
+  );
 }
 
 type SpecialMessageCardProps = {
@@ -81,6 +88,7 @@ function HelperMessageCard({
   const stop = useSave({
     save: (input: NonNullable<typeof stopHelper>, send) => send("threads/stopHelper", input),
     closesScreen: true,
+    onFailed: (error) => Alert.alert(t`Could not stop`, errorText(error)),
   });
   const running = special.status === "running";
   const { stopped, failed, body } = helperCardState(special);
@@ -129,51 +137,60 @@ function HelperMessageCard({
               gap: 8,
             }}
           >
-            <Text
+            <View
               style={{
+                flexDirection: "row",
+                alignItems: "center",
                 flexShrink: 1,
                 flexGrow: 1,
-                color: tokens.foreground,
-                ...typeScale.cardTitle,
+                gap: 6,
               }}
             >
-              {safeDisplayName(special.name, t`subagent`)}
-            </Text>
-            <Text
-              style={{
-                color: failed
-                  ? tokens.destructive
-                  : running
-                    ? tokens.warning
-                    : stopped
-                      ? tokens.mutedForeground
-                      : tokens.success,
-                ...typeScale.caption,
-              }}
-            >
-              {running
-                ? t`Running`
-                : stopped
-                  ? t`Stopped`
-                  : special.status === "failed"
-                    ? t`Failed`
-                    : special.status === "completed"
-                      ? t`Completed`
-                      : special.status}
-            </Text>
-            <Animated.View style={helperChevronStyle}>
-              <NativeSymbol
-                ios="chevron.down"
-                android="chevron-down"
-                size={12}
-                color={tokens.mutedForeground}
-              />
-            </Animated.View>
+              {running && !helperReducedMotion ? (
+                <ActivityIndicator size="small" color={tokens.mutedForeground} />
+              ) : null}
+              <Text
+                numberOfLines={subagentOpen ? undefined : 1}
+                style={{
+                  flexShrink: 1,
+                  color: running ? tokens.foreground : tokens.mutedForeground,
+                  ...typeScale.cardTitle,
+                }}
+              >
+                {safeDisplayName(special.name, t`subagent`)}
+              </Text>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text
+                style={{
+                  color: failed ? tokens.destructive : tokens.mutedForeground,
+                  ...typeScale.caption,
+                }}
+              >
+                {running
+                  ? t`Running`
+                  : stopped
+                    ? t`Stopped`
+                    : special.status === "failed"
+                      ? t`Failed`
+                      : special.status === "completed"
+                        ? t`Completed`
+                        : special.status}
+              </Text>
+              <Animated.View style={helperChevronStyle}>
+                <NativeSymbol
+                  ios="chevron.down"
+                  android="chevron-down"
+                  size={12}
+                  color={tokens.mutedForeground}
+                />
+              </Animated.View>
+            </View>
           </View>
           {special.task ? (
             <Text
               numberOfLines={subagentOpen ? undefined : 1}
-              style={{ color: tokens.mutedForeground, marginTop: 8, ...typeScale.secondary }}
+              style={{ color: tokens.mutedForeground, marginTop: 6, ...typeScale.secondary }}
             >
               {special.task}
             </Text>
@@ -207,6 +224,7 @@ export function SpecialMessageCard(props: SpecialMessageCardProps) {
   const { t } = useLingui();
   const openLink = useNativeLinkConfirm();
   if (special.kind === "subagent") return <HelperMessageCard {...props} special={special} />;
+  if (special.kind === "phone_call") return <PhoneCallCard block={special} />;
   if (special.kind === "cloud_agent") {
     const title = special.title || t`Cloud agent`;
     const statusLabel =

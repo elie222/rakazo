@@ -6,8 +6,11 @@ export interface OwnKeyMediaSpend {
   role: MediaModelRole;
   provider: string;
   model: string;
-  /** What it cost in micro-dollars: from the response, or the model's saved price when `estimated`. */
-  costMicros: number;
+  /**
+   * What it cost in micro-dollars: from the response, else the model's listed price when
+   * `estimated`; absent when neither says.
+   */
+  costMicros?: number;
   estimated: boolean;
 }
 
@@ -31,8 +34,13 @@ export async function recordOwnKeyMediaSpend(
         parentRunId: run.id,
         provider: spend.provider,
         model: spend.model,
-        costUsd: spend.costMicros / 1_000_000,
-        costSource: spend.estimated ? "catalog-estimate" : "provider-reported",
+        costUsd: spend.costMicros === undefined ? null : spend.costMicros / 1_000_000,
+        costSource:
+          spend.costMicros === undefined
+            ? null
+            : spend.estimated
+              ? "catalog-estimate"
+              : "provider-reported",
         billing: "api_key",
         operationKind: spend.role,
         callId: `media:${jobId}`,

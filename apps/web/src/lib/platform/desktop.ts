@@ -53,10 +53,9 @@ export function onDesktopOAuthCallback(
   });
 }
 
-export function windowChromeKind(desktop?: RakazoDesktop): "spacer" | "darwin" | "controls" {
-  if (!desktop) return "spacer";
+export function windowChromeKind(desktop?: RakazoDesktop): "none" | "darwin" | "controls" {
+  if (!desktop || desktop.nativeWindowFrame) return "none";
   if (desktop.platform === "darwin") return "darwin";
-  if (desktop.nativeWindowFrame) return "spacer";
   return "controls";
 }
 
@@ -66,3 +65,9 @@ export function windowChromeKind(desktop?: RakazoDesktop): "spacer" | "darwin" |
  * literal, so `w-[${DARWIN_WINDOW_CONTROLS_WIDTH_PX}px]` would not ship.
  */
 export const DARWIN_WINDOW_CONTROLS_WIDTH_PX = 72;
+
+/**
+ * Extra width the macOS traffic lights extend past the narrow 52px app rail, leaving the adjacent
+ * header's first control (after its own flex gap) clear of the green button.
+ */
+export const DARWIN_RAIL_OVERFLOW_PX = 12;

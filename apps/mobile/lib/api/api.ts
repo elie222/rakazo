@@ -2,13 +2,12 @@ import { t } from "@lingui/core/macro";
 import type { RpcInput, RpcOutput, RpcPath, ThreadSnapshot } from "@rakazo/contracts";
 import { CLIENT_UPDATE_REQUIRED_STATUS, parseServerHeaders } from "@rakazo/contracts";
 import {
-  aiConsentTargets,
   aiDataUsesForProcedure,
   cancelResponseBody,
   displayIdentityResult,
-  ensureAiDataConsent,
   isServerUnreachable,
   isUnreachableStatus,
+  MAX_RPC_RESPONSE_BYTES,
   parseRetryAfter,
   readBoundedJsonResponse,
   withAbort,
@@ -24,11 +23,12 @@ import {
 } from "../bots/logo-avatar-activity";
 import { resumeLiveNotifications } from "../notifications/live-notifications";
 import { reportMobileError } from "../platform/monitoring";
-import { promptAiConsent, promptPageRevisionConsent } from "../settings/ai-consent";
 import { clearUnsentSends } from "../thread/send/thread-feedback";
 import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
+import { ensureMobileRequestConsent } from "./request-consent";
 import { fetchServer } from "./server-headers";
+import { forgetServerSession, noteSessionAccount } from "./server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -44,7 +44,6 @@ export const SPACE_KEY = "rakazo.space_id";
 export const SPACE_ROLLBACK_KEY = "rakazo.space_rollback";
 const RPC_TIMEOUT_MS = 8_000;
 export const MAX_MOBILE_AUTH_RESPONSE_BYTES = 256 * 1024;
-export const MAX_MOBILE_RPC_RESPONSE_BYTES = 16 * 1024 * 1024;
 /** Inbox bootstrap reads safe to replay without a Space header during auth recovery. */
 const SPACE_AUTH_RECOVERY_SAFE_PROCS = new Set(["spaces/list", "me"]);
 let cachedApiBase: string | undefined;
@@ -110,7 +109,7 @@ export function queueEndpointChange(
   return result;
 }
 /** Keeps a timeout or cancel reason; turns transport and parsing detail into copy. */
-function requestError(error: unknown, signal: AbortSignal): unknown {
+export function requestError(error: unknown, signal: AbortSignal): unknown {
   return signal.aborted ? (signal.reason ?? error) : new Error(errorText(error), { cause: error });
 }
 let serverReachable = true;
@@ -177,6 +176,7 @@ export async function authHeaders(
   };
 }
 export type ApiRequestContext = {
+  selectionGeneration?: number;
   sessionGeneration?: number;
   apiBase: string;
   headers: Record<string, string>;
@@ -197,8 +197,9 @@ export function subscribeAiConsentGranted(listener: () => void): () => void {
 export async function allowPromptedAiConsent(
   input: RpcInput<"aiConsent/allow">,
   requestContext?: ApiRequestContext,
+  signal?: AbortSignal,
 ): Promise<void> {
-  await rpc("aiConsent/allow", input, { requestContext });
+  await rpc("aiConsent/allow", input, { requestContext, signal });
   for (const listener of aiConsentListeners) listener();
 }
 /** Pins a request to the current server and session, and to a Space (the selected one by default). */
@@ -206,6 +207,7 @@ export async function captureApiRequestContext(
   spaceId: string | null = selectedSpaceId(),
 ): Promise<ApiRequestContext> {
   const generation = currentSessionGeneration();
+  const selectionGeneration = spaceSelectionGeneration;
   const apiBase = currentApiBase();
   const headers = await authHeaders(spaceId);
   if (apiBase !== currentApiBase()) {
@@ -213,12 +215,22 @@ export async function captureApiRequestContext(
   }
   if (generation !== currentSessionGeneration())
     throw new Error(t`Something went wrong. Try again.`);
-  return { apiBase, headers, sessionGeneration: generation };
+  return { apiBase, headers, sessionGeneration: generation, selectionGeneration };
 }
 /** Revoking other sessions also refuses this one until the replacement is saved. */
 let passwordChangesInFlight = 0;
 export function passwordChangeInFlight() {
   return passwordChangesInFlight > 0;
+}
+const headerRecord = (headers: HeadersInit | undefined) => Object.fromEntries(new Headers(headers));
+export async function rejectAccountSession(context: ApiRequestContext) {
+  if (
+    context.headers.authorization &&
+    context.apiBase === currentApiBase() &&
+    context.sessionGeneration === currentSessionGeneration() &&
+    !passwordChangesInFlight
+  )
+    await rejectSession();
 }
 export async function fetchAuthenticatedAccountJson<T>(
   path: string,
@@ -228,18 +240,13 @@ export async function fetchAuthenticatedAccountJson<T>(
   const context = await captureApiRequestContext(null);
   return withMobileResponse(
     `${context.apiBase}${path}`,
-    { ...init, headers: { origin: "rakazo://", ...context.headers } },
+    {
+      ...init,
+      headers: { ...headerRecord(init.headers), origin: "rakazo://", ...context.headers },
+    },
     context.apiBase,
     async (response, signal) => {
-      if (
-        response.status === 401 &&
-        context.headers.authorization &&
-        context.apiBase === currentApiBase() &&
-        context.sessionGeneration === currentSessionGeneration() &&
-        !passwordChangesInFlight
-      ) {
-        await rejectSession();
-      }
+      if (response.status === 401) await rejectAccountSession(context);
       if (!response.ok || init.method === "DELETE") {
         cancelResponseBody(response);
         return { response, body: invalidJsonFallback };
@@ -285,8 +292,16 @@ async function withMobileResponse<T>(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("Request timed out")), RPC_TIMEOUT_MS);
   try {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const originalHeaders =
+      init.headers ??
+      (typeof input === "string" || input instanceof URL ? undefined : input.headers);
+    const headers =
+      new URL(url).origin === new URL(apiBase).origin
+        ? { ...headerRecord(originalHeaders), ...clientBuild.headers() }
+        : init.headers;
     const response = await withAbort(
-      fetchServer(input, { ...init, signal: controller.signal }, apiBase),
+      fetchServer(input, { ...init, headers, signal: controller.signal }, apiBase),
       controller.signal,
       "Request timed out",
     ).catch((error: unknown) => {
@@ -510,12 +525,17 @@ async function reconcileProvisionalSignOuts(): Promise<void> {
   });
 }
 /**
- * Sends a pending revocation to its server. Success or 401 (the session is already invalid)
- * completes it; the server's sign-out also ends that session's push registration. Everything
- * else — a refusing proxy, throttling, a server failure, no connection — retries.
+ * Posts to a server as one of its sessions, whichever server the app is using now: a pending
+ * revocation, or the end of push on a server switched away from. Success or 401 (the session is
+ * already invalid) completes it; the server's sign-out also ends that session's push
+ * registration. Everything else (a refusing proxy, throttling, a server failure, no connection)
+ * is retried by the caller.
  */
-async function deliverPendingSignOut(record: PendingSignOut): Promise<"delivered" | "retry"> {
-  const url = `${record.apiBase}/api/auth/sign-out`;
+export async function sendAsSession(
+  record: { apiBase: string; token: string; headers: Record<string, string> },
+  path: string,
+): Promise<"delivered" | "retry"> {
+  const url = `${record.apiBase}${path}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), RPC_TIMEOUT_MS);
   try {
@@ -580,7 +600,7 @@ export function deliverSignOutRecord(record: PendingSignOut, persisted = true): 
             (candidate) => samePendingSignOut(candidate, record) && !candidate.provisional,
           )
         : record;
-      if (current && (await deliverPendingSignOut(current)) === "delivered") {
+      if (current && (await sendAsSession(current, "/api/auth/sign-out")) === "delivered") {
         await removePendingSignOut(current);
       }
     } catch {
@@ -649,7 +669,9 @@ export function subscribeSessionRejected(listener: () => void): () => void {
 async function rejectSession() {
   // The server ended the session; the user never asked to leave. Keep the unsent
   // queue, so the app can report those messages before a sign-in deletes them.
+  const apiBase = currentApiBase();
   await clearSessionToken({ keepUnsent: true });
+  await forgetServerSession(apiBase);
   for (const listener of sessionRejectedListeners) listener();
 }
 export type RpcOptions = {
@@ -683,24 +705,17 @@ async function request(
   const uses = aiDataUsesForProcedure(proc, body);
   const consentContext =
     options.requestContext ?? (uses.length ? await captureApiRequestContext() : undefined);
-  for (const consentTarget of aiConsentTargets(body, proc)) {
-    await ensureAiDataConsent({
-      uses,
-      status: () =>
-        rpc("aiConsent/status", { uses, ...consentTarget }, { requestContext: consentContext }),
-      prompt: consentTarget.pageId ? promptPageRevisionConsent : promptAiConsent,
-      allow: (input) =>
-        allowPromptedAiConsent(
-          consentTarget.pageId
-            ? { ...input, pageId: consentTarget.pageId }
-            : consentTarget.settingsScope
-              ? { ...input, settingsScope: consentTarget.settingsScope }
-              : input,
-          consentContext,
-        ),
-      coalesceKey: consentContext ? aiConsentCoalesceKey(consentContext) : undefined,
-    });
-  }
+  const consentSignal = proc === "routines/runFromPage" ? options.signal : undefined;
+  await ensureMobileRequestConsent(
+    rpc,
+    allowPromptedAiConsent,
+    proc,
+    body,
+    uses,
+    consentContext,
+    consentSignal,
+    consentContext ? aiConsentCoalesceKey(consentContext) : undefined,
+  );
   // Abort with an explicit reason so every consumer of the signal (the fetch, the bounded body
   // read, and nested recovery calls that share this signal) reports the same cause.
   const controller = new AbortController();
@@ -719,12 +734,12 @@ async function request(
             ),
           options.timeoutMs ?? RPC_TIMEOUT_MS,
         );
-  // Bind recovery to the Space + selection epoch this request was sent with:
-  // a 401 arriving after the user switched Spaces — including A → B → A —
-  // belongs to a stale request and must not touch the current selection.
-  const requestHeaders = consentContext?.headers ?? (await authHeaders());
-  const requestSpaceId = requestHeaders["x-rakazo-space-id"];
   try {
+    // Bind recovery to the Space + selection epoch this request was sent with:
+    // a 401 arriving after the user switched Spaces — including A → B → A —
+    // belongs to a stale request and must not touch the current selection.
+    const requestHeaders = consentContext?.headers ?? (await authHeaders());
+    const requestSpaceId = requestHeaders["x-rakazo-space-id"];
     if (
       consentContext?.sessionGeneration !== undefined &&
       consentContext.sessionGeneration !== currentSessionGeneration()
@@ -771,7 +786,7 @@ async function request(
     }
     const parsed: { json?: unknown } = await readBoundedJsonResponse<{ json?: unknown }>(
       res,
-      MAX_MOBILE_RPC_RESPONSE_BYTES,
+      MAX_RPC_RESPONSE_BYTES,
       controller.signal,
     ).catch((error: unknown) => {
       // A proxy, or a server without this procedure, can fail with a body that is not JSON.
@@ -786,6 +801,14 @@ async function request(
         | undefined;
       const message = errorText(typeof error?.message === "string" ? error.message : "");
       const unauthorized = res.status === 401;
+      // A pinned chat can recover the current selection, never a later one or another Space.
+      const canRecover =
+        !options.requestContext ||
+        ((proc === "threads/get" || proc === "threads/head") &&
+          requestApiBase === currentApiBase() &&
+          options.requestContext.sessionGeneration === currentSessionGeneration() &&
+          options.requestContext.selectionGeneration === spaceSelectionGeneration &&
+          (requestSpaceId ?? null) === selectedSpaceId());
       // Without a Space header a 401 means the server no longer accepts the
       // session itself; Space recovery below probes the same way. Clearing it
       // bumps the session generation, so only the first rejection of a session
@@ -794,20 +817,19 @@ async function request(
       if (
         unauthorized &&
         !requestSpaceId &&
+        !controller.signal.aborted &&
+        requestApiBase === currentApiBase() &&
         requestHeaders.authorization &&
-        !options.requestContext &&
+        canRecover &&
         !passwordChangesInFlight &&
         requestSessionGeneration === currentSessionGeneration()
       ) {
         await rejectSession();
       }
-      // After a delete where SecureStore could not clear the stale id, restart
-      // reloads it and the first RPCs 401. Probe once without a Space header:
-      // success means the selection was inaccessible (clear it); failure means
-      // the session itself is bad (restore the selection; it stays until
-      // sign-in resets it). Never replay a mutation against the default
-      // Space — only safe reads may retry as themselves; other procs probe
-      // with spaces/list, then fail the original call.
+      // A stale Space id in SecureStore can cause a 401 on restart. Probe without it
+      // to distinguish lost Space access from a bad session. Restore the selection
+      // if the session is bad. Only retry safe reads. For mutations, probe with
+      // spaces/list and fail the original call to avoid writing to the default Space.
       const previousSpaceId = selectedSpaceId();
       // Clear stale selection records, then re-persist a Space selected while
       // cleanup was in flight: check-then-clear cannot be atomic on
@@ -833,7 +855,7 @@ async function request(
         requestSpaceId &&
         selectedSpaceId() === requestSpaceId &&
         spaceSelectionGeneration === requestSpaceGeneration &&
-        !options.requestContext &&
+        canRecover &&
         !options.skipSpaceAuthRecovery
       ) {
         cachedSpaceId = "";
@@ -843,6 +865,7 @@ async function request(
         // of starting a second full timeout behind the first request.
         const recoveryOptions: RpcOptions = {
           ...options,
+          requestContext: undefined,
           timeoutMs: null,
           signal: controller.signal,
           skipSpaceAuthRecovery: true,
@@ -877,12 +900,13 @@ async function request(
         { data: error?.data },
       );
     }
-    const verifiedUser = parsed.json as { userId?: unknown; spaceId?: unknown } | null;
+    const verifiedUser = parsed.json as Record<string, unknown> | null;
     if (
       proc === "me" &&
       typeof verifiedUser?.userId === "string" &&
       typeof verifiedUser.spaceId === "string"
     ) {
+      noteSessionAccount(requestSessionGeneration, requestApiBase, verifiedUser);
       await saveVerifiedScope(requestSessionGeneration, {
         apiBase: requestApiBase,
         userId: verifiedUser.userId,
@@ -932,7 +956,9 @@ export async function resumeSelectedSpaceNotifications(
 ): Promise<void> {
   const apiBase = currentApiBase();
   const sessionGeneration = currentSessionGeneration();
-  const token = await loadSessionToken();
+  // Does not wait out a server switch; the checks below drop a resume it made stale.
+  const snapshot = await snapshotSessionToken();
+  const token = snapshot.ok ? snapshot.value : "";
   if (
     generation !== currentSpaceSelectionGeneration() ||
     sessionGeneration !== currentSessionGeneration() ||

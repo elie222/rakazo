@@ -93,6 +93,10 @@ function fixture(
               },
             }
           : undefined,
+      space: {
+        ...empty,
+        findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+      },
       spaceSettingOverride: { findUnique: async () => null },
       userActionApprovalRule: {
         findMany: async () => [
@@ -107,11 +111,22 @@ function fixture(
         ...empty,
         findMany: async () => [{ id: "fixture-image", storageKey: "fixture-image-key" }],
       },
+      steeringMessage: {
+        ...empty,
+        findMany: async ({ where }: { where?: { runId?: string } } = {}) =>
+          steering.filter((row) => !where?.runId || row.runId === where.runId),
+      },
       message: {
         ...empty,
-        findMany: async ({ where }: { where?: { OR?: Record<string, unknown>[] } } = {}) =>
-          (reply ? [replyMessage] : []).filter(
-            (message) =>
+        findMany: async ({
+          where,
+        }: {
+          where?: { id?: { in?: string[] }; runId?: string; OR?: Record<string, unknown>[] };
+        } = {}) =>
+          (reply ? [replyMessage] : []).filter((message) => {
+            if (where?.id?.in) return where.id.in.includes(message.id);
+            if (where?.runId) return message.runId === where.runId;
+            return (
               !where?.OR ||
               where.OR.some((match) =>
                 "id" in match
@@ -125,8 +140,9 @@ function fixture(
                             (match as { steeringMessages: { some: { runId: string } } })
                               .steeringMessages.some.runId,
                       ),
-              ),
-          ),
+              )
+            );
+          }),
         create: async ({ data }: { data: object }) => ({ id: "fixture-message", ...data }),
       },
       event: { ...empty, create: async ({ data }: { data: object }) => ({ seq: 1, ...data }) },
@@ -663,8 +679,8 @@ describe("executor paused transcript", () => {
             calls: [
               { id: "finished-read", name: "read_file", arguments: { path: "finished.txt" } },
               {
-                id: "pending-write",
-                name: "fixture_write",
+                id: "pending-read",
+                name: "fixture_read",
                 arguments: { content: "approved-fixture" },
               },
               { id: "late-read", name: "read_file", arguments: { path: "late.txt" } },
@@ -678,7 +694,7 @@ describe("executor paused transcript", () => {
               results.find((message) => message.tool_call_id === "late-read")?.content,
             ).toContain("outcome is unknown");
             expect(
-              results.find((message) => message.tool_call_id === "pending-write")?.content,
+              results.find((message) => message.tool_call_id === "pending-read")?.content,
             ).toContain("fixture-approved-result");
           },
           response: { type: "text", text: "Done." },
@@ -686,7 +702,8 @@ describe("executor paused transcript", () => {
       ],
     });
     try {
-      const state = fixture(model.model);
+      // A rule can make a read ask too; only reads still run together.
+      const state = fixture(model.model, false, "fixture_read");
       state.reads.mockImplementation(async (_computer, path) => {
         if (path === "late.txt") await late.promise;
         return new TextEncoder().encode("unique-executor-evidence");
@@ -700,7 +717,7 @@ describe("executor paused transcript", () => {
       expect(state.reads).toHaveBeenCalledTimes(2);
       const saved = state.effects.find((effect) => effect.kind === "runtime_checkpoint")!;
       expect(model.requests).toHaveLength(1);
-      expect(JSON.parse(String(saved.result)).pendingToolCallId).toBe("pending-write");
+      expect(JSON.parse(String(saved.result)).pendingToolCallId).toBe("pending-read");
       for (const effect of state.effects)
         if (effect.status === "intended") effect.status = "approved";
       state.run.status = "queued";
@@ -716,7 +733,63 @@ describe("executor paused transcript", () => {
       await model.close();
     }
   });
-  it("resumes the approved call when parallel calls need approval at once", async () => {
+  it("resumes the approved call when a rule makes parallel reads ask at once", async () => {
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect() {},
+          response: {
+            type: "tools",
+            calls: [
+              { id: "first-read", name: "fixture_read", arguments: { content: "first" } },
+              { id: "second-read", name: "fixture_read", arguments: { content: "second" } },
+            ],
+          },
+        },
+        {
+          expect(request) {
+            const result = request.messages.find((m) => m.tool_call_id === "first-read");
+            expect(result?.content).toContain("fixture-approved-result");
+          },
+          response: { type: "text", text: "Done." },
+        },
+      ],
+    });
+    try {
+      const state = fixture(model.model, false, "fixture_read");
+      // The store pauses only a running run, and the pause commits after a delay, so both
+      // calls reach the approval step before either pause lands.
+      state.pauseRunForInput.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (state.run.status !== "running") return false as never;
+        state.run.status = "waiting_input";
+        return { continuationRunId: null };
+      });
+      await state.executor.continueRun(state.run.id, "fixture-worker");
+      expect(state.pauseRunForInput).toHaveBeenCalledOnce();
+      const card = JSON.stringify(state.pauseRunForInput.mock.calls[0]);
+      const approved = state.effects.find(
+        (effect) => effect.kind === "fixture_read" && card.includes(String(effect.id)),
+      )!;
+      expect(approved.request).toEqual({ content: "first" });
+      const checkpoint = state.effects.find((effect) => effect.kind === "runtime_checkpoint")!;
+      expect(JSON.parse(String(checkpoint.result)).pendingToolCallId).toBe("first-read");
+
+      approved.status = "approved";
+      state.run.status = "queued";
+      await state.executor.continueRun(state.run.id, "fixture-worker");
+      model.assertComplete();
+      expect(state.writes).toHaveBeenCalledExactlyOnceWith({ content: "first" });
+      expect(approved.status).toBe("completed");
+      expect(state.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(state.finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+    } finally {
+      await model.close();
+    }
+  });
+  it("asks for each of two actions made in one step, one after the other", async () => {
     const model = await startModelEmulator({
       steps: [
         {
@@ -731,8 +804,13 @@ describe("executor paused transcript", () => {
         },
         {
           expect(request) {
-            const result = request.messages.find((m) => m.tool_call_id === "first-write");
-            expect(result?.content).toContain("fixture-approved-result");
+            const results = request.messages.filter((message) => message.role === "tool");
+            expect(results.map((result) => result.tool_call_id)).toEqual([
+              "first-write",
+              "second-write",
+            ]);
+            for (const result of results)
+              expect(result.content).toContain("fixture-approved-result");
           },
           response: { type: "text", text: "Done." },
         },
@@ -740,31 +818,32 @@ describe("executor paused transcript", () => {
     });
     try {
       const state = fixture(model.model);
-      // The store pauses only a running run, and the pause commits after a delay, so both
-      // calls reach the approval step before either pause lands.
+      // The store pauses only a running run, and the pause commits after a delay, so calls
+      // started together would both reach the approval step before either pause lands.
       state.pauseRunForInput.mockImplementation(async () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
         if (state.run.status !== "running") return false as never;
         state.run.status = "waiting_input";
         return { continuationRunId: null };
       });
+      const approveCard = (index: number, content: string) => {
+        expect(state.pauseRunForInput).toHaveBeenCalledTimes(index + 1);
+        const card = JSON.stringify(state.pauseRunForInput.mock.calls[index]);
+        const asked = state.effects.find(
+          (effect) => effect.kind === "fixture_write" && card.includes(String(effect.id)),
+        )!;
+        expect(asked.request).toEqual({ content });
+        asked.status = "approved";
+        state.run.status = "queued";
+      };
       await state.executor.continueRun(state.run.id, "fixture-worker");
-      expect(state.pauseRunForInput).toHaveBeenCalledOnce();
-      const card = JSON.stringify(state.pauseRunForInput.mock.calls[0]);
-      const approved = state.effects.find(
-        (effect) => effect.kind === "fixture_write" && card.includes(String(effect.id)),
-      )!;
-      expect(approved.request).toEqual({ content: "first" });
-      const checkpoint = state.effects.find((effect) => effect.kind === "runtime_checkpoint")!;
-      expect(JSON.parse(String(checkpoint.result)).pendingToolCallId).toBe("first-write");
-
-      approved.status = "approved";
-      state.run.status = "queued";
+      approveCard(0, "first");
+      await state.executor.continueRun(state.run.id, "fixture-worker");
+      expect(state.writes.mock.calls).toEqual([[{ content: "first" }]]);
+      approveCard(1, "second");
       await state.executor.continueRun(state.run.id, "fixture-worker");
       model.assertComplete();
-      expect(state.writes).toHaveBeenCalledExactlyOnceWith({ content: "first" });
-      expect(approved.status).toBe("completed");
-      expect(state.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(state.writes.mock.calls).toEqual([[{ content: "first" }], [{ content: "second" }]]);
       expect(state.finalizeRun).toHaveBeenCalledWith(
         expect.objectContaining({ outcome: "completed" }),
       );

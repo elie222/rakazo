@@ -13,7 +13,14 @@ import { ChevronDown } from "lucide-react";
 
 export type AgentAccess = { allBots: boolean; botIds: string[] };
 
-type AccessBot = { id: string; name: string; color: string; avatarSet?: BotAvatarSet };
+type AccessBot = {
+  id: string;
+  name: string;
+  color: string;
+  avatarSet?: BotAvatarSet;
+  /** Shown after the name when the member's bots come from several Spaces. */
+  spaceName?: string;
+};
 
 const SHOWN_AVATARS = 4;
 
@@ -85,6 +92,7 @@ export function AgentAccessControl({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-56">
           <DropdownMenuCheckboxItem
+            disabled={disabled}
             checked={access.allBots}
             onCheckedChange={(allBots) => onChange({ ...access, allBots })}
           >
@@ -94,11 +102,15 @@ export function AgentAccessControl({
           {bots.map((bot) => (
             <DropdownMenuCheckboxItem
               key={bot.id}
+              disabled={disabled}
               checked={chosen.includes(bot.id)}
               onCheckedChange={() => toggle(bot.id)}
             >
               <BotAvatar color={bot.color} avatarSet={bot.avatarSet} identity={bot.id} size={18} />
               {bot.name}
+              {bot.spaceName ? (
+                <span className="text-muted-foreground">{bot.spaceName}</span>
+              ) : null}
             </DropdownMenuCheckboxItem>
           ))}
         </DropdownMenuContent>

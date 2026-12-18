@@ -4,6 +4,7 @@ import {
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
   botMessageHopExhausted,
+  mentionSpans,
   nextBotMessageHop,
   renderBotGroupDirectory,
   renderGroupMembersContext,
@@ -12,6 +13,7 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertRunCanWriteHistory,
   createThreadMessageInTransaction,
   IsolationError,
   lockSpaceGroup,
@@ -87,6 +89,7 @@ export async function handoffToGroupBot(
       },
     });
     if (!activeSource) return { error: "source run is no longer active" } as const;
+    await assertRunCanWriteHistory(tx, run.id, { lease: runLeaseFor(deps, run.id) });
     const inGroup = targetThreadId === run.threadId;
     if (!inGroup && activeSource.thread.groupId) {
       return { error: "group handoffs must stay in the current group" } as const;
@@ -165,7 +168,10 @@ export async function handoffToGroupBot(
       kind: "handoff",
       fromBotId: run.botId,
       toBotId: targetId,
-      text,
+      // History shows a handoff as its text alone, so the text names who takes over.
+      text: mentionSpans(text, [target.name]).some((mention) => mention.start === 0)
+        ? text
+        : `@${target.name} ${text}`,
       hop,
     };
     const message = await createThreadMessageInTransaction(tx, {

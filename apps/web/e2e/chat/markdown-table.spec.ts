@@ -334,6 +334,25 @@ test("table chrome follows right-to-left direction", async ({ page }) => {
   expect(labelBox!.x).toBeGreaterThan(iconBox!.x);
 });
 
+test("an English introduction does not set the direction of a following RTL table", async ({
+  page,
+}) => {
+  await page.goto(`${fixture}?rtl=1&stream=1`);
+  const card = page.getByTestId("table-card");
+  await expect(card).toBeVisible();
+  await page.evaluate(() => {
+    const markdown =
+      "English introduction.\n\nهذه نتائج البحث.\n\n| اسم | كمية |\n| --- | ---: |\n| تمر | 5 |";
+    window.dispatchEvent(new CustomEvent("rk-table-stream-update", { detail: { markdown } }));
+  });
+
+  const bubble = page.getByTestId("table-fixture");
+  await expect(bubble.getByText("English introduction.")).toHaveCSS("direction", "ltr");
+  await expect(bubble.getByText("هذه نتائج البحث.")).toHaveCSS("direction", "rtl");
+  await expect(card.getByRole("cell", { name: "تمر" })).toBeVisible();
+  await expect(card.getByRole("table")).toHaveCSS("direction", "rtl");
+});
+
 test("wide tables scroll inside a focusable card region", async ({ page }) => {
   await page.goto(`${fixture}?wide=1`);
   const card = page.getByTestId("table-card");

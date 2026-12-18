@@ -21,6 +21,7 @@ function tx(options?: {
   const client = {
     $queryRaw: vi.fn(async () => []),
     $executeRaw: vi.fn(async () => 0),
+    space: { findUnique: vi.fn(async () => null) },
     externalEffect: {
       deleteMany: vi.fn(async () => ({ count: 0 })),
       updateMany: vi.fn(async () => ({ count: 1 })),
@@ -150,14 +151,14 @@ describe("expireStuckRun", () => {
     expect(client.message.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         role: "system",
-        clientNonce: "stuck-expired:run-1",
+        runId: undefined,
         blocks: [{ kind: "meta", text: stuckWorkStatusMessage("queued") }],
       }),
     });
     expect(client.snapshot().messages).toEqual([
       expect.objectContaining({
         role: "system",
-        clientNonce: "stuck-expired:run-1",
+        runId: undefined,
         blocks: [{ kind: "meta", text: stuckWorkStatusMessage("queued") }],
       }),
     ]);
@@ -255,7 +256,7 @@ describe("expireStuckRun", () => {
       now,
     });
     expect(client.externalEffect.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["effect-1"] }, runId: { in: ["run-1"] }, status: "intended" },
+      where: { id: { in: ["effect-1"] }, runId: { in: ["run-1"] }, status: { in: ["intended"] } },
       data: { status: "denied" },
     });
   });

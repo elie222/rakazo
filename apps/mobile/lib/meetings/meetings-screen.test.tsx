@@ -7,6 +7,7 @@ import MeetingsScreen from "../../app/meetings";
 
 type Meetings = {
   enabled: boolean;
+  setupRequired?: "provider" | "space";
   meetings: {
     id: string;
     platform: string;
@@ -31,12 +32,21 @@ const mocks = vi.hoisted(() => ({
   actions: new Map<string, () => void>(),
 }));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (text: TemplateStringsArray) => text[0] }),
+vi.mock("./recording-device", () => ({
+  mobileMeetingDevice: vi.fn(),
+  useRecordingAccount: () => 0,
 }));
+vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
+vi.mock("../calls/call-session", () => ({ useCallActive: () => false }));
 vi.mock("@rakazo/contracts", () => ({ canLeaveMeeting: () => false }));
 vi.mock("@rakazo/core", () => ({ showCalendarStatusRetry: () => mocks.calendarRetry }));
+vi.mock("../platform/open-url", () => ({ openExternalUrl: vi.fn() }));
 vi.mock("@rakazo/i18n/meeting", () => ({
+  meetingSetup: () => ({
+    title: "Join by link",
+    description: "Setup needed",
+    url: "https://example.com/setup",
+  }),
   meetingPlatformLabel: () => "Example meeting",
   meetingStatusLabel: () => "Finished",
   meetingTime: () => "10:00",
@@ -53,6 +63,10 @@ vi.mock("react-native", () => {
       <div role="progressbar" aria-label={accessibilityLabel} />
     ),
     ScrollView: View,
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     StyleSheet: { create: (styles: unknown) => styles },
     Text: ({
       children,
@@ -99,6 +113,7 @@ vi.mock("../i18n/i18n", () => ({ useDateLocale: () => "en-US" }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: <T,>(factory: () => T) => factory(),
 }));
 vi.mock("../navigation/screen-header", () => ({ useScreenHeader: () => undefined }));
@@ -185,6 +200,15 @@ it("does not offer first-read retry for cached data or a join failure", () => {
   mocks.leaveError = new Error("Leave failed");
   expect(render()).toContain('role="alert">Leave failed');
   expect(mocks.actions.has("Retry")).toBe(false);
+});
+
+it("offers setup instead of accepting links until joins are enabled", () => {
+  mocks.list.data = { enabled: false, setupRequired: "provider", meetings: [] };
+  expect(render()).toContain("Setup guide");
+  expect(mocks.actions.has("Join meeting")).toBe(false);
+  mocks.list.data.enabled = true;
+  expect(render()).toContain("Join meeting");
+  expect(mocks.actions.has("Setup guide")).toBe(false);
 });
 
 it("keeps unavailable state and calendar retry separate from the meetings retry", () => {

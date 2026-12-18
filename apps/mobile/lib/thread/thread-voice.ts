@@ -1,8 +1,15 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { memberName, resolvePersonaColorDef, speechFromBlocks } from "@rakazo/core";
+import type { VoiceStatus } from "@rakazo/contracts";
+import {
+  memberName,
+  nextAutoSpeakAction,
+  resolvePersonaColorDef,
+  speechFromBlocks,
+} from "@rakazo/core";
+import { cloudDefaultLabel } from "@rakazo/i18n/voice";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { useNavigation, useRouter } from "expo-router";
+import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Alert, AppState } from "react-native";
@@ -14,7 +21,7 @@ import { errorText } from "../api/user-error";
 import { findSwitchTarget, ringOnArrival, takeRingOnArrival } from "../calls/bot-switch";
 import {
   autoLanguageNeedsTranscription,
-  loadCallAutoLanguage,
+  setupWithCallAutoLanguage,
 } from "../calls/call-language-preference";
 import {
   getSnapshot as getCallSnapshot,
@@ -28,8 +35,11 @@ import {
   resolveVoiceCallPlan,
 } from "../calls/voice-call-entry";
 import { onShortcutVoiceChat, takeShortcutVoiceChat } from "../calls/voice-chat-intent";
-import { nextAutoSpeakAction } from "../voice/auto-speak";
-import { loadDeviceVoiceEnabled } from "../voice/device-voice";
+import {
+  loadDeviceVoiceEnabled,
+  needsDeviceVoiceConfirmation,
+  saveDeviceVoiceEnabled,
+} from "../voice/device-voice";
 import { available as dictationAvailable } from "../voice/dictation";
 import { speakQueue, speakText } from "../voice/voice";
 import { speakerColorFor } from "./thread-message-text";
@@ -71,6 +81,7 @@ export function useAutoSpeakReply({
       lastSpokenBotId: autoSpokenBotId.current,
       lastSpokenMessageId: autoSpoken.current,
       runStatus: snap?.run?.status,
+      activeRuns: snap?.activeRuns,
       messages: snap?.messages ?? [],
     });
     if (decision.action === "seed") {
@@ -97,6 +108,7 @@ export function useAutoSpeakReply({
     snap?.botId,
     snap?.messages,
     snap?.run?.status,
+    snap?.activeRuns,
   ]);
 
   const speakFinishedReplyRef = useRef(speakFinishedReply);
@@ -174,6 +186,7 @@ export function useThreadVoiceCall({
   displayName,
   mentionBots,
   mentionBotsRef,
+  shownThreadIdRef,
   activeBotId,
 }: {
   botId?: string;
@@ -182,12 +195,16 @@ export function useThreadVoiceCall({
   mentionBots: MobileBot[];
   /** The newest bot list, read by a call that outlives renders. */
   mentionBotsRef: RefObject<MobileBot[]>;
+  /** The open bot's chat on screen, which the loaded chat knows before the bot list does. */
+  shownThreadIdRef: RefObject<string | undefined>;
   /** The bot whose chat is open now. */
   activeBotId: RefObject<string | undefined>;
 }) {
   const { t } = useLingui();
   const router = useRouter();
+  const navigation = useNavigation();
   const voiceCallStarting = useRef(false);
+  const focusGeneration = useRef(0);
 
   /** A bot the caller was put through to answers ("Max here. Hi Riley."); a fresh call opens with hello. */
   function callGreeting(botName: string, callerName: string | undefined, switchedHere: boolean) {
@@ -207,30 +224,76 @@ export function useThreadVoiceCall({
    * sign-in to another account meanwhile must not start this account's call with the new session.
    */
   async function startVoiceCall(switchedHere = false, setupSession = currentSessionGeneration()) {
-    if (readOnly) return;
+    if (readOnly || !navigation.isFocused() || getCallSnapshot()) return;
+    const generation = focusGeneration.current;
     const targetBotId = botId;
     if (!targetBotId || voiceCallStarting.current) return;
     voiceCallStarting.current = true;
-    const loadVoiceStatus = () => rpc("voice/status");
+    // The chooser and planner must agree even if a failed request would succeed on retry.
+    let statusRead: Promise<VoiceStatus> | undefined;
+    const loadVoiceStatus = () => (statusRead ??= rpc("voice/status"));
     const spaceId = selectedSpaceId();
     // A late answer must not act on another chat or a newer sign-in.
     const stillHere = () =>
+      generation === focusGeneration.current &&
+      navigation.isFocused() &&
       activeBotId.current === targetBotId &&
       setupSession === currentSessionGeneration() &&
-      selectedSpaceId() === spaceId;
+      selectedSpaceId() === spaceId &&
+      !getCallSnapshot();
     try {
-      const autoLanguage = await loadCallAutoLanguage();
-      if (!stillHere()) return;
-      const [plan, callerName, greet] = await Promise.all([
-        resolveVoiceCallPlan({
-          autoLanguage,
-          loadDeviceVoiceEnabled,
-          dictationAvailable,
-          loadVoiceStatus,
-        }),
-        loadCallCallerName(() => rpc("me")),
-        loadCallGreetingEnabled().catch(() => true),
-      ]);
+      const confirmation = await bestEffort("read voice choice", needsDeviceVoiceConfirmation());
+      // An unreadable preference cannot authorize hosted reply playback, even if storage recovers mid-call.
+      let forceDevice = confirmation === undefined;
+      if (confirmation) {
+        const status = await bestEffort("check for included live voice", loadVoiceStatus());
+        if (!stillHere()) return;
+        if (status?.included === "active" && status.realtime) {
+          const choice = await new Promise<boolean | null>((resolve) => {
+            Alert.alert(
+              t`Choose a voice for calls`,
+              t`Cloud default offers better voice quality. This device speaks replies locally, but call audio may still be sent for transcription.`,
+              [
+                { text: cloudDefaultLabel(), onPress: () => resolve(false) },
+                { text: t`This device`, onPress: () => resolve(true) },
+                { text: t`Cancel`, style: "cancel", onPress: () => resolve(null) },
+              ],
+            );
+          });
+          if (choice === null || !stillHere()) return;
+          if (!choice) {
+            // Another client may have changed the account default while the alert was open.
+            statusRead = rpc("voice/status");
+            const current = await statusRead;
+            if (!stillHere()) return;
+            if (current.included !== "active" || !current.realtime) {
+              Alert.alert(t`Could not start the call`, t`Voice settings changed. Try again.`);
+              return;
+            }
+          }
+          await saveDeviceVoiceEnabled(choice);
+          forceDevice = choice;
+        }
+      }
+      // Only the regular voice greeting needs the profile. A live call can connect without it.
+      const profile = loadCallCallerName(() => rpc("me"));
+      const {
+        autoLanguage,
+        autoLanguageChoices,
+        result: { plan, greet, callerName },
+      } = await setupWithCallAutoLanguage(async (autoLanguage) => {
+        const [plan, greet] = await Promise.all([
+          resolveVoiceCallPlan({
+            autoLanguage,
+            loadDeviceVoiceEnabled: forceDevice ? async () => true : loadDeviceVoiceEnabled,
+            dictationAvailable,
+            loadVoiceStatus,
+          }),
+          loadCallGreetingEnabled().catch(() => true),
+        ]);
+        const live = plan.kind === "provider" && plan.realtime;
+        return { plan, greet, callerName: live || !greet ? undefined : await profile };
+      });
       if (!stillHere()) return;
       if (plan.kind === "settings") {
         // The call read the selected Space's own voice when it has one, so open that copy.
@@ -243,8 +306,21 @@ export function useThreadVoiceCall({
             )
           : undefined;
         if (!stillHere()) return;
-        router.push(
-          overrides?.includes("voice") ? { pathname: "/voice", params: { spaceId } } : "/voice",
+        const voiceRoute = overrides?.includes("voice")
+          ? ({ pathname: "/voice", params: { spaceId } } as const)
+          : "/voice";
+        Alert.alert(
+          t`Connect a voice provider`,
+          t`Voice calls work best with a connected voice provider in Voice settings.`,
+          [
+            { text: t`Not now`, style: "cancel" },
+            {
+              text: t`Open Voice`,
+              onPress: () => {
+                if (stillHere()) router.push(voiceRoute);
+              },
+            },
+          ],
         );
         return;
       }
@@ -271,11 +347,18 @@ export function useThreadVoiceCall({
         botName,
         botColor: mentionBots.find((bot) => bot.id === targetBotId)?.color,
         botAvatarSet: mentionBots.find((bot) => bot.id === targetBotId)?.avatarSet,
+        deviceOnly: plan.kind === "device",
         transcribe: plan.transcribe,
+        realtime: plan.kind === "provider" && plan.realtime === true,
+        realtimeOnly: plan.kind === "provider" && plan.realtimeOnly === true,
         autoLanguage,
+        autoLanguageChoices,
         greeting: greet ? callGreeting(botName, callerName, switchedHere) : undefined,
         session: setupSession,
         requestContext,
+        threadId:
+          shownThreadIdRef.current ??
+          mentionBotsRef.current.find((bot) => bot.id === targetBotId)?.threadId,
         switchBot: (text) => {
           const target = findSwitchTarget(text, mentionBotsRef.current);
           if (!target || target.id === targetBotId) return undefined;
@@ -283,8 +366,9 @@ export function useThreadVoiceCall({
         },
       });
       if (!startedCallId) return;
-      if (plan.kind === "device" && !autoLanguage) {
-        void probeProviderTranscribe(loadVoiceStatus)
+      if (plan.kind === "device" && !plan.transcribe) {
+        // Once playback is fixed to the device, a recovered status can enable transcription only.
+        void probeProviderTranscribe(() => rpc("voice/status"))
           .then((enabled) => {
             if (enabled) setCallProviderTranscribe(true, startedCallId);
           })
@@ -296,7 +380,7 @@ export function useThreadVoiceCall({
         Alert.alert(t`Could not start the call`, errorText(err, t`Try again.`));
       }
     } finally {
-      voiceCallStarting.current = false;
+      if (generation === focusGeneration.current) voiceCallStarting.current = false;
     }
   }
 
@@ -313,19 +397,25 @@ export function useThreadVoiceCall({
   });
 
   // A read-only chat leaves the request waiting until it is restored.
-  useEffect(() => {
-    if (!botId || readOnly) return;
-    const unsubscribe = onShortcutVoiceChat(() => {
-      if (takeShortcutVoiceChat(botId)) void startVoiceCallRef.current();
-    });
-    const session = currentSessionGeneration();
-    if (takeRingOnArrival(botId, session)) {
-      void startVoiceCall(true, session);
-    } else if (takeShortcutVoiceChat(botId)) {
-      void startVoiceCall(false, session);
-    }
-    return unsubscribe;
-  }, [botId, readOnly]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!botId || readOnly) return;
+      const unsubscribe = onShortcutVoiceChat(() => {
+        if (takeShortcutVoiceChat(botId)) void startVoiceCallRef.current();
+      });
+      const session = currentSessionGeneration();
+      if (takeRingOnArrival(botId, session)) {
+        void startVoiceCallRef.current(true, session);
+      } else if (takeShortcutVoiceChat(botId)) {
+        void startVoiceCallRef.current(false, session);
+      }
+      return () => {
+        focusGeneration.current++;
+        voiceCallStarting.current = false;
+        unsubscribe();
+      };
+    }, [botId, readOnly]),
+  );
 
   return { startVoiceCall, openBotChat };
 }

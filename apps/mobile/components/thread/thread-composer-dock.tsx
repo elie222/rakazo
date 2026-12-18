@@ -1,9 +1,19 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { replyAttachment } from "@rakazo/core";
+import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
-import { useContext, useEffect, useRef } from "react";
-import { Image, Platform, Pressable, Text, View } from "react-native";
+import { useContext, useEffect, useRef, useState } from "react";
+import type { ScrollViewInstance } from "react-native";
+import {
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,11 +23,13 @@ import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
 import type { PendingAttachment } from "../../lib/thread/send/thread-attachments";
+import type { ArmedQuote } from "../../lib/thread/send/thread-send";
 import { previewMessageText } from "../../lib/thread/thread-message-text";
 import { ComposerReplyPreview } from "../composer/composer-reply-preview";
 import { ReplyDismissButton } from "../composer/reply-dismiss-button";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { QuoteSheet } from "./quote-sheet";
 import { ThreadEdgeFade } from "./thread-edge-fade";
 
 /**
@@ -31,8 +43,10 @@ export function ThreadComposerDock({
   notice,
   onHeight,
   replyTarget,
-  replyAuthor,
-  replyQuote,
+  authorOf,
+  replyQuotes,
+  onRemoveQuote,
+  onCommentQuote,
   threadTarget,
   onDismissReply,
   attachmentNotice,
@@ -50,8 +64,11 @@ export function ThreadComposerDock({
   /** The space the list must keep clear: the dock at rest, not following the keyboard. */
   onHeight: (height: number) => void;
   replyTarget: MobileMessage | null;
-  replyAuthor: string;
-  replyQuote: string | null;
+  authorOf: (message: MobileMessage) => string;
+  /** The passages the reply quotes; none for a reply to the whole message. */
+  replyQuotes: readonly ArmedQuote[];
+  onRemoveQuote: (index: number) => void;
+  onCommentQuote: (index: number, comment: string) => void;
   threadTarget?: MobileArtifactTarget;
   onDismissReply: () => void;
   attachmentNotice: string | null;
@@ -63,6 +80,9 @@ export function ThreadComposerDock({
 }) {
   const tokens = mobileTokens();
   const { t } = useLingui();
+  const [editing, setEditing] = useState<ArmedQuote | null>(null);
+  const quoteList = useRef<ScrollViewInstance>(null);
+  const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const rootOwnsBottom = useContext(CallKeyboardContext);
   // An iPhone window that runs the screen's full height, status bar to home indicator, rests the
@@ -136,37 +156,66 @@ export function ThreadComposerDock({
             pointerEvents="box-none"
             style={{ display: selectionBar || hidden ? "none" : "flex", flexShrink: 1 }}
           >
-            {replyTarget ? (
-              <GlassSurface
-                style={{
-                  marginTop: 12,
-                  borderRadius: 999,
-                  paddingStart: 16,
-                  paddingEnd: 10,
-                  paddingVertical: 8,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-                fallbackStyle={{
-                  borderRadius: 14,
-                  borderWidth: 1,
-                  borderColor: tokens.glassStroke,
-                  backgroundColor: tokens.glassFill,
-                  paddingStart: 12,
-                  paddingEnd: 12,
-                  paddingVertical: 10,
-                }}
+            {replyQuotes.length ? (
+              <ScrollView
+                ref={quoteList}
+                style={{ maxHeight: height * 0.3, flexGrow: 0 }}
+                keyboardShouldPersistTaps="handled"
+                onContentSizeChange={() => quoteList.current?.scrollToEnd({ animated: false })}
               >
+                {replyQuotes.map((quote, index) => (
+                  <ReplySurface key={`${quote.message.id}:${quote.text}`}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t`Edit citation: ${quote.text}`}
+                      onPress={() => setEditing(quote)}
+                      style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}
+                    >
+                      <NativeSymbol
+                        ios="quote.opening"
+                        android="chatbox-outline"
+                        size={16}
+                        color={tokens.mutedForeground}
+                      />
+                      <Text
+                        numberOfLines={1}
+                        style={{ flex: 1, color: tokens.foreground, ...typeScale.footnote }}
+                      >
+                        {quote.comment?.trim() || quote.text}
+                      </Text>
+                      <NativeSymbol
+                        ios="pencil"
+                        android="pencil"
+                        size={16}
+                        color={tokens.mutedForeground}
+                      />
+                    </Pressable>
+                    <ReplyDismissButton onPress={() => onRemoveQuote(index)} />
+                    {editing === quote ? (
+                      <QuoteSheet
+                        message={quote.message}
+                        editing={quote}
+                        quotes={replyQuotes}
+                        onCancel={() => setEditing(null)}
+                        onQuote={(_, comment) => {
+                          onCommentQuote(index, comment);
+                          setEditing(null);
+                        }}
+                      />
+                    ) : null}
+                  </ReplySurface>
+                ))}
+              </ScrollView>
+            ) : replyTarget ? (
+              <ReplySurface>
                 <ComposerReplyPreview
-                  author={replyAuthor}
-                  quote={replyQuote}
+                  author={authorOf(replyTarget)}
                   text={previewMessageText(replyTarget)}
                   attachment={replyAttachment(replyTarget.blocks)}
                   threadTarget={threadTarget}
                 />
                 <ReplyDismissButton onPress={onDismissReply} />
-              </GlassSurface>
+              </ReplySurface>
             ) : null}
             {attachmentNotice ? (
               <Text style={{ color: tokens.warning, marginTop: 12, fontSize: 13 }}>
@@ -178,53 +227,17 @@ export function ThreadComposerDock({
                 style={{
                   flexDirection: "row",
                   flexWrap: "wrap",
+                  alignItems: "center",
                   gap: 8,
                   marginTop: 12,
                 }}
               >
                 {attachments.map((attachment) => (
-                  <View
+                  <PendingAttachmentChip
                     key={attachment.id}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 8,
-                      borderRadius: 999,
-                      borderWidth: 1,
-                      borderColor: tokens.border,
-                      backgroundColor: tokens.card,
-                      paddingHorizontal: 12,
-                      paddingVertical: 8,
-                    }}
-                  >
-                    {attachment.previewUri ? (
-                      <Image
-                        source={{ uri: attachment.previewUri }}
-                        style={{ width: 28, height: 28, borderRadius: 6 }}
-                      />
-                    ) : (
-                      <NativeSymbol
-                        ios="paperclip"
-                        android="attach"
-                        size={16}
-                        color={tokens.mutedForeground}
-                      />
-                    )}
-                    <Text style={{ color: tokens.foreground, maxWidth: 140 }} numberOfLines={1}>
-                      {attachment.name}
-                    </Text>
-                    <Pressable
-                      accessibilityLabel={t`Remove ${ph({ name: attachment.name })}`}
-                      onPress={() => onRemoveAttachment(attachment.id)}
-                    >
-                      <NativeSymbol
-                        ios="xmark"
-                        android="close"
-                        size={14}
-                        color={tokens.mutedForeground}
-                      />
-                    </Pressable>
-                  </View>
+                    attachment={attachment}
+                    onRemove={() => onRemoveAttachment(attachment.id)}
+                  />
                 ))}
               </View>
             ) : null}
@@ -233,5 +246,122 @@ export function ThreadComposerDock({
         </View>
       </Animated.View>
     </View>
+  );
+}
+
+function PendingAttachmentChip({
+  attachment,
+  onRemove,
+}: {
+  attachment: PendingAttachment;
+  onRemove: () => void;
+}) {
+  const tokens = mobileTokens();
+  const { t } = useLingui();
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const previewUri = attachment.previewUri;
+
+  if (previewUri && failedUri !== previewUri) {
+    return (
+      <View style={{ paddingTop: 6, paddingEnd: 6 }}>
+        <Image
+          source={{ uri: previewUri }}
+          onError={() => setFailedUri(previewUri)}
+          style={{
+            width: 56,
+            height: 56,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: tokens.border,
+          }}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t`Remove ${ph({ name: attachment.name })}`}
+          hitSlop={8}
+          onPress={onRemove}
+          style={{
+            position: "absolute",
+            top: 0,
+            end: 0,
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            borderWidth: 1,
+            borderColor: tokens.border,
+            backgroundColor: tokens.card,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <NativeSymbol ios="xmark" android="close" size={11} color={tokens.mutedForeground} />
+        </Pressable>
+      </View>
+    );
+  }
+
+  const isImage = attachment.mimeType.startsWith("image/");
+
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: tokens.border,
+        backgroundColor: tokens.card,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+      }}
+    >
+      <NativeSymbol
+        ios={isImage ? "photo" : "paperclip"}
+        android={isImage ? "image-outline" : "attach"}
+        size={16}
+        color={tokens.mutedForeground}
+      />
+      <Text style={{ color: tokens.foreground, maxWidth: 140 }} numberOfLines={1}>
+        {isImage ? t`Image` : attachment.name}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t`Remove ${ph({ name: attachment.name })}`}
+        onPress={onRemove}
+      >
+        <NativeSymbol ios="xmark" android="close" size={14} color={tokens.mutedForeground} />
+      </Pressable>
+    </View>
+  );
+}
+
+/** The glass row the reply, or each quote, sits in above the composer. */
+function ReplySurface({ children }: { children: ReactNode }) {
+  const tokens = mobileTokens();
+  return (
+    <GlassSurface
+      style={{
+        marginTop: 12,
+        borderRadius: 999,
+        paddingStart: 16,
+        paddingEnd: 10,
+        paddingVertical: 8,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+      }}
+      fallbackStyle={{
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: tokens.glassStroke,
+        backgroundColor: tokens.glassFill,
+        paddingStart: 12,
+        paddingEnd: 12,
+        paddingVertical: 10,
+      }}
+    >
+      {children}
+    </GlassSurface>
   );
 }

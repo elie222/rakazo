@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { aiRecipient } from "../../models/ai-consent.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { runModelBackups, startRunModel } from "./run-model-start.js";
 
@@ -73,4 +74,27 @@ it("fails a removed organization selection before reading saved personal backups
     "Choose an available organization model or switch to your saved model.",
   );
   expect(findPersonalChoices).not.toHaveBeenCalled();
+});
+
+it("leaves out a backup whose provider the member declined in the Space", async () => {
+  const declined = aiRecipient({ provider: "openai", use: "model" })!;
+  const deps = {
+    prisma: {
+      userModelRoleChoice: {
+        findMany: async () => [
+          { provider: "anthropic", modelId: "fixture-primary", position: 0 },
+          { provider: "openai", modelId: "fixture-declined", position: 1 },
+          { provider: "google", modelId: "fixture-kept", position: 2 },
+        ],
+      },
+      spaceSettingOverride: { findUnique: async () => null },
+      aiDataDecline: { findMany: async () => [{ recipientKey: declined.key }] },
+      userModelPreference: { findMany: async () => [] },
+      userModelCredential: { findMany: async () => [] },
+    },
+    billingEnabled: false,
+  } as unknown as ExecutorDeps;
+  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false };
+  const backups = await runModelBackups(deps, run, {}, false, vi.fn()).load();
+  expect(backups.map((choice) => choice.modelId)).toEqual(["fixture-kept"]);
 });

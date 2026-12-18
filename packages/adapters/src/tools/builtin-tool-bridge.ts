@@ -1,5 +1,11 @@
-import type { ConnectorTool, ToolSearchHit, ToolSearchRequest } from "@rakazo/adapter-kit";
+import type {
+  ConnectorTool,
+  ToolSearchHit,
+  ToolSearchRequest,
+  ToolSearchResult,
+} from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
+import { DEV_SANDBOX_TOOL } from "../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../meetings/meeting-chat.tool-definition.js";
 import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import { bridgeToolDefinitions } from "./builtin.tool-definition.js";
@@ -34,7 +40,6 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "attach_file",
   "web_search",
   "web_fetch",
-  "service_search",
   "service_call",
   "computer_observe",
   "computer_act",
@@ -47,11 +52,15 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "request_secret",
   "connect_app",
   "run_subagent",
+  "stop_subagent",
   "message_bot",
+  "handoff_to_bot",
   "skill_read",
   "update_bot",
   "update_preferences",
   "remember",
+  "read_memory_archive",
+  "suggest_team_learning",
   "save_memory",
   "recall_memory",
   "reflect_memory",
@@ -59,6 +68,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "schedule_list",
   "search_history",
   "read_history",
+  "routine_items",
   READ_MEETING_TRANSCRIPT,
   "read_email",
   "send_email",
@@ -68,24 +78,36 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
 const FLEET_NAMES: ReadonlySet<string> = new Set(FLEET_TOOL_NAMES);
 
 const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
-  ["secrets", (name) => name.includes("secret")],
-  ["bots", (name) => FLEET_NAMES.has(name) || name.endsWith("_bot") || name === "post_to_group"],
+  ["secrets", (name) => name.includes("secret") || name.includes("credential")],
+  ["approvals", (name) => name.includes("approval")],
+  [
+    "bots",
+    (name) =>
+      FLEET_NAMES.has(name) ||
+      name.endsWith("_bot") ||
+      name === "post_to_group" ||
+      name === "emit_event",
+  ],
   [
     "tasks",
     (name) =>
       /^(scratchpad_|ticket_)/.test(name) || ["board_tickets", "task_catalog"].includes(name),
   ],
   ["skills", (name) => name.startsWith("skill_")],
+  ["collections", (name) => name.includes("collection")],
   ["calendar", (name) => /calendar|reminder/.test(name)],
   ["schedules", (name) => name.startsWith("schedule_")],
   ["memory", (name) => name.includes("memory")],
   [
     "media",
-    (name) => name.startsWith("generate_") || name === "render_plot" || name === "save_page",
+    (name) =>
+      name.startsWith("generate_") || ["render_plot", "show_products", "save_page"].includes(name),
   ],
   ["cloud agents", (name) => name.startsWith("cloud_agent_")],
+  ["sandboxes", (name) => name === DEV_SANDBOX_TOOL],
   ["purchases", (name) => name.includes("purchase") || name === "paid_request"],
   ["email", (name) => name.includes("email")],
+  ["phone calls", (name) => name === "place_call" || name === "read_phone_call"],
 ];
 
 export function isDeferredTool(name: string): boolean {
@@ -97,9 +119,19 @@ export function partitionTools(tools: readonly ConnectorTool[]): {
   listed: ConnectorTool[];
   deferred: ConnectorTool[];
 } {
-  const deferred = tools.filter((tool) => isDeferredTool(tool.name));
-  const listed = tools.filter((tool) => !isDeferredTool(tool.name));
-  return { listed: deferred.length ? [...listed, ...bridgeTools(deferred)] : listed, deferred };
+  const deferred: ConnectorTool[] = [];
+  const listed: ConnectorTool[] = [];
+  for (const tool of tools) {
+    if (isDeferredTool(tool.name) || (tool.deferred && BUILTIN_AGENT_TOOL_NAMES.has(tool.name)))
+      deferred.push(tool);
+    else listed.push(tool);
+  }
+  const canSearchPaid = listed.some((tool) => tool.name === "service_call");
+  if (!deferred.length && !canSearchPaid) return { listed, deferred };
+
+  const bridge = bridgeTools(deferred, canSearchPaid);
+  const canUseFoundTool = deferred.length > 0 || listed.some((tool) => tool.route);
+  return { listed: [...listed, ...(canUseFoundTool ? bridge : bridge.slice(0, 1))], deferred };
 }
 
 function searchEntries(deferred: readonly ConnectorTool[]): CatalogEntry[] {
@@ -119,8 +151,11 @@ function searchEntries(deferred: readonly ConnectorTool[]): CatalogEntry[] {
   );
 }
 
-function bridgeTools(deferred: readonly ConnectorTool[]): ConnectorTool[] {
-  return bridgeToolDefinitions(formatNameIndexText(groupedNames(searchEntries(deferred))));
+function bridgeTools(deferred: readonly ConnectorTool[], paidServices: boolean) {
+  return bridgeToolDefinitions(
+    formatNameIndexText(groupedNames(searchEntries(deferred))),
+    paidServices,
+  );
 }
 
 /** Prototype-safe lookup for why a built-in tool was not offered to the run. */
@@ -184,25 +219,29 @@ export async function findTools(
   tools: {
     deferred: readonly ConnectorTool[];
     listed?: readonly ConnectorTool[];
-    search?: (request: ToolSearchRequest) => Promise<ToolSearchHit[]>;
+    search?: (request: ToolSearchRequest) => Promise<ToolSearchResult>;
   },
   args: Record<string, unknown>,
   unavailableToolReasons?: Readonly<Record<string, string>>,
 ) {
   const { names, query } = findArguments(args);
-  const local = [
-    ...findBuiltinTools(tools.deferred, args),
-    ...findListedTools(tools.listed ?? [], args),
-  ];
+  const source = args.source === "paid_services" ? "paid_services" : undefined;
+  const local = source
+    ? []
+    : [...findBuiltinTools(tools.deferred, args), ...findListedTools(tools.listed ?? [], args)];
   const localIds = new Set(local.map((hit) => hit.id));
   const missing = names.filter((name) => !localIds.has(name));
+  const external = names.length
+    ? missing.length
+      ? await tools.search?.({ ids: missing, source })
+      : undefined
+    : query
+      ? await tools.search?.({ query, limit: FIND_TOOL_LIMIT, alongside: local, source })
+      : undefined;
   const hits = names.length
-    ? [...local, ...(missing.length ? ((await tools.search?.({ ids: missing })) ?? []) : [])]
-    : !query
-      ? []
-      : tools.search
-        ? await tools.search({ query, limit: FIND_TOOL_LIMIT, alongside: local })
-        : rankToolSearchHits(local, query, FIND_TOOL_LIMIT);
+    ? [...local, ...(external?.hits ?? [])]
+    : (external?.hits ?? rankToolSearchHits(local, query, FIND_TOOL_LIMIT));
+  const unavailableSources = external?.unavailableSources;
   const foundNames = new Set(
     hits.flatMap(({ id, name, matchedName }) =>
       (matchedName ? [id, name, matchedName] : [id, name]).map((value) => value.toLowerCase()),
@@ -220,7 +259,7 @@ export async function findTools(
           unavailableNames.add(name);
           unavailableEntries.push([name, reason]);
         }
-      } else {
+      } else if (!unavailableSources?.length) {
         unknown.push(name);
       }
     }
@@ -237,7 +276,8 @@ export async function findTools(
       tools: hits.map(shownToolSearchHit),
       ...(unavailable ? { unavailable } : {}),
       ...(unknown.length ? { unknown } : {}),
-      ...(hits.length || (unavailable && !unknown.length)
+      ...(unavailableSources?.length ? { unavailableSources } : {}),
+      ...(hits.length || unavailableSources?.length || (unavailable && !unknown.length)
         ? {}
         : { hint: "Pass names from this tool's list or other words." }),
     },

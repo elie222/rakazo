@@ -8,6 +8,7 @@ import {
   connectedAppBlock,
   matchAppCatalog,
 } from "./app-connect.js";
+import { mcpEndpointRequiresOAuthClient } from "./mcp-oauth-issuers.js";
 
 const entry: ConnectionCatalogItem = {
   connectorId: "catalog",
@@ -18,6 +19,15 @@ const entry: ConnectionCatalogItem = {
   noAuth: false,
 };
 describe("inline app cards", () => {
+  it("uses a catalog description for an app without curated copy", () => {
+    const card = appConnectCard({
+      ...entry,
+      slug: "example-drive",
+      name: "Example Drive",
+      description: "  Organize your files.\nSearch folders.  ",
+    });
+    expect(card.description).toBe("Organize your files. Search folders.");
+  });
   it("reads a card that names no connector as the default the caller gives", () => {
     const { connectorId: _omitted, ...unnamed } = appConnectCard(entry);
     expect(connectedAppBlock(unnamed, "catalog", "gcal", "catalog")).toEqual({
@@ -58,4 +68,11 @@ describe("appConnectLabel", () => {
     ).toBe(true);
     expect(appConnectLabel({ ...card, name: " " })).toBe(card.provider);
   });
+});
+
+it("identifies known pre-registered OAuth MCP endpoints", () => {
+  expect(mcpEndpointRequiresOAuthClient("https://gmailmcp.googleapis.com/mcp/v1")).toBe(true);
+  expect(mcpEndpointRequiresOAuthClient("https://mcp.slack.com/mcp")).toBe(true);
+  expect(mcpEndpointRequiresOAuthClient("https://mcp.stripe.com")).toBe(false);
+  expect(mcpEndpointRequiresOAuthClient("http://gmailmcp.googleapis.com/mcp/v1")).toBe(false);
 });

@@ -34,15 +34,56 @@ describe("buildComposerMentionOptions", () => {
     expect(options.map((option) => option.kind)).toEqual([
       "everyone",
       "bot",
+      "connector",
+      "connector",
       "group",
       "routine",
-      "connector",
-      "connector",
     ]);
     expect(options.find((option) => option.kind === "bot")?.subtitle).toBe("Bot");
     expect(options.find((option) => option.name === "Gmail")?.subtitle).toBe("Connected");
     expect(options.find((option) => option.name === "Stripe")?.subtitle).toBe("Needs auth");
     expect(options.find((option) => option.kind === "routine")?.subtitle).toMatch(/Weekdays/i);
+  });
+
+  it("shows group members in the first ten empty-query options, in workspace order", () => {
+    const bots = Array.from({ length: 12 }, (_, index) => ({
+      id: `b${index}`,
+      name: `Bot ${index}`,
+    }));
+    const options = buildComposerMentionOptions({
+      query: "",
+      currentGroupId: "g1",
+      includeEveryone: true,
+      groupMemberBotIds: ["b11", "b10"],
+      bots,
+      groups: [],
+      routines: [],
+      connectors: [],
+    });
+    expect(
+      filterComposerMentionTargets(options, "")
+        .slice(0, 10)
+        .map(({ id }) => id),
+    ).toEqual(["everyone", "b10", "b11", ...bots.slice(0, 7).map(({ id }) => id)]);
+  });
+
+  it("keeps workspace order for tied typed matches in a group", () => {
+    const options = buildComposerMentionOptions({
+      query: "",
+      currentGroupId: "g1",
+      groupMemberBotIds: ["b2"],
+      bots: [
+        { id: "b1", name: "Research Assistant" },
+        { id: "b2", name: "Research Bot" },
+      ],
+      groups: [],
+      routines: [],
+      connectors: [],
+    });
+    expect(filterComposerMentionTargets(options, "research").map(({ id }) => id)).toEqual([
+      "b1",
+      "b2",
+    ]);
   });
 
   it("disambiguates same-name routines with bot name", () => {
@@ -285,26 +326,68 @@ it("searches the readable fallback when a mention name is opaque", () => {
 });
 
 describe("mentionConnectorsFrom", () => {
-  it("lists connected apps, then catalog apps not yet covered by a connection", () => {
+  it("lists only real connections (connected first, then needing auth) and attaches catalog logos", () => {
     const catalogItem = { connected: false, noAuth: false };
     expect(
       mentionConnectorsFrom(
         [
-          { id: "c1", displayName: "Gmail", provider: "gmail", status: "connected" },
-          { id: "c2", displayName: "Notion", provider: "notion", status: "revoked" },
+          {
+            id: "c1",
+            connectorId: "k",
+            displayName: "Gmail",
+            provider: "gmail",
+            status: "connected",
+          },
+          {
+            id: "c2",
+            connectorId: "k",
+            displayName: "Notion",
+            provider: "notion",
+            status: "revoked",
+          },
         ],
         [
-          { ...catalogItem, connectorId: "k", slug: "GMAIL", name: "Google Mail" },
-          { ...catalogItem, connectorId: "k", slug: "gmail-work", name: "gmail" },
-          { ...catalogItem, connectorId: "k", slug: "notion", name: "Notion" },
-          { ...catalogItem, connectorId: "k", slug: "slack", name: "Slack", connected: true },
+          {
+            ...catalogItem,
+            connectorId: "k",
+            slug: "GMAIL",
+            name: "Google Mail",
+            logo: "https://example.test/gmail.svg",
+          },
+          { ...catalogItem, connectorId: "k", slug: "notion", name: "Notion", logo: null },
+          { ...catalogItem, connectorId: "k", slug: "slack", name: "Slack", connected: false },
           { ...catalogItem, connectorId: "k", slug: "weather", name: "Weather", noAuth: true },
         ],
       ),
     ).toEqual([
-      { id: "c1", name: "Gmail", authStatus: "connected", connectionId: "c1" },
-      { id: "catalog:k:notion", name: "Notion", authStatus: "needs_auth" },
+      {
+        id: "c1",
+        name: "Gmail",
+        authStatus: "connected",
+        connectionId: "c1",
+        logo: "https://example.test/gmail.svg",
+      },
+      { id: "c2", name: "Notion", authStatus: "needs_auth" },
     ]);
+  });
+
+  it("omits needs_auth real connections from mentionPayload and appends connector intent", () => {
+    const [notion] = buildComposerMentionOptions({
+      query: "",
+      bots: [],
+      groups: [],
+      routines: [],
+      connectors: mentionConnectorsFrom([
+        { id: "c2", displayName: "Notion", provider: "notion", status: "revoked" },
+      ]),
+    });
+    const plan = resolveComposerSendPlan({
+      text: "@Notion summarize",
+      mentions: [notion!],
+      hasAttachments: false,
+    });
+    expect(plan.mentionPayload).toEqual([]);
+    expect(plan.trimmed).toBe("summarize\n\nUse these connectors if relevant: Notion.");
   });
 });
 

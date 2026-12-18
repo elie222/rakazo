@@ -5,8 +5,8 @@ import type { Prisma, PrismaClient } from "@rakazo/db";
 import { currentDbContext, runAsTenant, withTransactionRetry } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { McpConnector } from "../mcp/mcp-connector.js";
-import { McpOAuthBroker } from "../mcp/mcp-oauth.js";
 import { McpSession } from "../mcp/mcp-transport.js";
+import { McpOAuthBroker } from "../mcp/oauth/mcp-oauth.js";
 import { retireToReconnectMarker } from "../models/model-credential-refresh.js";
 import { InfisicalSecretStore } from "../providers/secret-store/infisical/infisical-secret-store.js";
 import { InMemoryJobQueue } from "../runs/wakeups/wakeup.js";
@@ -34,6 +34,7 @@ type Row = {
   spaceId?: string;
   botId?: string;
   endpoint?: string;
+  revision?: number;
   secretId?: string | null;
   organizationId?: string;
   operationKey?: string;
@@ -971,6 +972,7 @@ describe("MCP OAuth prepared persistence", () => {
         id: "server",
         endpoint: "https://mcp.example.test/mcp",
         secretId: initial.id,
+        revision: 1,
         spaceId: "space",
         userId: "user",
       });
@@ -986,6 +988,7 @@ describe("MCP OAuth prepared persistence", () => {
         },
       });
       Object.assign(prisma, {
+        spacePolicy: { findUnique: async () => null },
         botMcpServer: { findMany: async () => [assignment()], findFirst: async () => assignment() },
       });
       const broker = new McpOAuthBroker(prisma, store);

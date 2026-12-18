@@ -7,6 +7,10 @@ import { lockOrganizationMembers, organizationRole } from "./organization-member
 
 type Scope = { spaceId: string; userId: string };
 
+function sharingMember(scope: Scope) {
+  return { userId: scope.userId, role: { not: GUEST_ROLE } };
+}
+
 /**
  * An organization's item: every member's agents can use it in each Space of the organization.
  * Guests, who only belong to Spaces they were invited to, never reach it.
@@ -17,7 +21,7 @@ export function organizationItemIn(scope: Scope) {
       AND: [
         LIVE_ORGANIZATION,
         { spaces: { some: { id: scope.spaceId } } },
-        { members: { some: { userId: scope.userId, role: { not: GUEST_ROLE } } } },
+        { members: { some: sharingMember(scope) } },
       ],
     },
   };
@@ -53,6 +57,52 @@ export function connectionIn(scope: Scope) {
   return { OR: [{ spaceId: scope.spaceId, userId: scope.userId }, organizationItemIn(scope)] };
 }
 
+// The plugin policy also applies to guests, even though they cannot use shared items.
+async function sharingContext(db: Pick<PrismaClient, "space">, scope: Scope) {
+  const space = await db.space.findFirst({
+    where: { id: scope.spaceId, organization: LIVE_ORGANIZATION },
+    select: {
+      organizationId: true,
+      organization: {
+        select: {
+          allowPersonalPlugins: true,
+          members: {
+            where: sharingMember(scope),
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
+    },
+  });
+  return {
+    organizationId: space?.organization.members.length ? space.organizationId : null,
+    allowPersonalPlugins: space?.organization.allowPersonalPlugins ?? false,
+  };
+}
+
+/**
+ * The organization whose items `organizationItemIn` matches for this member in this Space.
+ * Filtering lists by its id instead lets Postgres read each side of the OR through an index.
+ */
+export async function sharingOrganizationId(
+  db: Pick<PrismaClient, "space">,
+  scope: Scope,
+): Promise<string | null> {
+  return (await sharingContext(db, scope)).organizationId;
+}
+
+/** `connectionIn` for lists: the same rows, read through indexes. */
+export async function connectionListIn(db: Pick<PrismaClient, "space">, scope: Scope) {
+  const organizationId = await sharingOrganizationId(db, scope);
+  return {
+    OR: [
+      { spaceId: scope.spaceId, userId: scope.userId },
+      ...(organizationId ? [{ organizationId }] : []),
+    ],
+  };
+}
+
 /** The MCP servers a member's agents can use in this Space: their own and the organization's. */
 export function personalOrOrganizationItemIn(scope: Scope) {
   return { OR: [availableInSpace(scope), organizationItemIn(scope)] };
@@ -69,7 +119,7 @@ export async function managedOrganizationId(
   scope: Scope,
 ): Promise<string | null> {
   const space = await db.space.findUnique({
-    where: { id: scope.spaceId },
+    where: { id: scope.spaceId, deletingAt: null },
     select: { organizationId: true },
   });
   if (!space) return null;
@@ -83,6 +133,15 @@ export async function managedOrganizationId(
     select: { role: true },
   });
   return member && organizationRole(member.role) !== "member" ? space.organizationId : null;
+}
+
+/** Filter before resolving a name, so a disabled personal plugin cannot shadow a shared skill. */
+export async function availableSkillsIn(db: Pick<PrismaClient, "space">, scope: Scope) {
+  const { organizationId, allowPersonalPlugins } = await sharingContext(db, scope);
+  return {
+    ...personalOrManagedOrganizationItemIn(scope, organizationId),
+    ...(!allowPersonalPlugins ? { NOT: { source: "plugin", organizationId: null } } : {}),
+  };
 }
 
 /** Hold authorization through an organization item write. */

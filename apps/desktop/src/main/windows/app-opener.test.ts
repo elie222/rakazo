@@ -19,24 +19,24 @@ describe("app opener", () => {
 
   it("never hands a pending launch's result to a server switch", async () => {
     const launch = deferred<boolean>();
-    const openOnce = vi.fn((_url: string, _switching: boolean) => launch.promise);
+    const openOnce = vi.fn((_url: string, _mode: string) => launch.promise);
     const opener = createAppOpener(openOnce);
 
     const launched = opener.open("https://saved.example.test");
     expect(opener.busy()).toBe(true);
-    const switched = opener.open("https://new.example.test", { switching: true });
+    const switched = opener.open("https://new.example.test", "switch");
     launch.resolve(true);
 
     await expect(switched).resolves.toBe(false);
     await expect(launched).resolves.toBe(true);
-    expect(openOnce).toHaveBeenCalledExactlyOnceWith("https://saved.example.test", false);
+    expect(openOnce).toHaveBeenCalledExactlyOnceWith("https://saved.example.test", "launch");
   });
 
   it("runs a switch with its own check once nothing else is opening", async () => {
-    const openOnce = vi.fn(async (_url: string, _switching: boolean) => true);
+    const openOnce = vi.fn(async (_url: string, _mode: string) => true);
     const opener = createAppOpener(openOnce);
 
-    await expect(opener.open("https://new.example.test", { switching: true })).resolves.toBe(true);
-    expect(openOnce).toHaveBeenCalledExactlyOnceWith("https://new.example.test", true);
+    await expect(opener.open("https://new.example.test", "switch")).resolves.toBe(true);
+    expect(openOnce).toHaveBeenCalledExactlyOnceWith("https://new.example.test", "switch");
   });
 });

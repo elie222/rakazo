@@ -12,9 +12,26 @@ export function listVoiceCatalog(options: VoiceProviderOptions = {}): VoiceCatal
   );
 }
 
+export function defaultLiveRate(id: string) {
+  return knownVoiceProvider(id)?.liveRate;
+}
+
 export function voiceCatalogEntry(id: string): VoiceCatalogEntry | undefined {
   const provider = knownVoiceProvider(id);
   return provider && { id, ...provider.catalog };
+}
+
+/** The model provider whose connection calls on this model use instead of the voice connection. */
+export function voiceCallModelProvider(
+  provider: string,
+  realtimeModel: string | null | undefined,
+): string | undefined {
+  const models = voiceCatalogEntry(provider)?.realtimeModels;
+  return models?.find(({ id }) => id === realtimeModel)?.modelProvider;
+}
+
+export function voiceProviderHasModelScopedVoices(id: string): boolean {
+  return Boolean(knownVoiceProvider(id)?.modelScopedVoices);
 }
 
 export function isVoiceProviderId(value: string): value is VoiceProviderId {
@@ -38,7 +55,7 @@ export class NoVoiceConfigured extends Error {
   constructor(reason: "key" | "voice") {
     super(
       reason === "key"
-        ? "Add a voice provider key in Voice settings to turn on speaking."
+        ? "Connect a voice provider in Voice settings."
         : "Pick a voice in Voice settings.",
     );
     this.reason = reason;
@@ -68,6 +85,7 @@ export function voiceDeploymentConnectionSupported(
 ): boolean {
   const definition = knownVoiceProvider(provider);
   if (!definition || (connection.sttApiKey !== undefined && !connection.sttBaseUrl)) return false;
+  if (connection.realtimeModel !== undefined && !definition.customRealtime) return false;
   if (definition.customEndpoints) {
     if (!connection.baseUrl) return false;
   } else if (

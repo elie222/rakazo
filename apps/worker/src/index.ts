@@ -15,6 +15,7 @@ import {
   configuredBotEmailProvider,
   configuredEmailProvider,
   configuredMessaging,
+  configuredPhoneCalls,
   contentKeyProviderFromEnv,
   createAgentHomeStore,
   createArtifactStore,
@@ -36,6 +37,7 @@ import {
   drainRuns,
   emailProviderConfigFromEnv,
   GraphileJobPublisher,
+  homeCacheSweeper,
   homeStorageSweeper,
   InMemoryJobQueue,
   machineCleanupRecords,
@@ -43,6 +45,7 @@ import {
   openAiCompatAllowPublicHosts,
   PiAgentRuntime,
   PostgresRealtimeFanout,
+  RemoteDiskAgentHomeStore,
   RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
@@ -112,6 +115,7 @@ async function main() {
       publisher: pool,
     }),
     encryptionKey: resolveEncryptionKey(process.env),
+    runningExperiments: process.env.EXPERIMENTS,
   });
   const { prisma, realtime, secrets, analytics, events } = foundation;
   // Fail at boot rather than on the first catalog read, which would fail a run.
@@ -127,8 +131,10 @@ async function main() {
   const sandboxProvider = resolveSandboxProvider(process.env);
   const sandboxOptions = sandboxProviderOptionsFromEnv(process.env);
   const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
-  const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
-  void home.removeStaleStaging().catch((error) => logger.error("home staging cleanup", error));
+  const home = createAgentHomeStore(env.dataDir, prisma, process.env, {
+    saveLimits: env.workspaceSaveLimits,
+    pool: pool,
+  });
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const shutdown = new AbortController();
   const inMemoryJobs = process.env.WAKEUP_DRIVER === "memory" ? new InMemoryJobQueue() : undefined;
@@ -152,6 +158,7 @@ async function main() {
     prisma,
     secrets,
     unreferencedMachines: machineCleanupRecords(jobs),
+    remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
   });
   const { messaging, installations: messagingInstallations } = configuredMessaging({
     prisma,
@@ -211,18 +218,15 @@ async function main() {
     provider: meetingProvider,
     meetings,
     calendar: meetingCalendar,
-  } = await createMeetingServices({
-    prisma,
-    jobs,
-    events,
-    webOrigin: env.webOrigin,
-  });
+  } = await createMeetingServices({ prisma, jobs, events, env });
+  const phoneCalls = await configuredPhoneCalls({ prisma, events, jobs, realtime, notifications });
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
+    analytics,
+    phoneCalls,
     pageRevisionRuntime: new PiAgentRuntime(),
     mediaGeneration,
     meetingWork: meetingProvider && meetings.work.bind(meetings),
-    meetingCalendarSync:
-      meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
+    meetingCalendar,
     prisma,
     runtime,
     // Live per-account Codex catalog; never refreshes or writes credentials.
@@ -260,6 +264,7 @@ async function main() {
       },
     ),
     paymentWallet,
+    realtime,
     stoppingSignal: shutdown.signal,
     shutdownSignal: runDrain.signal,
   });
@@ -277,6 +282,7 @@ async function main() {
     {
       prisma,
       secretStore: secrets,
+      phoneCalls,
       jobs,
       events,
       notifications,
@@ -292,7 +298,8 @@ async function main() {
         : createRoutineRetryNoticeReconciler(pool, (runId) =>
             executor.notifyRoutineRetryAttemptsExhausted(runId),
           ),
-      reconcileHomeStorage: homeStorageSweeper(home),
+      reconcileHomeCache: homeCacheSweeper(home, { pool, sandbox, signal: shutdown.signal }),
+      reconcileHomeStorage: homeStorageSweeper(home, shutdown.signal),
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
     },
     { messagingDelivery, teamChat },
@@ -378,7 +385,21 @@ async function main() {
   }
   if (stopping) return;
   reconciler.start();
-  stopHealth = startWorkerHealth(reconciler.lastCompletedAt);
+  // Docker restarts an exited worker but not an unhealthy one. A runner that stays down while the
+  // database answers gets a fresh process; during an outage the runner relaunches by itself, and
+  // a restarted worker would only fail its startup against the same database.
+  stopHealth = startWorkerHealth(
+    {
+      reconciled: reconciler.lastCompletedAt,
+      jobsDownSince: () => jobHost.jobsDownSince?.(),
+    },
+    (downMs) => {
+      if (databaseOutage.unavailable || stopping) return;
+      logger.error("job runner stayed down; exiting", undefined, { "jobs.down_ms": downMs });
+      process.exitCode = 1;
+      void stopNow().finally(() => process.exit(1));
+    },
+  );
 
   logger.info("worker ready", { degraded: secrets.describe().capabilities.degraded ?? false });
 }

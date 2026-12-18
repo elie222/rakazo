@@ -22,6 +22,8 @@ describe("voiceConnectionForm", () => {
     expect(form({ hasKey: false, modelCredentialId: "model-1" })).toEqual({
       linked: true,
       canConnect: false,
+      serverEndpoint: false,
+      minKeyLength: 8,
       modelConnections: [],
       modelSignIn: undefined,
     });
@@ -47,6 +49,8 @@ describe("voiceConnectionForm", () => {
     ).toEqual({
       linked: true,
       canConnect: false,
+      serverEndpoint: false,
+      minKeyLength: 8,
       modelConnections: [two[1]],
       modelSignIn: undefined,
     });

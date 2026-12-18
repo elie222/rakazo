@@ -7,25 +7,17 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const billing = vi.hoisted(() => ({ status: null as Partial<BillingStatus> | null }));
 const writeText = vi.hoisted(() => vi.fn(async () => undefined));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-  Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
-    (value === 1 ? one : other).replace("#", String(value)),
-}));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { useCopyText } = await importOriginal<typeof UiWeb>();
+  const actual = await importOriginal<typeof UiWeb>();
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
-    useCopyText,
+    ...actual,
     BotAvatar: () => null,
     Input: (props: Record<string, unknown>) => <input {...props} />,
     GroupAvatar: () => null,
@@ -73,21 +65,19 @@ afterEach(() => {
 function renderHeader({ inGroup = false } = {}) {
   act(() =>
     root.render(
-      <ChatHeader
-        inGroup={inGroup}
-        active={
-          inGroup ? undefined : ({ id: "bot-1", name: "Helper", color: BOT_COLORS[0] } as Bot)
-        }
-        activeGroup={undefined}
-        activeSnapshot={null}
-        phoneCallsEnabled={false}
-        voiceReady={false}
-        inCall={false}
-        panelOpen={false}
-        onOpenNavigation={() => undefined}
-        onTogglePanel={() => undefined}
-        onCall={() => undefined}
-      />,
+      <MemoryRouter>
+        <ChatHeader
+          inGroup={inGroup}
+          active={
+            inGroup ? undefined : ({ id: "bot-1", name: "Helper", color: BOT_COLORS[0] } as Bot)
+          }
+          activeGroup={undefined}
+          activeSnapshot={null}
+          panelOpen={false}
+          onOpenNavigation={() => undefined}
+          onTogglePanel={() => undefined}
+        />
+      </MemoryRouter>,
     ),
   );
 }
@@ -97,11 +87,7 @@ const gift = () => container.querySelector<HTMLButtonElement>('[aria-label="Invi
 it("clears the macOS traffic lights beside Open navigation on a narrow desktop window", () => {
   window.rakazoDesktop = { platform: "darwin" } as never;
   renderHeader();
-  expect(container.querySelector('[aria-label="Open navigation"]')!.className).toContain(
-    "md:hidden",
-  );
   const spacer = container.querySelector<HTMLElement>('[aria-hidden="true"].app-drag');
-  expect(spacer?.className).toContain("md:hidden");
   expect(spacer?.style.width).toBe("72px");
 
   delete window.rakazoDesktop;
@@ -125,6 +111,7 @@ it("opens the invite with both rewards and copies the link", async () => {
   billing.status = { referral: { url: "https://example.test/sign-up?ref=abc", rewards: 2 } };
   renderHeader();
   act(() => gift()!.click());
+  await act(() => vi.dynamicImportSettled());
   const dialog = container.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("Give a friend 2 weeks free");
   expect(dialog.textContent).toContain("They get 2 weeks free.");

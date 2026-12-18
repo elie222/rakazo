@@ -1,14 +1,18 @@
 import { taskCallbackRootKey } from "@rakazo/adapters";
+import type { Auth } from "@rakazo/auth";
+import { mcpOAuthConfig } from "@rakazo/auth/mcp-oauth-config";
 import type { PublicTask } from "@rakazo/contracts";
-import { CreateTaskInputSchema, TaskMessageInputSchema } from "@rakazo/contracts";
+import { BOT_MCP_PATH, CreateTaskInputSchema, TaskMessageInputSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import type * as z from "zod";
+import { noStore } from "../http/no-store.js";
 import { requestBodyLimit } from "../http/request-body-limit.js";
 import type { BotAccess, BotAccessDeps, KeyCaller } from "./bot-access.js";
 import { createBotAccess, publicApiFailure } from "./bot-access.js";
-import { mountMcpRoute } from "./mcp-route.js";
+import { mountMcpOAuthMetadata, mountMcpRoute } from "./mcp-route.js";
 import {
   ChatCompletionRequestSchema,
   chatCompletion,
@@ -20,6 +24,7 @@ import {
   taskAnswer,
   unsentText,
 } from "./openai-compat.js";
+import { PUBLIC_API_OPENAPI, publicApiOpenApi } from "./openapi.js";
 
 /** Messages are text; this bounds a body before it is parsed. */
 const MAX_PUBLIC_API_BODY_BYTES = 1024 * 1024;
@@ -137,9 +142,22 @@ const taskError = (status: number, message: string) => ({ error: { message, stat
  * `/api/v1`: the OpenAI-compatible chat endpoint and the task API, for scripts and other agents
  * holding one of the person's API keys.
  */
-export function mountPublicApiRoutes(app: Hono, access: BotAccess) {
+export function mountPublicApiRoutes(
+  app: Hono,
+  access: BotAccess,
+  apiKeyRequestsPerMinute?: number,
+) {
+  const openapi =
+    apiKeyRequestsPerMinute === undefined
+      ? PUBLIC_API_OPENAPI
+      : publicApiOpenApi(apiKeyRequestsPerMinute);
+  app.get("/api/v1/openapi.json", (c) =>
+    c.json(openapi, 200, { "cache-control": "public, max-age=300" }),
+  );
+
+  app.use("/api/v1/models", noStore);
   for (const path of ["/api/v1/chat/*", "/api/v1/tasks", "/api/v1/tasks/*"])
-    app.use(path, requestBodyLimit(MAX_PUBLIC_API_BODY_BYTES));
+    app.use(path, noStore, requestBodyLimit(MAX_PUBLIC_API_BODY_BYTES));
 
   app.get(
     "/api/v1/models",
@@ -256,16 +274,41 @@ export function mountPublicApiRoutes(app: Hono, access: BotAccess) {
   );
 }
 
-/** The public API and MCP server, which let a person's API keys use their bots. */
-export function mountBotAccess(
-  app: Hono,
-  deps: Omit<BotAccessDeps, "taskCallbackRootKey"> & { encryptionKey: string },
+export async function prepareMcpAuthorization(
+  {
+    webOrigin,
+    authUrl,
+    apiKeyRequestsPerMinute,
+  }: { webOrigin: string; authUrl: string; apiKeyRequestsPerMinute?: number },
+  prisma: PrismaClient,
 ) {
-  const { encryptionKey, ...rest } = deps;
+  const config = mcpOAuthConfig(webOrigin, authUrl);
+  if (!config) return undefined;
+  const { mcpOAuthAccess, mcpOAuthPlugins } = await import("@rakazo/auth/mcp-oauth");
+  return {
+    plugins: mcpOAuthPlugins(config, prisma),
+    access: (auth: Auth) => mcpOAuthAccess(auth, prisma, config, apiKeyRequestsPerMinute),
+  };
+}
+
+/** The public API and MCP server for accessing a person's bots. */
+export async function mountBotAccess(
+  app: Hono,
+  deps: Omit<BotAccessDeps, "taskCallbackRootKey" | "auth"> & {
+    encryptionKey: string;
+    env?: { apiKeyRequestsPerMinute?: number };
+    auth: Auth;
+  },
+  oauth: Awaited<ReturnType<typeof prepareMcpAuthorization>>,
+) {
+  await deps.auth.syncApiKeyRateLimit();
+  const { encryptionKey, env, ...rest } = deps;
   const access = createBotAccess({
     ...rest,
     taskCallbackRootKey: taskCallbackRootKey(encryptionKey),
   });
-  mountPublicApiRoutes(app, access);
-  mountMcpRoute(app, access);
+  mountPublicApiRoutes(app, access, env?.apiKeyRequestsPerMinute);
+  mountMcpOAuthMetadata(app, oauth && deps.auth.handler);
+  app.use(BOT_MCP_PATH, noStore);
+  mountMcpRoute(app, access, oauth?.access(deps.auth));
 }

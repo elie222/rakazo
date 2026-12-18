@@ -101,6 +101,19 @@ describe("mobile dictation", () => {
     expect(fake.start).toHaveBeenCalledWith(expect.objectContaining({ lang: "es-CL" }));
   });
 
+  it("retries fetching supported locales after a failure", async () => {
+    const locales = vi
+      .fn<SpeechRecognizer["getSupportedLocales"]>()
+      .mockRejectedValueOnce(new Error("Unavailable"))
+      .mockResolvedValueOnce({ locales: ["es-ES", "es-MX"] });
+    fake.recognizer.getSupportedLocales = locales;
+    await listen({ lang: "es-AR", onFinal: vi.fn() });
+    expect(fake.start).toHaveBeenLastCalledWith(expect.objectContaining({ lang: "es-AR" }));
+    await listen({ lang: "es-AR", onFinal: vi.fn() });
+    expect(locales).toHaveBeenCalledTimes(2);
+    expect(fake.start).toHaveBeenLastCalledWith(expect.objectContaining({ lang: "es-MX" }));
+  });
+
   it("closes a mic that hears nothing within its own endpoint", async () => {
     const onGiveUp = vi.fn();
     await listen({ onFinal: vi.fn(), onGiveUp, endpointMs: 30_000 });
@@ -118,6 +131,16 @@ describe("mobile dictation", () => {
       vi.advanceTimersByTime(10_000);
       fake.hear("buy milk");
     }
+    expect(onFinal).toHaveBeenCalledWith("buy milk");
+  });
+
+  it("does not count a final that only respaces the words as new words", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal, endpointMs: 30_000 });
+    fake.hear("buy  milk");
+    vi.advanceTimersByTime(20_000);
+    fake.hear("buy  milk", true);
+    vi.advanceTimersByTime(10_000);
     expect(onFinal).toHaveBeenCalledWith("buy milk");
   });
 
@@ -363,6 +386,64 @@ describe("mobile dictation", () => {
     expect(onFinal).toHaveBeenCalledWith("hello there friend");
   });
 
+  it("merges words a restarted session replays, but keeps a repeat within one session", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("no", true);
+    fake.hear("no, call me");
+    fake.end();
+    vi.advanceTimersByTime(250);
+
+    fake.hear("call me later");
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("no no, call me later");
+  });
+
+  it("keeps words spoken after the replay once a restarted session finalises it", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("tell me go go");
+    fake.end();
+    vi.advanceTimersByTime(250);
+
+    fake.hear("go", true);
+    fake.hear("go now", true);
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("tell me go go go now");
+  });
+
+  it("keeps a repeat after a restarted session closes its first phrase with no words", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("hello");
+    fake.end();
+    vi.advanceTimersByTime(250);
+
+    fake.hear("hello");
+    fake.hear("", true);
+    fake.hear("hello again");
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("hello hello again");
+  });
+
+  it("joins unspaced-script phrases without a space", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("今日は", true);
+    fake.hear("天気");
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("今日は天気");
+  });
+
+  it("joins punctuated unspaced-script phrases without a space", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("今日は雨。", true);
+    fake.hear("明日は晴れ", true);
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("今日は雨。明日は晴れ");
+  });
+
   it("gives up after restarts that hear nothing", async () => {
     const onFinal = vi.fn();
     await listen({ onFinal });
@@ -552,5 +633,14 @@ describe("mobile dictation", () => {
       "voice.microphone",
       { source: "dictation" },
     );
+  });
+
+  it("removes its abort listener from opts.signal when a turn stops", async () => {
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, "removeEventListener");
+    await listen({ onFinal: vi.fn(), signal: controller.signal });
+    fake.hear("hello");
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
   });
 });

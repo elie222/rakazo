@@ -15,13 +15,16 @@ Sign in with your rakazo.com account. To use your own server instead, tap **Use 
 the sign-in screen and enter its address. For a server on your local network, follow
 [Connecting a phone on the same network](./self-host-clients.md#connecting-a-phone-on-the-same-network);
 over Tailscale, follow [Connecting a phone over Tailscale](./self-host-clients.md#connecting-a-phone-over-tailscale).
-The desktop app's **This computer** server can't be reached from a phone; see
+To connect to the desktop app's **This computer** server, turn on **Phone access** in desktop
+**Settings → Computers & phones** and scan the QR code or paste the pairing link under
+**Pair with computer** on the sign-in screen. If a custom server is already selected, tap its
+address on sign-in and choose **Pair with computer** on the **Server** screen. See
 [Desktop "This computer" servers](./self-host-clients.md#desktop-this-computer-servers).
 
-Custom servers you switch to or away from are listed on that screen, so you can switch back with
-one tap (the five most recent are kept, counting the one in use; press and hold one to remove it). The app is signed in to one server at a
-time: to use another, sign out, open the server screen from the sign-in screen and pick it, then
-sign in there. Changing the server signs the device out of the previous one, as described in
+Custom servers you switch to or away from are listed on that screen (the five most recent are kept,
+counting the one in use; press and hold one to remove it). Mobile keeps each server's sign-in on
+the device, and you can stay signed in to multiple accounts and switch between accounts and saved
+servers from the inbox title menu or Settings. See
 [Apps and clients](./self-host-clients.md#connect-mobile-clients).
 
 ## What you can do
@@ -33,6 +36,9 @@ sign in there. Changing the server signs the device out of the previous one, as 
 - Take control of a bot's computer, with an on-screen keyboard.
 - Call a bot, or answer when a bot calls you. See [Voice and calls](./voice-and-calls.md).
 - Connect apps, manage skills, models, voice, approvals, chat apps and your vault from Settings.
+- Export a bot or group chat as a Markdown file from the bot's profile or group settings.
+- On Android, turn on **Let bots read app usage** under **This phone** in Settings to ask a bot how
+  much time you spent in an app today.
 
 The first time you send something, the app asks permission to share it with the AI services your
 server uses. Review or withdraw it later in **AI data sharing** in Settings.
@@ -66,6 +72,36 @@ On iPhone, Rakazo adds actions to Shortcuts, Siri and the Action button:
 - **Record Message**: talk, then pause or press again to send it to the bot whose chat you opened last.
   Progress shows in the Dynamic Island and on the Lock Screen.
 - **Open Bot**, **Start Voice Chat** and **Run Routine**.
+
+On Apple Watch, you can speak to a bot from any chat, and the **Talk to Bot** shortcut can be
+assigned to the Action button on Apple Watch Ultra.
+
+## Apple Watch
+
+With a [live voice provider](./voice-and-calls.md#set-up-a-voice-provider) connected, the waveform in
+a bot's chat starts a live call from the watch. So do **Talk to Bot** and a bot on the watch face.
+Without one, and for bots outside the Space the iPhone has open, they record a message. **Open App**
+on the watch face shows your chats.
+
+The call goes straight from the watch to your server, so it also works without the iPhone nearby,
+and goes on with your wrist down. Interrupt the bot by speaking, or tap the screen while it talks.
+
+If the bot needs your approval, the call says so. The request also appears on the watch while the
+iPhone is in reach.
+
+### What the watch keeps
+
+Your sign-in stays on the iPhone. For calls without it, the watch keeps in its own Keychain:
+
+- a key that only opens live calls, in the Space the iPhone has open. It lasts up to 30 days and no
+  longer than the iPhone's sign-in, and the iPhone renews it.
+- the [custom headers](./self-host-clients.md#connect-mobile-clients) you set for your server, if
+  any, since an access proxy would turn the watch away without them. They are sent to that server
+  only.
+
+The server refuses the key as soon as the iPhone's sign-in ends or you lose access to the Space. If
+you only switch to another Space or server on the iPhone, the watch can still call bots in the
+previous one until it next hears from the iPhone, which removes the key and the headers.
 
 ## Share to a bot
 

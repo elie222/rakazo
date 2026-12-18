@@ -42,6 +42,14 @@ describe("parseNavLinks", () => {
     "/ext/..%2fapi/me",
     "/api/%2f..",
     "/API/%2F..%2Fext",
+    "/%2fapi/me",
+    "/%2Fapi/me",
+    "/%5capi/me",
+    "/%2f/api/me",
+    "/%2f%2fevil.com/x",
+    "/ext/..%2f%2fapi/me",
+    "/%09api/me",
+    "/%0aapi/me",
     "/ext/%E0%A4%A",
   ])("rejects the path %s", (path) => {
     expect(() => parseNavLinks(JSON.stringify([{ id: "x", label: "X", path }]))).toThrow(
@@ -69,7 +77,13 @@ describe("parseNavLinks", () => {
 
 describe("navLinkSandbox", () => {
   it("keeps encoded paths outside the app's own routes", () => {
-    for (const path of ["/ext/caf%C3%A9/", "/Ext/Clients/", "/apiary/"]) {
+    for (const path of [
+      "/ext/caf%C3%A9/",
+      "/ext/client%20portal/",
+      "/ext/trailing%20",
+      "/Ext/Clients/",
+      "/apiary/",
+    ]) {
       expect(parseNavLinks(JSON.stringify([{ id: "x", label: "X", path }]))[0]?.path).toBe(path);
     }
   });

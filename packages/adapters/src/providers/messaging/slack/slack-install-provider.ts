@@ -8,7 +8,7 @@ import {
   readBoundedText,
 } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
-import { slackOutbound } from "./slack-messaging.js";
+import { SLACK_MESSAGING_CAPABILITIES, slackOutbound } from "./slack-messaging.js";
 
 const MAX_OAUTH_RESPONSE_BYTES = 64 * 1024;
 /** What Slack answers for a code the person can get again by starting over. */
@@ -34,7 +34,7 @@ const SCOPES = [
 
 export class SlackInstallProvider implements MessagingInstallProvider {
   readonly provider = "slack";
-  readonly capabilities = { direct: true, groups: true, receipt: "reaction" as const };
+  readonly capabilities = SLACK_MESSAGING_CAPABILITIES;
   readonly outbound = slackOutbound;
   constructor(
     private readonly config: {
@@ -115,11 +115,11 @@ export class SlackInstallProvider implements MessagingInstallProvider {
     const signature = request.headers.get("x-slack-signature") ?? "";
     if (!/^\d+$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300)
       throw new Error("Invalid webhook");
-    const expected = `v0=${createHmac("sha256", this.config.signingSecret).update(`v0:${timestamp}:${body}`).digest("hex")}`;
-    if (
-      signature.length !== expected.length ||
-      !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
-    )
+    const expected = Buffer.from(
+      `v0=${createHmac("sha256", this.config.signingSecret).update(`v0:${timestamp}:${body}`).digest("hex")}`,
+    );
+    const actual = Buffer.from(signature);
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
       throw new Error("Invalid webhook");
     const payload = JSON.parse(body) as {
       type?: string;

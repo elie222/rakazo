@@ -1,5 +1,7 @@
+import { createExperiments } from "@rakazo/adapters";
 import type { Actor, Bot } from "@rakazo/contracts";
 import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
+import { BotCreationLockedError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { FirstBotDeps } from "./first-bot.js";
 import { ensureFirstBot } from "./first-bot.js";
@@ -15,6 +17,7 @@ type Row = { id: string };
 
 function fixture(
   options: {
+    experiments?: FirstBotDeps["experiments"];
     candidates?: { id: string; spawnKey: string | null }[];
     bot?: Row;
     group?: Row;
@@ -24,6 +27,7 @@ function fixture(
   } = {},
 ) {
   const deps = {
+    experiments: options.experiments,
     prisma: {
       bot: {
         findMany: vi.fn(async () => options.candidates ?? []),
@@ -42,7 +46,7 @@ function fixture(
     introduce: vi.fn(async () => undefined),
     promptFocus: vi.fn(async () => undefined),
   };
-  return { deps, run: () => ensureFirstBot(deps as unknown as FirstBotDeps, actor) };
+  return { deps, run: (owner = actor) => ensureFirstBot(deps as unknown as FirstBotDeps, owner) };
 }
 
 describe("ensureFirstBot", () => {
@@ -59,6 +63,17 @@ describe("ensureFirstBot", () => {
     expect(deps.introduce.mock.invocationCallOrder[0]).toBeLessThan(
       deps.promptFocus.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it.each([
+    [undefined, "user-3", "chat"],
+    ["first-bot-reply-mode", "user-1", "chat"],
+    ["first-bot-reply-mode", "user-3", "messages"],
+  ] as const)("defaults Chief with %s for %s to %s", async (key, userId, replyMode) => {
+    const { deps, run } = fixture({ experiments: createExperiments(key) });
+    const owner = { ...actor, userId };
+    await run(owner);
+    expect(deps.createBot).toHaveBeenCalledWith(owner, expect.objectContaining({ replyMode }));
   });
 
   it("reuses the bot with the first-run key before a legacy Chief", async () => {
@@ -140,6 +155,13 @@ describe("ensureFirstBot", () => {
     await expect(run()).resolves.toEqual({ botId: "chief-other" });
     expect(deps.createBot).not.toHaveBeenCalled();
     expect(deps.promptFocus).not.toHaveBeenCalled();
+  });
+
+  it("opens the Space without Chief when its owner bars members from creating bots", async () => {
+    const { deps, run } = fixture();
+    deps.createBot.mockRejectedValueOnce(new BotCreationLockedError());
+    await expect(run()).resolves.toEqual({ botId: null });
+    expect(deps.introduce).not.toHaveBeenCalled();
   });
 
   it("still opens Chief when greeting it fails", async () => {

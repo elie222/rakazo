@@ -60,7 +60,7 @@ describe("routineEndError", () => {
     [{ crons: [] }, "Only a repeating schedule or a watch can have an end date."],
     [
       { events: true },
-      "A routine with webhook, Git, chat or email triggers can't have an end date.",
+      "A routine with webhook, Git, chat, email or bot event triggers can't have an end date.",
     ],
     [{ endsAt: new Date("2026-11-23T11:00:00Z") }, "The end date must be in the future."],
     [{ endsAt: new Date("2026-11-24T08:00:00Z") }, "The end date is before the next run."],
@@ -97,6 +97,12 @@ describe("deleteSpentRoutine", () => {
     const deps = {
       prisma: {
         routine: { findUnique: vi.fn(async () => row), deleteMany },
+        bot: {
+          findFirst: vi.fn(async () => ({
+            conversationMode: "shared",
+            thread: { id: "shared-thread" },
+          })),
+        },
         $transaction: async (run: (client: unknown) => Promise<unknown>) => run({}),
       },
       events: { notify, publishSpaceChange },
@@ -149,6 +155,20 @@ describe("deleteSpentRoutine", () => {
     });
     await expect(deleteSpentRoutine(deps, input)).resolves.toBe(false);
     expect(deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("does not announce a member's ended routine in a now-shared bot chat", async () => {
+    const { deps, notify } = setup({
+      ...spent,
+      memberUserId: spent.userId,
+      threadId: null,
+      endsAt: now,
+    });
+    db.createThreadMessageInTransaction.mockClear();
+    await expect(deleteSpentRoutine(deps, input)).resolves.toBe(true);
+    expect(deps.prisma.bot.findFirst).toHaveBeenCalled();
+    expect(db.createThreadMessageInTransaction).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 });
 

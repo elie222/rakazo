@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import type { ReactNode } from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -21,10 +20,6 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("../../lib/native/native", () => ({ useThemedStyles: () => ({}) }));
 vi.mock("../../lib/inbox/activity", () => ({ formatActivityRelativeTime: () => "" }));
-vi.mock("@rakazo/i18n/activity", () => ({
-  activityPreview: () => "",
-  runStatusLabel: (status: string) => status,
-}));
 vi.mock("./inbox-styles", () => ({ createInboxStyles: () => ({}) }));
 vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => <i /> }));
 vi.mock("../bots/group-avatar", () => ({ GroupAvatar: () => <i /> }));
@@ -33,8 +28,18 @@ vi.mock("./inbox-rows", () => ({
   SectionToggle: ({ title, collapsed }: { title: string; collapsed: boolean }) => (
     <button type="button" aria-label={`${collapsed ? "Expand" : "Collapse"} ${title}`} />
   ),
-  ConversationRow: ({ title, actions }: { title: string; actions?: string[] }) => (
-    <p data-actions={actions?.join(" ")}>{title}</p>
+  ConversationRow: ({
+    title,
+    actions,
+    accessibilityLabel,
+  }: {
+    title: string;
+    actions?: string[];
+    accessibilityLabel: string;
+  }) => (
+    <button type="button" data-actions={actions?.join(" ")} aria-label={accessibilityLabel}>
+      {title}
+    </button>
   ),
   ChatSwipe: ({ rowKey, children }: { rowKey: string; children: ReactNode }) => (
     <section data-swipe={rowKey}>{children}</section>
@@ -48,7 +53,13 @@ it("opens Needs attention and folds Working and Unread until the user opens them
     createElement(ActivitySection, {
       activity: {
         active: [
-          { runId: "ask", botId: "marketing", botName: "Marketing", status: "waiting_input" },
+          {
+            runId: "ask",
+            botId: "marketing",
+            botName: "Marketing",
+            status: "waiting_input",
+            browserEgressRoute: "desktop",
+          },
           { runId: "work", botId: "research", botName: "Research", status: "running" },
         ] as never,
         recent: [],
@@ -68,7 +79,7 @@ it("opens Needs attention and folds Working and Unread until the user opens them
   expect(markup).toContain('aria-label="Collapse Needs attention"');
   expect(markup).toContain('aria-label="Expand Working"');
   expect(markup).toContain('aria-label="Collapse Unread"');
-  expect(markup).toContain("Marketing");
+  expect(markup).toContain('aria-label="Marketing, Needs input, Browsing through paired computer"');
   expect(markup).not.toContain("Research");
   expect(markup).toContain("Writer");
 });
@@ -99,7 +110,7 @@ it("offers the inbox swipe actions on activity rows and leaves out archived chat
     }),
   );
   expect(markup).toContain(
-    '<section data-swipe="activity:bot:marketing"><p data-actions="unread archive pin">Marketing</p></section>',
+    '<section data-swipe="activity:bot:marketing"><button type="button" data-actions="unread archive pin" aria-label="Marketing, Done">Marketing</button></section>',
   );
   expect(markup).not.toContain("Archived");
 });

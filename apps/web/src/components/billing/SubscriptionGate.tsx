@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { createContext, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
+import { readPlanSelection } from "../../lib/billing/plan-selection";
 import { loadBillingStatus } from "../../lib/billing/referral";
 import { peekInitialBootstrap } from "../../lib/bootstrap";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
@@ -22,15 +23,14 @@ const PaywallPage = lazyComponent(() =>
 // organization, and a plan choice must bill the one whose prices are on screen.
 type GateState =
   | { kind: "loading" }
-  | { kind: "open"; status?: BillingStatus; client?: RpcClient }
-  | { kind: "paywall"; status: BillingStatus; client: RpcClient };
+  | { kind: "open"; status?: BillingStatus; client?: RpcClient; spaceId?: string | null }
+  | { kind: "paywall"; status: BillingStatus; client: RpcClient; spaceId: string | null };
 
-const BillingContext = createContext<{ status: BillingStatus | null; showPlans: () => void }>({
+const BillingContext = createContext<{ status: BillingStatus | null; spaceId?: string | null }>({
   status: null,
-  showPlans: () => undefined,
 });
 
-/** The latest billing status (`null` when the deployment does not bill) and the plan choice. */
+/** The latest billing status (`null` when the deployment does not bill) and the space it belongs to. */
 export function useBilling() {
   return useContext(BillingContext);
 }
@@ -44,8 +44,8 @@ function loadMe(): Promise<Me> {
   );
 }
 
-function gateFor(status: BillingStatus, client: RpcClient): GateState {
-  return { kind: status.access ? "open" : "paywall", status, client };
+function gateFor(status: BillingStatus, client: RpcClient, spaceId: string | null): GateState {
+  return { kind: status.access ? "open" : "paywall", status, client, spaceId };
 }
 
 /**
@@ -66,13 +66,18 @@ export function SubscriptionGate({
   const tabSpaceId = useRef<string | null>(null);
   const [supportChat, setSupportChat] = useState<SupportChat | null>(null);
   const { t } = useLingui();
-  // `?plans` links straight to the plan choice.
+  // `?plans` links straight to the plan choice and can carry the tier and billing period.
   const [searchParams, setSearchParams] = useSearchParams();
   const plansOpen = searchParams.has("plans");
+  const selection = readPlanSelection(searchParams);
   const setPlansOpen = (open: boolean) =>
     setSearchParams((params) => {
-      if (open) params.set("plans", "");
-      else params.delete("plans");
+      if (open) {
+        if (!params.has("plans")) params.set("plans", "");
+      } else {
+        params.delete("plans");
+        params.delete("interval");
+      }
       return params;
     });
 
@@ -85,17 +90,19 @@ export function SubscriptionGate({
         if (!me.billingEnabled) return { kind: "open" };
         // Without a saved selection the server picked `me.spaceId`; naming it keeps billing on
         // it, so a deleted or left organization is rejected rather than resolved to another one.
-        tabSpaceId.current = selectedSpaceId() ?? me.spaceId;
-        const client = createSpaceRpc(tabSpaceId.current);
+        const spaceId = selectedSpaceId() ?? me.spaceId;
+        tabSpaceId.current = spaceId;
+        const client = createSpaceRpc(spaceId);
         const status = await loadBillingStatus(client);
-        if (active && capabilities.crispWebsiteId) {
-          setSupportChat({
-            crispWebsiteId: capabilities.crispWebsiteId,
-            email: me.email,
-            name: me.name,
-          });
+        if (active) {
+          if (capabilities.crispWebsiteId)
+            setSupportChat({
+              crispWebsiteId: capabilities.crispWebsiteId,
+              email: me.email,
+              name: me.name,
+            });
         }
-        return gateFor(status, client);
+        return gateFor(status, client, spaceId);
       })
       .catch((): GateState => ({ kind: "open" }))
       .then((next) => {
@@ -112,6 +119,12 @@ export function SubscriptionGate({
   if (!billed && state.kind !== "loading" && state.status !== undefined) setBilled(true);
   // Numbered, so an older read (say, for the Space just left) never replaces a newer one.
   const latestRead = useRef(0);
+  // Focus and visibility can fire together. Both must wait for the same provider sync
+  // so a stale status read cannot win while the checkout webhook is still in flight.
+  const checkout = useRef<{ refresh?: Promise<BillingStatus> } | null>(null);
+  const onDesktopCheckout = () => {
+    checkout.current = {};
+  };
   useEffect(
     () => () => {
       latestRead.current += 1;
@@ -123,11 +136,24 @@ export function SubscriptionGate({
   const recheck = (onFailure?: () => void) => {
     if (document.visibilityState === "hidden") return;
     const read = ++latestRead.current;
-    const client = createSpaceRpc(tabSpaceId.current);
-    client.billing
-      .status()
+    const spaceId = tabSpaceId.current;
+    const client = createSpaceRpc(spaceId);
+    const pending = checkout.current;
+    if (pending && !pending.refresh) {
+      pending.refresh = client.billing
+        .refresh()
+        .catch(() => client.billing.status())
+        .finally(() => {
+          // Returning to the app does not mean the browser checkout has finished.
+          pending.refresh = undefined;
+        });
+    }
+    const statusRead = pending?.refresh ?? client.billing.status();
+    statusRead
       .then((status) => {
-        if (read === latestRead.current) setState(gateFor(status, client));
+        if (read !== latestRead.current) return;
+        if (status.access && checkout.current === pending) checkout.current = null;
+        setState(gateFor(status, client, spaceId));
       })
       .catch(() => {
         if (read === latestRead.current) onFailure?.();
@@ -140,6 +166,7 @@ export function SubscriptionGate({
   // If the new Space's read fails, nothing of the previous one stays: the app opens without a
   // status, as on any failed lookup, since the API enforces access.
   useEventListener<EventTarget, string>(billed ? window : null, SPACE_SELECTED_EVENT, () => {
+    checkout.current = null;
     tabSpaceId.current = selectedSpaceId();
     setState((current) =>
       current.kind !== "loading" && current.status
@@ -156,14 +183,17 @@ export function SubscriptionGate({
   if (state.kind === "paywall") {
     return (
       <Suspense fallback={fallback}>
-        <PaywallPage status={state.status} client={state.client} />
+        <PaywallPage
+          onDesktopCheckout={onDesktopCheckout}
+          status={state.status}
+          client={state.client}
+          {...selection}
+        />
       </Suspense>
     );
   }
   return (
-    <BillingContext.Provider
-      value={{ status: state.status ?? null, showPlans: () => setPlansOpen(true) }}
-    >
+    <BillingContext.Provider value={{ status: state.status ?? null, spaceId: state.spaceId }}>
       {children}
       {state.status && state.client ? (
         // Over the app rather than replacing it, so closing keeps its state.
@@ -173,7 +203,13 @@ export function SubscriptionGate({
             className="inset-0 top-0 left-0 block h-dvh max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none bg-background p-0 ring-0 sm:max-w-none"
           >
             <Suspense fallback={fallback}>
-              <PaywallPage status={state.status} client={state.client} dismissible />
+              <PaywallPage
+                onDesktopCheckout={onDesktopCheckout}
+                status={state.status}
+                client={state.client}
+                dismissible
+                {...selection}
+              />
             </Suspense>
           </DialogContent>
         </Dialog>

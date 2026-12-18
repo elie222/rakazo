@@ -1,5 +1,10 @@
 import type { MessageBlock, ReplyPreview } from "@rakazo/contracts";
-import { droppedTableHtmlText, linkLabel, truncateReplyQuote } from "@rakazo/contracts";
+import {
+  droppedTableHtmlText,
+  linkLabel,
+  truncateReplyQuote,
+  visibleTranscriptBlock,
+} from "@rakazo/contracts";
 import { toText } from "hast-util-to-text";
 import { toHast } from "mdast-util-to-hast";
 import remarkGfm from "remark-gfm";
@@ -10,6 +15,7 @@ import { blocksToAgentHistoryText } from "./attachments.js";
 import {
   compactReplyExcerpt,
   MAX_QUOTABLE_SOURCE_LENGTH,
+  quotableTextBlocks,
   replyAttachment,
 } from "./message-replies.js";
 import { isDeliveryMessage } from "./message-visibility.js";
@@ -111,21 +117,10 @@ export function deriveMessageQuote(
   quoteHint: string,
   format: "markdown" | "plain-text",
 ): string | undefined {
-  // A delivery's text is the bot's hidden prompt, never quoted.
-  if (isDeliveryMessage(blocks)) return undefined;
   const hint = normalizeWithOffsets(truncateReplyQuote(quoteHint.trim())).text;
   if (!hint) return undefined;
 
-  const textBlocks = blocks.filter(
-    (block): block is Extract<MessageBlock, { kind: "text" }> => block.kind === "text",
-  );
-  let sourceLength = 0;
-  for (const block of textBlocks) {
-    sourceLength += block.text.length;
-    if (sourceLength > MAX_QUOTABLE_SOURCE_LENGTH) return undefined;
-  }
-
-  for (const block of textBlocks) {
+  for (const block of quotableTextBlocks(blocks)) {
     // A selection holds the label the apps draw for a bare URL; the address itself still counts.
     const forms =
       format === "markdown"
@@ -159,7 +154,10 @@ export function messageReplyExcerpt(blocks: MessageBlock[], role: string): strin
         block.kind !== "text" && block.kind !== "channel_message" && !isQuestionAskBlock(block),
     ),
   ]) {
-    const source = replyBlockText(block).slice(0, MAX_QUOTABLE_SOURCE_LENGTH);
+    const source = replyBlockText(visibleTranscriptBlock(block)).slice(
+      0,
+      MAX_QUOTABLE_SOURCE_LENGTH,
+    );
     const visible =
       block.kind === "text" && role !== "user" ? visibleTextFromMarkdown(source) : source;
     const excerpt = compactReplyExcerpt(visible);
@@ -186,12 +184,16 @@ function replyBlockText(block: MessageBlock): string {
       return block.lines.map((line) => `${line.k}: ${line.v}`).join(", ");
     case "steps":
       return block.steps.map((step) => step.label).join(", ");
+    case "thinking":
+      return "";
     case "voice_call":
     case "cloud_agent":
     case "page":
       return block.title;
     case "call_request":
       return block.reason;
+    case "phone_call":
+      return `Call to ${block.toLabel}`;
     case "subagent":
       return block.name || block.task;
     case "child_bot":
@@ -202,10 +204,16 @@ function replyBlockText(block: MessageBlock): string {
     case "chart":
     case "routine_event":
       return block.name;
+    case "products":
+      return block.items.map((item) => item.title).join(", ");
     case "app":
       return block.server;
+    case "point_source":
+      return `${block.app}: ${block.label}`;
     case "tool_question":
       return block.question.source;
+    case "feedback_receipt":
+      return block.description;
     case "import_setup":
       if (block.undone) return "";
       return block.items.map((item) => ("name" in item ? item.name : item.title)).join(", ");

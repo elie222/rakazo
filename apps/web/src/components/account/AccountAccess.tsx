@@ -1,17 +1,18 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AccountSecurity, SignInProvider } from "@rakazo/contracts";
 import { identityConfirmationProviders } from "@rakazo/contracts";
-import { Button, Input, Label } from "@rakazo/ui-web";
+import { Button, Field, FieldLabel, Input } from "@rakazo/ui-web";
 import { Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { fetchAccountSecurity, requestAccountDeletionCode } from "../../lib/auth/account-security";
 import { authClient } from "../../lib/auth/auth";
 import { forgetSignedIn } from "../../lib/auth/returning-user";
 import { holdSsoAutoStart } from "../../lib/auth/sso-auto-start";
-import { runSsoFlow } from "../../lib/auth/sso-flow";
+import { runSessionSsoFlow } from "../../lib/auth/sso-flow";
 import { clearComposerDrafts } from "../../lib/composer/composer-draft";
 import { useSave } from "../../lib/query/query";
 import { authErrorText } from "../../lib/query/user-error";
+import { Notice } from "../Notice";
 import { SettingsRow } from "../settings/SettingsRows";
 
 export function AccountAccess({
@@ -118,10 +119,10 @@ export function DeleteAccountForm({
               <Trans>Retry</Trans>
             </Button>
           ) : security.hasPassword ? (
-            <div className="space-y-2">
-              <Label htmlFor="delete-password">
+            <Field>
+              <FieldLabel htmlFor="delete-password">
                 <Trans>Current password</Trans>
-              </Label>
+              </FieldLabel>
               <Input
                 id="delete-password"
                 type="password"
@@ -129,7 +130,7 @@ export function DeleteAccountForm({
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
-            </div>
+            </Field>
           ) : (
             <>
               {identityConfirmationProviders(security).map((provider) => (
@@ -140,7 +141,7 @@ export function DeleteAccountForm({
                   onClick={() =>
                     void reauthenticate(async () => {
                       const returnTo = ssoReturnURL(false);
-                      const result = await runSsoFlow(
+                      const result = await runSessionSsoFlow(
                         (disableRedirect, callbackURL) =>
                           authClient.signIn.social({
                             disableRedirect,
@@ -174,17 +175,17 @@ export function DeleteAccountForm({
                 </Button>
               ) : null}
               {sent ? (
-                <div className="space-y-2">
-                  <Label htmlFor="deletion-code">
+                <Field>
+                  <FieldLabel htmlFor="deletion-code">
                     <Trans>Deletion code</Trans>
-                  </Label>
+                  </FieldLabel>
                   <Input
                     id="deletion-code"
                     autoComplete="one-time-code"
                     value={code}
                     onChange={(event) => setCode(event.target.value)}
                   />
-                </div>
+                </Field>
               ) : null}
             </>
           )}
@@ -222,9 +223,9 @@ export function DeleteAccountForm({
         </div>
       ) : null}
       {shownError ? (
-        <p role="alert" className="mt-2 text-body-sm text-destructive">
+        <Notice tone="error" className="mt-2">
           {shownError}
-        </p>
+        </Notice>
       ) : null}
     </>
   );
@@ -250,7 +251,7 @@ export function LinkSsoRow({
     const returnTo = ssoReturnURL(false);
     const failed = ssoReturnURL(true, provider.id);
     try {
-      const result = await runSsoFlow(
+      const result = await runSessionSsoFlow(
         (disableRedirect, callbackURL) =>
           authClient.linkSocial({
             disableRedirect,
@@ -276,9 +277,9 @@ export function LinkSsoRow({
       }
     >
       {error ? (
-        <p role="alert" className="mt-2 text-body-sm text-destructive">
+        <Notice tone="error" className="mt-2">
           {error}
-        </p>
+        </Notice>
       ) : null}
     </SettingsRow>
   );

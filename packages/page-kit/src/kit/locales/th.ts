@@ -39,6 +39,8 @@ export const th: Messages = {
   asOf: "ข้อมูล ณ {date}",
   updating: "กำลังอัปเดต…",
   refreshFailed: "รีเฟรชไม่สำเร็จ กำลังแสดงค่าล่าสุด",
+  refresh: "รีเฟรช",
+  notConnected: "เชื่อมต่อแอปเพื่อดูข้อมูลสด",
   noDataToChart: "ไม่มีข้อมูลสำหรับสร้างกราฟ",
   noData: "ไม่มีข้อมูล",
   edge: "{from} ถึง {to}",

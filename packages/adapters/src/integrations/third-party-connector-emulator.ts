@@ -31,6 +31,18 @@ export class ThirdPartyConnectorEmulator {
   private readonly accountOwners = new Map<string, { externalUserId: string; app: string }>();
   private readonly pendingUsers = new Set<string>();
 
+  /** `logoFor` answers an app's artwork by its slug; the others have none. */
+  constructor(private readonly options: { logoFor?: (slug: string) => string | undefined } = {}) {}
+
+  private apps() {
+    const { logoFor } = this.options;
+    if (!logoFor) return PIPEDREAM_APPS;
+    return PIPEDREAM_APPS.map((app) => {
+      const logo = logoFor(app.name_slug);
+      return logo ? { ...app, img_src: logo } : app;
+    });
+  }
+
   readonly fetch: typeof globalThis.fetch = async (input, init) => {
     const url = urlFromPinnedFetch(input, init);
     if (url.hostname === "api.pipedream.com") return this.pipedream(url, init);
@@ -87,7 +99,7 @@ export class ThirdPartyConnectorEmulator {
     }
     if (url.pathname === "/v1/connect/apps") {
       this.records.push({ provider: "pipedream", operation: "catalog" });
-      return Response.json({ data: PIPEDREAM_APPS, page_info: {} });
+      return Response.json({ data: this.apps(), page_info: {} });
     }
     if (url.pathname.endsWith("/tokens") && method === "POST") {
       const body = parseBody(init?.body);
@@ -116,7 +128,7 @@ export class ThirdPartyConnectorEmulator {
         return {
           id,
           healthy: true,
-          app: PIPEDREAM_APPS.find((candidate) => candidate.name_slug === app),
+          app: this.apps().find((candidate) => candidate.name_slug === app),
         };
       });
       this.records.push({ provider: "pipedream", operation: "accounts", app: requestedApp });

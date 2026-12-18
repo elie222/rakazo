@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { transcriptTime } from "@rakazo/i18n/meeting";
+import { meetingAttendeesLabel, transcriptTime } from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, View } from "react-native";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { LoadFailure } from "../components/ui/load-failure";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
@@ -42,6 +43,7 @@ export default function MeetingTranscriptScreen() {
     closesScreen: true,
   });
   const turns = transcript.error ? undefined : transcript.data?.turns;
+  const attendees = turns && transcript.data ? meetingAttendeesLabel(transcript.data) : undefined;
   const confirmDelete = () =>
     Alert.alert(t`Delete this transcript?`, t`The transcript will be removed from Rakazo.`, [
       { text: t`Cancel`, style: "cancel" },
@@ -59,7 +61,6 @@ export default function MeetingTranscriptScreen() {
         }
       : null,
   });
-  const error = transcript.error ?? removal.error;
   return (
     <FlatList
       style={[styles.screen, sideInsets]}
@@ -83,9 +84,19 @@ export default function MeetingTranscriptScreen() {
           {!turns && transcript.isFetching ? (
             <ActivityIndicator accessibilityLabel={t`Loading transcript…`} />
           ) : null}
-          {error ? (
+          {attendees ? (
+            <Text selectable style={styles.attendees}>
+              {attendees}
+            </Text>
+          ) : null}
+          {transcript.error ? (
+            <LoadFailure
+              message={errorText(transcript.error, t`Could not open the transcript`)}
+              onRetry={() => void transcript.refetch({ cancelRefetch: false })}
+            />
+          ) : removal.error ? (
             <Text accessibilityRole="alert" style={styles.error}>
-              {errorText(error, t`Could not open the transcript`)}
+              {errorText(removal.error, t`Could not delete transcript`)}
             </Text>
           ) : null}
         </View>
@@ -120,6 +131,7 @@ function createStyles() {
     actions: { gap: 10, marginBottom: 12 },
     byline: { flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 8 },
     time: { color: native.secondaryLabel, fontVariant: ["tabular-nums"] },
+    attendees: { color: native.secondaryLabel, fontSize: 15, lineHeight: 20 },
     speaker: { color: native.label, fontWeight: "600" },
     body: { color: native.label, fontSize: 16, lineHeight: 23 },
     error: { color: mobileTokens().destructive },

@@ -1,10 +1,14 @@
 import * as z from "zod";
 import { ComputerModeSchema } from "../computers/computer.js";
-import { Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
+import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
 import { TEAM_CHAT_RULES_MAX_LENGTH } from "../threads/external-conversations.js";
 import { BotSettingsValuesSchema } from "../threads/message-blocks.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
-import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
+import {
+  BOT_AVATAR_VALUE_MAX_LENGTH,
+  BotAvatarSetSchema,
+  BotAvatarValueSchema,
+} from "./bot-avatar.js";
 import { MemoryScopeSchema } from "./bot-memory.js";
 import { DisabledBuiltinToolsSchema } from "./builtin-tools.js";
 
@@ -24,6 +28,65 @@ export const AgentSecretInputSchema = z.object({
   value: z.string().min(1).max(16_384),
 });
 
+const BotAccessSchema = z.enum(["space", "selected"]);
+export type BotAccess = z.infer<typeof BotAccessSchema>;
+
+const BotMemberRoleSchema = z.enum(["editor", "user"]);
+export type BotMemberRole = z.infer<typeof BotMemberRoleSchema>;
+
+const BotRestrictReasonSchema = z.enum(["in_group_chat", "team_computer"]);
+export type BotRestrictReason = z.infer<typeof BotRestrictReasonSchema>;
+
+const BotAccessPersonSchema = z.object({
+  userId: Id,
+  name: z.string(),
+  email: z.string(),
+  image: z.string().nullable().optional(),
+});
+
+const BotAccessMemberSchema = BotAccessPersonSchema.extend({
+  role: BotMemberRoleSchema,
+});
+
+const BotAccessOwnerSchema = BotAccessPersonSchema.extend({
+  isBotOwner: z.boolean(),
+  isSpaceOwner: z.boolean(),
+});
+
+export const BotAccessDetailsSchema = z.object({
+  botId: Id,
+  access: BotAccessSchema,
+  spaceRole: BotMemberRoleSchema,
+  members: z.array(BotAccessMemberSchema),
+  owners: z.array(BotAccessOwnerSchema),
+  spaceMembers: z.array(BotAccessPersonSchema),
+  organizationSharing: z
+    .object({
+      spaceName: z.string(),
+      people: z.array(BotAccessPersonSchema),
+    })
+    .optional(),
+  canRestrictReason: BotRestrictReasonSchema.nullable(),
+  updatedAt: z.string(),
+});
+export type BotAccessDetails = z.infer<typeof BotAccessDetailsSchema>;
+
+export const SetBotAccessInput = z.object({
+  botId: Id,
+  access: BotAccessSchema,
+  spaceRole: BotMemberRoleSchema.optional(),
+  members: z
+    .array(
+      z.object({
+        userId: Id,
+        role: BotMemberRoleSchema,
+      }),
+    )
+    .optional(),
+  expectedUpdatedAt: z.string().optional(),
+});
+export type SetBotAccessInput = z.infer<typeof SetBotAccessInput>;
+
 export const InstructionVersionSchema = z.object({
   id: Id,
   instructions: z.string(),
@@ -35,6 +98,8 @@ export const BotSchema = z.object({
   meetingsEnabled: z.boolean().optional(),
   id: Id,
   spaceId: Id,
+  /** The member who made the bot; only they can share it as a template. */
+  ownerId: Id.optional(),
   name: z.string(),
   /** Always empty; installed mobile apps still read it. */
   title: z.string(),
@@ -43,6 +108,8 @@ export const BotSchema = z.object({
   instructionHistory: z.array(InstructionVersionSchema).optional(),
   color: z.string(),
   avatarSet: BotAvatarSetSchema.optional(),
+  avatarSetPinned: z.boolean().optional(),
+  defaultAvatarSet: BotAvatarSetSchema.optional(),
   notifyOnFinish: z.boolean(),
   pinned: z.boolean(),
   sectionId: Id.nullable(),
@@ -64,6 +131,8 @@ export const BotSchema = z.object({
   autoSpeak: z.boolean(),
   modelProvider: z.string().nullable(),
   modelId: z.string().nullable(),
+  /** The connection the model runs on, when its owner picked one. */
+  modelCredentialId: Id.nullable().optional(),
   thinkingLevel: ThinkingLevelSchema.nullable(),
   teamChatAmbientEnabled: z.boolean(),
   teamChatRules: z.string(),
@@ -71,6 +140,15 @@ export const BotSchema = z.object({
   dailyCheckIns: z.boolean().optional(),
   fleetManagement: z.boolean().default(true),
   replyMode: ReplyModeSchema.default("chat"),
+  conversationMode: ConversationModeSchema.default("shared"),
+  /** "space": every Space member can reach the bot. "selected": bot owner, Space owners, and bot_members. */
+  access: BotAccessSchema.optional(),
+  /** The viewer may switch conversationMode: the bot's creator or a Space owner. */
+  canChangeConversationMode: z.boolean().optional(),
+  /** The viewer may edit bot settings, tools, secrets, computer, and routines. */
+  canEdit: z.boolean().optional(),
+  /** The viewer may manage sharing, archive, or delete the bot (bot owner or Space owner). */
+  canManageAccess: z.boolean().optional(),
   disabledBuiltinTools: z.array(z.string()).default([]),
   webhookConfigured: z.boolean(),
   /** Present when created with an idempotency key (e.g. onboarding:first). */
@@ -100,6 +178,8 @@ export const IncomingBotCallSchema = BotSchema.pick({
   avatarSet: true,
 }).extend({
   incomingCall: BotSchema.shape.incomingCall.unwrap().unwrap(),
+  /** The chat the bot rings from; a call answered there ends once the bot moves its owner. */
+  threadId: Id.optional(),
 });
 export type IncomingBotCall = z.infer<typeof IncomingBotCallSchema>;
 
@@ -108,6 +188,7 @@ export const ReorderBotsInput = z.object({
     .array(Id)
     .min(1)
     .refine((ids) => new Set(ids).size === ids.length, { error: "botIds must be distinct" }),
+  expectedBotIds: z.array(Id).optional(),
 });
 export type ReorderBotsInput = z.infer<typeof ReorderBotsInput>;
 
@@ -126,6 +207,8 @@ export type BotSection = z.infer<typeof BotSectionSchema>;
 export const BOT_NAME_MAX_LENGTH = 80;
 export const BOT_DESCRIPTION_MAX_LENGTH = 4000;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 20000;
+
+export const AVATAR_DESIGNER_PREFIX = "avatar-designer:";
 
 export const CreateBotInput = z.object({
   /** Optional reserved identity so a creation preview uses the final bot seed. */
@@ -147,7 +230,14 @@ export const CreateBotInput = z.object({
   /** Unset follows the deployment's default computer. */
   computerMode: ComputerModeSchema.optional(),
   /** Idempotency key within a space (unique with spaceId). */
-  spawnKey: z.string().trim().min(1).max(120).optional(),
+  spawnKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .refine((key) => !key.startsWith(AVATAR_DESIGNER_PREFIX))
+    .optional(),
+  conversationMode: ConversationModeSchema.optional(),
 });
 export type CreateBotInput = z.infer<typeof CreateBotInput>;
 
@@ -162,6 +252,10 @@ export const UpdateBotInput = z
     selfUpdateInstructions: z.boolean().optional(),
     notifyOnFinish: z.boolean().optional(),
     color: BotAvatarValueSchema.optional(),
+    /** The exact stored value the avatar editor opened, including older encodings. */
+    expectedColor: z.string().max(BOT_AVATAR_VALUE_MAX_LENGTH).optional(),
+    expectedAvatarSet: BotAvatarSetSchema.optional(),
+    followDefaultAvatarSet: z.boolean().optional(),
     avatarSet: BotAvatarSetSchema.optional(),
     pinned: z.boolean().optional(),
     memoryScope: MemoryScopeSchema.nullable().optional(),
@@ -170,6 +264,8 @@ export const UpdateBotInput = z
     autoSpeak: z.boolean().optional(),
     modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
     modelId: z.string().trim().min(1).max(200).nullable().optional(),
+    /** The connection to run the model on; a model change without it clears the pin. */
+    modelCredentialId: Id.nullable().optional(),
     thinkingLevel: ThinkingLevelSchema.nullable().optional(),
     teamChatAmbientEnabled: z.boolean().optional(),
     teamChatRules: z.string().max(TEAM_CHAT_RULES_MAX_LENGTH).optional(),
@@ -177,13 +273,24 @@ export const UpdateBotInput = z
     dailyCheckIns: z.boolean().optional(),
     fleetManagement: z.boolean().optional(),
     replyMode: ReplyModeSchema.optional(),
+    conversationMode: ConversationModeSchema.optional(),
     disabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
+    /** Replace the disabled tools only while this set still holds. */
+    expectedDisabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
     /** Write only while these settings still hold, as an undo does. */
     expectedSettings: BotSettingsValuesSchema.optional(),
   })
   .superRefine((value, ctx) => {
     const providerProvided = value.modelProvider !== undefined;
     const modelProvided = value.modelId !== undefined;
+    if (value.modelCredentialId && !value.modelProvider) {
+      ctx.addIssue({
+        code: "custom",
+        message: "A model connection needs its model",
+        path: ["modelCredentialId"],
+      });
+      return;
+    }
     if (!providerProvided && !modelProvided) return;
     // Reject partial shapes like `{ modelId: null }` (provider omitted) so a
     // clear cannot succeed without updating both persisted fields.

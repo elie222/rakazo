@@ -24,7 +24,6 @@ import { findRunRecoveryBlockers } from "../lifecycle/run-recovery.js";
 
 const RUN_READY_TOPIC = "runs:ready";
 const INTERACTIVE_QUEUE_WARNING_MS = 30_000;
-const RESUMABLE = ["queued", "waiting_input", "waiting_takeover"];
 
 /**
  * How long a stopping process lets the runs it is executing end their turn before it hands them
@@ -183,10 +182,12 @@ export class RunJobPublisher implements JobPublisher, JobQueueOrder {
 
   async enqueue(job: BackgroundJob): Promise<void> {
     if (job.name !== "run.continue") return this.background.enqueue(job);
+    // Only stamp wakeAt on queued runs; unanswered waiting_input / waiting_takeover rows must
+    // transition to queued (or carry their own retry wakeAt) before resuming.
     await this.prisma.run.updateMany({
       where: {
         id: job.payload.runId,
-        status: { in: RESUMABLE },
+        status: "queued",
         ...(job.keepExisting ? { wakeAt: null } : {}),
       },
       data: { wakeAt: job.availableAt ?? new Date() },
@@ -214,6 +215,10 @@ export class RunJobPublisher implements JobPublisher, JobQueueOrder {
 
   pendingUntil(queueName: string, exceptKey?: string): Promise<QueuedAhead> {
     return this.background.pendingUntil(queueName, exceptKey);
+  }
+
+  lockQueueIn(tx: JobTransaction, queueName: string): Promise<void> {
+    return this.background.lockQueueIn(tx, queueName);
   }
 
   releaseFollowersIn(tx: JobTransaction, queueName: string, exceptKey?: string): Promise<void> {
@@ -454,7 +459,8 @@ export class RunWorkerHost implements JobWorkerHost {
         botId: true,
         status: true,
         trigger: true,
-        bot: { select: { computerId: true } },
+        bot: { select: { computerId: true, conversationMode: true } },
+        thread: { select: { memberUserId: true } },
       },
     });
     // The executor still acquires the lease atomically to handle races here.
@@ -524,5 +530,6 @@ export function withRunWorker(runs: RunWorkerHost, background: JobWorkerHost): J
       const failed = results.slice(0, 2).find((result) => result.status === "rejected");
       if (failed?.status === "rejected") throw failed.reason;
     },
+    jobsDownSince: () => background.jobsDownSince?.(),
   };
 }

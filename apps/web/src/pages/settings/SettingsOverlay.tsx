@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { BotAvatarSet, LabFeature, SpaceMemoryConfig } from "@rakazo/contracts";
+import type { Bot, BotAvatarSet, LabFeature } from "@rakazo/contracts";
 import {
   Button,
   Dialog,
@@ -8,6 +8,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  ListSearchInput,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
@@ -23,6 +24,8 @@ import {
   useThisComputer,
 } from "../../components/computers/ComputerDeviceSettings";
 import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
+import { PhonePairingSettings } from "../../components/computers/PhonePairingSettings";
+import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { VaultSettings } from "../../components/vault/VaultSettings";
@@ -30,16 +33,13 @@ import { canChooseOwnComputer } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
+import { selectedSpaceId } from "../../lib/query/rpc";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { ModelSettingsOverlay } from "../model-settings/ModelSettingsOverlay";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
 import type { SettingsSection } from "../shell/shell-overlay-url";
-import {
-  ComputerSettingsPanel,
-  GeneralSettingsPanels,
-  UpdatesSettingsPanel,
-} from "./AccountSettingsOverlay";
+import { ComputerSettingsPanel, GeneralSettingsPanels } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
 import { LabsSettingsPanel } from "./LabsSettingsPanel";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
@@ -50,6 +50,7 @@ import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import { SpacesSettingsPanel } from "./SpacesSettingsPanel";
 import { useSettingsNavItems } from "./settings-nav";
+import { useSettingsSearch } from "./settings-search";
 import { UsageSettingsPanel } from "./UsageSettingsPanel";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 
@@ -63,6 +64,8 @@ export function SettingsOverlay({
   email,
   name,
   section: requestedSection,
+  initialModelProvider,
+  onClearInitialModelProvider,
   onSectionChange,
   onNameSaved,
   timezone,
@@ -71,18 +74,17 @@ export function SettingsOverlay({
   onBotAvatarSetChange,
   onAccountImported,
   onImportAgent,
+  onOpenBot,
   labs,
   labsAvailable,
-  onLabsChange,
+  onLabToggle,
   billingEnabled = false,
+  showServerAdmin = false,
   sandboxProvider,
   onSandboxProviderChange,
-  canConfigureComputers = false,
   computerSettingsEnabled = false,
   messagingEnabled = false,
   paymentWalletProvider = null,
-  memoryConfig,
-  onMemoryConfigChange,
   onClose,
   onVoiceStatusMaybeChanged,
   onLeftSpace,
@@ -98,6 +100,9 @@ export function SettingsOverlay({
   email?: string | null;
   name: string;
   section: SettingsSection;
+  /** Opens Models directly on this provider's connection setup form. */
+  initialModelProvider?: string | null;
+  onClearInitialModelProvider?: () => void;
   onSectionChange: (section: SettingsSection) => void;
   onNameSaved?: () => Promise<void>;
   timezone: string | null;
@@ -106,21 +111,20 @@ export function SettingsOverlay({
   onBotAvatarSetChange?: (set: BotAvatarSet) => Promise<void>;
   onAccountImported?: () => Promise<void>;
   onImportAgent?: () => void;
+  onOpenBot?: (bot: Bot) => void;
   labs: readonly LabFeature[];
   /** The Labs features this account can switch; Labs is hidden when there are none. */
   labsAvailable: readonly LabFeature[];
-  onLabsChange: (labs: LabFeature[], client: RpcClient) => Promise<void>;
+  onLabToggle: (feature: LabFeature, enabled: boolean, client: RpcClient) => Promise<void>;
   billingEnabled?: boolean;
+  showServerAdmin?: boolean;
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
   /** Admins choose where new computers run. */
-  canConfigureComputers?: boolean;
   computerSettingsEnabled?: boolean;
   messagingEnabled?: boolean;
   /** The wallet this deployment lets bots spend from; none hides Wallet. */
   paymentWalletProvider?: { id: string; name: string } | null;
-  memoryConfig: SpaceMemoryConfig | null | undefined;
-  onMemoryConfigChange: (config: SpaceMemoryConfig | null) => void;
   onClose: () => void;
   onVoiceStatusMaybeChanged?: () => void | Promise<void>;
   /** After leaving a space, with the space the server moved this person to. */
@@ -142,25 +146,37 @@ export function SettingsOverlay({
   const keepComputerRecovery = recoveryHold !== null;
   const showComputerSetup =
     computerSettingsEnabled &&
-    (canConfigureComputers ||
-      canChooseOwnComputer(sandboxProvider) ||
+    (canChooseOwnComputer(sandboxProvider) ||
       keepComputerRecovery ||
       computersAreUnavailable(sandboxProvider));
   const cloud = useCloudComputers();
   const devices = useQuery(userDevicesQuery(useQueryUserId()));
   const { thisComputer, plainHttp } = useThisComputer();
+  // With computer settings on, the tab always shows, so someone with none can see how to add one.
   const showComputer =
+    computerSettingsEnabled ||
     showComputerSetup ||
-    (cloud.data?.computers.length ?? 0) > 0 ||
+    Boolean(cloud.data) ||
     cloud.isError ||
-    (devices.data?.length ?? 0) > 0 ||
+    (devices.data?.devices.length ?? 0) > 0 ||
+    (devices.data?.phones.length ?? 0) > 0 ||
     devices.isError ||
     thisComputer !== null ||
     plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
+  const { navItems, hasPhoneAccess } = useSettingsNavItems({
+    messaging: messagingEnabled,
+    wallet: Boolean(paymentWalletProvider),
+    computer: showComputer,
+    billing: billingEnabled,
+    updates: showUpdates,
+    labs: labsAvailable.length > 0,
+  });
+
+  const computerTab = navItems.find((item) => item.id === "computer");
   // A section that isn't available yet (billing before its flag loads) shows General until it is.
   const section =
-    (requestedSection === "computer" && !showComputer) ||
+    (requestedSection === "computer" && !computerTab) ||
     (requestedSection === "billing" && !billingEnabled) ||
     (requestedSection === "messaging" && !messagingEnabled) ||
     (requestedSection === "wallet" && !paymentWalletProvider) ||
@@ -168,10 +184,22 @@ export function SettingsOverlay({
     (requestedSection === "labs" && labsAvailable.length === 0)
       ? "general"
       : requestedSection;
+  const search = useSettingsSearch(
+    navItems,
+    labsAvailable,
+    Boolean(thisComputer),
+    section,
+    showServerAdmin,
+  );
   const panelBusy = memoryBusy || voiceBusy;
-  // Only a space's own page binds to it; every other section, memory included, acts on the
-  // space the app is showing.
-  const spaceId = section === "space" ? (space?.id ?? null) : undefined;
+  // Settings are the account's, so they name no Space and the server reads the default one. Only
+  // a Space's own page names its Space; billing and the organization follow the one open.
+  const spaceId =
+    section === "space"
+      ? (space?.id ?? null)
+      : section === "billing" || section === "organization"
+        ? undefined
+        : null;
   const releaseComputerRecovery = useCallback(() => setRecoveryHold(null), []);
   const holdComputerRecovery = useCallback(() => setRecoveryHold({}), []);
   useTimeout(releaseComputerRecovery, recoveryHold ? 4000 : null, recoveryHold);
@@ -187,15 +215,6 @@ export function SettingsOverlay({
   useEffect(() => {
     if (section === "usage") usageRef.current?.focus();
   }, [section]);
-
-  const navItems = useSettingsNavItems({
-    messaging: messagingEnabled,
-    wallet: Boolean(paymentWalletProvider),
-    computer: showComputer,
-    billing: billingEnabled,
-    updates: showUpdates,
-    labs: labsAvailable.length > 0,
-  });
 
   const measureNav = () => {
     if (!nav) return;
@@ -225,7 +244,8 @@ export function SettingsOverlay({
   }, [
     nav,
     section,
-    showComputer,
+    computerTab?.label,
+    search.query,
     billingEnabled,
     messagingEnabled,
     paymentWalletProvider,
@@ -286,67 +306,125 @@ export function SettingsOverlay({
     >
       <DialogContent
         ref={panelRef}
+        onKeyDown={(event) => {
+          if (
+            event.key === "/" &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.altKey &&
+            !(event.target as HTMLElement).closest("input,textarea,select,[contenteditable=true]")
+          ) {
+            event.preventDefault();
+            search.searchInput.current?.focus();
+          }
+          if (event.target !== search.searchInput.current) return;
+          if (event.key === "Escape" && search.query) {
+            event.stopPropagation();
+            event.preventDefault();
+            search.setQuery("");
+          }
+          if (
+            !event.nativeEvent.isComposing &&
+            search.active &&
+            (event.key === "Enter" || event.key === "ArrowDown")
+          ) {
+            event.preventDefault();
+            const first = nav?.querySelector<HTMLButtonElement>("button");
+            if (event.key === "Enter") first?.click();
+            else first?.focus();
+          }
+        }}
         data-testid="user-settings"
         data-settings-section={section}
         showCloseButton={false}
         initialFocus={() =>
           section === "usage" ? (usageRef.current ?? panelRef.current) : panelRef.current
         }
-        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(936px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-h-[calc(100%-5rem)] sm:max-w-[936px]"
+        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(936px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-[936px]"
       >
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 md:contents">
-            {/* Reserve arrow space so showing controls does not change the overflow measurement. */}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={`shrink-0 md:hidden ${navOverflow.previous || navOverflow.next ? "" : "invisible"}`}
-              aria-label={t`Previous settings sections`}
-              disabled={!navOverflow.previous || panelBusy}
-              onClick={() => scrollSections(-1)}
-            >
-              <ChevronLeft className="rtl:rotate-180" />
-            </Button>
-            <nav
-              ref={setNav}
-              data-testid="settings-nav"
-              aria-label={t`Settings`}
-              className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:w-[200px] md:shrink-0 md:flex-none md:flex-col md:overflow-y-auto md:border-e md:border-border md:bg-sidebar md:px-3 md:py-4"
-            >
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                // A space's page is reached from Spaces, so Spaces stays marked.
-                const active = item.id === (section === "space" ? "spaces" : section);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`settings-nav-${item.id}`}
-                    aria-current={active ? "page" : undefined}
-                    disabled={panelBusy}
-                    onClick={() => onSectionChange(item.id)}
-                    className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
-                      active
-                        ? "bg-accent text-accent-foreground"
-                        : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                    }`}
-                  >
-                    <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-                    <span className="whitespace-nowrap">{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={`shrink-0 md:hidden ${navOverflow.previous || navOverflow.next ? "" : "invisible"}`}
-              aria-label={t`Next settings sections`}
-              disabled={!navOverflow.next || panelBusy}
-              onClick={() => scrollSections(1)}
-            >
-              <ChevronRight className="rtl:rotate-180" />
-            </Button>
+          <div className="flex min-h-0 shrink-0 flex-col border-b border-border px-3 md:w-[216px] md:border-e md:border-b-0 md:bg-sidebar">
+            <div className="pt-3">
+              <ListSearchInput
+                type="search"
+                inputRef={search.searchInput}
+                query={search.query}
+                setQuery={search.setQuery}
+                label={t`Search settings`}
+                placeholder={t`Search settings`}
+              />
+            </div>
+            <div className="flex min-h-0 items-center gap-1 md:contents">
+              {/* Reserve arrow space so showing controls does not change the overflow measurement. */}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={`shrink-0 md:hidden ${navOverflow.previous || navOverflow.next ? "" : "invisible"}`}
+                aria-label={t`Previous settings sections`}
+                disabled={!navOverflow.previous || panelBusy}
+                onClick={() => scrollSections(-1)}
+              >
+                <ChevronLeft className="rtl:rotate-180" />
+              </Button>
+              <nav
+                ref={setNav}
+                data-testid="settings-nav"
+                aria-label={t`Settings`}
+                className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:flex-col md:overflow-y-auto"
+              >
+                {search.active && !search.visible.length ? (
+                  <span
+                    role="status"
+                    className="px-2 py-2 text-body-sm text-muted-foreground"
+                  >{t`No settings found`}</span>
+                ) : null}
+                {search.visible.map(({ item, label }) => {
+                  const Icon = item.icon;
+                  // A space's page is reached from Spaces, so Spaces stays marked.
+                  const active =
+                    !search.active && item.id === (section === "space" ? "spaces" : section);
+                  return (
+                    <button
+                      key={JSON.stringify([item.id, label])}
+                      type="button"
+                      data-testid={label ? undefined : `settings-nav-${item.id}`}
+                      aria-current={active ? "page" : undefined}
+                      disabled={panelBusy}
+                      onClick={() => {
+                        if (item.id === "organization") setOrganizationPage("main");
+                        search.select(item.id, label);
+                        onSectionChange(item.id);
+                      }}
+                      className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
+                        active
+                          ? "bg-accent text-accent-foreground"
+                          : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                      }`}
+                    >
+                      <Icon className="size-4 shrink-0" strokeWidth={1.75} />
+                      <span className="min-w-0 whitespace-nowrap md:whitespace-normal">
+                        {label ?? item.label}
+                        {label ? (
+                          <span className="block text-caption text-muted-foreground">
+                            {item.label}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={`shrink-0 md:hidden ${navOverflow.previous || navOverflow.next ? "" : "invisible"}`}
+                aria-label={t`Next settings sections`}
+                disabled={!navOverflow.next || panelBusy}
+                onClick={() => scrollSections(1)}
+              >
+                <ChevronRight className="rtl:rotate-180" />
+              </Button>
+            </div>
           </div>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -395,6 +473,7 @@ export function SettingsOverlay({
             <SpaceRpcProvider spaceId={spaceId}>
               <div
                 key={spaceId ?? "selected"}
+                ref={search.scrollRef}
                 data-testid="settings-scroll"
                 className={`min-h-0 flex-1 ${
                   section === "memory"
@@ -412,6 +491,7 @@ export function SettingsOverlay({
                 >
                   {section === "general" ? (
                     <GeneralSettingsPanels
+                      onSectionChange={onSectionChange}
                       email={email}
                       name={name}
                       onNameSaved={onNameSaved}
@@ -421,6 +501,7 @@ export function SettingsOverlay({
                       onBotAvatarSetChange={onBotAvatarSetChange}
                       onAccountImported={onAccountImported}
                       onImportAgent={onImportAgent}
+                      onOpenBot={onOpenBot}
                     />
                   ) : null}
                   {section === "spaces" ? (
@@ -442,6 +523,12 @@ export function SettingsOverlay({
                       onLeft={(activeSpaceId) => onLeftSpace?.(space.id, activeSpaceId)}
                       onClose={requestClose}
                       onBusyChange={setVoiceBusy}
+                      // Billing acts on the Space the app shows, so only its plan is offered.
+                      onUpgrade={
+                        billingEnabled && space.id === selectedSpaceId()
+                          ? () => onSectionChange("billing")
+                          : undefined
+                      }
                     />
                   ) : null}
                   {section === "organization" ? (
@@ -453,7 +540,11 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "confirmations" ? <ApprovalRulesSettings scope="account" /> : null}
                   {section === "vault" ? <VaultSettings scope="account" /> : null}
-                  {section === "messaging" && messagingEnabled ? <MessagingSettingsPanel /> : null}
+                  {section === "messaging" && messagingEnabled ? (
+                    <MessagingSettingsPanel
+                      onAdminSetup={showServerAdmin ? () => onSectionChange("general") : undefined}
+                    />
+                  ) : null}
                   {section === "wallet" && paymentWalletProvider ? (
                     <PaymentWalletSettingsPanel provider={paymentWalletProvider} />
                   ) : null}
@@ -463,23 +554,23 @@ export function SettingsOverlay({
                       <UsageSettingsPanel panelRef={usageRef} />
                     </>
                   ) : null}
-                  {section === "computer" && showComputer ? (
+                  {section === "computer" ? (
                     <div className="space-y-8">
-                      {showComputerSetup ? (
-                        <ComputerSettingsPanel
-                          sandboxProvider={sandboxProvider}
-                          onSandboxProviderChange={(next) => {
-                            onSandboxProviderChange?.(next);
-                            holdComputerRecovery();
-                          }}
-                          onRecoveryDismissed={releaseComputerRecovery}
-                          canConfigureComputers={canConfigureComputers}
-                          computerSettingsEnabled={computerSettingsEnabled}
+                      {hasPhoneAccess ? <PhonePairingSettings /> : null}
+                      <ComputerSettingsPanel
+                        setup={showComputerSetup}
+                        sandboxProvider={sandboxProvider}
+                        onSandboxProviderChange={(next) => {
+                          onSandboxProviderChange?.(next);
+                          holdComputerRecovery();
+                        }}
+                        onRecoveryDismissed={releaseComputerRecovery}
+                        computerSettingsEnabled={computerSettingsEnabled}
+                      >
+                        <CloudComputerSizes
+                          onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
                         />
-                      ) : null}
-                      <CloudComputerSizes
-                        onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
-                      />
+                      </ComputerSettingsPanel>
                       <ComputerDeviceSettings />
                     </div>
                   ) : null}
@@ -487,24 +578,24 @@ export function SettingsOverlay({
                     <LabsSettingsPanel
                       labs={labs}
                       available={labsAvailable}
-                      onLabsChange={onLabsChange}
+                      onLabToggle={onLabToggle}
                     />
                   ) : null}
                   {section === "billing" && billingEnabled ? (
                     <BillingSettingsPanel client={shellRpc} />
                   ) : null}
-                  {section === "updates" && showUpdates ? <UpdatesSettingsPanel /> : null}
+                  {section === "updates" && showUpdates ? <DesktopUpdateSection /> : null}
                   {section === "models" ? (
-                    <ModelSettingsOverlay embedded scope="account" onClose={requestClose} />
+                    <ModelSettingsOverlay
+                      embedded
+                      scope="account"
+                      initialProvider={initialModelProvider}
+                      onClearInitialProvider={onClearInitialModelProvider}
+                      onClose={requestClose}
+                    />
                   ) : null}
                   {section === "memory" ? (
-                    <MemorySettingsOverlay
-                      embedded
-                      onClose={requestClose}
-                      config={memoryConfig}
-                      onConfigChange={onMemoryConfigChange}
-                      onBusyChange={setMemoryBusy}
-                    />
+                    <MemorySettingsOverlay onBusyChange={setMemoryBusy} />
                   ) : null}
                   {section === "voice" ? (
                     <VoiceSettingsOverlay

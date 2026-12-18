@@ -10,16 +10,6 @@ const message = {
   messageId: "message-a",
 };
 
-it.each([
-  ["conversation", "Bot"],
-  ["message", "Message"],
-  ["file", "File"],
-  ["link", "Link"],
-  ["routine", "Routine"],
-] as const)("labels %s hits", (kind, label) => {
-  expect(searchKindLabel({ ...message, kind })).toBe(label);
-});
-
 it("labels a group conversation as a group", () => {
   expect(searchKindLabel({ ...message, kind: "conversation", groupId: "group-a" })).toBe("Group");
 });

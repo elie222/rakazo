@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunDocker } from "./docker-cli.js";
 import { STACK_ENV_TEMPLATE, STACK_WEB_URL_FILE } from "./local-stack.js";
 import { DownloadError } from "./mac-runtime.js";
-import type { NativeStackDeps, SpawnProcess } from "./native-stack.js";
+import type { NativeStackDeps } from "./native-stack.js";
 import {
   choosePort,
   DATABASE_CONTAINER,
@@ -20,8 +20,9 @@ import {
   NativeStackController,
   POSTGRES_IMAGE,
   postgresAnswers,
-  restartDelay,
 } from "./native-stack.js";
+import type { SpawnProcess } from "./native-stack-processes.js";
+import { restartDelay, Service } from "./native-stack-processes.js";
 
 const TEMPLATE = `POSTGRES_USER=rakazo
 POSTGRES_PASSWORD=
@@ -228,6 +229,18 @@ describe("choosePort", () => {
 });
 
 describe("NativeStackController", () => {
+  it("offers a stop for a native stack reclaimed at a saved alias", async () => {
+    const { deps } = harness();
+    const stack = new NativeStackController({ ...deps, verifyAlias: async () => true });
+
+    expect(await stack.servesAddress("http://localhost:5173")).toBe(true);
+    expect(stack.managedStackRunning()).toBe(true);
+    const stopping = stack.stopBeforeQuit();
+    expect(stopping).not.toBeNull();
+    await stopping;
+    expect(stack.stopBeforeQuit()).toBeNull();
+  });
+
   it("fills in CLI locations missing from the inherited PATH for the API and worker", async () => {
     const { deps, byName } = harness({
       env: {
@@ -339,6 +352,7 @@ describe("NativeStackController", () => {
       ELECTRON_RUN_AS_NODE: "1",
       API_HOST: "127.0.0.1",
       API_PORT: "40001",
+      PHONE_CALLS_ENABLED: "true",
       SANDBOX_PROVIDER: "local-vm",
       LOCAL_VM_CLI: CLI,
       LOCAL_VM_COMPUTER_IMAGE: "ghcr.io/elie222/rakazo/computer:v1.0.0",
@@ -909,5 +923,41 @@ describe("postgresAnswers", () => {
     const { server, port } = await listen((socket) => socket.resetAndDestroy());
     await expect(postgresAnswers(port, new AbortController().signal)).rejects.toThrow();
     server.close();
+  });
+});
+
+describe("Service.waitForLine", () => {
+  it("rejects immediately when the abort signal is already aborted", async () => {
+    const logDir = path.join(stackDir, "logs");
+    const runDir = path.join(stackDir, "run");
+    await mkdir(logDir, { recursive: true });
+    await mkdir(runDir, { recursive: true });
+    const child = new FakeChild(1234, [], {});
+    const service = new Service(
+      {
+        name: "postgres",
+        command: "postgres",
+        args: [],
+        cwd: stackDir,
+        env: {},
+        stopSignal: "SIGINT",
+      },
+      {
+        spawn: () => child as unknown as ChildProcess,
+        logDir,
+        runDir,
+        onCrash: () => false,
+      },
+    );
+    service.start();
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      await expect(service.waitForLine(() => true, 120_000, controller.signal)).rejects.toThrow(
+        "aborted",
+      );
+    } finally {
+      await service.stop();
+    }
   });
 });

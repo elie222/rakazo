@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { computerRepairAction, computerRepairBlocked } from "@rakazo/contracts";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 import { Alert } from "react-native";
@@ -48,12 +49,10 @@ export function useComputerMaintenanceRows(botId: string | undefined): ReactElem
   if (!status.isFetchedAfterMount) return [];
   if (!botId || !computer || computer.botId !== botId || computer.state !== "error") return [];
   // While the status is read again, it may no longer be broken.
-  const busy = Boolean(computer.busyBotName) || repair.pending || status.isFetching;
+  const busy = computerRepairBlocked(computer) || repair.pending || status.isFetching;
   const pending = repair.pending;
 
-  // Recover rebuilds the system where the computer can update in place; otherwise Reset
-  // restores the last saved workspace.
-  const action = computer.canUpdate ? "recover" : "reset";
+  const action = computerRepairAction(computer);
 
   function run() {
     if (botId && !busy) repair.run({ botId, action });
@@ -67,25 +66,15 @@ export function useComputerMaintenanceRows(botId: string | undefined): ReactElem
       disabled={busy}
       dimmed={busy}
       destructive
-      title={
-        action === "recover"
-          ? pending
-            ? t`Recovering…`
-            : t`Recover computer`
-          : pending
-            ? t`Resetting…`
-            : t`Reset computer`
-      }
+      title={pending ? t`Restoring…` : t`Restore last save`}
       onPress={() =>
         Alert.alert(
-          action === "recover" ? t`Recover computer?` : t`Reset computer?`,
-          action === "recover"
-            ? t`Recovery restores the last saved workspace. Unsaved work may be lost.`
-            : t`Restore the last saved workspace. Unsaved work on the computer is lost.`,
+          t`Restore last save?`,
+          t`The computer goes back to its last saved workspace. Unsaved work is lost.`,
           [
             { text: t`Cancel`, style: "cancel" },
             {
-              text: action === "recover" ? t`Recover computer` : t`Reset`,
+              text: t`Restore`,
               style: "destructive",
               onPress: run,
             },

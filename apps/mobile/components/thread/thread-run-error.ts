@@ -1,11 +1,12 @@
 import { computerHoursOut } from "@rakazo/contracts";
-import { canRetryRun } from "@rakazo/core";
+import { canRetryRun, runErrorOffersRetry } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { MobileSnapshot } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
+import { usePurchasesAllowed } from "../../lib/billing/store-billing";
 import { computerHoursOutCopy, runErrorActionLabel } from "../../lib/cards/run-error-presentation";
 import { openModelSettings } from "../../lib/models/model-settings";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
@@ -23,6 +24,7 @@ export function useThreadRunError(
 ) {
   const { botId } = thread;
   const router = useRouter();
+  const purchasesAllowed = usePurchasesAllowed();
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Hide the old failure while the live retry signal refreshes the thread.
   const [retriedRunId, setRetriedRunId] = useState<string | null>(null);
@@ -48,7 +50,7 @@ export function useThreadRunError(
   const normalizedRunError =
     classified && hoursOut ? { ...classified, summary: hoursOut.summary } : classified;
   const label = needsPlan
-    ? billing?.canManage
+    ? billing?.canManage && purchasesAllowed
       ? (hoursOut?.action ?? null)
       : null
     : normalizedRunError
@@ -90,7 +92,8 @@ export function useThreadRunError(
     runError &&
     run &&
     !retryingOther &&
-    !normalizedRunError?.recovery &&
+    normalizedRunError &&
+    runErrorOffersRetry(normalizedRunError) &&
     canRetryRun(run, thread.userId) &&
     (botId || groupId)
       ? {

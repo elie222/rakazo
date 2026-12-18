@@ -62,12 +62,21 @@ export function turnText(
 ): { blocks: Block[]; leftOut: number } {
   const lines: Array<{ line: string; images: readonly AgentInputImage[]; id?: string }> = [];
   const late: Array<{ line: string; images: readonly AgentInputImage[] }> = [];
-  for (const item of request.history) {
+  // A continued session has seen the chat from its oldest remembered message on. A message before
+  // that one is older than anything it was shown, not new: a narrower history (a routine's, which
+  // leaves some messages out) reaches further back in the same number of messages.
+  const firstSeen = fresh
+    ? -1
+    : request.history.findIndex(
+        (item) => item.id && item.id !== request.sourceMessageId && session.seen.has(item.id),
+      );
+  for (const [index, item] of request.history.entries()) {
     const content = item.content.trim();
     // The new message itself goes last, as the prompt.
     if (!content || (item.id && item.id === request.sourceMessageId)) continue;
     const own = item.role === "assistant" && !item.speaker;
     if (item.id) {
+      if (index < firstSeen) continue;
       if (session.seen.has(item.id)) {
         // An image that could not be read when the session first saw its message comes now.
         const unsent = withImages ? unsentImages(session, item.id, item.images ?? []) : [];

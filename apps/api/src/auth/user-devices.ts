@@ -1,29 +1,42 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type { UserDeviceHub, UserDeviceRevokeReason, UserDevices } from "@rakazo/adapters";
 import {
+  browserEgressApproval,
+  browserEgressBotScope,
   createUserDeviceToken,
+  desktopHasBrowserApproval,
   hashUserDeviceToken,
-  USER_DEVICE_DISCONNECT_PATH,
-  USER_DEVICE_FORWARD_PATH,
+  listPhones,
+  lockBrowserEgressPairing,
   USER_DEVICE_LIMIT,
-  userDeviceDisconnectBody,
-  userDeviceForwardBody,
-  validUserDeviceForwardSecret,
 } from "@rakazo/adapters";
 import type { UserDeviceList, UserDevicePairResponse } from "@rakazo/contracts";
 import {
+  BROWSER_EGRESS_BOTS_PATH,
+  BrowserEgressActivation,
+  BrowserEgressConsent,
+  BrowserEgressConsentProof,
+  PAIRED_DEVICE_KIND,
+  PAIRING_KEY_TAKEN,
   USER_DEVICE_CONNECT_PATH,
   USER_DEVICE_PAIR_PATH,
   USER_DEVICE_PATH,
   USER_DEVICE_SESSION_PATH,
   userDevicePairRequest,
 } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { lockOwner, recordSecurityEvent, runAsSystem } from "@rakazo/db";
+import { deadlineSignal, withAbort } from "@rakazo/core";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import {
+  lockOwner,
+  Prisma,
+  recordSecurityEvent,
+  runAsSystem,
+  runAsSystemInTransaction,
+} from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
-import { readBoundedBody } from "../http/http-body.js";
-
-const FORWARD_BODY_MAX_BYTES = 13 * 1024 * 1024;
+import { mountUserDeviceForwardingRoutes } from "../devices/desktop-forwarding.js";
+import { parseJson, readBoundedBody } from "../http/http-body.js";
 
 export interface UserDeviceRouteDeps {
   prisma: PrismaClient;
@@ -31,30 +44,68 @@ export interface UserDeviceRouteDeps {
   devices: UserDevices;
   forwardSecret: string;
   pairingSecret: string;
+  browserEgressEnabled?: boolean;
+  publishSpaceChange?: ThreadEvents["publishSpaceChange"];
   session: (request: Request) => Promise<{ userId: string; sessionId: string } | null>;
   trustedOrigin: (origin: string) => boolean;
 }
 
-export type DeviceStore = { prisma: PrismaClient; devices: UserDevices };
+export type DeviceStore = Pick<UserDeviceRouteDeps, "prisma" | "devices" | "publishSpaceChange">;
+
+function browserConsentRevision(setting: Prisma.JsonValue) {
+  if (!setting || typeof setting !== "object" || Array.isArray(setting)) return null;
+  return (
+    BrowserEgressConsent.shape.revision.safeParse(setting.activationRevision ?? setting.revision)
+      .data ?? null
+  );
+}
 
 async function revokeDevice(
-  { prisma, devices }: DeviceStore,
+  { prisma, devices, publishSpaceChange }: DeviceStore,
   deviceId: string,
   userId: string,
   by: "owner" | "device" | "session",
-  /** For a session revoke, the sign-in it was selected under; a device tied since is left alone. */
-  sessionId?: string | null,
+  options: {
+    /** For a session revoke, the sign-in it was selected under; a device tied since is left alone. */
+    sessionId?: string | null;
+    background?: boolean;
+  } = {},
 ) {
+  const { sessionId, background } = options;
   const { count } = await runAsSystem("revoke a user device", () =>
     prisma.userDevice.updateMany({
-      where: { id: deviceId, userId, revokedAt: null, ...(by === "session" ? { sessionId } : {}) },
+      where: {
+        id: deviceId,
+        userId,
+        revokedAt: null,
+        ...(by === "session" ? { sessionId } : {}),
+        // A computer's own token revokes only itself; a phone leaves through its owner's sign-in.
+        ...(by === "device" ? { kind: PAIRED_DEVICE_KIND.computer } : {}),
+      },
       data: { revokedAt: new Date(), revokedBy: by },
     }),
   );
   if (!count) return false;
   await recordSecurityEvent({ type: "device.revoked", userId, metadata: { deviceId, by } });
   const reason: UserDeviceRevokeReason | undefined = by === "session" ? "session-ended" : undefined;
-  await devices.disconnect(deviceId, reason);
+  const disconnected = background
+    ? devices.disconnect(deviceId, reason, { background: true })
+    : devices.disconnect(deviceId, reason);
+  const routingChanged = async () => {
+    if (!publishSpaceChange) return;
+    const spaces = await runAsSystem("find browser routes for a revoked device", () =>
+      prisma.bot.findMany({
+        where: { userId, browserEgress: { path: ["deviceId"], equals: deviceId } },
+        select: { spaceId: true },
+        distinct: ["spaceId"],
+      }),
+    );
+    await Promise.all(spaces.map(({ spaceId }) => publishSpaceChange(spaceId, "browserRouting")));
+  };
+  await Promise.all([
+    disconnected,
+    bestEffort("refresh browser routing after unpairing", routingChanged()),
+  ]);
   return true;
 }
 
@@ -97,7 +148,10 @@ export async function endUserDeviceSession(
     }),
   );
   for (const device of devices)
-    await revokeDevice(store, device.id, userId, "session", device.sessionId);
+    await revokeDevice(store, device.id, userId, "session", {
+      sessionId: device.sessionId,
+      background: true,
+    });
 }
 
 /**
@@ -149,6 +203,8 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
           .digest("hex")
       : createUserDeviceToken();
     const tokenHash = hashUserDeviceToken(token);
+    const kind =
+      input.data.platform === "android" ? PAIRED_DEVICE_KIND.mobile : PAIRED_DEVICE_KIND.computer;
     const device = await runAsSystem("pair a user device", () =>
       prisma.$transaction(async (tx) => {
         // Hold the account's pairing lock across the count and the insert, so pairings
@@ -161,18 +217,19 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
         if (!liveSession) return { sessionMismatch: true };
         const existing = await tx.userDevice.findUnique({ where: { tokenHash } });
         if (existing) {
-          if (existing.revokedAt !== null) return null;
+          if (existing.revokedAt !== null || existing.kind !== kind) return null;
           if (existing.userId !== userId || existing.sessionId !== sessionId)
-            return { sessionMismatch: true };
+            return { keyTaken: true };
           return { id: existing.id, reused: true };
         }
-        const active = await tx.userDevice.count({ where: { userId, revokedAt: null } });
+        const active = await tx.userDevice.count({ where: { userId, revokedAt: null, kind } });
         if (active >= USER_DEVICE_LIMIT) return null;
         return tx.userDevice.create({
           data: {
             userId,
             name: input.data.name,
             platform: input.data.platform,
+            kind,
             tokenHash,
             sessionId,
           },
@@ -180,8 +237,23 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
         });
       }),
     );
-    if (!device) return c.json({ error: "Remove a computer before adding another" }, 409);
+    if (!device)
+      return c.json(
+        {
+          error:
+            kind === PAIRED_DEVICE_KIND.mobile
+              ? "Remove a phone before adding another"
+              : "Remove a computer before adding another",
+        },
+        409,
+      );
     if ("sessionMismatch" in device) return c.json({ error: "Unauthorized" }, 401);
+    // Computers keep the 401 installed desktops pair again on. A phone's client reads a 401 as
+    // its own sign-in being rejected, so it gets a code instead.
+    if ("keyTaken" in device)
+      return kind === PAIRED_DEVICE_KIND.mobile
+        ? c.json({ error: "Pair again", code: PAIRING_KEY_TAKEN }, 409)
+        : c.json({ error: "Unauthorized" }, 401);
     if (!("reused" in device))
       await recordSecurityEvent({
         type: "device.paired",
@@ -195,12 +267,157 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     const session = await deps.session(c.req.raw);
     if (!session) return c.json({ error: "Unauthorized" }, 401);
     await deps.devices.releaseSignedOut(session.userId);
-    return c.json({
-      devices: await deps.devices.list(session.userId),
-    } satisfies UserDeviceList);
+    const [devices, phones] = await Promise.all([
+      deps.devices.list(session.userId),
+      listPhones(prisma, session.userId),
+    ]);
+    return c.json({ devices, phones } satisfies UserDeviceList);
   });
 
   app.get(USER_DEVICE_CONNECT_PATH, (c) => c.json({ error: "Upgrade required" }, 426));
+
+  app.get(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
+    const device = await deps.hub.authenticate(c.req.header("authorization"));
+    if (!device) return c.json({ error: "Unauthorized" }, 401);
+    const session = await deps.session(c.req.raw);
+    if (!session) return c.json({ error: "Unauthorized" }, 401);
+    if (session.userId !== device.userId) return c.json({ error: "Forbidden" }, 403);
+    const bot = await runAsSystem("identify a bot for desktop browser consent", () =>
+      prisma.bot.findFirst({
+        where: { id: c.req.param("botId"), ...browserEgressBotScope(device.userId) },
+        select: { name: true, browserEgress: true },
+      }),
+    );
+    if (!bot) return c.json({ error: "Not Found" }, 404);
+    const setting = browserEgressApproval(bot.browserEgress);
+    return c.json({
+      name: bot.name,
+      revision: browserConsentRevision(bot.browserEgress),
+      setting: setting?.deviceId === device.id ? setting : null,
+    });
+  });
+
+  app.post(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
+    const device = await deps.hub.authenticate(c.req.header("authorization"));
+    if (!device) return c.json({ error: "Unauthorized" }, 401);
+    const session = await deps.session(c.req.raw);
+    if (!session) return c.json({ error: "Unauthorized" }, 401);
+    if (session.userId !== device.userId) return c.json({ error: "Forbidden" }, 403);
+    if (!deps.browserEgressEnabled) return c.json({ error: "Browser routing requires HTTPS" }, 400);
+    const body = await readBoundedBody(c.req.raw, 8_192);
+    if (body === null) return c.json({ error: "Request too large" }, 413);
+    const input = BrowserEgressActivation.safeParse(parseJson(body));
+    if (!input.success) return c.json({ error: "Invalid browser routing approval" }, 400);
+    const { hosts, ...consent } = input.data;
+    const unconfirmed = Symbol();
+
+    const spaceId = await runAsSystem("activate native desktop browser approval", async () => {
+      const botId = c.req.param("botId");
+      const where = { id: botId, ...browserEgressBotScope(device.userId) };
+      const readBot = (db: Pick<Prisma.TransactionClient, "bot">) =>
+        db.bot.findFirst({ where, select: { spaceId: true, browserEgress: true } });
+      const alreadySaved = (value: Prisma.JsonValue) => {
+        const approval = browserEgressApproval(value);
+        return (
+          approval?.deviceId === device.id &&
+          approval.consent.nonce === consent.nonce &&
+          approval.consent.expectedRevision === consent.expectedRevision &&
+          approval.hosts.length === hosts.length &&
+          approval.hosts.every((host, index) => host === hosts[index])
+        );
+      };
+      const bot = await readBot(prisma);
+      if (!bot) return null;
+      const replay = alreadySaved(bot.browserEgress);
+      if (!replay) {
+        if (browserConsentRevision(bot.browserEgress) !== consent.expectedRevision) return false;
+        const signal = deadlineSignal(3_000, c.req.raw.signal);
+        const approved = await bestEffort(
+          "verify native browser approval",
+          withAbort(
+            desktopHasBrowserApproval(
+              deps.devices,
+              { botId, deviceId: device.id, userId: device.userId, hosts, consent },
+              signal,
+            ),
+            signal,
+          ),
+        );
+        if (!approved) return unconfirmed;
+      }
+      return prisma.$transaction((tx) =>
+        runAsSystemInTransaction(tx, "save the paired computer's browser approval", async () => {
+          if (!(await lockBrowserEgressPairing(tx, device.id, device.userId))) return unconfirmed;
+          const current = await readBot(tx);
+          if (!current) return null;
+          if (alreadySaved(current.browserEgress)) return current.spaceId;
+          if (replay || browserConsentRevision(current.browserEgress) !== consent.expectedRevision)
+            return false;
+          if (c.req.raw.signal.aborted) return unconfirmed;
+          const saved = await tx.bot.updateMany({
+            where: { ...where, browserEgress: { equals: current.browserEgress ?? Prisma.AnyNull } },
+            data: {
+              browserEgress: { deviceId: device.id, hosts, consent, revision: randomUUID() },
+            },
+          });
+          if (saved.count) return current.spaceId;
+          const concurrent = await readBot(tx);
+          return concurrent && alreadySaved(concurrent.browserEgress) ? concurrent.spaceId : false;
+        }),
+      );
+    });
+    if (spaceId === null) return c.json({ error: "Not Found" }, 404);
+    if (spaceId === false) return c.json({ error: "Browser routing changed. Try again." }, 409);
+    if (spaceId === unconfirmed)
+      return c.json({ error: "Confirm browser routing on the paired computer." }, 403);
+    await deps.publishSpaceChange?.(spaceId, "browserRouting");
+    return c.body(null, 204);
+  });
+
+  app.delete(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
+    const device = await deps.hub.authenticate(c.req.header("authorization"));
+    const session = await deps.session(c.req.raw);
+    if (!device || !session) return c.json({ error: "Unauthorized" }, 401);
+    if (session.userId !== device.userId) return c.json({ error: "Forbidden" }, 403);
+    const body = await readBoundedBody(c.req.raw, 8_192);
+    if (body === null) return c.json({ error: "Request too large" }, 413);
+    const proof = BrowserEgressConsentProof.safeParse(parseJson(body));
+    if (!proof.success) return c.json({ error: "Invalid browser routing approval" }, 400);
+    const { expectedRevision, nonce } = proof.data;
+    const where = { id: c.req.param("botId"), userId: device.userId };
+    const spaceId = await prisma.$transaction((tx) =>
+      runAsSystemInTransaction(tx, "withdraw a pending desktop browser approval", async () => {
+        // Read the setting with its row locked so an activation cannot commit between read and write.
+        const [bot] = await tx.$queryRaw<
+          Array<{ spaceId: string; browserEgress: Prisma.JsonValue }>
+        >`
+          SELECT "spaceId", "browserEgress" FROM bots
+          WHERE id = ${where.id} AND "userId" = ${where.userId}
+          FOR UPDATE`;
+        if (!bot) return null;
+        const approval = browserEgressApproval(bot.browserEgress);
+        const withdrawn =
+          approval?.deviceId === device.id &&
+          approval.consent.expectedRevision === expectedRevision &&
+          approval.consent.nonce === nonce;
+        if (!withdrawn && browserConsentRevision(bot.browserEgress) !== expectedRevision)
+          return null;
+        await tx.bot.updateMany({
+          where,
+          data: {
+            // Fence future saves independently of the grant that open tunnels still use.
+            browserEgress:
+              withdrawn || !approval
+                ? { revision: randomUUID() }
+                : { ...approval, activationRevision: randomUUID() },
+          },
+        });
+        return bot.spaceId;
+      }),
+    );
+    if (spaceId) await deps.publishSpaceChange?.(spaceId, "browserRouting");
+    return c.body(null, 204);
+  });
 
   app.post(USER_DEVICE_SESSION_PATH, async (c) => {
     const device = await deps.hub.authenticate(c.req.header("authorization"));
@@ -209,7 +426,13 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     if (device.userId !== session.userId) return c.json({ error: "Forbidden" }, 403);
     const { count } = await runAsSystem("tie a user device to its sign-in", () =>
       prisma.userDevice.updateMany({
-        where: { id: device.id, userId: device.userId, revokedAt: null, sessionId: null },
+        where: {
+          id: device.id,
+          userId: device.userId,
+          revokedAt: null,
+          sessionId: null,
+          kind: PAIRED_DEVICE_KIND.computer,
+        },
         data: { sessionId: session.sessionId },
       }),
     );
@@ -222,7 +445,9 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
       }),
     );
     if (!live) {
-      await revokeDevice(deps, device.id, device.userId, "session", session.sessionId);
+      await revokeDevice(deps, device.id, device.userId, "session", {
+        sessionId: session.sessionId,
+      });
       return c.json({ error: "Unauthorized" }, 401);
     }
     await recordSecurityEvent({
@@ -248,32 +473,5 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     return revoked ? c.body(null, 204) : c.json({ error: "Not found" }, 404);
   });
 
-  app.post(USER_DEVICE_FORWARD_PATH, async (c) => {
-    if (!validUserDeviceForwardSecret(deps.forwardSecret, c.req.header("authorization")))
-      return c.json({ error: "Unauthorized" }, 401);
-    const body = await readBoundedBody(c.req.raw, FORWARD_BODY_MAX_BYTES);
-    if (body === null) return c.json({ error: "Request too large" }, 413);
-    const input = userDeviceForwardBody.safeParse(parseJson(body));
-    if (!input.success) return c.json({ error: "Invalid request" }, 400);
-    const { request, ...route } = input.data;
-    return deps.hub.stream(route, request, c.req.raw.signal);
-  });
-
-  app.post(USER_DEVICE_DISCONNECT_PATH, async (c) => {
-    if (!validUserDeviceForwardSecret(deps.forwardSecret, c.req.header("authorization")))
-      return c.json({ error: "Unauthorized" }, 401);
-    const body = await readBoundedBody(c.req.raw, 1024);
-    const input = userDeviceDisconnectBody.safeParse(parseJson(body ?? ""));
-    if (!input.success) return c.json({ error: "Invalid request" }, 400);
-    deps.hub.disconnect(input.data.deviceId, input.data.reason);
-    return c.body(null, 204);
-  });
-}
-
-function parseJson(body: string): unknown {
-  try {
-    return JSON.parse(body);
-  } catch {
-    return undefined;
-  }
+  mountUserDeviceForwardingRoutes(app, deps);
 }

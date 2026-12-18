@@ -1,4 +1,9 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { AnySchema, SchemaOutput } from "@modelcontextprotocol/sdk/server/zod-compat.js";
+import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { ClientRequest } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolResultSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import type {
   JsonSchemaType,
@@ -8,6 +13,7 @@ import type {
 } from "@modelcontextprotocol/sdk/validation/types.js";
 import { isRecord } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 
 const PATTERN_PREVIEW_CHARS = 160;
 const REASON_PREVIEW_CHARS = 300;
@@ -25,6 +31,14 @@ const SCHEMA_MAP_KEYWORDS = new Set([
 // A backslash before one of these is significant in a unicode regular expression.
 const REGEX_SYNTAX = new Set("\\^$.*+?()[]{}|".split(""));
 
+// Ajv retains every schema it compiles. Share it across pages of one listing for
+// $refs, but not across refreshes (which can even redefine the same $id).
+const listingCompiler = new AsyncLocalStorage<AjvJsonSchemaValidator>();
+
+export function withMcpOutputSchemas<T>(list: () => Promise<T>): Promise<T> {
+  return listingCompiler.run(new AjvJsonSchemaValidator(), list);
+}
+
 /**
  * Compiler for MCP tool output schemas.
  *
@@ -36,10 +50,10 @@ const REGEX_SYNTAX = new Set("\\^$.*+?()[]{}|".split(""));
  * and the failure is logged.
  */
 export function createMcpJsonSchemaValidator(): jsonSchemaValidator {
-  const strict = new AjvJsonSchemaValidator();
   return {
     getValidator<T>(schema: JsonSchemaType): JsonSchemaValidator<T> {
       try {
+        const strict = listingCompiler.getStore() ?? new AjvJsonSchemaValidator();
         return strict.getValidator(schema);
       } catch (error) {
         return compileWithoutInvalidPatterns(schema, error);
@@ -48,15 +62,77 @@ export function createMcpJsonSchemaValidator(): jsonSchemaValidator {
   };
 }
 
-/** An MCP client whose tool-output checks survive one uncompilable schema. */
+/** An MCP client that tolerates uncompilable or non-object output schemas and non-object results. */
 export function createMcpClient(
   info: { name: string; version: string },
   options?: NonNullable<ConstructorParameters<typeof Client>[1]>,
 ): Client {
-  return new Client(info, {
+  return new ToleratingMcpClient(info, {
     ...options,
     jsonSchemaValidator: createMcpJsonSchemaValidator(),
   });
+}
+
+const MAX_LOGGED_TOOLS = 8;
+const TOOL_NAME_PREVIEW_CHARS = 120;
+const OutputSchemaShape = ListToolsResultSchema.shape.tools.element.shape.outputSchema;
+
+/**
+ * The SDK's `tools/list` result requires every `outputSchema` to have root
+ * `type: "object"`, so one tool declaring an array, string or untyped output
+ * rejects the whole list. Such a schema is removed before the result is
+ * checked: the tool is still listed, its output is not validated, and the
+ * removal is logged.
+ */
+const ToleratedListToolsResultSchema = z.preprocess(
+  withoutNonObjectOutputSchemas,
+  ListToolsResultSchema,
+);
+
+/**
+ * The SDK requires `structuredContent` to be an object, but some servers (GitHub's, for
+ * example) return an array from list tools, which would reject the whole result.
+ */
+export const ToleratedCallToolResultSchema = CallToolResultSchema.extend({
+  structuredContent: z.unknown().optional(),
+});
+
+class ToleratingMcpClient extends Client {
+  override request<T extends AnySchema>(
+    request: ClientRequest,
+    resultSchema: T,
+    options?: RequestOptions,
+  ): Promise<SchemaOutput<T>> {
+    if (request.method === "tools/list" && (resultSchema as AnySchema) === ListToolsResultSchema) {
+      return super.request(request, ToleratedListToolsResultSchema, options) as Promise<
+        SchemaOutput<T>
+      >;
+    }
+    if (request.method === "tools/call" && (resultSchema as AnySchema) === CallToolResultSchema) {
+      return super.request(request, ToleratedCallToolResultSchema, options) as Promise<
+        SchemaOutput<T>
+      >;
+    }
+    return super.request(request, resultSchema, options);
+  }
+}
+
+function withoutNonObjectOutputSchemas(result: unknown): unknown {
+  if (!isRecord(result) || !Array.isArray(result.tools)) return result;
+  const dropped: string[] = [];
+  const tools = result.tools.map((tool: unknown) => {
+    if (!isRecord(tool) || tool.outputSchema === undefined) return tool;
+    if (OutputSchemaShape.safeParse(tool.outputSchema).success) return tool;
+    dropped.push(typeof tool.name === "string" ? tool.name : "");
+    const { outputSchema: _dropped, ...rest } = tool;
+    return rest;
+  });
+  if (dropped.length === 0) return result;
+  getLogger().warn("mcp tool output schema is not an object schema; listing the tool without it", {
+    tools: dropped.slice(0, MAX_LOGGED_TOOLS).map((name) => preview(name, TOOL_NAME_PREVIEW_CHARS)),
+    toolCount: dropped.length,
+  });
+  return { ...result, tools };
 }
 
 function compileWithoutInvalidPatterns<T>(

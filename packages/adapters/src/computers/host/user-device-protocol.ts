@@ -33,14 +33,16 @@ export interface UserDevice {
   screenOnly?: boolean;
 }
 
+export type UserComputerSummary = UserDeviceSummary & Pick<UserDevice, "screenOnly">;
+
 /** How runs reach the requesting user's connected device, from any API or worker process. */
 export interface UserDeviceGateway {
   /** The earliest-paired connected computer when omitted; an explicit unavailable id never falls back. */
   connected(userId: string, deviceId?: string): Promise<UserDevice | null>;
   /** Paired, allowed computers, including connection status and the omitted-id binding. */
-  list(userId: string): Promise<UserDeviceSummary[]>;
-  /** When the oldest device still paired was paired, connected or not; null when none is. */
-  pairedSince(userId: string): Promise<Date | null>;
+  list(userId: string): Promise<UserComputerSummary[]>;
+  /** Start of the selected pairing, or the oldest current pairing when the id is omitted. */
+  pairedSince(userId: string, deviceId?: string): Promise<Date | null>;
   /**
    * Streams HostComputerFrame values for one request. Throws when the device is offline,
    * revoked, or disconnects mid-request; a command is never retried after a lost response.

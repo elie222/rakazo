@@ -3,6 +3,8 @@ import { billingDateLabel, formatBillingPrice } from "@rakazo/i18n/billing";
 import { Button, SectionHeading, Skeleton } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ModelCreditsSettings } from "../../components/billing/ModelCredits";
+import { Notice } from "../../components/Notice";
+import { SettingsCard } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 
@@ -22,6 +24,7 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
   const portal = useSave({
     save: (_, rpc) => rpc.billing.portal(),
     onSaved: ({ url }) => window.location.assign(url),
+    failed: t`Could not open billing`,
   });
 
   const stateLabel = status
@@ -55,7 +58,7 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
     );
 
   return (
-    <div data-testid="billing-settings" className="rounded-xl border border-border px-4 py-4">
+    <SettingsCard data-testid="billing-settings">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           {status ? (
@@ -88,11 +91,11 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
           </Button>
         ) : null}
       </div>
-      {portal.error || error ? (
-        <p role="alert" className="mt-3 text-body text-destructive">
-          {portal.error ? t`Could not open billing` : t`Could not load billing`}
-        </p>
+      {error ? (
+        <Notice tone="error" className="mt-3">
+          {t`Could not load billing`}
+        </Notice>
       ) : null}
-    </div>
+    </SettingsCard>
   );
 }

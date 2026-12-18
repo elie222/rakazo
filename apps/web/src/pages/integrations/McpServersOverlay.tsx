@@ -2,24 +2,35 @@ import { t } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { BotMcpServer, McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
-import { connectionSharingOrganization, isRetryableError, sameMcpServerAccess } from "@rakazo/core";
+import type { McpToolDraft } from "@rakazo/core";
+import {
+  connectionSharingOrganization,
+  isRetryableError,
+  mcpServerAccountInput,
+  mcpServerTakesAccounts,
+  mcpToolAccess,
+  organizationOfSpace,
+  sameMcpServerAccess,
+} from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
   Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
+  Checkbox,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Empty,
+  EmptyDescription,
+  Field,
+  FieldLabel,
+  FormActions,
+  Spinner,
   toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ellipsis, Plus, X } from "lucide-react";
+import { ArrowLeft, Ellipsis, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
@@ -31,13 +42,17 @@ import {
   reachesOtherSpaces,
   useOwnSpaces,
 } from "../../components/integrations/space-availability";
+import { Notice } from "../../components/Notice";
+import { OverlayDialog } from "../../components/OverlayDialog";
 import { connectMcpOauth, MCP_OAUTH_CHANNEL } from "../../lib/integrations/mcp-connect";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useSpaceQueries } from "../../lib/query/query";
-import { rpc } from "../../lib/query/rpc";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../lib/query/user-error";
-import { errorCode, errorDetails } from "../../lib/query/user-error";
+import { errorCode, errorDetails, errorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
+import { ToolPermissions } from "../plugins/tool-permissions";
+import { McpServerAccountForm } from "./McpServerAccountForm";
 import {
   duplicateEnvNames,
   emptyMcpServerDraft,
@@ -77,7 +92,11 @@ export function McpServersOverlay({
 }) {
   const { t } = useLingui();
   const [editing, setEditing] = useState<McpServer | null>(null);
+  const [toolView, setToolView] = useState<{ serverId: string; open: boolean } | null>(null);
+  const toolViewFocus = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
+  /** The server another account is being added to. */
+  const [accountOf, setAccountOf] = useState<McpServer | null>(null);
   const [deleting, setDeleting] = useState<McpServer | null>(null);
   const [draft, setDraft] = useState(() => emptyMcpServerDraft("streamable_http"));
   const [focusOAuthClient, setFocusOAuthClient] = useState(false);
@@ -86,6 +105,8 @@ export function McpServersOverlay({
   const [saving, setSaving] = useState(false);
   const [oauthPending, setOauthPending] = useState<string | null>(null);
   const [testingIds, setTestingIds] = useState<Set<string>>(() => new Set());
+  const rpc = useSpaceRpc();
+  const boundSpaceId = useBoundSpaceId();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const serversOptions = queries.mcp.servers.list.queryOptions();
@@ -110,7 +131,18 @@ export function McpServersOverlay({
   const servers = serversQuery.data ?? [];
   const spaceCount = useOwnSpaces().length;
   const { organizations, activeOrganizationId } = useOrganizations();
-  const organization = organizations.find((candidate) => candidate.id === activeOrganizationId);
+  // The organization of the Space this overlay saves to, not the one another tab selected. An
+  // overlay that follows the selection, or a shell bound to no Space, acts in the Space the
+  // server resolves, which `me` names.
+  const me = useQuery({
+    ...queries.me.queryOptions(),
+    enabled: typeof boundSpaceId !== "string",
+  }).data;
+  const actingSpaceId = boundSpaceId ?? me?.spaceId;
+  const organization =
+    boundSpaceId === undefined
+      ? organizations.find((candidate) => candidate.id === activeOrganizationId)
+      : organizationOfSpace(organizations, actingSpaceId);
   const organizationName = connectionSharingOrganization(organization);
   const bots = useMemo(
     () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
@@ -125,7 +157,32 @@ export function McpServersOverlay({
   // replace() overwrites a bot's whole list, so changes wait for a read of every assignment.
   const assignmentsReady = assignmentsQuery.isSuccess && !assignmentsQuery.isFetching;
   const loadFailed = serversQuery.isError || botsQuery.isError || assignmentsQuery.isError;
-  const shownError = error ?? (loadFailed ? errorDetails(t`Could not load MCP servers`) : null);
+  // A change sends the whole list of bots, so the next one waits until this one is shown.
+  const agentsSave = useSave({
+    save: async (input: AgentAccess & { id: string }, client) => {
+      const updated = await client.mcp.servers.agents(input);
+      await Promise.all([
+        writeSaved(queryClient, serversOptions.queryKey, (current) =>
+          (current ?? []).map((item) => (item.id === input.id ? updated.server : item)),
+        ),
+        writeSaved(queryClient, assignmentsOptions.queryKey, (all) => [
+          ...(all ?? []).filter((entry) => entry.serverId !== input.id),
+          ...updated.assignments,
+        ]),
+      ]);
+    },
+  });
+  const accessError = agentsSave.error
+    ? errorDetails(agentsSave.error, t`Could not update bot access`)
+    : null;
+  const shownError =
+    error ?? accessError ?? (loadFailed ? errorDetails(t`Could not load MCP servers`) : null);
+
+  /** Clears what the last action reported, before the next one runs. */
+  function clearError() {
+    setError(null);
+    agentsSave.reset();
+  }
 
   /** Reads everything again with requests sent after a change. */
   async function refresh() {
@@ -161,6 +218,7 @@ export function McpServersOverlay({
   function resetForm() {
     setEditing(null);
     setAdding(false);
+    setAccountOf(null);
     setDraft((current) =>
       emptyMcpServerDraft(stdioEnabled ? current.transport : "streamable_http"),
     );
@@ -168,7 +226,7 @@ export function McpServersOverlay({
 
   function startEditing(server: McpServer, showOAuthClient = needsOAuthClient(server)) {
     resetForm();
-    setError(null);
+    clearError();
     setEditing(server);
     setDraft(mcpServerDraftFor(server, accessOf(server), showOAuthClient));
     if (showOAuthClient) setFocusOAuthClient(true);
@@ -182,7 +240,7 @@ export function McpServersOverlay({
 
   async function saveServer() {
     if (draft.transport === "stdio" && duplicateEnvNames(draft.envRows).size > 0) return;
-    setError(null);
+    clearError();
     if (!draft.name.trim()) {
       setError(errorDetails(t`Add a server name.`));
       return;
@@ -193,6 +251,16 @@ export function McpServersOverlay({
     }
     if (draft.transport === "stdio" && !draft.command.trim()) {
       setError(errorDetails(t`Add a stdio command.`));
+      return;
+    }
+    // A stdio server has no URL to discover its OAuth provider from.
+    if (
+      draft.transport === "stdio" &&
+      draft.oauthClientId.trim() &&
+      !draft.oauthAuthorizationServer.trim()
+    ) {
+      setDraft((current) => ({ ...current, advancedOpen: true }));
+      setError(errorDetails(t`Add the OAuth client's authorization server.`));
       return;
     }
     setSaving(true);
@@ -234,11 +302,38 @@ export function McpServersOverlay({
     }
   }
 
+  function startAddingAccount(server: McpServer) {
+    resetForm();
+    clearError();
+    // The form follows its server's transport, and the account sends its own value under the
+    // header name its server uses.
+    setDraft((current) => ({
+      ...current,
+      transport: server.transport,
+      ...(server.headerKeys[0] ? { headerName: server.headerKeys[0] } : {}),
+    }));
+    setAccountOf(server);
+  }
+
+  async function saveAccount(server: McpServer) {
+    clearError();
+    setSaving(true);
+    try {
+      await rpc.mcp.servers.addAccount(mcpServerAccountInput(server.id, draft, server));
+      await refresh();
+      resetForm();
+    } catch (err) {
+      setError(errorDetails(err, t`Could not add account`));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function connectOAuth(server: McpServer) {
-    setError(null);
+    clearError();
     setOauthPending(server.id);
     try {
-      const result = await connectMcpOauth(server.id);
+      const result = await connectMcpOauth(server.id, boundSpaceId);
       if (result !== "cancelled") setOauthPending(null);
       await refresh();
       if (result === "connected") return;
@@ -265,23 +360,10 @@ export function McpServersOverlay({
     }
   }
 
-  async function setServerAgents(server: McpServer, access: AgentAccess) {
+  function setServerAgents(server: McpServer, access: AgentAccess) {
     if (!assignmentsReady) return;
-    setError(null);
-    try {
-      const updated = await rpc.mcp.servers.agents({ id: server.id, ...access });
-      await Promise.all([
-        writeSaved(queryClient, serversOptions.queryKey, (current) =>
-          (current ?? []).map((item) => (item.id === server.id ? updated.server : item)),
-        ),
-        writeSaved(queryClient, assignmentsOptions.queryKey, (all) => [
-          ...(all ?? []).filter((entry) => entry.serverId !== server.id),
-          ...updated.assignments,
-        ]),
-      ]);
-    } catch (err) {
-      setError(errorDetails(err, t`Could not update bot access`));
-    }
+    clearError();
+    agentsSave.run({ id: server.id, ...access });
   }
 
   function accessOf(server: McpServer): AgentAccess {
@@ -295,22 +377,20 @@ export function McpServersOverlay({
     };
   }
 
-  async function deleteServer(server: McpServer) {
-    setDeleting(null);
-    setError(null);
-    try {
-      await rpc.mcp.servers.remove({ id: server.id });
-      // A server added again gets a fresh jar anyway; this drops the old one.
-      await mcpBrowser?.clear(server.id).catch(() => undefined);
-      if (editing?.id === server.id) resetForm();
-      await refresh();
-    } catch (err) {
-      setError(errorDetails(err, t`Could not delete MCP server`));
-    }
-  }
+  const removeServer = useSave({
+    save: async (id: string, client) => {
+      await client.mcp.servers.remove({ id });
+      await mcpBrowser?.clear(id).catch(() => undefined);
+    },
+    stale: [serversOptions.queryKey, botsOptions.queryKey, assignmentsOptions.queryKey],
+    onSaved: (_, id) => {
+      if (editing?.id === id) resetForm();
+      setDeleting(null);
+    },
+  });
 
   async function testServer(server: McpServer, announce = true) {
-    setError(null);
+    clearError();
     setTestingIds((current) => new Set(current).add(server.id));
     try {
       const updated = await rpc.mcp.servers.test({ id: server.id });
@@ -335,7 +415,7 @@ export function McpServersOverlay({
   }
 
   async function disconnectOAuth(server: McpServer) {
-    setError(null);
+    clearError();
     try {
       setOauthPending(server.id);
       // Forget the provider's cookies too, so the next Connect can pick another account.
@@ -351,9 +431,26 @@ export function McpServersOverlay({
 
   // A save refreshes the list before it resets the form, so the form waits for the reset.
   const formOpen =
-    saving || adding || editing !== null || (serversQuery.isSuccess && servers.length === 0);
+    (saving && !accountOf) ||
+    adding ||
+    editing !== null ||
+    (serversQuery.isSuccess && servers.length === 0);
+  const toolsServer =
+    !formOpen && !accountOf && toolView?.open
+      ? servers.find((server) => server.id === toolView.serverId && manageable(server))
+      : undefined;
+  useEffect(() => {
+    if (toolView) toolViewFocus.current?.focus();
+  }, [toolView]);
 
-  function renderServer(server: McpServer) {
+  const serverIds = new Set(servers.map((server) => server.id));
+  /** A server's accounts sit under it; one whose server is gone stands on its own. */
+  const accountsOf = (server: McpServer) =>
+    servers.filter((account) => account.accountOfId === server.id);
+  const topLevel = servers.filter(
+    (server) => !server.accountOfId || !serverIds.has(server.accountOfId),
+  );
+  function renderServer(server: McpServer, account = false) {
     const oauth =
       (server.transport !== "stdio" || server.oauthClientId) && !needsOAuthClient(server);
     // A working server does not need signing in up front, so the action waits in its menu.
@@ -365,18 +462,21 @@ export function McpServersOverlay({
     const testing = testingIds.has(server.id);
     const working = server.health.status === "ok" && !testing;
     const canManage = manageable(server);
+    const toolCount = working ? server.health.toolCount : null;
+    // Listing launches the server, which only someone who manages it may do.
+    const listsTools = canManage && (Boolean(toolCount) || server.organizationTools !== undefined);
     return (
       <li
         key={server.id}
         data-testid="mcp-server"
-        className="flex items-start justify-between gap-3 py-3"
+        className={`flex items-start justify-between gap-3 py-3${account ? " ps-6" : ""}`}
       >
-        <div className="min-w-0 space-y-0.5">
+        <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex items-baseline gap-2">
             <span className="truncate text-body font-medium text-foreground">{server.name}</span>
-            {working && server.health.toolCount !== null ? (
+            {toolCount !== null && !listsTools ? (
               <span className="shrink-0 text-label text-muted-foreground">
-                <Plural value={server.health.toolCount} one="# tool" other="# tools" />
+                <Plural value={toolCount} one="# tool" other="# tools" />
               </span>
             ) : null}
             {server.organization ? (
@@ -385,14 +485,28 @@ export function McpServersOverlay({
               </span>
             ) : null}
           </div>
-          <p className="truncate text-label text-muted-foreground">
-            {server.endpoint ?? server.command ?? server.slug}
-          </p>
+          {account ? null : (
+            <p className="truncate text-label text-muted-foreground">
+              {server.endpoint ?? server.command ?? server.slug}
+            </p>
+          )}
           <McpServerHealthLine health={server.health} checking={testing} />
+          {listsTools ? (
+            <Button
+              ref={server.id === toolView?.serverId ? toolViewFocus : undefined}
+              type="button"
+              variant="text"
+              size="xs"
+              onClick={() => setToolView({ serverId: server.id, open: true })}
+            >
+              <Trans>Tool permissions</Trans>
+            </Button>
+          ) : null}
         </div>
         {canManage ? (
           <div className="flex shrink-0 items-center gap-1">
-            {server.installId || server.organization ? null : (
+            {/* An account is available wherever its server is. */}
+            {server.installId || server.organization || account ? null : (
               <AvailabilityControl
                 kind="mcpServer"
                 id={server.id}
@@ -404,8 +518,8 @@ export function McpServersOverlay({
               <AgentAccessControl
                 bots={bots}
                 access={accessOf(server)}
-                disabled={!assignmentsReady}
-                onChange={(access) => void setServerAgents(server, access)}
+                disabled={!assignmentsReady || agentsSave.pending}
+                onChange={(access) => setServerAgents(server, access)}
               />
             )}
             {signInFirst ? (
@@ -435,6 +549,11 @@ export function McpServersOverlay({
                 <DropdownMenuItem onClick={() => startEditing(server)}>
                   <Trans>Edit</Trans>
                 </DropdownMenuItem>
+                {mcpServerTakesAccounts(server, actingSpaceId) ? (
+                  <DropdownMenuItem onClick={() => startAddingAccount(server)}>
+                    <Trans>Add account</Trans>
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuItem
                   disabled={testing || server.health.status === "installing"}
                   onClick={() => void testServer(server)}
@@ -452,7 +571,14 @@ export function McpServersOverlay({
                   </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onClick={() => setDeleting(server)}>
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    clearError();
+                    removeServer.reset();
+                    setDeleting(server);
+                  }}
+                >
                   <Trans>Delete</Trans>
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -464,71 +590,190 @@ export function McpServersOverlay({
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent showCloseButton={false} size="md">
-        <DialogHeader className="flex-row items-center justify-between gap-3 border-b border-border px-6 py-5">
-          <DialogTitle className="text-heading2 text-foreground">
-            <Trans>MCP servers</Trans>
-          </DialogTitle>
-          <div className="flex items-center gap-1">
-            {formOpen ? null : (
-              <Button type="button" size="sm" onClick={() => setAdding(true)}>
-                <Plus />
-                <Trans>Add server</Trans>
-              </Button>
-            )}
-            <DialogClose
-              render={<Button variant="ghost" size="icon-sm" aria-label={t`Close MCP servers`} />}
+    <>
+      <OverlayDialog
+        onClose={onClose}
+        size="md"
+        headerBorder
+        closeLabel={t`Close MCP servers`}
+        headerLeading={
+          toolsServer ? (
+            <Button
+              ref={toolViewFocus}
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="-ms-2 text-muted-foreground"
+              aria-label={t`Back`}
+              onClick={() => setToolView({ serverId: toolsServer.id, open: false })}
             >
-              <X />
-            </DialogClose>
-          </div>
-        </DialogHeader>
-        {shownError ? (
-          <div className="mx-6 mt-5 rounded-xl border border-destructive/40 bg-destructive/10 p-3">
-            <ErrorNotice error={shownError} />
-          </div>
-        ) : null}
-        <div className="rk-scroll min-h-0 overflow-y-auto px-6 py-5">
-          {formOpen ? (
-            <McpServerForm
-              draft={draft}
-              setDraft={setDraft}
-              editing={editing}
-              canGoBack={servers.length > 0}
-              saving={saving}
-              stdioEnabled={stdioEnabled}
-              bots={bots}
-              assignmentsReady={assignmentsReady}
-              organizationName={organizationName}
-              oauthClientIdInput={oauthClientIdInput}
-              onBack={resetForm}
-              onSave={() => void saveServer()}
-            />
-          ) : (
-            <ul className="-my-3 divide-y divide-border">{servers.map(renderServer)}</ul>
-          )}
-        </div>
-        {deleting ? (
-          <ConfirmDialog
-            onCancel={() => setDeleting(null)}
-            title={
-              reachesOtherSpaces(deleting.availability, spaceCount) ? (
-                <Trans>Remove from every space?</Trans>
-              ) : (
-                t`Delete ${deleting.name}?`
-              )
-            }
-            onConfirm={() => void deleteServer(deleting)}
-            confirmLabel={<Trans>Delete</Trans>}
+              <ArrowLeft className="rtl:rotate-180" />
+            </Button>
+          ) : undefined
+        }
+        title={toolsServer ? <Trans>Tool permissions</Trans> : <Trans>MCP servers</Trans>}
+        description={toolsServer?.name}
+        headerActions={
+          formOpen || accountOf || toolsServer ? null : (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                clearError();
+                setAdding(true);
+              }}
+            >
+              <Plus />
+              <Trans>Add server</Trans>
+            </Button>
+          )
+        }
+        banner={shownError && !toolsServer ? <ErrorNotice error={shownError} /> : null}
+      >
+        {toolsServer ? (
+          <McpServerTools key={toolsServer.id} server={toolsServer} />
+        ) : accountOf ? (
+          <McpServerAccountForm
+            server={accountOf}
+            draft={draft}
+            setDraft={setDraft}
+            saving={saving}
+            onBack={resetForm}
+            onSave={() => void saveAccount(accountOf)}
           />
+        ) : formOpen ? (
+          <McpServerForm
+            draft={draft}
+            setDraft={setDraft}
+            editing={editing}
+            canGoBack={servers.length > 0}
+            saving={saving}
+            stdioEnabled={stdioEnabled}
+            bots={bots}
+            assignmentsReady={assignmentsReady}
+            organizationName={organizationName}
+            accountOfName={servers.find((server) => server.id === editing?.accountOfId)?.name}
+            oauthClientIdInput={oauthClientIdInput}
+            onBack={resetForm}
+            onSave={() => void saveServer()}
+          />
+        ) : (
+          <ul className="-my-3 divide-y divide-border">
+            {topLevel.flatMap((server) => [
+              renderServer(server),
+              ...accountsOf(server).map((account) => renderServer(account, true)),
+            ])}
+          </ul>
+        )}
+      </OverlayDialog>
+      {deleting ? (
+        <ConfirmDialog
+          onCancel={() => setDeleting(null)}
+          title={
+            reachesOtherSpaces(deleting.availability, spaceCount) ? (
+              <Trans>Remove from every space?</Trans>
+            ) : (
+              t`Delete ${deleting.name}?`
+            )
+          }
+          busy={removeServer.pending}
+          error={
+            removeServer.error
+              ? errorDetails(removeServer.error, t`Could not delete MCP server`).message
+              : null
+          }
+          onConfirm={() => removeServer.run(deleting.id)}
+          confirmLabel={<Trans>Delete</Trans>}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function McpServerTools({ server }: { server: McpServer }) {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
+  const probe = server.health.status === "ok" && Boolean(server.health.toolCount);
+  const read = queries.mcp.servers.tools.queryOptions({ input: { id: server.id } });
+  const tools = useQuery({
+    ...read,
+    queryKey: [...read.queryKey, server.revision],
+    enabled: probe,
+    staleTime: 0,
+    // A failure is the server's own, and asking again would launch it a second time.
+    retry: false,
+  });
+  const [draft, setDraft] = useState<McpToolDraft>();
+  const access = mcpToolAccess(server, probe ? (tools.data ?? []) : [], draft);
+  const save = useSave({
+    save: (_: undefined, rpc) => rpc.mcp.servers.organizationTools(access.request),
+    stale: [queries.mcp.servers.list.key()],
+    onSaved: () => setDraft(undefined),
+    failed: t`Could not save tool access`,
+    onFailed: () => queryClient.invalidateQueries({ queryKey: queries.mcp.servers.list.key() }),
+  });
+  if (draft !== undefined)
+    return (
+      <div className="space-y-3">
+        {access.stale && !save.pending ? (
+          <Notice tone="warning">
+            <Trans>This server changed. Cancel to review the latest tool access.</Trans>
+          </Notice>
         ) : null}
-      </DialogContent>
-    </Dialog>
+        <Field orientation="horizontal">
+          <Checkbox
+            id="organization-all-tools"
+            checked={draft.all}
+            disabled={save.pending || access.stale}
+            onCheckedChange={(all) => setDraft(access.setAll(all))}
+          />
+          <FieldLabel htmlFor="organization-all-tools">
+            <Trans>Allow all current and future tools</Trans>
+          </FieldLabel>
+        </Field>
+        {!draft.all &&
+          access.choices.map(({ name, label, checked }, index) => (
+            <Field key={name} orientation="horizontal">
+              <Checkbox
+                id={`organization-tool-${index}`}
+                checked={checked}
+                disabled={save.pending || access.stale}
+                onCheckedChange={() => setDraft(access.toggle(name))}
+              />
+              <FieldLabel htmlFor={`organization-tool-${index}`}>{label}</FieldLabel>
+            </Field>
+          ))}
+        <FormActions>
+          <Button variant="secondary" disabled={save.pending} onClick={() => setDraft(undefined)}>
+            <Trans>Cancel</Trans>
+          </Button>
+          <Button disabled={save.pending || access.stale} onClick={() => save.run(undefined)}>
+            <Trans>Save organization access</Trans>
+          </Button>
+        </FormActions>
+      </div>
+    );
+  return (
+    <>
+      {server.organizationTools !== undefined ? (
+        <Button variant="secondary" size="sm" onClick={() => setDraft(access.edit)}>
+          <Trans>Edit organization access</Trans>
+        </Button>
+      ) : null}
+      {probe && tools.isError ? (
+        <Notice tone="error">{errorText(tools.error, t`Could not load permissions`)}</Notice>
+      ) : probe && !tools.data ? (
+        <Spinner aria-label={t`Loading tool permissions…`} className="text-muted-foreground" />
+      ) : !tools.data?.length && server.organizationTools === undefined ? (
+        <Empty>
+          <EmptyDescription>
+            <Trans>No configurable tools.</Trans>
+          </EmptyDescription>
+        </Empty>
+      ) : access.personal.length ? (
+        <ToolPermissions tools={access.personal} slug={server.slug} compact />
+      ) : null}
+    </>
   );
 }

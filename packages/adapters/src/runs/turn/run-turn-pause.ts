@@ -21,6 +21,12 @@ import { clampUserProgressMessage } from "../lifecycle/user-progress.js";
 import { wakeRun } from "../wakeups/wake-run.js";
 import type { RuntimeEvent } from "./run-turn.js";
 
+/** The resume prompt can use ordinary private labels, but a one-time fix expires with the turn. */
+export function resumeActions(actions: RuntimeEvent<"ask">["actions"], coordinates?: string[]) {
+  if (!coordinates?.length) return actions;
+  return actions?.map(({ id, label }) => ({ id, label: redactSecrets(label, coordinates) }));
+}
+
 export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">) {
   const { deps, run, runId, bot, thread, workerId, fence } = ctx;
   if (!(await renewRunLease(deps, runId, workerId, fence))) return;
@@ -59,8 +65,7 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
           : safeActions,
       },
     ],
-    // Keep unredacted labels on the run for resume; message blocks stay redacted.
-    offeredActions: event.actions,
+    offeredActions: resumeActions(event.actions, ctx.state.locationSecrets),
   });
   if (!paused) return;
   await enqueueSteeringContinuation(deps, paused.continuationRunId);
@@ -114,6 +119,15 @@ export async function pauseForTakeover(ctx: RunContext, event: RuntimeEvent<"tak
   }
   // Give the user a full idle period to answer before the computer may suspend.
   scheduleComputerSleep(deps.jobs, ctx.computer.stored.id);
+  // The workspace is not saved here: a save closes the browsers and can make the computer refuse
+  // control, and the user is about to need both. The resumed run saves it.
+  await ctx.settleRunningHelpers();
+  // A heartbeat renewal landing after the hold would shorten it to an ordinary lease.
+  await ctx.pauseComputerLeaseRenewal();
+  if (!(await holdComputerExecutionLeaseForTakeover(deps.prisma, ctx.computer.lease))) {
+    throw new Error("Computer lease expired before takeover");
+  }
+  // The card lets the user take over at once, so the hold comes first; an answer before the pause finds it.
   await publishMessage(
     deps,
     run,
@@ -121,12 +135,8 @@ export async function pauseForTakeover(ctx: RunContext, event: RuntimeEvent<"tak
     [{ kind: "computer", state: TAKEOVER_COMPUTER_PENDING_STATE, text: safeReason }],
     true,
   );
-  await ctx.computer.checkpoint.flush();
-  if (!(await holdComputerExecutionLeaseForTakeover(deps.prisma, ctx.computer.lease))) {
-    throw new Error("Computer lease expired before takeover");
-  }
+  // A restart resumes past the saved request, so the card must already be posted.
   await persistTurnCheckpoint(ctx, event.executionId);
-  await ctx.settleRunningHelpers();
   const paused = await deps.events.pauseRunForTakeover({
     spaceId: run.spaceId,
     threadId: run.threadId,
@@ -138,7 +148,8 @@ export async function pauseForTakeover(ctx: RunContext, event: RuntimeEvent<"tak
     reason: safeReason,
   });
   if (!paused) return;
-  if (typeof paused === "object") {
+  ctx.stopHeartbeatAfterCompletion();
+  if (typeof paused === "object" && !paused.waiting) {
     await wakeRun(deps.jobs, paused.continuationRunId);
     return;
   }
@@ -150,4 +161,7 @@ export async function pauseForTakeover(ctx: RunContext, event: RuntimeEvent<"tak
     botId: bot.id,
     threadId: thread.id,
   });
+  if (typeof paused === "object") {
+    await wakeRun(deps.jobs, paused.continuationRunId);
+  }
 }

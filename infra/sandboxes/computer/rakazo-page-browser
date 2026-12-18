@@ -1510,6 +1510,7 @@ class CdpClient(page_secrets.CdpClient):
 
     def __init__(self, ws_url: str) -> None:
         super().__init__(ws_url)
+        self.crash: dict[str, Any] | None = None
         # The load milestones each document has reached, by frame and document.
         self.lifecycle: dict[tuple[Any, Any], set[str]] = {}
         # Downloads Chromium began since download events were turned on, by guid, in the order they began.
@@ -1536,7 +1537,11 @@ class CdpClient(page_secrets.CdpClient):
         super()._handle_event(message)
         method = message.get("method")
         params = message.get("params") or {}
-        if method == "Browser.downloadWillBegin":
+        if method == "Target.targetCrashed":
+            # One report per call, even when a shared renderer takes down several tabs.
+            if self.crash is None:
+                self.crash = {"status": params.get("status"), "errorCode": params.get("errorCode")}
+        elif method == "Browser.downloadWillBegin":
             if self.download_links:
                 self.download_links.pop(0)
             guid = params.get("guid")
@@ -2655,6 +2660,26 @@ def tab_deadline() -> float:
     return min(time.monotonic() + TAB_WORK_SECONDS, STARTED + TABS_DONE_BY)
 
 
+def browser_health(tab_count: int | None) -> dict[str, Any]:
+    if os.environ.get("RAKAZO_BROWSER_VM_MEMORY") != "1":
+        return {}
+    try:
+        with open("/proc/meminfo", encoding="ascii") as source:
+            memory = {
+                name: int(kib) * 1024
+                for name, kib in re.findall(r"^(MemTotal|MemAvailable):\s+(\d+) kB$", source.read(), re.M)
+            }
+        health = {
+            "memoryAvailableBytes": memory["MemAvailable"],
+            "memoryTotalBytes": memory["MemTotal"],
+        }
+    except (OSError, ValueError, KeyError):
+        return {}
+    if tab_count is not None:
+        health["tabCount"] = tab_count
+    return {"browserHealth": health}
+
+
 def run(argv: list[str]) -> int:
     stdin_args = read_stdin_line() if os.environ.get("RAKAZO_BROWSER_ARGS_STDIN") == "1" else None
     if os.environ.get("RAKAZO_BROWSER_WATCH_STDIN") == "1":
@@ -2684,6 +2709,22 @@ def run(argv: list[str]) -> int:
     connected = False
     opened = False
     page: PageBrowser | None = None
+    tab_count: int | None = None
+    version = {}
+
+    def diagnostics() -> dict[str, Any]:
+        fields = browser_health(tab_count)
+        if client and args.get("downloads") is None:
+            with contextlib.suppress(Exception):
+                client.listen(0.01)
+        if client and client.crash:
+            fields["browserCrash"] = client.crash
+            product = str(version.get("Browser") or "")
+            match = re.fullmatch(r"(?:HeadlessChrome|Chrome|Chromium)/(\d{1,4}(?:\.\d{1,6}){3})", product)
+            if match:
+                fields["browserCrash"]["version"] = match[1]
+        return fields
+
     try:
         if command == "purchase_check":
             # No browser running, no tab open, or one of Chromium's own pages: nothing on it can be bought.
@@ -2723,6 +2764,14 @@ def run(argv: list[str]) -> int:
             client = CdpClient(discover_ws_url(port))
             client.connect()
             downloads = Downloads(client, args["downloads"])
+        if command != "purchase_check":
+            # Discovery reports page crashes without attaching to or pausing other tabs.
+            with contextlib.suppress(Exception):
+                if client is None:
+                    client = CdpClient(page_secrets.local_ws_url(port, version.get("webSocketDebuggerUrl")))
+                    client.connect(timeout_s=0.25)
+                client.call("Target.setDiscoverTargets", {"discover": True, "filter": [{"type": "page"}]},
+                            timeout_s=0.25)
         if internal(address):
             if command != "navigate":
                 raise RuntimeError(INTERNAL_PAGE)
@@ -2770,6 +2819,7 @@ def run(argv: list[str]) -> int:
             browser.deadline = tabs.deadline = tab_deadline()
             try:
                 now, new, _ = tabs.end(target, ours=target if opened else None)
+                tab_count = len(now)
             except Exception:  # noqa: BLE001
                 pass  # The tabs it closed before failing are still counted below.
             try:
@@ -2797,7 +2847,7 @@ def run(argv: list[str]) -> int:
             downloads = None
         if note:
             result["note"] = " ".join(filter(None, [result.get("note"), note]))
-        print(json.dumps({**result, **({"downloads": saved} if saved else {})}))
+        print(json.dumps({**result, **({"downloads": saved} if saved else {}), **diagnostics()}))
         return 0  # Structured failures preserve partial action progress.
     except Exception as exc:  # noqa: BLE001
         if downloads:
@@ -2816,7 +2866,7 @@ def run(argv: list[str]) -> int:
         dialog = page.dialog() if page and command != "purchase_check" else None
         failure = page.dialog_result(dialog, {}) if page and dialog else {
             "ok": False, "error": str(exc), "fallback": "computer_act", "uncertain": command == "act" and connected}
-        print(json.dumps({**failure, **({"downloads": saved} if saved else {})}))
+        print(json.dumps({**failure, **({"downloads": saved} if saved else {}), **diagnostics()}))
         return 0
     finally:
         if page:

@@ -10,12 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { organizations, wrote, toast, copy } = vi.hoisted(() => ({
   organizations: {
     list: vi.fn(),
+    integrations: vi.fn(),
     rename: vi.fn(),
     vault: { settings: vi.fn(), revokeSession: vi.fn() },
     members: { list: vi.fn(), setRole: vi.fn(), remove: vi.fn() },
-    invitations: { create: vi.fn(), cancel: vi.fn() },
+    invitations: { createMany: vi.fn(), cancel: vi.fn() },
   },
-  toast: vi.fn(),
+  toast: Object.assign(vi.fn(), { error: vi.fn() }),
   copy: vi.fn(async () => true),
   /** The space each rename named. */
   wrote: [] as (string | null)[],
@@ -24,6 +25,7 @@ vi.mock("../../lib/query/rpc", async (original) => {
   const clientFor = (spaceId: string | null) => ({
     organizations: {
       list: organizations.list,
+      integrations: () => organizations.integrations(spaceId),
       vault: {
         settings: () => organizations.vault.settings(spaceId),
         revokeSession: (input: unknown) => organizations.vault.revokeSession(spaceId, input),
@@ -44,19 +46,16 @@ vi.mock("../../lib/query/rpc", async (original) => {
     selectedSpaceId: () => "space-work",
   };
 });
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-  };
-});
 vi.mock("@rakazo/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    Label: ({ children, htmlFor }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    Spinner: () => null,
     Dialog: ({ open, children }: { open: boolean; children?: ReactNode }) =>
       open ? <div>{children}</div> : null,
     DialogContent: Box,
@@ -64,9 +63,15 @@ vi.mock("@rakazo/ui-web", () => {
     DialogHeader: Box,
     DialogTitle: Box,
     Field: Box,
-    SectionHeading: Box,
+    SectionHeading: (props: ComponentProps<"h3">) => <h3 {...props} />,
     FieldGroup: Box,
     FieldError: Box,
+    FormActions: ({ destructive, children }: { destructive?: ReactNode; children?: ReactNode }) => (
+      <div>
+        {destructive}
+        {children}
+      </div>
+    ),
     FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor}>{children}</label>
     ),
@@ -208,7 +213,6 @@ describe("renaming the organization", () => {
   }
   const nameInput = () => container.querySelector("input")!;
   const names = () => [...container.querySelectorAll("li")].map((item) => item.textContent);
-  const alert = () => container.querySelector('[role="alert"]')?.textContent ?? null;
   const commit = () => nameInput().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
 
   beforeEach(() => {
@@ -216,6 +220,7 @@ describe("renaming the organization", () => {
     queryClient.setDefaultOptions({ queries: { retry: false } });
     wrote.length = 0;
     onBusyChange.mockReset();
+    toast.error.mockReset();
     organizations.rename.mockReset().mockResolvedValue({ id: "org-work", name: "Team" });
     organizations.list.mockReset().mockResolvedValue(listed("Work"));
   });
@@ -244,7 +249,7 @@ describe("renaming the organization", () => {
     expect(nameInput().disabled).toBe(false);
     expect(nameInput().value).toBe("Team");
     expect(onBusyChange).toHaveBeenLastCalledWith(false);
-    expect(alert()).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("keeps a rename when reading the list again fails", async () => {
@@ -254,35 +259,28 @@ describe("renaming the organization", () => {
     await act(async () => commit());
     await settle();
     expect(organizations.list).toHaveBeenCalledTimes(2);
-    expect(alert()).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
     expect(nameInput().disabled).toBe(false);
     expect(nameInput().value).toBe("Team");
     expect(onBusyChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("shows why a rename failed, keeps the draft, and forgets the failure once the name changes", async () => {
+  it("says why a rename failed and keeps the draft", async () => {
     organizations.rename.mockRejectedValue(new TypeError("Failed to fetch"));
     await render();
     await type(nameInput(), "Team");
     await act(async () => commit());
     await settle();
-    expect(alert()).toBe("Could not reach the server");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Could not reach the server");
     expect(nameInput().disabled).toBe(false);
     expect(nameInput().value).toBe("Team");
     expect(organizations.list).toHaveBeenCalledTimes(1);
 
-    await type(nameInput(), "Team 2");
-    expect(alert()).toBeNull();
-
-    await act(async () => commit());
-    await settle();
-    expect(alert()).toBe("Could not reach the server");
     // An emptied name goes back to the current one without a request.
     await type(nameInput(), " ");
     await act(async () => commit());
-    expect(alert()).toBeNull();
     expect(nameInput().value).toBe("Work");
-    expect(organizations.rename).toHaveBeenCalledTimes(2);
+    expect(organizations.rename).toHaveBeenCalledTimes(1);
   });
 
   it("still shows the new name elsewhere when the panel has gone before the rename ends", async () => {
@@ -365,6 +363,48 @@ describe("organization members", () => {
     expect(button("Members3")).toBeTruthy();
   });
 
+  it("does not request inventory through a paused Space", async () => {
+    const data = organization(5, "admin");
+    organizations.list.mockResolvedValue({
+      ...data,
+      organizations: data.organizations.map((org) => ({ ...org, pausedSpaceIds: org.spaceIds })),
+    });
+    organizations.integrations.mockClear();
+    await render();
+    await act(async () => button("Integrations")!.click());
+    await act(flush);
+    expect(organizations.integrations).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("active Space");
+  });
+
+  it("shows the admin a read-only summary of the selected organization", async () => {
+    organizations.list.mockResolvedValue(organization(5, "admin"));
+    organizations.integrations.mockResolvedValue([
+      { kind: "app", name: "Slack", connectedMembers: 4, shared: 1 },
+      { kind: "mcp", name: null, connectedMembers: 2, shared: 0 },
+      { kind: "app", name: null, connectedMembers: 0, shared: 2 },
+    ]);
+    await render();
+    await act(async () => button("Integrations")!.click());
+    await act(flush);
+    expect(organizations.integrations).toHaveBeenCalledWith("space-work");
+    expect(container.textContent).toContain("Slack");
+    expect(container.querySelectorAll("li button")).toHaveLength(0);
+
+    organizations.list.mockResolvedValue(organization(5, "member"));
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await act(flush);
+    expect(container.textContent).not.toContain("Slack");
+    organizations.list.mockResolvedValue(organization(5, "admin"));
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await act(flush);
+    expect(button("Integrations")).toBeTruthy();
+  });
+
   it("lists members, invites by email and copies the link when no email went out", async () => {
     organizations.list.mockResolvedValue(organization(2));
     organizations.members.list.mockResolvedValue({
@@ -383,17 +423,17 @@ describe("organization members", () => {
       "BBob Stonebob@example.testMake adminRemove",
     ]);
 
-    organizations.invitations.create.mockResolvedValue({
-      url: "https://app.example.test/join/invitation-1",
-      emailed: false,
+    organizations.invitations.createMany.mockResolvedValue({
+      failed: [],
+      manual: [{ email: "cy@example.test", url: "https://app.example.test/join/invitation-1" }],
     });
-    const field = container.querySelector<HTMLInputElement>('input[type="email"]')!;
-    await type(field, "cy@example.test");
+    const field = container.querySelector<HTMLInputElement>('input[aria-label="Email"]')!;
+    await type(field, "cy@example.test, dee@example.test");
     await act(async () => field.form?.requestSubmit());
     await act(flush);
-    expect(organizations.invitations.create).toHaveBeenCalledWith({
+    expect(organizations.invitations.createMany).toHaveBeenCalledWith({
       organizationId: "org-work",
-      email: "cy@example.test",
+      emails: ["cy@example.test", "dee@example.test"],
     });
     expect(copy).toHaveBeenCalledWith(
       "https://app.example.test/join/invitation-1",
@@ -434,10 +474,11 @@ describe("organization members", () => {
       invitations: [],
     });
     await render();
+    expect(button("Integrations")).toBeUndefined();
     await act(async () => button("Members2")?.click());
     await act(flush);
     expect(rows()).toEqual(["AAda LovelaceOwnerada@example.test", "BBob Stonebob@example.test"]);
-    expect(container.querySelector('input[type="email"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Email"]')).toBeNull();
   });
 });
 

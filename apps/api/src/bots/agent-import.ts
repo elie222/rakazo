@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { AgentImportSettings, ImportedMcpServer } from "@rakazo/adapters";
@@ -6,11 +5,10 @@ import {
   BUILTIN_AGENT_SKILLS,
   isCatalogModelChoice,
   readAgentImportSettings,
-  readGrokBotImportSettings,
+  readBotExportImportSettings,
 } from "@rakazo/adapters";
 import type {
   Actor,
-  AgentImportCreateInput,
   AgentImportErrorReason,
   AgentImportFile,
   AgentImportLeftover,
@@ -19,15 +17,17 @@ import type {
   AgentImportNeed,
   AgentImportPlan,
   AgentImportSetupItem,
-  AgentImportSetupState,
   AgentImportWarning,
   Bot,
   BotAvatarSet,
+  ConnectionCatalogItem,
   CreateRoutineInput as CreateRoutineInputType,
+  Group,
   McpServerConfigInput,
   MessageBlock,
 } from "@rakazo/contracts";
 import {
+  AgentImportCreateInput,
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CreateRoutineInput,
@@ -39,29 +39,46 @@ import {
   agentImportLeftoverMessages,
   agentImportSelection,
   agentImportUncheckedByDefault,
+  appConnectCard,
   ClientError,
-  combineImportedInstructions,
+  importedInstructions,
+  isAbortError,
+  isCredentialWorkspacePath,
   isRecord,
+  isSafeWorkspaceImportPath,
+  isTimeoutError,
   looksLikeCredential,
   messagingProviderName,
   parseAgentImport,
   readAgentImportFolder,
-  readGrokBotExportJson,
   renameRoutineSkillMentions,
+  renameRoutineSkills,
   resolveAgentImportNames,
 } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma, PrismaClient, Routine } from "@rakazo/db";
 import {
+  allowConnectedTool,
   appendEventInTransaction,
+  assertToolAllowed,
   availableInSpace,
+  BotCreationLockedError,
   createThreadMessageInTransaction,
   isUniqueViolation,
-  JsonColumnMismatchError,
-  readJsonColumn,
-  reportJsonColumnOnce,
+  mayCreateBots,
+  mcpServerToolKeys,
+  organizationPolicyForSpace,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { z } from "zod";
+import {
+  importedServerNeedsOAuth,
+  isManagedPresetCandidate,
+  partitionManagedImportApps,
+} from "./agent-import-apps.js";
+import { requestDigest } from "./agent-import-digest.js";
+import type { ImportRecord } from "./agent-import-setup.js";
+import { importedSkillNames, RENAMED_INSTRUCTIONS_TOO_LONG } from "./agent-import-skill-names.js";
+
+export { agentImportSetupState } from "./agent-import-setup.js";
 
 type Reader = Pick<Prisma.TransactionClient, "memoryDocument" | "agentSkill" | "mcpServer">;
 type Stored = Awaited<ReturnType<SecretStore["put"]>> | null;
@@ -134,24 +151,19 @@ export type AgentImportServices<PreparedKey = unknown> = {
     row: Routine,
   ) => Promise<void>;
   notifyThread: (threadId: string, seq: number) => Promise<void>;
+  /** Writes explicitly selected workspace files strictly into the new bot's own workspace. */
+  writeWorkspaceFiles?: (
+    actor: Actor,
+    botId: string,
+    files: readonly { path: string; content: string }[],
+  ) => Promise<void>;
+  /** Creates a group in the actor's space using the existing group creation path. */
+  createGroup?: (actor: Actor, input: { name: string; botIds: string[] }) => Promise<Group>;
+  /** Lists active groups in the actor's space so retried restores avoid duplicating groups. */
+  listGroups?: (actor: Actor) => Promise<Group[]>;
+  /** Managed connector catalog, so known MCP endpoints route through it instead. */
+  managedAppCatalog?: (actor: Actor) => Promise<ConnectionCatalogItem[]>;
 };
-
-/** What the setup checklist checks for each imported MCP server. */
-const ImportRecordSchema = z.object({
-  /**
-   * `credentials`/`env`: names that need values before the server works (its checklist);
-   * `unverifiable`: it also needs a program or local paths, which cannot be checked.
-   */
-  mcpServers: z.array(
-    z.object({
-      id: z.string(),
-      credentials: z.array(z.string()).optional(),
-      env: z.array(z.string()).optional(),
-      unverifiable: z.boolean().optional(),
-    }),
-  ),
-});
-type ImportRecord = z.infer<typeof ImportRecordSchema>;
 
 const BLOCKING: ReadonlySet<AgentImportWarning> = new Set(["unsupported_command"]);
 
@@ -195,6 +207,10 @@ export type Built = {
   routineInputs: Map<string, CreateRoutineInputType>;
   mcpConfigs: Map<string, ImportedMcpServer & { slug: string }>;
   connectedKeyIds: Set<string>;
+  /** Skills left out of the plan because the user has the same one, by the name theirs has. */
+  reusedSkills?: ReadonlyMap<string, string>;
+  /** Whether the organization policy permits personal MCP servers in this space. */
+  allowPersonalMcp?: boolean;
 };
 
 /** Key values stay in `settings.keyValues` and never enter the plan. */
@@ -211,10 +227,9 @@ async function buildPlan(
   const mcpConfigs = new Map<string, ImportedMcpServer & { slug: string }>();
   const connectedKeyIds = new Set<string>();
   let settings: Built["settings"];
-  if (base.source === "grok_bot") {
-    // parsePlan has checked that this file holds exactly one Bot.
-    const [bot] = readGrokBotExportJson(files[0]?.content ?? "");
-    settings = bot ? readGrokBotImportSettings(bot, services.routineTriggers) : null;
+  if (base.source === "grok_bot" || base.source === "rakazo") {
+    // parsePlan has checked that this file holds exactly one bot's export.
+    settings = readBotExportImportSettings(files[0]!, services.routineTriggers);
   } else {
     const folder =
       base.source === "document" ? null : readAgentImportFolder(files, { includeSecrets });
@@ -259,18 +274,26 @@ async function buildPlan(
   }
 
   const slugs = new Set(taken.mcpSlugs);
-  const mcpServers = settings.mcpServers.map((server) => {
+  const allowServers =
+    !settings.mcpServers.length ||
+    (await organizationPolicyForSpace(services.prisma, actor.spaceId)).allowPersonalMcp;
+  const mcpServers: AgentImportPlan["mcpServers"] = [];
+  for (const server of settings.mcpServers) {
+    if (!allowServers && !(services.managedAppCatalog && isManagedPresetCandidate(server.config))) {
+      skipped.push({ path: server.title, reason: "unsupported", blockedByOrganization: true });
+      continue;
+    }
     const slug = freeSlug(server.config.slug, slugs);
     mcpConfigs.set(server.id, { ...server, slug });
-    return {
+    mcpServers.push({
       id: server.id,
       title: server.title,
       name: slug,
       content: server.content,
       warnings: server.warnings,
       status: server.status,
-    };
-  });
+    });
+  }
 
   const originalSkillNames = new Map(base.skills.map((skill) => [skill.id, skill.name]));
   const previewSkillNames = new Map<string, string>([
@@ -293,7 +316,7 @@ async function buildPlan(
       active: false,
     });
     if (!parsed.success) {
-      const file = base.source === "grok_bot" ? "routines" : "cron/jobs.json";
+      const file = ["grok_bot", "rakazo"].includes(base.source) ? "routines" : "cron/jobs.json";
       skipped.push({ path: `${file}: ${routine.title}`, reason: "unsupported" });
       return [];
     }
@@ -312,7 +335,7 @@ async function buildPlan(
       {
         id: routine.id,
         title: routine.title,
-        content: `${schedule}${renameRoutineSkillMentions(routine.prompt, previewSkillNames)}`,
+        content: `${schedule}${renameRoutineSkills(routine.prompt, previewSkillNames)}`,
         warnings: routine.warnings,
         status: { kind: "needs_setup" as const, needs },
       },
@@ -347,6 +370,7 @@ async function buildPlan(
     routineInputs,
     mcpConfigs,
     connectedKeyIds,
+    allowPersonalMcp: allowServers,
   };
 }
 
@@ -420,24 +444,38 @@ export async function createImportedBots<PreparedKey>(
   signal?: AbortSignal,
 ): Promise<({ bot: Bot } | { error: string; data?: Record<string, unknown> })[]> {
   const results: ({ bot: Bot } | { error: string; data?: Record<string, unknown> })[] = [];
-  for (const { importKey, files } of input.agents) {
+  for (const { importKey, files, workspaceFiles } of input.agents) {
     signal?.throwIfAborted();
     try {
       const request = { files, includeSecrets: false, skillFiles: {} };
       const built = await buildPlan(services as AgentImportServices, actor, request);
       const { plan } = built;
+      const name = AgentImportCreateInput.shape.name.safeParse(plan.suggestedName);
+      if (!name.success) throw refused("BAD_REQUEST", "name_required", "This bot has no name.");
+      const unchecked = new Set(agentImportUncheckedByDefault(plan));
+      const allowedWorkspaceIds = new Set((plan.workspaceFiles ?? []).map((file) => file.id));
+      for (const id of workspaceFiles ?? []) {
+        if (!allowedWorkspaceIds.has(id)) {
+          throw refused(
+            "BAD_REQUEST",
+            "selection_mismatch",
+            "The selection does not match the files.",
+          );
+        }
+        unchecked.delete(id);
+      }
       const written = await writeImportedBot(
         services,
         actor,
         {
           importKey,
           // The suggested name changes once this bot takes it, so a retry is known by its files.
-          digest: requestDigest({ files }),
-          name: plan.suggestedName,
+          digest: requestDigest({ files, ...(workspaceFiles?.length ? { workspaceFiles } : {}) }),
+          name: name.data,
           description: plan.suggestedDescription.trim().slice(0, BOT_DESCRIPTION_MAX_LENGTH),
           computerMode: "team",
           selection: agentImportSelection(plan, {
-            unchecked: new Set(agentImportUncheckedByDefault(plan)),
+            unchecked,
             destinations: {},
             modelUsable: plan.model?.status === "ready",
           }),
@@ -488,22 +526,23 @@ export async function writeImportedBot<PreparedKey>(
       select: { botId: true, requestDigest: true },
     });
     if (!found) return null;
-    if (found.requestDigest !== digest) {
+    const bot = await services.findBot(actor, found.botId);
+    if (found.requestDigest !== digest)
       throw refused(
         "PRECONDITION_FAILED",
         "import_reused",
         "This import was already used with different files or choices.",
+        bot?.id,
       );
-    }
-    return services.findBot(actor, found.botId);
+    return bot;
   };
   const retried = await already();
   if (retried) return { bot: retried, created: false };
-  const { plan, settings, leftoverInputs, routineInputs, mcpConfigs, connectedKeyIds } =
-    await input.build();
-  const instructions = combineImportedInstructions(
-    selected(plan.instructions, input.selection.instructions),
-  );
+  const built = await input.build();
+  const { plan, settings, leftoverInputs, routineInputs, mcpConfigs, connectedKeyIds } = built;
+  const { reusedSkills } = built;
+  const chosen = selected(plan.instructions, input.selection.instructions);
+  const instructions = importedInstructions(plan.source, chosen);
   if (instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
     throw refused(
       "BAD_REQUEST",
@@ -519,15 +558,54 @@ export async function writeImportedBot<PreparedKey>(
     input.selection.memory.map((choice) => choice.id),
   ).map((item) => item.id);
   const skillIds = selected(plan.skills, input.selection.skills).map((item) => item.id);
-  const servers = selected(plan.mcpServers, input.selection.mcpServers).map(
+  const selectedServers = selected(plan.mcpServers, input.selection.mcpServers).map(
     (item) => mcpConfigs.get(item.id)!,
   );
+  const { managedApps, remainingServers } = await partitionManagedImportApps(
+    selectedServers,
+    services.managedAppCatalog ? () => services.managedAppCatalog!(actor) : undefined,
+  );
+  // Enforce the personal-MCP policy only on the raw-server route; managed connectors stay allowed.
+  // Any selected preset that couldn't match a managed connector (e.g. during an outage) is handed
+  // to the bot's chat as a reconnect note instead of being silently dropped.
+  const blockedPresetLeftovers =
+    built.allowPersonalMcp === false
+      ? remainingServers.map((server, index) => ({
+          id: `leftover:managed-app:${index}`,
+          title: server.title.replace(/\s+/g, " ").slice(0, 80),
+          content: "A connected app. Connect it again.",
+        }))
+      : [];
+  const servers = built.allowPersonalMcp === false ? [] : remainingServers;
   const routines = selected(plan.routines, input.selection.routines).map(
     (item) => routineInputs.get(item.id)!,
   );
   const leftovers = selected(plan.leftovers, input.selection.leftovers ?? []).map(
     (item) => leftoverInputs?.get(item.id) ?? item,
   );
+  const workspaceFiles = selected(plan.workspaceFiles ?? [], input.selection.workspaceFiles ?? []);
+  // A file cannot also be a parent directory. Reject the batch before creating the bot.
+  const targets = new Set(workspaceFiles.map((file) => file.path.trim().toLowerCase()));
+  // Defense-in-depth: never import unsafe paths or credentials as workspace files.
+  for (const file of workspaceFiles) {
+    const safePath = isSafeWorkspaceImportPath(file.path);
+    if (
+      !safePath ||
+      safePath
+        .toLowerCase()
+        .split("/")
+        .some((_, i, parts) => i > 0 && targets.has(parts.slice(0, i).join("/"))) ||
+      isCredentialWorkspacePath(safePath) ||
+      looksLikeCredential(file.content) ||
+      file.content.includes("\0")
+    ) {
+      throw refused(
+        "BAD_REQUEST",
+        "workspace_file_blocked",
+        "That workspace file cannot be imported.",
+      );
+    }
+  }
   // A key whose provider was connected after the preview is still selected; skip it.
   if (new Set(input.selection.apiKeys).size !== input.selection.apiKeys.length) {
     throw refused("BAD_REQUEST", "selection_mismatch", "The selection does not match the files.");
@@ -553,6 +631,8 @@ export async function writeImportedBot<PreparedKey>(
     services.routineNextRunAt(routine);
   }
 
+  // A Space that bars members from creating bots refuses before any key or secret is stored.
+  if (!(await mayCreateBots(services.prisma, actor))) throw new BotCreationLockedError();
   // A key for the chosen model's provider is checked against that model too.
   const preparedKeys: PreparedKey[] = [];
   for (const key of keys) {
@@ -575,6 +655,8 @@ export async function writeImportedBot<PreparedKey>(
         }),
     );
   }
+  // A Space that limits tools refuses a member's chosen servers before storing their secrets.
+  if (servers.length > 0) await assertToolAllowed(services.prisma, actor);
   const preparedServers: { id: string; config: McpServerConfigInput; stored: Stored }[] = [];
   for (const server of servers) {
     // A server renamed to avoid a clash keeps one name everywhere: its name is the new slug.
@@ -687,6 +769,7 @@ export async function writeImportedBot<PreparedKey>(
         (row) => row.slug,
       ),
     );
+    if (preparedServers.length > 0) await assertToolAllowed(tx, actor);
     for (const prepared of preparedServers) {
       const slug = freeSlug(prepared.config.slug, slugs);
       const config = {
@@ -697,6 +780,7 @@ export async function writeImportedBot<PreparedKey>(
       const row = await services
         .insertMcpServer(tx, actor, config, prepared.stored)
         .catch(conflict("An MCP server with that name was just added. Try again."));
+      await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
       const card: MessageBlock[] = [
         {
           kind: "mcp_approval",
@@ -704,7 +788,7 @@ export async function writeImportedBot<PreparedKey>(
           serverId: row.id,
           transport: config.transport,
           endpoint: row.endpoint,
-          needsOAuth: false,
+          needsOAuth: importedServerNeedsOAuth(config, row.endpoint),
           status: "pending",
         },
       ];
@@ -731,21 +815,18 @@ export async function writeImportedBot<PreparedKey>(
         setup.push({ kind: "mcp", serverId: row.id, name: row.slug, needs: status.needs });
       }
     }
-    // A skill renamed on a clash keeps its routines: `@garden` follows it to `garden-2`.
-    // Every known name is matched, so `@garden tools` is never read as `@garden`.
-    const originalNames = new Map(plan.skills.map((item) => [item.id, item.title]));
-    const renamed = new Map<string, string>([
-      ...taken.skillNames.map((name): [string, string] => [name, name]),
-      ...resolved.skills.flatMap((item): [string, string][] => {
-        const from = originalNames.get(item.id);
-        return from ? [[from, skillIds.includes(item.id) ? item.name : from]] : [];
-      }),
-    ]);
+    const renamed = importedSkillNames(taken.skillNames, plan, resolved, skillIds, reusedSkills);
+    const rewritten = instructions ? renameRoutineSkillMentions(instructions, renamed) : "";
+    // The editor sends the saved instructions back, so any past the limit could not be edited.
+    if (rewritten.length > BOT_INSTRUCTIONS_MAX_LENGTH)
+      throw refused("BAD_REQUEST", "instructions_too_long", RENAMED_INSTRUCTIONS_TOO_LONG);
+    if (rewritten && rewritten !== instructions)
+      await tx.bot.update({ where: { id: botId }, data: { instructions: rewritten } });
     for (const routine of routines) {
       const routineInput = {
         ...routine,
         botId,
-        prompt: renameRoutineSkillMentions(routine.prompt, renamed),
+        prompt: renameRoutineSkills(routine.prompt, renamed),
       };
       const row = await tx.routine.create({
         data: services.routineRowData(actor, routineInput, services.routineNextRunAt(routineInput)),
@@ -761,13 +842,15 @@ export async function writeImportedBot<PreparedKey>(
         providerName: plan.model.providerName,
       });
     }
-    if (input.cards?.length) {
+    const managedCards = managedApps.filter((entry) => !entry.connected).map(appConnectCard);
+    const cards = [...(input.cards ?? []), ...managedCards];
+    if (cards.length) {
       const message = await createThreadMessageInTransaction(tx, {
         threadId: thread.id,
         role: "bot",
-        blocks: input.cards,
+        blocks: cards,
       });
-      await announceAdded(tx, botId, message, thread.id, input.cards);
+      await announceAdded(tx, botId, message, thread.id, cards);
     }
     if (setup.length) {
       const checklist: MessageBlock[] = [{ kind: "import_setup", items: setup }];
@@ -779,10 +862,13 @@ export async function writeImportedBot<PreparedKey>(
       await announceAdded(tx, botId, message, thread.id, checklist);
     }
     // A leftover names a renamed skill as its created routines do.
-    const handedOver = leftovers.map((item) => ({
-      ...item,
-      content: renameRoutineSkillMentions(item.content, renamed),
-    }));
+    const handedOver = [
+      ...leftovers.map((item) => ({
+        ...item,
+        content: renameRoutineSkillMentions(item.content, renamed),
+      })),
+      ...blockedPresetLeftovers,
+    ];
     for (const text of handedOver.length ? agentImportLeftoverMessages(handedOver) : []) {
       const blocks: MessageBlock[] = [{ kind: "text", text }];
       const message = await createThreadMessageInTransaction(tx, {
@@ -810,8 +896,8 @@ export async function writeImportedBot<PreparedKey>(
       description: input.description,
       instructions,
       notifyOnFinish: true,
-      color: input.color,
-      avatarSet: input.avatarSet,
+      color: input.color ?? settings?.appearance?.color,
+      avatarSet: input.avatarSet ?? settings?.appearance?.avatarSet,
       computerMode: input.computerMode,
       modelProvider: model?.provider ?? null,
       modelId: model?.modelId ?? null,
@@ -844,110 +930,16 @@ export async function writeImportedBot<PreparedKey>(
       .announceRoutine(actor, { id: bot.id, thread }, row)
       .catch(settle("imported routine notice"));
   }
+  if (workspaceFiles.length > 0 && services.writeWorkspaceFiles) {
+    await services
+      .writeWorkspaceFiles(
+        actor,
+        bot.id,
+        workspaceFiles.map((file) => ({ path: file.path, content: file.content })),
+      )
+      .catch(settle("imported workspace files"));
+  }
   return { bot, created: true };
-}
-
-/** Only the actor's own rows are read; unknown ids are not done. */
-export async function agentImportSetupState(
-  services: AgentImportServices,
-  actor: Actor,
-  input: { botId: string; providers: string[]; serverIds: string[]; routineIds: string[] },
-): Promise<AgentImportSetupState> {
-  const owner = { spaceId: actor.spaceId, userId: actor.userId };
-  const db = services.prisma;
-  const [servers, assigned, routines, imports] = await Promise.all([
-    db.mcpServer.findMany({
-      where: { ...owner, id: { in: input.serverIds } },
-      select: { id: true, secretId: true },
-    }),
-    db.botMcpServer.findMany({
-      where: { ...owner, botId: input.botId, serverId: { in: input.serverIds } },
-      select: { serverId: true },
-    }),
-    db.routine.findMany({
-      where: { botId: input.botId, id: { in: input.routineIds }, bot: owner },
-      select: { id: true, active: true },
-    }),
-    db.agentImport.findMany({
-      where: { ...owner, botId: input.botId },
-      select: { id: true, created: true },
-    }),
-  ]);
-  const needed = new Map(
-    imports.flatMap((row) => {
-      // Setup is judged against this checklist, so a record in another shape is rejected. Only
-      // that import is left out: its servers read as not set up, and the others are judged.
-      try {
-        return readJsonColumn(
-          ImportRecordSchema,
-          row.created,
-          { table: "agent_imports", column: "created", id: row.id },
-          "reject",
-        ).mcpServers.map((server) => [server.id, server] as const);
-      } catch (error) {
-        if (!(error instanceof JsonColumnMismatchError)) throw error;
-        reportJsonColumnOnce(
-          "An import's checklist cannot be read; its setup is not judged",
-          error.row,
-        );
-        return [];
-      }
-    }),
-  );
-  const given = new Set(assigned.map((row) => row.serverId));
-  const nonBlank = (value: string | undefined) => typeof value === "string" && value.trim() !== "";
-  // Approval alone is not setup: every value the server was shown to need must be stored.
-  const serverState = async (id: string): Promise<AgentImportSetupState["serverIds"][string]> => {
-    const row = servers.find((server) => server.id === id);
-    const need = needed.get(id);
-    if (!row || !need || !Array.isArray(need.credentials) || !Array.isArray(need.env)) {
-      return false;
-    }
-    if (need.unverifiable) return "unverifiable";
-    if (!given.has(id)) return false;
-    if (need.credentials.length === 0 && need.env.length === 0) return true;
-    const values = row.secretId
-      ? await services.mcpCredentialValues(actor, { id: row.id, secretId: row.secretId })
-      : null;
-    if (!values) return false;
-    return (
-      need.credentials.every((name) => nonBlank(values.headers[name])) &&
-      need.env.every((name) => nonBlank(values.env[name]))
-    );
-  };
-  const serverIds = [...new Set(input.serverIds)];
-  const serverStates = Object.fromEntries(
-    await Promise.all(serverIds.map(async (id) => [id, await serverState(id)] as const)),
-  );
-  const providers = [...new Set(input.providers)];
-  const connected = await services.connectedProviders(actor, providers);
-  return {
-    providers: Object.fromEntries(providers.map((provider) => [provider, connected.has(provider)])),
-    serverIds: serverStates,
-    routineIds: Object.fromEntries(
-      input.routineIds.map((id) => [id, routines.some((row) => row.id === id && row.active)]),
-    ),
-  };
-}
-
-/** Every list in a create request is a set, so keys and lists are sorted before hashing. */
-export function requestDigest(request: unknown): string {
-  const canonical = (value: unknown): unknown =>
-    Array.isArray(value)
-      ? value
-          .map((item) => JSON.stringify(canonical(item)))
-          .sort()
-          .map((item) => JSON.parse(item) as unknown)
-      : value && typeof value === "object"
-        ? Object.fromEntries(
-            Object.keys(value)
-              .sort()
-              .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
-          )
-        : value;
-  return createHash("sha256")
-    .update(JSON.stringify(canonical(request)))
-    .digest("hex");
 }
 
 /** The provider's own error text is never passed on: it can echo details of the request. */
@@ -966,15 +958,16 @@ function keyCheckFailure(error: unknown, providerName: string) {
 }
 
 function signalAborted(error: unknown): boolean {
-  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+  return isAbortError(error) || isTimeoutError(error);
 }
 
 function refused(
   code: "BAD_REQUEST" | "CONFLICT" | "NOT_FOUND" | "PRECONDITION_FAILED",
   reason: AgentImportErrorReason,
   message: string,
+  botId?: string,
 ) {
-  return new ORPCError(code, { message, data: { reason } });
+  return new ORPCError(code, { message, data: botId ? { reason, botId } : { reason } });
 }
 
 function conflict(message: string) {

@@ -199,6 +199,10 @@ export async function pageDocument(
   errorTitle: string,
   options: {
     reply?: boolean;
+    ask?: boolean;
+    runRoutine?: boolean;
+    /** The screen answers the page's live source reads. */
+    live?: boolean;
     review?: boolean;
     reviewAnchor?: string;
     reviewAnchorOccurrence?: number;

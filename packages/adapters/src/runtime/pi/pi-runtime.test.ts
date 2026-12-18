@@ -1,11 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
-import {
-  agentToolDefinitions,
-  connectorStepNames,
-  describeToolActivity,
-  redactAskUserDetailInMessage,
-} from "./tools/pi-runtime-tools.js";
+import { agentToolDefinitions, redactAskUserDetailInMessage } from "./tools/pi-runtime-tools.js";
+import { connectorStepNames, describeToolActivity } from "./tools/tool-activity.js";
 
 describe("connector tool labels", () => {
   const search: ConnectorTool = {
@@ -66,6 +62,7 @@ describe("describeToolActivity", () => {
     );
     expect(describeToolActivity("list_fleet", {})).toBe("Checking your bots");
     expect(describeToolActivity("render_plot", { spec: {} })).toBe("Rendering a chart");
+    expect(describeToolActivity("show_products", { items: [] })).toBe("Showing products");
     expect(describeToolActivity("save_page", { help: true })).toBe(
       "Reading the page kit reference",
     );

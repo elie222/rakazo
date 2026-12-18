@@ -5,6 +5,7 @@ import type {
   ToolSearchHit,
 } from "@rakazo/adapter-kit";
 import { bestEffort } from "@rakazo/logging";
+import { appendPresetsOutsideCatalog } from "../../integrations/connect-app.js";
 import type { ToolSearchSource } from "./tool-search.js";
 
 /** Shorter words ("use", "the", "app") would match the start of too many app names. */
@@ -24,20 +25,17 @@ const words = (text: string) =>
 export function appCatalogSource(
   providers: readonly ManagedConnectorProvider[],
   context: AdapterContext,
+  connectable: (slug: string) => boolean = () => true,
+  fallbackEntries?: () => Promise<ConnectorCatalogItem[]>,
 ): ToolSearchSource {
-  const catalog = async () =>
-    (
-      await Promise.all(
-        providers.map(
-          async (provider) =>
-            (await bestEffort(
-              `app catalog ${provider.describe().id}`,
-              provider.catalog(context),
-            )) ?? [],
-        ),
-      )
-    )
-      .flat()
+  const catalog = async () => {
+    const results = await Promise.all(
+      providers.map((provider) =>
+        bestEffort(`app catalog ${provider.describe().id}`, provider.catalog(context)),
+      ),
+    );
+    const managedEntries = results
+      .flatMap((result) => result ?? [])
       .map((entry) =>
         context.connectedConnections?.some(
           (account) =>
@@ -47,6 +45,14 @@ export function appCatalogSource(
           ? { ...entry, connected: true }
           : entry,
       );
+    const extra = fallbackEntries
+      ? ((await bestEffort("mcp preset catalog", fallbackEntries())) ?? [])
+      : [];
+    const entries = appendPresetsOutsideCatalog(managedEntries, extra).filter((entry) =>
+      connectable(entry.slug),
+    );
+    return { entries, incomplete: results.includes(undefined) };
+  };
   return {
     label: "apps",
     async search(query, limit) {
@@ -57,21 +63,23 @@ export function appCatalogSource(
           [1, 2, 3, 4].map((length) => queryWords.slice(start, start + length).join("")),
         ),
       );
-      return dedupe(await catalog())
+      const { entries, incomplete } = await catalog();
+      const hits = dedupe(entries)
         .map((entry) => ({ entry, rank: appRank(entry, named, queryWords) }))
         .filter(({ rank }) => rank > 0)
         .sort((left, right) => right.rank - left.rank)
         .slice(0, limit)
         .map(({ entry }) => appHit(entry));
+      return { hits, incomplete };
     },
     async find(ids) {
       const wanted = new Set(ids.map((id) => id.toLowerCase()));
       // Matched before deduplicating, so a slug only one catalog uses is still found.
-      return dedupe(
-        (await catalog()).filter(
-          (entry) => wanted.has(entry.slug.toLowerCase()) || wanted.has(entry.name.toLowerCase()),
-        ),
-      ).map(appHit);
+      const { entries, incomplete } = await catalog();
+      const matches = entries.filter(
+        (entry) => wanted.has(entry.slug.toLowerCase()) || wanted.has(entry.name.toLowerCase()),
+      );
+      return { hits: dedupe(matches).map(appHit), incomplete };
     },
   };
 }

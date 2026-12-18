@@ -1,10 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { mobileMcpOAuthReturnUrl } from "@rakazo/contracts";
+import { mcpOAuthAppReturnUrl } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { MCP_OAUTH_CHANNEL } from "../../lib/integrations/mcp-connect";
-import { rpc } from "../../lib/query/rpc";
+import { createSpaceRpc, rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 
 // The window.open name set by the OAuth popup flow. Providers whose login
@@ -20,7 +20,7 @@ export function McpOAuthCallbackPage() {
   const [done, setDone] = useState(false);
   const handledState = useRef<string | null>(null);
   useEffect(() => {
-    const appReturn = mobileMcpOAuthReturnUrl(params);
+    const appReturn = mcpOAuthAppReturnUrl(params);
     if (appReturn) {
       window.location.replace(appReturn);
       return;
@@ -39,9 +39,34 @@ export function McpOAuthCallbackPage() {
     }
     if (handledState.current === state) return;
     handledState.current = state;
-    void rpc.mcp.oauth
-      .complete({ sessionId: state, code, state })
-      .then(() => {
+    // The sign-in finishes in the Space that began it, which another tab may since have left.
+    const spaceKey = `${POPUP_NAME}:${state}`;
+    let spaceId: string | null = null;
+    try {
+      spaceId = localStorage.getItem(spaceKey);
+    } catch {
+      // The server can recover the originating Space from the OAuth session.
+    }
+    const complete = async () => {
+      const origin = spaceId ?? (await rpc.mcp.oauth.sessionSpace({ sessionId: state }));
+      const client = origin === null ? rpc : createSpaceRpc(origin || null);
+      return client.mcp.oauth.complete({ sessionId: state, code, state });
+    };
+    const forget = () => {
+      try {
+        localStorage.removeItem(spaceKey);
+      } catch {
+        // A key left behind only names a finished sign-in's Space.
+      }
+    };
+    void complete()
+      .then((result) => {
+        forget();
+        if (result.cardError) {
+          setDone(true);
+          fail(result.cardError);
+          return;
+        }
         const channel = new BroadcastChannel(POPUP_NAME);
         channel.postMessage({ type: "mcp-oauth-complete", sessionId: state });
         channel.close();
@@ -52,17 +77,20 @@ export function McpOAuthCallbackPage() {
         }
         navigate("/app?mcp_oauth=connected", { replace: true });
       })
-      .catch((err: unknown) => fail(errorText(err, t`Could not complete OAuth`)));
+      .catch((err: unknown) => {
+        forget();
+        fail(errorText(err, t`Could not complete OAuth`));
+      });
   }, [navigate, params, t]);
   const showReturn = Boolean(error) && !window.name.startsWith(`${POPUP_NAME}:`);
   return (
     <div className="grid min-h-screen place-items-center bg-background p-6 text-center">
       <div>
         <div className="text-heading3 text-foreground">
-          {error ? (
-            <Trans>OAuth connection failed</Trans>
-          ) : done ? (
+          {done ? (
             <Trans>Connected</Trans>
+          ) : error ? (
+            <Trans>OAuth connection failed</Trans>
           ) : (
             <Trans>Finishing MCP connection…</Trans>
           )}

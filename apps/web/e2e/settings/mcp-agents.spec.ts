@@ -7,31 +7,7 @@ import {
   rpc,
   signup,
 } from "../helpers/helpers";
-
-const server: McpServer = {
-  id: "mcp-agents-server",
-  spaceId: "mcp-agents-workspace",
-  slug: "search-console",
-  name: "Search Console",
-  description: "",
-  transport: "streamable_http",
-  endpoint: "https://mcp.search-console.test/mcp",
-  command: null,
-  hasArgs: false,
-  envKeys: [],
-  fileKeys: [],
-  headerKeys: [],
-  hasSecret: false,
-  oauthStatus: "none",
-  oauthClientId: null,
-  health: { status: "ok", message: null, toolCount: 7, checkedAt: "2026-10-30T00:00:00.000Z" },
-  enabled: true,
-  verbatimResults: false,
-  allBots: true,
-  revision: 1,
-  createdAt: "2026-10-30T00:00:00.000Z",
-  updatedAt: "2026-10-30T00:00:00.000Z",
-};
+import { searchConsoleServer as server } from "./mcp-server-fixture";
 
 test("a server the user adds reaches every bot until they pick some", async ({
   page,
@@ -199,4 +175,65 @@ test("shows each server's bots and state with several bots", async ({ page }, te
   await rows.nth(1).getByRole("button", { name: "Actions for Linear" }).click();
   await expect(page.getByRole("menuitem", { name: "Delete" })).toBeVisible();
   await captureScreenshot(page, testInfo, "mcp-states-actions");
+});
+
+test("sets a server tool's approval before any bot uses it", async ({ page }, testInfo) => {
+  await signup(page, `mcp-tools-${Date.now()}@rakazo.test`, "password12", "MCP tools");
+  await completeOnboarding(page);
+  const shared = { ...server, organization: true, manageable: true, organizationTools: null };
+  await page
+    .context()
+    .route("**/rpc/mcp/servers/list", (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify({ json: [shared] }) }),
+    );
+  const tools = [
+    {
+      name: "search_analytics",
+      description: "Query clicks and impressions",
+      readOnly: true,
+      approvalKey: "mcp__search-console__search_analytics",
+    },
+    {
+      name: "submit_sitemap",
+      description: "Submit a sitemap for indexing",
+      approvalKey: "mcp__search-console__submit_sitemap",
+    },
+  ];
+  await page
+    .context()
+    .route("**/rpc/mcp/servers/tools", (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify({ json: tools }) }),
+    );
+
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+  const row = page.getByTestId("mcp-server");
+  const toolEntry = row.getByRole("button", { name: "Tool permissions", exact: true });
+  await expect(page.getByTestId("connection-tools")).toBeHidden();
+  await toolEntry.click();
+  const toolView = page.getByRole("dialog", { name: "Tool permissions", exact: true });
+  const permission = toolView.getByRole("combobox", { name: "Submit sitemap", exact: true });
+  await expect(permission).toHaveText("Default");
+  await permission.click();
+  await page.getByRole("option", { name: "Block", exact: true }).click();
+  await expect(permission).toHaveText("Block");
+  await expect
+    .poll(() => rpc<Array<Record<string, string>>>(page, "approvalRules/list", {}))
+    .toContainEqual(
+      expect.objectContaining({
+        effect: "deny",
+        matchKind: "tool",
+        matchValue: "mcp__search-console__submit_sitemap",
+      }),
+    );
+  await captureScreenshot(page, testInfo, "mcp-tool-permissions");
+  await toolView.getByRole("button", { name: "Edit organization access" }).click();
+  await toolView.getByRole("checkbox", { name: "Allow all current and future tools" }).click();
+  await toolView.getByRole("checkbox", { name: "Search analytics" }).click();
+  await expect(toolView.getByRole("checkbox", { name: "Submit sitemap" })).not.toBeChecked();
+  await captureScreenshot(page, testInfo, "mcp-organization-tools");
+  await toolView.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(permission).toHaveText("Block");
+  await toolView.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(toolEntry).toBeFocused();
 });

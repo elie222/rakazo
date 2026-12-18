@@ -7,16 +7,17 @@ import {
   isLocalhostOrLoopbackIp,
   isNonPublicAddress,
 } from "@rakazo/contracts";
-import { cancelResponseBody } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import { Agent } from "undici";
 import {
-  combineSignals,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../../../integrations/connector-safety.js";
 import { createMcpClient } from "../../../mcp/mcp-output-schema.js";
 import type { RemoteTransportDependencies, SafeRemoteFetch } from "../../../mcp/remote-mcp.js";
 import { createSafeRemoteFetch } from "../../../mcp/remote-mcp.js";
+import { releaseTransportWithBody } from "../../../network/local-service-endpoint.js";
 import type { ResolvedAddress, ResolveHostname } from "../../../network/network-address.js";
 import { createAddressCheckedLookup } from "../../../network/network-address.js";
 import { fetchPairedWithDispatcher } from "../../../network/undici-fetch.js";
@@ -24,7 +25,6 @@ import { isBlockedHostname } from "../../../web/web-ssrf.js";
 
 const SERENITY_TIMEOUT_MS = 15_000;
 const SERENITY_TERMINATE_TIMEOUT_MS = 2_000;
-export const MAX_SERENITY_FACT_CHARS = 10_000;
 /** Hosted Serenity rejects larger facts; self-hosted brains share the same bound. */
 export const MAX_SERENITY_FACT_BYTES = 4096;
 export const MAX_SERENITY_PROVENANCE_CHARS = 500;
@@ -255,6 +255,9 @@ export function createSerenityPrivateLanFetch(
   resolve: ResolveHostname = defaultResolveHostname(),
 ): SafeRemoteFetch {
   const transport = fetchPairedWithDispatcher(baseFetch);
+  // Dispatchers whose reply is still being read; `close` destroys any left unread.
+  const open = new Set<Agent>();
+  let closed = false;
   const privateFetch = async (input: string | URL | Request, init?: RequestInit) => {
     if (typeof input !== "string" && !(input instanceof URL)) {
       throw new Error("Serenity fetch requires a URL, not a Request");
@@ -262,11 +265,18 @@ export function createSerenityPrivateLanFetch(
     const url = new URL(String(input));
     const pinned = await resolve(hostnameOf(url));
     assertPrivateLanAddresses(pinned);
+    // A lookup still running when the session ended must not open a connection nothing closes.
+    if (closed) throw new Error("The Serenity connection is closed.");
     const dispatcher = new Agent({
       connect: {
         lookup: createAddressCheckedLookup(async () => pinned, assertPrivateLanAddresses),
       },
     });
+    open.add(dispatcher);
+    const close = async () => {
+      open.delete(dispatcher);
+      await bestEffort("Close Serenity connection", dispatcher.close());
+    };
     try {
       const response = await transport(url, {
         ...init,
@@ -277,20 +287,28 @@ export function createSerenityPrivateLanFetch(
         cancelResponseBody(response);
         throw new Error("Serenity MCP redirects are not permitted; configure the final URL.");
       }
-      // The dispatcher must be able to close before the caller can inspect the response.
-      if (response.status === 429) cancelResponseBody(response);
+      if (response.status !== 429) return releaseTransportWithBody(response, close);
+      // Only the status of a rate limit is read, so its body is dropped here.
+      cancelResponseBody(response);
+      await close();
       return response;
     } catch (error) {
+      await close();
       throw new Error(
         `Could not reach ${url.host}${error instanceof Error ? `: ${error.message}` : ""}`,
         { cause: error },
       );
-    } finally {
-      await dispatcher.close().catch(() => undefined);
     }
   };
   const result = privateFetch as SafeRemoteFetch;
-  result.close = async () => undefined;
+  result.close = async () => {
+    closed = true;
+    const unread = [...open];
+    open.clear();
+    await Promise.all(
+      unread.map((dispatcher) => bestEffort("Close Serenity connection", dispatcher.destroy())),
+    );
+  };
   return result;
 }
 
@@ -301,7 +319,7 @@ async function withSerenityClient<T>(
   network: SerenityNetworkDependencies = {},
 ): Promise<T> {
   const url = normalizeSerenityEndpointUrl(config.endpoint);
-  const requestSignal = combineSignals(signal, AbortSignal.timeout(SERENITY_TIMEOUT_MS));
+  const requestSignal = deadlineSignal(SERENITY_TIMEOUT_MS, signal);
   const path = serenityFetchPath(config, url);
   const resolve = network.resolveHostname ?? defaultResolveHostname();
   const pinnedFetch: SafeRemoteFetch | null =
@@ -580,13 +598,9 @@ function parseRecallFacts(payload: unknown): SerenityRecallFact[] {
       kind?: unknown;
       entity_slug?: unknown;
     };
-    const fact =
-      typeof row.fact === "string" ? row.fact.trim().slice(0, MAX_SERENITY_FACT_CHARS) : "";
+    const fact = typeof row.fact === "string" ? row.fact.trim() : "";
     const factId = typeof row.fact_id === "string" ? row.fact_id : "";
-    const provenance =
-      typeof row.provenance === "string"
-        ? row.provenance.trim().slice(0, MAX_SERENITY_PROVENANCE_CHARS)
-        : "";
+    const provenance = typeof row.provenance === "string" ? row.provenance.trim() : "";
     if (!fact || !factId) continue;
     parsed.push({
       factId,

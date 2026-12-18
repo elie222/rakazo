@@ -3,7 +3,8 @@ import { useLingui } from "@lingui/react/macro";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useDateLocale } from "../../lib/i18n/i18n";
 import { native, useMobileTokens } from "../../lib/native/native";
-import { RunErrorAction, RunErrorTextAction } from "../cards/run-error-actions";
+import type { RunErrorRecoveryActionsProps } from "../cards/run-error-actions";
+import { RunErrorRecoveryActions, RunErrorTextAction } from "../cards/run-error-actions";
 import { NativeSymbol } from "../native/native-symbol";
 
 /** A list item: its full height participates in scrolling above the composer. */
@@ -19,11 +20,7 @@ export function ThreadErrorNotice({
   summary: string | null;
   resetAt?: number;
   onDetails?: () => void;
-  /** The one action that fixes the failure. */
-  action?: { label: string; onPress: () => void } | null;
-  /** Runs the failed reply again. */
-  retry?: { onPress: () => void; busy: boolean } | null;
-}) {
+} & RunErrorRecoveryActionsProps) {
   const { t } = useLingui();
   const dateLocale = useDateLocale();
   const tokens = useMobileTokens();
@@ -70,11 +67,7 @@ export function ThreadErrorNotice({
           {upcomingReset ? (
             <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{upcomingReset}</Text>
           ) : null}
-          {action ? (
-            <RunErrorAction label={action.label} onPress={action.onPress} />
-          ) : retry ? (
-            <RunErrorAction label={t`Try again`} onPress={retry.onPress} busy={retry.busy} />
-          ) : null}
+          <RunErrorRecoveryActions action={action} retry={retry} />
           {summary && onDetails ? (
             <RunErrorTextAction label={t`Details`} onPress={onDetails} />
           ) : null}
@@ -88,17 +81,20 @@ export function ThreadErrorNotice({
 export function ThreadFetchErrorNotice({
   error,
   showingSaved,
+  retry,
 }: {
   error: string | null;
   showingSaved: boolean;
+  retry?: { onPress: () => void; busy: boolean } | null;
 }) {
   const { t } = useLingui();
   if (!error) return null;
   return (
     <View style={{ paddingBottom: 24 }}>
       <ThreadErrorNotice
-        error={showingSaved ? t`Couldn't refresh. Showing the last loaded messages.` : error}
-        summary={null}
+        summary={showingSaved ? error : null}
+        error={showingSaved ? t`Showing the last loaded messages.` : error}
+        retry={retry}
       />
     </View>
   );

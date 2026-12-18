@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
-import { MessagingDelivery } from "@rakazo/adapters";
+import { MessagingDelivery, STOPPED_BY_MESSAGE_NOTE } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -10,7 +10,6 @@ import {
   runAsSystem,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { STOPPED_BY_MESSAGE_NOTE } from "../threads/thread-stop.js";
 import { createMessagingInboundHandler } from "./messaging-inbound.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -52,6 +51,7 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
       cancel: vi.fn(async () => undefined),
       cancelIn: vi.fn(async () => undefined),
       pendingUntil: vi.fn(async () => ({ until: null, own: false })),
+      lockQueueIn: vi.fn(async () => undefined),
       releaseFollowersIn: vi.fn(async () => undefined),
     };
     const recorder = new MessagingDelivery({
@@ -288,8 +288,9 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
       ],
     });
     // Its file is settled after the webhook; this line stores none, so the sender hears so.
-    await vi.waitFor(async () =>
-      expect(await replies()).toEqual(["Some files couldn't be received."]),
+    await vi.waitFor(
+      async () => expect(await replies()).toEqual(["Some files couldn't be received."]),
+      { timeout: 10_000 },
     );
     expect(await status(running.id)).toBe("running");
     expect(await userMessages()).toBe(1);

@@ -178,7 +178,7 @@ test("settings shell is two-pane and deep-links Models Memory Voice Usage", asyn
   await expect(settings).toHaveAttribute("data-settings-section", "memory");
   await expect(settings.getByTestId("memory-settings")).toBeVisible();
   const memory = settings.getByTestId("memory-settings");
-  await memory.getByRole("button", { name: "Connect memory provider", exact: true }).click();
+  await memory.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(memory.getByLabel("Provider")).toBeVisible();
   await chooseOption(memory.getByLabel("Provider"), "Serenity");
   await expect(memory.getByLabel("MCP endpoint")).toBeVisible();
@@ -212,7 +212,7 @@ test("Honcho memory settings empty and filled", async ({ page }, testInfo) => {
   const memory = settings.getByTestId("memory-settings");
   await expect(memory.getByLabel("Provider")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "memory-default");
-  await memory.getByRole("button", { name: "Connect memory provider", exact: true }).click();
+  await memory.getByRole("button", { name: "Connect", exact: true }).click();
   await chooseOption(memory.getByLabel("Provider"), "Honcho");
   await expect(memory.getByLabel("API key", { exact: true })).toBeVisible();
   await expect(memory.getByLabel("Workspace", { exact: true })).not.toBeVisible();

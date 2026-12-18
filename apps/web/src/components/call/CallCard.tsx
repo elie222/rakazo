@@ -3,7 +3,6 @@ import { useNow } from "@rakazo/chat-ui/hooks";
 import { BotAvatar, Button, cn, defaultBotAvatarValue } from "@rakazo/ui-web";
 import { Captions, ChevronDown, Mic, MicOff, PhoneOff, Settings } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
-import type { CallState } from "../../lib/calls/call-session";
 import {
   endCall,
   setCallMinimized,
@@ -11,8 +10,10 @@ import {
   toggleTranscript,
   useCallSession,
 } from "../../lib/calls/call-session";
+import type { CallState } from "../../lib/calls/call-state";
 import { useEventListener } from "../../lib/use-event-listener";
 import { CallWindow } from "./CallWindow";
+import { SpeechRateButton } from "./SpeechRateButton";
 
 const BARS = [9, 15, 21, 15, 9];
 const TRANSCRIPT_LINES = 4;
@@ -48,8 +49,9 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
   if (!call || call.minimized) return null;
   const onBotScreen = botId === call.botId;
   const ringing = call.phase === "ringing";
-  const activity =
-    call.phase === "speaking"
+  const activity = call.reconnecting
+    ? t`Reconnecting…`
+    : call.phase === "speaking"
       ? t`Speaking`
       : call.phase === "thinking"
         ? t`Thinking`
@@ -75,6 +77,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
           <ChevronDown />
         </Button>
         <span className="flex-1" />
+        {!ringing && <SpeechRateButton />}
         <Button
           variant="ghost"
           size="icon"
@@ -150,6 +153,11 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         ) : null}
       </div>
 
+      {call.microphoneError ? (
+        <p role="alert" className="mb-4 text-center text-body" dir="auto">
+          {call.microphoneError}
+        </p>
+      ) : null}
       {call.transcriptOpen ? (
         <div className="mb-4 flex flex-col gap-1.5 border-t border-border pt-2.5 text-body leading-[1.45]">
           {call.exchanges.slice(-TRANSCRIPT_LINES).map((exchange, index) => (
@@ -216,7 +224,11 @@ export function CallReturnBar() {
     >
       <span dir="auto">{t`Return to call with ${call.botName}`}</span>
       <span className="ms-1 tabular-nums">
-        {call.phase === "ringing" ? t`Calling…` : callClock(elapsed)}
+        {call.phase === "ringing"
+          ? t`Calling…`
+          : call.reconnecting
+            ? t`Reconnecting…`
+            : callClock(elapsed)}
       </span>
     </button>
   );

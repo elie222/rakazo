@@ -213,7 +213,7 @@ describe("marketplace service", () => {
       { name: "notes", displayName: "Notes", category: null, logo: null },
     ]);
   });
-  it("lists only plugins whose every part installs, and says which have a connector", async () => {
+  it("lists plugins whose parts install apart from editor-only ones, and says which have a connector", async () => {
     const read = registryReader({
       cursor: [
         { name: "app", source: "app" },
@@ -267,11 +267,12 @@ describe("marketplace service", () => {
       entries.map(({ name, hasConnector, skillCount }) => ({ name, hasConnector, skillCount })),
     ).toEqual([
       { name: "app", hasConnector: true, skillCount: 2 },
+      { name: "hooked", hasConnector: false, skillCount: 1 },
       { name: "hosted", hasConnector: true, skillCount: 1 },
       { name: "pack", hasConnector: false, skillCount: 2 },
       { name: "references", hasConnector: false, skillCount: 1 },
     ]);
-    expect(skippedEntries).toBe(6);
+    expect(skippedEntries).toBe(5);
   });
   it("lists manifestless skill catalogs without importing unrelated plugin parts", async () => {
     const read = registryReader({

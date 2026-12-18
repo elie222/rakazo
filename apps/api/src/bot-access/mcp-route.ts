@@ -1,14 +1,38 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { API_KEY_PREFIX } from "@rakazo/auth";
+import type { McpOAuthAccess } from "@rakazo/auth/mcp-oauth";
 import type { PublicTask } from "@rakazo/contracts";
+import {
+  BOT_MCP_ISSUER_METADATA_PATH,
+  BOT_MCP_PATH,
+  BOT_MCP_RESOURCE_METADATA_PATH,
+} from "@rakazo/contracts";
+import { runAsSystem } from "@rakazo/db";
 import type { Hono } from "hono";
+import { withAuthLibraryFailures } from "../auth/auth-library-failures.js";
 import { requestBodyLimit } from "../http/request-body-limit.js";
-import type { BotAccess, KeyCaller } from "./bot-access.js";
-import { publicApiFailure } from "./bot-access.js";
+import type { BotAccess, BotCaller } from "./bot-access.js";
+import { presentedApiKey, publicApiFailure } from "./bot-access.js";
 import { BOT_ACCESS_TOOLS, DEFAULT_TOOL_WAIT_SECONDS } from "./bot-access.tool-definition.js";
 
-export const MCP_PATH = "/api/mcp";
 const MAX_MCP_BODY_BYTES = 1024 * 1024;
+
+export function mountMcpOAuthMetadata(app: Hono, handler?: (req: Request) => Promise<Response>) {
+  for (const path of [
+    BOT_MCP_ISSUER_METADATA_PATH,
+    BOT_MCP_RESOURCE_METADATA_PATH,
+    `${BOT_MCP_RESOURCE_METADATA_PATH}${BOT_MCP_PATH}`,
+  ]) {
+    app.get(path, (c) =>
+      handler
+        ? runAsSystem("MCP authorization discovery", () =>
+            withAuthLibraryFailures(() => handler(c.req.raw)),
+          )
+        : c.notFound(),
+    );
+  }
+}
 
 type ToolResult = {
   content: Array<{ type: "text"; text: string }>;
@@ -32,7 +56,7 @@ async function answer(run: () => Promise<Record<string, unknown>>): Promise<Tool
 }
 
 /** Builds a server for one request: the protocol keeps no session, so any instance answers. */
-function mcpServer(access: BotAccess, caller: KeyCaller, signal: AbortSignal) {
+function mcpServer(access: BotAccess, caller: BotCaller, signal: AbortSignal) {
   const server = new McpServer({ name: "rakazo", version: "1.0.0" });
   const wait = (
     started: Parameters<BotAccess["waitForTask"]>[1],
@@ -66,16 +90,30 @@ function mcpServer(access: BotAccess, caller: KeyCaller, signal: AbortSignal) {
 }
 
 /**
- * `/api/mcp`: a Streamable HTTP MCP server for agents holding one of the person's API keys, sent
- * as `Authorization: Bearer <key>`. Every request stands alone, answered with JSON.
+ * A Streamable HTTP MCP server for signed-in clients and clients using a person's API key.
+ * Every request stands alone, answered with JSON.
  */
-export function mountMcpRoute(app: Hono, access: BotAccess) {
-  app.use(MCP_PATH, requestBodyLimit(MAX_MCP_BODY_BYTES));
-  app.all(MCP_PATH, async (c) => {
-    let caller: KeyCaller;
+export function mountMcpRoute(app: Hono, access: BotAccess, oauth?: McpOAuthAccess) {
+  app.use(BOT_MCP_PATH, requestBodyLimit(MAX_MCP_BODY_BYTES));
+  app.all(BOT_MCP_PATH, async (c) => {
+    let caller: BotCaller;
+    const headers = c.req.raw.headers;
+    const key = presentedApiKey(headers);
+    const useOAuth =
+      oauth &&
+      !key?.startsWith(API_KEY_PREFIX) &&
+      (headers.has("authorization") || !headers.has("x-api-key"));
     try {
-      caller = await access.authenticate(c.req.raw.headers);
+      caller = useOAuth ? await oauth.authenticate(c.req.raw) : await access.authenticate(headers);
     } catch (error) {
+      const challenge = useOAuth ? oauth.challenge(c.req.raw, error) : undefined;
+      if (challenge) {
+        return c.json(
+          { jsonrpc: "2.0", error: { code: -32001, message: challenge.message }, id: null },
+          challenge.statusCode as 401 | 403,
+          Object.fromEntries(new Headers(challenge.headers)),
+        );
+      }
       const failure = publicApiFailure(error);
       if (!failure) throw error;
       return c.json(
@@ -95,6 +133,19 @@ export function mountMcpRoute(app: Hono, access: BotAccess) {
         405,
         { allow: "POST" },
       );
+    if (oauth && "clientId" in caller) {
+      const retryAfter = await oauth.requestRetryAfter(caller);
+      if (retryAfter)
+        return c.json(
+          {
+            jsonrpc: "2.0",
+            error: { code: -32001, message: "Too many requests for this MCP client" },
+            id: null,
+          },
+          429,
+          { "retry-after": String(retryAfter) },
+        );
+    }
     const server = mcpServer(access, caller, c.req.raw.signal);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

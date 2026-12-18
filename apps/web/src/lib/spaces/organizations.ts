@@ -1,5 +1,10 @@
-import type { OrganizationList } from "@rakazo/contracts";
-import { organizationLandingSpaceId, organizationOfSpace } from "@rakazo/core";
+import type { OrganizationList, Space } from "@rakazo/contracts";
+import {
+  organizationLandingSpaceId,
+  organizationOfSpace,
+  refreshQueriesAfterSignal,
+} from "@rakazo/core";
+import type { QueryFilters } from "@tanstack/react-query";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { queryClient, spaceQueries, useQueryUserId } from "../query/query";
 import { ORGANIZATION_SPACES_STORAGE_KEY, rpc, selectedSpaceId, selectSpace } from "../query/rpc";
@@ -29,6 +34,45 @@ export function useOrganizations() {
   const activeOrganizationId =
     organizationOfSpace(organizations, spaceId)?.id ?? data?.activeOrganizationId ?? null;
   return { organizations, activeOrganizationId };
+}
+
+type SettingsSpace = Pick<Space, "id" | "inboxOrganizationId" | "inboxOrganization" | "paused"> & {
+  isDefault?: boolean;
+};
+
+/** Guest Spaces appear alongside the active organization but cannot anchor a new private Space. */
+export function spaceSettingsScope<T extends SettingsSpace>(
+  spaces: T[],
+  edited: T | null,
+  activeOrganizationId: string | null,
+  currentSpaceId: string | undefined,
+  organizations: readonly Organization[],
+) {
+  // The switcher's spaceIds include guests. Only its default is guaranteed to belong to the organization.
+  function memberOrganization(space: SettingsSpace) {
+    return (
+      space.inboxOrganizationId ??
+      space.inboxOrganization?.id ??
+      organizations.find((org) => org.defaultSpaceId === space.id)?.id
+    );
+  }
+
+  const editedOrganization = edited && memberOrganization(edited);
+  const organizationId = editedOrganization ?? activeOrganizationId;
+  const visible = spaces.filter(
+    (space) => !memberOrganization(space) || memberOrganization(space) === organizationId,
+  );
+  const members = visible.filter(
+    (space) => !space.paused && memberOrganization(space) === organizationId,
+  );
+  const target =
+    members.find((space) => space.id === edited?.id) ??
+    members.find((space) => space.id === currentSpaceId) ??
+    members[0] ??
+    (organizationId === null
+      ? visible.find((space) => space.isDefault && !space.paused)
+      : undefined);
+  return { spaces: visible, creationSpaceId: target?.id };
 }
 
 function lastSpaces(): Record<string, string> {
@@ -131,13 +175,25 @@ export function organizationMembersQuery(userId: string | null, organizationId: 
  * Refreshes organization lists, billing settings and computer sizes on screens showing them.
  */
 export function organizationsChanged(client = queryClient): Promise<void> {
-  return client.invalidateQueries({
+  return refreshQueriesAfterSignal<QueryFilters>(client, {
     predicate: ({ queryKey }) =>
       queryKey[1] === ORGANIZATIONS_KEY ||
       (Array.isArray(queryKey[0]) &&
-        (["billing.status", "cloudComputers.list"].includes(queryKey[0].slice(-2).join(".")) ||
-          ["organizations.vault.settings", "models.organizationConnections.available"].includes(
-            queryKey[0].slice(-3).join("."),
-          ))),
+        (queryKey[0].slice(-2).join(".") === "billing.status" ||
+          [
+            "organizations.vault.settings",
+            "models.organizationConnections.available",
+            "cloudComputers.size.get",
+          ].includes(queryKey[0].slice(-3).join(".")))),
+  });
+}
+
+/** On a roster signal, someone in several organizations re-reads which ones have unread chats. */
+export function organizationUnreadMayHaveChanged(client = queryClient): Promise<void> {
+  return client.invalidateQueries({
+    predicate: ({ queryKey, state }) =>
+      queryKey.length === 2 &&
+      queryKey[1] === ORGANIZATIONS_KEY &&
+      ((state.data as OrganizationList | undefined)?.organizations.length ?? 0) > 1,
   });
 }

@@ -254,6 +254,7 @@ describe("live meeting voice", () => {
 describe("meeting microphone readiness", () => {
   const personal = {
     cred: { provider: "fixture-speech" },
+    apiKey: "fixture-key",
     deployment: false,
   };
   const deploymentVoice = {} as DeploymentVoice;

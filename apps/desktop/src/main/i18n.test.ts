@@ -20,6 +20,7 @@ import { ES_MESSAGES } from "./locales/es.js";
 import { HE_MESSAGES } from "./locales/he.js";
 import { PL_MESSAGES } from "./locales/pl.js";
 import { TH_MESSAGES } from "./locales/th.js";
+import { VI_MESSAGES } from "./locales/vi.js";
 import { readUiLocale, writeUiLocale } from "./setup/setup-store.js";
 
 const srcDir = path.resolve(import.meta.dirname, "..");
@@ -71,9 +72,13 @@ describe("desktop language", () => {
     [null, "pl-PL", "pl"],
     ["th", "en-US", "th"],
     [null, "th-TH", "th"],
-    // The app offers languages the desktop has no catalog for yet; those read English.
-    ["it", "es-CL", "en"],
-    [null, "it-IT", "en"],
+    ["vi", "en-US", "vi"],
+    [null, "vi-VN", "vi"],
+    ["it", "en-US", "it"],
+    [null, "it-IT", "it"],
+    // A language the desktop has no catalog for reads English.
+    ["sv", "es-CL", "en"],
+    [null, "sv-SE", "en"],
     [null, undefined, "en"],
   ] as const)("resolves reported %s on a %s system to %s", (reported, system, expected) => {
     expect(resolveDesktopLocale(reported, system)).toBe(expected);
@@ -110,6 +115,15 @@ describe("desktop language", () => {
     );
   });
 
+  it("uses the Vietnamese catalog at startup and interpolates native messages", () => {
+    expect(startDesktopLocale("vi-VN", "en-US")).toBe("vi");
+    expect(desktopMessages()).toBe(VI_MESSAGES);
+    expect(t("Check for Updates…")).toBe("Kiểm tra cập nhật…");
+    expect(t("Rakazo {version} is ready to install.", { version: "1.2.0" })).toBe(
+      "Rakazo 1.2.0 đã sẵn sàng để cài.",
+    );
+  });
+
   it("uses Hebrew text and rtl when that catalog loads", () => {
     expect(startDesktopLocale("he", "en-US")).toBe("he");
     expect(desktopDirection()).toBe("rtl");
@@ -137,9 +151,9 @@ describe("desktop language", () => {
     await handle(event, "es-MX");
     expect(save).toHaveBeenCalledTimes(2);
 
-    await handle(event, "it");
+    await handle(event, "sv");
     expect(desktopLocale()).toBe("en");
-    expect(save).toHaveBeenLastCalledWith("it");
+    expect(save).toHaveBeenLastCalledWith("sv");
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 

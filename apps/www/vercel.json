@@ -15,11 +15,6 @@
       "statusCode": 301
     },
     {
-      "source": "/sitemap.xml",
-      "destination": "/sitemap-index.xml",
-      "statusCode": 301
-    },
-    {
       "source": "/x",
       "destination": "https://x.com/rakazobot",
       "permanent": false
@@ -50,6 +45,11 @@
       "permanent": false
     },
     {
+      "source": "/managed-hosting",
+      "destination": "https://buy.stripe.com/dRm3cw6IK1nufLlbDrcAo02",
+      "permanent": false
+    },
+    {
       "source": "/discord",
       "destination": "https://discord.gg/RWwKa2Sn7h",
       "permanent": false
@@ -71,6 +71,15 @@
         {
           "key": "Content-Type",
           "value": "application/ai-catalog+json"
+        }
+      ]
+    },
+    {
+      "source": "/.well-known/api-catalog",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/linkset+json"
         }
       ]
     },

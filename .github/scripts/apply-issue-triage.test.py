@@ -1,4 +1,4 @@
-"""Check that model output reaches GitHub only as allowlisted labels, using a fake gh."""
+"""Check that model output reaches GitHub only as structured results and allowlisted labels."""
 
 import json
 import re
@@ -58,6 +58,35 @@ class ApplyIssueTriageTests(unittest.TestCase):
         schema = json.loads(re.search(r"--json-schema '(.+)'", workflow).group(1))
         allowlist = json.loads(re.search(r"^TYPES='(.+)'$", SCRIPT.read_text(), re.M).group(1))
         self.assertEqual(schema["properties"]["type"]["enum"], allowlist)
+
+    def test_only_the_structured_result_reaches_workflow_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            claude = root / "claude-cli/node_modules/.bin/claude"
+            claude.parent.mkdir(parents=True)
+            claude.write_text(
+                '#!/usr/bin/env bash\n'
+                '[[ -z ${GH_TOKEN+x} ]] || exit 1\n'
+                "printf '%s\\n' "
+                """'{"type":"result","is_error":false,"result":"ignored","structured_output":{"reason":"line one\\nother_output=ignored"}}'\n"""
+                "echo 'Private inference log' >&2\n"
+            )
+            claude.chmod(0o755)
+            output = root / "output"
+            process = subprocess.run(
+                ["bash", str(SCRIPT.with_name("run-claude-inference.sh"))],
+                env={
+                    "PATH": os.environ["PATH"],
+                    "RUNNER_TEMP": directory,
+                    "GITHUB_OUTPUT": str(output),
+                    "CLAUDE_CODE_OAUTH_TOKEN": "fake-inference-token",
+                    "GH_TOKEN": "fake-github-token",
+                },
+                check=True,
+                capture_output=True,
+            )
+            self.assertEqual(process.stdout + process.stderr, b"")
+            self.assertEqual(output.read_text().splitlines(), ['result={"reason":"line one\\nother_output=ignored"}'])
 
     def test_applies_type_size_priority_and_duplicate(self):
         writes, _ = run(result(type="enhancement", size="large", priority_high=True, duplicate_of=5))

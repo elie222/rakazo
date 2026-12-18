@@ -1,11 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, vi } from "vitest";
 import { pinLocalSecretStore } from "./pin-secret-store.js";
 
 // Files that share loaded modules must not leave fake timers behind for the next file. Vitest
 // undoes spies and stubs only before each test, so a file's last ones are undone here as well.
 afterEach(() => {
   vi.useRealTimers();
+});
+// Stand-ins for native modules (aliased in vitest.config.ts) start each test from their defaults.
+const stubResets = Symbol.for("rakazo.test-stub-resets");
+beforeEach(() => {
+  const resets = (globalThis as { [stubResets]?: Set<() => void> })[stubResets];
+  for (const reset of resets ?? []) reset();
 });
 afterAll(() => {
   vi.restoreAllMocks();
@@ -46,6 +52,7 @@ if (!process.env.VERIFY_PROVIDERS) {
   delete process.env.MEDIA_GENERATION_API_KEY;
   process.env.PAID_SERVICES_PROVIDER = "disabled";
   delete process.env.PAID_SERVICES_API_KEY;
+  process.env.CREDENTIAL_PROXY_PROVIDER = "disabled";
   delete process.env.CURSOR_API_KEY;
   process.env.WAKEUP_DRIVER = "memory";
   delete process.env.COMPOSIO_API_KEY;
@@ -64,6 +71,8 @@ delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 delete process.env.OTEL_EXPORTER_OTLP_HEADERS;
 delete process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
 delete process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS;
+delete process.env.OTEL_EXPORTER_OTLP_PROTOCOL;
+delete process.env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL;
 delete process.env.OTEL_CAPTURE_CONTENT;
 delete process.env.AXIOM_TOKEN;
 delete process.env.AXIOM_DATASET;

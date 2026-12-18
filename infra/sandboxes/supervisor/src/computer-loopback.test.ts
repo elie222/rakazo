@@ -44,6 +44,7 @@ vi.mock("dockerode", () => ({
 }));
 vi.mock("./home-ownership.js", () => ({ assertComputerHomeWritable: mocks.assertHomeWritable }));
 vi.mock("./egress-probe.js", () => ({
+  EgressDnsUnreachable: class EgressDnsUnreachable extends Error {},
   EgressNotEnforced: class EgressNotEnforced extends Error {},
   verifyRestrictedEgress: mocks.verifyRestrictedEgress,
 }));
@@ -440,7 +441,7 @@ describe("provisioning network rollback", () => {
   }
 
   it.each(["1.44", "1.45"])(
-    "provisions named-volume homes only with subpath support (%s)",
+    "provisions named-volume homes with a subpath only when the API supports it (%s)",
     async (apiVersion) => {
       fixture();
       vi.stubEnv("SANDBOX_SCREEN_NETWORK", "internal");
@@ -460,12 +461,16 @@ describe("provisioning network rollback", () => {
         }),
       });
       const response = await provision();
+      expect(response.status).toBe(200);
       if (apiVersion === "1.44") {
-        expect(response.status).toBe(500);
-        expect(mocks.docker.createContainer).not.toHaveBeenCalled();
-        expect(mocks.docker.createNetwork).not.toHaveBeenCalled();
+        expect(mocks.docker.createContainer).toHaveBeenCalledWith(
+          expect.objectContaining({
+            HostConfig: expect.objectContaining({
+              Binds: ["/var/lib/docker/volumes/example_appdata/_data/homes/bot:/home/rakazo"],
+            }),
+          }),
+        );
       } else {
-        expect(response.status).toBe(200);
         expect(mocks.docker.createContainer).toHaveBeenCalledWith(
           expect.objectContaining({
             User: "1000:1000",
@@ -548,6 +553,24 @@ describe("provisioning network rollback", () => {
     expect(await response.json()).toEqual({ error: "address pools exhausted" });
     expect(existing.remove).not.toHaveBeenCalled();
     expect(mocks.docker.createContainer).not.toHaveBeenCalled();
+  });
+
+  it("picks the computer network's subnet itself once Docker's pools run out", async () => {
+    fixture();
+    mocks.docker.listNetworks.mockResolvedValue([
+      { IPAM: { Config: [{ Subnet: "10.213.0.0/26" }, { Subnet: "fd00::/64" }] } },
+      { IPAM: { Config: [{ Subnet: "10.213.0.64/26" }] } },
+    ]);
+    mocks.docker.createNetwork
+      .mockRejectedValueOnce(new Error("all predefined address pools have been fully subnetted"))
+      .mockRejectedValueOnce(new Error("invalid pool request: Pool overlaps with other one"))
+      .mockResolvedValueOnce({});
+    const response = await provision();
+    expect(response.status).toBe(200);
+    const subnets = mocks.docker.createNetwork.mock.calls.map(
+      ([options]) => options.IPAM?.Config?.[0]?.Subnet,
+    );
+    expect(subnets).toEqual([undefined, "10.213.0.128/26", "10.213.0.128/26"]);
   });
 
   it("starts the computer on an IPv4-only network when the daemon cannot do IPv6", async () => {
@@ -2578,13 +2601,20 @@ describe("computer network reclaim", () => {
     it("disconnects the Compose screen peers from an orphaned isolated network", async () => {
       vi.stubEnv("SANDBOX_SCREEN_NETWORK", "isolated");
       vi.stubEnv("HOSTNAME", "supervisor");
-      mocks.docker.getContainer.mockReturnValue({
+      const supervisor = {
         inspect: vi.fn().mockResolvedValue({
           Id: "supervisor-id",
           Config: { Labels: { "com.docker.compose.project": "example" } },
           Mounts: [],
         }),
-      });
+      };
+      // A stopped web container keeps its attachment but needs no restart.
+      const web = {
+        inspect: vi.fn().mockResolvedValue({ Id: "web-id", State: { Running: false } }),
+      };
+      mocks.docker.getContainer.mockImplementation((id: string) =>
+        id === "web-id" ? web : supervisor,
+      );
       const network = botNetwork();
       mocks.docker.getNetwork.mockReturnValue(network);
       mocks.docker.listNetworks.mockResolvedValue([

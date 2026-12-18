@@ -11,7 +11,8 @@ import { useDateLocale } from "../../lib/i18n/i18n";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 import { SheetCloseButton } from "../native/sheet-close-button";
-import { RunErrorAction, RunErrorTextAction } from "./run-error-actions";
+import type { RunErrorRecoveryActionsProps } from "./run-error-actions";
+import { RunErrorRecoveryActions, RunErrorTextAction } from "./run-error-actions";
 import { RunErrorSheetContainer } from "./run-error-sheet-container";
 
 /** Saved provider diagnostics do not identify the credential owner. */
@@ -49,14 +50,13 @@ export function RunErrorSheet({
   summary,
   onClose,
   action,
+  retry,
 }: {
   details: string | null;
   /** A headline that knows more than the error text, such as why computer hours ran out. */
   summary?: string;
   onClose: () => void;
-  /** The one action that fixes the failure. */
-  action?: { label: string; onPress: () => void } | null;
-}) {
+} & RunErrorRecoveryActionsProps) {
   const { t } = useLingui();
   const dateLocale = useDateLocale();
   const tokens = useMobileTokens();
@@ -127,7 +127,7 @@ export function RunErrorSheet({
               {whatHappened}
             </Text>
           ) : null}
-          {action ? <RunErrorAction label={action.label} onPress={action.onPress} /> : null}
+          <RunErrorRecoveryActions action={action} retry={retry} />
           <RunErrorTextAction
             label={t`Technical details`}
             expanded={technical}

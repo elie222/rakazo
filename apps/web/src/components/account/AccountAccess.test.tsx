@@ -7,21 +7,18 @@ import { fetchAccountSecurity, requestAccountDeletionCode } from "../../lib/auth
 import { authClient } from "../../lib/auth/auth";
 import { hasSignedInBefore, rememberSignedIn } from "../../lib/auth/returning-user";
 import { ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
-import { runSsoFlow } from "../../lib/auth/sso-flow";
+import { runSessionSsoFlow } from "../../lib/auth/sso-flow";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { AccountAccess, LinkSsoRow } from "./AccountAccess";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({ variant: _variant, ...props }: ComponentProps<"button"> & { variant?: string }) => (
     <button {...props} />
   ),
   Input: (props: ComponentProps<"input">) => <input {...props} />,
-  Label: ({ htmlFor, children, ...props }: ComponentProps<"label">) => (
+  Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  FieldLabel: ({ htmlFor, children, ...props }: ComponentProps<"label">) => (
     <label htmlFor={htmlFor} {...props}>
       {children}
     </label>
@@ -35,7 +32,7 @@ vi.mock("../../lib/auth/auth", () => ({
   authClient: { linkSocial: vi.fn(), signIn: { social: vi.fn() }, deleteUser: vi.fn() },
 }));
 vi.mock("../../lib/auth/sso-flow", () => ({
-  runSsoFlow: vi.fn(async (begin) => begin(true, (url: string) => `popup:${url}`)),
+  runSessionSsoFlow: vi.fn(async (begin) => begin(true, (url: string) => `popup:${url}`)),
 }));
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -86,7 +83,10 @@ it("uses the shared desktop flow for linking", async () => {
   await render();
   await click("Link SSO");
   const failed = `${window.location.origin}${window.location.pathname}?sso-link=oidc`;
-  expect(runSsoFlow).toHaveBeenCalledWith(expect.any(Function), [window.location.href, failed]);
+  expect(runSessionSsoFlow).toHaveBeenCalledWith(expect.any(Function), [
+    window.location.href,
+    failed,
+  ]);
   expect(authClient.linkSocial).toHaveBeenCalledWith(
     expect.objectContaining({
       provider: "oidc",
@@ -117,7 +117,7 @@ it("uses the shared desktop flow for account-bound deletion reauthentication", a
   await render();
   await click("Delete");
   await click("Sign in again");
-  expect(runSsoFlow).toHaveBeenCalledWith(expect.any(Function), [window.location.href]);
+  expect(runSessionSsoFlow).toHaveBeenCalledWith(expect.any(Function), [window.location.href]);
   expect(authClient.signIn.social).toHaveBeenCalledWith(
     expect.objectContaining({
       disableRedirect: true,
@@ -160,15 +160,15 @@ it("refreshes an expired proof before submitting and offers reauthentication", a
   expect(host.textContent).toContain("Sign in again");
 });
 it("keeps account SSO actions available for retry", async () => {
-  vi.mocked(runSsoFlow).mockReturnValue(new Promise(() => undefined));
+  vi.mocked(runSessionSsoFlow).mockReturnValue(new Promise(() => undefined));
   await render();
   await click("Link SSO");
   await click("Link SSO");
-  expect(runSsoFlow).toHaveBeenCalledTimes(2);
+  expect(runSessionSsoFlow).toHaveBeenCalledTimes(2);
   await click("Delete");
   await click("Sign in again");
   await click("Sign in again");
-  expect(runSsoFlow).toHaveBeenCalledTimes(4);
+  expect(runSessionSsoFlow).toHaveBeenCalledTimes(4);
 });
 
 it("requires a nonempty code and allows it after the proof expires", async () => {
@@ -246,7 +246,9 @@ it("keeps sign-in from starting SSO by itself once deletion is asked, even if th
 });
 
 it("links the selected dedicated provider through the authenticated desktop flow", async () => {
-  vi.mocked(runSsoFlow).mockImplementation(async (begin) => begin(true, (url) => `popup:${url}`));
+  vi.mocked(runSessionSsoFlow).mockImplementation(async (begin) =>
+    begin(true, (url) => `popup:${url}`),
+  );
   await act(async () => root.render(<LinkSsoRow provider={{ id: "google", name: "Google" }} />));
   await click("Link Google");
   expect(authClient.linkSocial).toHaveBeenCalledWith(

@@ -1,7 +1,7 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import type { ExpirableWaitStatus } from "@rakazo/core";
-import { ACTIVE_RUN_STATUSES, stuckWorkExpiredNonce, stuckWorkStatusMessage } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, stuckWorkStatusMessage } from "@rakazo/core";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { TransactionConflictError, withTransactionRetry } from "../database/transaction-retry.js";
@@ -41,7 +41,9 @@ export async function expireStuckRun(
   tx: Prisma.TransactionClient,
   input: ExpireStuckRunInput,
 ): Promise<ExpireStuckRunResult | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+  // Serialize thread writers without blocking a page action referencing this thread
+  // while it waits for the routine claimed by the expiring tick.
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
   const current = await tx.run.findUnique({
     where: { id: input.runId },
     select: { status: true, updatedAt: true, spaceId: true, botId: true },
@@ -116,12 +118,12 @@ export async function expireStuckRun(
 
   const text = stuckWorkStatusMessage(input.status);
   const blocks: MessageBlock[] = [{ kind: "meta", text }];
+  // This notice belongs to the transcript even when the cancelled run is hidden.
   const message = await createThreadMessageInTransaction(tx, {
     threadId: run.threadId,
     role: "system",
     blocks,
     botId: run.botId,
-    clientNonce: stuckWorkExpiredNonce(input.runId),
     markUnread: true,
   });
   await appendEventInTransaction(tx, {
@@ -194,9 +196,10 @@ export async function endTakeoverWaits(
 }
 
 /**
- * Whether the person the run asked has taken this bot's screen. Any lease of theirs still on the
- * row counts, even an expired one or one mid-release: they may still be finishing the step the run
- * waits on, so it is not cancelled under them. Locks the computer row, so a concurrent takeover
+ * Whether the person the run asked has taken the screen the run works on: in a member's private
+ * chat, their own computer's. Any lease of theirs still on the row counts, even an expired one or
+ * one mid-release: they may still be finishing the step the run waits on, so it is not cancelled
+ * under them. Locks the computer row, so a concurrent takeover
  * grant either lands first and is seen here, or waits for this cancel.
  */
 async function userHasTakeoverScreen(
@@ -217,7 +220,12 @@ async function userHasTakeoverScreen(
       c."userId" AS "computerUserId"
     FROM runs r
     JOIN bots b ON b.id = r."botId"
-    JOIN computers c ON c.id = b."computerId"
+    JOIN threads t ON t.id = r."threadId"
+    LEFT JOIN messages sm ON sm.id = r."sourceMessageId" AND t."helperBotId" IS NOT NULL
+    LEFT JOIN threads st ON st.id = sm."threadId"
+    LEFT JOIN computers m ON b."conversationMode" = 'private' AND m.scope = 'member'
+      AND m."memberBotId" = b.id AND m."userId" = COALESCE(t."memberUserId", st."memberUserId")
+    JOIN computers c ON c.id = COALESCE(m.id, b."computerId")
     WHERE r.id = ${runId}
     FOR UPDATE OF c`;
   // Only the person the run asked counts: another member on the screen is not doing its step.

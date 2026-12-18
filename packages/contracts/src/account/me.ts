@@ -10,6 +10,8 @@ import { SpaceSchema } from "../spaces/space.js";
 import { ThreadSnapshotSchema } from "../threads/thread.js";
 import { AccountChatPreferencesSchema, AvatarStyleSchema } from "./preferences.js";
 
+export * from "./signup-survey.js";
+
 export const MeSchema = z.object({
   meetingsEnabled: z.boolean().optional(),
   /** The public origin outside services post webhooks to, when the deployment publishes one. */
@@ -31,11 +33,26 @@ export const MeSchema = z.object({
   spaceId: Id,
   /** Deprecated: app accounts never have server administrator privileges. Always false. */
   isDeploymentOwner: z.boolean(),
-  /** Listed in RAKAZO_ADMIN_EMAILS with a verified email: reviews plugins, adds stdio MCP servers, grants access. */
+  /** Self-hosted server access for the current account only. */
+  serverAdminSetup: z
+    .discriminatedUnion("role", [
+      z.object({ role: z.literal("admin") }),
+      z.object({ role: z.literal("verify") }),
+      z.object({
+        role: z.enum(["member", "unconfigured"]),
+        needsVerification: z.boolean(),
+        standalone: z.boolean(),
+      }),
+    ])
+    .optional(),
   isAdmin: z.boolean().default(false),
   needsModel: z.boolean(),
+  classicModelPicker: z.boolean().optional(),
+  starterCredits: z.boolean().optional(),
   defaultProvider: z.string().nullable(),
   defaultModel: z.string().nullable(),
+  /** The member's own connection the default model runs on. Absent from older servers. */
+  defaultCredentialId: z.string().nullable().optional(),
   /** Provider the active default runs on with the server's own credentials, without a key. */
   hostCredentialProvider: z.string().nullable(),
   /** Kind of those credentials, e.g. "AWS IAM"; set with hostCredentialProvider. */
@@ -45,6 +62,8 @@ export const MeSchema = z.object({
   sandboxProvider: z.string(),
   /** Whether Settings may choose where computers run. Absent from older servers. */
   computerSettingsEnabled: z.boolean().optional(),
+  /** Whether a bot can be shared as a template: this server has admins to review it. */
+  templateSharingEnabled: z.boolean().optional(),
   /** Whether this account can add stdio MCP servers here. Absent from older servers. */
   mcpStdioEnabled: z.boolean().default(false),
   avatarStyle: AvatarStyleSchema,
@@ -65,32 +84,16 @@ export const MeSchema = z.object({
   billingEnabled: z.boolean(),
   /** True until a user of a billing deployment answers or skips the signup survey. Absent from older servers. */
   needsSignupSurvey: z.boolean().optional(),
+  /** True when the user is in the walkthrough variant of the onboarding-walkthrough A/B test. */
+  onboardingWalkthrough: z.boolean().optional(),
   /** The wallet bots can spend from, when this deployment offers one. Absent from older servers. */
   paymentWalletProvider: z.object({ id: z.string(), name: z.string() }).nullable().optional(),
+  /** When this account was created; used to skip product changelog items older than signup. */
+  accountCreatedAt: z.string().optional(),
+  /** Product changelog entry ids this user has dismissed. Absent from older servers. */
+  dismissedChangelogIds: z.array(z.string()).optional(),
 });
 export type Me = z.infer<typeof MeSchema>;
-
-export const SIGNUP_SURVEY_USES = ["personal", "work", "both"] as const;
-export const SIGNUP_SURVEY_TEAM_SIZES = ["1", "2-10", "11-50", "51-200", "201+"] as const;
-
-/** Team sizes as shown: en dashes for ranges, and the open-ended bucket as "200+". */
-export function signupSurveyTeamSizeLabel(size: (typeof SIGNUP_SURVEY_TEAM_SIZES)[number]): string {
-  return size === "201+" ? "200+" : size.replace("-", "–");
-}
-
-/** Every answer is optional; an empty survey records that the user skipped it. */
-export const SignupSurveySchema = z.object({
-  reason: z.string().trim().max(2000).optional(),
-  use: z.enum(SIGNUP_SURVEY_USES).optional(),
-  /** Only kept when the survey asks it; see signupSurveyAsksTeamSize. */
-  teamSize: z.enum(SIGNUP_SURVEY_TEAM_SIZES).optional(),
-  source: z.string().trim().max(500).optional(),
-});
-export type SignupSurvey = z.infer<typeof SignupSurveySchema>;
-
-export function signupSurveyAsksTeamSize(use: SignupSurvey["use"]): boolean {
-  return use === "work" || use === "both";
-}
 
 export const AppBootstrapSchema = z.object({
   me: MeSchema,

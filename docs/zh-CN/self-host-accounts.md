@@ -15,11 +15,29 @@ SIGNUP_ALLOWLIST=you@example.com,@company.com
 
 服务器配置属于操作者环境。应用账号不能修改注册策略、服务器集成凭据或部署更新，也不能读取部署安全日志。
 
-这里没有应用管理员角色、首个用户特权或 `ADMINS` 列表。工作区拥有者只能管理自己的工作区。
+第一个注册的账号没有任何特殊权限。管理员分两种，都不能修改服务器配置：
 
-`RAKAZO_ADMIN_EMAILS` 用逗号分隔指定账号，用于审核插件提交、添加 stdio MCP 服务器（见[工具与集成](./self-host-integrations.md)），以及在出售模型额度的部署上通过 `/admin/access` 发放免费额度。邮箱验证后账号才生效。该列表不授予其他权限。
+- **服务器管理员**是 `RAKAZO_ADMIN_EMAILS` 中用逗号分隔列出的账号，邮箱验证后才生效。他们审核插件提交、添加 stdio MCP 服务器（见[工具与集成](./self-host-integrations.md)）、为所有人选择模型（见[模型](./self-host-models.md#所有人的默认模型)），并在出售模型额度的部署上通过 `/admin/access` 发放免费额度。除此之外没有其他权限。
+- **组织管理员**管理自己组织的成员（见[设置团队](#设置团队)）。他们对服务器和其他组织没有任何权限。
 
 免费额度指定一个邮箱，最多提供 $1,000 模型额度、最多 12 个月的自带密钥免费使用，或两者兼有。拥有该已验证邮箱对应组织的用户，无论在发放前后注册，都会在下次打开应用时收到额度。额度在领取前可以撤销。
+
+## 设置团队
+
+一个团队共用一个组织。组织中的每个人都有自己的私人 Space，并共享自己选择的 Space。
+
+1. **让队友能够注册。** 邀请不会绕过注册策略。保持 `SIGNUPS_ENABLED=true`，并在 `SIGNUP_ALLOWLIST` 中列出团队的邮箱或域名，或者通过 [SSO](#openid-connect-sso) 或 [SCIM](#目录供应scim) 供应账号。
+2. **给每个人一个模型。** 没有自己模型的队友使用[部署默认模型](./self-host-models.md#部署默认模型)，费用记在操作者的密钥上。每个人仍然可以连接自己的模型。
+3. **邀请他们加入组织。** 在 **Settings → Organization → Members** 中输入邮箱并选择 **Invite**。受邀者用该邮箱登录并选择 **Join**。没有配置[邮件](#验证与找回密码邮件)时不会发送任何内容：在待处理的邀请上选择 **Copy invite link**，自己发给对方。邀请 7 天后过期。
+4. **共享 Space。** 在 Space 的 **Settings** 中，**Invite** 会列出可直接添加的组织成员。见 [Share a space](../spaces.md#share-a-space)。
+
+拥有者和管理员可以邀请成员、修改角色和移除成员；拥有者不能被移除。被移除成员的 Space 如果没有其他人使用，会转给执行移除的人。
+
+默认情况下，SSO 和 SCIM 只创建账号，你需要另行邀请用户加入组织。自托管服务器没有席位或计费，除非你[自行设置](../self-host-billing.md)。
+
+如果设置了 `AUTH_ENROLLMENT_ORGANIZATION_ID`，符合条件且邮箱已验证的用户首次登录并创建个人工作区时，可以直接成为指定组织的正式成员。仅通过 SCIM 创建账号不会授予成员资格。
+
+启用前，请先在身份提供商处限制访问权限，并设置组织允许的邮箱域名。只有在你希望所有符合条件的用户都加入同一团队时才启用此功能。如果同时配置了 OIDC 和 SCIM，满足其中任一来源的条件即可。详见[自动加入组织的配置说明（英文）](../self-host-accounts.md#enroll-new-accounts-in-one-organization)。
 
 ## 邮箱验证与登录验证码
 
@@ -78,11 +96,20 @@ EMAIL_EMULATOR=true
 
 `NODE_ENV=production` 时模拟器被强制禁用，且要求 API 绑定回环地址。在 `NODE_ENV=development` 中，禁用缓存后可从 `http://127.0.0.1:3100/api/dev/emails` 查看捕获邮件；API 只记录投递元数据，不记录重置令牌。测试、预发布和生产环境不会注册收件箱路由。
 
-Rakazo 还可以发送带退订链接的产品邮件：新账号首次登录后的欢迎邮件、开启计费推荐时的推荐邮件，以及配置计费后在套餐开始后发送的提醒。本仓库不包含这些邮件的文案，因此只有在你提供对应文案（并配置上述任一提供商）时，每封邮件才会发送。
+Rakazo 还可以发送带退订链接的产品邮件：新账号首次登录后的欢迎邮件、开启计费推荐时的推荐邮件，以及配置计费后在套餐开始后发送的提醒（连接模型、导入智能体）。本仓库不包含这些邮件的文案，因此只有在你提供对应文案（并配置上述任一提供商）时，每封邮件才会发送。
 
-文案是一个文件夹，每封邮件一个 `<email>.json` 文件（`welcome`、`referral`、`model-connection`、`agent-import`），把每种应用语言映射到该邮件各个键的字符串。每个字符串必须恰好使用 `packages/auth/src/email-copy/email-keys.ts` 为该键列出的 `{placeholders}`。只有当文件的英文（`en`）为每个键都提供了有效字符串时，该邮件才会发送；其他语言缺失或无效的字符串会回退到该英文。启动时，API 和 worker 会记录每封被关闭的邮件及原因。
+文案是一个文件夹，每封邮件一个 `<email>.json` 文件（`welcome`、`referral`、`model-connection`、`model-credit`、`agent-import`）。每个文件把一种应用语言（`en`、`de`、`pt-BR`……）映射到该邮件按键组织的字符串：
 
-应用从 `EMAIL_COPY_DIR`（镜像中为 `/app/email-copy`）读取该文件夹，因此请为 `api` 和 `worker` 服务挂载它，或把 `EMAIL_COPY_DIR` 指向它。`node packages/auth/scripts/check-email-copy.ts <dir>` 会检查一个文件夹。
+```json
+{
+  "en": { "subject": "...", "body": "... {weeks} ..." },
+  "de": { "subject": "...", "body": "... {weeks} ..." }
+}
+```
+
+每个键都必须存在，每个字符串必须恰好使用 `packages/auth/src/email-copy/email-keys.ts` 为该键列出的 `{placeholders}`。只有当文件的英文（`en`）为每个键都提供了有效字符串时，该邮件才会发送；其他语言缺失或无效的字符串会回退到该英文。启动时，API 和 worker 会记录每封被关闭的邮件及原因。
+
+应用从 `EMAIL_COPY_DIR`（镜像中为 `/app/email-copy`）读取该文件夹，因此请为 `api` 和 `worker` 服务挂载它，或把 `EMAIL_COPY_DIR` 指向它。提醒邮件由 worker 发送，因此请给它与 API 相同的邮件设置（Compose 文件已经这样做）。`node packages/auth/scripts/check-email-copy.ts <dir>` 会检查一个文件夹，任何会导致邮件无法发送或回退的问题都会使检查失败。
 
 ## 密码策略
 
@@ -100,6 +127,7 @@ SSO 兼容自托管或托管的 OpenID Connect 提供商。相关设置留空时
 
 ```env
 OIDC_ISSUER=https://identity.example.com
+OIDC_DISCOVERY_URL=
 OIDC_CLIENT_ID=replace-with-client-id
 OIDC_CLIENT_SECRET=replace-with-client-secret
 OIDC_NAME=SSO
@@ -111,6 +139,8 @@ OIDC_AUTHORIZATION_PARAMS=
 ```
 
 Issuer 必须是 HTTPS，并与发现文档中的 issuer 完全一致。Rakazo 加载 `<issuer>/.well-known/openid-configuration`，用发现 JWKS 校验 ID token 的 issuer、audience 和 nonce，并使用带 PKCE 的授权码流程。额外 scope 可以用空格或逗号分隔；`openid email profile` 总是会请求。`OIDC_NAME` 是按钮标签，默认为 “SSO”。密钥只在 API 上保留；Compose 会清除 worker 的 OIDC 凭据。能力端点只暴露标签、发现可用性和已启用的登录方式。
+
+`OIDC_DISCOVERY_URL` 覆盖 Rakazo 加载的发现文档，用于把按客户端分发的公钥发布在非标准路径的提供商。它必须是 HTTPS，且该文档仍须把 `OIDC_ISSUER` 作为 issuer 上报，因此上面的 ID token 绑定规则不变。
 
 在提供商处注册这个回调 URI（使用公开的 `BETTER_AUTH_URL` origin）：
 

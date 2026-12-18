@@ -11,7 +11,7 @@ import { Button } from "@rakazo/ui-web";
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
-import { rpc } from "../../../lib/query/rpc";
+import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import { useImportStatusText } from "./import-status";
 
 /** Where a setup item is finished: model connections, MCP servers, or the routine itself. */
@@ -32,6 +32,7 @@ export function ImportSetupCard({
 }) {
   const { t } = useLingui();
   const text = useImportStatusText();
+  const rpc = useSpaceRpc();
   const [state, setState] = useState<AgentImportSetupState | null>(null);
   const retired = isRetiredImportSetup(block);
 
@@ -48,7 +49,7 @@ export function ImportSetupCard({
     return () => {
       current = false;
     };
-  }, [botId, block, retired]);
+  }, [rpc, botId, block, retired]);
 
   if (retired) return null;
   // Rows that cannot be checked keep the full list.

@@ -27,3 +27,9 @@ export function cutReplyAtLimitPrompt(cut: string): string {
 export const SILENT_ALLOWED_TOOL_CONTINUATION_PROMPT = automated(
   "Your last turn ended right after a tool result, without a reply. Continue the original task from the latest tool result. If you need information or a decision from the user, ask them instead of guessing, even if you were told to stay silent. Otherwise, if you were instructed to stay silent when there is nothing to report, follow that instruction for the entire final assistant reply; if not, use any remaining tools needed, then give the user the final answer.",
 );
+// Sent once a run has made all the tool calls it may; its next reply is the result it hands back.
+export const WRAP_UP_PROMPT = automated(
+  "You have used all the tool calls this task allows. Do not call more tools. Reply now with your result: what you found or did, and what is still unfinished.",
+);
+export const WRAP_UP_SKIPPED_TOOL_RESULT =
+  "Not run: this task has used all its tool calls. Reply with your result instead.";

@@ -1,9 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
 import type { PeerConversation } from "@rakazo/core";
-import { displayName, loadPeerHistory, newestPageCards, peerConversations } from "@rakazo/core";
+import {
+  botNameColor,
+  displayName,
+  loadPeerHistory,
+  newestPageCards,
+  peerConversations,
+  productTextLines,
+} from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
-import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef } from "react";
 import type { ScrollViewInstance } from "react-native";
@@ -28,7 +34,7 @@ import { isInlineImageBlock } from "../lib/messages/inline-image";
 import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/native";
 import { NewestPageCards, PageCard } from "../lib/pages/page-card";
 import { useChatOnScreen } from "../lib/pages/page-card-detail";
-import { queryClient, rpcQuery } from "../lib/query/query";
+import { queryClient, rpcQuery, taggedQueryKey } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 /** View-only bot-to-bot exchange, opened from a Messaged / Message from chip in a bot's chat. */
@@ -48,17 +54,15 @@ export default function PeerChat() {
     botColor?: string;
     peerBotColor?: string;
   }>();
+  const botTint = botNameColor(params.botColor, tokens);
+  const peerTint = botNameColor(params.peerBotColor, tokens);
   const botId = params.botId ?? "";
   const peerBotId = params.peerBotId ?? "";
   const botName = displayName(params.botName, t`Bot`);
   const pageRead = (before?: number) =>
     rpcQuery("threads/messages", { botId, before, includePeerRuns: true });
   const historyRead = {
-    queryKey: [...pageRead().queryKey, "peer", peerBotId] as unknown as DataTag<
-      QueryKey,
-      PeerConversation | null,
-      Error
-    >,
+    queryKey: taggedQueryKey<PeerConversation | null>([...pageRead().queryKey, "peer", peerBotId]),
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const messages = await loadPeerHistory({
         signal,
@@ -115,17 +119,11 @@ export default function PeerChat() {
           headerLeft: () => <SheetCloseButton onPress={() => router.back()} />,
           headerTitle: () => (
             <View style={styles.pill}>
-              <Text
-                numberOfLines={1}
-                style={[styles.name, { color: params.botColor ?? tokens.foreground }]}
-              >
+              <Text numberOfLines={1} style={[styles.name, { color: botTint }]}>
                 {botName}
               </Text>
               <Text style={styles.muted}>⇄</Text>
-              <Text
-                numberOfLines={1}
-                style={[styles.name, { color: params.peerBotColor ?? tokens.foreground }]}
-              >
+              <Text numberOfLines={1} style={[styles.name, { color: peerTint }]}>
                 {peerName}
               </Text>
             </View>
@@ -164,7 +162,6 @@ export default function PeerChat() {
           chat.messages.map((item, index) => {
             const sent = item.direction === "sent";
             const hasInlineImages = item.blocks?.some(isInlineImageBlock);
-            const bubbleStyle = [styles.bubble, sent && styles.sentBubble];
             return (
               <View
                 key={`${item.messageId}-${index}`}
@@ -172,15 +169,15 @@ export default function PeerChat() {
                   styles.message,
                   item.blocks?.some((block) => block.kind === "page") && { width: "85%" },
                   sent ? styles.sent : styles.received,
-                  hasInlineImages ? { gap: 8 } : bubbleStyle,
+                  hasInlineImages ? { gap: 8 } : styles.bubble,
                 ]}
               >
-                <View style={hasInlineImages ? bubbleStyle : undefined}>
+                <View style={hasInlineImages ? styles.bubble : undefined}>
                   <Text
                     style={[
                       styles.speaker,
                       {
-                        color: (sent ? params.botColor : params.peerBotColor) ?? tokens.foreground,
+                        color: sent ? botTint : peerTint,
                       },
                     ]}
                     numberOfLines={1}
@@ -200,6 +197,12 @@ export default function PeerChat() {
                     );
                   if (block.kind === "chart")
                     return <Text key={index} style={styles.muted}>{`[chart: ${block.name}]`}</Text>;
+                  if (block.kind === "products")
+                    return (
+                      <Text key={index} style={styles.muted}>
+                        {productTextLines(block).join("\n")}
+                      </Text>
+                    );
                   if (block.kind !== "file" && block.kind !== "image") return null;
                   if (isInlineImageBlock(block))
                     return (
@@ -224,7 +227,7 @@ export default function PeerChat() {
                       />
                     );
                   return (
-                    <View key={index} style={hasInlineImages ? bubbleStyle : undefined}>
+                    <View key={index} style={hasInlineImages ? styles.bubble : undefined}>
                       <NativeActionButton
                         label={block.name}
                         prominence="plain"
@@ -279,7 +282,6 @@ function createStyles() {
     },
     sent: { alignSelf: "flex-end" },
     received: { alignSelf: "flex-start" },
-    sentBubble: { backgroundColor: tokens.accent },
     speaker: { color: tokens.mutedForeground, ...typeScale.footnote, marginBottom: 4 },
   });
 }
