@@ -18,6 +18,7 @@ it.each([
   "local decision wrong code",
   "local decision cancel",
   "local decision misheard",
+  "local decision correction",
 ])("handles Live microphone input on %s", async (end) => {
   vi.stubGlobal("window", { location: new URL("https://example.test") });
   const grant = deferred<MediaStream>();
@@ -116,9 +117,20 @@ it.each([
       receive({ type: "approval", action: { id: "first", control: "Open" } });
       const code = onApproval.mock.calls[0]![0].spokenCode;
       expect(code).toBeGreaterThanOrEqual(10);
+      expect(code).toBeLessThanOrEqual(99);
       speak();
       if (end.endsWith("replaced"))
         receive({ type: "approval", action: { id: "second", control: "Save" } });
+      if (end.endsWith("correction")) {
+        const text = "No, open Notes instead.";
+        recognition.resolve(text);
+        await flush();
+        expect(send.mock.calls.map(([data]) => JSON.parse(data))).toEqual([
+          { type: "text", text, turn: expect.any(Number) },
+        ]);
+        client.close();
+        return;
+      }
       const cancel = end.endsWith("cancel");
       recognition.resolve(
         end.endsWith("misheard")

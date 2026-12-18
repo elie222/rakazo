@@ -135,7 +135,8 @@ export function createPointController(host: PointHost) {
   let liveLaunch = false;
   let confirming = false;
   let shareRequest = 0;
-  let guide: PickTarget | undefined;
+  let activeApp = "";
+  let guide: { rect: Rect; app: string; label: string } | undefined;
   let guideTimer: NodeJS.Timeout | undefined;
   let lookup: AbortController | undefined;
   let hover: HitOutcome | null = null;
@@ -170,6 +171,10 @@ export function createPointController(host: PointHost) {
         const clipped = clipTo(rect, display.bounds);
         return clipped ? globalToOverlay(display, clipped) : null;
       };
+      const clipGuide = (mark: NonNullable<typeof guide>) => {
+        const rect = local(mark.rect);
+        return rect ? [{ ...mark, rect }] : [];
+      };
       const described = (target: PickTarget) => {
         const rect = local(target.rect);
         const icon = iconFor(target);
@@ -190,9 +195,11 @@ export function createPointController(host: PointHost) {
       return {
         bot: picking || !bot ? bot : { ...bot, name: "" },
         hover: shown,
-        picks: (guide ? [guide] : picking || showSelection ? picks : []).flatMap(
-          (pick) => described(pick) ?? [],
-        ),
+        picks: guide
+          ? clipGuide(guide)
+          : picking || showSelection
+            ? picks.flatMap((pick) => described(pick) ?? [])
+            : [],
         below: !picking && !resumed && composerAbove,
         notice: picking && display.id === lastDisplayId ? notice : null,
         cursor:
@@ -451,7 +458,7 @@ export function createPointController(host: PointHost) {
     showSelection = !liveLaunch;
     heldAt = picks.length && !liveLaunch ? pointerAt : null;
     pointerAt = null;
-    if (!picks.length) overlays.close();
+    if (!picks.length && !liveLaunch) overlays.close();
     const win = host.panel();
     const display = anchorDisplay();
     if (!win || !display || host.targetUrl() !== host.panelUrl(win)) return close("cancelled");
@@ -468,7 +475,7 @@ export function createPointController(host: PointHost) {
       card = { ...at, ...size };
       win.setBounds(frameOf(card));
     }
-    if (picks.length) {
+    if (picks.length || liveLaunch) {
       overlays.hold();
       render();
     }
@@ -486,12 +493,10 @@ export function createPointController(host: PointHost) {
   }
 
   async function highlight(id: unknown, label: unknown, window?: unknown) {
-    const pick = picks[0];
     if (
       id !== sessionId ||
       phase !== "composing" ||
-      picks.length !== 1 ||
-      !pick ||
+      !sharing ||
       typeof label !== "string" ||
       label.length > 160 ||
       !backend?.highlight
@@ -506,19 +511,21 @@ export function createPointController(host: PointHost) {
       window.length > 4096
     )
       return;
-    const pid = sharing?.target.pid ?? Number(pick.windowKey.split(":")[0]);
+    const pid = sharing.target.pid;
     if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
-    if (sharing?.target.pid !== pid || host.locked()) return;
+    if (host.locked()) return;
     lookup = new AbortController();
-    const signal = AbortSignal.any([
-      lookup.signal,
-      sharing.controller.signal,
-      deadlineSignal(1500),
-    ]);
+    const signal = AbortSignal.any([lookup.signal, sharing.target.signal, deadlineSignal(1500)]);
     const rect = await bestEffort("point.highlight", backend.highlight(pid, label, signal, window));
-    if (!rect || signal.aborted || host.locked() || phase !== "composing" || picks[0] !== pick)
+    if (
+      !rect ||
+      signal.aborted ||
+      host.locked() ||
+      phase !== "composing" ||
+      sharing?.target.pid !== pid
+    )
       return;
-    guide = { ...pick, rect, source: { ...pick.source, label } };
+    guide = { rect, app: activeApp, label };
     render();
     guideTimer = setTimeout(() => {
       clearGuide();
@@ -766,7 +773,7 @@ export function createPointController(host: PointHost) {
         false,
       );
       const controller = new AbortController();
-      let activeApp = pick?.source.app ?? "";
+      activeApp = pick?.source.app ?? "";
       let currentWindow = new AbortController();
       const target: LiveWindowTarget = {
         appId: pick?.windowKey.split(":")[1] ?? "",

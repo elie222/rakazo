@@ -242,6 +242,7 @@ public static class RakazoPoint {
       if (op == "hit") Hit(reply, Convert.ToInt32(request["x"]), Convert.ToInt32(request["y"]), ownPid);
       else if (op == "highlight") Highlight(reply, Convert.ToInt32(request["pid"]), Convert.ToString(request["label"]), Convert.ToString(request["window"]), ownPid);
       else if (op == "windows") ListWindows(reply, request, ownPid);
+      else if (op == "openMaps") OpenMaps(reply, request, ownPid);
       else if (op == "switchApp") SwitchApp(reply, Convert.ToString(request["name"]), ownPid);
       else if (op == "front") Front(reply, ownPid);
       else if (op == "restore") Restore(reply);
@@ -327,7 +328,38 @@ public static class RakazoPoint {
     }
   }
 
-  static void SwitchApp(Dictionary<string, object> reply, string name, int ownPid) {
+  static void OpenMaps(Dictionary<string, object> reply, Dictionary<string, object> request, int ownPid) {
+    reply["status"] = "none";
+    string url = "https://www.google.com/maps";
+    object route;
+    if (request.TryGetValue("route", out route)) {
+      var points = route as Dictionary<string, object>;
+      if (points == null) return;
+      string origin = points["origin"] as string, destination = points["destination"] as string;
+      if (string.IsNullOrWhiteSpace(origin) || string.IsNullOrWhiteSpace(destination) ||
+          origin.Length > 120 || destination.Length > 120) return;
+      url += "/dir/?api=1&origin=" + Uri.EscapeDataString(origin) + "&destination=" + Uri.EscapeDataString(destination);
+    }
+    foreach (var folder in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData }) {
+      string root = Environment.GetFolderPath(folder);
+      if (string.IsNullOrEmpty(root)) continue;
+      string chrome = System.IO.Path.Combine(root, @"Google\Chrome\Application\chrome.exe");
+      if (!System.IO.File.Exists(chrome)) continue;
+      if (Locked()) return;
+      using (Process.Start(new ProcessStartInfo(chrome, url) { UseShellExecute = false })) {
+        var timer = Stopwatch.StartNew();
+        do {
+          if (Locked()) return;
+          SwitchApp(reply, "chrome", ownPid, chrome);
+          if (reply.ContainsKey("pid")) return;
+          System.Threading.Thread.Sleep(50);
+        } while (timer.ElapsedMilliseconds < 2000);
+      }
+      return;
+    }
+  }
+
+  static void SwitchApp(Dictionary<string, object> reply, string name, int ownPid, string path = null) {
     reply["status"] = "none";
     IntPtr target = IntPtr.Zero;
     uint selected = 0;
@@ -338,6 +370,7 @@ public static class RakazoPoint {
       Dictionary<string, object> info;
       try { info = WindowInfo(pair.Key, pid, pair.Value); }
       catch (ArgumentException) { continue; }
+      if (path != null && !string.Equals((string)info["path"], path, StringComparison.OrdinalIgnoreCase)) continue;
       if (!string.Equals((string)info["app"], name, StringComparison.OrdinalIgnoreCase) &&
           !string.Equals((string)info["appId"], name, StringComparison.OrdinalIgnoreCase)) continue;
       if (selected != 0) return;

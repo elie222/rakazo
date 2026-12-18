@@ -369,7 +369,12 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         .trim()
         .toLowerCase()
         .replace(/[.!?]+$/, "");
-      if (prompt?.spokenCode || answer === "cancel action" || /^allow \d+$/.test(answer)) {
+      if (prompt && prompt !== approval) return;
+      if (
+        answer === "cancel action" ||
+        /^allow \d+$/.test(answer) ||
+        (prompt?.spokenCode && /^(?:allow\b|cancel$|yes$|no$|(?:a low|allah)\b|\d+$)/.test(answer))
+      ) {
         if (prompt?.spokenCode && prompt === approval && !playingSources.size) {
           if (answer === "cancel action") decide(prompt.id, false);
           if (answer === `allow ${prompt.spokenCode}`) decide(prompt.id, true);
@@ -515,8 +520,11 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         utterance?.reset();
         approval = msg.action;
         if (approval && transcribe && navigator.language?.startsWith("en")) {
-          const spokenCode = 10 + (crypto.getRandomValues(new Uint16Array(1))[0]! % 90);
-          approval = { ...approval, spokenCode };
+          const byte = new Uint8Array(1);
+          do {
+            crypto.getRandomValues(byte);
+          } while (byte[0]! < 10 || byte[0]! > 99);
+          approval = { ...approval, spokenCode: byte[0]! };
         }
         options.onApproval?.(approval);
         return;

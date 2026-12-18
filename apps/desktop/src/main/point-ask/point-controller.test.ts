@@ -231,7 +231,7 @@ describe("Point and Ask controller", () => {
   it.each(["own", "none"] as const)(
     "starts Live without sharing a window on %s",
     async (status) => {
-      const { point, backend } = setup({ mac: true });
+      const { point, backend, frames } = setup({ mac: true });
       point.setBots([], null, "me");
       Object.assign(backend, { focusedApp: async () => ({ status }) });
       await point.activate(false, "pointer");
@@ -243,6 +243,8 @@ describe("Point and Ask controller", () => {
       const signal = new AbortController().signal;
       await target.session?.(signal, "Notes");
       expect(target).toMatchObject({ pid: 4123, appId: "example.notes" });
+      await point.highlight(state.session, "New", "8");
+      expect(frames.at(-1)?.picks).toMatchObject([{ app: "Notes", label: "New" }]);
       point.close("closed");
       expect(target.signal.aborted).toBe(true);
     },
