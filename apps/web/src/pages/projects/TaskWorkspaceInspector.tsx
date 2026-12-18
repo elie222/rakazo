@@ -1,15 +1,17 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { DevCandidateFile, DevFeedbackSide, DevTaskDetail } from "@rakazo/contracts";
+import type {
+  DevCandidateFile,
+  DevFeedbackSide,
+  DevPlanRevision,
+  DevTaskDetail,
+} from "@rakazo/contracts";
 import {
   Badge,
   Button,
   Empty,
   EmptyHeader,
   EmptyTitle,
-  Field,
-  FieldGroup,
-  FieldLabel,
-  Input,
+  FormActions,
   SectionHeading,
   Tabs,
   TabsContent,
@@ -18,8 +20,8 @@ import {
   Textarea,
   toast,
 } from "@rakazo/ui-web";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  CheckCircle2,
   Download,
   FileDiff,
   ListChecks,
@@ -33,12 +35,28 @@ import { useEffect, useMemo, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Notice } from "../../components/Notice";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
+import {
+  applyApprovedPlanToTaskDetail,
+  approvedCurrentPlan,
+  hasActiveGrant,
+  planApprovalKey,
+  useRetryKeyPool,
+} from "./inspector-helpers";
+import { useProjectLabels } from "./project-labels";
+import { TaskPlanTab } from "./TaskPlanTab";
 
 interface DiffDisplayLine {
   side: DevFeedbackSide;
   lineNumber: number;
   text: string;
   raw: string;
+}
+
+interface FeedbackDraft {
+  candidateId: string;
+  path: string;
+  line: DiffDisplayLine;
+  comment: string;
 }
 
 function parseDiffDisplayLines(patch: string): DiffDisplayLine[] {
@@ -73,14 +91,23 @@ function parseDiffDisplayLines(patch: string): DiffDisplayLine[] {
 
 export function TaskWorkspaceInspector({
   task,
+  activeOnNarrow = true,
+  className = "flex w-[400px] xl:w-[460px]",
   onTaskUpdated,
+  onThreadUpdated,
+  onShowChat,
 }: {
   task: DevTaskDetail;
+  activeOnNarrow?: boolean;
+  className?: string;
   onTaskUpdated: () => void;
+  onThreadUpdated: () => void;
+  onShowChat: () => void;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const [confirmReset, setConfirmReset] = useState(false);
+  const recoveryKeys = useRetryKeyPool();
 
   const reconcile = useSave({
     save: async (_: undefined, client) => {
@@ -93,11 +120,14 @@ export function TaskWorkspaceInspector({
 
   const recover = useSave({
     save: async (action: "capture_drift" | "reset_to_base" | "clear_interruption", client) => {
+      const slot = `${task.id}:${task.version}:${task.workspaceGeneration}:${action}`;
+      const operationKey = recoveryKeys.obtain(slot, `recover:${action}`);
       await client.devWorkspace.workspace.recover({
         taskId: task.id,
         action,
-        operationKey: `recover:${action}:${Date.now()}`,
+        operationKey,
       });
+      recoveryKeys.release(slot);
       onTaskUpdated();
     },
     stale: [queries.devWorkspace.tasks.get.key(), queries.devWorkspace.tasks.list.key()],
@@ -108,21 +138,39 @@ export function TaskWorkspaceInspector({
   return (
     <aside
       aria-label={t`Task workspace`}
-      className="flex min-h-0 w-[440px] shrink-0 flex-col bg-background xl:w-[500px]"
+      data-pane="review"
+      data-pane-active={activeOnNarrow ? "true" : "false"}
+      className={`${className} min-h-0 shrink-0 flex-col bg-background`}
     >
       {task.reconciliation.driftDetected || task.reconciliation.interrupted ? (
         <div className="space-y-2 border-b border-border p-3">
           <Notice tone="warning">
-            {task.reconciliation.interrupted ? (
-              <Trans>Previous workspace operation was interrupted</Trans>
-            ) : (
-              <Trans>Workspace files diverged from the saved candidate</Trans>
-            )}
-            {task.reconciliation.interruptionReason
-              ? ` (${task.reconciliation.interruptionReason})`
-              : ""}
+            <span>
+              {task.reconciliation.interrupted ? (
+                <Trans>Previous workspace operation was interrupted</Trans>
+              ) : (
+                <Trans>Workspace files diverged from the saved candidate</Trans>
+              )}
+            </span>
+            {task.reconciliation.interruptionReason ? (
+              <span className="mt-1 block text-caption text-muted-foreground">
+                {task.reconciliation.interruptionReason}
+              </span>
+            ) : null}
           </Notice>
-          <div className="flex flex-wrap gap-2">
+          <FormActions
+            destructive={
+              <Button
+                size="sm"
+                variant="destructive-secondary"
+                disabled={recover.pending}
+                onClick={() => setConfirmReset(true)}
+              >
+                <RotateCcw className="size-3.5" data-icon="inline-start" />
+                <Trans>Reset to base</Trans>
+              </Button>
+            }
+          >
             {task.reconciliation.driftDetected ? (
               <Button
                 size="sm"
@@ -143,16 +191,7 @@ export function TaskWorkspaceInspector({
                 <Trans>Clear interruption</Trans>
               </Button>
             ) : null}
-            <Button
-              size="sm"
-              variant="destructive-secondary"
-              disabled={recover.pending}
-              onClick={() => setConfirmReset(true)}
-            >
-              <RotateCcw className="size-3.5" data-icon="inline-start" />
-              <Trans>Reset to base</Trans>
-            </Button>
-          </div>
+          </FormActions>
         </div>
       ) : null}
 
@@ -184,11 +223,20 @@ export function TaskWorkspaceInspector({
         </div>
 
         <TabsContent value="plan" className="min-h-0 flex-1 overflow-y-auto p-4">
-          <PlanTab task={task} onTaskUpdated={onTaskUpdated} />
+          <TaskPlanTab
+            task={task}
+            onTaskUpdated={onTaskUpdated}
+            onThreadUpdated={onThreadUpdated}
+            onShowChat={onShowChat}
+          />
         </TabsContent>
 
         <TabsContent value="changes" className="min-h-0 flex-1 overflow-y-auto p-4">
-          <DiffReviewTab task={task} onTaskUpdated={onTaskUpdated} />
+          <DiffReviewTab
+            task={task}
+            onTaskUpdated={onTaskUpdated}
+            onThreadUpdated={onThreadUpdated}
+          />
         </TabsContent>
 
         <TabsContent value="checks" className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -212,248 +260,25 @@ export function TaskWorkspaceInspector({
   );
 }
 
-function PlanTab({ task, onTaskUpdated }: { task: DevTaskDetail; onTaskUpdated: () => void }) {
-  const { t } = useLingui();
-  const queries = useSpaceQueries();
-  const latestPlan = task.plans[0] ?? null;
-  const [editing, setEditing] = useState(!latestPlan);
-  const [summary, setSummary] = useState(latestPlan?.summary ?? "");
-  const [stepsText, setStepsText] = useState(
-    latestPlan?.planSteps.map((step) => step.title).join("\n") ?? "",
-  );
-  const [scopeText, setScopeText] = useState(latestPlan?.writeScope.join("\n") ?? "");
-  const [checksText, setChecksText] = useState(
-    latestPlan?.namedChecks.join(", ") ??
-      task.project.checkCommands.map((check) => check.name).join(", "),
-  );
-
-  useEffect(() => {
-    setEditing(!latestPlan);
-    setSummary(latestPlan?.summary ?? "");
-    setStepsText(latestPlan?.planSteps.map((step) => step.title).join("\n") ?? "");
-    setScopeText(latestPlan?.writeScope.join("\n") ?? "");
-    setChecksText(
-      latestPlan?.namedChecks.join(", ") ??
-        task.project.checkCommands.map((check) => check.name).join(", "),
-    );
-  }, [task.id, latestPlan?.id, task.project.checkCommands]);
-
-  const savePlan = useSave({
-    save: async (
-      input: {
-        summary: string;
-        planSteps: Array<{ id: string; title: string }>;
-        writeScope: string[];
-        namedChecks: string[];
-      },
-      client,
-    ) => {
-      await client.devWorkspace.plans.save({
-        taskId: task.id,
-        ...input,
-      });
-      setEditing(false);
-      onTaskUpdated();
-    },
-    stale: [queries.devWorkspace.tasks.get.key(), queries.devWorkspace.tasks.list.key()],
-    onSaved: () => toast.success(t`Plan revision saved`),
-    failed: t`Could not save plan`,
-  });
-
-  const approvePlan = useSave({
-    save: async (_: undefined, client) => {
-      if (!latestPlan) return;
-      await client.devWorkspace.plans.approve({
-        taskId: task.id,
-        planVersion: latestPlan.version,
-        workspaceGeneration: task.workspaceGeneration,
-        operation: "workspace.write",
-        operationKey: `approve:v${latestPlan.version}:g${task.workspaceGeneration}:write`,
-      });
-      onTaskUpdated();
-    },
-    stale: [queries.devWorkspace.tasks.get.key(), queries.devWorkspace.tasks.list.key()],
-    onSaved: () => toast.success(t`Plan approved for workspace writes`),
-    failed: t`Could not approve plan`,
-  });
-
-  const isApproved = Boolean(
-    latestPlan &&
-      latestPlan.status === "approved" &&
-      task.approvedPlanVersion === latestPlan.version &&
-      task.approvedWorkspaceGeneration === task.workspaceGeneration,
-  );
-
-  if (editing || !latestPlan) {
-    return (
-      <form
-        className="space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const steps = stepsText
-            .split("\n")
-            .map((line) => line.trim())
-            .filter(Boolean)
-            .map((title, index) => ({ id: `step-${index + 1}`, title }));
-          const writeScope = scopeText
-            .split("\n")
-            .map((line) => line.trim())
-            .filter(Boolean);
-          const namedChecks = checksText
-            .split(",")
-            .map((entry) => entry.trim())
-            .filter(Boolean);
-          if (!summary.trim() || steps.length === 0) return;
-          savePlan.run({
-            summary: summary.trim(),
-            planSteps: steps,
-            writeScope,
-            namedChecks,
-          });
-        }}
-      >
-        <SectionHeading variant="title">
-          {latestPlan ? <Trans>Revise plan</Trans> : <Trans>Draft plan</Trans>}
-        </SectionHeading>
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="plan-summary">
-              <Trans>Summary</Trans>
-            </FieldLabel>
-            <Textarea
-              id="plan-summary"
-              rows={2}
-              value={summary}
-              onChange={(event) => setSummary(event.target.value)}
-              placeholder={t`What this task will change`}
-              required
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="plan-steps">
-              <Trans>Steps (one per line)</Trans>
-            </FieldLabel>
-            <Textarea
-              id="plan-steps"
-              rows={4}
-              value={stepsText}
-              onChange={(event) => setStepsText(event.target.value)}
-              placeholder={t`Update formatter\nAdd unit test`}
-              required
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="plan-scope">
-              <Trans>Allowed write paths (one per line)</Trans>
-            </FieldLabel>
-            <Textarea
-              id="plan-scope"
-              rows={2}
-              value={scopeText}
-              onChange={(event) => setScopeText(event.target.value)}
-              placeholder="src/"
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="plan-checks">
-              <Trans>Named checks (comma-separated)</Trans>
-            </FieldLabel>
-            <Input
-              id="plan-checks"
-              value={checksText}
-              onChange={(event) => setChecksText(event.target.value)}
-              placeholder={task.project.checkCommands.map((c) => c.name).join(", ")}
-            />
-          </Field>
-        </FieldGroup>
-        <div className="flex justify-end gap-2">
-          {latestPlan ? (
-            <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
-              <Trans>Cancel</Trans>
-            </Button>
-          ) : null}
-          <Button type="submit" disabled={savePlan.pending || !summary.trim() || !stepsText.trim()}>
-            <Trans>Save plan</Trans>
-          </Button>
-        </div>
-      </form>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <div className="flex flex-wrap items-baseline gap-2">
-            <SectionHeading variant="title">
-              <Trans>Plan v{latestPlan.version}</Trans>
-            </SectionHeading>
-            <span className="text-caption text-muted-foreground">
-              <Trans>gen {latestPlan.workspaceGeneration}</Trans>
-            </span>
-          </div>
-          <p className="mt-1 text-body-sm text-foreground">{latestPlan.summary}</p>
-        </div>
-        <Badge variant={isApproved ? "default" : "secondary"}>
-          {isApproved ? <Trans>Approved</Trans> : latestPlan.status}
-        </Badge>
-      </div>
-
-      <ol className="list-decimal space-y-1.5 ps-5 text-body-sm text-foreground">
-        {latestPlan.planSteps.map((step) => (
-          <li key={step.id}>{step.title}</li>
-        ))}
-      </ol>
-
-      <div className="space-y-1 rounded-xl border border-border bg-card p-3 text-caption">
-        <p className="font-medium text-foreground">
-          <Trans>Write scope</Trans>
-        </p>
-        <p className="font-mono text-muted-foreground">
-          {latestPlan.writeScope.length > 0
-            ? latestPlan.writeScope.join(", ")
-            : t`Read-only (no write paths)`}
-        </p>
-        {latestPlan.namedChecks.length > 0 ? (
-          <>
-            <p className="pt-1 font-medium text-foreground">
-              <Trans>Named checks</Trans>
-            </p>
-            <p className="text-muted-foreground">{latestPlan.namedChecks.join(", ")}</p>
-          </>
-        ) : null}
-      </div>
-
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="secondary" onClick={() => setEditing(true)}>
-          <Trans>Revise plan</Trans>
-        </Button>
-        {!isApproved ? (
-          <Button disabled={approvePlan.pending} onClick={() => approvePlan.run(undefined)}>
-            <CheckCircle2 className="size-4" data-icon="inline-start" />
-            <Trans>Approve plan v{latestPlan.version}</Trans>
-          </Button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
 function DiffReviewTab({
   task,
   onTaskUpdated,
+  onThreadUpdated,
 }: {
   task: DevTaskDetail;
   onTaskUpdated: () => void;
+  onThreadUpdated: () => void;
 }) {
   const { t } = useLingui();
+  const labels = useProjectLabels();
   const queries = useSpaceQueries();
   const candidate = task.activeCandidate;
+  const feedbackKeys = useRetryKeyPool();
+
   const [selectedPath, setSelectedPath] = useState<string | null>(
     candidate?.changedFiles[0]?.path ?? null,
   );
-  const [anchorLine, setAnchorLine] = useState<DiffDisplayLine | null>(null);
-  const [feedbackComment, setFeedbackComment] = useState("");
+  const [feedbackDraft, setFeedbackDraft] = useState<FeedbackDraft | null>(null);
 
   useEffect(() => {
     setSelectedPath((current) =>
@@ -461,8 +286,8 @@ function DiffReviewTab({
         ? current
         : (candidate?.changedFiles[0]?.path ?? null),
     );
-    setAnchorLine(null);
-    setFeedbackComment("");
+    setFeedbackDraft(null);
+    feedbackKeys.clear();
   }, [candidate?.id]);
 
   const activeFile: DevCandidateFile | null = useMemo(
@@ -474,9 +299,19 @@ function DiffReviewTab({
     [activeFile],
   );
 
+  const activeFeedbackDraft =
+    feedbackDraft &&
+    candidate &&
+    activeFile &&
+    feedbackDraft.candidateId === candidate.id &&
+    feedbackDraft.path === activeFile.path
+      ? feedbackDraft
+      : null;
+
   const submitFeedback = useSave({
     save: async (
       input: {
+        taskId: string;
         candidateId: string;
         path: string;
         side: DevFeedbackSide;
@@ -487,13 +322,16 @@ function DiffReviewTab({
       },
       client,
     ) => {
+      const slot = `${input.taskId}:${input.candidateId}:${input.path}:${input.side}:${input.lineStart}:${input.lineEnd}:${input.comment}`;
+      const clientNonce = feedbackKeys.obtain(slot, "feedback");
       await client.devWorkspace.feedback.submit({
-        taskId: task.id,
         ...input,
         sendToThread: true,
+        clientNonce,
       });
-      setAnchorLine(null);
-      setFeedbackComment("");
+      feedbackKeys.release(slot);
+      setFeedbackDraft(null);
+      onThreadUpdated();
       onTaskUpdated();
     },
     stale: [queries.devWorkspace.tasks.get.key()],
@@ -528,7 +366,7 @@ function DiffReviewTab({
           </EmptyTitle>
         </EmptyHeader>
         <p className="text-body-sm text-muted-foreground">
-          <Trans>Approve a plan and let the bot edit files to review exact patches here.</Trans>
+          <Trans>Approve a plan and let the bot edit files to review patches here.</Trans>
         </p>
       </Empty>
     );
@@ -537,11 +375,9 @@ function DiffReviewTab({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <SectionHeading variant="title">
-            <Trans>Candidate #{candidate.sequence}</Trans>
-          </SectionHeading>
-        </div>
+        <SectionHeading variant="title">
+          <Trans>Candidate #{candidate.sequence}</Trans>
+        </SectionHeading>
         <Button
           size="sm"
           variant="secondary"
@@ -560,8 +396,11 @@ function DiffReviewTab({
             size="sm"
             variant={file.path === selectedPath ? "secondary" : "ghost"}
             onClick={() => {
-              setSelectedPath(file.path);
-              setAnchorLine(null);
+              if (file.path !== selectedPath) {
+                setSelectedPath(file.path);
+                setFeedbackDraft(null);
+                feedbackKeys.clear();
+              }
             }}
           >
             <span className="font-mono text-caption">{file.path}</span>
@@ -574,72 +413,108 @@ function DiffReviewTab({
 
       {activeFile ? (
         <div className="overflow-x-auto rounded-xl border border-border bg-card font-mono text-caption">
-          {displayLines.map((line, index) => (
-            <button
-              key={`${line.side}-${line.lineNumber}-${index}`}
-              type="button"
-              onClick={() => setAnchorLine(line)}
-              className={`flex w-full items-start gap-2 px-2.5 py-0.5 text-start hover:bg-accent ${
-                anchorLine === line
-                  ? "bg-accent"
-                  : line.side === "add"
-                    ? "text-foreground"
-                    : line.side === "del"
-                      ? "text-muted-foreground line-through"
-                      : "text-muted-foreground"
-              }`}
-            >
-              <span className="w-8 shrink-0 select-none text-end text-faint-foreground">
-                {line.lineNumber}
-              </span>
-              <span className="whitespace-pre-wrap break-all">{line.raw}</span>
-            </button>
-          ))}
+          {displayLines.map((line, index) => {
+            const isAnchored =
+              activeFeedbackDraft?.line.side === line.side &&
+              activeFeedbackDraft?.line.lineNumber === line.lineNumber &&
+              activeFeedbackDraft?.line.raw === line.raw;
+            return (
+              <button
+                key={`${line.side}-${line.lineNumber}-${index}`}
+                type="button"
+                onClick={() => {
+                  if (isAnchored) return;
+                  feedbackKeys.clear();
+                  setFeedbackDraft({
+                    candidateId: candidate.id,
+                    path: activeFile.path,
+                    line,
+                    comment: "",
+                  });
+                }}
+                className={`flex w-full items-start gap-2 px-2.5 py-0.5 text-start hover:bg-accent ${
+                  isAnchored
+                    ? "bg-accent"
+                    : line.side === "add"
+                      ? "text-foreground"
+                      : line.side === "del"
+                        ? "text-muted-foreground line-through"
+                        : "text-muted-foreground"
+                }`}
+              >
+                <span className="w-8 shrink-0 select-none text-end text-faint-foreground">
+                  {line.lineNumber}
+                </span>
+                <span className="whitespace-pre-wrap break-all">{line.raw}</span>
+              </button>
+            );
+          })}
         </div>
       ) : null}
 
-      {anchorLine && activeFile ? (
+      {activeFeedbackDraft ? (
         <form
           className="space-y-2.5 rounded-xl border border-border bg-card p-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!feedbackComment.trim()) return;
+            const trimmedComment = activeFeedbackDraft.comment.trim();
+            if (!trimmedComment) return;
             submitFeedback.run({
-              candidateId: candidate.id,
-              path: activeFile.path,
-              side: anchorLine.side,
-              lineStart: anchorLine.lineNumber,
-              lineEnd: anchorLine.lineNumber,
-              selectedText: anchorLine.text || anchorLine.raw,
-              comment: feedbackComment.trim(),
+              taskId: task.id,
+              candidateId: activeFeedbackDraft.candidateId,
+              path: activeFeedbackDraft.path,
+              side: activeFeedbackDraft.line.side,
+              lineStart: activeFeedbackDraft.line.lineNumber,
+              lineEnd: activeFeedbackDraft.line.lineNumber,
+              selectedText: activeFeedbackDraft.line.text || activeFeedbackDraft.line.raw,
+              comment: trimmedComment,
             });
           }}
         >
           <div className="flex items-center gap-1.5 text-caption font-medium text-foreground">
             <MessageSquarePlus className="size-3.5" />
             <Trans>
-              Feedback on {activeFile.path}:L{anchorLine.lineNumber} ({anchorLine.side})
+              Feedback on {activeFeedbackDraft.path}, line {activeFeedbackDraft.line.lineNumber} (
+              {labels.feedbackSideLabel(activeFeedbackDraft.line.side)})
             </Trans>
           </div>
           <Textarea
             rows={2}
-            value={feedbackComment}
-            onChange={(event) => setFeedbackComment(event.target.value)}
+            aria-label={t`Line feedback comment`}
+            value={activeFeedbackDraft.comment}
+            onChange={(event) => {
+              const nextComment = event.target.value;
+              setFeedbackDraft((current) =>
+                current &&
+                current.candidateId === activeFeedbackDraft.candidateId &&
+                current.path === activeFeedbackDraft.path
+                  ? { ...current, comment: nextComment }
+                  : current,
+              );
+            }}
             placeholder={t`Request a change on this line...`}
             required
           />
-          <div className="flex justify-end gap-2">
-            <Button type="button" size="sm" variant="secondary" onClick={() => setAnchorLine(null)}>
+          <FormActions>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setFeedbackDraft(null);
+                feedbackKeys.clear();
+              }}
+            >
               <Trans>Cancel</Trans>
             </Button>
             <Button
               type="submit"
               size="sm"
-              disabled={submitFeedback.pending || !feedbackComment.trim()}
+              disabled={submitFeedback.pending || !activeFeedbackDraft.comment.trim()}
             >
               <Trans>Send feedback</Trans>
             </Button>
-          </div>
+          </FormActions>
         </form>
       ) : null}
 
@@ -654,7 +529,9 @@ function DiffReviewTab({
               className="rounded-lg border border-border bg-card p-2.5 text-body-sm"
             >
               <p className="font-mono text-caption text-muted-foreground">
-                {item.path}:L{item.lineStart} ({item.side})
+                <Trans>
+                  {item.path}, line {item.lineStart} ({labels.feedbackSideLabel(item.side)})
+                </Trans>
               </p>
               <p className="mt-1 text-foreground">{item.comment}</p>
             </div>
@@ -667,18 +544,65 @@ function DiffReviewTab({
 
 function ChecksTab({ task, onTaskUpdated }: { task: DevTaskDetail; onTaskUpdated: () => void }) {
   const { t } = useLingui();
+  const labels = useProjectLabels();
   const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
   const candidate = task.activeCandidate;
+  const checkKeys = useRetryKeyPool();
+
+  useEffect(() => {
+    checkKeys.clear();
+  }, [candidate?.id]);
+
+  const approvedPlan = approvedCurrentPlan(task);
+  const approvedCheckNames = new Set(approvedPlan?.namedChecks ?? []);
+  const hasCheckGrant = hasActiveGrant(task, approvedPlan, "workspace.check");
+
+  const approveChecks = useSave({
+    save: async (plan: DevPlanRevision, client) => {
+      const operationKey = planApprovalKey(
+        plan.version,
+        task.workspaceGeneration,
+        "workspace.check",
+      );
+      const approved = await client.devWorkspace.plans.approve({
+        taskId: task.id,
+        planVersion: plan.version,
+        workspaceGeneration: task.workspaceGeneration,
+        operation: "workspace.check",
+        operationKey,
+      });
+      const taskDetailKey = queries.devWorkspace.tasks.get.queryKey({
+        input: { taskId: task.id },
+      });
+      queryClient.setQueryData<DevTaskDetail>(taskDetailKey, (current) =>
+        applyApprovedPlanToTaskDetail(
+          current,
+          approved.plan,
+          approved.grant,
+          "workspace.check",
+          operationKey,
+        ),
+      );
+      onTaskUpdated();
+    },
+    stale: [queries.devWorkspace.tasks.get.key(), queries.devWorkspace.tasks.list.key()],
+    onSaved: () => toast.success(t`Named checks approved for this plan`),
+    failed: t`Could not approve checks`,
+  });
 
   const runCheck = useSave({
     save: async (checkName: string, client) => {
       if (!candidate) return;
+      const slot = `${task.id}:${candidate.id}:${checkName}`;
+      const operationKey = checkKeys.obtain(slot, `check:${candidate.id}:${checkName}`);
       await client.devWorkspace.checks.run({
         taskId: task.id,
         candidateId: candidate.id,
         checkName,
-        operationKey: `check:${candidate.id}:${checkName}:${Date.now()}`,
+        operationKey,
       });
+      checkKeys.release(slot);
       onTaskUpdated();
     },
     stale: [queries.devWorkspace.tasks.get.key(), queries.devWorkspace.tasks.list.key()],
@@ -697,30 +621,89 @@ function ChecksTab({ task, onTaskUpdated }: { task: DevTaskDetail; onTaskUpdated
           <Trans>No named checks are configured on this project.</Trans>
         </Notice>
       ) : (
-        <div className="space-y-2">
-          {task.project.checkCommands.map((check) => (
-            <div
-              key={check.name}
-              className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5"
-            >
-              <div className="min-w-0">
-                <p className="truncate text-body-sm font-medium text-foreground">{check.name}</p>
-                <p className="truncate font-mono text-caption text-muted-foreground">
-                  {[check.command, ...check.args].join(" ")}
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!candidate || runCheck.pending}
-                onClick={() => runCheck.run(check.name)}
-              >
-                <Play className="size-3.5" data-icon="inline-start" />
-                <Trans>Run</Trans>
-              </Button>
+        <>
+          {!approvedPlan ? (
+            <Notice tone="warning">
+              <Trans>
+                Approve a plan for generation {task.workspaceGeneration} that names the checks you
+                want to run.
+              </Trans>
+            </Notice>
+          ) : approvedPlan.namedChecks.length === 0 ? (
+            <Notice tone="warning">
+              <Trans>
+                Plan v{approvedPlan.version} names no checks. Revise the plan to include checks.
+              </Trans>
+            </Notice>
+          ) : !hasCheckGrant ? (
+            <div className="space-y-2">
+              <Notice tone="warning">
+                <Trans>
+                  Checks for plan v{approvedPlan.version} (generation {task.workspaceGeneration})
+                  may require explicit check approval before running.
+                </Trans>
+              </Notice>
+              <FormActions>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={approveChecks.pending}
+                  onClick={() => approveChecks.run(approvedPlan)}
+                >
+                  <ListChecks className="size-3.5" data-icon="inline-start" />
+                  <Trans>Approve checks</Trans>
+                </Button>
+              </FormActions>
             </div>
-          ))}
-        </div>
+          ) : (
+            <p className="text-caption text-muted-foreground">
+              <Trans>
+                Check approval active for plan v{approvedPlan.version} (generation{" "}
+                {task.workspaceGeneration}).
+              </Trans>
+            </p>
+          )}
+
+          <div className="space-y-2">
+            {task.project.checkCommands.map((check) => {
+              const excludedByApprovedPlan = Boolean(
+                approvedPlan && !approvedCheckNames.has(check.name),
+              );
+              return (
+                <div
+                  key={check.name}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-body-sm font-medium text-foreground">
+                        {check.name}
+                      </p>
+                      {excludedByApprovedPlan ? (
+                        <Badge variant="outline">
+                          <Trans>Not in approved plan</Trans>
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <p className="truncate font-mono text-caption text-muted-foreground">
+                      {[check.command, ...check.args].join(" ")}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!candidate || runCheck.pending || excludedByApprovedPlan}
+                    onClick={() => runCheck.run(check.name)}
+                  >
+                    <Play className="size-3.5" data-icon="inline-start" />
+                    <Trans>Run</Trans>
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </>
       )}
 
       {task.checks.length > 0 ? (
@@ -746,7 +729,7 @@ function ChecksTab({ task, onTaskUpdated }: { task: DevTaskDetail; onTaskUpdated
                       </Badge>
                     ) : null}
                     <Badge variant={receipt.status === "passed" ? "default" : "secondary"}>
-                      {receipt.status}
+                      {labels.checkStatusLabel(receipt.status)}
                     </Badge>
                   </div>
                 </div>
