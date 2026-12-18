@@ -526,7 +526,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "suggest_approval_rule",
     description:
-      "Offer the user one change to their approval rules: allow a tool or site without asking, always ask first, block it, or remove their rule. It only posts a card; nothing changes until they approve it. Use it only when the user asks to stop or start being asked about something, or never to do it; end with one short sentence asking them to look at the card.",
+      "Offer the user one change to their approval rules: allow a tool or site without asking, always ask first, block it, or remove their rule. It only posts a card; nothing changes until they approve it. Use it only when the user asks to stop or start being asked about something, or never to do it at all, not to choose research sources; end with one short sentence asking them to look at the card.",
     inputSchema: {
       type: "object",
       properties: {

@@ -552,7 +552,7 @@ export function userTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "suggest_approval_rule",
-      "When the user asks you to stop or start asking before an action, or never to use a tool or site again, offer that rule with suggest_approval_rule, not an instruction or memory; nothing changes until they approve its card.",
+      "When the user asks you to stop or start asking before an action, or never to use a tool or site again for any purpose, offer that rule with suggest_approval_rule, not an instruction or memory; nothing changes until they approve its card. Avoiding a research source is a work preference, not an access ban. Save standing source preferences in your instructions without extending them to other uses.",
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
