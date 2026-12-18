@@ -23,6 +23,7 @@ import {
   renameOrganization,
   revokeOrganizationMember,
   runAsSystem,
+  setMemberBudget,
   setOrganizationMemberRole,
   setOrganizationPolicy,
 } from "@rakazo/db";
@@ -181,6 +182,19 @@ export function organizationsRoutes(ctx: RouterContext) {
                 expiresAt: invitation.expiresAt.toISOString(),
               })),
             };
+          }),
+        ),
+        setBudget: authed.organizations.members.setBudget.handler(({ context, input }) =>
+          runAsSystem("set a member's organization credit budget", async () => {
+            await setMemberBudget(deps.prisma, {
+              organizationId: input.organizationId,
+              userId: context.actor.userId,
+              memberUserId: input.userId,
+              budgetCents: input.budgetCents,
+              recordAudit: recordAuditEventInTransaction,
+            });
+            void deps.events?.publishOrganizationChange?.(input.organizationId);
+            return { ok: true as const };
           }),
         ),
         setRole: authed.organizations.members.setRole.handler(({ context, input }) =>
