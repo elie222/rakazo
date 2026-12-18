@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { deferred } from "@rakazo/core/test-async";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -174,4 +175,21 @@ it("tells the server a sign-in the app gave up on was interrupted, not cancelled
 
   expect(onError).toHaveBeenCalledWith("Sign-in timed out");
   expect(models.cancelOAuth.mock.calls).toEqual([[{ loginId: "login", reason: "interrupted" }]]);
+});
+
+it("aborts a prior in-flight sign-in attempt when a new sign-in starts", async () => {
+  const first = deferred<{ mode: "auth-url"; loginId: string; verificationUri: string }>();
+  const second = deferred<{ mode: "auth-url"; loginId: string; verificationUri: string }>();
+  models.beginOAuth.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+  act(() => {
+    void latest.startSubscriptionSignIn({ provider: "subscription" });
+  });
+  const firstSignal = models.beginOAuth.mock.calls[0]?.[1]?.signal as AbortSignal | undefined;
+  expect(firstSignal?.aborted).toBe(false);
+
+  act(() => {
+    void latest.startSubscriptionSignIn({ provider: "subscription" });
+  });
+  expect(firstSignal?.aborted).toBe(true);
 });

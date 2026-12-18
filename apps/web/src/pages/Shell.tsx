@@ -173,6 +173,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshAgentSkills,
     messagingEnabled: messagingSurfaceEnabled,
     messagingProviders,
+    messagingIdentities,
     chatConnections,
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user));
@@ -253,6 +254,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const live = voiceStatus?.realtime && voiceStatus.ready;
   const pointAsk = usePointAsk({ bots, activeBotId: active?.id, navigate, me: bootstrapMe, live });
   const read = useChatRead({
+    snapshot: searchParams.get("m") ? null : snapshot,
     rpc,
     active,
     groupId,
@@ -268,8 +270,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshThreadRef,
     refreshGroupThreadRef,
     refreshActiveThread,
-    loadOlder,
-    loadingOlder,
+    paging,
     terminalRunReceipts,
   } = useThreadSync({
     rpc,
@@ -287,9 +288,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     searchParamsRef,
     refreshBots,
     notifyBrowserForEvent,
-    markBotReadIfVisible: read.markBotReadIfVisible,
-    markGroupReadOnReply: read.markGroupReadOnReply,
-    meId: userId,
   });
   const {
     editorProps: routineEditorProps,
@@ -298,6 +296,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     restoreRoutine,
     editRoutine,
     startRoutine,
+    runFromList,
     resetRoutineTarget,
     leaveRoutine,
     addSkillRoutine,
@@ -311,6 +310,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshThread,
     openGroup: (id) => navigate(`/app/g/${id}`),
     setPanel,
+    messagingIdentities,
     chatConnections,
     messagingProviders,
   });
@@ -501,7 +501,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     clearReadBoundary: read.clearReadBoundary,
     flushPendingBrowserNotifications,
   });
-  const { sending, sendError, stopRun } = composer;
+  const { stopping, sendError, stopRun } = composer;
   const { speakingMessageId, speakMessage, callHoldsSpeaker } = useReadAloud({
     active,
     snapshot,
@@ -520,6 +520,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     activeBotId,
     refreshThread,
     startRoutine,
+    runFromList,
     stopRun,
     setSendError: composer.setSendError,
   });
@@ -690,6 +691,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         roster={
           <SidebarRoster
             mini={sidebar.mini}
+            searching={Boolean(search.query.trim())}
             inbox={sidebar.inbox}
             setFilter={inbox.setFilter}
             sidebarGroups={sidebar.sidebarGroups}
@@ -753,6 +755,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       />
       <ChatColumn
         pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
+        cartThreadId={view.shownThreadId}
         onJumpToMessage={jumpToReplyMessage}
         drawerOpen={mobileSidebarOpen}
         covered={panelCoversChat}
@@ -817,10 +820,9 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             markedUnreadMessageId={read.markedUnreadMessageId}
             showToolActivity={showToolActivity}
             unreadAfterSeq={read.unreadAfterSeq}
-            loadingOlder={loadingOlder}
+            {...paging}
             userBubble={userBubble}
             onCallBack={onCallBack}
-            onLoadOlder={loadOlder}
             onOpenBot={openBot}
             onAnswer={composer.answerMessage}
             onReply={replyToMessage}
@@ -851,7 +853,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       <LazyIncomingCall
         {...voice}
         bots={!pointAsk && bootstrapMe?.phoneCallsEnabled ? bots : []}
-        transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
         onAnswered={(botId) => navigate(`/app/${botId}`)}
       />
       <ShellSidePanel
@@ -974,7 +975,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           teachBusy={teachBusy}
           hasControl={computerControls.hasControl}
           composerRunning={composerRunning}
-          sending={sending}
+          stopping={stopping}
           sendError={sendError}
           onStopTeaching={stopTeaching}
           onStopRun={() => void stopRun()}

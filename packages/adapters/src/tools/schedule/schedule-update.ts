@@ -93,6 +93,7 @@ export async function updateScheduleFromTool(
     prompt?: string;
     /** Changes to the stored prompt, in place of a whole new one. */
     promptEdits?: unknown;
+    sendToMessagingApp?: boolean;
     inChat?: boolean;
     active?: boolean;
     timezone?: string;
@@ -160,6 +161,7 @@ export async function updateScheduleFromTool(
     (input.name !== undefined ||
       input.prompt !== undefined ||
       editsPrompt ||
+      input.sendToMessagingApp !== undefined ||
       input.inChat !== undefined ||
       input.timezone !== undefined ||
       input.on !== undefined ||
@@ -202,6 +204,8 @@ export async function updateScheduleFromTool(
   );
   const retime =
     hasTiming || isScheduleValueProvided(input.schedule.startAt) || timezone !== existing.timezone;
+  const sendToMessagingApp =
+    input.sendToMessagingApp === existing.sendToMessagingApp ? undefined : input.sendToMessagingApp;
   const inChat = input.inChat === existing.inChat ? undefined : input.inChat;
   const existingWatch = parseRoutineWatch(existing.watch);
   let watch = existingWatch;
@@ -223,6 +227,7 @@ export async function updateScheduleFromTool(
     !edit.filters &&
     name === undefined &&
     prompt === undefined &&
+    sendToMessagingApp === undefined &&
     inChat === undefined &&
     input.active === undefined &&
     input.on === undefined &&
@@ -343,6 +348,7 @@ export async function updateScheduleFromTool(
       {
         name: existing.name,
         prompt: existing.prompt,
+        sendToMessagingApp: existing.sendToMessagingApp,
         inChat: existing.inChat,
         active: existing.active,
         ...describeRoutineTiming(existing),
@@ -352,6 +358,7 @@ export async function updateScheduleFromTool(
       {
         name: name ?? existing.name,
         prompt: prompt ?? existing.prompt,
+        sendToMessagingApp: sendToMessagingApp ?? existing.sendToMessagingApp,
         inChat: inChat ?? existing.inChat,
         active,
         ...timing,
@@ -420,6 +427,7 @@ export async function updateScheduleFromTool(
     data: {
       ...(name === undefined ? {} : { name }),
       ...(prompt === undefined ? {} : { prompt }),
+      ...(sendToMessagingApp === undefined ? {} : { sendToMessagingApp }),
       ...(inChat === undefined ? {} : { inChat }),
       ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
       ...(watchChanged && savedWatch ? { watch: savedWatch as Prisma.InputJsonValue } : {}),
@@ -457,6 +465,7 @@ export async function updateScheduleFromTool(
     ...existing,
     ...(name === undefined ? {} : { name }),
     ...(prompt === undefined ? {} : { prompt }),
+    ...(sendToMessagingApp === undefined ? {} : { sendToMessagingApp }),
     ...(inChat === undefined ? {} : { inChat }),
     ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
     ...(watchChanged ? { watch } : {}),

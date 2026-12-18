@@ -127,13 +127,17 @@ Keys**, create a key with **Apple Push Notifications service (APNs)** enabled fo
 and download its `.p8` file. Configure these server secrets through your deployment's
 normal environment/secret manager:
 
-| Setting                 | Value                                                                              |
-| ----------------------- | ---------------------------------------------------------------------------------- |
-| `APNS_VOIP_KEY_ID`      | `<APNS_KEY_ID>`                                                                    |
-| `APNS_VOIP_TEAM_ID`     | `<APPLE_TEAM_ID>`                                                                  |
-| `APNS_VOIP_PRIVATE_KEY` | Contents of the `.p8` file; literal `\n` escapes are accepted                      |
-| `APNS_VOIP_ENVIRONMENT` | `sandbox` for development signing, `production` for TestFlight/App Store (default) |
-| `APNS_VOIP_BUNDLE_ID`   | Your iOS bundle identifier; defaults to `com.rakazo.app`                           |
+| Setting                           | Value                                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `APNS_VOIP_KEY_ID`                | `<APNS_KEY_ID>`                                                                                                                            |
+| `APNS_VOIP_TEAM_ID`               | `<APPLE_TEAM_ID>`                                                                                                                          |
+| `APNS_VOIP_PRIVATE_KEY`           | Contents of the `.p8` file; literal `\n` escapes are accepted                                                                              |
+| `APNS_VOIP_ENVIRONMENT`           | `sandbox` for development signing, `production` for TestFlight/App Store (default)                                                         |
+| `APNS_VOIP_BUNDLE_ID`             | Your iOS bundle identifier; defaults to `com.rakazo.app`                                                                                   |
+| `APNS_VOIP_ADDITIONAL_BUNDLE_IDS` | Comma-separated additional bundle identifiers for call pushes. Defaults to `com.rakazo.exact`. An empty value disables additional bundles. |
+
+The APNs key must allow call pushes to each bundle you use. Sign the Exact iPhone build with
+an APNs-enabled provisioning profile. Its call push grant enables the VoIP background mode.
 
 Live Activities use the same APNs credentials for work-card updates. Self-hosters using the
 App Store build do not get Live Activities: sending updates requires APNs credentials authorized
@@ -157,6 +161,9 @@ second push that stops the ring. iOS stops ringing through the open app; a VoIP 
 again, so a backgrounded iPhone rings until the call expires. Declining from the lock screen uses the authenticated decline endpoint.
 Its session is kept in the device keychain with access after first unlock, on that device
 only, so a locked phone can reject the call; sign-out clears it and revokes delivery.
+With a live voice provider, answering on a locked iPhone starts the conversation without
+unlocking it, so the app's saved session and settings are also readable after the first
+unlock. Turn-based calls start once the app is open.
 Payloads contain only the call ID, bot ID/name, and expiry, never message content or credentials.
 
 Verify locked-screen delivery, answering, declining, token rotation, and multiple-device

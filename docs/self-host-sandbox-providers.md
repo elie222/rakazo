@@ -185,10 +185,12 @@ The API and worker talk to the Kubernetes API with their own service account (or
 | `KUBERNETES_SANDBOX_COMPUTER_IMAGE`                  | `ghcr.io/elie222/rakazo/computer:edge` | Pin a digest in production                                            |
 | `KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME`              | unset                                  | For example `kata` or `gvisor` for a VM or user-space kernel boundary |
 | `KUBERNETES_SANDBOX_CPU_LIMIT` / `_MEMORY_LIMIT`     | unset                                  | Container limits, such as `2` and `4Gi`                               |
+| `KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT`         | unset                                  | Files a pod may write, such as `8Gi`; see below                       |
 | `KUBERNETES_SANDBOX_POD_LABELS` / `_POD_ANNOTATIONS` | unset                                  | JSON objects of strings, merged into every pod                        |
 | `KUBERNETES_SANDBOX_READY_TIMEOUT_MS`                | `120000`                               | How long a new pod has to become ready                                |
 
-Each pod runs the image's own user (uid 1000) with no service account token and no service links,
+Each pod runs the image's own user (uid 1000; a custom image must name a non-root user by number)
+with no service account token and no service links,
 with all Linux capabilities dropped, privilege escalation off and the runtime's default seccomp
 profile, like a Docker computer (these apply to newly created pods; a pod that was already running
 keeps its old spec until it is stopped and recreated),
@@ -201,6 +203,11 @@ saved workspace is the persistence boundary, as with the remote providers. Kuber
 not bill while running, so `COMPUTER_MAX_ACTIVE_MS` does not apply to them;
 `COMPUTER_MAX_ACTIVE_UNBILLED_MS` caps them when set.
 
+Kubernetes evicts a pod that writes more than its storage limit, and files changed since the last
+save are lost. The home, temporary files and caches all count, except a mounted home. Rakazo warns
+the bot at 85% of the limit and you at 90%, whether the limit comes from this setting or from the
+namespace's `LimitRange`.
+
 ### Mounted home (optional)
 
 A bot can finish its reply while its computer is still saving a large workspace. Without a
@@ -211,7 +218,8 @@ If the computer writes directly to the server's workspace directory, those files
 saved. This is a **mounted home**: only `DATA_DIR/homes/<home key>` is mounted at `/home/rakazo`.
 Run checkpoints record a revision without exporting files or changing the computer to
 `suspending`, so they do not interrupt its screen. An intentional stop or idle shutdown still
-closes the screen.
+closes the screen. A stop closes the browsers and waits for the pod to finish, so a new pod
+never writes to the same home at the same time.
 
 This option applies to the local home store. With `OBJECT_STORAGE_BUCKET` configured, Rakazo
 ignores the home claim and continues copying workspaces. A mounted home retains the latest files;
@@ -569,14 +577,18 @@ the web UI. They require egress to the provider. For air-gapped hosts prefer
 `docker` with pre-loaded images, or `none`.
 
 A run starts its computer only when it first uses a computer tool. With idle sleep on,
-a computer suspends after `SANDBOX_IDLE_MS` idle. On providers that bill while running
-(E2B, Daytona, Boat, boxd, instabox, DigitalOcean, CreateOS, Railway, exe.dev), it also suspends after `COMPUTER_MAX_ACTIVE_MS`
-(default 2 hours) up in one stretch, even with background work or an open screen, unless
-a run is executing on it, a user is in control of its screen, or a coding agent CLI (Codex,
-Claude Code, OpenCode) wrote its session within the last `SANDBOX_IDLE_MS`. An agent waiting
-at its prompt writes nothing, so it does not hold the computer. `0` turns the cap off.
-That exception lifts only the uptime cap; idle suspension after `SANDBOX_IDLE_MS` still
-applies once nothing holds the computer.
+a computer suspends after `SANDBOX_IDLE_MS` idle. On providers that bill while running,
+`COMPUTER_MAX_ACTIVE_MS` limits passive viewing to two hours by default. Set it to
+`0` to disable that cap. Active runs, recent desktop input while in control, and
+coding agents writing session data can keep working past the cap. A coding agent
+waiting at a prompt stops counting as active after `SANDBOX_IDLE_MS`.
+
+Detected background commands get up to two hours from the latest foreground activity.
+`COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS` sets this window, bounded by a positive
+`COMPUTER_MAX_ACTIVE_MS`. Setting the background window to `0` removes the separate
+window and leaves the uptime cap in effect. A timed Keep awake selection allows
+1, 4, 8 or 24 hours of billed uptime. The organization's usage allowance still applies.
+
 Docker, Kubernetes and Incus computers are capped only when `COMPUTER_MAX_ACTIVE_UNBILLED_MS` is set
 (off by default; minimum 60000), with the same exceptions, so an abandoned background command
 cannot keep one running for days. Like every cap, it needs idle sleep on: `SANDBOX_IDLE_MS=0`
@@ -757,6 +769,10 @@ Stopping a computer pauses it with its memory. Rakazo's own idle sleep decides w
 sandboxes are created with DigitalOcean's idle pause off. New
 computers start at 4 vCPUs and 8 GB, or 16 vCPUs and 32 GB on an xlarge plan; DigitalOcean has
 no large size, so those start at standard. A command runs for at most 15 minutes.
+
+`DIGITALOCEAN_TOKEN` also turns on Action Gateway integrations and DigitalOcean models, but it
+never picks the computer provider: computers stay on `SANDBOX_PROVIDER`. See
+[Everything on DigitalOcean](./self-host.md#everything-on-digitalocean).
 
 ## Verify a provider change
 

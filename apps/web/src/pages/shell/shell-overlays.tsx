@@ -92,6 +92,13 @@ export function AppOverlays({
           activeBotId={activeBotId}
           onClose={() => setOverlay(null)}
           onOpenMcp={() => setOverlay({ kind: "mcp" })}
+          renderMcpForm={(catalog, onBack) => (
+            <McpServersOverlay
+              stdioEnabled={stdioEnabled}
+              onClose={() => setOverlay(null)}
+              startAdding={{ botId: activeBotId, catalog, onBack }}
+            />
+          )}
           onOpenMessaging={
             messagingEnabled
               ? () => setOverlay({ kind: "settings", section: "messaging", spaceId: null })
@@ -236,6 +243,7 @@ export function SettingsOverlays({
           onClearInitialModelProvider={() => setOverlay({ ...overlay, provider: null })}
           onSectionChange={(section) => setOverlay({ ...overlay, section, provider: null })}
           billingEnabled={bootstrapMe?.billingEnabled === true}
+          showServerAdmin={Boolean(bootstrapMe?.serverAdminSetup)}
           sandboxProvider={bootstrapMe?.sandboxProvider}
           computerSettingsEnabled={bootstrapMe?.computerSettingsEnabled === true}
           onSandboxProviderChange={(sandboxProvider) =>

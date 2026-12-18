@@ -1,3 +1,4 @@
+import type { AnalyticsScreen } from "@rakazo/contracts";
 import { carryPlanSelection } from "../../lib/billing/plan-selection";
 
 const SETTINGS_SECTIONS = [
@@ -8,6 +9,7 @@ const SETTINGS_SECTIONS = [
   "models",
   "memory",
   "voice",
+  "live",
   "confirmations",
   "vault",
   "messaging",
@@ -107,4 +109,13 @@ export function shellOverlaySearch(params: URLSearchParams): string {
   // The plan choice opens above the shell from its own link, so it survives the redirect too.
   carryPlanSelection(params, next);
   return searchString(next);
+}
+
+/** Map an open shell overlay to its allowlisted analytics screen name. */
+export function shellOverlayAnalyticsScreen(overlay: ShellOverlay): AnalyticsScreen | undefined {
+  if (!overlay) return undefined;
+  if (overlay.kind === "settings") {
+    return overlay.section === "computer" ? "computer" : "settings";
+  }
+  return overlay.kind;
 }

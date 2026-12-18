@@ -60,6 +60,9 @@ x-app-environment: &app-environment # Runtime
   USER_DEVICES_ENABLED:
   RAKAZO_MESSAGE_USER_MAX_CHARS:
   RAKAZO_BOT_MEMORY_MAX_KB:
+  RAKAZO_EMBEDDING_MODEL:
+  RAKAZO_EMBEDDING_BASE_URL:
+  RAKAZO_EMBEDDING_API_KEY:
   RAKAZO_MAX_PARALLEL_SUBAGENTS:
   TEACH_RECORDING_TTL_MS:
   STUCK_WORK_NOTIFY_AFTER_MS:
@@ -85,6 +88,7 @@ x-app-environment: &app-environment # Runtime
   APNS_VOIP_PRIVATE_KEY:
   APNS_VOIP_ENVIRONMENT:
   APNS_VOIP_BUNDLE_ID:
+  APNS_VOIP_ADDITIONAL_BUNDLE_IDS:
   # Secret storage
   SECRET_STORE: ${SECRET_STORE:-encrypted}
   INFISICAL_URL: ${INFISICAL_URL:-}
@@ -555,6 +559,9 @@ services:
     environment:
       DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
       DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
+      # Set by the updater and deploy script to the running release's migrations. No default: an
+      # empty value would hold back every deferred migration.
+      RAKAZO_DEPLOYED_MIGRATIONS:
     networks:
       - data
     depends_on:
@@ -636,6 +643,7 @@ services:
       SIGNUPS_ENABLED:
       RAKAZO_FIRST_ACCOUNT_SETUP:
       SIGNUP_ALLOWLIST:
+      BLOCK_DISPOSABLE_EMAILS:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
       RAKAZO_DESKTOP_STACK_TOKEN:
       RAKAZO_DESKTOP_PHONE_PAIRING:
@@ -643,6 +651,7 @@ services:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
+      STORE_BILLING_CONFIG:
       STRIPE_SECRET_KEY:
       STRIPE_WEBHOOK_SECRET:
       STRIPE_PRICE_ID:
@@ -804,6 +813,7 @@ services:
     image: ${TAILSCALE_IMAGE:-tailscale/tailscale:v1.94.2@sha256:95e528798bebe75f39b10e74e7051cf51188ee615934f232ba7ad06a3390ffa1}
     profiles: [tailscale-ingress]
     restart: unless-stopped
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     environment:

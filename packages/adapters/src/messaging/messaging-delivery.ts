@@ -162,6 +162,17 @@ export class MessagingDelivery extends MessagingOutboundQueue {
             : await this.recordTeamChatAsks(teamRun);
           if (lane) lanes.push(lane);
         }
+      } else if (run.trigger === "routine") {
+        if (
+          !options.progress &&
+          run.status === "completed" &&
+          run.routineReplyMessageId &&
+          run.routineReplyIdentityId &&
+          (await this.deps.prisma.$transaction((tx) => isLinkedChat(tx, run)))
+        ) {
+          const lane = await this.recordDirectRun(run, false, false, true);
+          if (lane) lanes.push(lane);
+        }
       } else if (run.trigger === "messaging") {
         const source = run.sourceMessage ? readMessageBlocks(run.sourceMessage) : undefined;
         const channelBlock = source?.blocks.find(
@@ -221,12 +232,13 @@ export class MessagingDelivery extends MessagingOutboundQueue {
             data: { messagingMirroredAt: new Date() },
           });
         }
-        // Recorded: the rows carry their own backups now. Only chat runs get a reply job.
+        // Recorded: the rows carry their own backups now.
         if (
           terminal &&
           (run.trigger === "messaging" ||
             run.trigger === "bot_message" ||
-            run.trigger === "helper_result")
+            run.trigger === "helper_result" ||
+            run.routineReplyMessageId)
         )
           await this.deps.jobs.cancel(messagingReplyJobKey(runId));
       }
@@ -250,6 +262,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       status: string;
       bot: { conversationMode: string };
       thread: { memberUserId: string | null };
+      threadId: string;
+      routineReplyMessageId?: string | null;
+      routineReplyIdentityId?: string | null;
     },
     progress: boolean,
     onlyAsks = false,
@@ -264,10 +279,17 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       where: { botId_userId: { botId: run.botId, userId: member ?? run.userId } },
     });
     if (!identity || identity.userId !== run.userId) return undefined;
+    if (run.routineReplyIdentityId && identity.id !== run.routineReplyIdentityId) return undefined;
     const platform = await this.resolvePlatform(identity.provider);
     if (unsolicited && platform?.capabilities.replyOnly) return undefined;
     const messages = await this.deps.prisma.message.findMany({
-      where: { runId: run.id, role: "bot" },
+      where: {
+        runId: run.id,
+        role: "bot",
+        ...(run.routineReplyMessageId
+          ? { id: run.routineReplyMessageId, threadId: run.threadId }
+          : {}),
+      },
       orderBy: { seq: "asc" },
     });
     const linkedPages = linkedPageIds(messages);
@@ -284,15 +306,16 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
       });
       const parts = body ? splitOutboundBody(platform?.outbound, body) : [];
+      const key = run.routineReplyMessageId ? `routine:${message.id}` : `msg:${message.id}`;
       return {
         parts: parts.map((part, index) => ({
-          idempotencyKey: index === 0 ? `msg:${message.id}` : `msg:${message.id}:${index + 1}`,
+          idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
           kind: "dm",
           identityId: identity.id,
           body: part,
           sourceMessageId: message.id,
         })),
-        files: (platform?.capabilities.files && !onlyAsks
+        files: (platform?.capabilities.files && !onlyAsks && !run.routineReplyMessageId
           ? extractArtifactIds(message.blocks)
           : []
         ).map((artifactId) => ({

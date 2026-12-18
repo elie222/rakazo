@@ -14,6 +14,7 @@ export function useSettingsSearch(
   labs: readonly LabFeature[],
   local: boolean,
   section: SettingsSection,
+  showServerAdmin: boolean,
 ) {
   const { t } = useLingui();
   const desktop = desktopBridge();
@@ -25,15 +26,7 @@ export function useSettingsSearch(
     switch (item.id) {
       case "general":
         add(t`Account`, t`Name`, t`Email`);
-        if (desktop?.pointAskSettings)
-          add(
-            t`Point and Ask`,
-            t`Point Ask`,
-            t`Keyboard shortcut`,
-            t`Live control`,
-            t`Menu bar`,
-            t`Tray`,
-          );
+        if (showServerAdmin) add(t`Server admin`, t`Set up admin`);
         add(t`Appearance`, t`Theme`, t`Dark mode`);
         add(t`Sidebar density`, t`Compact`, t`Comfortable`);
         if (desktop?.appIcon) add(t`App icon`);
@@ -92,13 +85,14 @@ export function useSettingsSearch(
     }
     const reveal = () => {
       const label = Array.from(body.querySelectorAll<HTMLElement>("[data-setting-label]")).find(
-        (element) => element.textContent?.trim() === jump.label,
+        (element) =>
+          element.dataset.settingLabel === jump.label || element.textContent?.trim() === jump.label,
       );
       const target = label?.closest<HTMLElement>('[data-slot="settings-row"],section');
       if (!target) return false;
       target.scrollIntoView?.({ block: "center" });
       target
-        .querySelector<HTMLElement>("button:not(:disabled),input:not(:disabled)")
+        .querySelector<HTMLElement>("button:not(:disabled),input:not(:disabled),a[href]")
         ?.focus({ preventScroll: true });
       setJump(null);
       return true;

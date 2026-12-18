@@ -165,7 +165,11 @@ export function ModelSettingsOverlay({
     if (open) setMoreModelsMounted(true);
   };
   const mainRole = useModelRole(me, scope, "main");
-  const firstConnection = isFirstModelConnection(scope, me?.needsModel, credentials.length);
+  const firstConnection = isFirstModelConnection(
+    scope,
+    me?.needsModel || me?.starterCredits,
+    credentials.length,
+  );
   const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
   const connectionIds = credentials.map((credential) => credential.id);
   const mainModelKey = mainChoice ? modelRoleChoiceKey(mainChoice) : undefined;
@@ -419,6 +423,11 @@ export function ModelSettingsOverlay({
       {error ? (
         <Notice tone="error" className="mb-4">
           {error}
+          {firstConnection && me?.starterCredits && !busy ? (
+            <Button variant="text" className="ml-2" onClick={handleClose}>
+              <Trans>Try with Rakazo credits</Trans>
+            </Button>
+          ) : null}
         </Notice>
       ) : null}
       {/* Edits made while a save is in flight would be replaced by what it saved. */}

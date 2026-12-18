@@ -26,8 +26,9 @@ import { removeFromSearchInbox } from "../search/search-inbox";
 import { useLeaveDeletedChat } from "../thread/use-leave-deleted-chat";
 import { notifyArchivedChatsChanged } from "./archived/archived-chats";
 import { chatRpc } from "./chat-rpc";
+import { writeInboxSwipe } from "./inbox-reads";
 import type { InboxChatKind, InboxRowAction } from "./inbox-swipe";
-import { chatTarget, createLatestQueue, unreadOverrideKey } from "./inbox-swipe";
+import { chatTarget, unreadOverrideKey } from "./inbox-swipe";
 import { confirmDeleteSection } from "./sections/confirm-delete-section";
 import { promptSectionName } from "./sections/section-name-prompt";
 
@@ -50,13 +51,8 @@ export function useInboxChatActions({
   const { t } = useLingui();
   const leaveDeletedChat = useLeaveDeletedChat();
   const beginDelete = useConfirmationGuard(confirmationActive);
-  const [unreadOverrides, setUnreadOverrides] = useState<ReadonlyMap<string, boolean>>(
-    () => new Map(),
-  );
   // Chats whose archive is in flight, by unreadOverrideKey; hidden until it settles.
   const [archiving, setArchiving] = useState<ReadonlySet<string>>(() => new Set());
-  // One path for the long-press sheet and the swipe actions.
-  const [sendReadState] = useState(() => createLatestQueue<boolean>());
   const [snoozeQueue] = useState(createSnoozeQueue);
   const updateChat = useCallback(
     async (
@@ -92,7 +88,7 @@ export function useInboxChatActions({
         // Queued changes belong to the session and the chat's own Space.
         const spaceId = chat.spaceId ?? selectedSpaceId();
         const session = currentSessionGeneration();
-        setUnreadOverrides((current) => new Map(current).set(key, action === "unread"));
+        const unread = action === "unread";
         if (action === "read") {
           void dismissThreadNotifications(
             kind === "group"
@@ -102,12 +98,10 @@ export function useInboxChatActions({
                 : { botId: chat.id },
           ).catch(() => undefined);
         }
-        await sendReadState(
-          key,
-          action === "unread",
-          async (unread) => {
+        try {
+          const saved = await writeInboxSwipe(key, unread, async () => {
             const context = await captureApiRequestContext();
-            if (context.sessionGeneration !== session) return;
+            if (context.sessionGeneration !== session) return false;
             const headers = { ...context.headers };
             if (spaceId) headers["x-rakazo-space-id"] = spaceId;
             else delete headers["x-rakazo-space-id"];
@@ -116,24 +110,14 @@ export function useInboxChatActions({
               chatTarget(kind, chat.id),
               { requestContext: { ...context, headers } },
             );
-            const mark = <T extends { id: string; unread: boolean }>(chats: T[]) =>
-              chats.map((item) => (item.id === chat.id ? { ...item, unread } : item));
-            if (kind === "bot") setBots(mark);
-            else setGroups(mark);
-            await loadBots();
-          },
-          // The override stays until the last queued change for this chat is done.
-          () =>
-            setUnreadOverrides((current) => {
-              const next = new Map(current);
-              next.delete(key);
-              return next;
-            }),
-        ).catch((err) => {
+            return session === currentSessionGeneration();
+          });
+          if (saved && session === currentSessionGeneration()) await loadBots();
+        } catch (err) {
           // A change from a session that has since ended is dropped quietly.
           if (session !== currentSessionGeneration()) return;
           Alert.alert(t`Could not update chat`, errorText(err, t`Try again.`));
-        });
+        }
         return;
       }
       // The row goes at the tap. A failure puts it back where it was; a success drops it here
@@ -216,7 +200,7 @@ export function useInboxChatActions({
         Alert.alert(t`Could not update chat`, errorText(err, t`Try again.`)),
       );
     },
-    [beginDelete, loadBots, leaveDeletedChat, sendReadState, t, updateChat],
+    [beginDelete, loadBots, leaveDeletedChat, t, updateChat],
   );
   const botAction = useCallback(
     (action: InboxRowAction, bot: MobileBot | SpaceBot) => void runRowAction("bot", bot, action),
@@ -364,7 +348,6 @@ export function useInboxChatActions({
     [loadBots, t],
   );
   return {
-    unreadOverrides,
     archiving,
     updateChat,
     runRowAction,

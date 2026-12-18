@@ -17,6 +17,8 @@ interface ComposeService {
   command?: unknown;
   user?: string;
   build?: unknown;
+  restart?: string;
+  logging?: { options?: Record<string, string> };
   stop_grace_period?: string;
   healthcheck?: { test?: string[] };
 }
@@ -72,6 +74,14 @@ describe("every self-hosted stack", () => {
       merge: true,
     }) as { services: Record<string, ComposeService> };
     return { file, services };
+  });
+
+  it.each(stacks)("caps the logs of each long-running service in $file", ({ services }) => {
+    const uncapped = Object.entries(services)
+      .filter(([, service]) => service.restart === "unless-stopped")
+      .filter(([, service]) => !service.logging?.options?.["max-size"])
+      .map(([name]) => name);
+    expect(uncapped).toEqual([]);
   });
 
   it.each(stacks)("gives the API time to drain before it is killed in $file", ({ services }) => {

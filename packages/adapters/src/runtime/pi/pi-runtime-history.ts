@@ -17,6 +17,7 @@ import {
   toolNotAvailableNote,
 } from "../context/history-replay.prompt.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
+import { turnCache } from "../context/turn-cache.js";
 import { readTurnTranscript } from "./pi-runtime-transcript.js";
 import { normalizeAgentToolName } from "./tools/pi-runtime-tool-names.js";
 
@@ -32,7 +33,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 6;
+export const HISTORY_FORMAT_VERSION = 7;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -389,6 +390,7 @@ export function toHistory(
             ...message,
             ...(message.role === "assistant" ? { usage: NO_USAGE } : {}),
             ...common,
+            ...(turn.cache && at === turn.messages.length - 1 ? { [turnCache]: turn.cache } : {}),
             ...(prompt && at === prompt.at ? { rakazoMessageId: prompt.id } : {}),
           }) as HistoryMessage,
       );

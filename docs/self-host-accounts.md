@@ -12,14 +12,35 @@ SIGNUP_ALLOWLIST=you@example.com,@company.com
 
 `SIGNUPS_ENABLED` and `SIGNUP_ALLOWLIST` come from the operator's environment on every start. An empty allowlist clears any old stored list; signup order never grants privileges.
 
-Server configuration belongs in the operator's environment. App accounts cannot change signup policy,
-server integration credentials, or deployment updates, and cannot read deployment security logs.
+Set `BLOCK_DISPOSABLE_EMAILS=true` and restart the API to reject new registrations on known disposable email domains. The default is off. Password, email code and social or OIDC signup use the same exact domain check, even when OIDC bypasses the allowlist. Existing users can still sign in. A blocked email code request returns the usual success response without sending mail.
 
-The first account to sign up gets no special rights. Two kinds of admin exist, and neither can
-change server configuration:
+The API checks a bundled snapshot offline. A domain must appear on at least two of [Disposable Email Domains](https://github.com/disposable-email-domains/disposable-email-domains) (CC0), [Disposable](https://github.com/disposable/disposable-email-domains) (MIT) and [FakeFilter](https://github.com/7c/fakefilter) (BSD-3-Clause). The [protected domains](../packages/core/src/account/email-domains.ts) for major mailbox providers and privacy relays are excluded during both refresh and signup. Other registration restrictions still apply. Every Monday, a workflow proposes changes in a pull request for review. Updates take effect when you deploy a version containing the new snapshot. To refresh it manually, run `node packages/core/scripts/update-disposable-domains.mjs` and review the changes for false positives before committing.
 
-- **Server admins** are the accounts named in `RAKAZO_ADMIN_EMAILS`, comma-separated, once their
-  email is verified. They review plugin submissions, add stdio MCP servers
+Only the server operator can change signup policy or grant server admin access. Organization roles and signup order never grant server privileges.
+
+## Server admin setup
+
+The first account gets no special rights. In **Settings → General**, look under **Account**.
+Choose **Set up admin** if the server has none, or **How to get access** if someone else
+already has access. The command is for the signed-in account. Only an operator with shell
+access to the API container can run it. Confirm the email belongs to the intended admin first.
+
+```sh
+node dist/cli/admin.js server-admin grant you@example.com
+node dist/cli/admin.js server-admin revoke you@example.com
+```
+
+Run only the command you need. The standalone Compose installation needs
+`sh /run/rakazo-secrets/start` before `node`, which the copy button includes automatically.
+Verify the account email before granting access. If email delivery is unavailable,
+see [Installations without email](#installations-without-email). Reload Settings after a change.
+
+The grant follows the account. An operator can also list verified email addresses in
+`RAKAZO_ADMIN_EMAILS`, separated by commas. Revoking a CLI grant leaves that list unchanged.
+To remove access granted both ways, revoke the grant and remove the address from the list,
+then recreate the API container with the updated environment.
+
+- **Server admins** can choose **Open admin** in General settings. They review plugin submissions, add stdio MCP servers
   ([integrations](self-host-integrations.md)), choose the model for everyone
   ([models](self-host-models.md#default-for-everyone)), and, on deployments that sell model
   credits, give free access at `/admin/access`. They can also manage
@@ -44,8 +65,9 @@ they choose.
 2. **Give everyone a model.** Teammates without a model of their own use the
    [deployment model](./self-host-models.md#deployment-model), billed to the operator's key. Each
    person can still connect their own.
-3. **Invite them to the organization.** In **Settings → Organization → Members**, enter an email
-   and choose **Invite**. The invitee signs in with that address and chooses **Join**. Without
+3. **Invite them to the organization.** In **Settings → Organization → Members**, paste up to 50 email
+   addresses separated by commas or line breaks and choose **Invite**. Check any addresses left
+   in the field before retrying. Search by name or email and filter by role or **Invited**. The invitee signs in with that address and chooses **Join**. Without
    [email](#verification-and-password-recovery-email), nothing is sent: choose **Copy invite link**
    on the pending invitation and send it yourself. Invitations expire after 7 days.
 4. **Share spaces.** In a space's **Settings**, **Invite** lists organization members to add

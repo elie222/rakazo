@@ -140,6 +140,8 @@ export function useSpaceQueries(): SpaceQueries {
  * cancelled.
  */
 export function useSave<Input = void, Saved = unknown>(options: {
+  /** Pin this action to the space that supplied its data, even outside a space provider. */
+  spaceId?: string | null;
   /** Keep credentials out of the pending and settled state exposed to the screen. */
   sensitive?: boolean;
   save: (input: Input, rpc: RpcClient) => Promise<Saved>;
@@ -155,7 +157,8 @@ export function useSave<Input = void, Saved = unknown>(options: {
 }) {
   const queryClient = useQueryClient();
   const userId = useQueryUserId();
-  const boundSpaceId = useBoundSpaceId();
+  const inheritedSpaceId = useBoundSpaceId();
+  const boundSpaceId = options.spaceId === undefined ? inheritedSpaceId : options.spaceId;
   const scopeNow = () => {
     const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
     return { spaceId, key: scopePath(userId, spaceId).join("\n") };

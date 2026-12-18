@@ -16,11 +16,10 @@ import { NativeActionButton } from "../native/native-action-button";
 import { ThreadCard } from "./ThreadCard";
 
 const styles = StyleSheet.create({
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  description: { ...typeScale.secondary, opacity: 0.75 },
+  actions: { alignItems: "center", gap: 4 },
   header: { alignItems: "center", flexDirection: "row", gap: 12 },
   headline: { flex: 1, gap: 2 },
-  summary: typeScale.caption,
+  summary: typeScale.secondary,
   title: typeScale.cardTitle,
 });
 
@@ -91,7 +90,7 @@ export function McpApprovalCard({
   }
 
   return (
-    <ThreadCard gap={8} accessibilityLabel={t`Connect MCP server ${ph({ name: block.name })}`}>
+    <ThreadCard gap={8} accessibilityLabel={t`${ph({ name: block.name })} connection`}>
       <View style={styles.header}>
         <PluginIcon
           name={block.name}
@@ -105,46 +104,35 @@ export function McpApprovalCard({
             onAccessibilityAction={onAccessibilityAction}
             style={[styles.title, { color: tokens.foreground }]}
           >
-            {t`Connect MCP server ${ph({ name: block.name })}`}
+            {block.name}
           </Text>
-          <Text style={[styles.summary, { color: tokens.mutedForeground }]} numberOfLines={2}>
-            {summary}
-          </Text>
+          <Text style={[styles.summary, { color: tokens.mutedForeground }]}>{summary}</Text>
         </View>
-      </View>
-      {status !== "pending" ? (
-        <Text
-          style={{
-            color: status === "connected" ? tokens.success : tokens.mutedForeground,
-            ...typeScale.secondary,
-          }}
-        >
-          {status === "connected"
-            ? t`Connected.`
-            : t`Dismissed. Reconnect anytime from MCP settings.`}
-        </Text>
-      ) : !readOnly ? (
-        <>
-          <Text style={[styles.description, { color: tokens.foreground }]}>
-            {block.needsOAuth
-              ? t`Sign in to let this bot use the server’s tools.`
-              : t`Approve this server to let your agent use its tools.`}
-          </Text>
+        {status === "connected" ? (
+          <Text style={{ color: tokens.success, ...typeScale.secondary }}>{t`Connected`}</Text>
+        ) : status === "pending" && !readOnly ? (
           <View style={styles.actions}>
             <NativeActionButton
-              label={block.needsOAuth ? t`Authorize` : t`Approve`}
+              label={t`Connect`}
               fill={false}
+              busy={answer.pending}
               disabled={answer.pending || (block.needsOAuth && !card)}
               onPress={() => submit("approve")}
             />
             <NativeActionButton
               label={t`Not now`}
+              fill={false}
               prominence="secondary"
               disabled={answer.pending}
               onPress={() => submit("dismiss")}
             />
           </View>
-        </>
+        ) : null}
+      </View>
+      {status === "dismissed" ? (
+        <Text
+          style={{ color: tokens.mutedForeground, ...typeScale.secondary }}
+        >{t`Dismissed. Reconnect anytime from MCP settings.`}</Text>
       ) : null}
     </ThreadCard>
   );

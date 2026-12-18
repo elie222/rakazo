@@ -1,7 +1,13 @@
 import { ORPCError } from "@orpc/server";
-import { voiceCatalogEntry, voiceProviderHasModelScopedVoices } from "@rakazo/adapters";
+import { VoiceAccountError } from "@rakazo/adapter-kit";
+import {
+  voiceCatalogEntry,
+  voiceConnectionName,
+  voiceProviderHasModelScopedVoices,
+} from "@rakazo/adapters";
 import type { Actor, SettingsScope, VoiceCredential } from "@rakazo/contracts";
 import {
+  findModelCredential,
   findVoicePreference,
   lockSpaceSettings,
   newestVoiceCredentialOrder,
@@ -49,6 +55,13 @@ export async function updateVoiceRealtimeModel(
   const index = models.findIndex((model) => model.id === input.realtimeModel);
   if (index < 0) {
     throw new ORPCError("BAD_REQUEST", { message: "This voice provider has no such call model." });
+  }
+  const modelProvider = models[index]?.modelProvider;
+  if (modelProvider && !(await findModelCredential(deps.prisma, actor, modelProvider))) {
+    throw new VoiceAccountError(
+      undefined,
+      `Connect ${voiceConnectionName(modelProvider)} in Models settings first.`,
+    );
   }
   return saveVoiceModel(
     deps,

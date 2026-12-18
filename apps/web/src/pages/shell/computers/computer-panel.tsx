@@ -5,6 +5,7 @@ import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { BotAvatar, Button } from "@rakazo/ui-web";
 import { HardDrive, Maximize2, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { ComputerRestartButton } from "../../../components/computers/ComputerRestartButton";
 import { ComputersUnavailableHint } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { screenFrames, screenIframeSandbox } from "../../../lib/computers/computer-screen";
@@ -29,6 +30,7 @@ type ComputerPanelProps = {
   onRecoveryDismissed: () => void;
   onOpenComputerSettings?: () => void;
   onOpen: () => void;
+  onComputerRestarted?: () => Promise<void>;
   cleaningUpDisk?: boolean;
   onCleanUpDisk?: () => void;
   onDismissDiskWarning?: () => void;
@@ -90,7 +92,13 @@ function ComputerPreview({
   onRecoveryDismissed,
   onOpenComputerSettings,
   onOpen,
+  onComputerRestarted,
 }: Omit<ComputerPanelProps, "cleaningUpDisk" | "onCleanUpDisk" | "onDismissDiskWarning">) {
+  const showRestartMenu =
+    Boolean(onComputerRestarted) &&
+    !computerScreenError &&
+    computer?.state === "running" &&
+    !computerOpen;
   // A clickable preview invites a boot that costs money, so an idle computer only wakes from its button.
   const idle =
     !computerOpen &&
@@ -129,10 +137,20 @@ function ComputerPreview({
     );
   }
   const canOpen = !computerScreenError && !showingRecoveryHint;
-  // The Open pill replaces the status text on hover; fade it so they never overlap.
-  const hideOnHover = canOpen
-    ? "transition-opacity group-hover:opacity-0 group-has-[:focus-visible]:opacity-0"
+  // Booting content carries its own control (force restart), so a full-preview overlay would block it.
+  const bootingPreview = !computerOpen && (booting || Boolean(computerBooting));
+  const fullPreviewOpen = canOpen && !bootingPreview;
+  // The Open pill replaces the status text on hover or while Open itself has keyboard focus;
+  // fade it so they never overlap, without hiding it for focus on the actions menu.
+  const hideOnHover = fullPreviewOpen
+    ? "transition-opacity group-hover:opacity-0 group-has-[[data-preview-open]:focus-visible]:opacity-0"
     : "";
+  // Errors can grow past the preview ratio so their stacked recovery actions stay visible.
+  const previewSizing = computerScreenError
+    ? "py-6"
+    : showingRecoveryHint
+      ? ""
+      : "aspect-[16/10] overflow-hidden";
   return (
     <div>
       <div
@@ -140,9 +158,7 @@ function ComputerPreview({
         data-state={
           computer?.state === "running" && !runsOnUserMachine(computer) ? "running" : undefined
         }
-        className={`group relative rounded-xl bg-muted/50 ${
-          showingRecoveryHint ? "" : "aspect-[16/10] overflow-hidden"
-        }`}
+        className={`group relative rounded-xl bg-muted/50 ${previewSizing}`}
       >
         {computerOpen ? (
           <div
@@ -190,7 +206,12 @@ function ComputerPreview({
           <button
             type="button"
             data-testid="computer-preview-open"
-            className="absolute inset-0 flex cursor-pointer items-center justify-center bg-overlay/40 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            data-preview-open=""
+            className={
+              fullPreviewOpen
+                ? "absolute inset-0 flex cursor-pointer items-center justify-center bg-overlay/40 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                : `absolute ${showRestartMenu ? "end-11" : "end-2"} top-2 cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring`
+            }
             aria-label={t`Open`}
             onClick={onOpen}
           >
@@ -199,6 +220,17 @@ function ComputerPreview({
               <Trans>Open</Trans>
             </span>
           </button>
+        ) : null}
+        {showRestartMenu && onComputerRestarted ? (
+          <div className="absolute end-2 top-2 z-10">
+            <ComputerRestartButton
+              botId={bot.id}
+              computer={computer}
+              onChanged={onComputerRestarted}
+              variant="menu"
+              className="bg-background/90 text-muted-foreground shadow-md ring-1 ring-foreground/10 hover:bg-background"
+            />
+          </div>
         ) : null}
       </div>
     </div>

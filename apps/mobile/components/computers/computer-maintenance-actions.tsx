@@ -1,5 +1,9 @@
+import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
+import type { AwakeHours } from "@rakazo/contracts";
 import { computerRepairAction, computerRepairBlocked } from "@rakazo/contracts";
+import { awakeChoices } from "@rakazo/i18n/computer-usage";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 import { Alert } from "react-native";
@@ -11,7 +15,10 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsRow } from "../settings/settings-group";
 
 /** The one repair a bot's computer offers, and only while that computer is broken. */
-export function useComputerMaintenanceRows(botId: string | undefined): ReactElement[] {
+export function useComputerMaintenanceRows(
+  botId: string | undefined,
+  canEdit: boolean,
+): ReactElement[] {
   const { t } = useLingui();
   // The bot's own Space, the one selected when its settings opened, whatever is selected later.
   const [spaceId] = useState(() => selectedSpaceId() ?? undefined);
@@ -43,11 +50,55 @@ export function useComputerMaintenanceRows(botId: string | undefined): ReactElem
     },
     stale: [statusRead.queryKey],
   });
+  const until = canEdit ? computer?.awakeUntil : undefined;
+  useTimeout(
+    () => {
+      void refetch();
+    },
+    until && Date.parse(until) > Date.now() ? Date.parse(until) - Date.now() : null,
+    until,
+  );
+  const change = useSave({
+    target: spaceId ? { scope: "space", spaceId } : undefined,
+    save: (
+      { computerId, hours, botId }: { computerId: string; hours: AwakeHours; botId: string },
+      send,
+    ) => send("computer/keepAwake", { botId, computerId, hours }),
+    stale: [statusRead.queryKey],
+    onFailed: () => Alert.alert(t`Could not change automatic sleep`),
+  });
   const error = repair.error ? errorText(repair.error, t`Could not update computer`) : null;
 
   // A status from an earlier visit is never repaired from: the computer may have recovered since.
   if (!status.isFetchedAfterMount) return [];
-  if (!botId || !computer || computer.botId !== botId || computer.state !== "error") return [];
+  if (!botId || !computer || computer.botId !== botId) return [];
+  const computerId = computer.computerId;
+  if (computerId && until !== undefined) {
+    const choices = awakeChoices(until);
+    return [
+      <MenuView
+        key="awake"
+        actions={choices.options.map((option) => ({
+          id: option.value,
+          title: option.label,
+          attributes: { disabled: change.pending },
+        }))}
+        onPressAction={({ nativeEvent }) => {
+          const option = choices.options.find((o) => o.value === nativeEvent.event);
+          if (option) change.run({ botId, computerId, hours: option.hours });
+        }}
+      >
+        <SettingsRow
+          title={choices.label}
+          detail={choices.detail}
+          value={choices.current}
+          chevron="down"
+          disabled={change.pending}
+        />
+      </MenuView>,
+    ];
+  }
+  if (computer.state !== "error") return [];
   // While the status is read again, it may no longer be broken.
   const busy = computerRepairBlocked(computer) || repair.pending || status.isFetching;
   const pending = repair.pending;
