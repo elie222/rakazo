@@ -17,9 +17,9 @@ import {
   invisibleField,
   NOT_FOUND,
   resolveBot,
-  spaceImageLoader,
+  unmanagedBotRefusal,
 } from "../tools/fleet-tools.js";
-import { resolveUpdateBotAvatar } from "./bot-avatar.js";
+import { resolveUpdateBotAvatar, spaceImageLoader } from "./bot-avatar.js";
 import { prepareOwnBotSettings } from "./own-bot-settings.js";
 import type { ChildBotSettings, UpdateBotPatch } from "./update-bot-patch.js";
 import {
@@ -98,6 +98,8 @@ export async function prepareChildBotUpdate(
   if ("error" in child) return child;
   if (!child.thread) return { error: NOT_FOUND };
   if (child.id === run.botId) return { error: "Change your own settings without bot_id." };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
   let color: string | undefined;
   if (argumentGiven(args.color)) {
     const avatar = await resolveUpdateBotAvatar({
@@ -168,9 +170,7 @@ export async function prepareChildBotUpdate(
     lines.push(`Voice: ${chosen?.label ?? "Default"}`);
   }
   if (settings.replyMode)
-    lines.push(
-      settings.replyMode === "messages" ? "Replies: only messages it sends" : "Replies: in chat",
-    );
+    lines.push(settings.replyMode === "messages" ? "Replies: short texts" : "Replies: in chat");
   if (settings.teamChatAmbientEnabled !== undefined)
     lines.push(
       settings.teamChatAmbientEnabled
@@ -246,6 +246,8 @@ export async function updateChildBot(
     return { error: child.error };
   }
   if (!child.thread) return { error: NOT_FOUND };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
 
   let patch: UpdateBotPatch = {};
   if (Object.values(profile).some((value) => value !== undefined)) {
@@ -258,7 +260,7 @@ export async function updateChildBot(
       color: args.color,
       artifactId: args.artifact_id,
       sourceImageArtifactIds: [],
-      loadArtifact: spaceImageLoader(deps, run.spaceId, context),
+      loadArtifact: spaceImageLoader(deps, run.spaceId, context, run.userId),
     });
     if ("error" in avatar) return avatar;
     patch.color = avatar.color;
@@ -286,15 +288,22 @@ export async function updateChildBot(
     }
   }
   const data = { ...patch, ...botSettingsData(settings) };
-  if (Object.keys(data).length)
-    await commitBotUpdate({
-      prisma: deps.prisma,
-      notify: (threadId, seq) => deps.events.notify(threadId, seq),
-      spaceId: run.spaceId,
-      threadId: child.thread.id,
-      botId: child.id,
-      emitBotUpdated: true,
-      data,
-    });
+  if (Object.keys(data).length) {
+    try {
+      await commitBotUpdate({
+        prisma: deps.prisma,
+        notify: (threadId, seq) => deps.events.notify(threadId, seq),
+        actor: actorOf(run),
+        spaceId: run.spaceId,
+        threadId: child.thread.id,
+        botId: child.id,
+        emitBotUpdated: true,
+        data,
+      });
+    } catch (error) {
+      if (error instanceof ClientError) return { error: error.message };
+      throw error;
+    }
+  }
   return { ok: true };
 }

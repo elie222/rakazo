@@ -8,6 +8,7 @@ shape ArtifactItem
   name: string
   description: string
   type: string
+  media: bool
   version: number
   versions: number
   bot: string

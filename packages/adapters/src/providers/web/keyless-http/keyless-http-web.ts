@@ -7,6 +7,7 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { isToolImage } from "../../../media/tool-result-image.js";
 import {
   clampMaxChars,
@@ -28,6 +29,7 @@ export {
 } from "../../../web/web-limits.js";
 
 const DEFAULT_SEARCH_ENDPOINT = "https://html.duckduckgo.com/html/";
+const SEARCH_UNAVAILABLE = "The web search service is unavailable. Try again later.";
 
 export type KeylessHtmlSearchBackend = {
   id: string;
@@ -99,7 +101,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     const maxResults = clampMaxResults(request.maxResults);
     const searchUrl = new URL(this.searchBackend.endpoint);
     searchUrl.searchParams.set("q", query);
-    const { body } = await fetchSafeWebText(searchUrl.href, {
+    const { body, status } = await fetchSafeWebText(searchUrl.href, {
       fetch: this.fetchImpl,
       resolveHostname: this.resolveHostname,
       timeoutMs: this.searchTimeoutMs,
@@ -107,6 +109,7 @@ export class KeylessHttpWebProvider implements WebProvider {
       userAgent: this.userAgent,
       signal: request.signal ?? context.signal,
     });
+    if (status !== 200) throw new WebProviderBusyError(SEARCH_UNAVAILABLE);
     return this.searchBackend.parse(body, maxResults);
   }
 
@@ -172,6 +175,12 @@ export async function parseDuckDuckGoResults(
     if (title && url) results.push({ title, url, snippet });
     if (results.length >= maxResults) break;
   }
+  if (
+    results.length === 0 &&
+    document.querySelector('form#challenge-form, form[action*="/anomaly.js"]')
+  ) {
+    throw new WebProviderBusyError(SEARCH_UNAVAILABLE);
+  }
   return results;
 }
 
@@ -208,17 +217,57 @@ async function extractWithReadability(
     const dom = new JSDOM(html, { url });
     const article = new Readability(dom.window.document, {
       maxElemsToParse: MAX_READABILITY_ELEMENTS,
+      serializer: (node) => node as Element,
     }).parse();
-    if (article?.textContent && article.textContent.length > 0) {
+    if (article?.content && article.textContent) {
       return {
         title: article.title?.trim() || "Untitled",
-        text: normalizeArticleText(article.textContent),
+        text: articleText(article.content),
       };
     }
     return null;
   } catch {
     return null;
   }
+}
+
+const ARTICLE_BLOCKS =
+  "p, div, section, article, h1, h2, h3, h4, h5, h6, ul, ol, dl, dt, dd, table, caption, pre, blockquote, figure, figcaption, hr";
+
+/** Article text with blocks, list items and table rows on their own lines, and link addresses kept. */
+function articleText(article: Element): string {
+  for (const link of article.querySelectorAll("a[href]")) {
+    const address = unseenLinkAddress(link);
+    if (address && link.textContent?.trim()) link.append(` (${address})`);
+  }
+  for (const element of article.querySelectorAll("br")) element.replaceWith("\n");
+  for (const block of article.querySelectorAll(ARTICLE_BLOCKS)) {
+    block.before("\n");
+    block.after("\n");
+  }
+  for (const item of article.querySelectorAll("li")) {
+    const first = item.firstChild;
+    if (first?.nodeName === "#text") first.textContent = (first.textContent ?? "").trimStart();
+    item.before("\n- ");
+  }
+  for (const row of article.querySelectorAll("tr")) {
+    // A row holding a table or code is page layout: its lines must survive.
+    if (row.querySelector("table, pre")) {
+      for (const cell of row.children) cell.append("\n");
+    } else {
+      row.textContent = Array.from(row.children, (cell) =>
+        normalizeWhitespace(cell.textContent ?? ""),
+      ).join(" | ");
+    }
+    row.after("\n");
+  }
+  return normalizeArticleText(article.textContent ?? "");
+}
+
+/** A link's web address, unless its text already is that address. */
+function unseenLinkAddress(link: Element): string | undefined {
+  const href = link.getAttribute("href")?.trim();
+  return href && /^https?:\/\//i.test(href) && link.textContent?.trim() !== href ? href : undefined;
 }
 
 /** Read text for older message keys, the inbox body, and the delivery prompt. */
@@ -252,10 +301,8 @@ export async function htmlTextWithOmissions(
   for (const element of document.querySelectorAll("blockquote, hr")) element.append("\n");
   for (const element of document.querySelectorAll("td, th")) element.append("\t");
   for (const link of document.querySelectorAll("a[href]")) {
-    const href = link.getAttribute("href")?.trim();
-    if (href && /^https?:\/\//i.test(href) && link.textContent?.trim() !== href) {
-      link.append(` (${href})`);
-    }
+    const address = unseenLinkAddress(link);
+    if (address) link.append(` (${address})`);
   }
   const text = normalizeArticleText(document.body?.textContent ?? "");
   const omitted = document.querySelectorAll(omitSelector);

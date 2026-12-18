@@ -1,6 +1,11 @@
-import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts/computer";
+import type { ComputerStatus, ComputerUpdate } from "@rakazo/contracts/computer";
+import {
+  COMPUTER_CONTROL_ALREADY_HELD,
+  computerRepairAction,
+  computerRepairBlocked,
+} from "@rakazo/contracts/computer";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { ApiError, reply, rpc } from "../api/client.ts";
+import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
 
 type Computer = Result<"computer">;
 
@@ -11,6 +16,23 @@ const STATE_LABEL: Record<string, string> = {
   suspended: "Asleep",
   error: "Needs attention",
 };
+
+const RECOVERY_STAGE_LABEL: Record<ComputerUpdate["stage"], string> = {
+  preparing: "Getting ready",
+  saving: "Saving your workspace",
+  recreating: "Recreating the computer",
+  restoring: "Restoring your workspace",
+  reconnecting: "Reconnecting",
+};
+
+function repairAction(status: ComputerStatus, botId: string): "recover" | "reset" | "" {
+  if (status.botId !== botId || status.runsOnUserMachine) return "";
+  // The live screen can also fail while its machine is still running.
+  const action = computerRepairAction(status);
+  return status.state === "error" || (status.state === "running" && action === "recover")
+    ? action
+    : "";
+}
 
 function screenWebUrl(value: string | null | undefined): string {
   if (!value || !URL.canParse(value)) return "";
@@ -30,20 +52,72 @@ export const panelSources: Pick<
   | "pulseLiveComputerControl"
   | "startComputer"
   | "stopComputer"
+  | "repairComputer"
+  | "computerRecovery"
 > = {
   // The bot's computer: its state, and a still of its screen while it runs.
-  computer: async ([botId], store): Promise<Computer> => {
-    const status = await rpc(store, "computer/status", { botId });
+  computer: async ([botId, spaceId], store): Promise<Computer> => {
+    const scope = { space: spaceId || undefined };
+    const status = await rpc(store, "computer/status", { botId }, scope);
     const running = status.state === "running";
     const preview =
-      running && status.screenAvailable ? await rpc(store, "computer/preview", { botId }) : null;
+      running && status.screenAvailable
+        ? await rpc(store, "computer/preview", { botId }, scope)
+        : null;
     return {
+      computerId: status.computerId ?? "",
       state: status.state,
       label: STATE_LABEL[status.state] ?? status.state,
       running,
       screen: preview?.image ?? "",
       screenAvailable: running && status.screenAvailable === true,
+      repair: repairAction(status, botId),
+      repairBlocked: computerRepairBlocked(status),
     };
+  },
+
+  computerRecovery: async ([botId, spaceId, updateId], store) => {
+    if (!botId || !spaceId) return { state: "", stage: "" };
+    const updates = await rpc(store, "computer/updates", undefined, { space: spaceId });
+    const update = updates.find(
+      (update) =>
+        update.action === "recover" &&
+        (updateId ? update.id === updateId : update.botId === botId && update.status !== "failed"),
+    );
+    if (!update) return { state: "", stage: "" };
+    return { state: update.status, stage: RECOVERY_STAGE_LABEL[update.stage] };
+  },
+
+  repairComputer: async ([botId, spaceId, action, expectedState, expectedComputerId], store) => {
+    let updateId = "";
+    const { error } = await reply(async () => {
+      const scope = { space: spaceId, base: serverBase(store), token: store.get(KEPT.token) };
+      if (!botId || !scope.space || !scope.token) throw new Refusal("Open the computer again.");
+      const status = await rpc(store, "computer/status", { botId }, scope);
+      if (
+        !action ||
+        !expectedComputerId ||
+        status.computerId !== expectedComputerId ||
+        status.state !== expectedState ||
+        repairAction(status, botId) !== action ||
+        computerRepairBlocked(status)
+      )
+        throw new Refusal("The computer changed. Check its status before trying again.");
+      if (scope.base !== serverBase(store) || scope.token !== store.get(KEPT.token))
+        throw new Refusal("Open the computer again.");
+      if (action === "recover") {
+        const update = await rpc(store, "computer/recover", { botId, expectedComputerId }, scope);
+        updateId = update.id;
+      } else if (action === "reset") {
+        await rpc(
+          store,
+          "computer/reset",
+          { botId, expectedComputerId },
+          { ...scope, timeout: 120_000 },
+        );
+      }
+    });
+    return { updateId, error };
   },
 
   liveComputerScreen: async ([botId, spaceId, leaseId], store) => {

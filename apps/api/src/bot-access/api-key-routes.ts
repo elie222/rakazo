@@ -1,8 +1,9 @@
 import { MCP_SCOPE } from "@rakazo/auth/mcp-oauth-config";
 import type { ApiKey } from "@rakazo/contracts";
+import { API_KEYS_PAGE_PATH } from "@rakazo/contracts";
 import { mcpClientLabel } from "@rakazo/contracts/mcp-paths";
 import { ClientError } from "@rakazo/core";
-import { accountPreferencesChangesScope } from "@rakazo/db";
+import { accountPreferencesChangesScope, LeaseHeldError, withLease } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { RouterContext } from "../routes/context.js";
 
@@ -71,6 +72,9 @@ export function apiKeysRoutes(ctx: RouterContext) {
       }),
     },
     apiKeys: {
+      settingsPage: authed.apiKeys.settingsPage.handler(() => ({
+        url: new URL(API_KEYS_PAGE_PATH, deps.env.webOrigin).href,
+      })),
       list: authed.apiKeys.list.handler(async ({ context }) => {
         const rows = await deps.prisma.apiKey.findMany({
           where: { referenceId: context.actor.userId },
@@ -82,12 +86,26 @@ export function apiKeysRoutes(ctx: RouterContext) {
       create: authed.apiKeys.create.handler(async ({ context, input }) => {
         // A key outlives the session that made it, so the person proves it's them first.
         await requireIdentityConfirmation(deps.auth, context);
-        const count = await deps.prisma.apiKey.count({
-          where: { referenceId: context.actor.userId },
+        const { userId } = context.actor;
+        // Auth writes on its own connection. A lock on the user row would block that insert.
+        const created = await withLease(
+          deps.prisma,
+          `api-key-create:${userId}`,
+          { ttlMs: 60_000 },
+          async ({ signal }) => {
+            const count = await deps.prisma.apiKey.count({ where: { referenceId: userId } });
+            const limit = deps.env.maxApiKeysPerAccount ?? MAX_API_KEYS_PER_ACCOUNT;
+            if (count >= limit)
+              throw new ClientError("CONFLICT", "Delete a key before adding another");
+            signal.throwIfAborted();
+            return deps.auth.createApiKey(userId, input.name);
+          },
+        ).catch((error: unknown) => {
+          if (error instanceof LeaseHeldError)
+            throw new ClientError("CONFLICT", "Another key is being created. Try again shortly.");
+          throw error;
         });
-        if (count >= MAX_API_KEYS_PER_ACCOUNT)
-          throw new ClientError("CONFLICT", "Delete a key before adding another");
-        const created = await deps.auth.createApiKey(context.actor.userId, input.name);
+        await notify(userId);
         return {
           ...apiKeyDto({ ...created, createdAt: new Date(created.createdAt), lastRequest: null }),
           key: created.key,
@@ -98,6 +116,7 @@ export function apiKeysRoutes(ctx: RouterContext) {
           where: { id: input.id, referenceId: context.actor.userId },
         });
         if (count === 0) throw new ClientError("NOT_FOUND", "Not Found");
+        await notify(context.actor.userId);
         return { ok: true as const };
       }),
     },

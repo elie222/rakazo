@@ -1,12 +1,28 @@
-use Time from "../shapes.contract"
+use LabeledChoice, Time from "../shapes.contract"
 use Chat from "./shapes.contract"
-use SettingsPage, SettingsSection, SettingsError, SettingsButton from "../ui/settings.contract"
+use SettingsPage, SettingsRow, SettingsSection, SettingsError, SettingsButton from "../ui/settings.contract"
+use SearchBox from "../ui/fields.contract"
+
+shape ActivityEntry
+  id: string
+  botId: string
+  botName: string
+  groupId: string
+  groupName: string
+  preview: string
+  status: string
+  updatedAt: string
+
+shape ActivityBatch
+  active: ActivityEntry[]
+  recent: ActivityEntry[]
 
 shape ActivityRun
   id: string
   kind: string
   chatId: string
   title: string
+  group: string
   preview: string
   status: string
   at: number
@@ -25,7 +41,29 @@ component ActivityScreen
     revision: number
     open: action
     back: action
-  resource activity = runActivity(spaceId, chats) with revision as shape RunActivity else empty()
+  state query = ""
+  state status = "all"
+  state fromDate = ""
+  state toDate = ""
+  state filtersOpen = false
+  derive filtering = query.trim() != "" or status != "all" or fromDate != "" or toDate != ""
+  resource activity = runActivity(spaceId, chats, status) with revision as shape ActivityBatch else empty()
+  resource statuses = activityFilterStatuses() as shape LabeledChoice[] else empty()
+  action toggleFilters
+    filtersOpen = not filtersOpen
+  action search(value: string)
+    query = value
+  action pickStatus(value: string)
+    status = value
+  action pickFrom(value: string)
+    fromDate = value
+  action pickTo(value: string)
+    toDate = value
+  action clearFilters
+    query = ""
+    status = "all"
+    fromDate = ""
+    toDate = ""
   action reload
     refresh activity
   view
@@ -36,17 +74,59 @@ component ActivityScreen
         text "Activity" role="heading" font="-exact-title3" font-weight=600
       column flex=1 min-height=0 max-width="48rem" width="100%" align-self="center"
         SettingsPage(inset=16, testId="activity-runs")
+          row gap=8 align-items="center"
+            box flex=1 min-width=0
+              SearchBox(query=query, placeholder="Search runs", label="Search runs", focus=false, search=search, testId="activity-search")
+            SettingsButton(label=(filtersOpen ? "Hide filters" : "Filters"), kind="secondary", enabled=true, press=toggleFilters, testId="activity-filters")
+          if filtersOpen
+            SettingsSection(title="")
+              SettingsRow(label="Status", first=true)
+                select value=status change=pickStatus aria-label="Status" testId="activity-status" min-width=0
+                  option "All statuses" value="all"
+                  for item in statuses key=item.key
+                    option item.label value=item.key
+              SettingsRow(label="From", first=false)
+                input type="date" value=fromDate change=pickFrom aria-label="From" testId="activity-date-from"
+                  min-width=0 border="none" background-color="transparent" color="foreground"
+              SettingsRow(label="To", first=false)
+                input type="date" value=toDate change=pickTo aria-label="To" testId="activity-date-to"
+                  min-width=0 border="none" background-color="transparent" color="foreground"
+          if filtering
+            row
+              SettingsButton(label="Clear filters", kind="secondary", enabled=true, press=clearFilters, testId="activity-clear")
           if pending(activity) and not current(activity)
             progress aria-label="Loading activity"
           else if failed(activity)
             SettingsError(message="Could not load activity.", testId="activity-error")
             SettingsButton(label="Retry", kind="secondary", enabled=true, press=reload, testId="activity-retry")
-          else if activity.attention.length + activity.working.length + activity.recent.length == 0
-            text "No activity yet" color="muted-foreground"
           else
-            ActivitySection(title="Needs attention", runs=activity.attention, time=time, open=open)
-            ActivitySection(title="Working", runs=activity.working, time=time, open=open)
-            ActivitySection(title="Recent", runs=activity.recent, time=time, open=open)
+            ActivityResults(batch=activity, chats=chats, query=query, status=status, fromDate=fromDate, toDate=toDate,
+              filtering=filtering, time=time, open=open)
+
+component ActivityResults
+  props
+    batch: ActivityBatch
+    chats: Chat[]
+    query: string
+    status: string
+    fromDate: string
+    toDate: string
+    filtering: bool
+    time: Time
+    open: action
+  resource results = filterRunActivity(batch, chats, query, status, fromDate, toDate) as shape RunActivity else empty()
+  view
+    column gap=12
+      if pending(results) and not current(results)
+        progress aria-label="Filtering activity"
+      else if failed(results)
+        text "Could not filter activity." color="destructive" role="alert"
+      else if results.attention.length + results.working.length + results.recent.length == 0
+        text (filtering ? "No runs match these filters." : "No activity yet") color="muted-foreground" role="status" testId="activity-empty"
+      else
+        ActivitySection(title="Needs attention", runs=results.attention, time=time, open=open)
+        ActivitySection(title="Working", runs=results.working, time=time, open=open)
+        ActivitySection(title="Recent", runs=results.recent, time=time, open=open)
 
 component ActivitySection
   props
@@ -66,7 +146,10 @@ component ActivitySection
             :hover
               background-color = "accent"
             row align-items="baseline" gap=8
-              text run.title flex=1 min-width=0 line-clamp=1 font-weight=500
+              row flex=1 min-width=0 gap=8 align-items="baseline"
+                text run.title min-width=0 line-clamp=1 font-weight=500
+                if run.group != ""
+                  text run.group min-width=0 line-clamp=1 font-weight=500 color="muted-foreground"
               text run.status flex-shrink=0 font="-exact-footnote" color="muted-foreground"
             if run.preview != ""
               text run.preview line-clamp=2 color="muted-foreground" font="-exact-footnote"

@@ -91,7 +91,7 @@ describe("createThreadMessageInTransaction", () => {
       authorUserId: "user-a",
     });
     const [, ...values] = unreadFanOut(tx) ?? [];
-    expect(values).toEqual(["thread-1", -1, "space-1", "user-a"]);
+    expect(values).toEqual(["thread-1", -1, "thread-1", "space-1", "user-a"]);
 
     const anonymous = transaction();
     await createThreadMessageInTransaction(anonymous as unknown as Prisma.TransactionClient, {

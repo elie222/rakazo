@@ -4,12 +4,35 @@ import type { ProviderSettingsField } from "../models/provider-settings.js";
 import { ProviderSettingsFieldSchema } from "../models/provider-settings.js";
 import type { SettingsScope } from "../settings-scope.js";
 
+/** Null uses the computer image's browser. Only explicit choices download an extra browser. */
+export const ComputerBrowserSchema = z.enum(["camouwolf"]);
+export type ComputerBrowser = z.infer<typeof ComputerBrowserSchema>;
+
 export const ComputerModeSchema = z.enum(["team", "dedicated"]);
 export type ComputerMode = z.infer<typeof ComputerModeSchema>;
 
 /** How big a machine a cloud computer runs on. Providers without sizes ignore it. */
 export const ComputerSizeSchema = z.enum(["standard", "large", "xlarge"]);
 export type ComputerSize = z.infer<typeof ComputerSizeSchema>;
+
+/** How big a machine an ephemeral dev sandbox runs on. Defaults to `small`. */
+export const DevSandboxSizeSchema = z.enum(["small", ...ComputerSizeSchema.options]);
+export type DevSandboxSize = z.infer<typeof DevSandboxSizeSchema>;
+
+/**
+ * Every state a stored computer row can be in. `suspending` is a claim while it stops or is
+ * replaced, and `quarantined` holds a machine whose stop was never confirmed until it is replaced.
+ */
+const ComputerStateSchema = z.enum([
+  "stopped",
+  "booting",
+  "running",
+  "suspending",
+  "suspended",
+  "quarantined",
+  "error",
+]);
+export type ComputerState = z.infer<typeof ComputerStateSchema>;
 
 export const COMPUTER_UPDATE_STAGES = [
   "preparing",
@@ -42,9 +65,10 @@ export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
 
 export const ComputerStatusSchema = z.object({
   botId: Id,
+  computerId: Id.optional(),
   mode: ComputerModeSchema,
   kind: SandboxKind,
-  state: z.enum(["stopped", "booting", "running", "suspended", "error"]),
+  state: ComputerStateSchema.extract(["stopped", "booting", "running", "suspended", "error"]),
   controlHolder: z.enum(["bot", "user", "none"]),
   controlBotId: Id.nullable(),
   takeoverRequested: z.boolean(),
@@ -63,10 +87,25 @@ export const ComputerStatusSchema = z.object({
   shared: z.boolean().optional(),
   /** True when another person in the Space has control, so this viewer only watches. */
   controlledByOther: z.boolean().optional(),
+  /** This computer has work or a screen lease which would prevent repair. */
+  repairBlocked: z.boolean().optional(),
   /** The viewer's own control lease, set only for the person holding it; closing hands it back. */
   controlLeaseId: Id.optional(),
 });
 export type ComputerStatus = z.infer<typeof ComputerStatusSchema>;
+export function computerRepairAction(
+  status: Pick<ComputerStatus, "canUpdate">,
+): "recover" | "reset" {
+  return status.canUpdate ? "recover" : "reset";
+}
+
+/** Older servers send only the viewer and bot activity fields. */
+export function computerRepairBlocked(
+  status: Pick<ComputerStatus, "repairBlocked" | "busyBotName" | "controlledByOther">,
+): boolean {
+  return Boolean(status.repairBlocked || status.busyBotName || status.controlledByOther);
+}
+
 export const COMPUTER_CONTROL_ALREADY_HELD = "COMPUTER_CONTROL_ALREADY_HELD";
 
 /** A computer screen to load, and how its URL signs the viewer in. */
@@ -111,6 +150,21 @@ export const ComputerProviderUpdateSchema = z.object({
   values: z.record(z.string().max(64), z.string().trim().max(4096)).default({}),
 });
 export type ComputerProviderUpdate = z.infer<typeof ComputerProviderUpdateSchema>;
+
+/** Messages authored by the server before it accepts a computer connection. */
+export const computerProviderProblems = {
+  unknownProvider: "Unknown computer provider",
+  verificationFailed: "Could not verify computer settings",
+  accountSettingsUnavailable: "This deployment cannot use account computer settings",
+} as const;
+
+const safeComputerProviderProblems = new Set<string>(Object.values(computerProviderProblems));
+
+export function safeComputerProviderProblem(message: string): string {
+  return safeComputerProviderProblems.has(message)
+    ? message
+    : "Could not save the computer provider.";
+}
 /** The web page a computer provider sends a sign-in back to: its registered redirect URI. */
 export const COMPUTER_SIGN_IN_CALLBACK_PATH = "/computers/sign-in/callback";
 export const ComputerSignInCompleteSchema = z.object({

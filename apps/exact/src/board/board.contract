@@ -191,5 +191,6 @@ members App
   action openNewTicket
     nav = push(nav, "/new-ticket")
   action openOwnerChat(id: string)
+    rememberChatPick(id)
     picked = id
     nav = nativeBar ? push(nav, path("chat", "bot", id)) : go(nav, "/")

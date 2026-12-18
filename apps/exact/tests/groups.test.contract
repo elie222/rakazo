@@ -38,6 +38,53 @@ test "a group shows its members in the list and names each bot that answers"
   expect text "author-author:m4" == "Standup"
   expect text "message-m4" == "Agreed."
 
+test "a group shows a saved photo while another is still pending"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","bots":[],"groups":[{"id":"g1","spaceId":"s1","name":"Launch team","pinned":false,"sectionId":null,"preview":"","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z","members":[{"botId":"b1","name":"Research","color":"/api/v1/bot-avatars/s1/b1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},{"botId":"b2","name":"Standup","color":"/api/v1/bot-avatars/s1/b2/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}]}]}}
+  answer fetch "https://rakazo.test/api/v1/bot-avatars/s1/b1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" with 200 header "content-type" "image/gif" "GIF89a\u0001\u0000\u0001\u0000\u0000\u0000\u0000,\u0000\u0000\u0000\u0000\u0001\u0000\u0001\u0000\u0080 @0P\u00100P\u00100P\u00100P\u00100P\u00100P\u00100P\u0010\u0002\u0002D\u0001\u0000;"
+  hold fetch "https://rakazo.test/api/v1/bot-avatars/s1/b2/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" method GET
+  answer fetch "https://rakazo.test/api/v1/bot-avatars/s1/b2/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" with 404
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "faces-g1"
+  expect tree has "bot-avatar-photo"
+  release fetch "https://rakazo.test/api/v1/bot-avatars/s1/b2/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" method GET
+  clock data
+
+test "changing Spaces shows the new roster while its photo is pending" on web
+  hold fetch "https://rakazo.test/api/v1/bot-avatars/s2/w1/cccccccccccccccccccccccccccccccc" method GET
+  answer fetch "https://rakazo.test/api/v1/bot-avatars/s2/w1/cccccccccccccccccccccccccccccccc" with 200 header "content-type" "image/gif" "GIF89a\u0001\u0000\u0001\u0000\u0000\u0000\u0000,\u0000\u0000\u0000\u0000\u0001\u0000\u0001\u0000\u0080 @0P\u00100P\u00100P\u00100P\u00100P\u00100P\u00100P\u0010\u0002\u0002D\u0001\u0000;"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "chat-b1"
+  tap "spaces"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s2","name":"Work"},"spaces":[{"id":"s2","name":"Work","groups":[],"bots":[{"id":"w1","name":"Planner","preview":"","unread":false,"status":"idle","color":"/api/v1/bot-avatars/s2/w1/cccccccccccccccccccccccccccccccc","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"}]},{"id":"s1","name":"Personal","groups":[],"bots":[]}]}}
+  tap "space-s2"
+  clock data
+  clock settle
+  expect tree missing "chat-b1"
+  expect tree has "chat-w1"
+  release fetch "https://rakazo.test/api/v1/bot-avatars/s2/w1/cccccccccccccccccccccccccccccccc" method GET
+  clock data
+  expect tree has "bot-avatar-photo"
+
+test "a corrupt saved photo falls back to the generated avatar"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[{"id":"b1","name":"Research","preview":"The report is ready.","unread":true,"status":"idle","color":"data:image/gif;base64,AA==","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b2","name":"Standup","preview":"","unread":false,"status":"idle","color":"#F5A03C","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T08:00:00.000Z"}]},{"id":"s2","name":"Work","groups":[],"bots":[]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  expect tree has "chat-b1"
+  expect tree missing "bot-avatar-photo"
+
 test "a new group chat takes the bots picked and opens"
   answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": [{"id": "b1", "name": "Research", "color": "#3EC5A8", "archivedAt": null}, {"id": "b2", "name": "Standup", "color": "#F5A03C", "archivedAt": null}, {"id": "b3", "name": "Digest", "color": "#7A6CF0", "archivedAt": null}, {"id": "b4", "name": "Old", "color": "#7A6CF0", "archivedAt": "2026-01-01T09:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "cursor": 1, "olderCursor": null, "run": null, "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Ready."}]}]}}
@@ -160,3 +207,23 @@ test "An available group member opens its own chat"
   back
   clock settle
   expect tree has "group-settings"
+
+test "Chat Details opens and closes the active group’s settings" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "bots": [], "groups": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "cursor": 1, "olderCursor": null, "run": null, "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Ready."}]}]}}
+  answer fetch "https://rakazo.test/rpc/groups/list" with 200 {"json": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": [{"id": "b1", "name": "Research", "color": "#3EC5A8", "archivedAt": null}, {"id": "b2", "name": "Standup", "color": "#F5A03C", "archivedAt": null}, {"id": "b3", "name": "Digest", "color": "#7A6CF0", "archivedAt": null}, {"id": "b4", "name": "Old", "color": "#7A6CF0", "archivedAt": "2026-01-01T09:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-g1"
+  clock data
+  type "home" key "Meta+Shift+,"
+  clock data
+  clock settle
+  expect text "group-name" == "Launch team"
+  type "group-name" key "Meta+Shift+,"
+  clock settle
+  expect tree missing "group-settings"

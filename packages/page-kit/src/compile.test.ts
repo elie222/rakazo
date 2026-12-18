@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { pageViewerCode } from "./compile.js";
+import {
+  declaredSources,
+  pageLiveBindings,
+  pageViewerCode,
+  pageWidget,
+  widgetValues,
+} from "./compile.js";
 
 /** Runs viewer code the way the runtime's factory does, with only `exports` and `require`. */
 function run(code: string) {
@@ -29,6 +35,20 @@ describe("pageViewerCode", () => {
     expect(code.split("\n")[4]).toContain("undeclared = 1");
   });
 
+  it("reads live bindings from the stored source and leaves only the interval to the viewer", () => {
+    const source =
+      '/* page-sources\n{"a":{"snapshot":1,"live":{"tool":"x.read","args":{"k":1},"refreshSeconds":60}},"b":{"snapshot":2}}\n*/\nexport default 1;';
+    expect(pageLiveBindings(source)).toEqual({
+      a: { tool: "x.read", args: { k: 1 }, refreshSeconds: 60 },
+    });
+    expect(pageLiveBindings("export default 1;")).toEqual({});
+    run(pageViewerCode(source));
+    expect((globalThis as { __rakazoPageSources?: unknown }).__rakazoPageSources).toEqual({
+      a: { snapshot: 1, live: { refreshSeconds: 60 } },
+      b: { snapshot: 2 },
+    });
+  });
+
   it("turns a page it cannot run into code that throws the reason", () => {
     const badSources = pageViewerCode("/* page-sources\n{oops}\n*/\nexport default 1;");
     const badSyntax = pageViewerCode("export default function App( {");
@@ -36,5 +56,39 @@ describe("pageViewerCode", () => {
       "The page-sources comment at the top of the page is not valid JSON.",
     );
     expect(() => run(badSyntax)).toThrow(/Unexpected token/);
+  });
+});
+
+describe("page widgets", () => {
+  const sales = {
+    snapshot: { rows: [{ total: 0, note: "internal" }] },
+    widget: {
+      layout: "metrics",
+      fields: [
+        { label: "Month", path: ["rows", "0", "total"] },
+        { label: "Missing", path: ["constructor"] },
+        { label: "Object", path: ["rows", "0"] },
+      ],
+    },
+    live: { tool: "read_sales", args: { region: "north" } },
+  };
+  const declare = (sources: object) => `/* page-sources\n${JSON.stringify(sources)}\n*/`;
+  it("uses the same bounded projection for a saved snapshot and a fresh reading", () => {
+    const source = declare({ sales });
+    const widget = pageWidget(source)!;
+    expect(widgetValues(widget, widget.snapshot).map((item) => item.value)).toEqual([
+      "0",
+      "—",
+      "—",
+    ]);
+    expect(widgetValues(widget, { rows: [{ total: 43 }] })[0]).toEqual({
+      label: "Month",
+      value: "43",
+    });
+    expect(declaredSources(source)).not.toContain("north");
+    expect(declaredSources(source)).not.toContain("read_sales");
+  });
+  it("rejects ambiguous widget definitions before saving the page", () => {
+    expect(() => declaredSources(declare({ sales, another: sales }))).toThrow(/Only one/);
   });
 });

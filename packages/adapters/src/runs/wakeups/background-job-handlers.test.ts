@@ -275,6 +275,14 @@ describe("createBackgroundJobHandlers", () => {
     const handlers = createBackgroundJobHandlers({
       executor: { wakeRoutine, continueRun } as unknown as ReturnType<typeof createRunExecutor>,
       prisma: {
+        computer: {
+          findUnique: vi.fn(async () => ({
+            spaceId: "space-1",
+            userId: "user-1",
+            providerRef: null,
+            state: "stopped",
+          })),
+        },
         routine: owned(),
         run: owned(),
         thread: owned(),
@@ -289,9 +297,7 @@ describe("createBackgroundJobHandlers", () => {
     } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
 
     const held = expect.objectContaining({ name: "RetryJobLaterError", held: true });
-    await expect(
-      handlers["routine.wakeup"]({ routineId: "routine-1", scheduledFor: "2026-12-02T09:00Z" }),
-    ).rejects.toEqual(held);
+    await handlers["routine.wakeup"]({ routineId: "routine-1", scheduledFor: "2026-12-02T09:00Z" });
     await expect(handlers["messaging.send"]({ outboundId: "outbound-1" })).rejects.toEqual(held);
     expect(wakeRoutine).not.toHaveBeenCalled();
     expect(sendJob).not.toHaveBeenCalled();
@@ -299,6 +305,9 @@ describe("createBackgroundJobHandlers", () => {
     // The executor cancels a run of a paused Space rather than leaving it queued.
     await handlers["run.continue"]({ runId: "run-1" });
     expect(continueRun).toHaveBeenCalledExactlyOnceWith("run-1", "worker-1");
+
+    // Idle sleep still runs for a paused Space so its VM does not stay billed indefinitely.
+    await expect(handlers["computer.sleep"]({ computerId: "computer-1" })).resolves.toBeUndefined();
   });
 
   it("tries a control release again later when the computer provider is unreachable", async () => {
@@ -345,6 +354,7 @@ describe("createBackgroundJobHandlers", () => {
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
       userModelRoleChoice: { findMany: vi.fn(async () => []) },
       userModelCredential: { findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
     } as unknown as PrismaClient;
     const executor = createRunExecutor({
@@ -373,6 +383,7 @@ describe("createBackgroundJobHandlers", () => {
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
       userModelRoleChoice: { findMany: vi.fn(async () => []) },
       userModelCredential: { findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: {
         findUnique: vi.fn(async () => ({
           defaultModelProvider: "local",

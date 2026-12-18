@@ -1,6 +1,12 @@
+import {
+  matchesWordPrefixes,
+  pluginSearchText,
+  pluginSkillCount,
+  skillPacks,
+} from "@rakazo/core/app-catalog";
 import { activeOrganizationForSpace, canShareWithOrganization } from "@rakazo/core/organizations";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { reply, rpc } from "../api/client.ts";
+import { reply, rethrowBake, rpc } from "../api/client.ts";
 
 const NEW_SKILL = `---
 name: my-skill
@@ -20,7 +26,13 @@ const NO_SKILL: Result<"skill"> = {
 
 export const skillSources: Pick<
   Sources,
-  "skills" | "skill" | "skillSharing" | "saveSkill" | "removeSkill"
+  | "skills"
+  | "skill"
+  | "skillSharing"
+  | "skillPacks"
+  | "searchSkillPacks"
+  | "saveSkill"
+  | "removeSkill"
 > = {
   // Your own skills and the built-in ones; plugin skills are listed by their plugin.
   skills: async ([spaceId], store) => {
@@ -34,6 +46,63 @@ export const skillSources: Pick<
         detail: skill.organization ? "Organization" : skill.description,
       }));
   },
+
+  skillPacks: async ([spaceId], store) => {
+    const empty = { spaceId, installed: [], available: [], partial: false };
+    if (!spaceId) return empty;
+    const scope = { space: spaceId };
+    const [catalog, installs] = await Promise.allSettled([
+      rpc(store, "marketplace/catalog", { query: "" }, scope),
+      rpc(store, "capabilities/list", undefined, scope),
+    ]);
+    if (catalog.status === "rejected") rethrowBake(catalog.reason);
+    if (installs.status === "rejected") rethrowBake(installs.reason);
+    const installedSources = new Set<string>();
+    const installed = (installs.status === "fulfilled" ? installs.value : []).flatMap((install) => {
+      const count = pluginSkillCount(install);
+      if (count === 0) return [];
+      installedSources.add(install.source);
+      return [
+        {
+          id: install.id,
+          source: install.source,
+          name: install.name,
+          detail: install.organization
+            ? "Organization"
+            : count === null
+              ? ""
+              : `${count} ${count === 1 ? "skill" : "skills"}`,
+          search: "",
+        },
+      ];
+    });
+    const marketplace = catalog.status === "fulfilled" ? catalog.value : undefined;
+    const available = skillPacks(marketplace?.entries ?? []).flatMap((entry) =>
+      entry.skillCount > 0 && !installedSources.has(entry.installedSource)
+        ? [
+            {
+              id: entry.id,
+              source: entry.source,
+              name: entry.displayName,
+              detail: entry.description,
+              search: pluginSearchText(entry),
+            },
+          ]
+        : [],
+    );
+    return {
+      spaceId,
+      installed,
+      available,
+      partial:
+        !marketplace ||
+        installs.status === "rejected" ||
+        marketplace.unavailableRegistries.length > 0,
+    };
+  },
+
+  searchSkillPacks: ([packs, query]) =>
+    packs.filter((pack) => matchesWordPrefixes(pack.search, query)),
 
   // A new skill starts from the template the other clients offer.
   skill: async ([spaceId, skillId], store) => {

@@ -74,9 +74,11 @@ describe("desktop language", () => {
     [null, "th-TH", "th"],
     ["vi", "en-US", "vi"],
     [null, "vi-VN", "vi"],
-    // The app offers languages the desktop has no catalog for yet; those read English.
-    ["it", "es-CL", "en"],
-    [null, "it-IT", "en"],
+    ["it", "en-US", "it"],
+    [null, "it-IT", "it"],
+    // A language the desktop has no catalog for reads English.
+    ["sv", "es-CL", "en"],
+    [null, "sv-SE", "en"],
     [null, undefined, "en"],
   ] as const)("resolves reported %s on a %s system to %s", (reported, system, expected) => {
     expect(resolveDesktopLocale(reported, system)).toBe(expected);
@@ -149,9 +151,9 @@ describe("desktop language", () => {
     await handle(event, "es-MX");
     expect(save).toHaveBeenCalledTimes(2);
 
-    await handle(event, "it");
+    await handle(event, "sv");
     expect(desktopLocale()).toBe("en");
-    expect(save).toHaveBeenLastCalledWith("it");
+    expect(save).toHaveBeenLastCalledWith("sv");
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 

@@ -7,8 +7,6 @@ import {
 
 /** The site under test and a second site for cross-site frames, both served inside the computer. */
 export const SITE = "https://localhost:8443";
-export const PARTNER_SITE = "https://127.0.0.1:8444";
-
 /**
  * A step's target, found by name (and role, when the name alone is ambiguous) in the latest page.
  * Only a name's first line counts: some drivers name a select after its options too.

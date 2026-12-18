@@ -22,6 +22,20 @@ answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "version": "1.2.3"}}
 answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
 
+test "the sidebar menu opens the profile of the bot it was opened on" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  tap "chat-b1" contextmenu
+  tap "organize-edit-profile"
+  clock data
+  clock settle
+  expect tree has "bot-settings"
+  expect text "bot-settings-title" == "Research"
+
 test "a chat's preview is one clean line"
   answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "## Plan\n\n**Ship** the `fix`\n\n---\n\nsee [notes](https://rakazo.test/notes)", "unread": false, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}]}]}}
   type "server" "rakazo.test"

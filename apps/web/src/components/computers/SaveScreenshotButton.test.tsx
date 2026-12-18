@@ -18,9 +18,6 @@ vi.mock("../../lib/pages/artifact-open", async (importOriginal) => ({
   ...(await importOriginal<typeof ArtifactOpen>()),
   downloadArtifactBytes: download,
 }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-}));
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
   toast: { error: toastError },

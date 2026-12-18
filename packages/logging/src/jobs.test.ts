@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runWithLogContext } from "./context.js";
 import {
   createJobCorrelation,
+  jobPayloadBindings,
   runCorrelatedJob,
   unwrapJobPayload,
   wrapJobPayload,
@@ -155,5 +156,11 @@ describe("job correlation envelope", () => {
       }),
     ).rejects.toThrow("different failure");
     expect(sink.events.at(-1)).toMatchObject({ "error.report": true });
+  });
+
+  it("ignores prototype property names in jobPayloadBindings", () => {
+    expect(jobPayloadBindings({ toString: "abc", constructor: "def", runId: "r1" })).toEqual({
+      "run.id": "r1",
+    });
   });
 });

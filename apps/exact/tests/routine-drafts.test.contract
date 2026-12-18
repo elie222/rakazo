@@ -84,3 +84,19 @@ test "Platform Back keeps a changed routine draft until confirmed"
   expect tree has "routine-discard"
   tap "routine-keep-editing"
   expect text "routine-name" == "Quarterly digest"
+
+test "Chat Details hides an in-progress routine and restores its draft" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "panel-routine-new"
+  clock data
+  type "routine-name" "Quarterly digest"
+  type "routine-name" key "Meta+Shift+<"
+  expect layout "right-panel" width == 0
+  tap "toggle-chat-details"
+  expect text "routine-name" == "Quarterly digest"

@@ -3,10 +3,12 @@ import type {
   ModelRole,
   ModelRoleChoice,
   ModelRoleSettings,
+  ReplaceModelFallback,
   SettingsScope,
 } from "@rakazo/contracts";
 import {
   backupChoiceKey,
+  canAddModelRoleChoice,
   canonicalPiProviderId,
   modelRoleChoiceKey,
   ThinkingLevelSchema,
@@ -17,6 +19,7 @@ import { Prisma } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
+import { personalModelIn } from "./model-credentials.js";
 
 type Scope = { userId: string; spaceId: string };
 /** A model role, or a media one, which keeps only a primary. */
@@ -27,6 +30,7 @@ export type ModelRoleWriteTarget = Scope & {
   scope?: SettingsScope;
   requireActiveOverride?: boolean;
 };
+type ModelRoleUpdate = Partial<ModelRoleSettings> & { replaceFallback?: ReplaceModelFallback };
 type RoleClient = Pick<PrismaClient, "spaceModelRoleChoice" | "userModelRoleChoice">;
 type StoredChoice = {
   role: string;
@@ -104,7 +108,19 @@ export async function appliedModelRole(
   role: StoredRole,
   requested?: SettingsScope,
 ): Promise<ModelRoleSettings> {
-  return getModelRole(prisma, await modelRoleTarget(prisma, scope, requested), role);
+  const target = await modelRoleTarget(prisma, scope, requested);
+  return visibleModelRole(prisma, target, role);
+}
+
+function visibleModelRole(prisma: RoleClient, target: ModelRoleTarget, role: StoredRole) {
+  const { table, owner } = roleRows(prisma, target);
+  // Keep account settings intact for other organizations. Managed choices have no personal key.
+  const where = {
+    ...owner,
+    role,
+    OR: [{ credentialId: null }, { credential: personalModelIn(target) }],
+  };
+  return readModelRole(table, where);
 }
 
 /** The member's own ordered models for a purpose; empty when the deployment's defaults apply. */
@@ -114,8 +130,15 @@ export async function getModelRole(
   role: StoredRole,
 ): Promise<ModelRoleSettings> {
   const { table, owner } = roleRows(prisma, target);
+  return readModelRole(table, { ...owner, role });
+}
+
+async function readModelRole(
+  table: RoleRows,
+  where: RoleOwner & { role: StoredRole },
+): Promise<ModelRoleSettings> {
   const rows = await table.findMany({
-    where: { ...owner, role },
+    where,
     orderBy: [{ position: "asc" }],
     select: storedChoice,
   });
@@ -148,7 +171,7 @@ export async function updateModelRole(
   prisma: PrismaClient,
   target: ModelRoleWriteTarget,
   role: StoredRole,
-  patch: Partial<ModelRoleSettings>,
+  patch: ModelRoleUpdate,
 ): Promise<ModelRoleSettings> {
   return withTransactionRetry(() =>
     prisma.$transaction(
@@ -213,11 +236,32 @@ export async function writeModelRole(
   tx: RoleClient,
   target: ModelRoleTarget,
   role: StoredRole,
-  patch: Partial<ModelRoleSettings>,
+  patch: ModelRoleUpdate,
 ): Promise<ModelRoleSettings> {
   const { table, owner } = roleRows(tx, target);
-  const current = await getModelRole(tx, target, role);
+  const stored = await getModelRole(tx, target, role);
+  const current =
+    stored.primary?.credentialId || stored.backups.some((item) => item.credentialId)
+      ? await visibleModelRole(tx, target, role)
+      : stored;
   const saved = [...(current.primary ? [current.primary] : []), ...current.backups];
+  let requestedBackups = patch.backups ?? current.backups;
+  let replacementIndex = -1;
+  if (patch.replaceFallback) {
+    const { key, choice } = patch.replaceFallback;
+    replacementIndex = current.backups.findIndex((item) => modelRoleChoiceKey(item) === key);
+    if (replacementIndex < 0)
+      throw new ClientError("CONFLICT", "This fallback changed. Open the picker again.");
+    const others = [
+      ...(current.primary ? [current.primary] : []),
+      ...current.backups.filter((_, index) => index !== replacementIndex),
+    ];
+    if (modelRoleChoiceKey(choice) === key || !canAddModelRoleChoice(choice, others))
+      throw new ClientError("CONFLICT", "This model is already in the list.");
+    requestedBackups = current.backups.map((item, index) =>
+      index === replacementIndex ? choice : item,
+    );
+  }
   // The same row first, then the same model on another connection.
   const savedThinking = (choice: ModelRoleChoice) =>
     (
@@ -230,12 +274,10 @@ export async function writeModelRole(
     const owners = saved.filter((item) => backupChoiceKey(item) === backupChoiceKey(choice));
     return owners.length === 1 ? owners[0]!.credentialId : undefined;
   };
-  const withThinking = (choice: ModelRoleChoice): ModelRoleChoice => {
+  const withThinking = (choice: ModelRoleChoice, useSavedConnection = true): ModelRoleChoice => {
     const credentialId = choice.creditOfferingId
       ? undefined
-      : choice.credentialId !== undefined
-        ? choice.credentialId
-        : savedConnection(choice);
+      : (choice.credentialId ?? (useSavedConnection ? savedConnection(choice) : undefined));
     const creditOfferingId = choice.creditOfferingId;
     return {
       ...choice,
@@ -249,17 +291,26 @@ export async function writeModelRole(
   const primary =
     patch.primary === undefined ? current.primary : patch.primary && withThinking(patch.primary);
   // The primary already runs first, so a matching fallback would never be tried.
-  const backups = (patch.backups ?? current.backups)
-    .map(withThinking)
+  const backups = requestedBackups
+    .map((choice, index) => withThinking(choice, index !== replacementIndex))
     .filter(
       (backup, index, list) =>
         (!primary || modelRoleChoiceKey(backup) !== modelRoleChoiceKey(primary)) &&
         list.findIndex((item) => modelRoleChoiceKey(item) === modelRoleChoiceKey(backup)) === index,
     );
+  // Editing visible fallbacks must leave other Spaces' hidden connections intact.
+  for (const [index, item] of stored.backups.entries()) {
+    if (
+      item.credentialId &&
+      !current.backups.some((row) => modelRoleChoiceKey(row) === modelRoleChoiceKey(item))
+    )
+      backups.splice(index, 0, item);
+  }
+  const storedPrimary = patch.primary === undefined ? stored.primary : primary;
   await table.deleteMany({ where: { ...owner, role } });
   await table.createMany({
     data: [
-      ...(primary ? [{ ...primary, position: 0 }] : []),
+      ...(storedPrimary ? [{ ...storedPrimary, position: 0 }] : []),
       ...backups.map((backup, index) => ({ ...backup, position: index + 1 })),
     ].map((row) => ({
       ...owner,
@@ -272,5 +323,5 @@ export async function writeModelRole(
       creditOfferingId: row.creditOfferingId ?? null,
     })),
   });
-  return getModelRole(tx, target, role);
+  return visibleModelRole(tx, target, role);
 }

@@ -2,6 +2,7 @@ import type { UsageBreakdownInput, UsageDateRange } from "@rakazo/contracts";
 import {
   usageBotLabel,
   usageFormatters,
+  usageHistoryBars,
   usageModelCatalog,
   usageModelKey,
   usageModelLabels,
@@ -29,7 +30,8 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport" | "usageAl
       for (const window of plan.windows) count[window.period] += 1;
       return {
         key: plan.credentialId,
-        title: plan.name === plan.label ? plan.name : `${plan.name} · ${plan.label}`,
+        title: plan.name,
+        label: plan.name === plan.label ? "" : plan.label,
         windows: plan.windows.map((window) => {
           const { period } = window;
           const position = ++shown[period];
@@ -82,15 +84,15 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport" | "usageAl
     };
     try {
       const report = await rpc(store, "usage/breakdown", input);
-      const { count, cost, date } = usageFormatters("en-US", report.overTimeUnit);
+      const { count, figure, date } = usageFormatters("en-US", report.overTimeUnit);
       return {
         selection,
         loaded: true,
         empty: !report.models.length && !report.totals.runs,
         error: "",
         runs: count(report.totals.runs),
-        tokens: `${count(report.totals.totalTokens)}${report.totals.tokensPartial ? "+" : ""}`,
-        cost: cost(report.totals.costUsd),
+        tokens: figure(report.totals, "totalTokens"),
+        cost: figure(report.totals, "costUsd"),
         bots: report.bots.map((bot) => ({
           key: bot.id,
           label: usageBotLabel(bot, "Deleted bot", (name) => `${name} (deleted)`),
@@ -103,24 +105,28 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport" | "usageAl
           key: usageModelKey(row),
           provider: row.provider,
           model: row.model,
-          count: `${count(row.modelCalls)} calls · ${count(row.inputTokens)} input · ${count(row.cachedTokens)} cached · ${count(row.outputTokens)} output`,
-          cost: cost(row.costUsd),
+          count: `${count(row.modelCalls)} calls, ${figure(row, "inputTokens")} input, ${figure(row, "cachedTokens")} cached, ${figure(row, "outputTokens")} output`,
+          cost: figure(row, "costUsd"),
         })),
         routines: report.routines.some((row) => row.id)
           ? report.routines.map((row) => ({
               key: row.id ?? "other",
               label: row.id ? row.name || "Deleted routine" : "Chats and other work",
               detail: row.botName ?? "",
-              count: `${count(row.runs)} runs · ${count(row.totalTokens)} tokens`,
-              cost: cost(row.costUsd),
+              count: `${count(row.runs)} runs, ${figure(row, "totalTokens")} tokens`,
+              cost: figure(row, "costUsd"),
             }))
           : [],
-        history: report.overTime.map((point) => ({
-          key: point.date,
-          label: date(point.date),
-          detail: "",
-          count: `${count(point.totalTokens)} tokens`,
-          cost: cost(point.costUsd),
+        history: usageHistoryBars(report.overTime).map((point) => ({
+          line: {
+            key: point.date,
+            label: date(point.date),
+            detail: "",
+            count: `${figure(point, "totalTokens")} tokens`,
+            cost: figure(point, "costUsd"),
+          },
+          height: point.barHeight,
+          unknown: point.unknownTokens,
         })),
       };
     } catch (error) {

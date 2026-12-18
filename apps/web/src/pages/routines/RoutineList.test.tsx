@@ -1,21 +1,12 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import type { Routine } from "@rakazo/contracts";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RoutineList, routineTriggerSummary } from "./RoutineList";
-
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    i18n: { locale: "en" },
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, index) => `${text}${values[index - 1] ?? ""}${part}`),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 function routine(index: number): Routine {
   return {
@@ -32,6 +23,7 @@ function routine(index: number): Routine {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventFilters: {},
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
@@ -63,12 +55,37 @@ afterEach(async () => {
 });
 
 async function render(props: Partial<ComponentProps<typeof RoutineList>>) {
-  const handlers = { onCreate: vi.fn(), onEdit: vi.fn(), onStop: vi.fn(), onToggle: vi.fn() };
+  const handlers = {
+    onCreate: vi.fn(),
+    onEdit: vi.fn(),
+    onRun: vi.fn(),
+    onStop: vi.fn(),
+    onToggle: vi.fn(),
+  };
   await act(async () => {
     root.render(<RoutineList routines={[]} loaded {...handlers} {...props} />);
   });
   return handlers;
 }
+
+it.each([false, true])(
+  "runs the chosen routine without opening or toggling it (preview: %s)",
+  async (preview) => {
+    const paused = { ...routine(2), active: false };
+    const { onRun, onEdit, onToggle, onStop } = await render({
+      routines: [routine(1), paused],
+      runningRoutineId: "routine-1",
+      preview,
+    });
+    const actions = container.querySelectorAll<HTMLButtonElement>('[aria-label="Run now"]');
+    expect(actions).toHaveLength(1);
+    await act(async () => actions[0]?.click());
+    expect(onRun).toHaveBeenCalledExactlyOnceWith(paused);
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(onStop).not.toHaveBeenCalled();
+  },
+);
 
 it("turns a routine off from its row's switch", async () => {
   const first = routine(1);
@@ -147,4 +164,16 @@ it("says until when a routine ends", () => {
   expect(routineTriggerSummary({ ...routine(1), endsAt: `${year}-11-30T23:59:59.999Z` })).toBe(
     "Every day at 9:00 AM, until Nov 30",
   );
+});
+
+it("says what each event trigger waits for", () => {
+  expect(
+    routineTriggerSummary({
+      ...routine(1),
+      crons: [],
+      webhookEnabled: true,
+      githubEnabled: true,
+      eventFilters: { git: { contains: ["invoice", "past due"], where: { branch: ["main"] } } },
+    }),
+  ).toBe('When a webhook fires, Git event with "invoice" or "past due"; branch is "main"');
 });

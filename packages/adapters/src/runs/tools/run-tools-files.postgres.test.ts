@@ -190,6 +190,12 @@ postgres("attach_file (PostgreSQL)", () => {
     ]);
   });
 
+  it("shows the bot the text of the file it attached", async () => {
+    bytes = new TextEncoder().encode("date,amount\n2026-09-01,-450.00\n");
+    const posted = await attach({ path: "exports/statement.csv" }, { owner: "worker-1", fence: 1 });
+    expect(posted).toMatchObject({ ok: true, content: "date,amount\n2026-09-01,-450.00\n" });
+  });
+
   it("posts a fresh screen image as a routine's chat attachment", async () => {
     const before = await state();
     const posted = await attach({ screenshot: true }, { owner: "worker-1", fence: 1 });

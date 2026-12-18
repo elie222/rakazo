@@ -7,6 +7,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
+import { preferencesChanges } from "../../lib/query/space-changes";
 
 const voice = vi.hoisted(() => ({
   catalog: vi.fn(),
@@ -42,20 +43,18 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({ voice, models }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => text + String(values[index - 1]) + part);
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-    Plural: ({ one, other, value }: { one: string; other: string; value: number }) =>
-      (value === 1 ? one : other).replace("#", String(value)),
-  };
-});
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { buttonVariants, Disclosure, Label, OptionSelect, Stepper, Switch, useCopyText } =
-    await importOriginal<typeof UiWeb>();
+  const {
+    buttonVariants,
+    Disclosure,
+    FormActions,
+    Label,
+    OptionSelect,
+    Stepper,
+    Switch,
+    useCopyText,
+  } = await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     toast,
@@ -71,6 +70,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     DialogTitle: Container,
     buttonVariants,
     Disclosure,
+    FormActions,
     Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     FieldLabel: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
       <label htmlFor={htmlFor}>{children}</label>
@@ -160,6 +160,32 @@ describe("a provider the account's model connection can authenticate", () => {
       },
     };
   }
+
+  it("clears an unused key when another client changes the provider after a Models connection", async () => {
+    const entry = { ...xai, modelConnections: [{ id: "cred-model-1", label: "SuperGrok" }] };
+    const { container, close } = await open(entry);
+    try {
+      await click(
+        [...container.querySelectorAll("button")].find((item) =>
+          item.textContent?.startsWith("Or paste an API key"),
+        ),
+      );
+      await type(labelledInput(container, "API key"), "unused-example-key");
+      voice.credentials.mockResolvedValue([linkedCredential]);
+      voice.status.mockResolvedValue({ ready: true, provider: "xai" });
+      await click(button(container, "Use SuperGrok"));
+      voice.catalog.mockResolvedValue([entry, { id: fish.provider, name: "Fish Audio" }]);
+      voice.credentials.mockResolvedValue([linkedCredential, fish]);
+      voice.status.mockResolvedValue({ ready: true, provider: fish.provider });
+      await act(async () => {
+        preferencesChanges.dispatchEvent(new Event("change"));
+      });
+      expect(labelledInput(container, "API key").value).toBe("");
+      expect(button(container, "Replace key")?.disabled).toBe(true);
+    } finally {
+      await close();
+    }
+  });
 
   it("connects through the account's model connection it names", async () => {
     const { container, close } = await open({

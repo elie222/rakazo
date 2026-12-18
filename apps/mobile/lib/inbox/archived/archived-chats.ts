@@ -48,34 +48,47 @@ export function onArchivedChatsChanged(listener: () => void): () => void {
   return () => changeListeners.delete(listener);
 }
 
-/** The inbox spans every space, so its archive must do the same. */
-export async function loadAllArchivedChats(signal?: AbortSignal) {
+/** Scope both the footer count and the archive to the selected organization. */
+export async function loadArchivedChatsBySpace(signal?: AbortSignal, organizationId?: string) {
   try {
     const context = await captureApiRequestContext();
-    const navigation = await rpc("spaces/list", {}, { signal, requestContext: context });
+    const navigation = await rpc(
+      "spaces/list",
+      { inbox: true },
+      { signal, requestContext: context },
+    );
+    const visible = organizationId
+      ? navigation.spaces.filter(
+          (space) => (space.inboxOrganizationId ?? space.inboxOrganization?.id) === organizationId,
+        )
+      : navigation.spaces;
     const loaded = await Promise.all(
-      navigation.spaces.map(async (space) => {
+      visible.map(async (space) => {
         const loaded = await loadArchivedChats(signal, {
           ...context,
           headers: { ...context.headers, "x-rakazo-space-id": space.id },
         });
         return {
+          spaceId: space.id,
           bots: loaded.bots?.map((bot) => ({ ...bot, spaceId: space.id })) ?? null,
           groups: loaded.groups?.map((group) => ({ ...group, spaceId: space.id })) ?? null,
           error: loaded.error,
         };
       }),
     );
-    return {
-      bots: loaded.some((list) => list.bots === null)
-        ? null
-        : loaded.flatMap((list) => list.bots ?? []),
-      groups: loaded.some((list) => list.groups === null)
-        ? null
-        : loaded.flatMap((list) => list.groups ?? []),
-      error: loaded.find((list) => list.error)?.error,
-    };
+    return { spaces: loaded, error: loaded.find((list) => list.error)?.error };
   } catch (error) {
-    return { bots: null, groups: null, error };
+    return { spaces: null, error };
   }
+}
+
+/** Refreshes the successful Spaces and keeps the last rows for a failed Space. */
+export function mergeArchivedRows<T extends { spaceId?: string }>(
+  previous: T[] | null,
+  spaces: readonly { spaceId: string; rows: T[] | null }[],
+): T[] | null {
+  if (previous === null && spaces.length && spaces.every(({ rows }) => rows === null)) return null;
+  return spaces.flatMap(
+    ({ spaceId, rows }) => rows ?? previous?.filter((row) => row.spaceId === spaceId) ?? [],
+  );
 }

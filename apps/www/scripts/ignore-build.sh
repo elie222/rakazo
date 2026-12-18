@@ -36,7 +36,7 @@ marketing_changed() {
 cd "$(git rev-parse --show-toplevel)" || exit 1
 if marketing_changed; then exit 1; fi
 if git diff --quiet "$previous" "$current" -- \
-  apps/www docs \
+  apps/www docs CHANGELOG.md \
   packages/contracts packages/core packages/ui-tokens packages/ui-web \
   package.json pnpm-lock.yaml pnpm-workspace.yaml patches turbo.json tsconfig.base.json; then
   echo "No changes the site is built from since $previous."

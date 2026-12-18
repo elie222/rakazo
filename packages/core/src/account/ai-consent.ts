@@ -31,12 +31,14 @@ export function aiDataUsesForProcedure(procedure: string, input?: unknown): AiDa
       "threads/send",
       "threads/sendWithRoutines",
       "artifacts/create",
+      "artifacts/markUp",
       "threads/followUp",
       "threads/react",
       "threads/answer",
       "routines/create",
       "routines/update",
       "routines/testRun",
+      "routines/runFromPage",
     ].includes(path)
   )
     return ["model", "memory"];

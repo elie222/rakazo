@@ -114,7 +114,7 @@ component VaultEditor
   action save
     if not busy
       hold(true)
-      send saving = saveVaultItem(spaceId, d, bots.choosable)
+      send saving = saveVaultItem(spaceId, d, bots.choosable, bots.everySpace)
   action afterSave
     hold(false)
     if saveError == ""

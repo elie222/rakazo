@@ -1,0 +1,18 @@
+{
+  "apps/web/src/components/account/SignupSurvey.tsx": 1,
+  "apps/web/src/components/billing/CreditChoice.tsx": 1,
+  "apps/web/src/components/integrations/IntegrationSetup.tsx": 1,
+  "apps/web/src/components/pages/PublicPageShell.tsx": 1,
+  "apps/web/src/pages/ConversationAsksPage.tsx": 1,
+  "apps/web/src/pages/NavLinkPage.tsx": 1,
+  "apps/web/src/pages/NotFound.tsx": 1,
+  "apps/web/src/pages/SharedPage.tsx": 1,
+  "apps/web/src/pages/auth/AdminAccessPage.tsx": 1,
+  "apps/web/src/pages/auth/AdminDefaultsPage.tsx": 1,
+  "apps/web/src/pages/auth/AdminPage.tsx": 1,
+  "apps/web/src/pages/auth/Auth.tsx": 1,
+  "apps/web/src/pages/onboarding/model-step.tsx": 1,
+  "apps/web/src/pages/plugins/AdminPluginsPage.tsx": 1,
+  "apps/web/src/pages/space/Artifacts.tsx": 1,
+  "apps/web/src/pages/space/Board.tsx": 1
+}

@@ -13,7 +13,7 @@ import {
   ModelContextLimitsSchema,
   ModelSettingsSchema,
   parseModelHeaders,
-  ThinkingLevelSchema,
+  parseThinkingLevels,
 } from "@rakazo/contracts";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import { listedDetails } from "./endpoints/listed-model-details.js";
@@ -61,7 +61,10 @@ export function keptModelSettings(secret: StoredModelSecret | undefined): KeptMo
   };
 }
 
-function modelLimits(value: Record<string, unknown>): StoredModelLimits {
+function modelLimits(value: {
+  cacheCapabilities?: unknown;
+  contextWindow?: unknown;
+}): StoredModelLimits {
   const cache = ModelContextLimitsSchema.shape.cacheCapabilities.safeParse(value.cacheCapabilities);
   const window = ModelContextLimitsSchema.shape.contextWindow.safeParse(value.contextWindow);
   return {
@@ -96,7 +99,6 @@ export type StoredModelSecret =
       headers?: Record<string, string>;
       apiKey?: string;
       reasoning?: boolean;
-      thinkingLevel?: ThinkingLevel | null;
       maxTokens?: number;
       contextWindow?: number;
       visionModelIds?: string[];
@@ -104,6 +106,14 @@ export type StoredModelSecret =
       maxImagesPerPrompt?: number;
       /** What the server's model list said about the enabled models when last saved. */
       listedModels?: Record<string, ListedModelDetails>;
+    } & StoredModelLimits &
+      StoredModelSettings)
+  | ({
+      kind: "cli";
+      maxTokens?: number;
+      enabledModelIds?: string[];
+      /** Thinking levels each offered model supports, as last probed from the CLI. */
+      modelThinkingLevels?: Record<string, ThinkingLevel[]>;
     } & StoredModelLimits &
       StoredModelSettings);
 
@@ -144,6 +154,17 @@ function parsedModelIds(value: unknown): string[] | undefined {
     : undefined;
 }
 
+function parsedModelThinkingLevels(value: unknown): Record<string, ThinkingLevel[]> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const result: Record<string, ThinkingLevel[]> = Object.create(null);
+  for (const [rawId, rawLevels] of Object.entries(value as Record<string, unknown>)) {
+    const id = rawId.trim();
+    if (!id || !Array.isArray(rawLevels)) continue;
+    result[id] = parseThinkingLevels(rawLevels);
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 export function parseModelSecret(plaintext: string): StoredModelSecret {
   const trimmed = plaintext.trim();
   if (!trimmed.startsWith("{")) return { kind: "api_key", key: plaintext };
@@ -164,8 +185,6 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
         : ModelApiProtocolSchema.parse(parsed.apiProtocol);
     const headers = parsed.headers === undefined ? undefined : parseModelHeaders(parsed.headers);
     const apiKey = typeof parsed.apiKey === "string" ? parsed.apiKey : undefined;
-    const parsedThinkingLevel = ThinkingLevelSchema.nullable().safeParse(parsed.thinkingLevel);
-    const thinkingLevel = parsedThinkingLevel.success ? parsedThinkingLevel.data : undefined;
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const contextWindow =
       typeof parsed.contextWindow === "number" &&
@@ -191,7 +210,6 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       ...(headers !== undefined ? { headers } : {}),
       ...(apiKey ? { apiKey } : {}),
       ...(typeof parsed.reasoning === "boolean" ? { reasoning: parsed.reasoning } : {}),
-      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(visionModelIds ? { visionModelIds } : {}),
@@ -220,6 +238,19 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       ...(gatewayId ? { gatewayId } : {}),
       ...(projectId ? { projectId } : {}),
       ...(region ? { region } : {}),
+      ...modelLimits(parsed),
+      ...parsedModelSettings(parsed.models),
+    };
+  }
+  if (parsed.kind === "cli") {
+    const maxTokens = parsedMaxTokens(parsed.maxTokens);
+    const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
+    const modelThinkingLevels = parsedModelThinkingLevels(parsed.modelThinkingLevels);
+    return {
+      kind: "cli",
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(enabledModelIds ? { enabledModelIds } : {}),
+      ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
       ...modelLimits(parsed),
       ...parsedModelSettings(parsed.models),
     };
@@ -271,10 +302,21 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       ...models,
     });
   }
+  if (secret.kind === "cli") {
+    const modelThinkingLevels = parsedModelThinkingLevels(secret.modelThinkingLevels);
+    return JSON.stringify({
+      kind: "cli",
+      ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+      ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
+      ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
+      ...modelLimits(secret),
+      ...serializedModelSettings(secret),
+    });
+  }
   if (secret.kind === "openai_compatible") {
     return JSON.stringify({
       kind: "openai_compatible",
-      ...modelLimits(secret as unknown as Record<string, unknown>),
+      ...modelLimits(secret),
       baseUrl: secret.baseUrl,
       ...(secret.apiProtocol !== undefined
         ? { apiProtocol: ModelApiProtocolSchema.parse(secret.apiProtocol) }
@@ -282,7 +324,6 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       ...(secret.headers !== undefined ? { headers: parseModelHeaders(secret.headers) } : {}),
       ...(secret.apiKey ? { apiKey: secret.apiKey } : {}),
       ...(secret.reasoning !== undefined ? { reasoning: secret.reasoning } : {}),
-      ...(secret.thinkingLevel !== undefined ? { thinkingLevel: secret.thinkingLevel } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...(secret.contextWindow !== undefined ? { contextWindow: secret.contextWindow } : {}),
       ...(secret.visionModelIds !== undefined ? { visionModelIds: secret.visionModelIds } : {}),
@@ -317,7 +358,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     ...(secret.projectId ? { projectId: secret.projectId } : {}),
     ...(secret.region ? { region: secret.region } : {}),
     ...(secret.zeroDataRetention === true ? { zeroDataRetention: true } : {}),
-    ...modelLimits(secret as unknown as Record<string, unknown>),
+    ...modelLimits(secret),
     ...models,
   });
 }
@@ -325,6 +366,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
 const MIN_REDACTED_HEADER_VALUE_LENGTH = 8;
 
 export function secretValuesToRedact(secret: StoredModelSecret): string[] {
+  if (secret.kind === "cli") return [];
   if (secret.kind === "api_key") return secret.key ? [secret.key] : [];
   if (secret.kind === "openai_compatible")
     return [
@@ -341,6 +383,7 @@ const STORED_MODEL_SECRET_BILLING = {
   oauth: "subscription",
   api_key: "api_key",
   openai_compatible: "custom_endpoint",
+  cli: "subscription",
 } as const satisfies Record<StoredModelSecret["kind"], ModelBilling>;
 
 /** Who pays for a call: credits when metered, else the user's stored connection, else the deployment. */

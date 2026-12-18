@@ -3,7 +3,7 @@
 import { COMPUTER_RUNNING_ERROR } from "@rakazo/contracts";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { act, createElement, useEffect } from "react";
+import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,9 +26,6 @@ vi.mock("../../lib/api/api", () => ({
   }),
 }));
 vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
-vi.mock("expo-router", () => ({
-  useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
-}));
 vi.mock("react-native", () => ({
   Alert: { alert },
   AppState: {

@@ -1,6 +1,8 @@
 import type {
   AdapterContext,
   AdapterDescriptor,
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
   SpeechClip,
   VoiceCapabilities,
   VoiceInfo,
@@ -11,6 +13,14 @@ import type {
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
 import { deadlineSignal } from "@rakazo/core";
+import { CHATGPT_OAUTH_PROVIDER } from "../../../runtime/pi/models/pi-oauth.js";
+import {
+  CHATGPT_LIVE_VOICES,
+  OPENAI_LIVE_VOICES,
+  OPENAI_REALTIME_VOICES,
+  OPENAI_VOICES,
+  openAISpeechVoice,
+} from "../../../voice/openai-voices.js";
 import {
   readVoiceAudio,
   readVoiceJson,
@@ -21,26 +31,13 @@ import {
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
+import { CHATGPT_LIVE_CHOICE, openChatGptLiveSession } from "./chatgpt-live.js";
+import { OPENAI_LIVE_CHOICE, openOpenAILiveSession } from "./openai-live.js";
+import { OPENAI_REALTIME_MODEL, openOpenAIRealtimeSession } from "./openai-realtime.js";
 
 const API = "https://api.openai.com/v1";
 const TTS_MODEL = "gpt-4o-mini-tts";
 const STT_MODEL = "gpt-4o-mini-transcribe";
-
-export const OPENAI_VOICES: VoiceInfo[] = [
-  { id: "alloy", label: "Alloy", description: "Neutral" },
-  { id: "ash", label: "Ash", description: "Clear" },
-  { id: "ballad", label: "Ballad", description: "Warm" },
-  { id: "cedar", label: "Cedar" },
-  { id: "coral", label: "Coral", description: "Bright" },
-  { id: "echo", label: "Echo", description: "Even" },
-  { id: "fable", label: "Fable", description: "Narrative" },
-  { id: "marin", label: "Marin" },
-  { id: "onyx", label: "Onyx", description: "Deep" },
-  { id: "nova", label: "Nova", description: "Energetic" },
-  { id: "sage", label: "Sage", description: "Calm" },
-  { id: "shimmer", label: "Shimmer", description: "Soft" },
-  { id: "verse", label: "Verse", description: "Expressive" },
-];
 
 export class OpenAIVoiceProvider implements VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities> {
@@ -48,7 +45,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
       id: "openai",
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { catalog: true, synthesize: true, transcribe: true },
+      capabilities: { catalog: true, synthesize: true, transcribe: true, realtime: true },
     };
   }
 
@@ -61,12 +58,19 @@ export class OpenAIVoiceProvider implements VoiceProvider {
     });
   }
 
-  async listVoices(_apiKey: string, _context: AdapterContext): Promise<VoiceInfo[]> {
-    return OPENAI_VOICES;
+  async listVoices(
+    _apiKey: string,
+    _context: AdapterContext,
+    options?: Parameters<VoiceProvider["listVoices"]>[2],
+  ): Promise<VoiceInfo[]> {
+    if (options?.realtimeModel === CHATGPT_LIVE_CHOICE) return CHATGPT_LIVE_VOICES;
+    if (options?.realtimeModel === OPENAI_LIVE_CHOICE) return OPENAI_LIVE_VOICES;
+    return options?.realtime ? OPENAI_REALTIME_VOICES : OPENAI_VOICES;
   }
 
   async synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip> {
     const signal = deadlineSignal(60_000, request.signal ?? context.signal);
+    const voice = openAISpeechVoice(request.voiceId);
     const res = await fetch(`${API}/audio/speech`, {
       method: "POST",
       headers: {
@@ -75,7 +79,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
       },
       body: JSON.stringify({
         model: request.model || TTS_MODEL,
-        voice: request.voiceId,
+        voice,
         input: request.text,
         response_format: "mp3",
       }),
@@ -88,6 +92,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
         : {}),
       bytes: await readVoiceAudio(res, signal),
       mimeType: "audio/mpeg",
+      ...(voice === request.voiceId ? {} : { voiceId: voice }),
     };
   }
 
@@ -153,14 +158,42 @@ export class OpenAIVoiceProvider implements VoiceProvider {
         : {}),
     };
   }
+
+  openRealtimeSession(
+    request: RealtimeVoiceSessionRequest,
+    context: AdapterContext,
+  ): Promise<RealtimeVoiceSession> {
+    if (request.model === CHATGPT_LIVE_CHOICE) return openChatGptLiveSession(request, context);
+    return request.model === OPENAI_LIVE_CHOICE
+      ? openOpenAILiveSession(request, context)
+      : openOpenAIRealtimeSession(request, context);
+  }
 }
 
 export const openaiVoice: VoiceProviderDefinition = {
+  liveRate: {
+    model: OPENAI_REALTIME_MODEL,
+    microsPerUnit: 1650,
+    source: "https://developers.openai.com/api/docs/pricing",
+    version: "2026-12-17",
+  },
   transcriptionUsageUnit: (model) => (model === "whisper-1" ? "seconds" : undefined),
   catalog: {
     name: "OpenAI",
-    description: "Simple TTS plus Whisper-class transcription. Reuse an OpenAI key.",
+    description:
+      "Live voice, TTS, and Whisper-class transcription. Reuse an OpenAI connection or key.",
     transcribe: true,
+    modelConnection: true,
+    realtime: true,
+    realtimeModels: [
+      { id: "gpt-realtime", label: "GPT Realtime" },
+      { id: OPENAI_LIVE_CHOICE, label: "GPT Live" },
+      {
+        id: CHATGPT_LIVE_CHOICE,
+        label: "GPT Live (ChatGPT)",
+        modelProvider: CHATGPT_OAUTH_PROVIDER,
+      },
+    ],
   },
   create: () => new OpenAIVoiceProvider(),
 };

@@ -1,19 +1,19 @@
 import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
+import type { BrowserWindow } from "electron";
 import { app, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
 import {
-  destroySetupWindow,
   isSetupSaveInProgress,
   leftBehindStopSettled,
   showSetupWindow,
-  switchToSavedServer,
 } from "../setup/setup-window.js";
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
 import { remoteServerOrigin } from "./app-window.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "./second-instance.js";
+import { switchServer } from "./server-switch.js";
 
 let menuUpdateCheck: Promise<void> | null = null;
 /** Works before sign-in, unlike the settings section, and answers with native alerts. */
@@ -97,8 +97,13 @@ export async function installUpdate() {
 /** Keeps the menu item's label and the Dock or taskbar progress bar in step with the updater. */
 export function followUpdateState(rebuildMenu: () => void) {
   let phase = desktop.desktopUpdater.state().phase;
+  let progressWindow: BrowserWindow | null = null;
   return desktop.desktopUpdater.subscribe((state) => {
     const window = desktop.mainWindow;
+    // On Windows and Linux each window shows its own bar; one left behind would stay stuck.
+    if (progressWindow !== window && progressWindow && !progressWindow.isDestroyed())
+      progressWindow.setProgressBar(-1);
+    progressWindow = window;
     if (window && !window.isDestroyed()) {
       window.setProgressBar(state.phase === "downloading" ? (state.percent ?? 0) / 100 : -1);
     }
@@ -129,6 +134,7 @@ function sendToAppWindow(channel: "desktop.settings.open" | "desktop.computer.co
   win.webContents.send(channel);
 }
 type MenuActions = {
+  activatePointAsk: () => void;
   revokeLocalComputerAccess: ReturnType<typeof createLocalComputerChoice>["revoke"];
   updaterEnvironment: Parameters<typeof updaterSupport>[0];
 };
@@ -165,34 +171,49 @@ function changeServerMenuItem(
         label: new URL(server.serverUrl).host,
         type: "radio" as const,
         checked: false,
-        click: () => {
-          const setupWasOpen = desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed();
-          void switchToSavedServer(server).then((result) => {
-            // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
-            rebuildMenu();
-            if (result.ok) return;
-            // Setup would show the server still in use; the failure belongs to the one picked.
-            if (!setupWasOpen) destroySetupWindow();
-            void dialog.showMessageBox({
-              type: "warning",
-              message: new URL(server.serverUrl).host,
-              detail: result.error ?? "",
-            });
-          });
-        },
+        // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
+        click: () => void switchServer(server, rebuildMenu),
       })),
       { type: "separator" },
+      {
+        label: t("Open Server in New Window"),
+        submenu: saved.map((server) => ({
+          label: new URL(server.serverUrl).host,
+          click: () => void switchServer(server, rebuildMenu, true),
+        })),
+      },
       { label: t("Add Server…"), ...openSetup },
     ],
   };
 }
 
+/** What Quit and Stop Bots does, from the menu or the page. */
+export function stopBotsActions(rebuildMenu: () => void) {
+  return {
+    stop: () => {
+      desktop.hostComputer?.activate(false);
+      return desktop.localStack.stop().then((state) => {
+        if (state.phase === "failed") showSetupWindow(state.message);
+        return state;
+      });
+    },
+    quit: () => app.quit(),
+    rebuildMenu,
+  };
+}
+
 /** The app menu's installer. It runs again whenever what the menu shows changes. */
 export function applicationMenuInstaller({
+  activatePointAsk,
   revokeLocalComputerAccess,
   updaterEnvironment,
 }: MenuActions) {
   return function installApplicationMenu() {
+    const pointAsk: Electron.MenuItemConstructorOptions = {
+      label: t("Point and Ask"),
+      enabled: Boolean(desktop.currentTargetUrl && !desktop.setupWindow),
+      click: activatePointAsk,
+    };
     const computerAccess: Electron.MenuItemConstructorOptions = {
       label: t("Computer Access…"),
       visible: desktop.currentSetup?.mode === "new",
@@ -224,15 +245,7 @@ export function applicationMenuInstaller({
     const quitAndStopBots = quitAndStopBotsItem({
       mode: desktop.currentSetup?.mode,
       stackRunning: desktop.localStack.managedStackRunning(),
-      stop: () => {
-        desktop.hostComputer?.activate(false);
-        return desktop.localStack.stop().then((state) => {
-          if (state.phase === "failed") showSetupWindow(state.message);
-          return state;
-        });
-      },
-      quit: () => app.quit(),
-      rebuildMenu: () => installApplicationMenu(),
+      ...stopBotsActions(() => installApplicationMenu()),
     });
     const isMac = process.platform === "darwin";
     // The page handles these chords itself and stops them, so a key press runs them once; the menu
@@ -334,6 +347,7 @@ export function applicationMenuInstaller({
                 openSettings,
                 checkForUpdates,
                 { type: "separator" },
+                pointAsk,
                 computerAccess,
                 revokeComputerAccess,
                 changeServer,
@@ -373,10 +387,13 @@ export function applicationMenuInstaller({
                 newItem,
                 newGroupItem,
                 { type: "separator" },
+                pointAsk,
                 connectAppsItem,
                 { type: "separator" },
+                // This menu bar stays hidden, so the page offers computer access (Settings) and
+                // Quit and Stop Bots (account menu). Revoke and Quit and Stop Bots stay here too
+                // for when the page cannot: signed out, or in setup after a failed start.
                 openSettings,
-                computerAccess,
                 revokeComputerAccess,
                 changeServer,
                 { type: "separator" },

@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { MAX_MODEL_CONNECTION_LABEL } from "@rakazo/contracts";
+import { modelMark } from "@rakazo/core";
 import {
   Button,
   Command,
@@ -17,6 +18,7 @@ import {
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
+import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
 import { SettingsGroup, SettingsListRow } from "../../components/settings/SettingsRows";
 import type { ModelCredential } from "../../lib/models/model-auth";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -55,6 +57,12 @@ export function ProvidersSection({
               <SettingsListRow
                 disabled={disabled}
                 onClick={() => onOpen(credential)}
+                leading={
+                  <ModelMarkIcon
+                    mark={modelMark({ provider: credential.provider })}
+                    className="size-4 shrink-0 text-foreground"
+                  />
+                }
                 label={nameOf(credential)}
                 labelTestId="provider-row-name"
               >
@@ -109,7 +117,7 @@ export function ConnectionNameField({
   const trimmed = name.trim();
   return (
     <form
-      className="w-full"
+      className="w-80 max-w-full"
       onSubmit={(event) => {
         event.preventDefault();
         if (!trimmed || trimmed === credential.label) return setName(null);
@@ -128,13 +136,13 @@ export function ConnectionNameField({
             event.stopPropagation();
             setName(null);
           }}
-          size="lg"
+          size="sm"
           className="text-foreground"
         />
         <Button
           type="submit"
           variant="secondary"
-          size="lg"
+          size="sm"
           disabled={saving || disabled || !trimmed}
         >
           {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}

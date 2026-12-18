@@ -11,6 +11,7 @@ import {
 } from "@opentelemetry/sdk-trace";
 import { runWithLogContext } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { internalAgentToolResult } from "../../../approvals/approval-effect.js";
 import { MISSING_TOOL_FINAL_RESPONSE_ERROR, PiAgentRuntime } from "../pi-runtime.js";
 import {
   recordPiTelemetryContent,
@@ -64,6 +65,7 @@ describe("Pi OpenTelemetry", () => {
     "does not initialize or create spans with endpoint %j",
     async (endpoint) => {
       vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
+      vi.stubEnv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", endpoint);
       vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
       expect(
         await withPiTelemetry(ids, () =>
@@ -167,6 +169,27 @@ describe("Pi OpenTelemetry", () => {
     );
   });
 
+  it("keeps location-capable runs out of content capture without losing spans", async () => {
+    const { output, provider } = setup(true);
+    vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
+    await withPiTelemetry({ ...ids, tools: [{ name: "get_current_location" }] }, async () => {
+      for (const key of [
+        "pi.agent.tool.result",
+        "pi.ai.prompt",
+        "pi.ai.response",
+        "pi.agent.tool.arguments",
+      ]) {
+        await withPiTelemetrySpan("fixture", {}, async (span) => {
+          recordPiTelemetryContent(span, key, { latitude: "45.500" });
+        });
+      }
+    });
+    await provider.forceFlush();
+    const spans = output.getFinishedSpans();
+    expect(spans).toHaveLength(5);
+    expect(JSON.stringify(spans.map((span) => span.attributes))).not.toContain("45.500");
+  });
+
   it("marks failures without exporting exception content and preserves the exception", async () => {
     const { output, provider } = setup();
     const error = new Error("private error with fake credential");
@@ -183,11 +206,13 @@ describe("Pi OpenTelemetry", () => {
   });
 
   it("keeps runs working when optional SDK initialization fails", async () => {
-    setup();
-    factory.mockImplementation(() => {
+    const { output } = setup();
+    factory.mockImplementationOnce(() => {
       throw new Error("invalid exporter config");
     });
     expect(await withPiTelemetry(ids, async () => "done")).toBe("done");
+    expect(await withPiTelemetry(ids, async () => "retry")).toBe("retry");
+    expect(output.getFinishedSpans()).toHaveLength(1);
   });
 
   it("maps a real Pi model stream's usage without exporting prompt or response", async () => {
@@ -387,11 +412,13 @@ describe("Pi OpenTelemetry", () => {
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     try {
-      const executeTool = vi.fn(async () => ({
-        kind: "agent_tool_result" as const,
-        content: [{ type: "text" as const, text: "private result" }],
-        details,
-      }));
+      const executeTool = vi.fn(async () =>
+        internalAgentToolResult({
+          kind: "agent_tool_result" as const,
+          content: [{ type: "text" as const, text: "private result" }],
+          details,
+        }),
+      );
       const runtime = new PiAgentRuntime();
       for await (const _event of runtime.run({
         ...ids,

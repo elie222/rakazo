@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
+import { spaceAvailabilityGeneration } from "@rakazo/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -8,29 +8,38 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import PageAppPage from "./PageAppPage";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-}));
 vi.mock("../lib/pages/pages", () => ({
   askPageBot: async () => null,
   pageAskChat: () => null,
   useReviewedPageContent: () => undefined,
+  usePageSourceReader: () => undefined,
   usePageDocument: () => ({ document: "<p>page</p>", failed: false, retry: () => undefined }),
 }));
 vi.mock("../lib/pages/page-state", () => ({
   usePageStateSaver: () => ({ save: () => undefined, failed: false }),
 }));
-vi.mock("../lib/query/follow-stream", () => ({ followStream: () => () => undefined }));
-const read = vi.hoisted(() => ({ fails: false }));
+async function* subscribe(_input: unknown, { signal }: { signal: AbortSignal }) {
+  if (read.revoked) throw Object.assign(new Error("revoked"), { status: 401 });
+  yield { type: "organizations" };
+  if (!signal.aborted)
+    await new Promise<void>((resolve) =>
+      signal.addEventListener("abort", () => resolve(), { once: true }),
+    );
+}
+const read = vi.hoisted(() => ({ fails: false, revoked: false, paused: false }));
 vi.mock("../lib/query/query", () => ({
   useSpaceQueries: () => ({
-    notifications: { subscribe: { call: () => undefined } },
+    notifications: { subscribe: { call: subscribe } },
     pages: {
       get: {
         queryOptions: ({ input }: { input: { pageId: string } }) => ({
           queryKey: ["page", input.pageId],
           queryFn: async () => {
+            if (read.paused) {
+              read.paused = false;
+              throw Object.assign(new Error("paused"), { code: "SPACE_PAUSED" });
+            }
+            if (read.revoked) throw Object.assign(new Error("revoked"), { code: "UNAUTHORIZED" });
             if (read.fails) throw Object.assign(new Error("gone"), { code: "NOT_FOUND" });
             return { id: input.pageId, title: "Trip plan", abilities: [] };
           },
@@ -47,7 +56,7 @@ let container: HTMLDivElement;
 let root: Root;
 let client: QueryClient;
 beforeEach(() => {
-  read.fails = false;
+  read.fails = read.paused = read.revoked = false;
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   document.head.innerHTML =
@@ -60,7 +69,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(path: string) {
+async function open(path: string, title = "Trip plan") {
   await act(async () =>
     root.render(
       createElement(
@@ -78,7 +87,7 @@ async function open(path: string) {
       ),
     ),
   );
-  await vi.waitFor(() => expect(document.title).toBe("Trip plan"));
+  await vi.waitFor(() => expect(document.title).toBe(title));
 }
 
 it("installs as the page itself, and gives Rakazo its manifest back on leaving", async () => {
@@ -113,6 +122,17 @@ it("offers Install once the browser can install the page", async () => {
   act(() => root.unmount());
 });
 
+it("stops waiting for a paused page when its subscription loses access", async () => {
+  read.paused = read.revoked = true;
+  await open("/page/p1?space=s1", "Rakazo");
+  await vi.waitFor(() =>
+    expect(container.querySelector('[role="alert"] h2')?.textContent).toBe(
+      "This page isn't available",
+    ),
+  );
+  act(() => root.unmount());
+});
+
 it("says the page is gone when a refresh finds it deleted", async () => {
   await open("/page/p1");
   read.fails = true;
@@ -124,5 +144,12 @@ it("says the page is gone when a refresh finds it deleted", async () => {
       "This page isn't available",
     ),
   );
+  act(() => root.unmount());
+});
+
+it("wakes paused sources when the standalone page receives an organization change", async () => {
+  const before = spaceAvailabilityGeneration();
+  await open("/page/p1?space=s1");
+  expect(spaceAvailabilityGeneration()).toBeGreaterThan(before);
   act(() => root.unmount());
 });

@@ -16,6 +16,8 @@ component AppDetailView
     // Whether a connection of this app is being started or waits on its sign-in.
     connecting: bool
     connect: action
+    messagingAvailable: bool
+    openMessaging: action
     back: action
   state owner = "me"
   state confirming = ""
@@ -81,6 +83,8 @@ component AppDetailView
             enabled=(not busy), press=add, testId="app-add-account")
         if not detail.adding
           ToolPermissions(spaceId=spaceId, sourceId=appKey, serverSlug="", server=false, revision=revision)
+        if messagingAvailable and detail.chatApp
+          AppMessagingLink(name=detail.name, open=openMessaging, testId="app-detail-messaging")
       dialog id="remove-account" role="alertdialog"
         aria-label=(confirming == "" ? `Uninstall ${detail.name}?` : "Remove this account?")
         text "Your bots will no longer have access to it."
@@ -88,6 +92,16 @@ component AppDetailView
           text (confirming == "" ? "Uninstall" : "Remove")
         button commandfor="remove-account" command="close"
           text "Cancel"
+
+component AppMessagingLink
+  props
+    name: string
+    open: action
+    testId: string
+  view
+    button press=open appearance="none" background-color="transparent" color="foreground"
+      align-self="flex-start" padding="4px 0" font="-exact-footnote" text-decoration="underline" testId=testId
+      text `Chat from ${name}`
 
 // An account's label, edited in place when this person may, and what can be done with it.
 component AccountRow

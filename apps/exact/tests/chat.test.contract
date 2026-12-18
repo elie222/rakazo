@@ -121,6 +121,33 @@ test "On-device voice reads a bot reply without a hosted connection"
   expect tree missing "read-aloud-audio"
   expect tree missing "read-aloud-error"
 
+test "Two bots reading aloud use different installed voices" on web, macos
+  answer source speechSynthesisVoices with {"voices":[{"voiceURI":"fixture-a","name":"First voice","lang":"en-US","localService":true,"default":true,"apple":null,"android":null},{"voiceURI":"fixture-b","name":"Second voice","lang":"en-US","localService":true,"default":false,"apple":null,"android":null}]}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t9","groupId":"g1","groupName":"Launch team","cursor":2,"olderCursor":null,"run":null,"members":[{"botId":"b1","name":"Research","color":"#3EC5A8"},{"botId":"b2","name":"Standup","color":"#F5A03C"}],"messages":[{"id":"m2","threadId":"t9","seq":1,"role":"bot","botId":"b1","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"The report is ready."}]},{"id":"m3","threadId":"t9","seq":2,"role":"bot","botId":"b2","createdAt":"2026-01-01T09:00:01.000Z","blocks":[{"kind":"text","text":"I have the agenda."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock settle
+  clock data
+  tap "device-voice"
+  type "home" "/chat/group/g1"
+  clock data
+  clock settle
+  tap "message-m2" contextmenu
+  tap "read-message-aloud"
+  clock data
+  clock +10
+  expect state readingVoice == "fixture-b"
+  tap "stop-reading"
+  tap "message-m3" contextmenu
+  tap "read-message-aloud"
+  clock data
+  clock +10
+  expect state readingVoice == "fixture-a"
+
 test "An emoji-only reply omits Read aloud"
   size 390x844
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"m2","threadId":"t1","seq":2,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"🎉"}]}]}}

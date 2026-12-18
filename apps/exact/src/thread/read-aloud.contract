@@ -4,6 +4,7 @@ use IconButton from "../ui/buttons.contract"
 shape ReadAloudPlan
   version: number
   utterances: string[]
+  voice: string
   error: string
   settings: string
 
@@ -65,7 +66,7 @@ members App
       readingVersion = version
       loadingSpeech = true
       if deviceVoiceEnabled
-        send readPlan = prepareDeviceVoice(text, version, deviceVoiceAvailable)
+        send readPlan = prepareDeviceVoice(text, version, session.server, session.email, botId, deviceVoiceId, pickedVoice != "", deviceVoiceSettings.voices)
       else
         send readPlan = prepareReadAloud(inbox.spaceId, botId, text, version, "")
   action readSample(spaceId: string)
@@ -84,7 +85,7 @@ members App
       loadingSpeech = true
       send readPlan = prepareReadAloud(spaceId, "", "Hi, this is how I'll sound when I read replies out loud.", version, (spaceId == "" ? "account" : "space"))
   action useReadPlan
-    let plan = match readPlan { case some(result) => result, case none => ReadAloudPlan(version=-1, utterances=[], error="", settings="") }
+    let plan = match readPlan { case some(result) => result, case none => ReadAloudPlan(version=-1, utterances=[], voice="", error="", settings="") }
     if readingCurrent and readingMessage != "" and plan.version == readingVersion
       if plan.error != ""
         readingFailed(plan.error, plan.settings)

@@ -4,10 +4,10 @@ import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   cloudAgentHttpsUrl,
   helperCardState,
+  isPendingTakeoverComputer,
   outgoingDraftPresentation,
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
-import { botAvatar } from "../bots/avatar.ts";
 import { need } from "../bots/import-status.ts";
 
 type Row = Result<"thread">["rows"][number];
@@ -31,6 +31,30 @@ export { DISMISSED_CHOICE as CLOSE_CHOICE } from "./ask-rows.ts";
 
 const option = (id: string, label: string): Option => ({ id, letter: "", label, chosen: false });
 
+export function computerCardBot(message: LiveThreadMessage, kind: string, id: string): string {
+  return message.botId ?? (kind === "bot" ? id : "");
+}
+
+export function computerRow(
+  block: Extract<MessageBlock, { kind: "computer" }>,
+  botId: string,
+  waiting: boolean,
+  canAnswer: boolean,
+  settled: string | undefined,
+): CardRow {
+  const asked = isPendingTakeoverComputer(block);
+  const pending = asked && waiting && !settled;
+  return {
+    kind: "computer",
+    text: block.text,
+    state: pending ? "pending" : "settled",
+    note: settled ?? (asked && !waiting ? "Closed" : block.state),
+    computerBotId: botId,
+    options:
+      pending && botId && canAnswer ? [option("skipped", "Skip"), option("done", "I’m done")] : [],
+  };
+}
+
 const valueField = (key: string, label: string, kind: string, value: string): Field => ({
   key,
   label,
@@ -41,17 +65,26 @@ const valueField = (key: string, label: string, kind: string, value: string): Fi
   description: "",
 });
 
-/** An email or message the bot drafted, which the person edits, sends or discards. */
+/** An email, message or public post the bot drafted, which the person edits, sends or discards. */
 export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
   const draft = block.outgoingDraft;
   if (!draft) return null;
-  const { status, shown } = outgoingDraftPresentation(block, draft.values, draft.values, canAnswer);
+  const { status, shown, isPost, isReply } = outgoingDraftPresentation(
+    block,
+    draft.values,
+    draft.values,
+    canAnswer,
+  );
   const open = status === "pending";
   return {
     kind: "draft",
-    text: `${draft.source} draft`,
+    text: isReply ? `${draft.source} reply` : `${draft.source} draft`,
     detail: open ? (block.detail ?? "") : "",
     state: open ? "open" : status,
+    link: isPost ? (draft.replyLink ?? "") : "",
+    options: open
+      ? [option(SEND, block.actions?.find(({ id }) => id === "allow")?.label ?? "Send")]
+      : [],
     note: open
       ? ""
       : status === "expired"
@@ -62,7 +95,9 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
             ? "Approved"
             : "No longer active",
     fields: [
-      valueField("to", "To", shown.kind === "email" ? "email" : "text", shown.to),
+      ...(shown.kind === "post"
+        ? []
+        : [valueField("to", "To", shown.kind === "email" ? "email" : "text", shown.to)]),
       ...(shown.kind === "email" ? [valueField("subject", "Subject", "text", shown.subject)] : []),
       valueField("body", "Message", "body", shown.body),
     ],
@@ -200,7 +235,7 @@ export function setupRow(
 }
 
 /** The chip a bot-to-bot exchange leaves in the chat, which opens the exchange. */
-export function peerRow(line: PeerLabel): CardRow {
+export function peerRow(line: PeerLabel, avatar: Row["avatar"]): CardRow {
   const peer = line.peerBotName;
   return {
     kind: "peer",
@@ -212,7 +247,7 @@ export function peerRow(line: PeerLabel): CardRow {
           : `Message from ${peer}`,
     link: line.peerBotId,
     body: peer,
-    avatar: botAvatar(line.peerBotId, ""),
+    avatar,
   };
 }
 

@@ -32,6 +32,7 @@ type SettingsCredential = Pick<
   | "visionModelIds"
   | "maxImagesPerPrompt"
   | "modelDefaults"
+  | "modelThinkingLevels"
 >;
 type SettingsEntry = Pick<ModelCatalogEntry, "live" | "contextWindow" | "maxTokens">;
 
@@ -91,6 +92,7 @@ type ListedCredential = Pick<
   ModelCredential,
   | "id"
   | "provider"
+  | "authKind"
   | "modelId"
   | "enabledModelIds"
   | "modelSettings"
@@ -102,9 +104,9 @@ type ListedEntry = Pick<
   "provider" | "id" | "label" | "placeholder" | "credentialIds" | "live"
 >;
 
-/** Every model a connection can run: a compatible connection's enabled ones, else its catalog's. */
+/** Every model a connection can run: a compatible or CLI connection's enabled ones, else its catalog's. */
 function servedModels(credential: ListedCredential, catalog: readonly ListedEntry[]) {
-  return credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+  return credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID || credential.authKind === "cli"
     ? (credential.enabledModelIds ?? (credential.modelId ? [credential.modelId] : [])).map(
         (id) => ({ id, label: id, entry: undefined }),
       )
@@ -186,6 +188,15 @@ export function modelSettingsDefaults(
   return { contextWindow: entry?.contextWindow, maxTokens: entry?.maxTokens };
 }
 
+function ownModelThinkingLevels(
+  credential: Pick<ModelCredential, "modelThinkingLevels"> | undefined,
+  modelId: string | null | undefined,
+): ThinkingLevel[] | undefined {
+  if (!credential?.modelThinkingLevels || !modelId) return undefined;
+  if (!Object.hasOwn(credential.modelThinkingLevels, modelId)) return undefined;
+  return credential.modelThinkingLevels[modelId];
+}
+
 /**
  * The settings a model on this connection runs with: its own, else the values that were saved
  * for the whole connection before models had their own. Image input and thinking fall back to
@@ -197,9 +208,17 @@ export function credentialModelSettings(
 ): ModelSettings {
   const saved = savedModelSettings(credential, modelId);
   const runs = credential.modelDefaults?.[modelId];
+  const probedReasoning =
+    runs?.reasoning === undefined && (ownModelThinkingLevels(credential, modelId)?.length ?? 0) > 0
+      ? true
+      : undefined;
   return {
     ...(runs?.images !== undefined ? { images: runs.images } : {}),
-    ...(runs?.reasoning !== undefined ? { reasoning: runs.reasoning } : {}),
+    ...(runs?.reasoning !== undefined
+      ? { reasoning: runs.reasoning }
+      : probedReasoning !== undefined
+        ? { reasoning: probedReasoning }
+        : {}),
     ...saved,
   };
 }
@@ -233,6 +252,10 @@ export function modelThinkingLevels(
       credentialModelSettings(credential, modelId).reasoning ?? entry.defaultCapabilities.reasoning;
     return reasoning ? (entry.defaultCapabilities.thinkingLevels ?? []) : ["off"];
   }
+  const probedLevels = ownModelThinkingLevels(credential, modelId);
+  if (probedLevels?.length) {
+    return [...probedLevels];
+  }
   if (credential?.provider !== OPENAI_COMPATIBLE_PROVIDER_ID || !modelId)
     return entry?.thinkingLevels ?? [];
   return credentialModelSettings(credential, modelId).reasoning
@@ -242,16 +265,20 @@ export function modelThinkingLevels(
 
 /**
  * The levels a model's settings may pick for it to think at, "off" first: the ones a listed model
- * borrows from the catalog, else the ones its live entry offers, else its endpoint's.
+ * borrows from the catalog, else the ones its live entry or CLI offers, else its endpoint's.
  */
 export function modelSettingsThinkingLevels(
-  credential: Pick<ModelCredential, "apiProtocol">,
+  credential: Pick<ModelCredential, "apiProtocol" | "modelThinkingLevels">,
   entry: Pick<ModelCatalogEntry, "defaultCapabilities" | "thinkingLevels"> | undefined,
+  modelId?: string,
 ): ThinkingLevel[] {
+  const probed = ownModelThinkingLevels(credential, modelId);
   const levels =
     (entry?.defaultCapabilities
       ? entry.defaultCapabilities.thinkingLevels
-      : entry?.thinkingLevels) ?? compatibleThinkingLevels(credential.apiProtocol);
+      : entry?.thinkingLevels) ??
+    probed ??
+    compatibleThinkingLevels(credential.apiProtocol);
   return ["off", ...levels.filter((level) => level !== "off")];
 }
 

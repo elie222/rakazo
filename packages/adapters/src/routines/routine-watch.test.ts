@@ -3,10 +3,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeLoginSecret, RoutineWatchSchema } from "@rakazo/contracts";
-import { installAuditEventStore } from "@rakazo/db";
+import { installAuditEventStore, PRIVATE_CHAT_COMPUTER_OFF } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
+import { InstalledConnectorProvider } from "../integrations/installed-connectors.js";
 import { McpEventRequestError } from "../mcp/events/event-protocol.js";
 import { protectedComputerLifecycleRefusal } from "../providers/computer/desktop/desktop-command-guard.js";
 import { accountVault, fakeAuditLog, fakeDatabase } from "../secrets/bot-secrets.test-support.js";
@@ -17,6 +18,7 @@ import {
   describeEntryChanges,
   FILES_SCRIPT,
   parseRoutineWatch,
+  RoutineWatchToolFailure,
   readItems,
   resolveWatchPath,
   stableStringify,
@@ -25,12 +27,17 @@ import {
   validateRoutineWatch,
   watchFolder,
 } from "./routine-watch.js";
+import { ROUTINE_APP_DATA_NOTE } from "./routine-watch.prompt.js";
+import { MAX_TRACKED_ENTRIES } from "./routine-watch-reading.js";
 
 vi.mock("../computers/computer-lifecycle.js", async (original) => ({
   ...(await original()),
   provisionComputer: vi.fn(),
 }));
-vi.mock("../computers/computer-idle.js", () => ({ scheduleComputerSleep: vi.fn() }));
+vi.mock("../computers/computer-idle.js", async (original) => ({
+  ...(await original()),
+  scheduleComputerSleep: vi.fn(),
+}));
 
 const NOW = new Date("2026-10-16T12:00:00.000Z");
 
@@ -44,12 +51,6 @@ describe("RoutineWatchSchema", () => {
     expect(RoutineWatchSchema.safeParse({ kind: "files" }).success).toBe(false);
     expect(RoutineWatchSchema.safeParse({ kind: "command" }).success).toBe(false);
     expect(RoutineWatchSchema.safeParse({ kind: "tool" }).success).toBe(false);
-  });
-
-  it("keeps integration checks to at most every 5 minutes", () => {
-    const fast = { kind: "tool", tool: "brain_changed", everyMinutes: 1 };
-    expect(RoutineWatchSchema.safeParse(fast).success).toBe(false);
-    expect(RoutineWatchSchema.safeParse({ ...fast, everyMinutes: 5 }).success).toBe(true);
   });
 
   it("tracks items by up to five fields, identity first", () => {
@@ -109,6 +110,97 @@ describe("compareReading", () => {
   });
 });
 
+describe("compareReading with a condition", () => {
+  const read = (items: unknown[]) => readItems(items, ["id", "status"]);
+  const previous = compareReading(
+    null,
+    read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "open", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+    ]),
+    NOW,
+  ).state;
+  const filter = { where: { status: ["urgent"] } };
+
+  it("does not run across the tracking limit and resumes matching after a new baseline", () => {
+    const large = read(Array.from({ length: MAX_TRACKED_ENTRIES + 1 }, (_, id) => ({ id })));
+    const overflow = compareReading(previous, large, NOW, filter);
+    expect(overflow).toMatchObject({
+      changed: false,
+      state: { outcome: "unchanged", detail: "Too many watched items to check the condition." },
+    });
+    const recovered = compareReading(
+      overflow.state,
+      read([{ id: 1, status: "open" }]),
+      NOW,
+      filter,
+    );
+    expect(recovered).toMatchObject({
+      changed: false,
+      state: { outcome: "baseline", detail: null },
+    });
+    expect(
+      compareReading(recovered.state, read([{ id: 1, status: "urgent" }]), NOW, filter).changed,
+    ).toBe(true);
+    expect(compareReading(previous, large, NOW).changed).toBe(true);
+  });
+
+  it("runs on a new or updated item that matches, naming only those", () => {
+    const after = read([
+      { id: 1, status: "urgent", title: "Refund" },
+      { id: 2, status: "closed", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+    ]);
+    expect(compareReading(previous, after, NOW, filter)).toMatchObject({
+      changed: true,
+      state: { outcome: "changed", detail: "Updated: Refund" },
+    });
+  });
+
+  it("judges a new item whose id is also the name of an object's member", () => {
+    const after = read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "open", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+      { id: "constructor", status: "urgent", title: "Odd" },
+    ]);
+    expect(compareReading(previous, after, NOW, filter).changed).toBe(true);
+  });
+
+  it("judges only the changed copy of an item whose id repeats, not an unchanged one", () => {
+    const twice = read([
+      { id: 4, status: "open", title: "Order" },
+      { id: 4, status: "urgent", title: "Order" },
+    ]);
+    const before = compareReading(previous, twice, NOW).state;
+    const after = read([
+      { id: 4, status: "closed", title: "Order" },
+      { id: 4, status: "urgent", title: "Order" },
+    ]);
+    expect(compareReading(before, after, NOW, filter)).toMatchObject({
+      changed: false,
+      state: { outcome: "unchanged", detail: "No new or updated item matched the condition." },
+    });
+  });
+
+  it("records a change no new or updated item matches, never counting a removed one", () => {
+    const after = read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "closed", title: "Bug" },
+    ]);
+    expect(after.fingerprint).not.toBe(previous.fingerprint);
+    expect(compareReading(previous, after, NOW, filter)).toMatchObject({
+      changed: false,
+      state: {
+        outcome: "unchanged",
+        fingerprint: after.fingerprint,
+        detail: "No new or updated item matched the condition.",
+      },
+    });
+  });
+});
+
 describe("describeEntryChanges", () => {
   it("names what was added, edited and removed", () => {
     const text = describeEntryChanges(
@@ -149,8 +241,14 @@ describe("tickRoutineWatch", () => {
     const deps = {
       prisma: {
         routine: { updateMany },
-        space: { findFirst: vi.fn(async () => null) },
+        space: {
+          findFirst: vi.fn(async () => null),
+          findUniqueOrThrow: async () => ({
+            organization: { allowPersonalMcp: true, allowCustomApis: true },
+          }),
+        },
         connection: { findMany: vi.fn(async () => []) },
+        spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -272,6 +370,26 @@ describe("tickRoutineWatch", () => {
             detail: "The saved MCP event cursor is invalid.",
           },
         },
+      }),
+    );
+  });
+
+  it("pauses a command watch in a private chat without starting the shared computer", async () => {
+    const { deps, routine, updateMany } = setup({}, { kind: "command", command: "ls" });
+    const tick = await tickRoutineWatch(
+      deps,
+      routine,
+      { ...target, sharedComputerOff: true },
+      scheduledAt,
+    );
+    expect(tick).toEqual({ run: false });
+    expect(deps.prisma.bot.findUnique).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          active: false,
+          watchState: expect.objectContaining({ detail: PRIVATE_CHAT_COMPUTER_OFF }),
+        }),
       }),
     );
   });
@@ -565,6 +683,25 @@ describe("tickRoutineWatch", () => {
     expect(result.state.detail).toContain("add test note");
   });
 
+  it("fingerprints app data without its per-call log references", async () => {
+    const first = setup({ data: { data: { messages: ["hi"] }, logId: "log_1" } });
+    const second = setup({ data: { data: { messages: ["hi"] }, logId: "log_2", logIds: [] } });
+    for (const { deps } of [first, second])
+      vi.mocked(deps.connector!.discoverTools).mockResolvedValue([
+        { name: "brain_changed", readOnly: true, route: { connectorId: "composio" } },
+      ] as never);
+    const read = async ({ deps, routine }: ReturnType<typeof setup>) =>
+      (await checkRoutineWatch(deps, routine)).state.fingerprint;
+    expect(await read(first)).toBe(await read(second));
+  });
+
+  it("marks a tool watch's change note as untrusted app data", async () => {
+    const { deps, routine } = setup({ data: { changes: ["new mail"] } });
+    routine.watchState = { checkedAt: "x", outcome: "unchanged", fingerprint: "old", detail: null };
+    const tick = await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(tick.run && tick.note).toContain(ROUTINE_APP_DATA_NOTE);
+  });
+
   it.each([new ComputerBusyError(), new DOMException("timed out", "TimeoutError")])(
     "retries temporary provisioning conflicts without losing the baseline",
     async (error) => {
@@ -580,6 +717,28 @@ describe("tickRoutineWatch", () => {
       expect(messages).toEqual([]);
     },
   );
+
+  it("checks a private chat's watch on that member's own computer", async () => {
+    const { deps, routine } = setup({});
+    routine.watch = { kind: "files", paths: ["inbox"] } as unknown as typeof routine.watch;
+    const own = { id: "member-computer", scope: "member", kind: "vm" };
+    vi.mocked(deps.prisma.bot.findUnique).mockResolvedValue({
+      id: "bot-1",
+      spaceId: "space-1",
+      conversationMode: "private",
+      computer: { id: "computer-1", scope: "team", kind: "vm" },
+    } as never);
+    // The bot is still private and the member still in its Space.
+    vi.mocked(deps.prisma.$transaction).mockImplementation(async (fn) =>
+      (fn as (client: unknown) => unknown)({
+        $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+        computer: { findUnique: vi.fn(async () => null), upsert: vi.fn(async () => own) },
+      }),
+    );
+    vi.mocked(provisionComputer).mockRejectedValueOnce(new ComputerBusyError());
+    await expect(checkRoutineWatch(deps, { ...routine, memberUserId: "user-2" })).rejects.toThrow();
+    expect(provisionComputer).toHaveBeenCalledWith(deps, "member-computer", expect.anything());
+  });
 
   it("applies approval rules to the real tool behind a lazy catalog call", async () => {
     const { deps, routine } = setup({ data: "ok" });
@@ -643,6 +802,29 @@ describe("tickRoutineWatch", () => {
     expect(tick.note).toContain("What changed since the last check");
     expect(tick.note).toContain("Facts/new.md");
     expect(tick.nextRunAt.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+  });
+
+  it("pins an unbound watch before a failed first call and refuses a replacement on retry", async () => {
+    const { deps, routine, updateMany } = setup({ error: "temporary failure" });
+    const tool = (resourceId: string) => ({
+      name: "brain_changed",
+      description: "Read",
+      inputSchema: {},
+      readOnly: true,
+      route: { connectorId: "installed", resourceId, toolName: "brain_changed" },
+    });
+    const connector = deps.connector!;
+    vi.mocked(connector.discoverTools)
+      .mockResolvedValueOnce([tool("first")])
+      .mockResolvedValue([tool("second")]);
+    await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(updateMany).toHaveBeenCalledBefore(vi.mocked(connector.execute));
+    const [{ data }] = updateMany.mock.calls[0] as unknown as [
+      { data: { watch: typeof routine.watch } },
+    ];
+    expect(data.watch).toMatchObject({ installId: "first" });
+    await tickRoutineWatch(deps, { ...routine, watch: data.watch }, target, scheduledAt);
+    expect(connector.execute).toHaveBeenCalledOnce();
   });
 
   it("checks a failed tool once more, then pauses the routine and has the bot say why", async () => {
@@ -752,8 +934,14 @@ describe("tool results", () => {
     async (_case, data, reported) => {
       const deps = {
         prisma: {
-          space: { findFirst: vi.fn(async () => null) },
+          space: {
+            findFirst: vi.fn(async () => null),
+            findUniqueOrThrow: async () => ({
+              organization: { allowPersonalMcp: true, allowCustomApis: true },
+            }),
+          },
           connection: { findMany: vi.fn(async () => []) },
+          spacePolicy: { findUnique: async () => null },
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
           actionApprovalRule: { findMany: vi.fn(async () => []) },
           userActionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -1691,6 +1879,15 @@ describe("watchFolder", () => {
 });
 
 describe("toolResultText", () => {
+  it("keeps array structured data beside supplemental text", () => {
+    expect(
+      toolResultText({
+        content: [{ type: "text", text: "1 item" }],
+        structuredContent: [{ id: "item-1" }],
+      }),
+    ).toBe('1 item\n[{"id":"item-1"}]');
+  });
+
   // The shape the VEC brain's brain_changed returned live through an installed MCP server.
   const envelope = {
     content: [{ type: "text", text: '{\n  "changes": [{"what": "add test note"}]\n}' }],
@@ -1811,6 +2008,15 @@ describe("readItems", () => {
     expect(reading).toEqual(readItems([{ id: "item-1", version: 2 }], ["id", "version"]));
   });
 
+  it("reads array structured results beside display text", () => {
+    const items = [{ id: "item-1" }, { id: "item-2" }];
+    const reading = readItems(
+      { structuredContent: items, content: [{ type: "text", text: "2 items" }] },
+      ["id"],
+    );
+    expect(reading).toEqual(readItems(items, ["id"]));
+  });
+
   it("reads every JSON text block of an unstructured MCP result", () => {
     const items = [
       { id: "item-1", version: 1 },
@@ -1923,14 +2129,25 @@ describe("watch tool guard", () => {
     });
     const deps = {
       prisma: {
-        space: { findFirst: vi.fn(async () => null) },
+        space: {
+          findFirst: vi.fn(async () => null),
+          findUniqueOrThrow: async () => ({
+            organization: { allowPersonalMcp: true, allowCustomApis: true },
+          }),
+        },
         connection: { findMany: vi.fn(async () => []) },
+        spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => rules) },
       },
       connector: {
-        discoverTools: vi.fn(async () => [{ ...tool, route: { connectorId: "installed" } }]),
+        discoverTools: vi.fn(async () => [
+          {
+            ...tool,
+            route: { connectorId: "installed", resourceId: "original", toolName: tool.name },
+          },
+        ]),
         execute,
       },
     } as unknown as RoutineWatchTickDeps;
@@ -1944,6 +2161,79 @@ describe("watch tool guard", () => {
     };
     return { deps, routine, execute };
   }
+
+  it("does not rebind a missing watched source to another install with the same operation", async () => {
+    const { deps, routine, execute } = setupTool({ name: "read_note" }, {});
+    const replacement = {
+      name: "installed__other__read_note",
+      readOnly: true,
+      description: "Read",
+      inputSchema: {},
+      route: { connectorId: "installed", resourceId: "other", toolName: "query_readNote" },
+    };
+    vi.mocked(deps.connector!.discoverTools).mockResolvedValue([replacement]);
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/No connected integration/);
+    expect(execute).not.toHaveBeenCalled();
+    routine.watch.tool = replacement.name;
+    await checkRoutineWatch(deps, routine);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: replacement.name, route: replacement.route }),
+      expect.anything(),
+    );
+  });
+
+  it("does not resolve a transferred watch against the new owner's same-named tool", async () => {
+    const { deps, routine, execute } = setupTool(
+      { name: "list_items", readOnly: true },
+      { list: "old" },
+    );
+    await expect(
+      checkRoutineWatch(deps, { ...routine, watch: { ...routine.watch, routeKey: "transferred" } }),
+    ).rejects.toThrow(/new owner/);
+    expect(deps.connector!.discoverTools).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pinned installation when the registry drops its collision prefix", async () => {
+    const { deps, routine, execute } = setupTool({ name: "list_items", readOnly: true }, {});
+    const watch = { ...routine.watch, tool: "installed.list_items" };
+    const discover = vi.mocked(deps.connector!.discoverTools);
+    discover.mockResolvedValueOnce([
+      {
+        name: watch.tool,
+        providerName: "list_items",
+        description: "Read",
+        inputSchema: {},
+        readOnly: true,
+        route: { connectorId: "installed", resourceId: "original", toolName: "list_items" },
+      },
+    ]);
+    const binding = await validateRoutineWatch(deps, RoutineWatchSchema.parse(watch), routine);
+    await checkRoutineWatch(deps, { ...routine, watch: { ...watch, ...binding } });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("never sends the first watch check to a replacement installation", async () => {
+    const { deps, routine, execute } = setupTool({ name: "list_items", readOnly: true }, {});
+    const binding = await validateRoutineWatch(
+      deps,
+      RoutineWatchSchema.parse(routine.watch),
+      routine,
+    );
+    vi.mocked(deps.connector!.discoverTools).mockResolvedValue([
+      {
+        name: "list_items",
+        readOnly: true,
+        description: "Read",
+        inputSchema: {},
+        route: { connectorId: "installed", resourceId: "other", toolName: "list_items" },
+      },
+    ]);
+    await expect(
+      checkRoutineWatch(deps, { ...routine, watch: { ...routine.watch, ...binding } }),
+    ).rejects.toBeInstanceOf(RoutineWatchToolFailure);
+    expect(execute).not.toHaveBeenCalled();
+  });
 
   it("refuses a tool that changes things, without calling it", async () => {
     const { deps, routine, execute } = setupTool({ name: "send_email" }, {});
@@ -2005,6 +2295,90 @@ describe("watch tool guard", () => {
       await expect(checkRoutineWatch(deps, routine)).resolves.toMatchObject({ changed: false });
     }
   });
+
+  it("validates and checks an installed tool sharing a built-in name in direct and catalog mode", async () => {
+    const makeInstall = (extraCount: number) => ({
+      id: "fastmail-1",
+      name: "Fastmail",
+      kind: "api",
+      source: "https://93.184.216.34",
+      secretId: null,
+      createdAt: new Date(0),
+      config: {
+        auth: { type: "none" },
+        operations: [
+          {
+            id: "read_email",
+            method: "GET",
+            path: "/messages",
+            inputSchema: { type: "object" },
+            readOnly: true,
+          },
+          {
+            id: "notes",
+            name: "list_notes",
+            method: "GET",
+            path: "/notes",
+            readOnly: true,
+            inputSchema: { type: "object" },
+          },
+          ...Array.from({ length: extraCount }, (_, index) => ({
+            id: `extra_${index}`,
+            method: "GET",
+            path: `/extra/${index}`,
+            inputSchema: { type: "object" },
+            readOnly: true,
+          })),
+        ],
+      },
+    });
+    for (const extraCount of [0, 20]) {
+      const install = makeInstall(extraCount);
+      const fetch = vi.fn(async () => Response.json([{ id: "m1" }]));
+      const prisma = {
+        space: {
+          findUniqueOrThrow: async () => ({
+            organization: { allowPersonalMcp: true, allowCustomApis: true },
+          }),
+          findFirst: vi.fn(async () => null),
+        },
+        connection: { findMany: vi.fn(async () => []) },
+        spacePolicy: { findUnique: async () => null },
+        spaceSettingOverride: { findUnique: vi.fn(async () => null) },
+        actionApprovalRule: { findMany: vi.fn(async () => []) },
+        userActionApprovalRule: { findMany: vi.fn(async () => []) },
+        capabilityInstall: {
+          findMany: vi.fn().mockResolvedValue([install]),
+          findFirst: vi.fn().mockResolvedValue(install),
+        },
+      };
+      const connector = new InstalledConnectorProvider(prisma as never, {} as never, { fetch });
+      const deps = { prisma, connector } as unknown as RoutineWatchTickDeps;
+      const routine = {
+        id: "r",
+        spaceId: "s",
+        userId: "u",
+        botId: "b",
+        watch: { kind: "tool", tool: "installed__fastmail-1__read_email", args: {} },
+        watchState: null,
+      };
+      await validateRoutineWatch(deps, RoutineWatchSchema.parse(routine.watch), routine);
+      await expect(checkRoutineWatch(deps, routine)).resolves.toMatchObject({ changed: false });
+      expect(fetch).toHaveBeenCalledOnce();
+
+      // A newly visible installation qualifies the previously bare action in both catalogs.
+      const notes = { ...routine, watch: { kind: "tool", tool: "list_notes", args: {} } };
+      prisma.capabilityInstall.findMany.mockResolvedValue([makeInstall(0)]);
+      const { state } = await checkRoutineWatch(deps, notes);
+      prisma.capabilityInstall.findMany.mockResolvedValue([{ ...install, id: "other" }, install]);
+      await expect(checkRoutineWatch(deps, { ...notes, watchState: state })).resolves.toMatchObject(
+        {
+          changed: false,
+          state: { installId: install.id },
+        },
+      );
+    }
+  });
 });
 
 describe("tracked result regressions", () => {
@@ -2054,12 +2428,20 @@ it("loads authorized connection context for discovery, creation validation and c
     { name: "google_drive_list_files", readOnly: true, description: "List", inputSchema: {} },
   ]);
   const rules: unknown[] = [];
+  let policy: object | null = null;
   const execute = vi.fn(async function* () {
     yield { type: "result", data: [] };
   });
   const deps = {
     prisma: {
-      space: { findFirst: vi.fn(async () => null) },
+      space: {
+        findFirst: vi.fn(async () => null),
+        findUniqueOrThrow: async () => ({
+          organization: { allowPersonalMcp: true, allowCustomApis: true },
+        }),
+      },
+      capabilityInstall: { findMany: async () => [] },
+      spacePolicy: { findUnique: async () => policy },
       connection: {
         findMany: vi.fn(async () => [
           connection,
@@ -2093,12 +2475,19 @@ it("loads authorized connection context for discovery, creation validation and c
           providerRef: "fake-account",
         },
       ],
-      connectedProviders: [],
     });
   }
   rules.push({ effect: "require_approval", matchKind: "connector", matchValue: "google_drive" });
   await expect(checkRoutineWatch(deps, routine)).rejects.toThrow("needs approval");
   expect(execute).toHaveBeenCalledOnce();
+
+  // An app the Space's owner hasn't allowed is out of the check, as it is out of runs.
+  rules.length = 0;
+  policy = { membersCreateBots: true, restrictTools: true, allowedTools: ["app:slack"] };
+  await checkRoutineWatch(deps, routine).catch(() => undefined);
+  expect(vi.mocked(deps.connector!.discoverTools).mock.lastCall?.[0]).toMatchObject({
+    connectedConnections: [],
+  });
 });
 
 describe("overlapping tracked identities", () => {

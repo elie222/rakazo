@@ -1,8 +1,8 @@
 import { isServerRunError, normalizeRunError } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, Routine, ThreadEvents } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RoutineRunRef } from "./routine-backoff.js";
-import { routineGroupThreadId } from "./routine-thread.js";
+import { routineHomeThreadId } from "./routine-thread.js";
 import { postRoutineWatchMessage } from "./routine-watch.js";
 
 /**
@@ -24,7 +24,12 @@ async function failingStreak(
 ): Promise<{
   name: string;
   error: string;
-  routine: { threadId: string | null; spaceId: string };
+  routine: {
+    threadId: string | null;
+    spaceId: string;
+    userId: string;
+    memberUserId: string | null;
+  };
 } | null> {
   const routine = await client.routine.findUnique({
     where: { id: run.routineId },
@@ -35,6 +40,7 @@ async function failingStreak(
       failurePausedAt: true,
       threadId: true,
       spaceId: true,
+      memberUserId: true,
     },
   });
   if (!routine?.active || routine.userId !== run.userId) return null;
@@ -108,14 +114,10 @@ export async function pauseRoutineAfterRepeatedFailures(
     deps.events.publishSpaceChange?.(run.spaceId, "routines"),
   );
   // The chat its next run would use, as a scheduled tick picks it.
-  const threadId =
-    (await routineGroupThreadId(deps.prisma, paused.routine, run.botId)) ??
-    (
-      await deps.prisma.bot.findUnique({
-        where: { id: run.botId },
-        select: { thread: { select: { id: true } } },
-      })
-    )?.thread?.id;
+  const threadId = await bestEffort(
+    "routine failure pause thread",
+    routineHomeThreadId(deps.prisma, paused.routine, run.botId),
+  );
   if (!threadId) return;
   await postRoutineWatchMessage(deps, {
     spaceId: run.spaceId,
@@ -127,19 +129,29 @@ export async function pauseRoutineAfterRepeatedFailures(
 }
 
 /**
- * How the last finished run failed, for each routine that failing runs paused and that has not
- * been turned back on since, in the words its chat was told.
+ * Report the owner's last failure without attributing an old error to a manual stop.
  */
 export async function failurePausedRunErrors(
   prisma: PrismaClient,
-  routines: { id: string; userId: string; active: boolean; failurePaused: boolean }[],
+  routines: Pick<
+    Routine,
+    "id" | "userId" | "active" | "failurePaused" | "failurePausedAt" | "updatedAt"
+  >[],
 ): Promise<Map<string, string>> {
   const errors = new Map<string, string>();
   // One at a time: a bot can keep any number of paused routines.
-  for (const { id, userId, active, failurePaused } of routines) {
-    if (active || !failurePaused) continue;
+  for (const { id, userId, active, failurePaused, failurePausedAt, updatedAt } of routines) {
+    if (active || (!failurePaused && !failurePausedAt)) continue;
     const last = await prisma.run.findFirst({
-      where: { routineId: id, userId, trigger: "routine", status: { in: ["completed", "failed"] } },
+      where: {
+        routineId: id,
+        userId,
+        trigger: "routine",
+        status: { in: ["completed", "failed"] },
+        // The original backfill mistook a test while off for a resume. Only a run after the
+        // last edit can explain a fresh failure without reviving a pre-resume error.
+        ...(!failurePaused && { createdAt: { gt: updatedAt } }),
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { status: true, error: true },
     });

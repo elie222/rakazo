@@ -101,6 +101,12 @@ describe("withPendingSends", () => {
     expect(withPendingSends(messages, [pending], "bot2", "t2", "me")).toBe(messages);
     expect(withPendingSends(messages, [], "bot1", "t1", "me")).toBe(messages);
   });
+
+  it("shows a send only in the bot's chat it was sent in", () => {
+    const sentPrivately = { ...pending, threadId: "private-1" };
+    expect(withPendingSends(messages, [sentPrivately], "bot1", "shared-1", "me")).toBe(messages);
+    expect(withPendingSends(messages, [sentPrivately], "bot1", "private-1", "me")).toHaveLength(3);
+  });
 });
 
 describe("withoutDeliveredSends", () => {

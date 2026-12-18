@@ -1,8 +1,10 @@
 import type { Actor, ExternalConversation, ExternalConversationPolicy } from "@rakazo/contracts";
 import { AutomatedSenderPoliciesSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { isOwnerRole } from "../billing/billing.js";
+import { visibleBotWhere } from "../bots/bot-access.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
+import { Prisma as PrismaNamespace } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
 import { previewFromBlocks } from "../threads/thread-listing.js";
@@ -18,12 +20,34 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
   return {
     async listForSpaces(spaceIds: string[], userId: string): Promise<ExternalConversation[]> {
       if (spaceIds.length === 0) return [];
+      const memberships =
+        typeof prisma.spaceMember?.findMany === "function"
+          ? await prisma.spaceMember.findMany({
+              where: { spaceId: { in: spaceIds }, userId },
+              select: { spaceId: true, role: true },
+            })
+          : spaceIds.map((spaceId) => ({ spaceId, role: "owner" }));
+      const ownerSpaceIds = memberships.filter((m) => isOwnerRole(m.role)).map((m) => m.spaceId);
+      const memberSpaceIds = memberships.filter((m) => !isOwnerRole(m.role)).map((m) => m.spaceId);
+      if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
+      const where: Prisma.ExternalConversationWhereInput = {
+        thread: { isNot: null },
+        OR: [
+          ...(ownerSpaceIds.length > 0
+            ? [{ spaceId: { in: ownerSpaceIds }, bot: { archivedAt: null } }]
+            : []),
+          ...(memberSpaceIds.length > 0
+            ? [
+                {
+                  spaceId: { in: memberSpaceIds },
+                  bot: { archivedAt: null, AND: [visibleBotWhere(userId, false)] },
+                },
+              ]
+            : []),
+        ],
+      };
       const rows = await prisma.externalConversation.findMany({
-        where: {
-          spaceId: { in: spaceIds },
-          bot: { archivedAt: null },
-          thread: { isNot: null },
-        },
+        where,
         select: {
           id: true,
           spaceId: true,
@@ -44,7 +68,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       const senderRows =
         conversationIds.length === 0
           ? []
-          : await prisma.$queryRaw<ExternalBotSenderRow[]>(Prisma.sql`
+          : await prisma.$queryRaw<ExternalBotSenderRow[]>(PrismaNamespace.sql`
               SELECT e."externalConversationId", e."senderId", e."senderName"
               FROM unnest(${conversationIds}::text[]) AS c(id)
               CROSS JOIN LATERAL (
@@ -122,15 +146,22 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       };
     },
 
+    botChoices,
+
     async updatePolicy(
       actor: Actor,
       externalConversationId: string,
       policy: ExternalConversationPolicy,
       previousPolicy?: ExternalConversationPolicy,
+      botId?: string,
     ): Promise<ExternalConversationPolicy> {
       // Visible to the whole space, but the policy decides when the bot acts with the
       // linking member's chat connection, so only that member changes it.
       const owner = { id: externalConversationId, spaceId: actor.spaceId, userId: actor.userId };
+      if (botId) {
+        const choices = await botChoices(actor, externalConversationId);
+        if (!choices.some((choice) => choice.id === botId)) throw new IsolationError();
+      }
       const result = await prisma.externalConversation.updateMany({
         where: {
           ...owner,
@@ -140,7 +171,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
             automatedSenderPolicies: { equals: previousPolicy.automatedSenderPolicies },
           }),
         },
-        data: policy,
+        data: { ...policy, ...(botId && { botId }) },
       });
       if (result.count !== 1) {
         if (
@@ -154,4 +185,40 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       return policy;
     },
   };
+
+  /**
+   * The bots a channel can answer as: its linking member's own bots in its space. Only a channel
+   * that came in through a workspace that member connected can change bot; others get none.
+   */
+  async function botChoices(
+    actor: Actor,
+    externalConversationId: string,
+  ): Promise<Array<{ id: string; name: string }>> {
+    if (!(await movableChannel(actor, externalConversationId))) return [];
+    return prisma.bot.findMany({
+      where: { spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+      select: { id: true, name: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    });
+  }
+
+  /** A channel the actor linked through a workspace they connected, which can change bot. */
+  async function movableChannel(actor: Actor, externalConversationId: string): Promise<boolean> {
+    const conversation = await prisma.externalConversation.findFirst({
+      where: { id: externalConversationId, spaceId: actor.spaceId, userId: actor.userId },
+      select: { provider: true, workspaceId: true, externalKey: true },
+    });
+    if (!conversation) return false;
+    const installation = await prisma.messagingInstallation.findFirst({
+      where: {
+        provider: conversation.provider,
+        workspaceId: conversation.workspaceId,
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+      },
+      select: { id: true },
+    });
+    // A workspace's channels are keyed under it; a deployment-wide bot's channels are not.
+    return Boolean(installation && conversation.externalKey.startsWith(`${installation.id}:`));
+  }
 }

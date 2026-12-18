@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Routine } from "@rakazo/contracts";
+import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import type { CronLabels } from "@rakazo/core";
 import {
   ENGLISH_CRON_LABELS,
@@ -9,9 +9,20 @@ import {
   isOneShotRoutineCrons,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
+import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, Switch } from "@rakazo/ui-web";
 import type { LucideIcon } from "lucide-react";
-import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus, Repeat } from "lucide-react";
+import {
+  Clock,
+  Eye,
+  GitBranch,
+  Globe,
+  Mail,
+  MessageSquare,
+  Play,
+  Plus,
+  Repeat,
+} from "lucide-react";
 import { OwnerLabel } from "./routine-editor/access-note";
 
 export function routineTriggerSummary(
@@ -22,17 +33,20 @@ export function routineTriggerSummary(
   if (!routine.active) return t`Paused`;
   // Schedules first: they say when it runs, so they matter most when the line is cut off.
   const parts: string[] = routine.crons.map((cron) => formatCron(cron, labels));
-  if (routine.watch) parts.push(t`When something changes`);
+  // Each event trigger says what narrows it, so two conditions never read as one.
+  const event = (label: string, trigger: RoutineEventTrigger) => {
+    const words = routineEventFilterText(trigger, routine.eventFilters[trigger], locale);
+    parts.push(words ? t`${label} with ${words}` : label);
+  };
+  if (routine.watch) event(t`When something changes`, "watch");
   if (routine.endsAt) {
     const end = formatRoutineEnd(routine.endsAt, routine.timezone, locale);
     parts.push(t`until ${end}`);
   }
-  if (routine.messageProvider === "slack") parts.push(t`Slack message`);
-  else if (routine.messageProvider === "teams") parts.push(t`Teams message`);
-  else if (routine.messageProvider) parts.push(t`Message event`);
-  if (routine.emailSenders) parts.push(t({ message: "Email", context: "routine trigger" }));
-  if (routine.webhookEnabled) parts.push(t`When a webhook fires`);
-  if (routine.githubEnabled) parts.push(t`Git event`);
+  if (routine.messageProvider) event(routineMessageTriggerLabel(routine.messageProvider), "chat");
+  if (routine.emailSenders) event(t({ message: "Email", context: "routine trigger" }), "email");
+  if (routine.webhookEnabled) event(t`When a webhook fires`, "webhook");
+  if (routine.githubEnabled) event(t`Git event`, "git");
   return parts.length > 0 ? parts.join(", ") : t`No trigger`;
 }
 
@@ -73,6 +87,7 @@ export function RoutineList({
   runningRoutineId,
   onCreate,
   onEdit,
+  onRun,
   onStop,
   onToggle,
   preview = false,
@@ -85,6 +100,7 @@ export function RoutineList({
   runningRoutineId?: string;
   onCreate: () => void;
   onEdit: (routine: Routine) => void;
+  onRun: ((routine: Routine) => void) | undefined;
   onStop: () => void;
   /** Turns a routine on or off from its row. */
   onToggle: (routine: Routine, active: boolean) => void;
@@ -116,6 +132,7 @@ export function RoutineList({
               routine={routine}
               running={runningRoutineId === routine.id}
               onOpen={() => onEdit(routine)}
+              onRun={onRun}
               onStop={onStop}
               onToggle={(active) => onToggle(routine, active)}
             />
@@ -149,6 +166,7 @@ export function RoutineList({
           routine={routine}
           running={runningRoutineId === routine.id}
           onOpen={() => onEdit(routine)}
+          onRun={onRun}
           onStop={onStop}
           onToggle={(active) => onToggle(routine, active)}
         />
@@ -172,12 +190,14 @@ function RoutineListRow({
   routine,
   running,
   onOpen,
+  onRun,
   onStop,
   onToggle,
 }: {
   routine: Routine;
   running: boolean;
   onOpen: () => void;
+  onRun: ((routine: Routine) => void) | undefined;
   onStop: () => void;
   onToggle: (active: boolean) => void;
 }) {
@@ -222,7 +242,20 @@ function RoutineListRow({
             <Trans>Stop</Trans>
           </Button>
         </>
-      ) : null}
+      ) : (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="shrink-0 text-muted-foreground"
+          aria-label={t`Run now`}
+          aria-description={routine.name}
+          title={t`Run now`}
+          disabled={!onRun}
+          onClick={() => onRun?.(routine)}
+        >
+          <Play />
+        </Button>
+      )}
       <Switch
         checked={routine.active}
         disabled={finishedOneShot(routine)}

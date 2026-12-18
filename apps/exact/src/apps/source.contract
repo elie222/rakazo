@@ -2,6 +2,7 @@
 // integration catalog by domain.
 use Reply from "../shapes.contract"
 use ToolSource, CatalogFound, FoundServer, McpAdded from "./shapes.contract"
+use InstallAvailabilityEditor from "./install-availability.contract"
 use Field from "./mcp-server.contract"
 use AppIcon from "./app-icon.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SettingsValue from "../ui/settings.contract"
@@ -16,9 +17,13 @@ component ToolSourceView
     sourceId: string
     revision: number
     removed: action
+    availabilityChanged: action
   resource source = toolSource(spaceId, sourceId) with revision as shape ToolSource else empty()
   mutation gone as shape Reply then afterRemove
   derive removeError = replyError(gone)
+  state editingAvailability = false
+  action editAvailability(value: bool)
+    editingAvailability = value
   action ask
     showModal("remove-source")
   action remove
@@ -36,12 +41,14 @@ component ToolSourceView
       else if not source.found
         text "This source was removed." color="muted-foreground" testId="tool-source-gone"
       else
-        SettingsSection(title="")
+        InstallAvailabilityEditor(spaceId=spaceId, installId=sourceId, availability=source.availability,
+          ready=(current(source) and not pending(gone)), editing=editAvailability,
+          availabilityChanged=availabilityChanged, testId="tool-source")
           SettingsRow(label=source.kind, first=true)
             SettingsValue(value=source.source, testId="tool-source-address")
         if removeError != ""
           SettingsError(message=removeError, testId="tool-source-remove-error")
-        if source.manageable
+        if source.manageable and not editingAvailability
           row justify-content="flex-end"
             SettingsButton(label=(pending(gone) ? "Removing…" : "Remove"), kind="destructive", enabled=(not pending(gone)),
               press=ask, testId="tool-source-remove")

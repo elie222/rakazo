@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
+import { darkTokens, lightTokens } from "@rakazo/ui-tokens";
+import type { ReactElement, ReactNode } from "react";
 import { act, useContext } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setAppearancePreference } from "../../lib/appearance/appearance";
 import { NativeListRowContext } from "../native/native-list-row";
+import { ChatTileMenu, PinnedTileLayout } from "./chat-tile-menu.ios";
 import type { OpenSwipe } from "./inbox-swipe-context";
 import { InboxSwipeContext } from "./inbox-swipe-context";
 import { NativeInboxList } from "./native-inbox-list.ios";
@@ -12,7 +15,10 @@ import { NativeInboxList } from "./native-inbox-list.ios";
 type Modifier = { name: string; value: unknown };
 
 const swift = vi.hoisted(() => ({
+  scheme: "light",
+  appearanceChanged: () => {},
   geometry: [] as Array<(frame: { width: number }) => void>,
+  safeArea: { bottom: 0, left: 0, right: 0 },
   openSwipe: null as { current: OpenSwipe | null } | null,
   scrolls: [] as Array<[number | null, number]>,
   overlay: null as null | {
@@ -29,18 +35,28 @@ vi.mock("@expo/ui/swift-ui", () => {
     ({ children, modifiers }: { children?: ReactNode; modifiers?: Modifier[] }) => (
       <div
         data-ui={name}
+        data-background={
+          modifiers?.find((modifier) => modifier.name === "listRowBackground")?.value
+        }
         data-modifiers={(modifiers ?? []).map((modifier) => modifier.name).join(" ")}
       >
         {children}
       </div>
     );
   return {
+    ContextMenu: Object.assign(box("ContextMenu"), {
+      Trigger: box("Trigger"),
+      Items: box("Items"),
+      Preview: box("Preview"),
+    }),
     Group: box("Group"),
+    HStack: box("HStack"),
     Host: box("Host"),
     List: box("List"),
     RNHostView: box("RNHostView"),
     Rectangle: box("Rectangle"),
     Spacer: box("Spacer"),
+    VStack: box("VStack"),
   };
 });
 vi.mock("@expo/ui/swift-ui/modifiers", () => {
@@ -49,27 +65,40 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => {
       swift.geometry.push(value as (frame: { width: number }) => void);
     return { name, value };
   };
-  return Object.fromEntries(
-    [
-      "foregroundStyle",
-      "frame",
-      "ignoreSafeArea",
-      "listRowBackground",
-      "listRowInsets",
-      "listRowSeparator",
-      "listSectionMargins",
-      "listStyle",
-      "onAppear",
-      "onDisappear",
-      "onGeometryChange",
-      "onScrollPhaseChange",
-      "refreshable",
-      "scrollContentBackground",
-    ].map((name) => [name, modifier(name)]),
-  );
+  return {
+    ...Object.fromEntries(
+      [
+        "contentShape",
+        "foregroundStyle",
+        "frame",
+        "ignoreSafeArea",
+        "listRowBackground",
+        "listRowInsets",
+        "listRowSeparator",
+        "listSectionMargins",
+        "listStyle",
+        "onAppear",
+        "onDisappear",
+        "onGeometryChange",
+        "onScrollPhaseChange",
+        "padding",
+        "refreshable",
+        "scrollContentBackground",
+      ].map((name) => [name, modifier(name)]),
+    ),
+    shapes: { roundedRectangle: () => ({}) },
+  };
 });
 vi.mock("react-native", () => ({
+  Appearance: {
+    getColorScheme: () => swift.scheme,
+    addChangeListener: (listener: () => void) => {
+      swift.appearanceChanged = listener;
+    },
+    setColorScheme: vi.fn(),
+  },
   findNodeHandle: () => 1,
+  StyleSheet: { create: (styles: unknown) => styles },
   View: ({ children, style }: { children?: ReactNode; style?: { width?: number } }) => (
     <div data-ui="View" data-width={style?.width}>
       {children}
@@ -77,15 +106,11 @@ vi.mock("react-native", () => ({
   ),
 }));
 vi.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => swift.safeArea,
 }));
 vi.mock("../../lib/layout/floating-header", () => ({
   useFloatingHeaderInset: () => 0,
   useTopBarInset: () => 0,
-}));
-vi.mock("../../lib/native/native", () => ({
-  native: { page: "page" },
-  useResolvedAppearance: () => "light",
 }));
 vi.mock("../../lib/native/native-controls", () => ({ iosAtLeast: () => true }));
 vi.mock("../../lib/native/native-list-scroll", () => ({
@@ -95,6 +120,8 @@ vi.mock("../../lib/native/native-list-scroll", () => ({
     return Promise.resolve(true);
   },
 }));
+vi.mock("./chat-menu-items.ios", () => ({ ChatMenuItems: () => null }));
+vi.mock("./inbox-chat-preview", () => ({ InboxChatPreview: () => null }));
 vi.mock("./unread-jump-overlay", () => ({
   UnreadJumpOverlay: (props: NonNullable<typeof swift.overlay>) => {
     swift.overlay = props;
@@ -107,13 +134,16 @@ type Item = { key: string; swipe: boolean };
 /** A chat row as the native list sees it: it reads the row context the list gives it. */
 function Row({ item }: { item: Item }) {
   const row = useContext(NativeListRowContext);
+  const modifiers = row?.modifiers as unknown as Modifier[] | undefined;
+  const insets = modifiers?.find((modifier) => modifier.name === "listRowInsets")?.value as
+    | { trailing: number }
+    | undefined;
   swift.openSwipe = useContext(InboxSwipeContext);
   return (
     <span
       data-row={item.key}
-      data-native={
-        row ? row.modifiers.map((modifier) => (modifier as unknown as Modifier).name).join(" ") : ""
-      }
+      data-native={modifiers?.map((modifier) => modifier.name).join(" ") ?? ""}
+      data-trailing={insets?.trailing}
       data-width={row?.width}
     />
   );
@@ -123,6 +153,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   swift.geometry = [];
+  swift.safeArea = { bottom: 0, left: 0, right: 0 };
   container = document.createElement("div");
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -130,6 +161,7 @@ afterEach(() => vi.unstubAllGlobals());
 function render(
   data: Item[],
   extra: {
+    renderItem?: (args: { item: Item }) => ReactElement;
     empty?: ReactNode;
     header?: ReactNode;
     signals?: Array<{ unread: number; attention: number }>;
@@ -143,13 +175,12 @@ function render(
       <NativeInboxList<Item>
         data={data}
         keyExtractor={(item) => item.key}
-        renderItem={({ item }) => <Row item={item} />}
+        renderItem={extra.renderItem ?? (({ item }) => <Row item={item} />)}
         isNativeRow={(item) => item.swipe}
         header={extra.header}
         empty={extra.empty}
         footer={<span data-footer />}
-        gutters={{ left: 8, right: 8 }}
-        column={{ left: 8, right: 8 }}
+        sideInsets={{ left: 8, right: 8 }}
         width={extra.width ?? 378}
         avatarViewport={
           (extra.viewport ?? {
@@ -190,6 +221,63 @@ it("puts chat rows in the list as rows and hosts every other row's content", () 
   act(() => root.unmount());
 });
 
+it("places pinned tile menus in the native list with only the tile content hosted in React Native", () => {
+  const action = vi.fn();
+  const root = render([{ key: "pinned", swipe: true }], {
+    renderItem: () => (
+      <PinnedTileLayout
+        renderTiles={(width) => [
+          <ChatTileMenu
+            key="pinned-chat"
+            pinned
+            unread={false}
+            sections={[]}
+            preview={{ title: "Pinned chat", avatar: <span /> }}
+            onAction={action}
+            onOrganize={action}
+            onEditSection={action}
+          >
+            <span data-tile-width={width} />
+          </ChatTileMenu>,
+        ]}
+      />
+    ),
+  });
+  const menu = container.querySelector('[data-ui="ContextMenu"]')!;
+  expect(menu.closest('[data-ui="List"]')).not.toBeNull();
+  expect(menu.parentElement?.closest('[data-ui="RNHostView"], [data-ui="Host"]')).toBe(
+    menu.closest('[data-ui="List"]')?.closest('[data-ui="Host"]'),
+  );
+  expect(
+    menu.querySelector('[data-ui="Trigger"] [data-ui="RNHostView"] [data-tile-width="115"]'),
+  ).not.toBeNull();
+  act(() => root.unmount());
+});
+
+it("updates the pinned strip background on system and manual appearance changes", async () => {
+  const root = render([{ key: "pinned", swipe: true }], {
+    renderItem: () => <PinnedTileLayout renderTiles={() => [<span key="chat" />]} />,
+  });
+  const background = () =>
+    container.querySelector('[data-ui="VStack"]')?.getAttribute("data-background");
+  try {
+    expect(background()).toBe(lightTokens.background);
+    act(() => {
+      swift.scheme = "dark";
+      swift.appearanceChanged();
+    });
+    expect(background()).toBe(darkTokens.background);
+    await act(async () => {
+      await setAppearancePreference("light");
+    });
+    expect(background()).toBe(lightTokens.background);
+  } finally {
+    act(() => root.unmount());
+    swift.scheme = "light";
+    await setAppearancePreference("system");
+  }
+});
+
 it("gives hosted content the row width the list measures", () => {
   const root = render([
     { key: "heading:work", swipe: false },
@@ -201,25 +289,48 @@ it("gives hosted content the row width the list measures", () => {
   act(() => root.unmount());
 });
 
-it("follows a resize once the measured spacer has scrolled out of view", () => {
+it.each([
+  { resize: "divider drag", before: 378, after: 578, chatInset: 0, beforeRow: 378, afterRow: 578 },
+  {
+    resize: "rotation with a side status area",
+    before: 317,
+    after: 309,
+    chatInset: 72,
+    beforeRow: 317,
+    afterRow: 309,
+  },
+  {
+    resize: "rotation with a wide sidebar",
+    before: 880,
+    after: 840,
+    chatInset: 48,
+    beforeRow: 720,
+    afterRow: 720,
+  },
+])("fits the sidebar after $resize with the measured spacer offscreen", (scenario) => {
+  const { before, after, chatInset, beforeRow, afterRow } = scenario;
   const props = {
     data: [{ key: "bot:1", swipe: true }],
     keyExtractor: (item: Item) => item.key,
     renderItem: ({ item }: { item: Item }) => <Row item={item} />,
     isNativeRow: (item: Item) => item.swipe,
-    gutters: { left: 8, right: 8 },
-    column: { left: 8, right: 8 },
+    sideInsets: { left: 0, right: 0 },
     avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
     onRefresh: async () => undefined,
     signals: [],
     showJumpPills: false,
   };
   const root = createRoot(container);
-  act(() => root.render(<NativeInboxList<Item> {...props} width={378} />));
-  act(() => swift.geometry.at(-1)?.({ width: 362 }));
-  // The divider is dragged wider while the spacer is off screen, so it reports nothing.
-  act(() => root.render(<NativeInboxList<Item> {...props} width={578} />));
-  expect(container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset.width).toBe("562");
+  const row = () => container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset;
+  swift.safeArea.right = chatInset;
+  act(() => root.render(<NativeInboxList<Item> {...props} width={before} />));
+  act(() => swift.geometry.at(-1)?.({ width: beforeRow }));
+  expect(row()?.trailing).toBe(String((before - beforeRow) / 2));
+
+  swift.safeArea.right = 0;
+  act(() => root.render(<NativeInboxList<Item> {...props} width={after} />));
+  expect(row()?.width).toBe(String(afterRow));
+  expect(row()?.trailing).toBe(String((after - afterRow) / 2));
   act(() => root.unmount());
 });
 
@@ -270,8 +381,7 @@ it("draws no rows until it knows a row's width, so none keeps a wrong first layo
         keyExtractor={(item) => item.key}
         renderItem={({ item }) => <Row item={item} />}
         isNativeRow={(item) => item.swipe}
-        gutters={{ left: 0, right: 0 }}
-        column={{ left: 0, right: 0 }}
+        sideInsets={{ left: 0, right: 0 }}
         width={362}
         avatarViewport={{ update: vi.fn(), subscribe: () => () => {}, has: () => false } as never}
         onRefresh={async () => undefined}
@@ -310,8 +420,7 @@ it("keeps the same native list when the pills hide, as during a refresh", () => 
     keyExtractor: (item: Item) => item.key,
     renderItem: ({ item }: { item: Item }) => <Row item={item} />,
     isNativeRow: (item: Item) => item.swipe,
-    gutters: { left: 0, right: 0 },
-    column: { left: 0, right: 0 },
+    sideInsets: { left: 0, right: 0 },
     width: 362,
     avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
     onRefresh: async () => undefined,

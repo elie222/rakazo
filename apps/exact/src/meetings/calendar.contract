@@ -33,9 +33,6 @@ shape UpcomingMeetings
 
 fn eventTitle(event: UpcomingMeeting): string = event.title.trim() == "" ? "Untitled meeting" : event.title
 
-fn eventDetail(event: UpcomingMeeting): string =
-  `${event.timeLabel} · ${event.platform}${event.status == "" ? "" : ` · ${event.status}`}`
-
 component MeetingCalendarScreen
   props
     entry: Entry
@@ -142,8 +139,11 @@ component MeetingCalendarScreen
                 background-color="transparent" color="foreground" testId=`calendar-event-${event.id}`
                 column flex=1 min-width=0 gap=2 align-items="flex-start"
                   text eventTitle(event) line-clamp=1 text-align="start"
-                  text eventDetail(event) font="-exact-footnote" color="muted-foreground" text-align="start"
-                    testId=`calendar-event-time-${event.id}`
+                  row gap=8 flex-wrap="wrap" testId=`calendar-event-time-${event.id}`
+                    text event.timeLabel font="-exact-footnote" color="muted-foreground"
+                    text event.platform font="-exact-footnote" color="muted-foreground"
+                    if event.status != ""
+                      text event.status font="-exact-footnote" color="muted-foreground"
                 image "symbol:forward-chevron" rotate=(expanded == event.id ? 90 : 0) color="faint-foreground" aria-hidden="true"
               if expanded == event.id
                 column gap=6 padding="0 16px 12px"

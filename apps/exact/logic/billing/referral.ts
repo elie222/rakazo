@@ -9,6 +9,11 @@ const INVITED_TRIAL_WEEKS: typeof InvitedTrialWeeks = 2;
 
 const NONE: Result<"referral"> = { url: "", weeks: INVITED_TRIAL_WEEKS, earned: "", faces: [] };
 
+export function referralRewardLabel(rewards: number): string {
+  if (rewards === 0) return "";
+  return rewards === 1 ? "1 free month earned" : `${rewards} free months earned`;
+}
+
 export const referralSources: Pick<Sources, "referral"> = {
   // The Space's invite link, when the deployment bills, referrals are on and the account can invite.
   // Each Space can belong to its own organization, with its own link.
@@ -20,12 +25,7 @@ export const referralSources: Pick<Sources, "referral"> = {
       return {
         url: referral.url,
         weeks: INVITED_TRIAL_WEEKS,
-        earned:
-          referral.rewards === 0
-            ? ""
-            : referral.rewards === 1
-              ? "1 free month earned"
-              : `${referral.rewards} free months earned`,
+        earned: referralRewardLabel(referral.rewards),
         faces: INVITE_AVATAR_COLORS.map((color, index) => botAvatar(`invite-${index}`, color)),
       };
     } catch (error) {

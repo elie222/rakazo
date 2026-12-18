@@ -1,8 +1,15 @@
 import { isPrivateNetworkAddress } from "@rakazo/contracts/network-host";
-import type { PrismaClient } from "@rakazo/db";
+import type { DatabaseOutage, PrismaClient } from "@rakazo/db";
+import { databaseOutage, isPoolCheckoutTimeout } from "@rakazo/db";
 import { logSinkHealth } from "@rakazo/logging";
 import { Hono } from "hono";
 import { socketPeer } from "./socket-peer.js";
+
+interface ReadinessDatabaseCheck {
+  check: () => Promise<unknown>;
+  /** True when live scoped Postgres queries recently succeeded and no outage is active. */
+  recentlyHealthy?: () => boolean;
+}
 
 /**
  * `/health` is public liveness, so it stays a constant body. Deployment details are for
@@ -11,17 +18,31 @@ import { socketPeer } from "./socket-peer.js";
  */
 export function healthRoutes(
   details: () => Record<string, unknown>,
-  database?: () => Promise<unknown>,
+  database?: (() => Promise<unknown>) | ReadinessDatabaseCheck,
 ) {
   const app = new Hono();
+  const check = typeof database === "function" ? database : database?.check;
+  const recentlyHealthy = typeof database === "function" ? undefined : database?.recentlyHealthy;
+  // Require a live readiness probe to succeed before trusting recent traffic, so startup
+  // diagnostics cannot mask a database that drops before the first /ready poll.
+  let verifiedOnce = false;
   // One probe at a time: polls during a hung check wait on it instead of taking more connections.
-  let inFlight: Promise<boolean> | null = null;
-  const probe = (check: () => Promise<unknown>) => {
+  let inFlight: Promise<"ok" | "failed"> | null = null;
+  const probe = (run: () => Promise<unknown>) => {
     inFlight ??= Promise.resolve()
-      .then(check)
+      .then(run)
       .then(
-        () => true,
-        () => false,
+        () => {
+          verifiedOnce = true;
+          return "ok" as const;
+        },
+        (error: unknown) => {
+          // A queued probe timing out on local pool saturation while live scoped queries are
+          // actively succeeding should not revoke initial verification and force another doomed
+          // checkout under the same spike.
+          if (!(isLocalPoolWaitTimeout(error) && recentlyHealthy?.())) verifiedOnce = false;
+          return "failed" as const;
+        },
       )
       .finally(() => {
         inFlight = null;
@@ -30,7 +51,12 @@ export function healthRoutes(
   };
   app.get("/ready", async (c) => {
     const degraded = details().degraded === true;
-    const databaseUp = database ? await withinDeadline(probe(database)) : true;
+    let databaseUp = true;
+    if (check && !(verifiedOnce && recentlyHealthy?.())) {
+      const outcome = await withinDeadline(probe(check));
+      databaseUp =
+        outcome === "ok" || (outcome === "timeout" && verifiedOnce && Boolean(recentlyHealthy?.()));
+    }
     const ok = !degraded && databaseUp;
     return c.json(
       { ok, degraded, ...(databaseUp ? {} : { database: "unreachable" }) },
@@ -51,16 +77,21 @@ export function healthRoutes(
 
 export const DATABASE_CHECK_TIMEOUT_MS = 1500;
 
+/** Recent database-backed traffic proves Postgres is reachable without queueing on a busy pool. */
+export const DATABASE_RECENT_SUCCESS_MS = 10_000;
+
 /** A dual-stack listener reports IPv4 peers as `::ffff:a.b.c.d`. */
 function unmapped(address: string): string {
   return address.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, "");
 }
 
 /** Readiness callers poll with short timeouts, so a hung database counts as unreachable. */
-async function withinDeadline(check: Promise<boolean>) {
+async function withinDeadline(
+  check: Promise<"ok" | "failed">,
+): Promise<"ok" | "failed" | "timeout"> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<false>((resolve) => {
-    timer = setTimeout(() => resolve(false), DATABASE_CHECK_TIMEOUT_MS);
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), DATABASE_CHECK_TIMEOUT_MS);
   });
   try {
     return await Promise.race([check, timeout]);
@@ -69,11 +100,33 @@ async function withinDeadline(check: Promise<boolean>) {
   }
 }
 
+/** Whether a probe failed waiting for a local pool connection rather than reaching Postgres. */
+function isLocalPoolWaitTimeout(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  const pending: unknown[] = [error];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!current || typeof current !== "object" || seen.has(current)) continue;
+    seen.add(current);
+    if (isPoolCheckoutTimeout(current)) return true;
+    const fields = current as Record<string, unknown>;
+    if (fields.code === "P2024") return true;
+    pending.push(fields.cause, fields.meta, fields.driverAdapterError);
+  }
+  return false;
+}
+
 /** The statement timeout ends a stuck probe on the server too, freeing its connection. */
-export function databaseProbe(prisma: PrismaClient) {
-  return () =>
-    prisma.$transaction([
-      prisma.$executeRaw`SET LOCAL statement_timeout = 1500`,
-      prisma.$queryRaw`SELECT 1`,
-    ]);
+export function databaseProbe(
+  prisma: PrismaClient,
+  outage: Pick<DatabaseOutage, "recentlySucceeded"> = databaseOutage,
+): ReadinessDatabaseCheck {
+  return {
+    recentlyHealthy: () => outage.recentlySucceeded(DATABASE_RECENT_SUCCESS_MS),
+    check: () =>
+      prisma.$transaction([
+        prisma.$executeRaw`SET LOCAL statement_timeout = 1500`,
+        prisma.$queryRaw`SELECT 1`,
+      ]),
+  };
 }

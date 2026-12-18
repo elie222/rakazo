@@ -8,6 +8,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PACKAGES = [
+  "app-icon",
+  "calls",
   "clipboard",
   "in-app-browser",
   "media-capture",

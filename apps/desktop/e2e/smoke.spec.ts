@@ -97,7 +97,9 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
 
   expect(renderer.bridgeKeys).toEqual([
     "appIcon",
+    "appearance",
     "badge",
+    "bots",
     "clipboard",
     "computer",
     "device",
@@ -108,7 +110,9 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "nativeWindowFrame",
     "oauth",
     "passkeys",
+    "phoneAccess",
     "platform",
+    "pointAskSettings",
     "server",
     "settings",
     "update",
@@ -122,7 +126,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "requestAccess",
     "revokeAccess",
   ]);
-  expect(renderer.deviceKeys).toEqual(["setAllowed", "state"]);
+  expect(renderer.deviceKeys).toEqual(["setAllowed", "setBrowserEgress", "state"]);
   expect(renderer.windowKeys).toEqual(["close", "minimize", "state", "toggleMaximize"]);
   expect(renderer.updateKeys).toEqual(["check", "download", "install", "state"]);
   expect(renderer.badgeKeys).toEqual(["set"]);

@@ -19,6 +19,7 @@ const routine = {
   spaceId: "space-1",
   userId: "user-1",
   threadId: null,
+  memberUserId: null,
   name: "Morning joke",
   prompt: "SECRET PROMPT",
   crons: ["0 9 * * *"],
@@ -28,6 +29,8 @@ const routine = {
   webhookEnabled: false,
   githubEnabled: false,
   messageProvider: null,
+  emailSenders: null,
+  watch: null,
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,
@@ -88,7 +91,9 @@ describe("routine rows from the routines API", () => {
     });
     expect(lastNotice()).toEqual({
       spaceId: "space-1",
-      threadId: "bot-thread",
+      threadId: null,
+      memberUserId: null,
+      userId: "user-1",
       botId: "bot-1",
       change: "created",
       name: "Morning joke",

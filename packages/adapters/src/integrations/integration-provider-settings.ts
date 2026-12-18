@@ -1,6 +1,7 @@
 import type {
   AdapterContext,
   ConnectorCall,
+  ConnectorCapabilities,
   ManagedConnectorProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
@@ -13,8 +14,12 @@ import {
   ComposioConnector,
   sanitizeIntegrationError,
 } from "../providers/integration/composio/composio-connector.js";
+import { COMPOSIO_CONNECTOR_CAPABILITIES } from "../providers/integration/composio/composio-reads.js";
 import { DigitalOceanConnector } from "../providers/integration/digitalocean/digitalocean-connector.js";
-import { PipedreamConnector } from "../providers/integration/pipedream/pipedream-connector.js";
+import {
+  PIPEDREAM_CONNECTOR_CAPABILITIES,
+  PipedreamConnector,
+} from "../providers/integration/pipedream/pipedream-connector.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
 
 /** Each provider this build has, with the credentials it takes. */
@@ -34,6 +39,13 @@ type IntegrationProviderId = IntegrationProviderConfig["provider"];
 const INTEGRATION_PROVIDER_IDS = IntegrationProviderConfigSchema.options.map(
   (option) => option.shape.provider.value,
 );
+
+/** Known before a provider is configured, so its tools are vetted the same either way. */
+const INTEGRATION_PROVIDER_CAPABILITIES: Record<IntegrationProviderId, ConnectorCapabilities> = {
+  digitalocean: { discover: true, oauth: true, secretsBrokered: true },
+  composio: COMPOSIO_CONNECTOR_CAPABILITIES,
+  pipedream: PIPEDREAM_CONNECTOR_CAPABILITIES,
+};
 
 const PLUGIN_SLUG_PROVIDER: IntegrationProviderId = "composio";
 
@@ -89,6 +101,13 @@ export class IntegrationProviderSettings {
         }),
       ) || Boolean(this.fallbacks[id])
     );
+  }
+
+  /** The providers this deployment has credentials for. */
+  async configuredIds(): Promise<IntegrationProviderId[]> {
+    const saved = await this.prisma.integrationProviderConfig.findMany({ select: { id: true } });
+    const ids = new Set(saved.map(({ id }) => id));
+    return INTEGRATION_PROVIDER_IDS.filter((id) => ids.has(id) || this.fallbacks[id]);
   }
 
   async resolve(id: string): Promise<ManagedConnectorProvider | undefined> {
@@ -245,7 +264,7 @@ class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
       id: this.id,
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { discover: true, oauth: true, secretsBrokered: true },
+      capabilities: INTEGRATION_PROVIDER_CAPABILITIES[this.id],
     };
   }
   private async resolve() {
@@ -302,6 +321,9 @@ class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
   }
   async *execute(call: ConnectorCall, context: AdapterContext) {
     yield* (await this.required()).execute(call, context);
+  }
+  async declaredReads(call: ConnectorCall, actions: readonly string[], context: AdapterContext) {
+    return (await (await this.resolve())?.declaredReads?.(call, actions, context)) ?? new Set();
   }
 }
 

@@ -83,7 +83,7 @@ it("snaps a narrow drag to mini and expands a mini drag to the expanded minimum"
   await pointer("pointerdown", 72);
   await pointer("pointermove", 180);
   await pointer("pointerup", 180);
-  expect(current.width).toBe(240);
+  expect(current.width).toBe(256);
 });
 
 it("cancels a drag without changing its saved width", async () => {
@@ -107,7 +107,7 @@ it("resizes pointer and keyboard gestures in the visual direction for RTL", asyn
   expect(current.width).toBe(368);
   await key("Home");
   await key("ArrowLeft");
-  expect(current.width).toBe(240);
+  expect(current.width).toBe(256);
   await key("ArrowRight");
   expect(current.width).toBe(72);
 });
@@ -157,8 +157,8 @@ it.each(["ltr", "rtl"])("snaps layout and width together while held (%s)", async
   await pointer("pointerdown", physicalX(72));
   for (const [x, expectedWidth, expectedMini] of [
     [120, 72, true],
-    [180, 240, false],
-    [165, 240, false],
+    [180, 256, false],
+    [165, 256, false],
     [140, 72, true],
     [165, 72, true],
     [260, 260, false],

@@ -21,7 +21,11 @@ export function localizeModelEntry<
 export function organizationProviderChoices(catalog: readonly ModelCatalogEntry[]) {
   return organizationModelProviders(
     popularModelProvidersFirst(
-      [...new Map(catalog.map((entry) => [entry.provider, entry])).values()].map((entry) => ({
+      [
+        ...new Map(
+          catalog.filter((entry) => entry.auth !== "cli").map((entry) => [entry.provider, entry]),
+        ).values(),
+      ].map((entry) => ({
         id: entry.provider,
         name: providerDisplayName(localizeModelEntry(entry)),
       })),
@@ -29,4 +33,19 @@ export function organizationProviderChoices(catalog: readonly ModelCatalogEntry[
       (entry) => entry.name,
     ),
   );
+}
+
+export function modelApiKeyAdvice(): string {
+  return i18n._({
+    id: "Use a dedicated API key and set a spending limit with your provider if available.",
+    message: "Use a dedicated API key and set a spending limit with your provider if available.",
+  });
+}
+
+export function cliSelfHostSetupAdvice(): string {
+  return i18n._({
+    id: "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify.",
+    message:
+      "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify.",
+  });
 }

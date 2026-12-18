@@ -1,7 +1,6 @@
 import type {
   AssistantMessage,
   AssistantMessageEvent,
-  Context,
   ModelsSimpleStreamOptions,
   ModelThinkingLevel,
   ThinkingLevelMap,
@@ -9,29 +8,31 @@ import type {
 } from "@earendil-works/pi-ai";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
+import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import {
   isModelCredentialRejected,
   isRetryableProviderUnavailable,
   isTransientModelError,
 } from "@rakazo/adapter-kit";
+import { providerRateLimitResetAt } from "@rakazo/contracts";
 import type { ModelBackupOutcome } from "@rakazo/core";
 import {
   abortableDelay,
+  isAbortError,
   isMalformedToolCallArguments,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
+  providerRejection,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { groqRequestContextWindow } from "../../models/endpoints/groq-request-budget.js";
 import { affordableOpenRouterOutput } from "../../models/endpoints/openrouter-output-budget.js";
 import type { PacerSlot } from "../../models/endpoints/token-pacer.js";
 import { pacerTokensPerMinute, sharedTokenPacer } from "../../models/endpoints/token-pacer.js";
 import { estimateModelContextTokens } from "../../models/model-context.js";
-import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
-import { ModelImageLimitError, pruneForRebuild } from "../context/context-pruning.js";
+import { modelProviderDefinition } from "../../models/model-provider-registry.js";
+import { ModelImageLimitError } from "../context/context-pruning.js";
 import { ContextBudgetError } from "../context/context-selection.js";
 import { reportedContextWindow } from "../context/reported-context-window.js";
 import {
@@ -39,10 +40,11 @@ import {
   withoutThinkingBlocks,
   withoutThinkingFrom,
 } from "../thinking-signatures.js";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./models/pi-openai-compatible-provider.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
+import { createBackupSelector } from "./pi-runtime-backups.js";
 import { assistantText, messageHasToolCall, sanitizeProviderError } from "./pi-runtime-errors.js";
 import {
+  cappedRequestedOutput,
   effectiveOutputReserve,
   modelStreamTimeoutMs,
   operatorMaxTokens,
@@ -51,10 +53,7 @@ import {
 import type { RuntimeModelTarget } from "./pi-runtime-models.js";
 import {
   acceptedReasoningEfforts,
-  cardOutputCeiling,
-  modelForCompletion,
   modelTargetKey,
-  resolveRuntimeModel,
   sameModelTarget,
   thinkingLevelFor,
   withOutputBudget,
@@ -73,7 +72,6 @@ export interface FallbackStreamState {
   getActive(): RuntimeModelTarget;
   signal: AbortSignal;
   attempted: Set<string>;
-  nextIndex: number;
   primaryFailure?: string;
   backupOutcomes: Map<string, ModelBackupOutcome>;
   /** Calls repeated, given more room or continued after a cut; bounded per run. */
@@ -86,13 +84,15 @@ export interface FallbackStreamState {
    */
   cutReplies?: WeakMap<AssistantMessage["content"], CutReplyReason>;
   /** The next call continues a cut reply, so a dropped connection there is not continued again. */
-  continuingCutReply?: boolean;
+  continuingCutReply?: CutReplyReason;
   /**
    * Whether an empty reply now would leave the user with nothing at all. Such a reply is repeated
    * and then tried on the backups. Once the run has shown text or run tools, the runtime handles
    * an empty reply itself, so it passes through. Absent where nothing repeats one (subagents).
    */
   retriesEmptyReply?(): boolean;
+  requiresImageInput(): boolean;
+  onRetrying?(active: boolean): void;
   onSwitch(target: RuntimeModelTarget): Promise<void>;
   onContextLimit(contextWindow: number): void;
   /**
@@ -100,11 +100,15 @@ export interface FallbackStreamState {
    * older tool results and drops older turns to fit the backup's window, so a backup is judged on
    * that, not on a transcript sized for the primary. Throws ContextBudgetError when nothing fits.
    */
-  prepareForTarget?(target: RuntimeModelTarget, context: TranscriptContext): TranscriptContext;
+  prepareForTarget(
+    target: RuntimeModelTarget,
+    context: TranscriptContext,
+    outputTokens: number,
+  ): { context: TranscriptContext; bounded: boolean };
   isProviderFailure(message: AssistantMessage): boolean;
   /** Set once a provider rejected replayed thinking signatures; see thinking-signatures.ts. */
   dropThinkingBlocks?: boolean;
-  /** Output reservations reduced by a rejected request, scoped to this run and model. */
+  /** Output reservations reduced by a rejected request, scoped to this run and connection. */
   outputCaps?: Map<string, number>;
   /** Thinking levels narrowed to the reasoning efforts an endpoint accepts, scoped to this run and connection. */
   thinkingLevelMaps?: Map<string, ThinkingLevelMap>;
@@ -207,6 +211,17 @@ const LOWEST_FIRST_THINKING_LEVELS: readonly ModelThinkingLevel[] = [
   "max",
 ];
 
+function lowerThinkingLevel(
+  model: RuntimeModelTarget["model"],
+  thinkingLevel: ModelThinkingLevel,
+): ModelThinkingLevel | undefined {
+  const supported = getSupportedThinkingLevels(model);
+  return LOWEST_FIRST_THINKING_LEVELS.slice(
+    0,
+    LOWEST_FIRST_THINKING_LEVELS.indexOf(thinkingLevel),
+  ).findLast((level) => supported.includes(level));
+}
+
 /**
  * A call that spent its whole output budget before writing anything gets one more try with
  * more room: double the budget within the model's ceiling, the input reserve and any output cap
@@ -231,97 +246,8 @@ function lengthRecovery(
     if (Number.isFinite(maxTokens) && maxTokens > sentMaxTokens) return { maxTokens };
   }
   if (thinkingLevel === "off") return undefined;
-  const supported = getSupportedThinkingLevels(target.model);
-  const lower = LOWEST_FIRST_THINKING_LEVELS.slice(
-    0,
-    LOWEST_FIRST_THINKING_LEVELS.indexOf(thinkingLevel),
-  ).findLast((level) => supported.includes(level));
+  const lower = lowerThinkingLevel(target.model, thinkingLevel);
   return lower ? { thinkingLevel: lower } : undefined;
-}
-
-function contextImageCount(context: Context): number {
-  return context.messages.reduce((total, message) => {
-    if (!("content" in message) || !Array.isArray(message.content)) return total;
-    return total + message.content.filter((part) => part.type === "image").length;
-  }, 0);
-}
-
-/**
- * Same rule as the primary model (modelAcceptsImageInput): the catalog's input
- * modalities decide for native providers, and the connection's acceptsImages flag
- * only applies to OpenAI-compatible models, whose runtime model is built from it.
- */
-function fallbackSeesImages(candidate: RuntimeModelTarget): boolean {
-  if (!candidate.model.input.includes("image")) return false;
-  return (
-    candidate.config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID ||
-    candidate.config.acceptsImages !== false
-  );
-}
-
-function fallbackIncompatibility(
-  candidate: RuntimeModelTarget,
-  context: TranscriptContext,
-  options: ModelsSimpleStreamOptions | undefined,
-  tools: readonly ConnectorTool[],
-  prepareForTarget?: FallbackStreamState["prepareForTarget"],
-): string | undefined {
-  // The backup's own context policy prunes on its first call; judge what it would send. Too
-  // many user images for its limit throws, and the caller skips the backup.
-  try {
-    context = {
-      ...context,
-      messages: pruneForRebuild(context.messages, candidate.config.maxImagesPerPrompt),
-    };
-    if (prepareForTarget) context = prepareForTarget(candidate, context);
-  } catch (error) {
-    if (error instanceof ModelImageLimitError)
-      return "The request exceeds the backup model's image limit.";
-    if (error instanceof ContextBudgetError)
-      return "Conversation exceeds the backup model's context limit.";
-    throw error;
-  }
-  const inputTokens = estimateModelContextTokens(context, estimatePiImageTokens);
-  const outputTokens = resolveCompletionMaxTokens(
-    candidate.model.maxTokens,
-    candidate.config.maxTokens,
-    options?.maxTokens,
-    candidate.model.reasoning,
-    candidate.model.contextWindow,
-    operatorMaxTokens(candidate.model),
-  );
-  // Token counts are estimates and can differ by provider/tokenizer. Reserve a
-  // small input-relative margin, not a fixed 4096 tokens that would exclude
-  // otherwise usable small-context models on short turns.
-  const contextSafetyMargin = Math.max(256, Math.ceil(inputTokens * 0.1));
-  // A context the backup's own policy prepared was sized against the output reserve the send
-  // uses, so it is judged by that accounting with no extra margin. A policy that keeps the
-  // transcript as is still has to fit.
-  const exceedsWindow = prepareForTarget
-    ? candidate.model.contextWindow <
-      inputTokens + effectiveOutputReserve(candidate.model.contextWindow, outputTokens)
-    : candidate.model.contextWindow <= inputTokens + outputTokens + contextSafetyMargin;
-  if (exceedsWindow) return "Conversation exceeds the backup model's context limit.";
-  const imageCount = contextImageCount(context);
-  if (
-    (imageCount > 0 || tools.some((tool) => IMAGE_RETURNING_COMPUTER_TOOLS.has(tool.name))) &&
-    !fallbackSeesImages(candidate)
-  ) {
-    return "The backup model cannot use the images required by this request.";
-  }
-  if (
-    typeof candidate.config.maxImagesPerPrompt === "number" &&
-    imageCount > candidate.config.maxImagesPerPrompt
-  ) {
-    return "The request exceeds the backup model's image limit.";
-  }
-  // The primary's thinking level does not count: a backup without reasoning runs with thinking off.
-  const requiresReasoning = Boolean(
-    candidate.config.thinkingLevel && candidate.config.thinkingLevel !== "off",
-  );
-  return requiresReasoning && !candidate.model.reasoning
-    ? "The backup model does not support the requested thinking level."
-    : undefined;
 }
 
 export function fallbackAwareModelStream(
@@ -330,6 +256,12 @@ export function fallbackAwareModelStream(
   options: ModelsSimpleStreamOptions | undefined,
 ): AssistantMessageEventStream {
   const output = new AssistantMessageEventStream();
+  let retrying = false;
+  const setRetrying = (active: boolean) => {
+    if (retrying === active) return;
+    retrying = active;
+    state.onRetrying?.(active);
+  };
   let lastPartial: AssistantMessage | undefined;
   const signal = options?.signal ? AbortSignal.any([state.signal, options.signal]) : state.signal;
   // Once a signature is rejected, requests omit those thinking blocks. Backup fit
@@ -355,7 +287,7 @@ export function fallbackAwareModelStream(
   const finishWithThrownError = (target: RuntimeModelTarget, error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     recordFailure(target, message);
-    const aborted = signalAborted() || /abort|cancel/i.test(message);
+    const aborted = signalAborted() || isAbortError(error);
     const stopReason: "aborted" | "error" = aborted ? "aborted" : "error";
     const failure: AssistantMessage = {
       role: "assistant",
@@ -383,94 +315,14 @@ export function fallbackAwareModelStream(
     finishWithThrownError(target, new Error("Model request was aborted"));
     return true;
   };
-  const resolveNext = async (
-    current: RuntimeModelTarget,
-  ): Promise<RuntimeModelTarget | undefined> => {
-    const choices = state.request.fallbackModels ?? [];
-    while (state.nextIndex < choices.length && !signalAborted()) {
-      const choice = choices[state.nextIndex++];
-      if (!choice) continue;
-      const key = modelTargetKey(choice);
-      if (state.attempted.has(key)) continue;
-      state.attempted.add(key);
-      if (sameModelTarget(choice, current.config)) continue;
-      const skip = (reason: string) =>
-        state.backupOutcomes.set(key, {
-          provider: choice.provider,
-          modelId: choice.id,
-          status: "skipped",
-          reason,
-        });
-      try {
-        const config = state.request.resolveFallbackModel
-          ? await state.request.resolveFallbackModel(
-              choice.provider,
-              choice.id,
-              choice.connectionId,
-            )
-          : (choice as AgentRunRequest["model"]);
-        if (signalAborted()) return undefined;
-        if (config.provider !== choice.provider || config.id !== choice.id) {
-          skip("The saved backup connection no longer matches this model.");
-          continue;
-        }
-        // Never borrow the primary or process-wide key for a backup. Production resolves
-        // each candidate lazily from the authenticated user's Space-scoped credential store.
-        if (!config.apiKey && !config.oauth && config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
-          skip("No credential is available for the backup model.");
-          continue;
-        }
-        const resolved = resolveRuntimeModel(config);
-        if (
-          !resolved.model ||
-          resolved.model.provider !== config.provider ||
-          resolved.model.id !== config.id
-        ) {
-          skip("The backup model is unavailable.");
-          continue;
-        }
-        const candidate: RuntimeModelTarget = {
-          config,
-          models: resolved.models,
-          model: modelForCompletion(resolved.model, config.maxTokens),
-          cardMaxTokens: cardOutputCeiling(resolved.model),
-          apiKey: resolved.apiKey,
-          credentials: resolved.credentials,
-        };
-        const incompatibility = fallbackIncompatibility(
-          candidate,
-          requestContext(true),
-          options,
-          state.request.tools,
-          state.prepareForTarget,
-        );
-        if (incompatibility) {
-          skip(incompatibility);
-          continue;
-        }
-        return candidate;
-      } catch (error) {
-        // Never log the message: credential diagnostics can quote the key.
-        const failure = (error ?? {}) as { name?: unknown; code?: unknown; status?: unknown };
-        getLogger().warn("model.backup.unavailable", {
-          runId: state.request.runId,
-          provider: choice.provider,
-          model: choice.id,
-          "error.type": typeof failure.name === "string" ? failure.name : typeof error,
-          ...(typeof failure.code === "string" ? { "error.code": failure.code } : {}),
-          ...(typeof failure.status === "number" ? { "error.status": failure.status } : {}),
-        });
-        skip("The backup connection or request could not be prepared.");
-      }
-    }
-    return undefined;
-  };
+  const nextBackup = createBackupSelector(state, signal, () => requestContext(true), options);
   /** Moves the run to the next usable backup; false when none is left. */
   const switchToNext = async (current: RuntimeModelTarget): Promise<boolean> => {
-    const next = await resolveNext(current);
+    const next = await nextBackup(current);
     if (!next || signalAborted()) return false;
     state.messagesBeforeSwitch = context.messages.length;
     await state.onSwitch(next);
+    if (!signalAborted()) setRetrying(true);
     return true;
   };
   const run = async () => {
@@ -490,42 +342,41 @@ export function fallbackAwareModelStream(
     let outputBudget = state.nextCallRecovery?.maxTokens;
     let thinkingOverride = state.nextCallRecovery?.thinkingLevel;
     state.nextCallRecovery = undefined;
-    /**
-     * Clears what one model spent or learned on this call, after a switch to a backup: a raised
-     * budget, lower thinking level, sizing retry, length recovery or empty-reply repeats fitted the
-     * failed model, and the backup gets its own.
-     */
+    // Each backup gets a fresh deadline, retry allowance, and model-specific settings.
     const resetForBackup = () => {
+      startedAt = Date.now();
+      retries = 0;
+      recoveredIdle = false;
+      firstRetryableError = undefined;
       outputBudget = undefined;
       thinkingOverride = undefined;
       sizingFailure = undefined;
       lengthRecovered = false;
       emptyRetries = 0;
+      buffered = [];
     };
-    const continuingCutReply = Boolean(state.continuingCutReply);
-    state.continuingCutReply = false;
+    const continuingCutReply = state.continuingCutReply;
+    state.continuingCutReply = undefined;
+    if (continuingCutReply === "connection" && !signalAborted()) setRetrying(true);
     while (!signalAborted()) {
       const remainingMs = timeoutMs - (Date.now() - startedAt);
-      const failure = firstRetryableError ?? sizingFailure;
+      const failure = sizingFailure ?? firstRetryableError;
       if ((retries > 0 || sizingFailure) && remainingMs <= 0 && failure) {
         output.push(failure);
         output.end(failure.error);
         return;
       }
       const active = state.getActive();
-      const targetKey = JSON.stringify([active.config.provider, active.config.id]);
       const connectionKey = modelTargetKey(active.config);
       const thinkingLevelMap = state.thinkingLevelMaps?.get(connectionKey);
       const target = thinkingLevelMap
         ? { ...active, model: { ...active.model, thinkingLevelMap } }
         : active;
-      const outputCap = state.outputCaps?.get(targetKey);
+      const outputCap = state.outputCaps?.get(connectionKey);
       const attemptOptions = {
         ...options,
         ...(retries > 0 || sizingFailure ? { timeoutMs: remainingMs } : {}),
-        ...(outputCap !== undefined
-          ? { maxTokens: Math.min(outputCap, options?.maxTokens ?? outputCap) }
-          : {}),
+        maxTokens: cappedRequestedOutput(options?.maxTokens, outputCap),
       };
       lastPartial = undefined;
       let sawVisibleOutput = false;
@@ -587,19 +438,36 @@ export function fallbackAwareModelStream(
         );
       } catch (error) {
         paceSlot?.release();
-        finishWithThrownError(target, error);
-        return;
+        if (
+          (error instanceof ContextBudgetError || error instanceof ModelImageLimitError) &&
+          !signalAborted()
+        ) {
+          const diagnostic = sizingFailure?.error.errorMessage ?? error.message;
+          const reason = sanitizeProviderError(target.config.provider, diagnostic);
+          if (runsRequestModel) state.primaryFailure = reason;
+          recordFailure(target, reason);
+          if (await switchToNext(target)) {
+            resetForBackup();
+            continue;
+          }
+          return finishWithThrownError(target, reason);
+        }
+        return finishWithThrownError(target, error);
       }
       try {
         for await (const event of stream) {
           if (event.type === "error") paceSlot?.release();
-          if (event.type === "done") {
+          if (event.type === "done")
             paceSlot?.settle(event.message.usage.input + event.message.usage.cacheRead);
-          }
           if (event.type === "error") {
             recordFailure(target, event.error.errorMessage ?? "Model request failed.");
             let terminalEvent = event;
             let requestLimitTooSmall = false;
+            const { status, requestLimit, pausedEndpoint } = providerRejection(
+              event.error.errorMessage ?? "",
+            );
+            const providerError = { error: event.error, status };
+            const requestTooLarge = requestLimit !== undefined;
             // A failed call runs none of its tool calls, so only text counts as shown.
             const hasTerminalVisibleOutput = isShownText(assistantText(event.error), blankIsEmpty);
             if (
@@ -611,8 +479,9 @@ export function fallbackAwareModelStream(
               state.isProviderFailure(event.error)
             ) {
               const malformedToolCall =
-                event.error.rawStopReason === "MALFORMED_FUNCTION_CALL" ||
-                isMalformedToolCallArguments(event.error.errorMessage ?? "");
+                !requestTooLarge &&
+                (event.error.rawStopReason === "MALFORMED_FUNCTION_CALL" ||
+                  isMalformedToolCallArguments(event.error.errorMessage ?? ""));
               if (
                 malformedToolCall &&
                 !regeneratedToolCall &&
@@ -632,8 +501,10 @@ export function fallbackAwareModelStream(
                 restart = true;
                 break;
               }
-              const requestWindow = groqRequestContextWindow(
+              const requestWindow = modelProviderDefinition(
                 target.config.provider,
+              )?.requestContextWindow?.(
+                status,
                 event.error.errorMessage,
                 target.model.contextWindow,
               );
@@ -663,19 +534,20 @@ export function fallbackAwareModelStream(
                     contextWindow,
                   },
                 );
-                if (requestLimitTooSmall) {
+                if (!requestLimitTooSmall) {
+                  state.onContextLimit(contextWindow);
+                  sizingFailure = event;
+                  buffered = [];
+                  restart = true;
+                  break;
+                }
+                if (status !== 413 || requestWindow !== undefined) {
                   const limitError =
                     requestWindow === undefined
                       ? MODEL_CONTEXT_TOO_SMALL_ERROR
                       : MODEL_REQUEST_LIMIT_ERROR;
                   terminalEvent = { ...event, error: { ...event.error, errorMessage: limitError } };
                   recordFailure(target, limitError);
-                } else {
-                  state.onContextLimit(contextWindow);
-                  sizingFailure = event;
-                  buffered = [];
-                  restart = true;
-                  break;
                 }
               }
               const affordable = affordableOpenRouterOutput(
@@ -685,7 +557,7 @@ export function fallbackAwareModelStream(
               );
               if (affordable !== undefined && Date.now() - startedAt < timeoutMs) {
                 state.outputCaps ??= new Map();
-                state.outputCaps.set(targetKey, affordable);
+                state.outputCaps.set(connectionKey, affordable);
                 getLogger().info("model.output_reservation.reduced", {
                   runId: state.request.runId,
                   provider: target.config.provider,
@@ -704,12 +576,20 @@ export function fallbackAwareModelStream(
               !hasTerminalVisibleOutput &&
               event.reason === "error" &&
               !signalAborted() &&
+              !requestTooLarge &&
               !thinkingLevelMap
                 ? acceptedReasoningEfforts(target.model, event.error.errorMessage)
                 : undefined;
             if (narrowedThinking) {
               state.thinkingLevelMaps ??= new Map();
               state.thinkingLevelMaps.set(connectionKey, narrowedThinking);
+              // A refused effort is otherwise rounded up, back to the one that ran out of room.
+              if (thinkingOverride) {
+                thinkingOverride = lowerThinkingLevel(
+                  { ...target.model, thinkingLevelMap: narrowedThinking },
+                  thinkingOverride,
+                );
+              }
               buffered = [];
               restart = true;
               break;
@@ -719,6 +599,7 @@ export function fallbackAwareModelStream(
               !hasTerminalVisibleOutput &&
               event.reason === "error" &&
               !signalAborted() &&
+              !requestTooLarge &&
               !state.dropThinkingBlocks &&
               isThinkingSignatureMismatch(event.error.errorMessage)
             ) {
@@ -728,47 +609,62 @@ export function fallbackAwareModelStream(
               restart = true;
               break;
             }
+            const requiresDifferentModel =
+              requestLimitTooSmall || requestTooLarge || pausedEndpoint;
             if (
               !sawVisibleOutput &&
               !hasTerminalVisibleOutput &&
               event.reason === "error" &&
               !signalAborted() &&
               state.isProviderFailure(event.error) &&
-              (requestLimitTooSmall ||
-                isRetryableProviderUnavailable(event.error) ||
+              (requiresDifferentModel ||
+                isRetryableProviderUnavailable(providerError) ||
                 isModelCredentialRejected(event.error))
             ) {
-              state.primaryFailure ??= sanitizeProviderError(
-                target.config.provider,
-                terminalEvent.error.errorMessage ?? "Model request failed.",
-              );
+              const reason = terminalEvent.error.errorMessage ?? "Model request failed.";
+              if (
+                runsRequestModel &&
+                (requiresDifferentModel || state.primaryFailure === undefined)
+              )
+                state.primaryFailure = sanitizeProviderError(target.config.provider, reason);
               const switched = await switchToNext(target);
               if (failIfAborted(target)) return;
               if (switched) {
                 resetForBackup();
-                buffered = [];
                 restart = true;
                 break;
               }
-              // An exhausted quota, usage window or rejected credential can move to a backup
-              // but will not clear within the retry budget, so only transient failures retry the same model.
-              if (isTransientModelError(event.error)) {
+              // A paused endpoint or a request that cannot fit needs a different model.
+              // Other failures retry the same model only when they are transient.
+              if (!requiresDifferentModel && isTransientModelError(providerError)) {
                 firstRetryableError ??= event;
                 const idle = event.error.errorMessage === MODEL_STREAM_IDLE_TIMEOUT_MESSAGE;
-                const delay = idle
+                const backoff = idle
                   ? recoveredIdle
                     ? undefined
                     : MODEL_PROVIDER_RETRY_DELAYS_MS[0]
                   : MODEL_PROVIDER_RETRY_DELAYS_MS[retries];
-                if (idle && delay !== undefined) {
+                if (idle && backoff !== undefined) {
                   // The post-header idle bound can outlast the header retry window.
                   // Renew it once for this empty call, retaining completed tool results.
                   recoveredIdle = true;
                   startedAt = Date.now();
                 }
-                // Ordinary failures and backoff share the remaining retry window.
-                if (delay !== undefined && Date.now() - startedAt + delay < timeoutMs) {
+                // A rate window can outlast this call even when it resets within the hour.
+                const now = Date.now();
+                const reset = status === 429 ? providerRateLimitResetAt(reason, now) : undefined;
+                const delay = Math.max(backoff ?? 0, (reset ?? now) - now);
+                if (backoff !== undefined && now - startedAt + delay < timeoutMs) {
                   retries += 1;
+                  getLogger().info("model.retry_scheduled", {
+                    runId: state.request.runId,
+                    provider: target.config.provider,
+                    model: target.config.id,
+                    status,
+                    retry: retries,
+                    delayMs: delay,
+                  });
+                  setRetrying(true);
                   await abortableDelay(delay, signal);
                   if (failIfAborted(target)) return;
                   if (Date.now() - startedAt < timeoutMs) {
@@ -791,7 +687,7 @@ export function fallbackAwareModelStream(
               event.reason === "error" &&
               !signalAborted() &&
               state.selfRecoveries < MAX_SELF_RECOVERIES_PER_RUN &&
-              isTransientModelError(event.error)
+              isTransientModelError(providerError)
             ) {
               // End the call with the text the user already sees; the runtime asks for the rest.
               // The terminal message can hold text that never arrived as a delta.
@@ -805,7 +701,7 @@ export function fallbackAwareModelStream(
               };
               state.selfRecoveries += 1;
               state.cutReplies.set(cut.content, "connection");
-              state.continuingCutReply = true;
+              state.continuingCutReply = "connection";
               for (const pending of buffered) output.push(pending);
               buffered = [];
               output.push({ type: "done", reason: "stop", message: cut });
@@ -823,9 +719,9 @@ export function fallbackAwareModelStream(
             return;
           }
           if (event.type === "done") {
-            // A recovered call must not replace a later failure with its old error.
+            sizingFailure = undefined;
             state.primaryFailure = undefined;
-            state.backupOutcomes.delete(targetKey);
+            state.backupOutcomes.delete(modelTargetKey(target.config));
             if (
               event.message.stopReason === "length" &&
               !event.message.errorMessage &&
@@ -878,7 +774,7 @@ export function fallbackAwareModelStream(
               if (message.stopReason === "stop") {
                 state.selfRecoveries += 1;
                 state.cutReplies.set(message.content, "limit");
-                state.continuingCutReply = true;
+                state.continuingCutReply = "limit";
                 state.nextCallRecovery = lengthRecovery(
                   target,
                   sentMaxTokens,
@@ -935,6 +831,7 @@ export function fallbackAwareModelStream(
               // A cancellation while waiting must not carry the discarded call's thinking.
               lastPartial = undefined;
               if (emptyRetries < EMPTY_REPLY_RETRIES) {
+                setRetrying(true);
                 await abortableDelay(MODEL_PROVIDER_RETRY_DELAYS_MS[emptyRetries] ?? 0, signal);
                 if (failIfAborted(target)) return;
                 emptyRetries += 1;
@@ -948,12 +845,12 @@ export function fallbackAwareModelStream(
               if (failIfAborted(target)) return;
               if (switched) {
                 resetForBackup();
-                startedAt = Date.now();
-                buffered = [];
                 restart = true;
                 break;
               }
             }
+            // A completed tool call or final-only reply can be the first usable output.
+            setRetrying(false);
             for (const pending of buffered) output.push(pending);
             buffered = [];
             output.push(event);
@@ -965,6 +862,7 @@ export function fallbackAwareModelStream(
             content: event.partial.content.map((part) => ({ ...part })),
           };
           if (eventHasVisibleText(event, blankIsEmpty)) {
+            setRetrying(false);
             sawVisibleOutput = true;
             for (const pending of buffered) output.push(pending);
             buffered = [];
@@ -977,17 +875,20 @@ export function fallbackAwareModelStream(
         }
       } catch (error) {
         for (const pending of buffered) output.push(pending);
-        finishWithThrownError(target, error);
-        return;
+        return finishWithThrownError(target, error);
       }
       if (restart) continue;
       for (const pending of buffered) output.push(pending);
-      finishWithThrownError(target, new Error("Model stream ended without a terminal event"));
-      return;
+      return finishWithThrownError(
+        target,
+        new Error("Model stream ended without a terminal event"),
+      );
     }
     const target = state.getActive();
     finishWithThrownError(target, new Error("Model request was aborted"));
   };
-  void run().catch((error: unknown) => finishWithThrownError(state.getActive(), error));
+  void run()
+    .catch((error: unknown) => finishWithThrownError(state.getActive(), error))
+    .finally(() => setRetrying(false));
   return output;
 }

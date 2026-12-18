@@ -103,6 +103,57 @@ describe("stopped workspace files", () => {
     expect(api.state(computer.id)).toBe("archived");
   });
 
+  it("lists stopped workspace folders from the snapshot tree without waking the sandbox", async () => {
+    const resume = vi.spyOn(FakeBoatApi.prototype, "resume");
+    const getTree = vi.spyOn(FakeBoatApi.prototype, "getSnapshotTree");
+    const { api, computer, provider } = await boat();
+    await provider.writeFile(
+      computer,
+      { path: "notes.txt", content: new TextEncoder().encode("hello") },
+      context,
+    );
+    await provider.writeFile(
+      computer,
+      { path: "docs/plan.md", content: new TextEncoder().encode("# plan") },
+      context,
+    );
+    await provider.stop(computer, context);
+
+    expect(await provider.listStoppedFiles(computer, "", context)).toEqual([
+      { path: "docs", kind: "dir", size: 0 },
+      { path: "notes.txt", kind: "file", size: 5 },
+    ]);
+    expect(await provider.listStoppedFiles(computer, "docs", context)).toEqual([
+      { path: "docs/plan.md", kind: "file", size: 6 },
+    ]);
+    expect(resume).not.toHaveBeenCalled();
+    expect(api.state(computer.id)).toBe("archived");
+
+    // Falls back to live listing when the snapshot tree is truncated or mismatched.
+    const realTree = await api.getSnapshotTree({ snapshotId: computer.id });
+    getTree.mockResolvedValueOnce({ ...realTree, truncated: true });
+    expect(await provider.listStoppedFiles(computer, "", context)).toBeUndefined();
+    getTree.mockResolvedValueOnce({ ...realTree, snapshotId: "other-snapshot" });
+    expect(await provider.listStoppedFiles(computer, "", context)).toBeUndefined();
+  });
+
+  it("uses Boat small machines for trial standard computers", async () => {
+    const create = vi.spyOn(FakeBoatApi.prototype, "create");
+    const { provider } = await boat();
+    create.mockClear();
+    const ref = await provider.provision(
+      { botId: "trial-bot", homePath: "/tmp/trial", size: "standard", trial: true },
+      context,
+    );
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        createSandboxRequest: expect.objectContaining({ type: "small" }),
+      }),
+      expect.anything(),
+    );
+    expect(ref.size).toBe("standard");
+  });
+
   it("falls back for an incomplete snapshot or a rejected snapshot request", async () => {
     const getLatest = vi.spyOn(FakeBoatApi.prototype, "getLatestSandboxSnapshot");
     const download = vi.spyOn(FakeBoatApi.prototype, "getSnapshotFileRaw");
@@ -1118,9 +1169,17 @@ describe("BoatSandboxProvider", () => {
     const run = vi.spyOn(FakeBoatApi.prototype, "command");
     const { provider, computer } = await boat();
     await provider.prepare(computer, context);
-    run.mockRejectedValueOnce(
-      boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true }),
-    );
+    run
+      .mockRejectedValueOnce(
+        boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true }),
+      )
+      .mockRejectedValueOnce(
+        boatError(
+          409,
+          "sandbox_restoring",
+          "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+        ),
+      );
     const events = [];
     for await (const event of provider.execute(computer, { argv: ["echo", "awake"] }, context)) {
       events.push(event);
@@ -1129,6 +1188,66 @@ describe("BoatSandboxProvider", () => {
       { type: "stdout", data: "awake\n" },
       { type: "exit", code: 0 },
     ]);
+  });
+
+  it("honors long restore retry hints while keeping a 1-second floor for subsecond hints", async () => {
+    const original = FakeBoatApi.prototype.command;
+    const run = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    const start = Date.now();
+    const sentAt: number[] = [];
+    run.mockImplementation(async function (this: FakeBoatApi, ...args) {
+      sentAt.push(Date.now() - start);
+      if (sentAt.length === 1) {
+        throw boatError(
+          409,
+          "sandbox_restoring",
+          "Sandbox bx_example is restoring its disk. The command did not run. Try again in 25 s.",
+        );
+      }
+      if (sentAt.length === 2) {
+        throw boatError(
+          409,
+          "sandbox_restoring",
+          "Sandbox bx_example is restoring its disk. The command did not run. Try again in 0.05 s.",
+        );
+      }
+      return original.apply(this, args);
+    });
+    const events = [];
+    for await (const event of provider.execute(computer, { argv: ["echo", "awake"] }, context)) {
+      events.push(event);
+    }
+    expect(sentAt).toEqual([0, 25_000, 26_000]);
+    expect(events).toEqual([
+      { type: "stdout", data: "awake\n" },
+      { type: "exit", code: 0 },
+    ]);
+  });
+
+  it("reports SandboxUnavailableError without sending after the deadline", async () => {
+    const run = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    const start = Date.now();
+    const sentAt: number[] = [];
+    run.mockImplementation(async () => {
+      sentAt.push(Date.now() - start);
+      throw boatError(
+        409,
+        "sandbox_restoring",
+        "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+      );
+    });
+    const error = await (async () => {
+      for await (const _ of provider.execute(computer, { argv: ["true"] }, context)) {
+        // drain
+      }
+    })().catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(SandboxUnavailableError);
+    expect(sentAt.length).toBeGreaterThan(1);
+    expect(sentAt.every((elapsed) => elapsed < 5 * 60_000)).toBe(true);
   });
 
   it("retries a Boat server error once for reads but never resends a command", async () => {
@@ -1738,6 +1857,59 @@ describe("BoatSandboxProvider", () => {
         { signal: context.signal },
       );
       expect(api.state(computer.id)).toBe("archived");
+    });
+
+    it("forces a sandbox stuck in archiving past the stall threshold when discardUnsaved is set", async () => {
+      const origGet = FakeBoatApi.prototype.get;
+      let forceRequested = false;
+      let targetId: string | undefined;
+      let polls = 0;
+      const baseNow = Date.now();
+      const nowSpy = vi
+        .spyOn(Date, "now")
+        .mockImplementation(() => baseNow + (polls >= 3 ? 95_000 : 0));
+      try {
+        const stop = vi.spyOn(FakeBoatApi.prototype, "stop").mockImplementation(async function (
+          this: FakeBoatApi,
+          request,
+        ) {
+          if (request.stopRequest?.force) {
+            forceRequested = true;
+            return { sandbox: { id: request.sandboxId, state: "archived" } } as Awaited<
+              ReturnType<FakeBoatApi["stop"]>
+            >;
+          }
+          return { sandbox: { id: request.sandboxId, state: "archiving" } } as Awaited<
+            ReturnType<FakeBoatApi["stop"]>
+          >;
+        });
+        vi.spyOn(FakeBoatApi.prototype, "get").mockImplementation(async function (
+          this: FakeBoatApi,
+          ...args: Parameters<FakeBoatApi["get"]>
+        ) {
+          const res = await origGet.apply(this, args);
+          if (targetId && args[0].sandboxId === targetId) {
+            polls += 1;
+            return {
+              ...res,
+              sandbox: { ...res.sandbox, state: forceRequested ? "archived" : "archiving" },
+            };
+          }
+          return res;
+        });
+        const { provider, computer } = await boat();
+        targetId = computer.id;
+
+        await provider.stop(computer, context, { discardUnsaved: true });
+
+        expect(stop).toHaveBeenCalledExactlyOnceWith(
+          { sandboxId: computer.id, stopRequest: { force: true } },
+          { signal: context.signal },
+        );
+        expect(forceRequested).toBe(true);
+      } finally {
+        nowSpy.mockRestore();
+      }
     });
   });
 
@@ -2409,7 +2581,7 @@ describe("BoatSandboxProvider", () => {
     );
     expect(fetchMock).toHaveBeenCalledOnce();
     const [, init] = fetchMock.mock.calls[0]!;
-    expect(init).toMatchObject({ method: "GET", credentials: "omit", redirect: "error" });
+    expect(init).toMatchObject({ method: "GET", credentials: "omit", redirect: "manual" });
     expect(new Headers(init?.headers).get("Authorization")).toBeNull();
     // Stopping the browsers, archiving, and removing the archive.
     expect(command).toHaveBeenCalledTimes(3);
@@ -2462,6 +2634,29 @@ describe("BoatSandboxProvider", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it("falls back to a signed download when the artifact route exhausts retryable 502s", async () => {
+    const read = FakeBoatApi.prototype.artifactRaw;
+    const artifactRaw = vi.spyOn(FakeBoatApi.prototype, "artifactRaw");
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/report.pdf", {
+      content: Buffer.from("slow but small"),
+      executable: false,
+    });
+    artifactRaw.mockImplementation(async function (this: FakeBoatApi, request) {
+      if (request.path.endsWith("/report.pdf")) {
+        throw boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true });
+      }
+      return read.call(this, request);
+    });
+    const fetchMock = vi.mocked(globalThis.fetch);
+
+    const content = await provider.readFile(computer, "report.pdf", context);
+
+    expect(Buffer.from(content).toString()).toBe("slow but small");
+    expect(artifactRaw.mock.calls.length).toBeGreaterThan(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("reports a command Boat's proxy timed out as an unresponsive sandbox without resending it", async () => {
     const run = vi.spyOn(FakeBoatApi.prototype, "command");
     const { provider, computer } = await boat();
@@ -2495,6 +2690,28 @@ describe("BoatSandboxProvider", () => {
     await provider.importWorkspace(computer, files(), context);
 
     expect(api.files(computer.id).get(pack)?.content).toEqual(Uint8Array.from([2]));
+  });
+
+  it("names listed files from the folder it walked when the request repeats the workspace", async () => {
+    const command = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.writeFile(
+      computer,
+      { path: "notes/a.txt", content: Uint8Array.from([1]) },
+      context,
+    );
+
+    const listed = await provider.listFiles(
+      computer,
+      "/home/user/rakazo-home/home/user/rakazo-home/notes",
+      context,
+    );
+
+    expect(listed).toEqual([{ path: "notes/a.txt", kind: "file", size: 1 }]);
+    const listing = command.mock.calls
+      .map(([request]) => request.commandRequest.command)
+      .find((text) => text.includes("directory="));
+    expect(listing).toMatch(/^directory=\W*\/home\/user\/rakazo-home\/notes\W*$/m);
   });
 
   it("lists a folder that is not there as empty", async () => {
@@ -2797,15 +3014,19 @@ describe("BoatSandboxProvider", () => {
   it.each(["transport", "http"])(
     "fails downloads without exposing signed URLs or response bodies (%s)",
     async (failure) => {
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
       const { api, provider, computer } = await boat();
       api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
         content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
         executable: false,
       });
       const secret = "fake-private-download-token";
-      vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
         if (failure === "transport")
-          throw new Error(`https://downloads.on.boat.dev/?token=${secret}`);
+          throw Object.assign(new Error(`https://downloads.on.boat.dev/?token=${secret}`), {
+            code: "ECONNRESET",
+          });
         return new Response(secret, { status: 503 });
       });
 
@@ -2820,10 +3041,264 @@ describe("BoatSandboxProvider", () => {
       );
       expect((error as Error).cause).toBeUndefined();
       expect((error as Error).stack).not.toContain(secret);
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      expect(JSON.stringify(sink.events)).not.toContain(secret);
+      expect(JSON.stringify(sink.events)).not.toContain("fake-download-");
+      expect(sink.events.filter((e) => e.message === "sandbox.download_retry")).toHaveLength(2);
+      expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
+        provider: "boat",
+        "sandbox.id": computer.id,
+        attempts: 3,
+        host: "downloads.on.boat.dev",
+        reason: failure,
+        ...(failure === "http" ? { status: 503 } : { code: "ECONNRESET" }),
+      });
     },
   );
 
+  it("retries transient signed download failures with a fresh URL and respects Retry-After", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
+    const mintSpy = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
+    const { api, provider, computer } = await boat();
+    const content = Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1, 7);
+    api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+      content,
+      executable: false,
+    });
+    const seenUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      seenUrls.push(String(url));
+      if (seenUrls.length === 1) {
+        throw Object.assign(new TypeError("fetch failed"), {
+          cause: Object.assign(new Error("socket closed"), { code: "UND_ERR_SOCKET" }),
+        });
+      }
+      if (seenUrls.length === 2) {
+        return new Response("slow down", { status: 429, headers: { "retry-after": "2" } });
+      }
+      return serveFakeBoatDownload(String(url)) ?? new Response(null, { status: 404 });
+    });
+
+    const result = await provider.readFile(computer, "large.bin", context);
+    expect(result.byteLength).toBe(content.byteLength);
+    expect(mintSpy).toHaveBeenCalledTimes(3);
+    expect(new Set(seenUrls).size).toBe(3);
+    const retries = sink.events.filter((e) => e.message === "sandbox.download_retry");
+    expect(retries).toHaveLength(2);
+    expect(retries[0]).toMatchObject({
+      attempt: 1,
+      reason: "transport",
+      code: "UND_ERR_SOCKET",
+      host: "downloads.on.boat.dev",
+      delayMs: 250,
+    });
+    expect(retries[1]).toMatchObject({
+      attempt: 2,
+      reason: "http",
+      status: 429,
+      host: "downloads.on.boat.dev",
+      delayMs: 2_000,
+    });
+    expect(sink.events.filter((e) => e.message === "sandbox.download_failed")).toEqual([]);
+  });
+
+  it("retries HTTP 408 downloads without misclassifying a terminal 408 as unreachable, and starts the transfer timer after initial URL mint", async () => {
+    const origMint = FakeBoatApi.prototype.createDownloadUrl;
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    let mints = 0;
+    let transferTimersBeforeFirstMint = -1;
+    vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl").mockImplementation(async function (
+      this: FakeBoatApi,
+      ...args
+    ) {
+      mints += 1;
+      if (mints === 1) {
+        // Simulate a slow sandbox wake consuming 4 minutes before the first URL mint completes.
+        vi.setSystemTime(Date.now() + 4 * 60_000);
+        transferTimersBeforeFirstMint = timeoutSpy.mock.calls.filter(
+          ([ms]) => ms === 5 * 60_000,
+        ).length;
+      }
+      return origMint.apply(this, args);
+    });
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+      content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
+      executable: false,
+    });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 408 }));
+
+    const error = await provider
+      .readFile(computer, "large.bin", context)
+      .catch((failure: unknown) => failure);
+    expect(transferTimersBeforeFirstMint).toBe(0);
+    expect(timeoutSpy.mock.calls.filter(([ms]) => ms === 5 * 60_000)).toHaveLength(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(error).not.toBeInstanceOf(SandboxUnresponsiveError);
+    expect((error as Error).message).toBe("Boat file download failed (HTTP 408)");
+  });
+
+  it.each<{
+    label: string;
+    status: number;
+    headers?: Record<string, string>;
+    rateLimited?: number;
+  }>([
+    { label: "404", status: 404 },
+    {
+      label: "302 redirect",
+      status: 302,
+      headers: { location: "https://attacker.example/steal?token=secret-body" },
+    },
+    {
+      label: "long Retry-After",
+      status: 429,
+      headers: { "retry-after": "60" },
+      rateLimited: 60_000,
+    },
+  ])(
+    "does not retry non-retryable download responses ($label)",
+    async ({ status, headers, rateLimited }) => {
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
+      const mintSpy = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
+      const { api, provider, computer } = await boat();
+      api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+        content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
+        executable: false,
+      });
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response("secret-body", { status, headers }));
+
+      const error = await provider
+        .readFile(computer, "large.bin", context)
+        .catch((failure: unknown) => failure);
+      expect(mintSpy).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      if (rateLimited !== undefined) {
+        expect(error).toBeInstanceOf(SandboxRateLimitError);
+        expect((error as SandboxRateLimitError).retryAfterMs).toBe(rateLimited);
+      } else {
+        expect(error).not.toBeInstanceOf(SandboxUnresponsiveError);
+        expect((error as Error).message).toBe(`Boat file download failed (HTTP ${status})`);
+      }
+      expect(JSON.stringify(sink.events)).not.toContain("secret-body");
+      expect(sink.events.filter((e) => e.message === "sandbox.download_retry")).toEqual([]);
+      expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
+        attempts: 1,
+        host: "downloads.on.boat.dev",
+        reason: "http",
+        status,
+      });
+    },
+  );
+
+  it("does not retry TLS certificate verification failures on signed downloads", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
+    const mintSpy = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+      content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
+      executable: false,
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(
+      Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("certificate has expired"), { code: "CERT_HAS_EXPIRED" }),
+      }),
+    );
+
+    const error = await provider
+      .readFile(computer, "large.bin", context)
+      .catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(SandboxUnresponsiveError);
+    expect(mintSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(sink.events.filter((e) => e.message === "sandbox.download_retry")).toEqual([]);
+    expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
+      attempts: 1,
+      host: "downloads.on.boat.dev",
+      reason: "transport",
+      code: "CERT_HAS_EXPIRED",
+    });
+  });
+
+  it("logs a terminal failure if URL minting fails after a retryable download error", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
+    const origMint = FakeBoatApi.prototype.createDownloadUrl;
+    let mints = 0;
+    vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl").mockImplementation(async function (
+      this: FakeBoatApi,
+      ...args
+    ) {
+      mints += 1;
+      if (mints >= 2) throw boatError(503, "unavailable", "Upstream down");
+      return origMint.apply(this, args);
+    });
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+      content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
+      executable: false,
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 503 }));
+
+    await expect(provider.readFile(computer, "large.bin", context)).rejects.toBeInstanceOf(
+      SandboxUnresponsiveError,
+    );
+    expect(sink.events.filter((e) => e.message === "sandbox.download_retry")).toHaveLength(1);
+    expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
+      attempts: 2,
+      phase: "sign",
+      host: "downloads.on.boat.dev",
+      reason: "http",
+      status: 503,
+    });
+    expect(JSON.stringify(sink.events)).not.toContain("Upstream down");
+    expect(JSON.stringify(sink.events)).not.toContain("large.bin");
+  });
+
+  it("does not log a download failure when a consumer cancels a pending body read", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+      content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
+      executable: false,
+    });
+    const pendingChunk = deferred<void>();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(BOAT_ARTIFACT_MAX_BYTES + 20));
+          },
+          async pull(controller) {
+            await pendingChunk.promise;
+            controller.close();
+          },
+          cancel() {
+            pendingChunk.resolve();
+          },
+        }),
+      ),
+    );
+
+    await expect(
+      provider.readFile(computer, "large.bin", context, {
+        maxBytes: BOAT_ARTIFACT_MAX_BYTES + 10,
+      }),
+    ).rejects.toBeInstanceOf(SandboxFileTooLargeError);
+    expect(sink.events.filter((e) => e.message === "sandbox.download_failed")).toEqual([]);
+  });
+
   it("reports a workspace archive whose connection drops mid-download as unresponsive", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
     const { api, provider, computer } = await boat();
     await provider.prepare(computer, context);
     api.files(computer.id).set("/home/user/rakazo-home/kept.txt", {
@@ -2838,7 +3313,11 @@ describe("BoatSandboxProvider", () => {
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
           if (value) controller.enqueue(value.subarray(0, 8));
-          controller.error(new TypeError("terminated", { cause: new Error("other side closed") }));
+          controller.error(
+            new TypeError("terminated", {
+              cause: Object.assign(new Error("other side closed"), { code: "ECONNRESET" }),
+            }),
+          );
         },
       });
       return new Response(body);
@@ -2848,6 +3327,14 @@ describe("BoatSandboxProvider", () => {
     expect(error).toBeInstanceOf(SandboxUnresponsiveError);
     expect((error as Error).message).toBe("Boat file download failed");
     expect(archivesLeft(api, computer)).toEqual([]);
+    expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
+      provider: "boat",
+      "sandbox.id": computer.id,
+      phase: "body",
+      host: "downloads.on.boat.dev",
+      reason: "transport",
+      code: "ECONNRESET",
+    });
   });
 
   it("reports a download that outlives its time limit as unresponsive", async () => {
@@ -3260,7 +3747,8 @@ describe("BoatSandboxProvider", () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(forbidden("api_key_action_forbidden"))
-      .mockResolvedValueOnce(forbidden("forbidden"));
+      .mockResolvedValueOnce(forbidden("forbidden"))
+      .mockResolvedValueOnce(forbidden("api_key_action_forbidden"));
     vi.stubGlobal("fetch", fetchMock);
     const provider = new BoatSandboxProvider({ apiKey: "test-key" });
     const computer = {
@@ -3278,9 +3766,43 @@ describe("BoatSandboxProvider", () => {
       );
       // Any other refusal still fails, so the computer is kept for a retry.
       await expect(provider.destroy(computer, context)).rejects.toThrow("HTTP 403, forbidden");
+      await expect(
+        provider.destroy(computer, context, { requireRemoval: true }),
+      ).rejects.toMatchObject({
+        kind: "CONFLICT",
+      });
     } finally {
       installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
     }
+  });
+
+  it("checks Boat ownership using a read before requesting deletion", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ sandbox: { id: "boat-test", access: "view" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new BoatSandboxProvider({ apiKey: "test-key" });
+    const computer = {
+      id: "boat-test",
+      providerRef: "boat-test",
+      botId: "bot-test",
+      kind: "boat" as const,
+    };
+
+    await expect(provider.assertDestroyConnection(computer, context.signal)).rejects.toMatchObject({
+      kind: "CONFLICT",
+    });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("/sandboxes/boat-test"),
+      expect.objectContaining({ method: "GET" }),
+    );
+
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(
+      provider.assertDestroyConnection(computer, context.signal),
+    ).resolves.toBeUndefined();
   });
 });
 

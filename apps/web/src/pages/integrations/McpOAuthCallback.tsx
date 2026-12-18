@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { mobileMcpOAuthReturnUrl } from "@rakazo/contracts";
+import { mcpOAuthAppReturnUrl } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -20,7 +20,7 @@ export function McpOAuthCallbackPage() {
   const [done, setDone] = useState(false);
   const handledState = useRef<string | null>(null);
   useEffect(() => {
-    const appReturn = mobileMcpOAuthReturnUrl(params);
+    const appReturn = mcpOAuthAppReturnUrl(params);
     if (appReturn) {
       window.location.replace(appReturn);
       return;
@@ -45,9 +45,13 @@ export function McpOAuthCallbackPage() {
     try {
       spaceId = localStorage.getItem(spaceKey);
     } catch {
-      // Without storage it finishes in the selected Space.
+      // The server can recover the originating Space from the OAuth session.
     }
-    const client = spaceId === null ? rpc : createSpaceRpc(spaceId || null);
+    const complete = async () => {
+      const origin = spaceId ?? (await rpc.mcp.oauth.sessionSpace({ sessionId: state }));
+      const client = origin === null ? rpc : createSpaceRpc(origin || null);
+      return client.mcp.oauth.complete({ sessionId: state, code, state });
+    };
     const forget = () => {
       try {
         localStorage.removeItem(spaceKey);
@@ -55,10 +59,14 @@ export function McpOAuthCallbackPage() {
         // A key left behind only names a finished sign-in's Space.
       }
     };
-    void client.mcp.oauth
-      .complete({ sessionId: state, code, state })
-      .then(() => {
+    void complete()
+      .then((result) => {
         forget();
+        if (result.cardError) {
+          setDone(true);
+          fail(result.cardError);
+          return;
+        }
         const channel = new BroadcastChannel(POPUP_NAME);
         channel.postMessage({ type: "mcp-oauth-complete", sessionId: state });
         channel.close();
@@ -79,10 +87,10 @@ export function McpOAuthCallbackPage() {
     <div className="grid min-h-screen place-items-center bg-background p-6 text-center">
       <div>
         <div className="text-heading3 text-foreground">
-          {error ? (
-            <Trans>OAuth connection failed</Trans>
-          ) : done ? (
+          {done ? (
             <Trans>Connected</Trans>
+          ) : error ? (
+            <Trans>OAuth connection failed</Trans>
           ) : (
             <Trans>Finishing MCP connection…</Trans>
           )}

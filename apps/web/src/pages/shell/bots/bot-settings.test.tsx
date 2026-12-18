@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLabs } from "../../../lib/bootstrap";
 import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 
+const updateSpeech = vi.fn(async (_input: unknown) => ({}));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     // No earlier versions of the computer's files to restore.
@@ -24,8 +25,21 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn(async () => []),
     },
     me: vi.fn(async () => ({})),
+    spacePolicy: {
+      get: vi.fn(async () => ({
+        model: null,
+        membersCreateBots: true,
+        allowedTools: null,
+        canEdit: true,
+      })),
+    },
     // This server receives no email, so the panel offers no address.
-    bots: { emailAddress: vi.fn(async () => null), get: vi.fn(async () => bot) },
+    bots: {
+      browserEgress: vi.fn(async () => ({ available: false, setting: null })),
+      emailAddress: vi.fn(async () => null),
+      get: vi.fn(async () => bot),
+      update: (input: unknown) => updateSpeech(input),
+    },
   };
   return {
     rpc,
@@ -33,11 +47,6 @@ vi.mock("../../../lib/query/rpc", () => {
     createSpaceRpc: () => rpc,
     selectedSpaceId: () => null,
   };
-});
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
@@ -79,8 +88,17 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   Popover: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PopoverTrigger: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   PopoverContent: () => null,
+  Field: ({ children, ...props }: ComponentProps<"div"> & { orientation?: string }) => (
+    <div {...props}>{children}</div>
+  ),
+  FieldLabel: ({ children, htmlFor, ...props }: ComponentProps<"label">) => (
+    <label htmlFor={htmlFor} {...props}>
+      {children}
+    </label>
+  ),
   ListSearchInput: () => null,
 }));
+vi.mock("./memory-suggestions-section", () => ({ MemorySuggestionsSection: () => null }));
 vi.mock("../../space/ScratchpadSection", () => ({ ScratchpadSection: () => null }));
 vi.mock("../../space/KnowledgeSection", () => ({ KnowledgeSection: () => null }));
 vi.mock("./avatar-studio-popover", () => ({
@@ -189,6 +207,24 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
   await act(flush);
 }
 
+it("changes meeting speech independently without overwriting the other audience", async () => {
+  const { rpc } = await import("../../../lib/query/rpc");
+  vi.mocked(rpc.bots.get).mockResolvedValueOnce({
+    ...bot,
+    meetingVoiceAvailable: true,
+    speakInInternalMeetings: true,
+    speakInExternalMeetings: false,
+  });
+  await renderSettings(async () => undefined);
+  const external = container.querySelector<HTMLButtonElement>('[id$="-external-speech"]');
+  expect(container.querySelector('[id$="-internal-speech"]')?.getAttribute("aria-checked")).toBe(
+    "true",
+  );
+  expect(external?.getAttribute("aria-checked")).toBe("false");
+  await act(async () => external?.click());
+  expect(updateSpeech).toHaveBeenCalledWith({ botId: bot.id, speakInExternalMeetings: true });
+});
+
 describe("BotSettings rarely changed settings", () => {
   const rows = ["-auto-speak", "-daily-check-ins", "-cross-space", "-brief-updates"];
 
@@ -213,7 +249,9 @@ describe("BotSettings rarely changed settings", () => {
       fleetManagement: false,
     });
     const speechToggle = container.querySelector<HTMLButtonElement>('[id$="-auto-speak"]');
-    const speechRow = speechToggle?.closest("label");
+    const speechRow = container.querySelector<HTMLLabelElement>(
+      `label[for="${speechToggle?.id ?? ""}"]`,
+    );
     expect(speechRow?.htmlFor).toBe(speechToggle?.id);
     expect(speechRow?.textContent).toBe("Read replies aloud");
     expect(container.querySelector('label[for$="-daily-check-ins"]')?.textContent?.trim()).toBe(
@@ -233,7 +271,7 @@ describe("BotSettings rarely changed settings", () => {
     }
   });
 
-  it("offers brief updates as soon as the account turns that lab on", async () => {
+  it("offers short texts as soon as the account turns that lab on", async () => {
     const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
     await renderSettings(onSave);
     expect(container.querySelector('[id$="-brief-updates"]')).toBeNull();
@@ -542,4 +580,29 @@ it("puts the picture request in the chat's composer and closes the panel", async
   unsubscribe();
   expect(offered).toHaveBeenCalledWith(expect.stringContaining("profile picture"));
   expect(onClose).toHaveBeenCalled();
+});
+
+it("offers Share as template only to the member who made the bot", async () => {
+  const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
+    rpc: { me: ReturnType<typeof vi.fn> };
+  };
+  rpc.me.mockResolvedValue({ userId: "user-1", templateSharingEnabled: true });
+  const offered = () =>
+    [...document.querySelectorAll("button, [role='menuitem']")].some(
+      (item) => item.textContent?.trim() === "Share as template",
+    );
+
+  await renderSettings(
+    vi.fn(async () => undefined),
+    { ...bot, ownerId: "user-2" },
+  );
+  expect(offered()).toBe(false);
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await renderSettings(
+    vi.fn(async () => undefined),
+    { ...bot, ownerId: "user-1" },
+  );
+  expect(offered()).toBe(true);
+  rpc.me.mockResolvedValue({});
 });

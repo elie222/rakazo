@@ -14,11 +14,13 @@ import type {
 import { CalendarResults } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
-import { isComposioOutage } from "./composio-errors.js";
+import { accessRefusal, isComposioOutage, sanitizeIntegrationError } from "./composio-errors.js";
+import { CALENDAR_READ_ONLY_DETAIL } from "./composio-refusals.prompt.js";
 import { ianaZone } from "./windows-zones.js";
 
 type ProxyRequest = Omit<ToolProxyParams, "connectedAccountId">;
-type Proxy = (request: ProxyRequest) => Promise<{ status: number; data?: unknown }>;
+type ProxyResponse = { status: number; data?: unknown };
+type Proxy = (request: ProxyRequest) => Promise<ProxyResponse>;
 type EventDraft = z.infer<typeof EventDraftSchema>;
 const text = z.string();
 const id = z.string().min(1);
@@ -92,13 +94,38 @@ function okay({ status }: { status: number }) {
   return status >= 200 && status < 300;
 }
 
-function failure(status: number, write = false): CalendarResponse {
-  if (status === 401 || status === 403) return { status: "denied" };
-  return {
-    status:
-      write && (status < 400 || status === 408 || status >= 500) ? "uncertain" : "unavailable",
-  };
+const providerError = z.object({ error: z.object({ message: text }) });
+
+/** Google and Microsoft both explain a refusal in `error.message`. */
+function providerMessage(data: unknown) {
+  const parsed = providerError.safeParse(data);
+  if (!parsed.success) return undefined;
+  const message = sanitizeIntegrationError(parsed.data.error.message.trim());
+  if (!message) return undefined;
+  const said = message.length > 400 ? `${message.slice(0, 400)}…` : message;
+  return /[.!?…]$/u.test(said) ? said : `${said}.`;
 }
+
+function failure(response: ProxyResponse, write = false): CalendarResponse {
+  const { status: code } = response;
+  const refusal = accessRefusal(JSON.stringify(response.data ?? null), code);
+  const mayHaveSaved = write && (code < 400 || code === 408 || code >= 500);
+  const status = mayHaveSaved
+    ? "uncertain"
+    : refusal?.reason === "rate_limited"
+      ? "unavailable"
+      : code === 401 || code === 403
+        ? "denied"
+        : "unavailable";
+  if (!refusal && status !== "denied") return { status };
+  const detail = [providerMessage(response.data), refusal?.recovery].filter(Boolean).join(" ");
+  return detail ? { status, detail } : { status };
+}
+
+const readOnly: CalendarResponse = {
+  status: "denied",
+  detail: CALENDAR_READ_ONLY_DETAIL,
+};
 
 function okayResult<A extends keyof typeof CalendarResults>(
   action: A,
@@ -177,7 +204,7 @@ async function google(
       endpoint: `${googleUrl}/users/me/calendarList`,
       parameters: query({ maxResults: 200 }),
     });
-    if (!okay(response)) return failure(response.status);
+    if (!okay(response)) return failure(response);
     const page = googlePage(googleCalendar).parse(response.data);
     return okayResult(operation.action, {
       calendars: page.items.map((item) => ({
@@ -208,7 +235,7 @@ async function google(
         maxResults: pageSize,
       }),
     });
-    if (!okay(response)) return failure(response.status);
+    if (!okay(response)) return failure(response);
     const page = googlePage(googleEvent).parse(response.data);
     return okayResult(operation.action, {
       events: page.items.map((item) => ({
@@ -235,10 +262,10 @@ async function google(
     method: "GET",
     endpoint: `${googleUrl}/users/me/calendarList/${calendarId}`,
   });
-  if (!okay(target)) return failure(target.status);
+  if (!okay(target)) return failure(target);
   const resolved = googleCalendar.parse(target.data);
-  if (resolved.id !== calendar.calendarId || !googleWritable(resolved.accessRole))
-    return { status: "denied" };
+  if (resolved.id !== calendar.calendarId) return { status: "denied" };
+  if (!googleWritable(resolved.accessRole)) return readOnly;
   const { event } = operation.input;
   const recurrence = event.recurrence;
   const { timing } = event;
@@ -268,8 +295,7 @@ async function google(
     response.status === 409
       ? await proxy({ method: "GET", endpoint: `${endpoint}/${eventId}` })
       : response;
-  if (!okay(saved))
-    return response.status === 409 ? { status: "uncertain" } : failure(saved.status, true);
+  if (!okay(saved)) return response.status === 409 ? { status: "uncertain" } : failure(saved, true);
   const result = z
     .object({ id, extendedProperties: z.object({ private: z.object({ rakazoRequest: text }) }) })
     .safeParse(saved.data);
@@ -362,7 +388,7 @@ async function outlook(
   const endpoint = `${graphUrl}/me/calendars`;
   if (operation.action === "list_calendars") {
     const response = await proxy({ method: "GET", endpoint, parameters: query({ $top: 200 }) });
-    if (!okay(response)) return failure(response.status);
+    if (!okay(response)) return failure(response);
     const page = graphPage(graphCalendar).parse(response.data);
     return okayResult(operation.action, {
       calendars: page.value.map((item) => ({
@@ -395,7 +421,7 @@ async function outlook(
         { in: "header", name: "Prefer", value: 'outlook.timezone="UTC"' },
       ],
     });
-    if (!okay(response)) return failure(response.status);
+    if (!okay(response)) return failure(response);
     const page = graphPage(graphEvent).parse(response.data);
     const events = page.value
       .filter((item) => !item.isCancelled)
@@ -425,9 +451,10 @@ async function outlook(
     return okayResult(operation.action, { events, truncated: Boolean(page["@odata.nextLink"]) });
   }
   const details = await proxy({ method: "GET", endpoint: target });
-  if (!okay(details)) return failure(details.status);
+  if (!okay(details)) return failure(details);
   const resolved = graphCalendar.parse(details.data);
-  if (resolved.id !== calendar.calendarId || !resolved.canEdit) return { status: "denied" };
+  if (resolved.id !== calendar.calendarId) return { status: "denied" };
+  if (!resolved.canEdit) return readOnly;
   const { event } = operation.input;
   const { timing } = event;
   const local = (value: string) =>
@@ -453,7 +480,7 @@ async function outlook(
     transactionId: writeKey,
   };
   const response = await proxy({ method: "POST", endpoint: `${target}/events`, body });
-  if (!okay(response)) return failure(response.status, true);
+  if (!okay(response)) return failure(response, true);
   const saved = z.object({ id }).safeParse(response.data);
   return saved.success
     ? okayResult(operation.action, { id: saved.data.id, calendar })

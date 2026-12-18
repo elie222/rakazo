@@ -28,6 +28,7 @@ vi.mock("react-native", () => ({
   Text: ({ children }: { children?: ReactNode }) => createElement("p", {}, children),
   View: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
 }));
+vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: async () => undefined }));
 vi.mock("expo-router", () => ({

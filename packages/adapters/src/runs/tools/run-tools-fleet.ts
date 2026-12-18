@@ -1,10 +1,16 @@
 import { BotSettingsValuesSchema } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import {
   appendEventInTransaction,
+  assertCanChangeBot,
+  assertCanChangeLockedBot,
+  canManageBotConversationMode,
   commitBotUpdate,
   createSpaceForMember,
   InstructionConflictError,
   InvalidSpaceNameError,
+  IsolationError,
+  isPrivateBot,
   isRecordNotFound,
   recordAuditEvent,
   runAsSystem,
@@ -31,6 +37,7 @@ import {
   createChildRoutine,
   createFleetGroup,
   listFleet,
+  modelLabel,
   organizeBot,
   setChildBotModel,
   setChildInstructions,
@@ -117,6 +124,11 @@ async function commitOwnInstructions(
     }
     let undoVersionId: string | null;
     try {
+      await assertCanChangeLockedBot(
+        tx,
+        { spaceId: run.spaceId, userId: ctx.privateMemberUserId ?? run.userId },
+        botId,
+      );
       undoVersionId = await writeBotInstructions(tx, {
         botId,
         instructions: input.instructions,
@@ -124,7 +136,11 @@ async function commitOwnInstructions(
         expectedInstructions: previousInstructions,
       });
     } catch (error) {
-      if (!(error instanceof InstructionConflictError)) throw error;
+      if (!(error instanceof InstructionConflictError)) {
+        if (error instanceof ClientError || error instanceof IsolationError)
+          return { error: error.message };
+        throw error;
+      }
       // Re-reading cannot rebase this attempt, so point the model at a fresh run.
       return { error: OWN_INSTRUCTIONS_CHANGED_ERROR };
     }
@@ -189,7 +205,7 @@ export const fleetTools: ToolHandlers = {
   },
   async spawn_bot(ctx, call) {
     const { deps, run, runId, bot, thread } = ctx;
-    const { name, args, effectKey } = call;
+    const { name, args } = call;
     const computerModeArg = args.computer_mode;
     let computerMode: "team" | "dedicated" | undefined;
     if (computerModeArg != null && computerModeArg !== "") {
@@ -209,7 +225,6 @@ export const fleetTools: ToolHandlers = {
         userId: run.userId,
       },
       runId,
-      spawnKey: effectKey,
       name: String(args.name ?? ""),
       description: args.description ? String(args.description) : undefined,
       instructions: args.instructions ? String(args.instructions) : undefined,
@@ -218,6 +233,7 @@ export const fleetTools: ToolHandlers = {
     });
     if ("error" in spawned) return call.finish(spawned);
     if (!(await call.persistEffectResult(spawned))) return uncertainEffectResult(name);
+    if (spawned.duplicate) return spawned;
     try {
       await publishMessage(deps, run, "bot", [
         {
@@ -280,6 +296,19 @@ export const fleetTools: ToolHandlers = {
   async update_bot(ctx, call) {
     const { deps, run, bot, thread, context } = ctx;
     const { args } = call;
+    // A private bot's instructions and settings reach every member: only its creator or a Space
+    // owner changes them, from a private chat or a group chat alike.
+    const member = ctx.privateMemberUserId;
+    const actor = { spaceId: run.spaceId, userId: member ?? run.userId };
+    if (
+      (member || isPrivateBot(bot)) &&
+      !(await canManageBotConversationMode(deps.prisma, actor, bot))
+    )
+      return call.finish({
+        error: member
+          ? "Only this bot's creator or a Space owner can change it from a private chat."
+          : "Only this bot's creator or a Space owner can change this bot's settings.",
+      });
     if (argumentGiven(args.bot_id)) {
       if (
         args.settings !== undefined &&
@@ -290,6 +319,14 @@ export const fleetTools: ToolHandlers = {
       return call.finish(
         await updateChildBot({ ...deps, runSecrets: ctx.secrets }, ctx.fleetRun, args, ctx.context),
       );
+    }
+    try {
+      await assertCanChangeBot(deps.prisma, actor, bot);
+    } catch (error) {
+      if (error instanceof ClientError || error instanceof IsolationError) {
+        return call.finish({ error: error.message });
+      }
+      throw error;
     }
     // A held change (see prepareOwnBotUpdate) runs only once the owner or Auto Review approves it.
     if (typeof args.previousInstructions === "string") {
@@ -389,7 +426,7 @@ export const fleetTools: ToolHandlers = {
     );
     // The profile goes first, so a rejected field leaves everything else unchanged for a retry.
     const updated = Object.values(profile).some(argumentGiven)
-      ? await updateOwnBotFromTool(deps, run, thread.id, bot, profile, context)
+      ? await updateOwnBotFromTool(deps, { ...run, ...actor }, thread.id, bot, profile, context)
       : undefined;
     if (updated && "error" in updated) return call.finish(updated);
     const settingsChanged = Object.entries(settings.data).some(
@@ -404,10 +441,13 @@ export const fleetTools: ToolHandlers = {
           threadId: thread.id,
           botId: bot.id,
           emitBotUpdated: true,
+          actor,
           expectedSettings: before,
           data: { ...settings.data, ...botSettingsData(workSettings.patch) },
         });
       } catch (error) {
+        if (error instanceof ClientError || error instanceof IsolationError)
+          return call.finish({ error: error.message });
         if (!isRecordNotFound(error)) throw error;
         return call.finish({ error: "Your settings changed meanwhile; read them and try again." });
       }
@@ -450,3 +490,26 @@ export const fleetTools: ToolHandlers = {
   },
   archive_bot: archiveBot,
 };
+
+/**
+ * Every way an own update_bot call can name the model this bot runs on now: its id,
+ * provider/id, and the label update_bot's read shows. A bot without its own model runs on the
+ * space default, read fresh rather than from this run, which may record an earlier attempt.
+ */
+export async function currentModelNames(
+  ctx: RunContext,
+  bot: { modelProvider: string | null; modelId: string | null },
+): Promise<string[]> {
+  const pinned = Boolean(bot.modelProvider && bot.modelId);
+  const { provider, model } = pinned
+    ? { provider: bot.modelProvider, model: bot.modelId }
+    : await (await fleetPrepareDeps(ctx.deps, ctx.run)).modelChange.defaultModel();
+  if (!provider || !model) return pinned ? [] : ["default"];
+  const label = modelLabel(provider, model);
+  return [
+    model,
+    `${provider}/${model}`,
+    label,
+    ...(pinned ? [] : ["default", `${label} (default)`]),
+  ];
+}

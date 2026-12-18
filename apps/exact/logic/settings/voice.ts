@@ -1,5 +1,10 @@
 import type { SettingsScope, VoiceCatalogEntry } from "@rakazo/contracts";
-import { voiceConnectionForm } from "@rakazo/contracts";
+import {
+  activeVoiceProvider,
+  MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
+  savedVoiceTranscriptionVocabulary,
+  voiceConnectionForm,
+} from "@rakazo/contracts";
 import type { Sources } from "../../app.contract.d.ts";
 import { reply, rpc } from "../api/client.ts";
 import { modelRef } from "../models/providers.ts";
@@ -8,7 +13,15 @@ const voiceScope = (spaceId: string): SettingsScope => (spaceId ? "space" : "acc
 
 export const voiceSources: Pick<
   Sources,
-  "voiceSettings" | "voiceChoices" | "connectVoice" | "disconnectVoice" | "saveVoice"
+  | "voiceSettings"
+  | "voiceChoices"
+  | "voiceSpeechModels"
+  | "voiceTranscriptionVocabulary"
+  | "connectVoice"
+  | "disconnectVoice"
+  | "useIncludedVoice"
+  | "saveVoice"
+  | "saveVoiceSpeechModel"
 > = {
   voiceSettings: async ([spaceId], store) => {
     const input = { scope: voiceScope(spaceId) };
@@ -17,7 +30,14 @@ export const voiceSources: Pick<
       spaceId &&
       !(await rpc(store, "spaceSettings/overrides", undefined, options)).includes("voice")
     ) {
-      return { loaded: true, customized: false, ready: false, defaultProvider: "", providers: [] };
+      return {
+        loaded: true,
+        customized: false,
+        ready: false,
+        included: "",
+        defaultProvider: "",
+        providers: [],
+      };
     }
     const [catalog, credentials, status] = await Promise.all([
       rpc(store, "voice/catalog", undefined, options),
@@ -42,7 +62,8 @@ export const voiceSources: Pick<
       loaded: true,
       customized: true,
       ready: status.ready,
-      defaultProvider: status.provider ?? "",
+      included: status.included ?? "",
+      defaultProvider: activeVoiceProvider(status),
       providers: [...catalog, ...unavailable].map((entry) => {
         const credential = credentials.find((item) => item.provider === entry.id);
         const { modelConnections, modelSignIn, serverEndpoint, minKeyLength } = voiceConnectionForm(
@@ -64,9 +85,17 @@ export const voiceSources: Pick<
           freeformVoice: entry.freeformVoice ?? false,
           serverEndpoint,
           baseUrl: credential?.endpoint ?? "",
+          sttBaseUrl: credential?.sttEndpoint ?? "",
           ttsModel: credential?.ttsModel ?? "",
           sttModel: credential?.sttModel ?? "",
+          transcriptionVocabularyLimit: entry.transcriptionVocabulary
+            ? MAX_TRANSCRIPTION_VOCABULARY_LENGTH
+            : 0,
+          transcriptionVocabulary: credential?.transcriptionVocabulary ?? "",
           voiceId: credential?.voiceId ?? "",
+          speechModel: credential?.speechModel ?? "",
+          canSetSpeechModel: entry.speechModel === true,
+          listsSpeechModels: entry.speechModels === true,
           modelSignIn: modelSignIn ?? "",
           modelSignInKey: modelSignIn ? modelRef(entry.id) : "",
           connections: modelConnections.map(({ id, label }) => ({ key: id, label })),
@@ -89,8 +118,41 @@ export const voiceSources: Pick<
         }))
       : [],
   }),
+  voiceSpeechModels: async ([spaceId, provider, listAvailable], store) => ({
+    items: listAvailable
+      ? (
+          await rpc(
+            store,
+            "voice/models",
+            { provider, scope: voiceScope(spaceId) },
+            { space: spaceId || undefined },
+          )
+        ).map(({ id, label }) => ({ key: id, label }))
+      : [],
+  }),
+  voiceTranscriptionVocabulary: ([provider, baseUrl, sttBaseUrl]) => ({
+    value: savedVoiceTranscriptionVocabulary(
+      {
+        endpoint: provider.baseUrl,
+        sttEndpoint: provider.sttBaseUrl,
+        transcriptionVocabulary: provider.transcriptionVocabulary,
+      },
+      baseUrl,
+      sttBaseUrl,
+    ),
+  }),
   connectVoice: (
-    [spaceId, provider, apiKey, modelCredentialId, baseUrl, ttsModel, sttModel, voiceId],
+    [
+      spaceId,
+      provider,
+      apiKey,
+      modelCredentialId,
+      baseUrl,
+      ttsModel,
+      sttModel,
+      voiceId,
+      transcription,
+    ],
     store,
   ) =>
     reply(async () => {
@@ -104,6 +166,10 @@ export const voiceSources: Pick<
           baseUrl: baseUrl || undefined,
           ttsModel: baseUrl ? ttsModel : undefined,
           sttModel: baseUrl ? sttModel : undefined,
+          sttBaseUrl: baseUrl ? transcription.baseUrl : undefined,
+          sttApiKey: baseUrl && transcription.baseUrl ? transcription.apiKey : undefined,
+          transcriptionVocabulary:
+            baseUrl && transcription.editVocabulary ? transcription.vocabulary : undefined,
           voiceId: voiceId || undefined,
           scope: voiceScope(spaceId),
         },
@@ -114,12 +180,25 @@ export const voiceSources: Pick<
     reply(async () => {
       await rpc(store, "voice/disconnect", { provider }, { space: spaceId || undefined });
     }),
+  useIncludedVoice: (_args, store) =>
+    reply(async () => {
+      await rpc(store, "voice/setVoice", { scope: "account", useIncluded: true });
+    }),
   saveVoice: ([spaceId, provider, voiceId], store) =>
     reply(async () => {
       await rpc(
         store,
         "voice/setVoice",
         { provider, voiceId, scope: voiceScope(spaceId) },
+        { space: spaceId || undefined },
+      );
+    }),
+  saveVoiceSpeechModel: ([spaceId, provider, speechModel], store) =>
+    reply(async () => {
+      await rpc(
+        store,
+        "voice/setSpeechModel",
+        { provider, speechModel, scope: voiceScope(spaceId) },
         { space: spaceId || undefined },
       );
     }),

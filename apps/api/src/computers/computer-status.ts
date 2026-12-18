@@ -7,24 +7,26 @@ import {
 import type { ComputerStatus } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { runsOnComputer } from "@rakazo/db";
 
 /** What this bot is doing with its computer: which run holds it, and whether one waits for a person. */
 export async function resolveComputerWork(
   prisma: Pick<PrismaClient, "computerExecutionLease" | "run">,
   input: {
-    computerId: string | null | undefined;
+    computer: Parameters<typeof runsOnComputer>[0] | null | undefined;
     botId: string;
     botName: string;
   },
 ): Promise<ComputerWork> {
-  if (!input.computerId) return { busyBotName: null, takeoverRequested: false };
+  const { computer } = input;
+  if (!computer) return { busyBotName: null, takeoverRequested: false };
   const [lease, waiting] = await Promise.all([
     prisma.computerExecutionLease.findUnique({
-      where: { computerId_botId: { computerId: input.computerId, botId: input.botId } },
+      where: { computerId_botId: { computerId: computer.id, botId: input.botId } },
       select: { expiresAt: true, runId: true },
     }),
     prisma.run.findFirst({
-      where: { botId: input.botId, status: "waiting_takeover" },
+      where: { botId: input.botId, status: "waiting_takeover", AND: [runsOnComputer(computer)] },
       select: { id: true, userId: true },
     }),
   ]);
@@ -57,6 +59,7 @@ export interface ComputerWork {
 export function toComputerStatus(
   botId: string,
   computer: {
+    id?: string;
     kind: string;
     state: string;
     scope: string;
@@ -111,10 +114,11 @@ export function toComputerStatus(
     diskPercent > (computer?.diskDismissedPercent ?? 0);
   return {
     botId,
+    ...(computer?.id ? { computerId: computer.id } : {}),
     ...(shared ? { shared } : {}),
     ...(controlledByOther ? { controlledByOther } : {}),
     ...(ownLeaseId ? { controlLeaseId: ownLeaseId } : {}),
-    mode: computer?.scope === "dedicated" ? "dedicated" : "team",
+    mode: computer && computer.scope !== "team" ? "dedicated" : "team",
     kind,
     state,
     controlHolder: (computer?.controlHolder ?? "none") as ComputerStatus["controlHolder"],
@@ -128,6 +132,9 @@ export function toComputerStatus(
     homeRevision: computer?.homeRevision ?? null,
     busyBotName: work.busyBotName,
     canUpdate: capabilities.inPlaceUpdate,
+    ...(capabilities.inPlaceUpdate && computer?.state === "suspending"
+      ? { repairBlocked: true }
+      : {}),
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
     ...(diskFull ? { diskFullPercent: diskPercent } : {}),

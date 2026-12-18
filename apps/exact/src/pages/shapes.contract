@@ -39,14 +39,6 @@ shape PageAction
   nonce: string
   frame: string
 
-shape PageReplyOffer
-  chat: string
-  scope: string
-  pageId: string
-  title: string
-  text: string
-  revision: number
-
 shape PageActionOutcome
   frame: string
   wire: string

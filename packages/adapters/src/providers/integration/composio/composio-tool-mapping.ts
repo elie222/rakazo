@@ -1,7 +1,8 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { humanizeToolName } from "@rakazo/core";
 import { composioOutgoingDraft, composioSessionToolBatch } from "./composio-batch.js";
-import { withComputerFileInputs } from "./composio-file-inputs.js";
+import { returnsToolSchemas, withComputerFileInputs } from "./composio-file-inputs.js";
+import { COMPOSIO_TOOL_PREFIX, composioTagsDeclareRead } from "./composio-reads.js";
 
 export function asConnectorTools(input: unknown): ConnectorTool[] {
   const items = Array.isArray(input)
@@ -30,6 +31,7 @@ function mapOneTool(item: unknown): ConnectorTool | undefined {
       inputSchema: inputSchema(fn.parameters),
       batch: composioSessionToolBatch(name),
       outgoingDraft: composioOutgoingDraft(name),
+      ...(returnsToolSchemas(name) ? { toolDiscovery: true } : {}),
       ...composioToolLabel(name),
       route: { connectorId: "composio", toolName: name },
     };
@@ -40,16 +42,20 @@ function mapOneTool(item: unknown): ConnectorTool | undefined {
     name,
     description: String(raw.description ?? name),
     inputSchema: inputSchema(
-      asObject(raw.inputParameters) ?? asObject(raw.inputSchema) ?? asObject(raw.parameters),
+      asObject(raw.inputParameters) ??
+        asObject(raw.input_parameters) ??
+        asObject(raw.inputSchema) ??
+        asObject(raw.parameters),
     ),
     batch: composioSessionToolBatch(name),
     outgoingDraft: composioOutgoingDraft(name),
+    ...(returnsToolSchemas(name) ? { toolDiscovery: true } : {}),
+    ...(composioTagsDeclareRead(raw.tags) ? { readOnly: true } : {}),
     ...composioToolLabel(name),
     route: { connectorId: "composio", toolName: name },
   };
 }
 
-const COMPOSIO_TOOL_PREFIX = "COMPOSIO_";
 const COMPOSIO_TOOL_LABELS: Record<string, string> = {
   COMPOSIO_SEARCH_TOOLS: "Searching your apps",
   COMPOSIO_GET_TOOL_SCHEMAS: "Checking app details",

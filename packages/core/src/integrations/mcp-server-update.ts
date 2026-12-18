@@ -1,4 +1,7 @@
-import type { McpServer, McpServerConfigInput } from "@rakazo/contracts";
+import type { McpServer, McpServerAccountInput, McpServerConfigInput } from "@rakazo/contracts";
+import { McpToolNamesSchema } from "@rakazo/contracts";
+import { appToolLabel } from "../messages/events.js";
+import type { AppPermissionTool } from "../runs/approval/approval-rule-settings.js";
 
 /**
  * The save rules web and mobile share for a remote MCP server's form. A form edits one header,
@@ -50,23 +53,107 @@ export function mcpHeaderEditValid(
   return !stored || !edited || edited === stored || Boolean(value.trim());
 }
 
-/**
- * The OAuth client a form saves, sent only when a client ID is entered: the stored scope and
- * parameters are never read back, so resending the client without them would replace them.
- */
-export function mcpOAuthClientInput(input: {
+type McpOAuthClientEdit = {
   clientId: string;
   clientSecret: string;
   scope: string;
   params: string;
-}) {
+  stored?: Pick<McpServer, "oauthClientId" | "oauthAuthorizationServer"> | null;
+};
+type McpOAuthClientSave = {
+  clientId: string;
+  clientSecret?: string;
+  scope?: string;
+  authorizationParams?: string;
+};
+
+/**
+ * The OAuth client a form saves, or undefined to keep the stored one. A cleared ID removes the
+ * stored client. The stored secret, scope and parameters are never read back, so an unchanged
+ * client is not resent: on a new URL a resent client starts afresh without them.
+ */
+export function mcpOAuthClientInput(
+  input: McpOAuthClientEdit & { authorizationServer: string },
+): (McpOAuthClientSave & { authorizationServer: string }) | null | undefined;
+export function mcpOAuthClientInput(
+  input: McpOAuthClientEdit,
+): McpOAuthClientSave | null | undefined;
+export function mcpOAuthClientInput(
+  input: McpOAuthClientEdit & { authorizationServer?: string },
+): (McpOAuthClientSave & { authorizationServer?: string }) | null | undefined {
   const clientId = input.clientId.trim();
-  if (!clientId) return undefined;
-  return {
+  const storedId = input.stored?.oauthClientId;
+  if (!clientId) return storedId ? null : undefined;
+  const client = {
     clientId,
     clientSecret: input.clientSecret || undefined,
     scope: input.scope.trim() || undefined,
     authorizationParams: input.params.trim() || undefined,
+  };
+  const authorizationServer = input.authorizationServer?.trim();
+  const unchanged =
+    clientId === storedId &&
+    !client.clientSecret &&
+    !client.scope &&
+    !client.authorizationParams &&
+    (authorizationServer === undefined ||
+      authorizationServer === (input.stored?.oauthAuthorizationServer ?? ""));
+  if (unchanged) return undefined;
+  return authorizationServer === undefined ? client : { ...client, authorizationServer };
+}
+
+/** Whether the member can add another account to `server` from `spaceId`: it needs an address to
+ * sign in at and a client of the member's own, and is added in the server's own Space so the two
+ * move together. A plugin's server comes and goes with the plugin, so it takes none. An older API
+ * leaves `manageable` out for the member's own servers. */
+export function mcpServerTakesAccounts(
+  server: McpServer,
+  spaceId: string | null | undefined,
+): boolean {
+  return (
+    server.spaceId === spaceId &&
+    server.manageable !== false &&
+    !server.organization &&
+    !server.accountOfId &&
+    !server.installId &&
+    server.transport !== "stdio"
+  );
+}
+
+type McpServerAccountDraft = {
+  name: string;
+  headerName: string;
+  headerValue: string;
+  oauthClientId: string;
+  oauthClientSecret: string;
+  oauthScope: string;
+  oauthParams: string;
+};
+
+/** Adds another account to `serverId` with its own header and optional OAuth client. */
+export function mcpServerAccountInput(
+  serverId: string,
+  draft: McpServerAccountDraft,
+  expected?: Pick<McpServer, "endpoint" | "transport"> | null,
+): McpServerAccountInput {
+  return {
+    id: serverId,
+    name: draft.name.trim(),
+    headers: mcpServerHeaders({
+      storedKeys: [],
+      name: draft.headerName,
+      value: draft.headerValue,
+    }),
+    oauthClient: mcpOAuthClientInput({
+      clientId: draft.oauthClientId,
+      clientSecret: draft.oauthClientSecret,
+      scope: draft.oauthScope,
+      params: draft.oauthParams,
+    }),
+    ...(expected?.endpoint ? { expectedEndpoint: expected.endpoint } : {}),
+    ...(expected?.transport === "streamable_http" || expected?.transport === "sse"
+      ? { expectedTransport: expected.transport }
+      : {}),
   };
 }
 
@@ -93,7 +180,7 @@ export function remoteMcpServerEdit(server: McpServer): RemoteMcpServerEdit {
     transport: server.transport === "sse" ? "sse" : "streamable_http",
     headerName: server.headerKeys[0] ?? "Authorization",
     headerValue: "",
-    oauthClientId: "",
+    oauthClientId: server.oauthClientId ?? "",
     oauthClientSecret: "",
     oauthScope: "",
     oauthParams: "",
@@ -120,7 +207,7 @@ export function remoteMcpServerChanged(server: McpServer, edit: RemoteMcpServerE
     edit.transport !== server.transport ||
     Boolean(edit.headerValue.trim()) ||
     (stored !== undefined && mcpEditedHeaderName(edit.headerName, edit.headerValue) !== stored) ||
-    Boolean(edit.oauthClientId.trim()) ||
+    remoteMcpOAuthClient(server, edit) !== undefined ||
     edit.verbatimResults !== server.verbatimResults
   );
 }
@@ -146,11 +233,62 @@ export function remoteMcpServerUpdate(
     }),
     // A blank token keeps the stored one.
     secret: edit.token.trim() || undefined,
-    oauthClient: mcpOAuthClientInput({
-      clientId: edit.oauthClientId,
-      clientSecret: edit.oauthClientSecret,
-      scope: edit.oauthScope,
-      params: edit.oauthParams,
+    oauthClient: remoteMcpOAuthClient(server, edit),
+  };
+}
+
+function remoteMcpOAuthClient(server: McpServer, edit: RemoteMcpServerEdit) {
+  return mcpOAuthClientInput({
+    clientId: edit.oauthClientId,
+    clientSecret: edit.oauthClientSecret,
+    scope: edit.oauthScope,
+    params: edit.oauthParams,
+    stored: server,
+  });
+}
+
+export type McpToolDraft = { revision: number; all: boolean; names: string[] };
+
+export function mcpToolAccess(server: McpServer, tools: AppPermissionTool[], draft?: McpToolDraft) {
+  const saved = server.organizationTools;
+  const edit = draft ?? { revision: server.revision, all: saved === null, names: saved ?? [] };
+  // Probes can be offline or partial. Every saved grant remains visible and revocable.
+  const grantable = tools
+    .map((tool) => tool.name)
+    .filter((name) => McpToolNamesSchema.element.safeParse(name).success);
+  const names = new Set([...grantable, ...(saved ?? []), ...edit.names]);
+  const labels = new Map<string, number>();
+  const choices = Array.from(names, (name) => {
+    const label = appToolLabel(name, server.slug);
+    labels.set(label, (labels.get(label) ?? 0) + 1);
+    return { name, label };
+  });
+  const selected = new Set(edit.names);
+  const allowed =
+    saved === undefined && server.organization && server.manageable !== true
+      ? new Set<string>()
+      : saved && new Set(saved);
+  return {
+    personal: tools.filter((tool) => tool.approvalKey && (!allowed || allowed.has(tool.name))),
+    choices: choices.map(({ name, label }) => ({
+      name,
+      label: labels.get(label) === 1 ? label : `${label} (${name})`,
+      checked: selected.has(name),
+    })),
+    edit,
+    stale: edit.revision !== server.revision,
+    setAll: (all: boolean) => ({ ...edit, all }),
+    toggle: (name: string) => ({
+      ...edit,
+      all: false,
+      names: selected.has(name)
+        ? edit.names.filter((item) => item !== name)
+        : [...edit.names, name],
     }),
+    request: {
+      id: server.id,
+      expectedRevision: edit.revision,
+      tools: edit.all ? null : edit.names,
+    },
   };
 }

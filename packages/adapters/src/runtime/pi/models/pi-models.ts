@@ -12,7 +12,7 @@ import {
   assertHeaderSafeApiKey,
   ConnectionSetupError,
   canonicalPiProviderId,
-  MODEL_KEY_REJECTED_ERROR,
+  DEFAULT_MODEL_CONTEXT_WINDOW,
   trimEndChars,
 } from "@rakazo/contracts";
 import {
@@ -152,27 +152,28 @@ export async function verifyCatalogProviderApiKey(
   // Public catalogs cannot establish key validity, so only a provider's own check can.
   const check = modelProviderDefinition(provider)?.keyCheck;
   if (!check) return;
+  const requestSignal = AbortSignal.any([
+    AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
+    ...(signal ? [signal] : []),
+  ]);
   let response: Response;
   try {
     response = await fetchImpl(check.url, {
       headers: check.headers(input.apiKey.trim()),
       redirect: "error",
-      signal: AbortSignal.any([
-        AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
-        ...(signal ? [signal] : []),
-      ]),
+      signal: requestSignal,
     });
   } catch {
     // Transport errors may contain the request's credential. Never forward them.
     if (signal?.aborted) throw new ConnectionSetupError(KEY_CHECK_CANCELLED);
     return;
   }
-  const rejected = await check.rejected(response);
+  const rejection = await check.rejection(response, requestSignal);
   void response.body?.cancel().catch(() => undefined);
-  if (rejected) {
-    throw new ConnectionSetupError(MODEL_KEY_REJECTED_ERROR);
-  }
   if (signal?.aborted) throw new ConnectionSetupError(KEY_CHECK_CANCELLED);
+  if (rejection) {
+    throw new ConnectionSetupError(rejection);
+  }
 }
 
 /**
@@ -337,7 +338,8 @@ function buildPiCatalog(): PiCatalogEntry[] {
       subscription: false,
       reasoning: true,
       thinkingLevels: ["off", "minimal", "low", "medium", "high"],
-      ...(catalogProbeBaseUrls.has("openrouter") ? { catalogProbe: true } : {}),
+      contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
+      live: true,
       ...(modelProviderDefinition("openrouter")?.dataRetentionControl
         ? { dataRetentionControl: true as const }
         : {}),
@@ -367,6 +369,12 @@ function latestMarkerStart(label: string): number {
  * recency claim, so it lands on families like Claude Opus 4.5 while the actually newest models
  * (Claude Opus 5, Claude Fable 5) carry no marker at all. Read straight off a picker it says the
  * opposite of the truth, so state what the id really does instead.
+ *
+ * Likewise, when an undated rolling model id (with no dated snapshot sibling) carries a trailing
+ * snapshot date in its bundled display name (e.g. `deepseek-v4.1-flash` labeled
+ * `DeepSeek V4.1 Flash 1017`), the provider can advance the model behind that id in place while
+ * the bundled date stays stale. Strip that trailing date unless the id itself pins it or sits
+ * beside a dated sibling.
  */
 export function catalogModelLabel(
   id: string,
@@ -375,10 +383,47 @@ export function catalogModelLabel(
 ): string {
   const label = name || id;
   const marker = latestMarkerStart(label);
-  if (marker < 0) return label;
-  const base = label.slice(0, marker).trim();
-  if (!base) return label;
-  return isAliasModelId(id, providerModelIds) ? `${base} (auto-updates)` : base;
+  if (marker >= 0) {
+    const base = label.slice(0, marker).trim();
+    if (!base) return label;
+    return isAliasModelId(id, providerModelIds) ? `${base} (auto-updates)` : base;
+  }
+  const snapshot = trailingSnapshotDate(label);
+  if (
+    snapshot &&
+    !idHasSnapshotDate(id, snapshot.digits) &&
+    !isAliasModelId(id, providerModelIds)
+  ) {
+    return label.slice(0, snapshot.start);
+  }
+  return label;
+}
+
+/** Trailing 4-, 6-, or 8-digit snapshot date token preceded by whitespace and a non-empty base. */
+function trailingSnapshotDate(label: string): { start: number; digits: string } | undefined {
+  let end = label.length;
+  while (end > 0 && /\s/.test(label[end - 1]!)) end--;
+  let digitStart = end;
+  while (digitStart > 0 && /[0-9]/.test(label[digitStart - 1]!)) digitStart--;
+  const digitLen = end - digitStart;
+  if (digitLen !== 4 && digitLen !== 6 && digitLen !== 8) return undefined;
+  if (digitStart === 0 || !/\s/.test(label[digitStart - 1]!)) return undefined;
+  let baseEnd = digitStart;
+  while (baseEnd > 0 && /\s/.test(label[baseEnd - 1]!)) baseEnd--;
+  if (baseEnd === 0) return undefined;
+  return { start: baseEnd, digits: label.slice(digitStart, end) };
+}
+
+function idHasSnapshotDate(id: string, digits: string): boolean {
+  let idx = id.indexOf(digits);
+  while (idx !== -1) {
+    const beforeOk = idx === 0 || !/[0-9]/.test(id[idx - 1]!);
+    const afterIdx = idx + digits.length;
+    const afterOk = afterIdx === id.length || !/[0-9]/.test(id[afterIdx]!);
+    if (beforeOk && afterOk) return true;
+    idx = id.indexOf(digits, idx + 1);
+  }
+  return false;
 }
 
 /**

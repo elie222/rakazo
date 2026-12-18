@@ -1,9 +1,11 @@
 import type { AdapterContext, AgentToolExecutionResult } from "@rakazo/adapter-kit";
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { deferred } from "@rakazo/core/test-async";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { IMAGE_MODEL_CANNOT_SEE } from "../../../media/tool-result-image.prompt.js";
+import { webWithProviderFallbacks } from "../../../web/web-fetch-fallback.js";
 import {
   clampMaxChars,
   clampMaxResults,
@@ -39,6 +41,36 @@ describe("web provider factory", () => {
 });
 
 describe("keyless HTTP web provider", () => {
+  it.each([
+    [202, '<form id="challenge-form" action="//duckduckgo.com/anomaly.js"></form>'],
+    [204, null],
+    [200, '<form id="challenge-form" action="//duckduckgo.com/anomaly.js"></form>'],
+  ])("fails over when HTTP %i does not deliver a search result page", async (status, html) => {
+    const primary = new KeylessHttpWebProvider({
+      fetch: async () => new Response(html, { status }),
+      resolveHostname: publicResolver,
+    });
+    const fallback = new FakeWebProvider();
+    fallback.searchHits = [{ url: "https://example.test/", title: "Fallback", snippet: "" }];
+    const chain = webWithProviderFallbacks([primary, fallback], [primary, fallback], primary);
+    const request = { query: "example" };
+    await expect(primary.search(request, ctx)).rejects.toThrow(WebProviderBusyError);
+    await expect(chain.search(request, ctx)).resolves.toEqual(fallback.searchHits);
+  });
+
+  it("ends the search on a genuine empty results page", async () => {
+    const primary = new KeylessHttpWebProvider({
+      fetch: async () =>
+        new Response(
+          '<div class="result result--no-result">No results for challenge anomaly.</div>',
+        ),
+      resolveHostname: publicResolver,
+    });
+    const fallback = new FakeWebProvider();
+    const provider = webWithProviderFallbacks([primary, fallback], [primary, fallback], primary);
+    await expect(provider.search({ query: "challenge anomaly" }, ctx)).resolves.toEqual([]);
+    expect(fallback.lastSearch).toBeUndefined();
+  });
   it.each(["Text/Plain; charset=utf-8", "text/markdown"])(
     "preserves literal %s content through the fetch tool",
     async (contentType) => {
@@ -305,6 +337,30 @@ describe("keyless HTTP web provider", () => {
     expect(last).toMatchObject({ text: long.slice(360), truncated: false });
   });
 
+  it("keeps paragraphs, lists, table rows, code and link addresses apart", async () => {
+    const prose = "A long sentence, with commas, so the extractor keeps this article. ".repeat(8);
+    const html = `<html><head><title>Plans</title></head><body><article>
+      <p>${prose}First end.</p><p>Second. See <a href="/limits">rate limits</a>, <a href="#top">top</a>,
+      <a href="javascript:alert(1)">run</a> and <a href="https://example.test/raw">https://example.test/raw</a>.</p>
+      <ul><li>Alpha</li><li>
+        Beta</li></ul>
+      <table><tr><th>Plan</th><th>Price</th></tr><tr>
+        <td><p>Pro</p></td>
+        <td>20</td></tr></table>
+      <table><tr><td><pre>1\n2</pre></td><td><pre>one()\ntwo()</pre></td></tr></table>
+      <div>Intro<p>Last.</p></div></article></body></html>`;
+    const { text } = await extractReadableText(html, "https://example.test/plans");
+    const lines = text.split("\n").map((line) => line.trim());
+    expect(lines).toEqual(
+      expect.arrayContaining(["- Alpha", "- Beta", "Plan | Price", "Pro | 20", "one()", "two()"]),
+    );
+    expect(lines).toEqual(expect.arrayContaining(["Intro", "Last."]));
+    expect(text).toMatch(/First end\.\n+\s*Second\./);
+    expect(text).toContain("rate limits (https://example.test/limits), top,");
+    expect(text).not.toContain("javascript:");
+    expect(text).not.toContain("raw (");
+  });
+
   it("falls back to HTML strip when Readability finds nothing", async () => {
     const extracted = await extractReadableText(
       "<html><title>Plain</title><body><div>just text here</div></body></html>",
@@ -336,6 +392,8 @@ describe("keyless HTTP web provider", () => {
       "nested elements",
       '<div><div><span><i></i></span><a href="/">x</a></div></div>'.repeat(5_000),
     ],
+    ["table rows", `<table>${"<tr><td>a</td><td>b</td></tr>".repeat(3_000)}</table>`],
+    ["links", `<p>${'<a href="/a">a</a>, '.repeat(9_000)}</p>`],
   ])("extracts a page full of %s in linear time", async (_name, html) => {
     await expectLinearTime(() => extractReadableText(html, "https://example.test/"));
   });

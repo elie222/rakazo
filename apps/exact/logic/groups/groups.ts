@@ -6,8 +6,8 @@ import { botAvatar } from "../bots/avatar.ts";
 
 type GroupBot = Result<"groupChoices">["bots"][number];
 
-function groupBot(bot: { id: string; name: string; color: string }): GroupBot {
-  return { id: bot.id, name: bot.name, avatar: botAvatar(bot.id, bot.color) };
+function groupBot(bot: { id: string; name: string; color: string; avatarSet?: string }): GroupBot {
+  return { id: bot.id, name: bot.name, avatar: botAvatar(bot.id, bot.color, bot.avatarSet) };
 }
 
 const pickable = (bots: readonly ListedBot[]) => bots.filter((bot) => !bot.archivedAt);

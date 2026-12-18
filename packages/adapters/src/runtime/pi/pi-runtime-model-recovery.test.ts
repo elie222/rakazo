@@ -3,7 +3,7 @@ import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-s
 import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import type * as Core from "@rakazo/core";
 import { MODEL_OUTPUT_CUT_ERROR, MODEL_OUTPUT_LIMIT_ERROR } from "@rakazo/core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const providerState = vi.hoisted(() => ({
   models: new Map<string, Record<string, unknown>>(),
@@ -175,8 +175,11 @@ function request(
   } as unknown as AgentRunRequest;
 }
 
-async function run(input: AgentRunRequest, signal = new AbortController().signal) {
-  const events: AgentRuntimeEvent[] = [];
+async function run(
+  input: AgentRunRequest,
+  signal = new AbortController().signal,
+  events: AgentRuntimeEvent[] = [],
+) {
   for await (const event of new PiAgentRuntime().run(input, {
     operationId: "operation",
     traceId: "trace",
@@ -207,6 +210,11 @@ beforeEach(() => {
   }
   providerState.stream.mockReset();
   providerState.delay.mockReset().mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 describe("a call that has only thought has not started", () => {
@@ -420,6 +428,33 @@ const streamedReply = (target: Model<"openai-completions">, text: string) =>
   stream(message(target, [{ type: "text", text }], "stop"), undefined, text);
 
 describe("a reply cut off by a dropped connection", () => {
+  it("keeps the retry visible while the continuation repeats the cut text", async () => {
+    vi.useFakeTimers();
+    const pending = new AssistantMessageEventStream();
+    providerState.stream
+      .mockImplementationOnce(() => cutReply(plain, "Part one. Part tw"))
+      .mockImplementation(() => pending);
+    const events: AgentRuntimeEvent[] = [];
+    const result = run(request(plain), undefined, events);
+    const partial = message(plain, [{ type: "text", text: "Part tw" }], "stop");
+    pending.push({ type: "start", partial: { ...partial, content: [] } });
+    pending.push({ type: "text_delta", contentIndex: 0, delta: "Part tw", partial });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+    expect(events.filter((event) => event.type === "progress")).toMatchObject([
+      { modelRetry: true, text: expect.stringMatching(/.+/) },
+    ]);
+    const final = message(plain, [{ type: "text", text: "Part two." }], "stop");
+    pending.push({ type: "done", reason: "stop", message: final });
+    pending.end(final);
+    await result;
+    expect(texts(events).join("")).toBe("Part one. Part two.");
+    expect(events.filter((event) => event.type === "progress").at(-1)).toMatchObject({
+      modelRetry: true,
+      text: "",
+    });
+  });
+
   it("continues once in the same reply, without repeating the cut text", async () => {
     providerState.stream
       .mockImplementationOnce(() => cutReply(plain, "Part one. Part tw"))
@@ -428,6 +463,10 @@ describe("a reply cut off by a dropped connection", () => {
     expect(providerState.stream).toHaveBeenCalledTimes(2);
     expect(providerState.delay).not.toHaveBeenCalled();
     expect(texts(events).join("")).toBe("Part one. Part two.");
+    expect(events.filter((event) => event.type === "progress")).toMatchObject([
+      { modelRetry: true, text: expect.stringMatching(/.+/) },
+      { modelRetry: true, text: "" },
+    ]);
     expect(events.some((event) => event.type === "turn")).toBe(false);
     expect(events.at(-1)).toEqual({ type: "done", text: "Part one. Part two." });
     // The model gets its cut text back as its own turn, then the continuation note.
@@ -781,6 +820,22 @@ describe("a reply cut off at the output limit", () => {
     expect(events.at(-1)).toEqual({ type: "done", text: "Step one, then step two." });
   });
 
+  it("raises an unlisted OpenRouter preset past its 32k default up to the input reserve", async () => {
+    vi.stubEnv("PI_DEFAULT_PROVIDER", "openrouter");
+    vi.stubEnv("PI_DEFAULT_MODEL", "@preset/long-reply");
+    const preset = model("openrouter", "@preset/long-reply", {
+      reasoning: true,
+      contextWindow: 262_144,
+      maxTokens: 32_768,
+    });
+    providerState.stream
+      .mockImplementationOnce(() => replyAtLimit(preset, "Part one, then"))
+      .mockImplementation(() => streamedReply(preset, " part two."));
+    const events = await run(request(preset));
+    expect(sentOptions().map((options) => options.maxTokens)).toEqual([32_768, 65_536]);
+    expect(events.at(-1)).toEqual({ type: "done", text: "Part one, then part two." });
+  });
+
   it("continues again while the run has recoveries, with more room each time", async () => {
     providerState.stream
       .mockImplementationOnce(() => replyAtLimit(plain, "Part one. "))
@@ -920,7 +975,7 @@ describe("a reply cut off at the output limit", () => {
 });
 
 describe("coarse thinking lifecycle from real Pi stream events", () => {
-  it("emits explicit start/end without leaking thinking text into runtime events", async () => {
+  it("emits explicit start/end on thinking events and streams reasoning via thinking_delta", async () => {
     providerState.stream.mockImplementationOnce(() =>
       stream(
         message(reasoner, [{ type: "text", text: "Public answer." }], "stop"),
@@ -933,7 +988,9 @@ describe("coarse thinking lifecycle from real Pi stream events", () => {
       { type: "thinking", active: true },
       { type: "thinking", active: false },
     ]);
-    expect(JSON.stringify(events)).not.toContain("private fixture reasoning");
+    expect(events.filter((event) => event.type === "thinking_delta")).toEqual([
+      { type: "thinking_delta", text: "private fixture reasoning" },
+    ]);
     expect(events.findIndex((event) => event.type === "text")).toBeGreaterThan(
       events.findIndex((event) => event.type === "thinking" && !event.active),
     );

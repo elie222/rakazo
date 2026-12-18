@@ -121,6 +121,7 @@ component GroupSettings
   props
     entry: Entry
     groupId: string
+    desktop: bool
     openChatIds: string[]
     done: action
     // The group changed, so the chat list reads again.
@@ -186,6 +187,7 @@ component GroupSettings
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
         text (form.name == "" ? "Group" : form.name) role="heading" testId="group-settings-title"
         button id="back" press=done aria-label=(dirty and loaded ? "Cancel" : "Done") testId="group-done"
+          aria-keyshortcuts=(desktop and not dirty and not busy ? "Mod+Shift+< Mod+Shift+," : "")
           image "symbol:close"
       SettingsPage(inset=20, testId="group-form")
         if failed(form)

@@ -1,7 +1,11 @@
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import type * as Db from "@rakazo/db";
-import { bootstrapUserSpace, recordSecurityEvent, SpaceDeletionInProgressError } from "@rakazo/db";
+import {
+  bootstrapSessionSpace,
+  recordSecurityEvent,
+  SpaceDeletionInProgressError,
+} from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthEnv } from "./index.js";
 import { CLIENT_IP_HEADER, createAuth } from "./index.js";
@@ -31,7 +35,7 @@ vi.mock("better-auth/adapters/prisma", async () => {
 });
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Db>()),
-  bootstrapUserSpace: vi.fn(async () => ({ spaceId: "space-1" })),
+  bootstrapSessionSpace: vi.fn(async () => ({ spaceId: "space-1" })),
   leaveInvitedSpaces: vi.fn(async () => ({ ownedOrganizationIds: [] })),
   recordSecurityEvent: vi.fn(async () => undefined),
 }));
@@ -55,6 +59,7 @@ function fixture({
 } & Pick<
   AuthEnv,
   | "admitsSignup"
+  | "blockDisposableEmails"
   | "afterDeleteSession"
   | "afterReplaceSession"
   | "beforeDeleteUser"
@@ -163,7 +168,7 @@ function fixture({
       }),
     },
   };
-  vi.mocked(bootstrapUserSpace).mockImplementation(async (_prisma, user) => {
+  vi.mocked(bootstrapSessionSpace).mockImplementation(async (_prisma, user) => {
     members.add(user.id);
     return { spaceId: "space-1" };
   });
@@ -505,9 +510,9 @@ describe("identity trust through auth endpoints", () => {
     expect(body.token).toEqual(expect.any(String));
     expect(body.user.emailVerified).toBe(false);
     expect(body.user.id).not.toBe("msg-attacker-chosen-id");
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect((await f.signin()).status).toBe(200);
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
   });
 
   it("never lets a first allowlisted account skip mailbox proof without delivery", async () => {
@@ -519,7 +524,7 @@ describe("identity trust through auth endpoints", () => {
     }
     expect(f.data.user).toHaveLength(0);
     expect(f.policy.ownerUserId).toBeNull();
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("keeps allowlisted signup closed without delivery once a human account exists", async () => {
@@ -536,7 +541,7 @@ describe("identity trust through auth endpoints", () => {
     expect(response.status).toBe(400);
     expect(await response.text()).toContain("Registration requires email delivery");
     expect(f.data.user).toHaveLength(1);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("requires mailbox proof before creating a session, space or first-owner claim", async () => {
@@ -547,7 +552,7 @@ describe("identity trust through auth endpoints", () => {
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(await response.json()).toMatchObject({ token: null, user: { emailVerified: false } });
     expect(f.data.session).toHaveLength(0);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
     expect((await f.signin()).status).toBe(403);
     expect(f.messages).toHaveLength(2);
     expect((await f.request("/verify-email?token=forged-token")).status).not.toBe(200);
@@ -557,12 +562,12 @@ describe("identity trust through auth endpoints", () => {
     expect(verified.headers.get("location")).toBe("http://web.example.test/sign-in");
     expect(verified.headers.get("set-cookie")).toBeNull();
     expect(f.data.user![0]!.emailVerified).toBe(true);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
     const signedIn = await f.signin();
     expect(signedIn.status).toBe(200);
     const { token } = (await signedIn.json()) as { token: string };
     expect(token).toEqual(expect.any(String));
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect(
       await f.auth.api.getSession({ headers: new Headers({ authorization: `Bearer ${token}` }) }),
     ).toMatchObject({ user: { emailVerified: true } });
@@ -579,11 +584,11 @@ describe("identity trust through auth endpoints", () => {
       code: "REGISTRATION_CLOSED",
       message: "Registration is closed",
     });
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
     f.policy.signupsEnabled = true;
     f.policy.signupAllowlist = "someone-else@example.test";
     expect((await f.signin()).status).toBe(403);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("gates existing unverified sessions and auth mutations when the live allowlist is enabled", async () => {
@@ -906,7 +911,7 @@ describe("verification email without blocking", () => {
     expect(response.status).toBe(200);
     const { token } = (await response.json()) as { token: string };
     expect(await f.sessionFor(token)).toMatchObject({ user: { emailVerified: false } });
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect(f.messages).toHaveLength(1);
     expect(f.messages[0]).toMatchObject({ subject: "Verify your Rakazo email" });
     expect((await f.signin()).status).toBe(200);
@@ -944,7 +949,7 @@ describe("email code sign-in", () => {
     const body = (await response.json()) as { token: string; user: { emailVerified: boolean } };
     expect(body.user.emailVerified).toBe(true);
     expect(await f.sessionFor(body.token)).toMatchObject({ user: { emailVerified: true } });
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect((await f.codeSignIn(code)).status).toBe(400);
   });
 
@@ -970,6 +975,26 @@ describe("email code sign-in", () => {
     expect(f.data.user).toHaveLength(0);
   });
 
+  it("blocks disposable signups without sending codes or locking out existing users", async () => {
+    const email = "signup@Mailinator.com";
+    const f = fixture({ blockDisposableEmails: true });
+    expect(await (await f.signup(email)).json()).toMatchObject({ code: "EMAIL_NOT_ALLOWED" });
+    expect((await f.sendCode(email)).status).toBe(200);
+    expect(f.messages).toHaveLength(0);
+    expect(f.data.verification).toHaveLength(0);
+    expect(f.data.user).toHaveLength(0);
+
+    await f.legacyAccount(email.toLowerCase());
+    await f.sendCode(email);
+    expect((await f.codeSignIn(f.lastCode(), email)).status).toBe(200);
+  });
+
+  it("keeps filtering opt-in and allows privacy relays when enabled", async () => {
+    expect((await fixture().signup("signup@mailinator.com")).status).toBe(200);
+    const f = fixture({ blockDisposableEmails: true });
+    expect((await f.signup("signup@privaterelay.appleid.com")).status).toBe(200);
+  });
+
   it("applies the signup policy before a code can create an account", async () => {
     const f = fixture({ allowlist: "@example.test" });
     expect((await f.sendCode("outsider@other.test")).status).toBe(200);
@@ -984,7 +1009,7 @@ describe("email code sign-in", () => {
     f.policy.signupsEnabled = false;
     expect((await f.codeSignIn(code)).status).toBe(400);
     expect(f.data.user).toHaveLength(0);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("still signs existing accounts in when registration is closed", async () => {
@@ -1083,7 +1108,12 @@ describe("passkeys", () => {
     const f = fixture({ baseURL: "https://auth.example.test", webOrigin, ...options });
     const call = async (
       path: string,
-      { body, token, cookie }: { body?: unknown; token?: string; cookie?: string } = {},
+      {
+        body,
+        token,
+        cookie,
+        headers,
+      }: { body?: unknown; token?: string; cookie?: string; headers?: Record<string, string> } = {},
     ) =>
       f.auth.handler(
         new Request(`https://auth.example.test/api/auth${path}`, {
@@ -1093,6 +1123,7 @@ describe("passkeys", () => {
             origin: webOrigin,
             ...(token ? { authorization: `Bearer ${token}` } : {}),
             ...(cookie ? { cookie } : {}),
+            ...headers,
           },
           body: body ? JSON.stringify(body) : undefined,
         }),
@@ -1108,12 +1139,13 @@ describe("passkeys", () => {
         body: { response: authenticator.create(challenge) },
       });
     };
-    const signInWithPasskey = async () => {
+    const signInWithPasskey = async (headers?: Record<string, string>) => {
       const options = await call("/passkey/generate-authenticate-options");
       const { challenge } = (await options.json()) as { challenge: string };
       return call("/passkey/verify-authentication", {
         cookie: challengeCookie(options),
         body: { response: authenticator.get(challenge) },
+        headers,
       });
     };
     return { ...f, call, register, signInWithPasskey };
@@ -1137,7 +1169,7 @@ describe("passkeys", () => {
         headers: new Headers({ authorization: `Bearer ${body.session.token}` }),
       }),
     ).toMatchObject({ user: { id: body.user.id } });
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
   });
 
   it("registers only from a fresh session of the account", async () => {
@@ -1220,30 +1252,96 @@ describe("passkeys", () => {
     const f = fixture({ webOrigin: "http://web.example.test" });
     expect(f.auth.passkeyRpId).toBeNull();
     expect((await f.request("/passkey/generate-authenticate-options")).status).toBe(404);
+    expect((await f.request("/mobile-passkey/start", { method: "POST" })).status).toBe(404);
+  });
+
+  it("hands a PKCE-bound one-time code to mobile after browser passkey sign-in", async () => {
+    const f = passkeyFixture({ delivery: false });
+    const { token } = (await (await f.signup()).json()) as { token: string };
+    expect((await f.register(token)).status).toBe(200);
+
+    const started = await f.auth.handler(
+      new Request("https://auth.example.test/api/auth/mobile-passkey/start", {
+        method: "POST",
+        headers: { origin: "rakazo://" },
+      }),
+    );
+    expect(started.status).toBe(200);
+    const { url, verifier } = (await started.json()) as { url: string; verifier: string };
+    expect(new URL(url).origin).toBe(webOrigin);
+    const challenge = new URL(url).searchParams.get("challenge")!;
+    expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const page = await f.auth.handler(
+      new Request(`https://auth.example.test/api/auth/mobile-passkey?challenge=${challenge}`),
+    );
+    expect(page.status).toBe(200);
+    expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
+    expect(
+      (await f.auth.handler(new Request("https://auth.example.test/api/auth/mobile-passkey")))
+        .status,
+    ).toBe(400);
+
+    const verified = await f.signInWithPasskey({ "x-mobile-passkey-challenge": challenge });
+    expect(verified.status).toBe(200);
+    const code = verified.headers.get("x-mobile-passkey-code")!;
+    expect(code).toBeTruthy();
+    expect(JSON.stringify(f.data.verification)).not.toContain(code);
+
+    const exchange = (body: Record<string, string>) =>
+      f.auth.handler(
+        new Request("https://auth.example.test/api/auth/mobile-passkey/exchange", {
+          method: "POST",
+          headers: { origin: "rakazo://", "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    const exchanged = await exchange({ code, verifier });
+    expect(exchanged.status).toBe(200);
+    const { token: mobileToken } = (await exchanged.json()) as { token: string };
+    expect(
+      await f.auth.api.getSession({
+        headers: new Headers({ authorization: `Bearer ${mobileToken}` }),
+      }),
+    ).toMatchObject({ user: { id: f.data.user![0]!.id } });
+
+    // Code is one-time only.
+    expect((await exchange({ code, verifier })).status).toBe(400);
+
+    // Wrong verifier fails and spends the code so it cannot be retried.
+    const verified2 = await f.signInWithPasskey({ "x-mobile-passkey-challenge": challenge });
+    const code2 = verified2.headers.get("x-mobile-passkey-code")!;
+    expect((await exchange({ code: code2, verifier: "wrong-verifier" })).status).toBe(400);
+    expect((await exchange({ code: code2, verifier })).status).toBe(400);
   });
 });
 
 describe("account export tokens", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("names the issuing user once, and stores only a hash", async () => {
+  it("names the issuing user until spent, and stores only a hash", async () => {
     const f = fixture({ delivery: false });
     const token = await f.auth.issueAccountExportToken("user-a");
     const other = await f.auth.issueAccountExportToken("user-b");
     expect(JSON.stringify(f.data.verification)).not.toContain(token);
-    expect(await f.auth.consumeAccountExportToken(token)).toBe("user-a");
-    expect(await f.auth.consumeAccountExportToken(token)).toBeNull();
-    expect(await f.auth.consumeAccountExportToken(other)).toBe("user-b");
-    expect(await f.auth.consumeAccountExportToken("")).toBeNull();
-    expect(await f.auth.consumeAccountExportToken("made-up")).toBeNull();
+    expect(await f.auth.readAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.readAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.spendAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.readAccountExportToken(token)).toBeNull();
+    expect(await f.auth.spendAccountExportToken(token)).toBeNull();
+    expect(await f.auth.readAccountExportToken(other)).toBe("user-b");
+    expect(await f.auth.readAccountExportToken("")).toBeNull();
+    expect(await f.auth.readAccountExportToken("made-up")).toBeNull();
   });
 
-  it("expires after a minute", async () => {
+  it("expires after a minute, but a download that started in time can still spend it", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const f = fixture({ delivery: false });
     const token = await f.auth.issueAccountExportToken("user-a");
     vi.setSystemTime(Date.now() + 60_000);
-    expect(await f.auth.consumeAccountExportToken(token)).toBeNull();
+    expect(await f.auth.readAccountExportToken(token)).toBeNull();
+    expect(await f.auth.spendAccountExportToken(token)).toBe("user-a");
   });
 });
 

@@ -17,6 +17,8 @@ import {
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
 
+const repairTarget = botId.extend({ expectedComputerId: Id.optional() });
+
 export const computersRpc = {
   /** Admin choice of where new computers run, with that provider's connection settings. */
   computerProvider: {
@@ -56,8 +58,8 @@ export const computersRpc = {
     status: oc.input(botId).output(ComputerStatusSchema),
     boot: oc.input(botId).output(ComputerStatusSchema),
     stop: oc.input(botId).output(ComputerStatusSchema),
-    recover: oc.input(botId).output(ComputerUpdateSchema),
-    reset: oc.input(botId).output(ComputerStatusSchema),
+    recover: oc.input(repairTarget).output(ComputerUpdateSchema),
+    reset: oc.input(repairTarget).output(ComputerStatusSchema),
     update: oc.input(botId).output(ComputerUpdateSchema),
     updates: oc.output(z.array(ComputerUpdateSchema)),
     releaseInterrupted: oc

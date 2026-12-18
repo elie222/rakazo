@@ -57,6 +57,7 @@ function groupRun() {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventFilters: {},
   });
   const findMany = vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
     matches(where).map(saved),
@@ -87,7 +88,13 @@ function groupRun() {
     deps: {
       prisma: {
         routine: { count, findMany, findFirst, deleteMany, updateMany },
-        bot: { findMany: findBots },
+        bot: {
+          findMany: findBots,
+          findFirst: vi.fn(
+            async (args: { where: { spaceId: string; id?: string } }) =>
+              (await findBots(args))[0] ?? null,
+          ),
+        },
         scratchpadItem: { findMany: vi.fn(async () => []) },
         taughtSkill: { findMany: vi.fn(async () => []) },
         space: { findFirst: vi.fn(async () => null) },
@@ -108,6 +115,49 @@ function groupRun() {
 }
 
 describe("routine tools in a group run", () => {
+  it("discovers MCP event sources and arguments under the chat caller's access", async () => {
+    const { ctx, call } = groupRun();
+    const sources = [{ id: "build-app", name: "Build app" }];
+    const events = [
+      {
+        name: "build.failed",
+        argumentNames: ["project"],
+        requiredArguments: ["project"],
+        acceptsArguments: true,
+      },
+    ];
+    const servers = vi.fn(async () => sources);
+    const types = vi.fn(async () => events);
+    const inputSchema = { properties: { project: { type: "string" } }, required: ["project"] };
+    const schema = vi.fn(async () => inputSchema);
+    ctx.deps.mcpEvents = {
+      servers,
+      types,
+      schema,
+      validate: async () => undefined,
+      poll: async () => {
+        throw new Error("Discovery does not poll.");
+      },
+      stillAuthorized: async () => true,
+    };
+    const scope = { spaceId: "s", botId: "b", userId: "u" };
+    await expect(taskTools.schedule_events!(ctx, call("schedule_events"))).resolves.toEqual({
+      sources,
+    });
+    await expect(
+      taskTools.schedule_events!(ctx, call("schedule_events", { serverId: "build-app" })),
+    ).resolves.toEqual({ events });
+    await expect(
+      taskTools.schedule_events!(
+        ctx,
+        call("schedule_events", { serverId: "build-app", event: "build.failed" }),
+      ),
+    ).resolves.toEqual({ inputSchema });
+    expect(servers).toHaveBeenCalledWith(scope);
+    expect(types).toHaveBeenCalledWith(scope, "build-app");
+    expect(schema).toHaveBeenCalledWith(scope, "build-app", "build.failed");
+  });
+
   it("lists the bot's routines from every chat and marks the group's own", async () => {
     const { ctx, call } = groupRun();
     const marks = [
@@ -129,6 +179,15 @@ describe("routine tools in a group run", () => {
     };
     expect(catalog.routines.map((row) => [row.routineId, row.inThisChat])).toEqual(marks);
     expect(catalog.routinesNote).toBe(note);
+  });
+
+  it("reads one of the bot's routines by id, and not another bot's", async () => {
+    const { ctx, call } = groupRun();
+    const read = (routineId: string) =>
+      taskTools.schedule_list!(ctx, call("schedule_list", { routineId, offset: null }));
+    const one = (await read("routine-web")) as { routines: { routineId: string }[] };
+    expect(one.routines.map((row) => row.routineId)).toEqual(["routine-web"]);
+    await expect(read("routine-peer")).resolves.toEqual({ error: "Schedule not found." });
   });
 
   it("refuses to change a listed routine from another chat, saying where it is", async () => {
@@ -204,7 +263,12 @@ describe("routine tools on a bot this bot manages", () => {
       ),
     ).resolves.toEqual({ ok: true, routineId: "routine-colleague", name: "Colleague's" });
     expect(deleteMany).toHaveBeenCalledWith({
-      where: { spaceId: "s", botId: "other", id: "routine-colleague" },
+      where: {
+        spaceId: "s",
+        botId: "other",
+        id: "routine-colleague",
+        AND: [{ OR: [{ memberUserId: null }] }],
+      },
     });
   });
 

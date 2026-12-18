@@ -874,6 +874,7 @@ describe("the user's phone after a routine or webhook joined the run", () => {
         },
       },
       run: { trigger: ownerComputerRoutine ? "routine" : "user", routineId: "routine-1" },
+      task: { prompt: "Check phone usage" },
       bot: {},
       state: {},
       runId: "run-1",
@@ -933,6 +934,7 @@ describe("a schedule_update that needs an approval preview", () => {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventFilters: {},
   };
   /** A watch has no schedule: it checks for changes every so many minutes. */
   const watching = {

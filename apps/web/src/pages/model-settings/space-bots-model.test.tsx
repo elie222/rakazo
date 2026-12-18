@@ -21,11 +21,6 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => client,
   selectedSpaceId: () => "space-a",
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    String.raw({ raw: parts }, ...values);
-  return { useLingui: () => ({ t }) };
-});
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({
     variant: _v,

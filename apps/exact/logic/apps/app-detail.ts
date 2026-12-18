@@ -8,6 +8,7 @@ const NO_DETAIL: Result<"appDetail"> = {
   key: "",
   name: "",
   adding: false,
+  chatApp: false,
   shared: false,
   accounts: [],
 };
@@ -25,6 +26,7 @@ export const appDetailSources: Pick<Sources, "appDetail"> = {
       key,
       name: item.name,
       adding: accounts.length === 0 && !item.connected,
+      chatApp: item.chatApp === true,
       shared: accounts.some((row) => row.organization),
       accounts: accounts.map((row) => ({
         id: row.id,

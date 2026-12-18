@@ -28,11 +28,13 @@ export function messageRowLayout(
       block.kind === "tool_question" ||
       block.kind === "app" ||
       block.kind === "page" ||
+      block.kind === "phone_call" ||
       block.kind === "products" ||
+      // Stacked approval buttons stretch to the iOS menu trigger and cannot size it themselves.
+      // Answered questions keep their options, while answered approvals lose their buttons.
       (block.kind === "ask" &&
-        block.status !== "answered" &&
         Boolean(block.actions?.length) &&
-        !isApprovalAskBlock(block) &&
+        (block.status !== "answered" || !isApprovalAskBlock(block)) &&
         !block.instructionUpdate &&
         !block.settingsUpdate),
   );

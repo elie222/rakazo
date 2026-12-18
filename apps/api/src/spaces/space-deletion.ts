@@ -6,6 +6,7 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { devSandboxTemplateDeleteJob } from "@rakazo/adapter-kit";
 import type { MeetingCalendarService, MemoryProviderResolver } from "@rakazo/adapters";
 import {
   destroyBot,
@@ -14,7 +15,7 @@ import {
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, stoppedComputer } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import {
   assertLeaseHeld,
@@ -59,7 +60,7 @@ export type SpaceDeletionDeps = {
     Parameters<typeof afterSpaceDeparture>[0]["meetings"];
   meetingCalendar?: Pick<
     MeetingCalendarService,
-    "disconnectSpace" | "disconnectOwner" | "disconnectUser"
+    "disconnectSpace" | "disconnectOwner" | "disconnectUser" | "prepareCalendarCleanup"
   >;
   /** Removes deleted page links' tokens from a remote secret store. */
   secrets?: Pick<SecretStore, "delete">;
@@ -160,6 +161,14 @@ export async function deleteSpaceWithContent(
       lease.signal.throwIfAborted();
     };
 
+    const checkConnection = deps.sandbox.assertDestroyConnection?.bind(deps.sandbox);
+    if (checkConnection) {
+      const computers = await listClaimedSpaceComputers(deps.prisma, claimedInput);
+      await Promise.all(
+        computers.map((computer) => checkConnection(toComputerRef(computer), lease.signal)),
+      );
+    }
+    lease.signal.throwIfAborted();
     // A pending calendar disconnect is safe to retry before structural teardown begins.
     await disconnectMeetingCalendarsForDeletion(deps, { spaceId });
     lease.signal.throwIfAborted();
@@ -185,7 +194,11 @@ export async function deleteSpaceWithContent(
     }
     for (const computer of await listClaimedSpaceComputers(deps.prisma, claimedInput)) {
       await teardown(
-        () => deps.sandbox.destroy(toComputerRef(computer), context(computer.homeKey)),
+        () =>
+          deps.sandbox.destroy(toComputerRef(computer), context(computer.homeKey), {
+            discardUnsaved: true,
+            requireRemoval: true,
+          }),
         "Space sandbox teardown timed out",
       );
       // Never clear a provider handle after this worker loses its lease or claim.
@@ -198,7 +211,8 @@ export async function deleteSpaceWithContent(
             providerRef: computer.providerRef,
             space: { deletionClaimId: claim.claimId },
           },
-          data: { state: "stopped", providerRef: null },
+          // Control stays for expireComputerControl to end, as after any lost machine.
+          data: stoppedComputer({ machine: "gone", control: "keep" }),
         });
       });
       await recordComputerRunEnd(deps.prisma, computer, "deleted");
@@ -212,6 +226,9 @@ export async function deleteSpaceWithContent(
     const cleanup = await Promise.allSettled([
       ...deleted.artifactKeys.map((storageKey) => deps.artifacts.remove(storageKey, context())),
       ...deleted.homeKeys.map((homeKey) => removeAgentHome(deps.home, homeKey, deps.dataDir)),
+      ...(deleted.devSandboxTemplates ?? []).map((template) =>
+        deps.jobs.enqueue(devSandboxTemplateDeleteJob(template)),
+      ),
     ]);
     for (const result of cleanup) {
       if (result.status === "rejected") getLogger().error("space file cleanup", result.reason);

@@ -4,6 +4,9 @@ import type {
   BrowserProvider,
   ComputerRef,
   ConnectorTool,
+  CredentialProxyProvider,
+  CredentialProxySession,
+  CredentialProxySignUp,
   MediaGenerationProvider,
   PaidServiceProvider,
   SandboxProvider,
@@ -23,7 +26,16 @@ import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
-import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@rakazo/db";
+import type {
+  Bot,
+  Computer,
+  effectiveMemoryScope,
+  RoutineItemNote,
+  RoutineItemScope,
+  Run,
+  Task,
+  Thread,
+} from "@rakazo/db";
 import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
@@ -40,6 +52,7 @@ import type { UnchangedVisualStreak } from "../../computers/screens/computer-too
 import type { selectRunConnections } from "../../integrations/connection-context.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
+import { routineItemNotes } from "../../routines/items/routine-items.tool-definition.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
 import type { VaultItemUse } from "../../secrets/bot-secrets.js";
@@ -58,6 +71,7 @@ import type { ToolRefusal } from "../turn/tool-refusal.js";
 import {
   restoreTurnCheckpoint,
   resumingTurnCheckpointCalls,
+  serializeTurnCheckpoint,
   unresolvedTurnCheckpointCalls,
 } from "../turn/turn-checkpoint.js";
 import type { ReplySnapshot } from "./reply-snapshot.js";
@@ -136,7 +150,7 @@ export interface ReplyState {
   /** What the bot wrote since its last step: empty means nothing follows the last step. */
   textSinceLastStep: string;
   /** The working line shows a note; tool status lines wait until the bot writes again. */
-  narrationStatusShowing: boolean;
+  narrationStatus: string | undefined;
   /**
    * Tool calls that land mid-sentence wait here until the narration catches up to a
    * sentence boundary, so the step chips never render in the middle of a clause.
@@ -196,6 +210,8 @@ export interface ScreenState {
 
 /** What one attempt changes while it runs. Every piece shares these objects by reference. */
 export interface RunState {
+  routineScript?: string;
+  routineItemNotes?: RoutineItemNote[];
   lease: RunLeaseState;
   computerUse: RunComputerUseState;
   /**
@@ -254,25 +270,43 @@ export interface RunState {
   /** Where the page browser last said its page was, which picks a login's site to fill on. */
   pageUrl?: string;
   /**
-   * The origins each page tool call's results came from, by execution id, kept across attempts:
-   * a credential provider fill tells the login's own site from outside content by them. A
-   * find_tool call that found only built-in tools is here with none.
-   */
-  resultOrigins?: Map<string, Set<string>>;
-  /**
-   * Outside content entered beyond what a tool's name says (see toolResultTaintsRun): what a
-   * handler marked itself, such as recalled memory or a saved page's source. A provider fill
-   * counts it, kept across attempts with the paused turn.
-   */
-  markedOutsideContent?: boolean;
-  /**
    * A desktop action ran since the page browser last reported `pageUrl`, so the page may have
    * changed: Auto Review treats what a page action types as going to a site the run was not given.
    */
   pageUrlUncertain?: boolean;
+  locationSecrets?: string[];
   vaultUses: Set<string>;
+  /** The run shared its answer to a team chat channel, so it may end without another reply. */
+  teamChatBroadcastSent?: boolean;
+  /** What this attempt opened with the credential proxy, made on first use. */
+  credentialProxy?: {
+    /** Each credential's session read, served until `until`, and the session's end as last read. */
+    sessions: Map<
+      string,
+      { read: Promise<CredentialProxySession>; until: number; end: number | undefined }
+    >;
+    /** The setup of each computer this attempt used, by its reference id and credential. */
+    setUp: Map<string, Promise<void>>;
+    /** Connect calls run one at a time, each after this one. */
+    connecting: Promise<unknown>;
+    /** Connect calls let through to wait, by execution id, and the sign-up each was let through for. */
+    waits: Map<string, CredentialProxySignUpState>;
+    /** A sign-up the bot started and no call has finished waiting on. */
+    signUp?: CredentialProxySignUpState;
+  };
   handedOff: boolean;
   terminalCheckpointComplete: boolean;
+}
+
+/** A credential proxy sign-up and what came of it. */
+export interface CredentialProxySignUpState {
+  request: CredentialProxySignUp;
+  /** The name it is saved under: the proxy's, or another with the same variable already saved. */
+  name: string;
+  /** The saved credential the proxy refused that it replaces, as read before it: only while so. */
+  replaces?: { id: string; ciphertext: string };
+  /** The answer of the call that finished waiting on it, for calls let through to wait on it too. */
+  outcome?: Record<string, unknown>;
 }
 
 export interface RunComputerContext {
@@ -317,16 +351,10 @@ export interface RunSource {
   userComputerOwner: string | undefined;
   /** A routine run its owner let use their computer: it may call only the tools it was offered. */
   ownerComputerRoutine: boolean;
-  /** Replayed thread history hands the model outside content (see historyReplaysOutsideContent). */
-  replaysOutsideContent: boolean;
-  /**
-   * The bot's saved memory, scratchpad, tasks, skills or a compacted summary reached the model.
-   * Earlier runs may have written them from outside content, which they no longer mark.
-   */
-  loadsSavedContext: boolean;
 }
 
 export interface RunTools {
+  routineItems?: RoutineItemScope;
   offered: ConnectorTool[];
   builtins: ConnectorTool[];
   connector: Map<string, ConnectorTool>;
@@ -346,6 +374,8 @@ export interface RunProviders {
   /** Where this run's images and videos come from. */
   media: RunMediaSources;
   paidServices: PaidServiceProvider | undefined;
+  /** Adds kept keys to the HTTPS calls of shell commands, for bots whose vault holds a credential. */
+  credentialProxy: CredentialProxyProvider | undefined;
   browser: BrowserProvider;
   cloudAgent: ExecutorDeps["cloudAgent"];
 }
@@ -365,6 +395,8 @@ export interface RunContext {
   attempt: { id: string };
   bot: Bot & { computer: Computer | null };
   thread: Thread;
+  /** The member this chat is private to (a background helper inherits it), or null when shared. */
+  privateMemberUserId: string | null;
   task: Task;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
@@ -379,6 +411,7 @@ export interface RunContext {
   tools: RunTools;
   trust: RunTrust;
   memory: {
+    native: boolean;
     semantic: SemanticMemoryProvider | null;
     scope: ReturnType<typeof effectiveMemoryScope> | null;
   };
@@ -393,6 +426,7 @@ export interface RunContext {
   state: RunState;
   settleRunningHelpers: () => Promise<void>;
   stopHeartbeatAfterCompletion: () => void;
+  pauseComputerLeaseRenewal: () => Promise<void>;
 }
 
 export async function settleRunningHelpers(
@@ -498,17 +532,15 @@ export async function isRunTaintedBeyondOwnComputer(ctx: RunContext) {
 
 /**
  * Fresh outside input applies the existing action protections for this run, and its text is kept
- * so Auto Review can tell which targets of a later call only it named. Unless it was counted by
- * the tool's name (`byToolName`), it is also recorded as markedOutsideContent.
+ * so Auto Review can tell which targets of a later call only it named.
  */
 export async function markReadOutsideContent(
   ctx: RunContext,
   content?: unknown,
-  from?: { ownComputer: boolean; byToolName?: true },
+  from?: { ownComputer: boolean },
 ) {
   ctx.state.tainted = true;
   if (!from?.ownComputer) ctx.state.taintedBeyondOwnComputer = true;
-  if (!from?.byToolName) ctx.state.markedOutsideContent = true;
   if (content !== undefined)
     ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, content);
 }
@@ -595,11 +627,13 @@ export async function saveTurnCheckpoint(
   const saved = JSON.parse(checkpoint);
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
-  if (ctx.state.resultOrigins)
-    saved.resultOrigins = [...ctx.state.resultOrigins].map(([id, origins]) => [id, [...origins]]);
-  saved.markedOutsideContent = ctx.state.markedOutsideContent === true;
   if (reply) saved.reply = reply;
-  await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, JSON.stringify(saved));
+  if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
+  if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
+  const blob = ctx.state.locationSecrets
+    ? serializeTurnCheckpoint(saved, ctx.state.locationSecrets)
+    : JSON.stringify(saved);
+  await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, blob);
   effects.storedTurnCheckpoint = true;
 }
 
@@ -647,12 +681,17 @@ export function restoreTurnCheckpointEffects(
   const effects = ctx.state.effects;
   try {
     const saved = restoreTurnCheckpoint(turnCheckpoint, model);
-    // The saved turn's tool results are outside content this run already read.
-    for (const message of saved.messages)
-      if (message.role === "toolResult" && toolResultTaintsRun(message.toolName))
+    // An opted-out run starts fresh so a saved turn cannot bring its item context back.
+    if (saved.routineItemsEnabled && !ctx.tools.routineItems) return undefined;
+    for (const message of saved.messages) {
+      if (message.role !== "toolResult") continue;
+      // The saved turn's tool results are outside content this run already read.
+      if (toolResultTaintsRun(message.toolName))
         ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
+    }
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));
-    const namedTools = namedAgentTools(partitionTools(ctx.tools.offered).listed);
+    const { listed, deferred } = partitionTools(ctx.tools.offered);
+    const namedTools = namedAgentTools(listed, deferred);
     const available = new Set(namedTools.map((tool) => tool.name));
     if (computerMode) {
       // Only the authenticated saved role authorizes a runtime transition. Do not
@@ -719,13 +758,10 @@ export function restoreTurnCheckpointEffects(
     // baseline must match it, not the current row. Checkpoints without one (older saves)
     // leave it undefined, which refuses own instruction writes in this attempt.
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
-    if (saved.resultOrigins)
-      ctx.state.resultOrigins = new Map(
-        saved.resultOrigins.map(([id, origins]) => [String(id), new Set(origins.map(String))]),
-      );
-    // A checkpoint that predates the flag cannot say, so it counts.
-    ctx.state.markedOutsideContent = saved.markedOutsideContent !== false;
     restoreReply(ctx.state.reply, saved.reply, ctx.runId);
+    if (ctx.tools.routineItems) {
+      ctx.state.routineItemNotes = routineItemNotes.safeParse(saved.routineItemNotes).data;
+    }
     return turnCheckpoint;
   } catch (error) {
     if (error instanceof PausedTurnToolsUnavailableError) throw error;
@@ -733,4 +769,29 @@ export function restoreTurnCheckpointEffects(
     // Decryption happens earlier and must still fail closed.
     return undefined;
   }
+}
+
+/** The group of the chat the run works for, which a helper's own thread does not carry. */
+export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">): string | null {
+  return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
+}
+
+/**
+ * The pages and files a bot reaches in a chat: its own, and its group's when the chat has one.
+ * One made in a member's private chat is reached only from that private chat.
+ */
+export function chatResourceScope(owner: {
+  spaceId: string;
+  userId: string;
+  botId: string;
+  groupId: string | null;
+  memberUserId: string | null;
+}) {
+  const { spaceId, userId, botId, groupId, memberUserId } = owner;
+  return {
+    spaceId,
+    userId,
+    OR: groupId ? [{ botId }, { groupId }] : [{ botId }],
+    AND: [{ OR: [{ memberUserId: null }, ...(memberUserId ? [{ memberUserId }] : [])] }],
+  };
 }

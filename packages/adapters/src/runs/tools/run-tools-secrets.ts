@@ -9,6 +9,7 @@ import {
   settleUncertainEffect,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
+import { providerLoginSaver } from "../../credential-providers/provider-login-save.js";
 import { refreshProviderLogins } from "../../credential-providers/provider-logins-sync.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import {
@@ -46,10 +47,11 @@ import {
   persistTurnCheckpoint,
   recordVaultUse,
 } from "../assembly/run-context.js";
-import { recordEffect } from "../lifecycle/run-effects.js";
+import { isSubagentToolExecution, recordEffect } from "../lifecycle/run-effects.js";
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
 import { notifyRun, secretAskNotification } from "../lifecycle/run-notifications.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
+import { writeRunFile } from "./run-tools-files.js";
 
 /** Saved credentials and protected input. */
 export const secretTools: ToolHandlers = {
@@ -61,7 +63,6 @@ export const secretTools: ToolHandlers = {
       refreshProviderLogins(
         { prisma: deps.prisma, secretStore: deps.secretStore, events: deps.events },
         { userId: run.userId, spaceId: run.spaceId },
-        { botId: ctx.bot.id },
       ),
     );
     return listBotSecrets(deps.prisma, deps.secretStore, run);
@@ -93,11 +94,21 @@ export const secretTools: ToolHandlers = {
         error: "This run holds a login under this name that wasn't saved. Use another name.",
       });
     }
+    const saveLogin =
+      // A helper can't fill a provider login, so one it makes stays in the vault.
+      call.args.type === "login" && !call.args.command && !isSubagentToolExecution(call.executionId)
+        ? await providerLoginSaver(
+            deps,
+            { id: run.id, userId: run.userId, botId: run.botId },
+            ctx.context.signal,
+          )
+        : undefined;
     const { result, redactions } = await generateBotSecret({
       prisma: deps.prisma,
       secretStore: deps.secretStore,
       scope: run,
       args: call.args,
+      saveLogin,
     });
     if (redactions) addRunSecrets(ctx, redactions);
     return call.finish(result);
@@ -116,6 +127,12 @@ export const secretTools: ToolHandlers = {
         allowPrivateEndpoint: deps.mcpAllowPrivateEndpoint === true,
         registerRedactions: (values) => addRunSecrets(ctx, values),
         recordUse: (item, site) => recordVaultUse(ctx, call.name, item, site),
+        saveFile:
+          args.saveTo !== undefined &&
+          ctx.computer.available &&
+          ctx.tools.builtins.some((tool) => tool.name === "write_file")
+            ? (path, text) => writeRunFile(ctx, call, path, text)
+            : undefined,
       });
       return call.finish(result);
     } catch {

@@ -42,11 +42,30 @@ export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
 /** The effort a thinking model runs at when nothing chose one. */
 export const DEFAULT_THINKING_LEVEL = "medium" satisfies ThinkingLevel;
 
+/** Filters raw values (from an ACP CLI or stored secret) to unique, valid thinking levels. */
+export function parseThinkingLevels(values: readonly unknown[]): ThinkingLevel[] {
+  const levels: ThinkingLevel[] = [];
+  const seen = new Set<ThinkingLevel>();
+  for (const raw of values) {
+    const normalized = typeof raw === "string" ? raw.trim() : raw;
+    const parsed = ThinkingLevelSchema.safeParse(normalized);
+    if (!parsed.success || seen.has(parsed.data)) continue;
+    seen.add(parsed.data);
+    levels.push(parsed.data);
+  }
+  return levels;
+}
+
 /** How a bot talks to people while it works: its written text, or only the messages it sends. */
 export const ReplyModeSchema = z.enum(["chat", "messages"]);
 export type ReplyMode = z.infer<typeof ReplyModeSchema>;
 
-export const MemoryScope = z.enum(["bot", "user"]);
+/** One chat every member shares, or a private chat and memory for each member. */
+export const ConversationModeSchema = z.enum(["shared", "private"]);
+export type ConversationMode = z.infer<typeof ConversationModeSchema>;
+
+/** "member" is one member's private memory with a bot whose chats are private. */
+export const MemoryScope = z.enum(["bot", "user", "member"]);
 export type MemoryScope = z.infer<typeof MemoryScope>;
 
 /**

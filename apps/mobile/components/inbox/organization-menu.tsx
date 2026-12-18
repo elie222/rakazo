@@ -1,19 +1,19 @@
-import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { OrganizationList } from "@rakazo/contracts";
+import type { inboxView } from "@rakazo/core";
+import { inboxFilterPicker } from "@rakazo/core";
 import type { ReactNode } from "react";
-import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
-import { resolveMobileAppearance } from "../../lib/appearance/appearance";
+import { Alert, Text, View } from "react-native";
+import { useThemedStyles } from "../../lib/native/native";
 import {
   activeOrganization,
   organizationActions,
   organizationForAction,
-  organizationSwitchActions,
-  otherOrganizationHasUnread,
   switchOrganization,
 } from "../../lib/spaces/organizations";
-import { InboxTitleMenu } from "./inbox-title-menu";
+import { Chevron } from "../ui/row-accessories";
+import { RowMenu } from "../ui/row-menu";
+import { createInboxStyles } from "./inbox-styles";
 
 /** Switches to the organization row picked from a menu. */
 export function useOrganizationMenuAction(list: OrganizationList | undefined) {
@@ -25,27 +25,6 @@ export function useOrganizationMenuAction(list: OrganizationList | undefined) {
       if (!switched) Alert.alert(t`Could not switch spaces`, t`Try again.`);
     });
   };
-}
-
-/** The inbox title once there is a second organization: the active one's name, opening a switcher. */
-export function OrganizationTitleMenu({ list }: { list: OrganizationList | undefined }) {
-  const { t } = useLingui();
-  const onAction = useOrganizationMenuAction(list);
-  const actions = organizationSwitchActions(list);
-  const active = activeOrganization(list);
-  if (actions.length === 0 || !active) return null;
-  const unread = otherOrganizationHasUnread(list);
-  const name = active.name;
-  return (
-    <InboxTitleMenu
-      title={name}
-      label={unread ? t`${name}, unread chats in another organization` : name}
-      unread={unread}
-      actions={actions}
-      onAction={onAction}
-      testID="organization-menu"
-    />
-  );
 }
 
 const NEW_ORGANIZATION = "new-organization";
@@ -69,39 +48,62 @@ export function OrganizationRowMenu({
   const { t } = useLingui();
   const onSwitch = useOrganizationMenuAction(list);
   const active = activeOrganization(list);
-  // Native menu hosts size to their contents, so measure outside the host.
-  const [width, setWidth] = useState<number>();
   return (
-    <View
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      style={rowMenuStyles.fullWidth}
+    <RowMenu
+      actions={[
+        {
+          id: "organizations",
+          title: "",
+          displayInline: true,
+          subactions: organizationActions(list),
+        },
+        { id: NEW_ORGANIZATION, title: t`New organization`, image: "plus" },
+        { id: ORGANIZATION_SETTINGS, title: t`Organization settings`, image: "gearshape" },
+      ]}
+      onAction={(action) => {
+        if (action === NEW_ORGANIZATION) onCreate();
+        else if (action === ORGANIZATION_SETTINGS) onSettings();
+        else if (organizationForAction(list, action)?.id !== active?.id) onSwitch(action);
+      }}
     >
-      <MenuView
-        style={rowMenuStyles.fullWidth}
-        actions={[
-          {
-            id: "organizations",
-            title: "",
-            displayInline: true,
-            subactions: organizationActions(list),
-          },
-          { id: NEW_ORGANIZATION, title: t`New organization`, image: "plus" },
-          { id: ORGANIZATION_SETTINGS, title: t`Organization settings`, image: "gearshape" },
-        ]}
-        colorScheme={resolveMobileAppearance()}
-        onPressAction={({ nativeEvent }) => {
-          const action = nativeEvent.event;
-          if (action === NEW_ORGANIZATION) onCreate();
-          else if (action === ORGANIZATION_SETTINGS) onSettings();
-          else if (organizationForAction(list, action)?.id !== active?.id) onSwitch(action);
-        }}
-      >
-        <View style={[rowMenuStyles.fullWidth, { width }]}>{children}</View>
-      </MenuView>
-    </View>
+      {children}
+    </RowMenu>
   );
 }
 
-const rowMenuStyles = StyleSheet.create({
-  fullWidth: { alignSelf: "stretch" },
-});
+export function InboxOrganizationFilter({
+  inbox,
+  setFilter,
+}: {
+  inbox: ReturnType<typeof inboxView>;
+  setFilter: (id: string | null) => void;
+}) {
+  const { t } = useLingui();
+  const styles = useThemedStyles(createInboxStyles);
+  const picker = inboxFilterPicker(inbox, t`All organizations`);
+  return (
+    <RowMenu
+      actions={picker.options.map(({ value, label }) => ({
+        id: value,
+        title: label,
+        state: picker.current.value === value ? "on" : "off",
+      }))}
+      onAction={(id) => setFilter(picker.organizationId(id))}
+    >
+      <View
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={t`Filter by organization`}
+        accessibilityValue={{ text: picker.current.label }}
+        style={styles.recoveryAction}
+      >
+        <View style={styles.spaceTitleRow}>
+          <Text numberOfLines={1} style={styles.spaceTitle}>
+            {picker.current.label}
+          </Text>
+          <Chevron expanded />
+        </View>
+      </View>
+    </RowMenu>
+  );
+}

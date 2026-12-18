@@ -1,4 +1,4 @@
-import type { AdapterContext, GeneratedMedia } from "@rakazo/adapter-kit";
+import type { AdapterContext, GeneratedMedia, MediaSourceImage } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BASE64_LENGTH, ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
@@ -32,6 +32,9 @@ const imagesResponse = z.object({
     .object({
       cost: z.number().nonnegative().optional(),
       input_tokens: z.number().int().nonnegative().optional(),
+      input_tokens_details: z
+        .object({ image_tokens: z.number().int().nonnegative().optional() })
+        .optional(),
       output_tokens: z.number().int().nonnegative().optional(),
     })
     .optional()
@@ -51,6 +54,11 @@ export function mediaBaseUrl(raw: string): string {
   )
     throw new Error("Invalid media generation base URL");
   return url.href.replace(/\/$/, "");
+}
+
+/** A picture to edit as the data URL Images API style endpoints take. */
+export function imageDataUrl(image: MediaSourceImage): string {
+  return `data:${image.mimeType};base64,${Buffer.from(image.bytes).toString("base64")}`;
 }
 
 export const isMediaModelId = (model: string) => MODEL_ID_PATTERN.test(model);
@@ -170,6 +178,22 @@ async function download(
       error instanceof ResponseTooLargeError ? "output_limit" : "provider_failure",
     );
   }
+}
+
+/** Decodes a base64 image string, checks its bytes and format, and validates attachment limits. */
+export function decodeGeneratedImage(raw: string, costMicros?: number): GeneratedMedia {
+  const bytes = decodeImage(raw);
+  // The format is read from the bytes: servers differ in what they return and how they label it.
+  const mimeType = detectImageMimeType(bytes);
+  if (!mimeType || !GENERATED_IMAGE_MIME_TYPES.has(mimeType))
+    throw new MediaGenerationError("provider_failure");
+  const output = {
+    bytes,
+    mimeType,
+    ...(costMicros === undefined ? {} : { costMicros }),
+  } as GeneratedMedia;
+  validateGeneratedMedia(output, "image");
+  return output;
 }
 
 function decodeImage(raw: string): Uint8Array {

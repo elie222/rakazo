@@ -1,6 +1,5 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id } from "../ids.js";
 import { settingsScopeInput } from "../settings-scope.js";
 
 /**
@@ -160,15 +159,6 @@ export const ProviderLoginInput = settingsScopeInput.extend({
 });
 export type ProviderLoginInput = z.infer<typeof ProviderLoginInput>;
 
-export const LoginBotStatus = z.object({
-  botId: Id,
-  /** Provider logins may fill on this bot. */
-  attested: z.boolean(),
-  /** When it was last made a login bot. */
-  at: z.string().nullable(),
-});
-export type LoginBotStatus = z.infer<typeof LoginBotStatus>;
-
 const connectionInput = z.object({ connectionId: ProviderConnectionId }).strict();
 const ok = z.object({ ok: z.literal(true) });
 
@@ -191,10 +181,4 @@ export const credentialProvidersContract = {
   disconnect: oc.input(connectionInput).output(ok),
   logins: oc.input(settingsScopeInput.optional()).output(z.array(ProviderLogin)),
   saveLogin: oc.input(ProviderLoginInput).output(ProviderLogin),
-  loginBot: oc.input(z.object({ botId: Id }).strict()).output(LoginBotStatus),
-  /**
-   * Turns off the bot's code, file-writing, desktop and image tools, deletes its computer's home
-   * and starts it again, then records it as a strict login bot. Needs the bot's own computer.
-   */
-  makeLoginBot: oc.input(z.object({ botId: Id }).strict()).output(LoginBotStatus),
 };

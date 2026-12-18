@@ -480,6 +480,7 @@ describe("requestUserCall security", () => {
       botId: run.botId,
       botName: "Caller",
       expiresAt: block.expiresAt,
+      spaceId: run.spaceId,
     });
     incomingCall.mockClear();
     await requestUserCall({ ...deps, notifications }, run, input);
@@ -555,10 +556,18 @@ describe("requestUserCall security", () => {
             id: key === "threadId" ? "other" : run.threadId,
             userId: key === "userId" ? "other" : run.userId,
             spaceId: key === "spaceId" ? "other" : run.spaceId,
-            botId: key === "botId" ? "other" : run.botId,
             groupId: null,
             externalConversationId: null,
-            bot: expect.objectContaining({ userId: key === "userId" ? "other" : run.userId }),
+            OR: [
+              expect.objectContaining({
+                botId: key === "botId" ? "other" : run.botId,
+                bot: expect.objectContaining({ userId: key === "userId" ? "other" : run.userId }),
+              }),
+              expect.objectContaining({
+                memberBotId: key === "botId" ? "other" : run.botId,
+                memberUserId: key === "userId" ? "other" : run.userId,
+              }),
+            ],
           }),
         }),
       );

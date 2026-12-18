@@ -61,6 +61,7 @@ component MessagingRoomView
     spaceId: string
     id: string
     revision: number
+    backInline: bool
     back: action
     saved: action
   resource room = messagingRoom(spaceId, id) with revision as shape MessagingRoom else empty()
@@ -113,12 +114,14 @@ component MessagingRoomView
     refresh room
   view
     SettingsPage(inset=inset, testId="messaging-room")
-      row align-items="center" gap=8
-        IconButton(symbol="symbol:close", label="Close", fill="transparent", press=back, testId="messaging-room-back")
-        column flex=1 min-width=0
-          text room.title font-weight=600 line-clamp=1 testId="messaging-room-title"
+      row align-items="center" gap=12
+        if backInline
+          IconButton(symbol="symbol:back", label="Back", fill="transparent", press=back, testId="messaging-room-back")
+        column flex=1 min-width=0 gap=1
+          text room.title font="-exact-title3" font-weight=600 line-clamp=1 role="heading" aria-level=3
+            testId="messaging-room-title"
           if room.people != ""
-            text room.people font="-exact-footnote" color="muted-foreground" line-clamp=1
+            text room.people color="muted-foreground" font="-exact-subheadline" line-clamp=1
       if failed(room)
         row justify-content="center" align-items="center" gap=12 padding="24px 0"
           text "Can’t load this conversation." color="muted-foreground" testId="messaging-room-error"

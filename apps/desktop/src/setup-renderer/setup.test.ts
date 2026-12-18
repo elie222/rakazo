@@ -211,6 +211,25 @@ describe("setup", () => {
     expect(status.textContent).toBe("Rakazo answered at https://two.example.");
   });
 
+  it("keeps remote setup selected while a local server is ready", async () => {
+    const saved = {
+      mode: "existing",
+      serverUrl: "https://remote.example",
+      headers: { "X-Gate": "example" },
+    } as const;
+    const ui = mount(saved);
+    await flush();
+    ui.resolveStackState(stackState("ready"));
+    ui.pushStackState(stackState("ready"));
+    await flush();
+    expect(element<HTMLInputElement>("mode-existing").checked).toBe(true);
+    expect(element("panel-existing").hidden).toBe(false);
+    submitForm();
+    await flush();
+    expect(ui.saves).toEqual([saved]);
+    expect(ui.starts()).toBe(0);
+  });
+
   it("does not clear an unrelated save error when an address is edited", async () => {
     const ui = await boot({ mode: "existing", serverUrl: "https://one.example" });
     submitForm();

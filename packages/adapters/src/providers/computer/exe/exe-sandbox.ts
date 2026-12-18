@@ -19,7 +19,7 @@ import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
 } from "../../../computers/sandbox/sandbox-cleanup.js";
-import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import { computerGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 import { BOOT_SCRIPT, EXEC_WRAPPER } from "./exe-boot.js";
 import type { ExeClient, ExeVm } from "./exe-client.js";
 
@@ -157,8 +157,8 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     request: ScreenRequest,
     context: AdapterContext,
   ) {
-    const session = await super.connectScreen(computer, request, context);
-    return { ...session, headers: await this.proxyHeaders(computer, context) };
+    const headers = await this.proxyHeaders(computer, context);
+    return { ...(await super.connectScreen(computer, request, context)), headers };
   }
 
   override async connectTerminal(
@@ -166,8 +166,8 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     request: TerminalRequest,
     context: AdapterContext,
   ) {
-    const session = await super.connectTerminal(computer, request, context);
-    return { ...session, headers: await this.proxyHeaders(computer, context) };
+    const headers = await this.proxyHeaders(computer, context);
+    return { ...(await super.connectTerminal(computer, request, context)), headers };
   }
 
   /** exe.dev's proxy serves the VM's ports over HTTPS and lets in only the account's tokens. */
@@ -353,7 +353,7 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     const known = this.hosts.get(name);
     if (known) return known;
     const vm = await this.vm(name, signal);
-    if (!vm) throw sandboxGone(name);
+    if (!vm) throw computerGoneError("exe.dev", name);
     return vm.host;
   }
 
@@ -361,11 +361,12 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     const name = vmName(computer);
     const window = Math.floor(Date.now() / 1000 / SCREEN_TOKEN_WINDOW_SECONDS);
     const expiresAt = (window + 3) * SCREEN_TOKEN_WINDOW_SECONDS;
-    const token = await this.client.vmToken(
-      name,
-      expiresAt,
-      deadlineSignal(REQUEST_TIMEOUT_MS, context.signal),
-    );
+    const token = await this.client
+      .vmToken(name, expiresAt, deadlineSignal(REQUEST_TIMEOUT_MS, context.signal))
+      .catch(async (error: unknown) => {
+        context.signal.throwIfAborted();
+        throw await this.goneOr(name, error);
+      });
     return { "X-Exedev-Authorization": `Bearer ${token}` };
   }
 
@@ -389,14 +390,10 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     } catch {
       return error;
     }
-    return vm?.status === "running" ? error : sandboxGone(name, error);
+    return vm?.status === "running" ? error : computerGoneError("exe.dev", name, error);
   }
 }
 
 function vmName(computer: ComputerRef): string {
   return computer.providerRef || computer.id;
-}
-
-function sandboxGone(name: string, cause?: unknown): Error {
-  return sandboxNotFoundError(`exe.dev computer ${name} no longer exists`, { cause });
 }

@@ -13,7 +13,7 @@ import { queryClient } from "../query/query";
 type AlertButton = { text: string; style?: string; onPress?: () => void };
 
 const mocks = vi.hoisted(() => ({
-  params: {} as { id?: string; botId?: string },
+  params: {} as { id?: string; botId?: string; scope?: string; readOnly?: string },
   options: {} as { title?: string; headerRight?: () => ReactNode },
   back: vi.fn(),
   rpc: vi.fn(),
@@ -29,6 +29,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ primary: "#000", destructive: "#f00" }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../api/api", () => ({
@@ -60,6 +61,7 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
+vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
     label,
@@ -100,7 +102,14 @@ vi.mock("react-native", () => {
       />
     ),
     Alert: { alert: mocks.alert },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
+    Pressable: View,
     StyleSheet: { create: (styles: unknown) => styles },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
+    View,
   };
 });
 
@@ -317,6 +326,31 @@ it("opens a shared note from the space's notes and never offers to delete MEMORY
   expect(mocks.rpc).toHaveBeenCalledWith("memory/list", { scope: "user" }, expect.anything());
   expect(mocks.options.title).toBe("MEMORY.md");
   expect(editor()).not.toBeNull();
+  expect(button("Delete")).toBeUndefined();
+});
+
+it("loads member-scoped notes when opened with scope member and locks read-only bot notes", async () => {
+  mocks.params = { id: "member-1", botId: "bot-1", scope: "member" };
+  mocks.rpc.mockResolvedValue([
+    { ...note, id: "member-1", scope: "member", botId: "bot-1", path: "mine.md" },
+  ]);
+  await render();
+  expect(mocks.rpc).toHaveBeenCalledWith(
+    "memory/list",
+    { botId: "bot-1", scope: "member" },
+    expect.anything(),
+  );
+  expect(editor()?.readOnly).toBe(false);
+  expect(mocks.options.headerRight).toBeDefined();
+
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  mocks.options = {};
+  mocks.params = { id: note.id, botId: "bot-1", scope: "bot", readOnly: "1" };
+  mocks.rpc.mockResolvedValue([note]);
+  await render();
+  expect(editor()?.readOnly).toBe(true);
+  expect(mocks.options.headerRight).toBeUndefined();
   expect(button("Delete")).toBeUndefined();
 });
 

@@ -23,3 +23,33 @@ test "Activity shows open runs and opens the chat that needs input"
   clock data
   clock settle
   expect text "thread-title" == "Research"
+
+test "Activity filters a completed agent-message run when the active run does not match"
+  answer fetch "https://rakazo.test/rpc/runs/list" with 200 {"json":{"runs":[{"runId":"run-latest","botId":"b1","botName":"Research","groupId":null,"groupName":null,"threadId":"t1","status":"running","trigger":"user","notificationsEnabled":true,"promptSnippet":"Draft the new report.","agentMessage":null,"updatedAt":"2026-01-02T09:00:00.000Z"},{"runId":"run-older","botId":"b1","botName":"Research","groupId":null,"groupName":null,"threadId":"t1","status":"completed","trigger":"bot_message","notificationsEnabled":true,"promptSnippet":"Update from Research helper…","agentMessage":{"kind":"update","fromBotName":"Research helper","text":"Review the archive."},"updatedAt":"2026-01-01T09:00:00.000Z"}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  expect tree has "activity-run-run-latest"
+  expect tree missing "activity-run-run-older"
+  type "activity-search" "ARCHIVE"
+  clock data
+  expect tree has "activity-run-run-older"
+  expect tree missing "activity-run-run-latest"
+  tap "activity-filters"
+  type "activity-status" "running"
+  clock data
+  expect text "activity-empty" == "No runs match these filters."
+  type "activity-status" "completed"
+  clock data
+  expect tree has "activity-run-run-older"
+  type "activity-date-from" "2026-01-02"
+  clock data
+  expect text "activity-empty" == "No runs match these filters."
+  tap "activity-clear"
+  clock data
+  expect tree has "activity-run-run-latest"
