@@ -9,7 +9,7 @@ describe("parseAgentDocument", () => {
       "",
       "# Instructions",
       "````markdown",
-      "```json",
+      "````json",
       "# Memory",
       "- should stay inside instructions",
       "````",

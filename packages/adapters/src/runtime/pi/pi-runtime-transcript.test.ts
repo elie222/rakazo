@@ -1,5 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   historyReplaysOutsideContent,
   historyToolResults,
@@ -25,7 +25,7 @@ const sse = (events: Array<Record<string, unknown> & { type: string }>) =>
   );
 
 /** One Messages API reply: text that ends the turn, or tool calls made together. */
-function reply(step: Step) {
+function reply(step: Step, toolName: string) {
   const blocks =
     typeof step === "string"
       ? [
@@ -37,7 +37,7 @@ function reply(step: Step) {
           {
             type: "content_block_start",
             index,
-            content_block: { type: "tool_use", id, name: "save_note", input: {} },
+            content_block: { type: "tool_use", id, name: toolName, input: {} },
           },
           {
             type: "content_block_delta",
@@ -77,15 +77,21 @@ const marked = (blocks: Block[]) =>
   blocks.flatMap((block, index) => (block.cache_control ? [index] : []));
 
 /** Runs each turn in one thread, giving the next turn the history the app would store. */
-async function conversation(turns: Array<{ ask: string; steps: Step[] }>) {
+async function conversation(
+  turns: Array<{ ask: string; steps: Step[]; delay?: number; instructions?: string }>,
+  resultSize = 1,
+  cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"],
+  toolName = "save_note",
+) {
   const bodies: Body[][] = [];
   const history: AgentRunRequest["history"] = [];
-  for (const [turn, { ask, steps }] of turns.entries()) {
+  for (const [turn, { ask, steps, delay, instructions }] of turns.entries()) {
+    if (delay) vi.advanceTimersByTime(delay);
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
       modelFetch: async (_input, init) => {
         sent.push(JSON.parse(String(init?.body)));
-        return reply(steps[sent.length - 1]!);
+        return reply(steps[sent.length - 1]!, toolName);
       },
     });
     let transcript: string | undefined;
@@ -97,11 +103,11 @@ async function conversation(turns: Array<{ ask: string; steps: Step[] }>) {
         sourceMessageId: `ask-${turn}`,
         // Notes that change every turn ride on the prompt, as the app's current time does.
         prompt: `${ask}\n\n<current_time>\nTurn ${turn}\n</current_time>`,
-        instructions: "Save notes when asked.",
+        instructions: instructions ?? "Save notes when asked.",
         history: [...history, { id: `ask-${turn}`, role: "user", content: ask }],
         tools: [
           {
-            name: "save_note",
+            name: toolName,
             description: "Save one note.",
             inputSchema: {
               type: "object",
@@ -110,11 +116,15 @@ async function conversation(turns: Array<{ ask: string; steps: Step[] }>) {
             },
           },
         ],
-        executeTool: async (_name, args) => ({ ok: true, saved: args.file }),
+        executeTool: async (_name, args) => ({
+          ok: true,
+          saved: String(args.file).repeat(resultSize),
+        }),
         onTranscript: (value) => {
           transcript = value;
         },
         model: {
+          cacheCapabilities,
           provider: "anthropic",
           id: "claude-sonnet-4-5",
           apiKey: "fixture-key",
@@ -191,6 +201,71 @@ describe("Pi turn transcript", () => {
           0,
         );
       expect(added).toBeLessThanOrEqual(20);
+    }
+  });
+
+  it.each([3, 4])(
+    "keeps only recent page state on a warm follow-up after %i snapshots",
+    async (count) => {
+      const snapshots = Array.from({ length: count }, (_, i) => [
+        { id: `toolu_${i}`, file: String(i) },
+      ]);
+      const { bodies, history } = await conversation(
+        [
+          { ask: "Inspect the pages.", steps: [...snapshots, "Done."] },
+          { ask: "Compare them.", steps: ["Compared."] },
+        ],
+        4000,
+        undefined,
+        "browser_snapshot",
+      );
+      expect(historyReplaysOutsideContent(history)).toBe(true);
+      const sent = bodies[0]!.at(-1)!.messages;
+      const followUp = bodies[1]![0]!.messages;
+      expect(content(sent)).toContain("0".repeat(4000));
+      if (count === 3) {
+        expect(content(followUp.slice(0, sent.length))).toBe(content(sent));
+      } else {
+        expect(content(followUp)).not.toContain("0".repeat(4000));
+        for (const page of ["1", "2", "3"]) expect(content(followUp)).toContain(page.repeat(4000));
+      }
+    },
+  );
+
+  it("keeps large results across warm turns until expiry or an instruction change", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const turns = Array.from({ length: 8 }, (_, i) => ({
+        ask: `Save note ${i}`,
+        steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+        delay: 60_000,
+      }));
+      const { bodies } = await conversation(
+        [...turns, { ask: "Any updates?", steps: ["None."], delay: 300_000 }],
+        9500,
+      );
+      const extendsPrevious = (b: Body[][], i: number) => {
+        const prior = b[i - 1]!.at(-1)!.messages;
+        return content(b[i]![0]!.messages.slice(0, prior.length)) === content(prior);
+      };
+      for (let i = 1; i < turns.length; i++) expect(extendsPrevious(bodies, i)).toBe(true);
+      expect(extendsPrevious(bodies, turns.length)).toBe(false);
+      const changed = await conversation(
+        [
+          ...turns,
+          { ask: "Any updates?", steps: ["None."], instructions: "Use the updated notebook." },
+        ],
+        9500,
+      );
+      const expensiveReads = await conversation(
+        [...turns, { ask: "Any updates?", steps: ["None."] }],
+        9500,
+        { scope: "connection", readCostPerMillion: 1, writeCostPerMillion: 1 },
+      );
+      expect(extendsPrevious(expensiveReads.bodies, turns.length)).toBe(false);
+      expect(extendsPrevious(changed.bodies, turns.length)).toBe(false);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

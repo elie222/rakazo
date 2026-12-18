@@ -1,15 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useTimeout, useVoiceChatDuration } from "@rakazo/chat-ui/hooks";
 import type { VoiceChatGroup } from "@rakazo/core";
-import {
-  callRequestBlock,
-  speechFromBlocks,
-  voiceChatDuration,
-  voiceChatSummary,
-} from "@rakazo/core";
+import { callRequestBlock, speechFromBlocks, voiceChatSummary } from "@rakazo/core";
 import { Button, buttonVariants, Collapsible, CollapsibleContent, cn } from "@rakazo/ui-web";
 import { ChevronDown, Phone, PhoneIncoming, PhoneMissed } from "lucide-react";
 import { useMemo, useState } from "react";
+import { callClock } from "../../lib/calls/call-session";
 import { BuiCard } from "../ai/primitives";
 
 export function VoiceChatCard({
@@ -30,7 +26,7 @@ export function VoiceChatCard({
   if (revealed && !open) setOpen(true);
   /** Present when the bot placed this call; the card then follows the call's outcome. */
   const request = callRequestBlock(group.messages[0]?.blocks);
-  const seconds = voiceChatDuration(group);
+  const seconds = useVoiceChatDuration(group, callClock);
   const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   // Re-render at the ring's end so the card turns missed without waiting for the server.
   const [now, setNow] = useState(() => Date.now());

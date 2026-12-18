@@ -93,7 +93,9 @@ function context(servoComputerId: string) {
     computer: { mode: "team", get: vi.fn(async () => ({ id: "computer-team" })) },
     context: {},
     secrets: [],
-    state: {},
+    state: {
+      reply: { messageSegments: [], currentTextSegment: "", narrationSoFar: "", workingNotes: [] },
+    },
   } as unknown as RunContext;
   return { ctx, listFiles, findMany };
 }
@@ -461,5 +463,49 @@ describe("a member's private chat", () => {
     expect(mocks.postToGroup).not.toHaveBeenCalled();
     expect(mocks.handoffToGroupBot).not.toHaveBeenCalled();
     expect(mocks.findPostableGroup).not.toHaveBeenCalled();
+  });
+});
+
+describe("sending a bot event", () => {
+  function eventContext(ownerStartedRun: boolean, userId = "user-1") {
+    const { ctx } = context("computer-team");
+    return {
+      ...ctx,
+      bot: { ...ctx.bot, userId },
+      run: { ...ctx.run, trigger: "user" },
+      thread: { ...ctx.thread, groupId: null },
+      source: { ...ctx.source, ownerStartedRun },
+    };
+  }
+  const send = (ctx: RunContext, data: unknown = { status: "full" }) =>
+    messagingTools.emit_event!(
+      ctx,
+      callWith("emit_event", { topic: "server.disk.measured", data }),
+    );
+
+  it("rejects an inbound delivery and a manual routine even with the owner flag", async () => {
+    const ctx = eventContext(true);
+    for (const trigger of ["webhook", "bot_message", "routine", "follow_up"]) {
+      expect(
+        await send({
+          ...ctx,
+          run: { ...ctx.run, trigger, routineId: "routine-1", clientNonce: null },
+        }),
+      ).toHaveProperty("error");
+    }
+  });
+  it("refuses a channel sender running under the owner's identity", async () => {
+    const ctx = eventContext(false);
+    expect(await send(ctx)).toEqual({ error: expect.stringContaining("owner") });
+  });
+
+  it("sends nothing from another member's run or with a secret", async () => {
+    expect(await send(eventContext(true, "user-2"))).toEqual({
+      error: expect.stringContaining("owner"),
+    });
+    const withSecret = { ...eventContext(true), secrets: ["hunter2-token-value"] } as RunContext;
+    expect(await send(withSecret, { key: "hunter2-token-value" })).toEqual({
+      error: expect.stringContaining("Nothing was sent."),
+    });
   });
 });

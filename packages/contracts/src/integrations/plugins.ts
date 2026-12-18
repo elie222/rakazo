@@ -155,9 +155,25 @@ export const PluginSubmissionPreviewSchema = z.object({
   logo: HttpsUrlSchema.nullable().optional(),
 });
 
+export const PLUGIN_CATEGORIES = [
+  "productivity",
+  "communication",
+  "sales",
+  "marketing",
+  "finance",
+  "people",
+  "design",
+  "code",
+  "data",
+  "ops",
+] as const;
+
+export const PluginCategorySchema = z.enum(PLUGIN_CATEGORIES);
+
 export const PluginSubmissionInputSchema = z.object({
   email: z.string().trim().max(254).email(),
   name: SubmissionNameSchema,
+  category: PluginCategorySchema.optional(),
   website: HttpsUrlSchema.optional(),
   logo: HttpsUrlSchema.optional(),
   source: HttpsUrlSchema,
@@ -241,6 +257,12 @@ export type PluginSubmission = z.infer<typeof PluginSubmissionSchema>;
 
 export const PluginSubmissionReviewSchema = z.discriminatedUnion("decision", [
   z.object({ id: Id, decision: z.literal("approve") }),
-  z.object({ id: Id, decision: z.literal("reject"), reason: z.string().trim().min(1).max(1000) }),
+  z.object({
+    id: Id,
+    decision: z.literal("reject"),
+    reason: z.string().trim().min(1).max(1000),
+    /** When false, records the rejection without emailing the submitter (e.g. duplicates or spam). */
+    notify: z.boolean().optional(),
+  }),
 ]);
 export type PluginSubmissionReview = z.infer<typeof PluginSubmissionReviewSchema>;

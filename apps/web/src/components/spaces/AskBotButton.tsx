@@ -72,7 +72,7 @@ export function AskBotButton({
       <DropdownMenuContent align="center" className="max-h-64 min-w-44 overflow-y-auto">
         {activeBots.map((bot) => (
           <DropdownMenuItem key={bot.id} onClick={() => openBotWithPrompt(bot)}>
-            <BotAvatar color={bot.color} avatarSet={bot.avatarSet} size={18} />
+            <BotAvatar identity={bot.id} color={bot.color} avatarSet={bot.avatarSet} size={18} />
             <span className="truncate">{bot.name}</span>
           </DropdownMenuItem>
         ))}

@@ -15,6 +15,7 @@ import { ArrowUpRight, Check, Globe, Lock, Share, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useId } from "react";
 import { useCopyText } from "../../lib/copy-text";
+import { IconTooltip } from "../IconTooltip";
 
 const TILE = "grid size-8 shrink-0 place-items-center rounded-sm bg-foreground/[0.04]";
 const LINK_PILL =
@@ -107,35 +108,48 @@ export function SharePopover({
       icon: <Globe className="size-4 text-foreground/70!" strokeWidth={1.5} />,
     },
   ];
+  const trigger = (
+    <PopoverTrigger
+      aria-label={shared ? t`Share, anyone with the link can view` : compact ? t`Share` : undefined}
+      data-shared={shared || undefined}
+      render={
+        <Button
+          variant="floating"
+          size={compact ? "icon-lg" : "lg"}
+          className={
+            compact
+              ? "relative data-popup-open:text-foreground"
+              : "px-3.5 text-foreground/90 data-popup-open:text-foreground data-shared:pl-3"
+          }
+        />
+      }
+    >
+      {compact ? (
+        <>
+          <Share className="size-4" strokeWidth={1.75} />
+          {shared ? (
+            <span className="absolute -top-0.5 -right-0.5 grid size-[18px] place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-card">
+              <Globe className="size-3" strokeWidth={2} />
+            </span>
+          ) : null}
+        </>
+      ) : (
+        <>
+          {shared ? <Globe className="size-4 text-primary" strokeWidth={1.75} /> : null}
+          <Trans>Share</Trans>
+        </>
+      )}
+    </PopoverTrigger>
+  );
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger
-        aria-label={
-          shared ? t`Share, anyone with the link can view` : compact ? t`Share` : undefined
-        }
-        data-shared={shared || undefined}
-        className={
-          compact
-            ? "relative grid size-11 place-items-center rounded-full border border-foreground/[0.06] text-foreground outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-foreground/[0.06]"
-            : "flex h-[35px] items-center gap-1.5 rounded-full border border-foreground/[0.06] px-[15px] text-body text-foreground outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring data-popup-open:border-foreground/[0.1] data-popup-open:bg-foreground/[0.06] data-shared:pl-3"
-        }
-      >
-        {compact ? (
-          <>
-            <Share className="size-5" strokeWidth={1.8} />
-            {shared ? (
-              <span className="absolute -top-0.5 -right-0.5 grid size-[18px] place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-card">
-                <Globe className="size-3" strokeWidth={2} />
-              </span>
-            ) : null}
-          </>
-        ) : (
-          <>
-            {shared ? <Globe className="size-4 text-primary" strokeWidth={1.6} /> : null}
-            <Trans>Share</Trans>
-          </>
-        )}
-      </PopoverTrigger>
+      {compact ? (
+        <IconTooltip label={shared ? t`Share, anyone with the link can view` : t`Share`}>
+          {trigger}
+        </IconTooltip>
+      ) : (
+        trigger
+      )}
       <PopoverContent
         align="end"
         sideOffset={7.5}

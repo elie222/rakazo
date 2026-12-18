@@ -58,6 +58,7 @@ describe("desktop preload bridge", () => {
     expect(bridge.platform).toBe("linux");
     expect(Object.keys(bridge).sort()).toEqual([
       "appIcon",
+      "appearance",
       "badge",
       "bots",
       "clipboard",
@@ -72,6 +73,7 @@ describe("desktop preload bridge", () => {
       "passkeys",
       "phoneAccess",
       "platform",
+      "pointAskSettings",
       "server",
       "settings",
       "sso",
@@ -89,6 +91,8 @@ describe("desktop preload bridge", () => {
     await bridge.appIcon!.get();
     await bridge.appIcon!.set("cap");
     expect(invoke).toHaveBeenCalledWith("desktop.appIcon.set", "cap");
+    await bridge.appearance!.set("dark");
+    expect(invoke).toHaveBeenCalledWith("desktop.appearance.set", "dark");
 
     expect(Object.keys(bridge.badge!)).toEqual(["set"]);
     await bridge.badge!.set(7);
@@ -126,6 +130,7 @@ describe("desktop preload bridge", () => {
     expect(invoke.mock.calls.map(([channel]) => channel)).toEqual([
       "desktop.appIcon.get",
       "desktop.appIcon.set",
+      "desktop.appearance.set",
       "desktop.badge.set",
       "desktop.clipboard.write",
       "desktop.device.state",
@@ -236,6 +241,17 @@ describe("desktop preload bridge", () => {
 
     unsubscribe();
     expect(off).toHaveBeenCalledWith("desktop.menu.command", expect.any(Function));
+  });
+
+  it.each([
+    ["darwin", [], false],
+    ["darwin", ["--rakazo-desktop-push"], true],
+    ["win32", ["--rakazo-desktop-push"], false],
+    ["linux", ["--rakazo-desktop-push"], false],
+  ] as const)("offers push only on opted-in macOS builds (%s, %j)", (platform, args, enabled) => {
+    const { exposeInMainWorld } = runPreload("preload.cjs", {}, platform, [...args]);
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    expect(Boolean(bridge.push)).toBe(enabled);
   });
 
   it.each(["win32", "linux"])("offers system speech only on macOS (%s)", (platform) => {

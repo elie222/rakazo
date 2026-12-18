@@ -72,12 +72,16 @@ export function BoardPage() {
   const bots = botsQuery.data ?? [];
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const creating = selectedId === "new";
-  const change = useTicketChange(scope);
+  // A change can take the open ticket out of the filtered list; its dialog keeps showing it.
+  const [leftScope, setLeftScope] = useState<Ticket | null>(null);
+  const change = useTicketChange(scope, setLeftScope);
   const pending = change.pending ? change.input : undefined;
   const shownTickets = pending
     ? tickets.map((ticket) => (ticket.id === pending.id ? { ...ticket, ...pending } : ticket))
     : tickets;
-  const selected = shownTickets.find((ticket) => ticket.id === selectedId);
+  const selected =
+    shownTickets.find((ticket) => ticket.id === selectedId) ??
+    (leftScope?.id === selectedId ? leftScope : undefined);
   const loadFailed = ticketsQuery.error ?? botsQuery.error;
   const [liveUnavailable, setLiveUnavailable] = useState(false);
   const error = loadFailed
@@ -103,7 +107,7 @@ export function BoardPage() {
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
-        {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
+        {desktopBridge() ? <WindowChrome besideRail={rail} /> : null}
         <div className="flex min-w-fit flex-1 items-center gap-1">
           <IconTooltip label={t`Back`}>
             <Link
@@ -262,7 +266,7 @@ export function BoardPage() {
   );
 }
 
-function useTicketChange(scope: TicketListScope) {
+function useTicketChange(scope: TicketListScope, onLeftScope: (ticket: Ticket) => void) {
   const queries = useSpaceQueries();
   const client = useQueryClient();
   const list = queries.tickets.list.queryOptions({ input: scope === "board" ? {} : { scope } });
@@ -272,6 +276,7 @@ function useTicketChange(scope: TicketListScope) {
         .getQueryData(list.queryKey)
         ?.tickets.find((ticket) => ticket.id === input.id);
       const saved = await rpc.tickets.update(input);
+      if (saved && !ticketInScope(saved, scope)) onLeftScope(saved);
       // Publish the response only if the cached ticket still matches the one we edited.
       // A live read may have delivered a newer revision with the same timestamp.
       if (!before || !saved) return;
@@ -398,7 +403,7 @@ function TicketDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-[min(42rem,calc(100%_-_2rem))] sm:px-8">
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-[min(42rem,calc(100%_-_2rem))] sm:px-8">
         <DialogHeader>
           <DialogTitle>{ticket?.title ?? t`New task`}</DialogTitle>
         </DialogHeader>

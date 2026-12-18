@@ -34,7 +34,7 @@ type Section = (typeof SECTIONS)[number];
 const SECTION_HEADING = /^#\s+(name|instructions|memory|skills)\s*$/i;
 const SUBSECTION_HEADING = /^##\s+(.+?)(?:\s+#+)?\s*$/;
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
-const CLOSING_FENCE = /^\s{0,3}(`{3,}|~{3,})\s*$/;
+const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
 type Block = { heading: string; lines: string[] };
 

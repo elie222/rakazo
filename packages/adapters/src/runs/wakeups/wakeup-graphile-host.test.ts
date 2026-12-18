@@ -123,6 +123,24 @@ describe("GraphileJobPublisher.enqueue", () => {
     await publisher.close();
   });
 
+  it("retries makeWorkerUtils after an initial failure and closes cleanly", async () => {
+    const addJob = vi.fn(async () => undefined);
+    const release = vi.fn(async () => undefined);
+    vi.mocked(makeWorkerUtils)
+      .mockRejectedValueOnce(new Error("connection refused"))
+      .mockResolvedValueOnce({ addJob, release } as never);
+    const publisher = new GraphileJobPublisher({} as Pool);
+
+    await expect(publisher.enqueue(messagingReplyJob("run-1"))).rejects.toThrow(
+      "connection refused",
+    );
+    await publisher.enqueue(messagingReplyJob("run-2"));
+
+    expect(addJob).toHaveBeenCalledTimes(1);
+    await publisher.close();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   type KeyedJob = { attempts: number; maxAttempts: number; runAt: Date; lockedAt?: Date };
 
   // graphile-worker add_job: unsafe_dedupe on conflict bumps revision only.
@@ -750,6 +768,26 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
     expect(second.runner.stop).toHaveBeenCalled();
   });
 
+  it("reports an initial database outage until the embedded queue connects", async () => {
+    const outage = new DatabaseOutage();
+    const ready = deferred<void>();
+    const next = mockRunner();
+    run.mockRejectedValueOnce(tooMany).mockResolvedValueOnce(next.runner);
+    const host = new GraphileJobWorkerHost({} as Pool, {
+      embedded: true,
+      sleep: () => ready.promise,
+      outage,
+    });
+    await host.start(handlers());
+    expect(host.jobsDownSince()).toBeDefined();
+    expect(outage.unavailable).toBe(true);
+    ready.resolve();
+    await vi.waitFor(() => expect(host.jobsDownSince()).toBeUndefined());
+    expect(outage.unavailable).toBe(false);
+    await host.stop();
+    expect(next.runner.stop).toHaveBeenCalledOnce();
+  });
+
   it("backs off then restarts when job writes stop the runner on a pool checkout timeout", async () => {
     const first = mockRunner();
     const second = mockRunner();
@@ -791,6 +829,17 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
 
     await host.stop();
     expect(recovered.runner.stop).toHaveBeenCalled();
+  });
+
+  it("keeps a fatal embedded runner failure local and reports the queue down", async () => {
+    const first = mockRunner();
+    run.mockResolvedValueOnce(first.runner);
+    const host = new GraphileJobWorkerHost({} as Pool, { embedded: true });
+    await host.start(handlers());
+    first.rejectLife(new Error("runner exploded"));
+    await vi.waitFor(() => expect(host.jobsDownSince()).toBeDefined());
+    await host.stop();
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it("leaves a runner failure that is not the database to the process, without restarting", async () => {

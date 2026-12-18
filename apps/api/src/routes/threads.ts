@@ -6,15 +6,15 @@ import {
   nativeCalendarDeviceDigest,
   pendingNativeCalendar,
   settleCallRequest,
+  stopThreadRuns,
   wakeRun,
 } from "@rakazo/adapters";
 import type { Actor, CardAnswer } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY, sendHasContent } from "@rakazo/contracts";
+import { FIRST_BOT_SPAWN_KEY, MAC_DEVICE_PREFIX, sendHasContent } from "@rakazo/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
   callClientNonce,
-  expandSkillReferencesInPrompt,
   QUEUE_HOLDING_RUN_STATUSES,
   resolveAskChoice,
 } from "@rakazo/core";
@@ -23,12 +23,15 @@ import {
   AnswerTooLongError,
   answerToolQuestion,
   appendEventInTransaction,
+  assertEditableBotInSpace,
+  canViewBot,
   createExternalConversationRepos,
   createThreadMessageInTransaction,
   IsolationError,
   isUniqueViolation,
   loadMessageAuthor,
   lockSpaceGroup,
+  runAsTenant,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
@@ -39,6 +42,7 @@ import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed, teachingHoldsChat } from "../bots/taught-skills.js";
 import {
   createRoutineTestRun,
+  manualRoutineInstructions,
   routineTestRunNonce,
   routineTestTarget,
 } from "../routines/routines.js";
@@ -47,6 +51,7 @@ import { assertShownThread } from "../threads/chat-moved.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
+  canReadThreadBlocks,
   createThreadRunClassifier,
   loadMessagePage,
   loadWaitingAskMessages,
@@ -65,7 +70,6 @@ import { retryThreadRun } from "../threads/thread-retry.js";
 import type { UserSendInput } from "../threads/thread-send.js";
 import { sendAsUser } from "../threads/thread-send.js";
 import { threadSnapshot } from "../threads/thread-snapshot.js";
-import { stopThreadRuns } from "../threads/thread-stop.js";
 import { takeoverReleaser } from "../threads/thread-takeover.js";
 import type { ThreadTarget } from "../threads/thread-target.js";
 import { resolveThreadTarget, threadHead } from "../threads/thread-target.js";
@@ -88,10 +92,15 @@ export function callMarkerClientNonce(callId: string): string {
 /** A send with routines that already has runs saved under its nonce. */
 class SavedSubmission extends Error {}
 
-function calendarDevice(
-  { actor, nativeSessionId }: { actor: Actor; nativeSessionId?: string },
-  key: string,
-) {
+type DeviceContext = { nativeSessionId?: string; desktopDevice?: boolean };
+function originatingSession(context: DeviceContext, key?: string) {
+  return key && key.startsWith(MAC_DEVICE_PREFIX) === Boolean(context.desktopDevice)
+    ? context.nativeSessionId
+    : undefined;
+}
+function calendarDevice(context: DeviceContext & { actor: Actor }, key: string) {
+  const { actor } = context;
+  const nativeSessionId = originatingSession(context, key);
   return nativeSessionId
     ? {
         spaceId: actor.spaceId,
@@ -122,7 +131,11 @@ export function threadsRoutes(ctx: RouterContext) {
   ) => {
     const trimmedText = "text" in input ? input.text?.trim().toLowerCase() : undefined;
     const waitingIntroRun =
-      deps.analytics && "botId" in input && input.botId && trimmedText !== "stop"
+      deps.analytics &&
+      !input.meetingTranscript &&
+      "botId" in input &&
+      input.botId &&
+      trimmedText !== "stop"
         ? await bestEffort(
             "check first-bot intro run before send",
             deps.prisma.run.findFirst({
@@ -263,17 +276,28 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,
         });
-        return exportChat(deps.prisma, context.actor.spaceId, target);
+        return exportChat(deps.prisma, context.actor.spaceId, target, context.signal);
       }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const classifyRun = createThreadRunClassifier(deps.prisma);
+        const baseStillAuthorized = context.stillAuthorized;
+        const stillAuthorized =
+          target.kind === "bot"
+            ? async () => {
+                if (baseStillAuthorized && !(await baseStillAuthorized())) return false;
+                return runAsTenant(context.actor, () =>
+                  canViewBot(deps.prisma, context.actor, target.botId),
+                );
+              }
+            : baseStillAuthorized;
         // Filter before the event becomes a frame. A dropped peer or background event still
         // re-checks the session, and it must not restart the silence window.
         const events = withHeartbeats(
-          context,
+          { ...context, stillAuthorized },
           (signal) => deps.events.follow(target.threadId, input.cursor, signal),
           async (event) => {
+            if (!canReadThreadBlocks(event.payload.blocks, context.actor.userId)) return false;
             switch (await classifyRun(event.runId)) {
               case "peer":
                 return shouldForwardPeerThreadEvent(event);
@@ -303,7 +327,12 @@ export function threadsRoutes(ctx: RouterContext) {
         }
       }),
       send: authed.threads.send.handler(({ context, input }) =>
-        send(context.actor, input, undefined, context.nativeSessionId),
+        send(
+          context.actor,
+          input,
+          undefined,
+          originatingSession(context, input.nativeCalendarDeviceKey),
+        ),
       ),
       nativeCalendarPending: authed.threads.nativeCalendarPending.handler(({ context, input }) => {
         const device = calendarDevice(context, input.deviceKey);
@@ -332,14 +361,16 @@ export function threadsRoutes(ctx: RouterContext) {
           ),
         );
         const skillRecords = await agentSkills.listWithContent(actor);
-        const routines = targets.map((target) => ({
-          target,
-          prompt: expandSkillReferencesInPrompt(target.routine.prompt, skillRecords),
-          nonce: routineTestRunNonce(
-            actor,
-            `routine-mention:${input.clientNonce}:${target.routine.id}`,
-          ),
-        }));
+        const routines = await Promise.all(
+          targets.map(async (target) => ({
+            target,
+            instructions: await manualRoutineInstructions(deps.prisma, actor, target, skillRecords),
+            nonce: routineTestRunNonce(
+              actor,
+              `routine-mention:${input.clientNonce}:${target.routine.id}`,
+            ),
+          })),
+        );
         const nonces = routines.map((routine) => routine.nonce);
         const savedRuns = (db: Pick<Prisma.TransactionClient, "run">) =>
           db.run.findMany({
@@ -354,7 +385,13 @@ export function threadsRoutes(ctx: RouterContext) {
           const runs = [];
           for (const routine of routines) {
             runs.push(
-              await createRoutineTestRun(tx, actor, routine.target, routine.prompt, routine.nonce),
+              await createRoutineTestRun(
+                tx,
+                actor,
+                routine.target,
+                routine.instructions,
+                routine.nonce,
+              ),
             );
           }
           return runs;
@@ -363,7 +400,12 @@ export function threadsRoutes(ctx: RouterContext) {
         try {
           if (sendHasContent(input)) {
             // A saved message for this nonce is replayed before any of this runs.
-            sent = await send(actor, input, startRoutines, context.nativeSessionId);
+            sent = await send(
+              actor,
+              input,
+              startRoutines,
+              originatingSession(context, input.nativeCalendarDeviceKey),
+            );
           } else {
             // Only the routines: they all commit or none does.
             const started = await withTransactionRetry(() =>
@@ -436,6 +478,10 @@ export function threadsRoutes(ctx: RouterContext) {
           target.kind === "bot" && target.bot.thread?.memberUserId
             ? target.bot.thread.memberUserId
             : undefined;
+        // Clearing a shared bot thread erases history for everyone; require edit permission.
+        if (target.kind === "bot" && !memberUserId) {
+          await assertEditableBotInSpace(deps.prisma, context.actor, target.botId);
+        }
         const { cancelledRunIds, historyCompactionGeneration, removedStorageKeys } =
           await deps.events.clearThread({
             spaceId: context.actor.spaceId,
@@ -769,10 +815,10 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       markRead: authed.threads.markRead.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const unreadAfterSeq = await markThreadRead(deps.prisma, context.actor, target, {
+        const read = await markThreadRead(deps.prisma, context.actor, target, {
           displayedSeq: input.displayedSeq,
         });
-        return { ok: true as const, unreadAfterSeq };
+        return { ok: true as const, ...read };
       }),
       markUnread: authed.threads.markUnread.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);

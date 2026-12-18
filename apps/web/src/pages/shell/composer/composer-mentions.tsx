@@ -4,7 +4,7 @@ import { composerMentionSegments, mentionChipKey } from "@rakazo/core";
 import { BotAvatar, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { Clock, Puzzle, X } from "lucide-react";
 import type { ComponentProps, ReactNode, Ref } from "react";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { FALLBACK_BOT_COLOR } from "../chat/chat-shared";
 
 export function slashActionLabel(id: SlashActionId) {
@@ -18,18 +18,49 @@ export function slashActionLabel(id: SlashActionId) {
   }
 }
 
+function ConnectorMentionIcon({
+  logo,
+  size,
+  className,
+}: {
+  logo?: string | null;
+  size: number;
+  className: string;
+}) {
+  const [failedLogo, setFailedLogo] = useState<string | null>(null);
+  if (logo && failedLogo !== logo) {
+    return (
+      <img
+        src={logo}
+        alt=""
+        onError={() => setFailedLogo(logo)}
+        className={`${className} shrink-0 rounded-sm bg-favicon-plate object-contain p-0.5`}
+      />
+    );
+  }
+  return <Puzzle size={size} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />;
+}
+
 export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
   if (mention.kind === "routine") {
-    return <Clock size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />;
+    return (
+      <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">
+        <Clock size={16} strokeWidth={1.7} />
+      </span>
+    );
   }
   if (mention.kind === "connector") {
-    return <Puzzle size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />;
+    return (
+      <span className="grid size-5 shrink-0 place-items-center">
+        <ConnectorMentionIcon logo={mention.logo} size={16} className="size-5" />
+      </span>
+    );
   }
   if (mention.kind === "group") {
     return (
       <span
         // off-scale: glyph must fit the small icon dot
-        className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent text-[9px] text-foreground/75"
+        className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[10px] font-medium text-foreground/75"
       >
         G
       </span>
@@ -39,7 +70,7 @@ export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
     return (
       <span
         // off-scale: glyph must fit the small icon dot
-        className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent text-[9px] text-foreground/75"
+        className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[10px] font-medium text-foreground/75"
       >
         @
       </span>
@@ -50,7 +81,7 @@ export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
       avatarSet={mention.avatarSet}
       color={mention.color ?? FALLBACK_BOT_COLOR}
       identity={mention.id}
-      size={16}
+      size={20}
     />
   );
 }
@@ -60,7 +91,7 @@ function MentionCardIcon({ mention }: { mention: ComposerMention }) {
     return <Clock size={12} strokeWidth={1.7} className="text-muted-foreground/70" />;
   }
   if (mention.kind === "connector") {
-    return <Puzzle size={12} strokeWidth={1.7} className="text-muted-foreground/70" />;
+    return <ConnectorMentionIcon logo={mention.logo} size={12} className="size-3" />;
   }
   if (mention.kind === "group" || mention.kind === "everyone") {
     return (

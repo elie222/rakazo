@@ -16,8 +16,9 @@ the sign-in screen and enter its address. For a server on your local network, fo
 [Connecting a phone on the same network](./self-host-clients.md#connecting-a-phone-on-the-same-network);
 over Tailscale, follow [Connecting a phone over Tailscale](./self-host-clients.md#connecting-a-phone-over-tailscale).
 To connect to the desktop app's **This computer** server, turn on **Phone access** in desktop
-**Settings → Computers** and scan the QR code or paste the pairing link under
-**Use a custom server → Pair with computer**; see
+**Settings → Computers & phones** and scan the QR code or paste the pairing link under
+**Pair with computer** on the sign-in screen. If a custom server is already selected, tap its
+address on sign-in and choose **Pair with computer** on the **Server** screen. See
 [Desktop "This computer" servers](./self-host-clients.md#desktop-this-computer-servers).
 
 Custom servers you switch to or away from are listed on that screen (the five most recent are kept,
@@ -74,6 +75,33 @@ On iPhone, Rakazo adds actions to Shortcuts, Siri and the Action button:
 
 On Apple Watch, you can speak to a bot from any chat, and the **Talk to Bot** shortcut can be
 assigned to the Action button on Apple Watch Ultra.
+
+## Apple Watch
+
+With a [live voice provider](./voice-and-calls.md#set-up-a-voice-provider) connected, the waveform in
+a bot's chat starts a live call from the watch. So do **Talk to Bot** and a bot on the watch face.
+Without one, and for bots outside the Space the iPhone has open, they record a message. **Open App**
+on the watch face shows your chats.
+
+The call goes straight from the watch to your server, so it also works without the iPhone nearby,
+and goes on with your wrist down. Interrupt the bot by speaking, or tap the screen while it talks.
+
+If the bot needs your approval, the call says so. The request also appears on the watch while the
+iPhone is in reach.
+
+### What the watch keeps
+
+Your sign-in stays on the iPhone. For calls without it, the watch keeps in its own Keychain:
+
+- a key that only opens live calls, in the Space the iPhone has open. It lasts up to 30 days and no
+  longer than the iPhone's sign-in, and the iPhone renews it.
+- the [custom headers](./self-host-clients.md#connect-mobile-clients) you set for your server, if
+  any, since an access proxy would turn the watch away without them. They are sent to that server
+  only.
+
+The server refuses the key as soon as the iPhone's sign-in ends or you lose access to the Space. If
+you only switch to another Space or server on the iPhone, the watch can still call bots in the
+previous one until it next hears from the iPhone, which removes the key and the headers.
 
 ## Share to a bot
 

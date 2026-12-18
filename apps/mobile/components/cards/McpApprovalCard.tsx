@@ -1,21 +1,22 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
+import { mcpAppLogo, mcpPresetLogo, mcpPresetSite } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ViewProps } from "react-native";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
+import { useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
+import { PluginIcon } from "../integrations/plugin-icon";
 import { NativeActionButton } from "../native/native-action-button";
 import { ThreadCard } from "./ThreadCard";
 
 const styles = StyleSheet.create({
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  badge: { alignItems: "center", borderRadius: 8, height: 28, justifyContent: "center", width: 28 },
-  badgeText: { fontSize: 12, fontWeight: "600" },
   description: { ...typeScale.secondary, opacity: 0.75 },
   header: { alignItems: "center", flexDirection: "row", gap: 12 },
   headline: { flex: 1, gap: 2 },
@@ -42,13 +43,33 @@ export function McpApprovalCard({
   const readOnly = useThreadReadOnly();
   const tokens = useMobileTokens();
   const [localStatus, setLocalStatus] = useState<"pending" | "connected" | "dismissed">("pending");
+  const signIn = useRef<AbortController | null>(null);
+  const card = threadId && messageId ? { botId, threadId, messageId } : undefined;
   const answer = useSave({
-    save: async (action: "approve" | "dismiss", send) => {
+    save: async (action: "approve" | "dismiss", send): Promise<typeof localStatus> => {
       const input = { botId, serverId: block.serverId, threadId, messageId };
-      if (action === "approve") await send("mcp/assignments/approve", input);
-      else await send("mcp/assignments/dismiss", input);
+      if (action === "dismiss") {
+        await send("mcp/assignments/dismiss", input);
+        return "dismissed";
+      }
+      if (block.needsOAuth) {
+        if (!card) return "pending";
+        const controller = new AbortController();
+        signIn.current = controller;
+        const result = await signInToMcpServer(
+          send,
+          block.serverId,
+          block.endpoint ?? undefined,
+          controller.signal,
+          undefined,
+          card,
+        );
+        if (controller.signal.aborted || result === "cancelled") return "pending";
+      }
+      await send("mcp/assignments/approve", input);
+      return "connected";
     },
-    onSaved: (_, action) => setLocalStatus(action === "approve" ? "connected" : "dismissed"),
+    onSaved: setLocalStatus,
     onFailed: (reason, action) =>
       Alert.alert(
         action === "approve" ? t`Could not approve this server` : t`Could not complete action`,
@@ -60,6 +81,7 @@ export function McpApprovalCard({
     setLocalStatus((current) =>
       current === "connected" || current === "dismissed" ? "pending" : current,
     );
+    return () => signIn.current?.abort();
   }, [block.status]);
   const status = block.status && block.status !== "pending" ? block.status : localStatus;
   const summary = block.endpoint ?? `stdio (${block.transport})`;
@@ -71,9 +93,12 @@ export function McpApprovalCard({
   return (
     <ThreadCard gap={8} accessibilityLabel={t`Connect MCP server ${ph({ name: block.name })}`}>
       <View style={styles.header}>
-        <View style={[styles.badge, { backgroundColor: native.fillPressed }]}>
-          <Text style={[styles.badgeText, { color: tokens.foreground }]}>M</Text>
-        </View>
+        <PluginIcon
+          name={block.name}
+          logo={mcpAppLogo(block.endpoint ?? null) ?? mcpPresetLogo(block.endpoint) ?? null}
+          site={mcpPresetSite(block.endpoint) ?? block.endpoint}
+          size={40}
+        />
         <View style={styles.headline}>
           <Text
             accessibilityActions={accessibilityActions}
@@ -102,18 +127,16 @@ export function McpApprovalCard({
         <>
           <Text style={[styles.description, { color: tokens.foreground }]}>
             {block.needsOAuth
-              ? t`Finish MCP authorization in the web app.`
+              ? t`Sign in to let this bot use the server’s tools.`
               : t`Approve this server to let your agent use its tools.`}
           </Text>
           <View style={styles.actions}>
-            {!block.needsOAuth ? (
-              <NativeActionButton
-                label={t`Approve`}
-                fill={false}
-                disabled={answer.pending}
-                onPress={() => submit("approve")}
-              />
-            ) : null}
+            <NativeActionButton
+              label={block.needsOAuth ? t`Authorize` : t`Approve`}
+              fill={false}
+              disabled={answer.pending || (block.needsOAuth && !card)}
+              onPress={() => submit("approve")}
+            />
             <NativeActionButton
               label={t`Not now`}
               prominence="secondary"

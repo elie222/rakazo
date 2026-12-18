@@ -32,6 +32,11 @@ export const ROSTER_PROCEDURES: Record<string, RosterScope> = {
   "bots.duplicate": actorSpace,
   "bots.reorder": actorSpace,
   "bots.update": actorSpace,
+  "bots.distribute": (actor, input) => ({
+    spaceIds: [actor.spaceId],
+    userIds: ids(field(input, "userId")),
+  }),
+  "bots.setAccess": actorSpace,
   "bots.restoreInstructions": actorSpace,
   "bots.setComputer": actorSpace,
   "bots.archive": actorSpace,

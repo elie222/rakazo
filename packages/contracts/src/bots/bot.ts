@@ -28,6 +28,65 @@ export const AgentSecretInputSchema = z.object({
   value: z.string().min(1).max(16_384),
 });
 
+const BotAccessSchema = z.enum(["space", "selected"]);
+export type BotAccess = z.infer<typeof BotAccessSchema>;
+
+const BotMemberRoleSchema = z.enum(["editor", "user"]);
+export type BotMemberRole = z.infer<typeof BotMemberRoleSchema>;
+
+const BotRestrictReasonSchema = z.enum(["in_group_chat", "team_computer"]);
+export type BotRestrictReason = z.infer<typeof BotRestrictReasonSchema>;
+
+const BotAccessPersonSchema = z.object({
+  userId: Id,
+  name: z.string(),
+  email: z.string(),
+  image: z.string().nullable().optional(),
+});
+
+const BotAccessMemberSchema = BotAccessPersonSchema.extend({
+  role: BotMemberRoleSchema,
+});
+
+const BotAccessOwnerSchema = BotAccessPersonSchema.extend({
+  isBotOwner: z.boolean(),
+  isSpaceOwner: z.boolean(),
+});
+
+export const BotAccessDetailsSchema = z.object({
+  botId: Id,
+  access: BotAccessSchema,
+  spaceRole: BotMemberRoleSchema,
+  members: z.array(BotAccessMemberSchema),
+  owners: z.array(BotAccessOwnerSchema),
+  spaceMembers: z.array(BotAccessPersonSchema),
+  organizationSharing: z
+    .object({
+      spaceName: z.string(),
+      people: z.array(BotAccessPersonSchema),
+    })
+    .optional(),
+  canRestrictReason: BotRestrictReasonSchema.nullable(),
+  updatedAt: z.string(),
+});
+export type BotAccessDetails = z.infer<typeof BotAccessDetailsSchema>;
+
+export const SetBotAccessInput = z.object({
+  botId: Id,
+  access: BotAccessSchema,
+  spaceRole: BotMemberRoleSchema.optional(),
+  members: z
+    .array(
+      z.object({
+        userId: Id,
+        role: BotMemberRoleSchema,
+      }),
+    )
+    .optional(),
+  expectedUpdatedAt: z.string().optional(),
+});
+export type SetBotAccessInput = z.infer<typeof SetBotAccessInput>;
+
 export const InstructionVersionSchema = z.object({
   id: Id,
   instructions: z.string(),
@@ -82,8 +141,14 @@ export const BotSchema = z.object({
   fleetManagement: z.boolean().default(true),
   replyMode: ReplyModeSchema.default("chat"),
   conversationMode: ConversationModeSchema.default("shared"),
+  /** "space": every Space member can reach the bot. "selected": bot owner, Space owners, and bot_members. */
+  access: BotAccessSchema.optional(),
   /** The viewer may switch conversationMode: the bot's creator or a Space owner. */
   canChangeConversationMode: z.boolean().optional(),
+  /** The viewer may edit bot settings, tools, secrets, computer, and routines. */
+  canEdit: z.boolean().optional(),
+  /** The viewer may manage sharing, archive, or delete the bot (bot owner or Space owner). */
+  canManageAccess: z.boolean().optional(),
   disabledBuiltinTools: z.array(z.string()).default([]),
   webhookConfigured: z.boolean(),
   /** Present when created with an idempotency key (e.g. onboarding:first). */
@@ -143,6 +208,8 @@ export const BOT_NAME_MAX_LENGTH = 80;
 export const BOT_DESCRIPTION_MAX_LENGTH = 4000;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 20000;
 
+export const AVATAR_DESIGNER_PREFIX = "avatar-designer:";
+
 export const CreateBotInput = z.object({
   /** Optional reserved identity so a creation preview uses the final bot seed. */
   id: z
@@ -163,7 +230,13 @@ export const CreateBotInput = z.object({
   /** Unset follows the deployment's default computer. */
   computerMode: ComputerModeSchema.optional(),
   /** Idempotency key within a space (unique with spaceId). */
-  spawnKey: z.string().trim().min(1).max(120).optional(),
+  spawnKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .refine((key) => !key.startsWith(AVATAR_DESIGNER_PREFIX))
+    .optional(),
   conversationMode: ConversationModeSchema.optional(),
 });
 export type CreateBotInput = z.infer<typeof CreateBotInput>;

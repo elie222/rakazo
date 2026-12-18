@@ -24,6 +24,8 @@ export interface WebSearchHit {
   title: string;
   url: string;
   snippet: string;
+  /** Publication day (`YYYY-MM-DD`), when the provider gives one. */
+  published?: string;
 }
 
 export interface WebFetchRequest {
@@ -266,6 +268,7 @@ export type PageBrowserResult = Partial<BrowserSnapshotResult & BrowserActResult
   ok: boolean;
   /** Internal browser helper diagnostics, validated before logging. */
   browserHealth?: unknown;
+  browserCrash?: unknown;
   /** A purchase check: the page's host, and what the purchase is as the page shows it. */
   site?: string;
   purchase?: unknown;
