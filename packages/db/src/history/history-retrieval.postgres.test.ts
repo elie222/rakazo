@@ -39,7 +39,7 @@ postgres("history retrieval (PostgreSQL)", () => {
       CREATE TEMP TABLE space_members (id text PRIMARY KEY, "spaceId" text, "userId" text, role text, UNIQUE ("spaceId", "userId"));
       CREATE TEMP TABLE bot_members ("botId" text, "spaceId" text, "userId" text);
       CREATE TEMP TABLE threads (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text,
-        "memberBotId" text, "memberUserId" text);
+        "memberBotId" text, "memberUserId" text, "devTaskBotId" text);
       CREATE TEMP TABLE chat_groups (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
       CREATE TEMP TABLE chat_group_members ("groupId" text, "botId" text);
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text, "runId" text,

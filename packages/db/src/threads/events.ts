@@ -171,6 +171,8 @@ export interface ClearThreadInput {
   groupId?: string;
   /** The member whose private chat with the bot this is; only they clear it. */
   memberUserId?: string;
+  /** Development task thread owned by memberUserId via devTaskBotId. */
+  devTask?: boolean;
 }
 
 export interface ClearThreadResult {
@@ -323,6 +325,14 @@ export function createThreadEvents(
   };
 }
 
+/** Matches the exact thread owner column so clearing a dev task or private chat never hits another thread. */
+function clearThreadOwnerWhere(input: ClearThreadInput) {
+  if (input.groupId) return { groupId: input.groupId };
+  if (input.devTask) return { devTaskBotId: input.botId, memberUserId: input.memberUserId ?? "" };
+  if (input.memberUserId) return { memberBotId: input.botId, memberUserId: input.memberUserId };
+  return { botId: input.botId };
+}
+
 export async function clearThread(
   prisma: PrismaClient,
   input: ClearThreadInput,
@@ -340,11 +350,7 @@ export async function clearThread(
       where: {
         id: input.threadId,
         spaceId: input.spaceId,
-        ...(input.groupId
-          ? { groupId: input.groupId }
-          : input.memberUserId
-            ? { memberBotId: input.botId, memberUserId: input.memberUserId }
-            : { botId: input.botId }),
+        ...clearThreadOwnerWhere(input),
       },
       // Takes the thread's row lock, as every message writer does; nothing in it changes.
       data: { nextMessageSeq: { increment: 0 } },
@@ -376,7 +382,9 @@ export async function clearThread(
               },
             },
           },
-          ...(!input.groupId ? [{ helperBotId: input.botId, runs: { none: {} } }] : []),
+          ...(!input.groupId && !input.devTask
+            ? [{ helperBotId: input.botId, runs: { none: {} } }]
+            : []),
         ],
       },
       select: { id: true },
@@ -405,30 +413,22 @@ export async function clearThread(
       where: { id: { in: helperThreadIds }, historyCompactionSummary: { not: null } },
       data: { historyCompactionSummary: null, historyCompactionGeneration: { increment: 1 } },
     });
-    if (thread.nextMessageSeq > 0) {
-      // nextMessageSeq is not reset, so mark every deleted message as already compacted.
-      // Leaving the cursor behind would let compaction re-summarize deleted history (or, reset
-      // to null, immediately re-fire on the fresh conversation).
-      await tx.thread.update({
-        where: { id: input.threadId },
-        data: {
-          historyCompactedUpToSeq: thread.nextMessageSeq - 1,
-          historyCompactionSummary: null,
-          historyCompactionGeneration: { increment: 1 },
-        },
-      });
-    } else {
-      await tx.thread.update({
-        where: { id: input.threadId },
-        data: {
-          historyCompactionSummary: null,
-          historyCompactionGeneration: { increment: 1 },
-        },
-      });
-    }
+    // nextMessageSeq is not reset, so mark every deleted message as already compacted.
+    // Leaving the cursor behind would let compaction re-summarize deleted history (or, reset
+    // to null, immediately re-fire on the fresh conversation).
+    await tx.thread.update({
+      where: { id: input.threadId },
+      data: {
+        ...(thread.nextMessageSeq > 0
+          ? { historyCompactedUpToSeq: thread.nextMessageSeq - 1 }
+          : {}),
+        historyCompactionSummary: null,
+        historyCompactionGeneration: { increment: 1 },
+      },
+    });
     if (input.groupId) {
       await tx.chatGroup.update({ where: { id: input.groupId }, data: { updatedAt: now } });
-    } else {
+    } else if (!input.devTask) {
       await tx.bot.update({
         where: { id: input.botId, spaceId: input.spaceId },
         data: { updatedAt: now },
@@ -450,7 +450,7 @@ export async function clearThread(
   await notifyRealtime(realtime, committed.event.threadId, committed.event.seq);
   if (committed.cancelledRunIds.length > 0)
     await publishSpaceChange(realtime, input.spaceId, "runs");
-  if (!input.groupId && committed.userId)
+  if (!input.groupId && !input.devTask && committed.userId)
     await realtime?.publish(`incoming-calls:${committed.userId}`, "").catch(() => undefined);
   return {
     event: mapProductEvent(committed.event),
