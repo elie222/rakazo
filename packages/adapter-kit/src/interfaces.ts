@@ -45,6 +45,7 @@ import type {
   ScreenRequest,
   ScreenSession,
   SnapshotRef,
+  StorageCap,
   StreamedPortableFile,
   TerminalRequest,
   UnreferencedMachine,
@@ -206,6 +207,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   isStopped?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
   /** True only when this computer currently mounts the server's home directory. */
   hasMountedHome?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
+  /** Undefined when this computer has no cap of its own. */
+  storageCap?(computer: ComputerRef, context: AdapterContext): Promise<StorageCap | undefined>;
   /** Perform idempotent provider setup after the lifecycle has captured the reference. */
   prepare(computer: ComputerRef, context: AdapterContext): Promise<void>;
   execute(

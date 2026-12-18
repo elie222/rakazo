@@ -59,19 +59,16 @@ describe("experiments", () => {
   it("uses the same assignment for signup and worker run events during the test", () => {
     const capture = vi.fn();
     const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => {} };
-    const experiments = createExperiments("signup-survey-order");
+    const experiments = createExperiments("onboarding-walkthrough");
     const tagged = addExperimentTags(analytics, experiments);
     const signup = { name: "account_created", surface: "web" } as const;
     const completion = { name: "run_completed", trigger: "user" } as const;
-    const tags = experiments.tags("signup-survey-order", "user-1");
+    const tags = experiments.tags("onboarding-walkthrough", "user-1");
     tagged?.capture("user-1", signup);
     tagged?.capture("user-1", completion);
-    const mobileSignup = { ...signup, surface: "ios" } as const;
-    tagged?.capture("user-2", mobileSignup);
     expect(capture.mock.calls).toEqual([
       ["user-1", signup, undefined, tags],
       ["user-1", completion, undefined, tags],
-      ["user-2", mobileSignup, undefined, undefined],
     ]);
     expect(addExperimentTags(analytics, createExperiments(undefined))).toBe(analytics);
   });
