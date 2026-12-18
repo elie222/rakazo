@@ -657,7 +657,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
           if (listed.kind === "openai_compatible" && deps.modelThinkingCheck) {
             const checkedModels = await deps.modelThinkingCheck(
               listed,
-              previousPlaintext ? parseModelSecret(previousPlaintext) : undefined,
+              readablePreviousSecret(previousPlaintext),
               usableModelId(input.modelId) ?? undefined,
               {
                 fetch: deps.modelConnectionFetch,
@@ -786,4 +786,14 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
     );
   };
   return { verifyModelConnection, connectModelCredential };
+}
+
+/** A malformed previous secret counts as absent, so a save can still repair the connection. */
+function readablePreviousSecret(plaintext: string | undefined) {
+  if (!plaintext) return undefined;
+  try {
+    return parseModelSecret(plaintext);
+  } catch {
+    return undefined;
+  }
 }

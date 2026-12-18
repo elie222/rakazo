@@ -15,7 +15,7 @@ const SAVE_BUDGET_MS = 90_000;
 /** A cold local server loads the model on the first request, so each step gets a generous wait. */
 const STEP_TIMEOUT_MS = 30_000;
 
-/** Enough for a first event; the request stops there. */
+/** Enough for first content; the request stops there. */
 const STEP_MAX_TOKENS = 64;
 
 /** No tools: a tool call first would say nothing about thinking. */
@@ -35,7 +35,7 @@ type ThinkingProbeModel = Pick<
 /**
  * Find out whether a compatible Chat Completions model thinks, and which request field turns
  * its thinking off: standard `reasoning_effort`, a top-level `enable_thinking`, or the chat
- * template's `enable_thinking`. Each step is one tiny request that stops at the first event.
+ * template's `enable_thinking`. Each step is one tiny request that stops at the first content.
  * A step the server refuses (Halogen refuses the effort `none`) counts as not working.
  * Undefined when a step got no answer, so the model keeps what it had.
  */
@@ -87,9 +87,11 @@ async function step(
     }),
   );
   for await (const event of stream) {
-    if (event.type === "thinking_start" || event.type === "text_start") {
+    // Content, not the start of a block: a template can wrap its answer in an empty thought.
+    const thought = event.type === "thinking_delta" && event.delta.trim() !== "";
+    if (thought || (event.type === "text_delta" && event.delta.trim() !== "")) {
       answered.abort();
-      return event.type === "thinking_start" ? "thinks" : "plain";
+      return thought ? "thinks" : "plain";
     }
     if (event.type === "error") break;
   }

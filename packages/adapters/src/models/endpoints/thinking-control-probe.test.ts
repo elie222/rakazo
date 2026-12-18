@@ -39,6 +39,21 @@ describe("detectThinkingControl", () => {
     });
   });
 
+  it("reads an empty thought around the answer as no thinking", async () => {
+    const emptyThought = vi.fn<typeof fetch>(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as Body;
+      return stream(
+        body.enable_thinking === false
+          ? { content: "<think>\n\n</think>OK" }
+          : { reasoning_content: "Hmm." },
+      );
+    });
+    await expect(detectThinkingControl(model, { fetch: emptyThought })).resolves.toEqual({
+      reasoning: true,
+      thinkingControl: "enable-thinking",
+    });
+  });
+
   it("moves past a server that refuses the effort none", async () => {
     const fetch = server(
       (body) => body.enable_thinking === false,
