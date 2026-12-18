@@ -151,14 +151,14 @@ describe("expireStuckRun", () => {
     expect(client.message.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         role: "system",
-        clientNonce: "stuck-expired:run-1",
+        runId: undefined,
         blocks: [{ kind: "meta", text: stuckWorkStatusMessage("queued") }],
       }),
     });
     expect(client.snapshot().messages).toEqual([
       expect.objectContaining({
         role: "system",
-        clientNonce: "stuck-expired:run-1",
+        runId: undefined,
         blocks: [{ kind: "meta", text: stuckWorkStatusMessage("queued") }],
       }),
     ]);

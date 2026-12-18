@@ -74,6 +74,7 @@ vi.mock("react-native", async () => {
       );
     };
   return {
+    ActivityIndicator: () => createElement("span", { role: "progressbar" }),
     Alert: { alert: vi.fn() },
     I18nManager: { isRTL: false },
     Image: ({ source, onError }: { source: { uri: string }; onError?: () => void }) =>
@@ -196,6 +197,7 @@ vi.mock("../native/native-action-button", () => ({
 // Cards this file doesn't exercise; each has its own tests.
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("../integrations/plugin-icon", () => ({ PluginIcon: () => null }));
 vi.mock("../cards/PhoneCallCard", () => ({ PhoneCallCard: () => null }));
 vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
@@ -917,7 +919,7 @@ describe("thread cards", () => {
 
   it.each([false, true])(
     "keeps text passive when surface gestures are enabled: %s",
-    (doubleTapSurface) => {
+    (surfaceGestures) => {
       act(() =>
         root.render(
           <Bubble
@@ -927,12 +929,12 @@ describe("thread cards", () => {
             canAnswer={false}
             onAnswer={async () => undefined}
             actionProps={{}}
-            doubleTapSurface={doubleTapSurface}
+            surfaceGestures={surfaceGestures}
           />,
         ),
       );
       expect(container.textContent).toBe("Hello");
-      expect(container.querySelectorAll("button").length).toBe(doubleTapSurface ? 0 : 1);
+      expect(container.querySelectorAll("button").length).toBe(surfaceGestures ? 0 : 1);
     },
   );
 

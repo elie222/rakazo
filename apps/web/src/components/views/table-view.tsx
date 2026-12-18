@@ -78,7 +78,7 @@ export function CollectionTableView({
         </TableHeader>
         <TableBody>
           {records.map((record) => {
-            const title = collectionRecordTitle(fields, record);
+            const title = collectionRecordTitle(fields, record, t`Untitled`);
             return (
               <TableRow
                 key={record.id}
@@ -93,7 +93,7 @@ export function CollectionTableView({
                     key={field.id}
                     className="max-w-xs truncate px-4 py-2.5 text-muted-foreground"
                   >
-                    {formatFieldValue(field, record.values[field.id])}
+                    {formatFieldValue(field, record.values[field.id], t`Yes`, t`No`)}
                   </TableCell>
                 ))}
                 {hasDatedRecords ? (

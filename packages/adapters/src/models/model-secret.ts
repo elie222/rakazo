@@ -13,7 +13,7 @@ import {
   ModelContextLimitsSchema,
   ModelSettingsSchema,
   parseModelHeaders,
-  ThinkingLevelSchema,
+  parseThinkingLevels,
 } from "@rakazo/contracts";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import { listedDetails } from "./endpoints/listed-model-details.js";
@@ -61,7 +61,10 @@ export function keptModelSettings(secret: StoredModelSecret | undefined): KeptMo
   };
 }
 
-function modelLimits(value: Record<string, unknown>): StoredModelLimits {
+function modelLimits(value: {
+  cacheCapabilities?: unknown;
+  contextWindow?: unknown;
+}): StoredModelLimits {
   const cache = ModelContextLimitsSchema.shape.cacheCapabilities.safeParse(value.cacheCapabilities);
   const window = ModelContextLimitsSchema.shape.contextWindow.safeParse(value.contextWindow);
   return {
@@ -96,7 +99,6 @@ export type StoredModelSecret =
       headers?: Record<string, string>;
       apiKey?: string;
       reasoning?: boolean;
-      thinkingLevel?: ThinkingLevel | null;
       maxTokens?: number;
       contextWindow?: number;
       visionModelIds?: string[];
@@ -110,6 +112,8 @@ export type StoredModelSecret =
       kind: "cli";
       maxTokens?: number;
       enabledModelIds?: string[];
+      /** Thinking levels each offered model supports, as last probed from the CLI. */
+      modelThinkingLevels?: Record<string, ThinkingLevel[]>;
     } & StoredModelLimits &
       StoredModelSettings);
 
@@ -150,6 +154,17 @@ function parsedModelIds(value: unknown): string[] | undefined {
     : undefined;
 }
 
+function parsedModelThinkingLevels(value: unknown): Record<string, ThinkingLevel[]> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const result: Record<string, ThinkingLevel[]> = Object.create(null);
+  for (const [rawId, rawLevels] of Object.entries(value as Record<string, unknown>)) {
+    const id = rawId.trim();
+    if (!id || !Array.isArray(rawLevels)) continue;
+    result[id] = parseThinkingLevels(rawLevels);
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 export function parseModelSecret(plaintext: string): StoredModelSecret {
   const trimmed = plaintext.trim();
   if (!trimmed.startsWith("{")) return { kind: "api_key", key: plaintext };
@@ -170,8 +185,6 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
         : ModelApiProtocolSchema.parse(parsed.apiProtocol);
     const headers = parsed.headers === undefined ? undefined : parseModelHeaders(parsed.headers);
     const apiKey = typeof parsed.apiKey === "string" ? parsed.apiKey : undefined;
-    const parsedThinkingLevel = ThinkingLevelSchema.nullable().safeParse(parsed.thinkingLevel);
-    const thinkingLevel = parsedThinkingLevel.success ? parsedThinkingLevel.data : undefined;
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const contextWindow =
       typeof parsed.contextWindow === "number" &&
@@ -197,7 +210,6 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       ...(headers !== undefined ? { headers } : {}),
       ...(apiKey ? { apiKey } : {}),
       ...(typeof parsed.reasoning === "boolean" ? { reasoning: parsed.reasoning } : {}),
-      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(visionModelIds ? { visionModelIds } : {}),
@@ -233,10 +245,12 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
   if (parsed.kind === "cli") {
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
+    const modelThinkingLevels = parsedModelThinkingLevels(parsed.modelThinkingLevels);
     return {
       kind: "cli",
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds ? { enabledModelIds } : {}),
+      ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
       ...modelLimits(parsed),
       ...parsedModelSettings(parsed.models),
     };
@@ -289,18 +303,20 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     });
   }
   if (secret.kind === "cli") {
+    const modelThinkingLevels = parsedModelThinkingLevels(secret.modelThinkingLevels);
     return JSON.stringify({
       kind: "cli",
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
-      ...modelLimits(secret as unknown as Record<string, unknown>),
+      ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
+      ...modelLimits(secret),
       ...serializedModelSettings(secret),
     });
   }
   if (secret.kind === "openai_compatible") {
     return JSON.stringify({
       kind: "openai_compatible",
-      ...modelLimits(secret as unknown as Record<string, unknown>),
+      ...modelLimits(secret),
       baseUrl: secret.baseUrl,
       ...(secret.apiProtocol !== undefined
         ? { apiProtocol: ModelApiProtocolSchema.parse(secret.apiProtocol) }
@@ -308,7 +324,6 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       ...(secret.headers !== undefined ? { headers: parseModelHeaders(secret.headers) } : {}),
       ...(secret.apiKey ? { apiKey: secret.apiKey } : {}),
       ...(secret.reasoning !== undefined ? { reasoning: secret.reasoning } : {}),
-      ...(secret.thinkingLevel !== undefined ? { thinkingLevel: secret.thinkingLevel } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...(secret.contextWindow !== undefined ? { contextWindow: secret.contextWindow } : {}),
       ...(secret.visionModelIds !== undefined ? { visionModelIds: secret.visionModelIds } : {}),
@@ -343,7 +358,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     ...(secret.projectId ? { projectId: secret.projectId } : {}),
     ...(secret.region ? { region: secret.region } : {}),
     ...(secret.zeroDataRetention === true ? { zeroDataRetention: true } : {}),
-    ...modelLimits(secret as unknown as Record<string, unknown>),
+    ...modelLimits(secret),
     ...models,
   });
 }

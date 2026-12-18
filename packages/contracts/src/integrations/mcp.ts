@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { SpaceAvailabilitySchema } from "../account/space-availability.js";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "./connector-errors.js";
 
 export const McpTransportSchema = z.enum(["streamable_http", "sse", "stdio"]);
@@ -190,6 +190,8 @@ export const McpSourcePresetSchema = z.object({
   /** Endpoint filled in for the person to keep or change, when `url` is not fixed. */
   defaultUrl: z.string().url().optional(),
   urlPlaceholder: z.string().optional(),
+  /** Short non-obvious setup instruction shown in the connect form (e.g. OAuth permission choice). */
+  connectHint: z.string().optional(),
   /** The server signs the person in itself (OAuth), so no token is asked for. Otherwise
    * the preset connects with a bearer token. */
   signIn: z.boolean().optional(),
@@ -320,8 +322,9 @@ export const McpServerAccountInput = z.object({
   /** The account's own headers, e.g. its API key; the parent's are never copied. */
   headers: McpHeadersSchema.default({}),
   oauthClient: McpOAuthClientInput,
-  /** The parent address the form opened with; credentials are refused if the server moved. */
+  /** The parent address the form opened with; refuse to add an account if the server moved. */
   expectedEndpoint: z.string().url().optional(),
+  card: z.object({ threadId: Id, messageId: Id }).optional(),
   expectedTransport: z.enum(["streamable_http", "sse"]).optional(),
 });
 export type McpServerAccountInput = z.infer<typeof McpServerAccountInput>;
@@ -340,6 +343,10 @@ export const McpServerHealthSchema = z.object({
   checkedAt: z.string().nullable(),
 });
 export type McpServerHealth = z.infer<typeof McpServerHealthSchema>;
+
+export const McpToolNamesSchema = z.array(
+  z.string().min(1).max(200).refine(hasNoNulByte, NO_NUL_MESSAGE),
+);
 
 export const McpServerSchema = z.object({
   id: Id,
@@ -378,6 +385,7 @@ export const McpServerSchema = z.object({
   allBots: z.boolean().optional(),
   /** The organization owns it, so every member's agents in each of its Spaces can use it. */
   organization: z.boolean().optional(),
+  organizationTools: McpToolNamesSchema.nullable().optional(),
   /** The member can change or remove it: their own, or the organization's for its admins. */
   manageable: z.boolean().optional(),
   createdAt: z.string(),
@@ -417,7 +425,7 @@ export const BotMcpServerSchema = z.object({
   botId: Id,
   serverId: Id,
   allowAllTools: z.boolean(),
-  allowedTools: z.array(z.string().min(1).max(200)),
+  allowedTools: McpToolNamesSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
 });

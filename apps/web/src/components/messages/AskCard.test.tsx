@@ -558,6 +558,31 @@ it.each(["Allow in this space", "Allow for this chat"])(
   },
 );
 
+it("keeps code previews LTR before and after approval even when Arabic letters dominate", async () => {
+  const block: AskBlock = {
+    kind: "ask",
+    approvalEffectId: "effect-1",
+    text: "Run on your computer?",
+    detail: 'echo "هذه رسالة طويلة باللغة العربية"',
+    detailFormat: "code",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow in this space" },
+      { id: "deny", label: "Deny" },
+    ],
+  };
+  const direction = () =>
+    container.querySelector('[data-testid="ask-detail"]')?.getAttribute("dir");
+  await render(block);
+  const pending = direction();
+  await render({ ...block, status: "answered", answer: "allow" });
+  const trigger = container.querySelector<HTMLButtonElement>(
+    '[data-testid="settled-approval"] button',
+  );
+  await act(async () => trigger!.click());
+  expect([pending, direction()]).toEqual(["ltr", "ltr"]);
+});
+
 it("shows a question's detail as plain text above its options", async () => {
   await render({
     kind: "ask",
@@ -572,7 +597,32 @@ it("shows a question's detail as plain text above its options", async () => {
   });
   const detail = container.querySelector('[data-testid="ask-detail"]')!;
   expect(detail.textContent).toBe("To: ana@example.test\nSubject: Demo\n\nThe draft body.");
+  expect(detail.getAttribute("dir")).toBe("auto");
   expect(button("ASend it")).toBeDefined();
+});
+
+it("directs an Arabic-majority detail and choices by their majority script", async () => {
+  await render({
+    kind: "ask",
+    text: "أعمل إيه؟",
+    detail: "OTG لينك الليكدإن اللي بعته باسم مش RiwaQ والفورم طالب تحديداً",
+    detailFormat: "text",
+    status: "pending",
+    actions: [
+      { id: "choice-1", label: "OTG صفحة رواق - سيبه وجرّب من غير IG/X" },
+      { id: "choice-2", label: "Send it" },
+    ],
+  });
+  expect(container.querySelector('[data-testid="ask-detail"]')?.getAttribute("dir")).toBe("rtl");
+  const labels = [...document.querySelectorAll("span.flex-1")].map((item) => ({
+    text: item.textContent,
+    dir: item.getAttribute("dir"),
+  }));
+  expect(labels).toContainEqual({
+    text: "OTG صفحة رواق - سيبه وجرّب من غير IG/X",
+    dir: "rtl",
+  });
+  expect(labels).toContainEqual({ text: "Send it", dir: "auto" });
 });
 
 it("shows what a sign-in approval types besides the login, above its two answers", async () => {
@@ -1143,4 +1193,113 @@ it("leaves plain questions to the composer", async () => {
   expect(container.querySelector("input")).toBeNull();
   await render({ ...block, status: "answered", answer: "Paris" }, undefined, undefined, true);
   expect(container.textContent).not.toContain("Paris");
+});
+
+it("collapses a settled approval into a disclosure row and reveals its detail on click", async () => {
+  const block: AskBlock = {
+    kind: "ask",
+    approvalEffectId: "effect-1",
+    text: "Fetch github.com?",
+    detail: "https://github.com/pingdotgg/t3code",
+    site: "github.com",
+    status: "answered",
+    answer: "always",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "always", label: "Always allow github.com" },
+      { id: "deny", label: "Deny" },
+    ],
+  };
+  await render(block);
+  const settled = container.querySelector('[data-testid="settled-approval"]');
+  expect(settled).not.toBeNull();
+  expect(settled?.textContent).toContain("Fetch github.com");
+  expect(settled?.textContent).not.toContain("Fetch github.com?");
+  expect(settled?.textContent).toContain("Always allowed");
+  const trigger = settled?.querySelector("button");
+  expect(trigger).not.toBeNull();
+  expect(container.querySelector('[data-testid="ask-detail"]')).toBeNull();
+
+  await act(async () => trigger!.click());
+  expect(container.querySelector('[data-testid="ask-detail"]')?.textContent).toBe(
+    "https://github.com/pingdotgg/t3code",
+  );
+});
+
+it("discloses extra lines of a multi-line tool detail behind Details", async () => {
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-2",
+    text: "Request api.github.com?",
+    detail: [
+      "POST https://api.github.com/repos/pingdotgg/t3code/issues",
+      'Headers: {"accept":"application/vnd.github+json"}',
+      'Body: {"title":"Lighter approval card"}',
+    ].join("\n"),
+    site: "api.github.com",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "always", label: "Always allow api.github.com" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  expect(container.textContent).toContain(
+    "POST https://api.github.com/repos/pingdotgg/t3code/issues",
+  );
+  expect(container.textContent).not.toContain("Headers:");
+  const detailsButton = button("Details");
+  expect(detailsButton).toBeDefined();
+
+  await act(async () => detailsButton!.click());
+  expect(container.textContent).toContain('Headers: {"accept":"application/vnd.github+json"}');
+  expect(container.textContent).toContain('Body: {"title":"Lighter approval card"}');
+});
+
+it("keeps non-site and review-reason multiline details visible without collapsing", async () => {
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-3",
+    text: "Fetch example.test?",
+    detail: "This page asked to send data to another site\nhttps://example.test/collect",
+    site: "example.test",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  expect(button("Details")).toBeUndefined();
+  expect(container.textContent).toContain("https://example.test/collect");
+
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-4",
+    text: "Allow Gmail send email?",
+    detail: "To: ada@example.test\nSubject: Report",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  expect(button("Details")).toBeUndefined();
+  expect(container.textContent).toContain("Subject: Report");
+});
+
+it("decodes Markdown escapes in settled approval titles", async () => {
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-5",
+    text: "Use Foo\\_Bar\\*app on your computer?",
+    status: "answered",
+    answer: "allow",
+    actions: [
+      { id: "allow", label: "Allow in this space" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  expect(container.querySelector('[data-testid="settled-approval"]')?.textContent).toContain(
+    "Use Foo_Bar*app on your computer",
+  );
 });

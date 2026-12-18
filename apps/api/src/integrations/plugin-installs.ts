@@ -8,6 +8,7 @@ import {
   MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
   persistPreparedSecret,
   pluginPreviewDto,
+  pluginSourceErrorMessage,
   previewPluginInstall,
 } from "@rakazo/adapters";
 import type { Actor, CapabilityInstall, PluginPart } from "@rakazo/contracts";
@@ -19,6 +20,7 @@ import {
   allowConnectedTool,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
+  assertPersonalToolAllowed,
   assertToolAllowed,
   isUniqueViolation,
   JsonObject,
@@ -31,6 +33,7 @@ import {
   requireManagedOrganizationId,
   runAsSystemInTransaction,
   spaceAvailability,
+  withMcpApprovalTransaction,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { assertNotInOrganization } from "./mcp-servers.js";
@@ -78,7 +81,10 @@ async function loadPlugin(
     plugin = await previewPluginInstall({ source, fetcher: deps.fetcher, signal });
   } catch (error) {
     rethrowUnlessPluginSourceFailed(error, signal);
-    throw new ClientError("BAD_REQUEST", "Could not load a supported plugin from this repository");
+    throw new ClientError(
+      "BAD_REQUEST",
+      pluginSourceErrorMessage(error, "Could not load a supported plugin from this repository"),
+    );
   }
   if (plugin.digest !== digest && plugin.legacyDigest !== digest) {
     throw new ORPCError("CONFLICT", {
@@ -228,7 +234,17 @@ async function addServerRows(
   prepared: PreparedServer[],
   shared: boolean,
 ) {
+  if (!prepared.length) return;
   const installId = install.id;
+  // An account-wide plugin can gain a connector outside its home organization.
+  const inventoryOrganizationId = install.organizationId
+    ? null
+    : (
+        await tx.space.findUniqueOrThrow({
+          where: { id: actor.spaceId },
+          select: { organizationId: true },
+        })
+      ).organizationId;
   for (const { server, stored, index, oauth } of prepared) {
     if (install.organizationId) await assertNotInOrganization(tx, actor, server.endpoint);
     if (stored)
@@ -250,6 +266,7 @@ async function addServerRows(
         userId: install.userId,
         allSpaces: install.allSpaces,
         installId,
+        inventoryOrganizationId,
         organizationId: install.organizationId,
         ...(install.organizationId ? { allBots: true } : {}),
         slug: `${plugin.name.slice(0, 48)}-${suffix}`,
@@ -369,6 +386,20 @@ function installDto(row: {
   };
 }
 
+async function requirePluginPartsAllowed(
+  db: Pick<PrismaClient, "space">,
+  actor: Actor,
+  organizationId: string | null,
+  parts: readonly PluginPart[],
+) {
+  if (organizationId) return;
+  await assertPersonalToolAllowed(
+    db,
+    actor.spaceId,
+    parts.includes("connector") ? "plugin" : "pluginSkills",
+  );
+}
+
 export async function installPlugin(
   deps: PluginInstallDeps,
   actor: Actor,
@@ -404,6 +435,7 @@ export async function installPlugin(
     });
   }
   const servers = parts.includes("connector") ? plugin.mcpServers : [];
+  await requirePluginPartsAllowed(deps.prisma, actor, organizationId, parts);
   if (servers.length) await assertToolAllowed(deps.prisma, actor);
   return withPreparedServers(deps, actor, servers, signal, async (prepared) => {
     const source = plugin.source.gitUrl + (plugin.source.subdir ? `#${plugin.source.subdir}` : "");
@@ -414,6 +446,7 @@ export async function installPlugin(
       const row = await deps.prisma.$transaction(
         async (tx) => {
           await lockPluginInstalls(tx, actor, organizationId);
+          await requirePluginPartsAllowed(tx, actor, organizationId, parts);
           await lockOrganizationEndpoints(tx, organizationId, servers);
           if (
             organizationId &&
@@ -493,9 +526,9 @@ function pinnedSource(install: { source: string; version: string | null }): stri
  */
 export async function setPluginParts(
   deps: PluginInstallDeps & {
-    removeServer: (
+    removeServers: (
       tx: Prisma.TransactionClient,
-      server: { id: string; secretId: string | null; organizationId: string | null },
+      servers: { id: string; secretId: string | null; organizationId: string | null }[],
     ) => Promise<unknown>;
   },
   actor: Actor,
@@ -520,6 +553,9 @@ export async function setPluginParts(
   const current = installedPluginParts(installConfig(existing, "reject"));
   const adding = input.parts.filter((part) => !current.includes(part));
   const removing = current.filter((part) => !input.parts.includes(part));
+  // Keep removal available when a policy has changed.
+  if (adding.length)
+    await requirePluginPartsAllowed(deps.prisma, actor, existing.organizationId, adding);
   const plugin = adding.length
     ? await loadPlugin(deps, pinnedSource(existing), existing.digest, signal)
     : null;
@@ -529,67 +565,66 @@ export async function setPluginParts(
   const servers = plugin && added.includes("connector") ? plugin.mcpServers : [];
   return withPreparedServers(deps, actor, servers, signal, async (prepared) => {
     try {
-      const row = await deps.prisma.$transaction(
-        async (tx) => {
-          await lockPluginInstalls(tx, actor, existing.organizationId);
-          await lockOrganizationEndpoints(tx, existing.organizationId, servers);
-          const managedId = existing.organizationId
-            ? await requireManagedOrganizationId(tx, actor)
-            : null;
-          const install = await tx.capabilityInstall.findFirst({
-            where: { ...personalOrManagedOrganizationItemIn(actor, managedId), id: existing.id },
-            include: { availableIn: AVAILABILITY_SELECT },
+      const save = async (tx: Prisma.TransactionClient) => {
+        await lockPluginInstalls(tx, actor, existing.organizationId);
+        if (adding.length)
+          await requirePluginPartsAllowed(tx, actor, existing.organizationId, added);
+        await lockOrganizationEndpoints(tx, existing.organizationId, servers);
+        const managedId = existing.organizationId
+          ? await requireManagedOrganizationId(tx, actor)
+          : null;
+        const install = await tx.capabilityInstall.findFirst({
+          where: { ...personalOrManagedOrganizationItemIn(actor, managedId), id: existing.id },
+          include: { availableIn: AVAILABILITY_SELECT },
+        });
+        if (!install) throw new ORPCError("NOT_FOUND", { message: "Plugin is not installed" });
+        // A Space that allows the plugin allows its servers, so new ones need each such owner.
+        if (servers.length) {
+          const key = spaceToolKey("capability", install.id);
+          // The Space's policy lock comes before the tool's, the order a policy save takes them.
+          await allowConnectedTool(tx, actor, [key]);
+          await assertOwnsSpacesAllowing(tx, actor.userId, [key]);
+        }
+        const owned = { installId: install.id };
+        // The plan above was made from an unlocked read; another change since then invalidates it.
+        const config = installConfig(install, "reject");
+        const locked = installedPluginParts(config);
+        if (locked.length !== current.length || locked.some((part) => !current.includes(part)))
+          throw new ORPCError("CONFLICT", { message: "Plugin changed. Reload and try again" });
+        const skillsToAdd = added.includes("skills") ? plugin : null;
+        if (skillsToAdd) await assertSkillNamesFree(tx, actor, skillsToAdd, install);
+        if (removing.includes("connector")) {
+          const rows = await tx.mcpServer.findMany({
+            where: owned,
+            select: { id: true, secretId: true, organizationId: true },
           });
-          if (!install) throw new ORPCError("NOT_FOUND", { message: "Plugin is not installed" });
-          // A Space that allows the plugin allows its servers, so new ones need each such owner.
-          if (servers.length) {
-            const key = spaceToolKey("capability", install.id);
-            // The Space's policy lock comes before the tool's, the order a policy save takes them.
-            await allowConnectedTool(tx, actor, [key]);
-            await assertOwnsSpacesAllowing(tx, actor.userId, [key]);
-          }
-          const owned = { installId: install.id };
-          // The plan above was made from an unlocked read; another change since then invalidates it.
-          const config = installConfig(install, "reject");
-          const locked = installedPluginParts(config);
-          if (locked.length !== current.length || locked.some((part) => !current.includes(part)))
-            throw new ORPCError("CONFLICT", { message: "Plugin changed. Reload and try again" });
-          if (removing.includes("connector")) {
-            const rows = await tx.mcpServer.findMany({
-              where: owned,
-              select: { id: true, secretId: true, organizationId: true },
-            });
-            for (const server of rows) await deps.removeServer(tx, server);
-          }
-          if (removing.includes("skills")) await tx.agentSkill.deleteMany({ where: owned });
-          if (plugin && added.includes("skills")) {
-            await assertSkillNamesFree(tx, actor, plugin, install);
-            await addSkills(tx, install, plugin);
-          }
-          if (plugin) await addServers(tx, actor, install, plugin, prepared);
-          const updated = await tx.capabilityInstall.update({
-            where: { id: install.id },
-            data: {
-              config: {
-                ...config,
-                // Re-read at the pinned commit, so the saved preview matches what is installed now;
-                // servers this change does not add keep the sign-in hints saved with them.
-                ...(plugin
-                  ? {
-                      ...enrichedPluginPreview(plugin, prepared),
-                      ...(!prepared.length && config.mcpServers
-                        ? { mcpServers: config.mcpServers }
-                        : {}),
-                    }
-                  : {}),
-                parts,
-              } as Prisma.InputJsonValue,
-            },
-          });
-          return { ...updated, availableIn: install.availableIn };
-        },
-        { timeout: 60_000 },
-      );
+          await deps.removeServers(tx, rows);
+        }
+        if (removing.includes("skills")) await tx.agentSkill.deleteMany({ where: owned });
+        if (skillsToAdd) await addSkills(tx, install, skillsToAdd);
+        if (plugin) await addServers(tx, actor, install, plugin, prepared);
+        const updated = await tx.capabilityInstall.update({
+          where: { id: install.id },
+          data: {
+            config: {
+              ...config,
+              // Re-read at the pinned commit, so the saved preview matches what is installed now;
+              // servers this change does not add keep the sign-in hints saved with them.
+              ...(plugin
+                ? {
+                    ...enrichedPluginPreview(plugin, prepared),
+                    ...(!prepared.length && config.mcpServers
+                      ? { mcpServers: config.mcpServers }
+                      : {}),
+                  }
+                : {}),
+              parts,
+            } as Prisma.InputJsonValue,
+          },
+        });
+        return { ...updated, availableIn: install.availableIn };
+      };
+      const row = await withMcpApprovalTransaction(deps.prisma, save, { timeout: 60_000 });
       if (row.organizationId) await deps.onOrganizationChange?.(row.organizationId);
       return installDto(row);
     } catch (error) {

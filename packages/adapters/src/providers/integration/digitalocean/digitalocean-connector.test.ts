@@ -348,6 +348,7 @@ describe("DigitalOceanConnector", () => {
       route: tool?.route,
     };
 
+    let lookups = 0;
     const lookupStarted = deferred<void>();
     const releaseLookup = deferred<void>();
     const baseFetch = gateway.fetch.getMockImplementation()!;
@@ -355,6 +356,7 @@ describe("DigitalOceanConnector", () => {
       const request = input instanceof Request ? input : new Request(input, init);
       const url = new URL(request.url);
       if (request.method === "GET" && url.pathname === "/v2/action-gateway/endpoints") {
+        lookups++;
         lookupStarted.resolve();
         await releaseLookup.promise;
         expect(init?.signal?.aborted).toBe(false);
@@ -374,12 +376,22 @@ describe("DigitalOceanConnector", () => {
       ),
     );
 
+    const joining = new AbortController();
+    const cancelled = collect(
+      connector.execute(
+        { ...call, executionId: "execution-3" },
+        { ...connected, signal: joining.signal },
+      ),
+    );
+    joining.abort();
+    expect(await cancelled).toEqual([{ type: "error", message: expect.any(String) }]);
     firstAbort.abort();
     const firstEvents = await first;
     expect(firstEvents).toEqual([{ type: "error", message: expect.any(String) }]);
 
     releaseLookup.resolve();
     const secondEvents = await second;
+    expect(lookups).toBe(1);
     expect(secondEvents).toEqual([{ type: "result", data: { ok: true } }]);
   });
 });

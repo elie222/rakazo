@@ -1,22 +1,20 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
+import { cancelThreadRuns, stopThreadRuns } from "@rakazo/adapters";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { callClientNonce } from "@rakazo/core";
 import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { reactToThreadMessage } from "./thread-reactions.js";
-import { threadSnapshot } from "./thread-snapshot.js";
-import { cancelThreadRuns, stopThreadRuns } from "./thread-stop.js";
-import type { ThreadTarget } from "./thread-target.js";
 import {
   cancelSupersededQueuedRuns,
   latestWaitingRun,
-  replyParentBotId,
-  sendTargetBotIds,
   sendThreadMessage,
-  threadHead,
-} from "./thread-target.js";
+} from "./thread-dispatch.js";
+import { reactToThreadMessage } from "./thread-reactions.js";
+import { threadSnapshot } from "./thread-snapshot.js";
+import type { ThreadTarget } from "./thread-target.js";
+import { replyParentBotId, sendTargetBotIds, threadHead } from "./thread-target.js";
 
 // Passthrough mock: every hint derives for real except the sentinel that
 // exercises the "derivation must never cost the send" path.
@@ -802,7 +800,6 @@ describe("threadSnapshot", () => {
                 "run.waiting_input",
                 "computer.takeover.requested",
                 "agent.tool.called",
-                "agent.tool.completed",
               ],
             },
           }),
@@ -875,7 +872,7 @@ describe("threadSnapshot", () => {
           threadId: "thread-1",
           trigger: { notIn: ["tickets"] },
           status: {
-            in: ["queued", "leased", "running", "waiting_input", "waiting_takeover", "failed"],
+            in: ["failed", "completed", "cancelled"],
           },
         }),
       }),
@@ -1088,21 +1085,10 @@ describe("threadSnapshot", () => {
       completedAt: new Date("2026-08-23T00:00:01.000Z"),
       createdAt: new Date("2026-08-23T00:00:00.000Z"),
     };
-    const findManyRuns = groupRunFindMany({ terminals: [run] });
-    const prisma = groupPrisma(findManyRuns);
+    const findManyRuns = groupRunFindMany({});
+    const prisma = groupPrisma(findManyRuns, run);
     const snapshot = await threadSnapshot({ prisma }, groupTarget());
 
-    expect(findManyRuns).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          threadId: "thread-1",
-          trigger: { notIn: ["bot_message", "tickets"] },
-          status: { in: ["failed", "completed", "cancelled"] },
-        },
-        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-        take: 50,
-      }),
-    );
     expect(findManyRuns).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -1151,24 +1137,7 @@ describe("threadSnapshot", () => {
       completedAt: null,
       createdAt: new Date("2026-08-23T00:00:05.000Z"),
     };
-    const peerFailed = {
-      id: "run-peer-failed",
-      botId: "bot-b",
-      threadId: "thread-1",
-      taskId: "task-peer-fail",
-      status: "failed",
-      trigger: "bot_message",
-      modelProvider: null,
-      modelId: null,
-      error: "peer exploded",
-      startedAt: new Date("2026-08-23T00:00:01.000Z"),
-      completedAt: new Date("2026-08-23T00:00:02.000Z"),
-      createdAt: new Date("2026-08-23T00:00:01.000Z"),
-    };
-    const findManyRuns = groupRunFindMany({
-      active: [peerActive],
-      terminals: [peerFailed],
-    });
+    const findManyRuns = groupRunFindMany({ active: [peerActive] });
     const snapshot = await threadSnapshot({ prisma: groupPrisma(findManyRuns) }, groupTarget());
 
     expect(snapshot.activeRuns).toEqual([]);
@@ -1181,14 +1150,6 @@ describe("threadSnapshot", () => {
             { status: { in: ["waiting_input", "waiting_takeover"] } },
           ],
           status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
-        }),
-      }),
-    );
-    expect(findManyRuns).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          trigger: { notIn: ["bot_message", "tickets"] },
-          status: { in: ["failed", "completed", "cancelled"] },
         }),
       }),
     );
@@ -1262,118 +1223,6 @@ describe("threadSnapshot", () => {
     ]);
   });
 
-  it("does not revive an older group failure after a newer run completed", async () => {
-    const failed = {
-      id: "run-old-failed",
-      botId: "bot-2",
-      threadId: "thread-1",
-      taskId: "task-1",
-      status: "failed",
-      trigger: "user",
-      modelProvider: null,
-      modelId: null,
-      error: "old failure",
-      startedAt: null,
-      completedAt: new Date("2026-08-23T00:00:01.000Z"),
-      createdAt: new Date("2026-08-23T00:00:00.000Z"),
-    };
-    const completed = {
-      id: "run-newer-completed",
-      botId: "bot-1",
-      threadId: "thread-1",
-      taskId: "task-2",
-      status: "completed",
-      trigger: "user",
-      modelProvider: null,
-      modelId: null,
-      error: null,
-      startedAt: new Date("2026-08-23T00:00:02.000Z"),
-      completedAt: new Date("2026-08-23T00:00:04.000Z"),
-      createdAt: new Date("2026-08-23T00:00:02.000Z"),
-    };
-    const snapshot = await threadSnapshot(
-      { prisma: groupPrisma(groupRunFindMany({ terminals: [completed, failed] })) },
-      groupTarget(),
-    );
-
-    expect(snapshot.run).toBeNull();
-    expect(snapshot.activeRuns).toEqual([]);
-  });
-
-  it("does not revive a failure when a newer cancelled run has null completedAt", async () => {
-    const failed = {
-      id: "run-old-failed",
-      botId: "bot-2",
-      threadId: "thread-1",
-      taskId: "task-1",
-      status: "failed",
-      trigger: "user",
-      modelProvider: null,
-      modelId: null,
-      error: "old failure",
-      startedAt: null,
-      completedAt: new Date("2026-08-23T00:00:01.000Z"),
-      createdAt: new Date("2026-08-23T00:00:00.000Z"),
-    };
-    const cancelled = {
-      id: "run-newer-cancelled",
-      botId: "bot-1",
-      threadId: "thread-1",
-      taskId: "task-2",
-      status: "cancelled",
-      trigger: "user",
-      modelProvider: null,
-      modelId: null,
-      error: null,
-      startedAt: new Date("2026-08-23T00:00:02.000Z"),
-      completedAt: null,
-      createdAt: new Date("2026-08-23T00:00:03.000Z"),
-    };
-    const snapshot = await threadSnapshot(
-      { prisma: groupPrisma(groupRunFindMany({ terminals: [cancelled, failed] })) },
-      groupTarget(),
-    );
-
-    expect(snapshot.run).toBeNull();
-  });
-
-  it("prefers a timestamped terminal over an older failure with null completedAt", async () => {
-    const failed = {
-      id: "run-old-failed",
-      botId: "bot-2",
-      threadId: "thread-1",
-      taskId: "task-1",
-      status: "failed",
-      trigger: "user",
-      modelProvider: null,
-      modelId: null,
-      error: "old failure",
-      startedAt: null,
-      completedAt: null,
-      createdAt: new Date("2026-08-23T00:00:00.000Z"),
-    };
-    const completed = {
-      id: "run-completed",
-      botId: "bot-1",
-      threadId: "thread-1",
-      taskId: "task-2",
-      status: "completed",
-      trigger: "user",
-      modelProvider: null,
-      modelId: null,
-      error: null,
-      startedAt: new Date("2026-08-23T00:00:02.000Z"),
-      completedAt: new Date("2026-08-23T00:00:04.000Z"),
-      createdAt: new Date("2026-08-23T00:00:02.000Z"),
-    };
-    const snapshot = await threadSnapshot(
-      { prisma: groupPrisma(groupRunFindMany({ terminals: [failed, completed] })) },
-      groupTarget(),
-    );
-
-    expect(snapshot.run).toBeNull();
-  });
-
   it("clamps a long persisted group failure error on refresh", async () => {
     const longError = "x".repeat(400);
     const run = {
@@ -1391,7 +1240,7 @@ describe("threadSnapshot", () => {
       createdAt: new Date("2026-08-23T00:00:00.000Z"),
     };
     const snapshot = await threadSnapshot(
-      { prisma: groupPrisma(groupRunFindMany({ terminals: [run] })) },
+      { prisma: groupPrisma(groupRunFindMany({}), run) },
       groupTarget(),
     );
 
@@ -1435,7 +1284,7 @@ describe("threadSnapshot", () => {
     };
     const snapshot = await threadSnapshot(
       {
-        prisma: groupPrisma(groupRunFindMany({ active: [lateActive], terminals: [failed] })),
+        prisma: groupPrisma(groupRunFindMany({ active: [lateActive] }), failed),
       },
       groupTarget(),
     );
@@ -1461,7 +1310,10 @@ describe("threadSnapshot", () => {
       user: { findMany: vi.fn().mockResolvedValue([]) },
       spaceMember: { count: vi.fn().mockResolvedValue(1) },
       $executeRaw: vi.fn(async () => 0),
-      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([{ id: "thread-1" }])
+        .mockResolvedValue([]),
       message: { findMany: vi.fn().mockResolvedValue([]) },
       event: {
         findFirst: vi.fn().mockResolvedValue({ seq: 12 }),
@@ -1566,11 +1418,6 @@ describe("threadSnapshot", () => {
   });
 });
 
-function isTerminalRunQuery(where: { status?: { in?: string[] } } | undefined) {
-  const statuses = where?.status?.in;
-  return Array.isArray(statuses) && statuses.includes("failed") && statuses.includes("completed");
-}
-
 type TriggerFilter = { not?: string; notIn?: string[] };
 
 function matchesTriggerFilter(trigger: string | undefined, filter: TriggerFilter | undefined) {
@@ -1631,7 +1478,7 @@ function botRunFindFirst(
   );
 }
 
-function groupRunFindMany(input: { active?: unknown[]; terminals?: unknown[] }) {
+function groupRunFindMany(input: { active?: unknown[] }) {
   return vi.fn().mockImplementation(
     async (args: {
       where?: {
@@ -1640,7 +1487,7 @@ function groupRunFindMany(input: { active?: unknown[]; terminals?: unknown[] }) 
         OR?: Array<{ trigger?: { not?: string }; status?: { in?: string[] } }>;
       };
     }) => {
-      const rows = isTerminalRunQuery(args.where) ? (input.terminals ?? []) : (input.active ?? []);
+      const rows = input.active ?? [];
       return rows.filter((row) =>
         matchesPeerActiveFilter(row as { trigger?: string; status?: string }, args.where),
       );
@@ -1648,12 +1495,15 @@ function groupRunFindMany(input: { active?: unknown[]; terminals?: unknown[] }) 
   );
 }
 
-function groupPrisma(findManyRuns: ReturnType<typeof groupRunFindMany>) {
+function groupPrisma(findManyRuns: ReturnType<typeof groupRunFindMany>, terminal?: unknown) {
   const tx = {
     user: { findMany: vi.fn().mockResolvedValue([]) },
     spaceMember: { count: vi.fn().mockResolvedValue(1) },
     $executeRaw: vi.fn(async () => 0),
-    $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+    $queryRaw: vi
+      .fn()
+      .mockResolvedValueOnce([{ id: "thread-1" }])
+      .mockResolvedValue(terminal ? [terminal] : []),
     message: { findMany: vi.fn().mockResolvedValue([]) },
     event: {
       findFirst: vi.fn().mockResolvedValue(null),
@@ -1678,10 +1528,12 @@ function groupTarget() {
 }
 
 describe("sendThreadMessage", () => {
-  it.each(["latest", "reply", "unrelated-reply"] as const)(
-    "answers a waiting question through the composer (explicit older reply: %s)",
+  it.each(["latest", "reply", "unrelated-reply", "delegated-wait-notice"] as const)(
+    "answers a waiting question through the composer (%s)",
     async (scenario) => {
       const olderReply = scenario === "reply";
+      const delegated = scenario === "delegated-wait-notice";
+      const answerSeq = delegated ? 2 : 1;
       const tx = {
         space: { findUnique: vi.fn(async () => null) },
         user: { findMany: vi.fn().mockResolvedValue([]) },
@@ -1697,7 +1549,7 @@ describe("sendThreadMessage", () => {
           create: vi.fn().mockResolvedValue({
             id: "msg-1",
             threadId: "thread-1",
-            seq: 1,
+            seq: answerSeq,
             role: "user",
             blocks: [{ kind: "text", text: "Paris" }],
             botId: null,
@@ -1711,12 +1563,31 @@ describe("sendThreadMessage", () => {
               blocks: [{ kind: "ask", text: "Which city should I use?", status: "pending" }],
             },
           ]),
-          findFirst: vi.fn(async ({ where }: { where: { id?: string } }) => ({
-            id: olderReply && !where.id ? "newer-message" : "ask-1",
-            role: "bot",
-            botId: "bot-1",
-            blocks: [{ kind: "ask", text: "Which city should I use?", status: "pending" }],
-          })),
+          findFirst: vi.fn(async ({ where }: { where: { id?: string; seq?: { lt: number } } }) =>
+            delegated && !where.id && where.seq?.lt === answerSeq
+              ? {
+                  id: "wait-notice",
+                  seq: 1,
+                  role: "bot",
+                  runId: "run-waiting",
+                  blocks: [
+                    {
+                      kind: "bot_message_sent",
+                      toBotId: "supervisor",
+                      toBotName: "Supervisor",
+                      text: "Paused until the user responds in my chat: Which city should I use?",
+                      intent: "status",
+                    },
+                  ],
+                }
+              : {
+                  id: olderReply && !where.id ? "newer-message" : "ask-1",
+                  seq: 0,
+                  role: "bot",
+                  botId: "bot-1",
+                  blocks: [{ kind: "ask", text: "Which city should I use?", status: "pending" }],
+                },
+          ),
           update: vi.fn(),
         },
         run: {
@@ -1726,7 +1597,8 @@ describe("sendThreadMessage", () => {
               taskId: "task-1",
               status: "waiting_input",
               userId: "user-1",
-              trigger: "user",
+              trigger: delegated ? "bot_message" : "user",
+              sourceMessageId: delegated ? "delegated-request" : "user-request",
             },
           ]),
           findFirst: vi
@@ -1775,7 +1647,7 @@ describe("sendThreadMessage", () => {
           {
             text: "Paris",
             clientNonce: "nonce-ask",
-            ...(scenario === "latest"
+            ...(scenario === "latest" || delegated
               ? {}
               : { replyToMessageId: olderReply ? "ask-1" : "unrelated-message" }),
           },
@@ -1783,7 +1655,7 @@ describe("sendThreadMessage", () => {
       ).resolves.toMatchObject({
         runId: "run-waiting",
         taskId: "task-1",
-        seq: 1,
+        seq: answerSeq,
         runIds: ["run-waiting"],
       });
       // Snapshot reads can hold the thread row lock for up to 15s; the send must wait
@@ -1818,7 +1690,12 @@ describe("sendThreadMessage", () => {
       }
       expect(tx.steeringMessage.create).not.toHaveBeenCalled();
       expect(tx.task.create).not.toHaveBeenCalled();
-      expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ name: "run.continue" }));
+      expect(enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "run.continue", payload: { runId: "run-waiting" } }),
+      );
+      expect(tx.run.updateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ status: "cancelled" }) }),
+      );
       // The composer send is the main way users talk to a bot; it must count as a message.
       expect(analytics.capture).toHaveBeenCalledExactlyOnceWith(
         "user-1",
@@ -4914,7 +4791,12 @@ describe("stopThreadRuns", () => {
           },
         ]),
         // appendEventInTransaction re-reads the run after the flip.
-        findUnique: vi.fn().mockResolvedValue({ status: "cancelled" }),
+        findUnique: vi.fn().mockResolvedValue({
+          status: "cancelled",
+          trigger: "user",
+          createdAt: new Date(0),
+          completedAt: new Date(1000),
+        }),
       },
       steeringMessage: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       secret: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -4971,7 +4853,11 @@ describe("stopThreadRuns", () => {
         botId: "bot-a",
         type: "run.cancelled",
         runId: "run-a",
-        payload: {},
+        payload: {
+          trigger: "user",
+          runCreatedAt: new Date(0).toISOString(),
+          completedAt: new Date(1000).toISOString(),
+        },
         seq: 2,
       }),
       expect.objectContaining({
@@ -4980,7 +4866,11 @@ describe("stopThreadRuns", () => {
         botId: "bot-b",
         type: "run.cancelled",
         runId: "run-b",
-        payload: {},
+        payload: {
+          trigger: "user",
+          runCreatedAt: new Date(0).toISOString(),
+          completedAt: new Date(1000).toISOString(),
+        },
         seq: 3,
       }),
     ]);

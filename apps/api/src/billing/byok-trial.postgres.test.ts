@@ -6,8 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBillingService, TRIAL_DAYS } from "./billing.js";
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
-dbTests("own-key trial", () => {
-  const stamp = `${process.pid}-${Date.now()}`;
+dbTests.each(["desktop", "mobile"] as const)("own-key trial on %s", (client) => {
+  const stamp = `${client}-${process.pid}-${Date.now()}`;
   const userId = `trial-owner-${stamp}`,
     organizationId = `trial-org-${stamp}`,
     spaceId = `trial-space-${stamp}`;
@@ -47,22 +47,30 @@ dbTests("own-key trial", () => {
   });
 
   it("grants access during the trial", async () => {
-    await service.selectFunding(actor, "byok", "mobile");
+    await service.selectFunding(actor, "byok", client);
     const customer = (await billingAccountForOrganization(prisma, organizationId))!.customerId;
-    // Opened from the app, checkout returns through the API to close the in-app browser.
+    const callback =
+      client === "desktop"
+        ? "https://example.test/integrations/callback"
+        : "https://example.test/api/v1/billing/return?client=mobile";
     expect(provider.byokCheckouts.get(customer)).toMatchObject({
       trialDays: TRIAL_DAYS,
-      successUrl: "https://example.test/api/v1/billing/return?client=mobile",
-      cancelUrl: "https://example.test/api/v1/billing/return?client=mobile",
+      successUrl: callback,
+      cancelUrl: callback,
     });
     provider.completeByokCheckout(customer);
-    await service.sync(customer);
+    await Promise.all([service.syncForActor(actor), service.sync(customer)]);
     await expect(service.status(actor)).resolves.toMatchObject({
       access: true,
       funding: "byok",
+      balanceUsd: 2,
       state: "trialing",
       trialEndsAt: expect.any(String),
       trialAvailable: false,
+    });
+    await expect(service.modelFundingAccess!(actor)).resolves.toMatchObject({
+      starterCredits: true,
+      creditsAvailable: true,
     });
     await expect(spaceHasModelAccess(prisma, spaceId)).resolves.toBe(true);
   });
@@ -70,7 +78,7 @@ dbTests("own-key trial", () => {
   it("offers no second trial after the first one is canceled", async () => {
     const customer = (await billingAccountForOrganization(prisma, organizationId))!.customerId;
     provider.setStatus(customer, "canceled");
-    await service.sync(customer);
+    await service.syncForActor(actor);
     await expect(service.status(actor)).resolves.toMatchObject({
       access: false,
       trialAvailable: false,

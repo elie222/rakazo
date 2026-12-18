@@ -362,7 +362,7 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
   }
 
   private endpointFor(actorId: string, signal: AbortSignal): Promise<string> {
-    if (signal.aborted) return withAbort(Promise.resolve(""), signal);
+    signal.throwIfAborted();
     let promise = this.endpoints.get(actorId);
     if (!promise) {
       const created = this.findOrCreateEndpoint(actorId);

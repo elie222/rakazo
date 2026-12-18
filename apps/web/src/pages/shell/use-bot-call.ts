@@ -1,22 +1,38 @@
 import type { Bot, VoiceStatus } from "@rakazo/contracts";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { setCallMinimized, startCall, useCallSession } from "../../lib/calls/call-session";
+import { useCallVoice } from "../../lib/calls/device-voice";
 
 /** The call in progress, and calling a bot from the chat. */
 export function useBotCall({
+  bot,
   phoneCallsEnabled,
   voiceStatus,
   openVoiceSettings,
 }: {
+  bot: Bot | undefined;
   phoneCallsEnabled: boolean;
   voiceStatus: VoiceStatus | null;
   openVoiceSettings: () => void;
 }) {
   const call = useCallSession();
-  /** Calls a bot, or opens voice settings first when no voice is connected. */
-  function callBot(bot: Bot) {
-    if (!phoneCallsEnabled) return;
-    if (!voiceStatus?.ready) {
-      openVoiceSettings();
+  const callVoice = useCallVoice(phoneCallsEnabled ? voiceStatus : null);
+  /** How a call talks, whichever side places it. */
+  const voice = {
+    ...callVoice,
+    transcribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
+    realtime: Boolean(voiceStatus?.realtime && !callVoice.deviceVoice),
+    realtimeOnly: voiceStatus?.realtimeOnly,
+    liveFallbacks: voiceStatus?.liveFallbacks,
+  };
+  const settings = useRef(openVoiceSettings);
+  useLayoutEffect(() => {
+    settings.current = openVoiceSettings;
+  }, [openVoiceSettings]);
+  const callBot = useCallback(() => {
+    if (!phoneCallsEnabled || !bot) return;
+    if (!voice.ready) {
+      settings.current();
       return;
     }
     startCall({
@@ -24,17 +40,31 @@ export function useBotCall({
       botName: bot.name,
       botColor: bot.color,
       botAvatarSet: bot.avatarSet,
-      transcribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
+      deviceVoice: voice.deviceVoice,
+      transcribe: Boolean(voice.transcribe),
+      realtime: voice.realtime,
+      realtimeOnly: voice.realtimeOnly,
+      liveFallbacks: voice.liveFallbacks,
       threadId: bot.threadId,
     });
-  }
-  /** Returns to the call with this bot when there is one, or starts it. */
-  function openCall(bot: Bot) {
-    if (call?.botId === bot.id) {
-      setCallMinimized(false);
-      return;
-    }
-    callBot(bot);
-  }
-  return { call, callBot, openCall };
+  }, [
+    bot,
+    phoneCallsEnabled,
+    voice.ready,
+    voice.deviceVoice,
+    voice.transcribe,
+    voice.realtime,
+    voice.realtimeOnly,
+    voice.liveFallbacks,
+  ]);
+  const active = call?.botId === bot?.id;
+  const onCallBack = phoneCallsEnabled && bot ? callBot : undefined;
+  const voiceCall = onCallBack
+    ? {
+        ready: voice.ready,
+        active,
+        open: active ? () => setCallMinimized(false) : onCallBack,
+      }
+    : undefined;
+  return { call, onCallBack, voiceCall, voice };
 }

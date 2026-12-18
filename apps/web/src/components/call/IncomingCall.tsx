@@ -6,6 +6,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { BotAvatar, Button, defaultBotAvatarValue } from "@rakazo/ui-web";
 import { Phone, PhoneOff } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { beginCallAnswer } from "../../lib/calls/call-activity";
 import { callAutoLanguage } from "../../lib/calls/call-language-preference";
 import {
   getSnapshot,
@@ -65,13 +66,23 @@ function startRingtone(): () => void {
  */
 export function IncomingCall({
   bots,
+  ready,
+  deviceVoice,
   transcribe,
+  realtime,
+  realtimeOnly,
+  liveFallbacks,
   onAnswered,
 }: {
   bots: readonly (Pick<Bot, "id" | "name" | "color" | "avatarSet" | "incomingCall"> & {
     threadId?: string;
   })[];
+  ready: boolean;
+  deviceVoice?: SpeechSynthesisVoice;
   transcribe?: boolean;
+  realtime?: boolean;
+  realtimeOnly?: boolean;
+  liveFallbacks?: boolean;
   onAnswered: (botId: string) => void;
 }) {
   const { t } = useLingui();
@@ -162,15 +173,16 @@ export function IncomingCall({
   };
 
   const answer = async () => {
-    if (isLeavingSession()) return;
+    if (!ready || isLeavingSession()) return;
     prepareCallAudio();
     setBusy(true);
     setError(null);
     const target = { botId: bot.id, callId: call.callId };
     const context = { spaceId: selectedSpaceId() };
+    const finishAnswer = beginCallAnswer();
     try {
       const answered = await respondToIncomingCall(call, () =>
-        rpc.threads.answerCall(target, { context }),
+        rpc.threads.answerCall({ ...target, answerKey: crypto.randomUUID() }, { context }),
       );
       // The page reloads for another session: a hang-up now would carry that session's cookie.
       if (isLeavingSession()) return;
@@ -180,14 +192,24 @@ export function IncomingCall({
         void bestEffort("close superseded incoming call", rpc.threads.endCall(target, { context }));
         return;
       }
+      const { answerKey } = answered;
+      const settle = (started: boolean) => {
+        if (!answerKey) return;
+        const settled = started ? rpc.threads.confirmCallAnswer : rpc.threads.releaseCallAnswer;
+        void bestEffort("settle an answered call", settled({ ...target, answerKey }, { context }));
+      };
       startCall({
         botId: bot.id,
         botName: bot.name,
         botColor: bot.color,
         botAvatarSet: bot.avatarSet,
+        deviceVoice,
         transcribe,
+        realtime,
+        realtimeOnly,
+        liveFallbacks,
         autoLanguage: callAutoLanguage.get(),
-        answered: { callId: call.callId, opening: answered.opening },
+        answered: { callId: call.callId, opening: answered.opening, settle },
         threadId: bot.threadId,
       });
       onAnswered(bot.id);
@@ -197,6 +219,7 @@ export function IncomingCall({
       }
       setError(errorText(cause, t`This call is no longer ringing.`));
     } finally {
+      finishAnswer();
       setBusy(false);
     }
   };
@@ -234,6 +257,12 @@ export function IncomingCall({
       >
         {call.reason}
       </p>
+      {!ready ? (
+        <p
+          role="status"
+          className="text-body text-muted-foreground"
+        >{t`Voice chat isn’t ready on this device.`}</p>
+      ) : null}
       {error ? (
         <p role="alert" className="mb-4 text-center text-body text-destructive md:mb-0">
           {error}
@@ -250,7 +279,7 @@ export function IncomingCall({
           {t`Decline`}
         </Button>
         <Button
-          disabled={busy}
+          disabled={busy || !ready}
           className="h-14 bg-success text-body text-background hover:bg-success/90 md:h-11"
           onClick={() => void answer()}
         >

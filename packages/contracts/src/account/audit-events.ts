@@ -44,6 +44,8 @@ export const AuditEventFilterSchema = z.object({
   to: z.string().datetime({ offset: true }).optional(),
   spaceId: FilterText.optional(),
   actorId: FilterText.optional(),
+  actorLabel: z.string().max(200).refine(hasNoNulByte, NO_NUL_MESSAGE).optional(),
+  outcome: AuditOutcomeSchema.optional(),
   action: FilterText.optional(),
 });
 export type AuditEventFilter = z.infer<typeof AuditEventFilterSchema>;

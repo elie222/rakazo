@@ -40,10 +40,14 @@ test("onboarding cannot continue with an empty or failed model catalog", async (
 test("hosted compatible providers appear in onboarding and require a key", async ({
   page,
 }, testInfo) => {
+  let classicModelPicker = false;
   await page.route("**/rpc/me", async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { json: Record<string, unknown> };
-    await route.fulfill({ response, json: { json: { ...body.json, needsModel: true } } });
+    await route.fulfill({
+      response,
+      json: { json: { ...body.json, needsModel: true, classicModelPicker } },
+    });
   });
   const probes: Array<{ baseUrl: string; apiKey?: string }> = [];
   await page.route("**/rpc/models/probeOpenAiCompatible", (route) => {
@@ -53,7 +57,10 @@ test("hosted compatible providers appear in onboarding and require a key", async
   const stamp = Date.now();
   await signup(page, `hosted-models-${stamp}@rakazo.test`, "password12", "Model setup");
   await expect(page.getByRole("heading", { name: "Connect a model" })).toBeVisible();
-  await page.getByRole("button", { name: "More providers", exact: true }).click();
+  const moreProviders = page.getByRole("button", { name: "More providers", exact: true });
+  await expect(moreProviders).toBeVisible();
+  await captureScreenshot(page, testInfo, "picker-quick");
+  await moreProviders.click();
   const providerPicker = page.getByRole("combobox", { name: "Provider" });
   const continueButton = page.getByRole("button", { name: "Continue", exact: true });
   const apiKey = page.getByLabel("API key", { exact: true });
@@ -91,35 +98,13 @@ test("hosted compatible providers appear in onboarding and require a key", async
   await expect(continueButton).toBeEnabled();
   await apiKey.fill("");
   await expect(continueButton).toBeDisabled();
-});
 
-test("Included AI is chosen like a provider, with nothing else to fill in", async ({
-  page,
-}, testInfo) => {
-  await page.route("**/rpc/me", async (route) => {
-    const response = await route.fetch();
-    const body = (await response.json()) as { json: Record<string, unknown> };
-    await route.fulfill({
-      response,
-      json: { json: { ...body.json, needsModel: true, billingEnabled: true } },
-    });
-  });
-  let funding: unknown = null;
-  await page.route("**/rpc/billing/selectFunding", async (route) => {
-    funding = route.request().postDataJSON().json;
-    await route.fulfill({ json: { json: { ok: true } } });
-  });
-  await signup(page, `credits-${Date.now()}@rakazo.test`, "password12", "Credits");
-  await expect(page.getByRole("heading", { name: "Connect a model" })).toBeVisible({
-    timeout: 20_000,
-  });
-  const creditsOption = page.getByRole("button", { name: "AI included with Rakazo", exact: true });
-  await expect(creditsOption).toBeVisible();
-  await captureScreenshot(page, testInfo, "onboarding-provider-choices");
-  await creditsOption.click();
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
-  await expect(page.getByLabel(/API key/)).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "onboarding-rakazo-credits");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect.poll(() => funding).toEqual({ funding: "credits", surface: "web" });
+  // The same hosted provider must be reachable directly from the classic picker.
+  classicModelPicker = true;
+  await page.reload();
+  await expect(providerPicker).toBeVisible();
+  await expect(moreProviders).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "picker-classic");
+  await providerPicker.click();
+  await expect(page.getByRole("option", { name: "Concentrate AI", exact: true })).toBeVisible();
 });

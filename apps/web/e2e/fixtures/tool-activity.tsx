@@ -28,6 +28,12 @@ const STEP_LABELS = [
 ];
 
 const NOTE_TEXT = "Anna is free all Tuesday afternoon.";
+const THINKING_TEXT = "Checking Anna's calendar and comparing Tuesday afternoon slots.";
+
+const thinkingBlock: MessageBlock = {
+  kind: "thinking",
+  text: THINKING_TEXT,
+};
 
 const stepsBlock: MessageBlock = {
   kind: "steps",
@@ -57,7 +63,7 @@ const messages: ThreadMessage[] = [
     threadId: "thread-1",
     seq: 2,
     role: "bot",
-    blocks: live ? [stepsBlock] : [stepsBlock, { kind: "text", text: REPLY_TEXT }],
+    blocks: live ? [stepsBlock, thinkingBlock] : [stepsBlock, { kind: "text", text: REPLY_TEXT }],
     botId: "bot-1",
     runId: "run-1",
     createdAt,

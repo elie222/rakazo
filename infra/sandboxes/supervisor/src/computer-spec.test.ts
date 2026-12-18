@@ -946,6 +946,15 @@ describe("graphical computer spec", () => {
     expect(dockerfile).toMatch(/sqlite3 --version/);
   });
 
+  it("ships network diagnostics that work without privileges", () => {
+    const root = path.resolve(import.meta.dirname, "../../computer");
+    const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
+    expect(dockerfile).toMatch(/\biputils-ping\b/);
+    expect(dockerfile).toMatch(/\biproute2\b/);
+    expect(dockerfile).toMatch(/ip -V/);
+    expect(dockerfile).toMatch(/ping -V/);
+  });
+
   it.skipIf(process.platform === "win32")(
     "delivers desktop menu exec arguments intact through /bin/sh",
     () => {
