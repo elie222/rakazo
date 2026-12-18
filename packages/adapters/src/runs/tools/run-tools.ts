@@ -15,6 +15,16 @@ import {
   credentialProxySignUpHeld,
   credentialProxyTools,
 } from "../../credential-proxy/credential-proxy-tools.js";
+import {
+  DEV_TASK_BOT_SETTINGS_DISABLED_REASON,
+  DEV_TASK_COMPUTER_DISABLED_REASON,
+  DEV_TASK_HELPER_WRITE_DISABLED_REASON,
+  DEV_TASK_MEMORY_DISABLED_REASON,
+} from "../../dev-workspace/dev-workspace.prompt.js";
+import {
+  DEV_WORKSPACE_ALL_TOOL_NAMES,
+  DEV_WORKSPACE_WRITE_TOOL_NAMES,
+} from "../../dev-workspace/dev-workspace.tool-definition.js";
 import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
@@ -57,6 +67,7 @@ import { approvalRuleTools } from "./run-tools-approval-rules.js";
 import { collectionTools } from "./run-tools-collections.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { devSandboxTools } from "./run-tools-dev-sandbox.js";
+import { devWorkspaceTools } from "./run-tools-dev-workspace.js";
 import { emailTools } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
 import { fileTools } from "./run-tools-files.js";
@@ -88,6 +99,7 @@ const ownComputerResult = (tool: string) =>
 const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(computerTools),
   ...Object.entries(devSandboxTools),
+  ...Object.entries(devWorkspaceTools),
   ...Object.entries(fileTools),
   ...Object.entries(pageTools),
   ...Object.entries(memoryTools),
@@ -309,6 +321,49 @@ async function dispatchTool(
   // runtime emits. It is offered no catalog or connector tool, so no call of its remaps either.
   if (ctx.source.ownerComputerRoutine && !ctx.tools.offered.some((tool) => tool.name === name)) {
     return refuse(refusal("tool_not_offered", `${name} is not available in this run.`));
+  }
+  if (!ctx.source.devTask && DEV_WORKSPACE_ALL_TOOL_NAMES.has(name)) {
+    return refuse(
+      refusal(
+        "dev_workspace_only",
+        "Development workspace tools are only available inside a development task.",
+      ),
+    );
+  }
+  if (ctx.source.devTask && !ctx.tools.offered.some((tool) => tool.name === name)) {
+    if (
+      ctx.run.trigger === BACKGROUND_HELPER_TRIGGER &&
+      DEV_WORKSPACE_WRITE_TOOL_NAMES.has(name)
+    ) {
+      return refuse(refusal("dev_task_helper_readonly", DEV_TASK_HELPER_WRITE_DISABLED_REASON));
+    }
+    if (
+      COMPUTER_TOOL_NAMES.has(name) ||
+      USER_COMPUTER_TOOLS.has(name) ||
+      PAGE_BROWSER_TOOL_NAMES.has(name) ||
+      name === "user_computer_list" ||
+      name === "dev_sandbox"
+    ) {
+      return refuse(refusal("dev_task_computer_disabled", DEV_TASK_COMPUTER_DISABLED_REASON));
+    }
+    if (
+      name === "remember" ||
+      name === "edit_memory" ||
+      name === "recall_memory" ||
+      name === "reflect_memory" ||
+      name === "read_memory_archive" ||
+      name === "suggest_team_learning"
+    ) {
+      return refuse(refusal("dev_task_memory_disabled", DEV_TASK_MEMORY_DISABLED_REASON));
+    }
+    if (name === "update_bot" || name === "update_preferences") {
+      return refuse(
+        refusal("dev_task_bot_settings_disabled", DEV_TASK_BOT_SETTINGS_DISABLED_REASON),
+      );
+    }
+    return refuse(
+      refusal("dev_task_tool_unavailable", `${name} is not available inside a development task.`),
+    );
   }
   // Only offered tools reach the model, but a runtime can still emit any name, and a connector
   // tool named like a local one still runs the local handler.

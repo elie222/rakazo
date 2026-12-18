@@ -60,9 +60,9 @@ export async function threadSnapshot(
   // before the lock could stay stale. A torn Promise.all can otherwise advance the client cursor
   // past thread.message.created while the ask message page still omits it — leaving
   // waiting_input with no AskCard.
-  if (target.kind === "bot") {
-    // A private bot's chat is the viewer's own, and so is the computer it works on.
-    const privateBot = isPrivateBot(target.bot);
+  if (target.kind === "bot" || target.kind === "devTask") {
+    // A private bot's chat is the viewer's own, and a dev task never exposes the shared computer.
+    const privateBot = target.kind === "devTask" || isPrivateBot(target.bot);
     const sharedComputer = privateBot ? null : target.bot.computer;
     const sharedComputerId = sharedComputer?.id;
     const core = await deps.prisma.$transaction(
@@ -114,15 +114,17 @@ export async function threadSnapshot(
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             }),
             !privateBot && spaceIsShared(tx, target.bot.spaceId),
-            privateBot
-              ? viewerId
-                ? tx.computer.findUnique({
-                    where: { scopeKey: memberComputerScopeKey(target.botId, viewerId) },
-                  })
-                : null
-              : sharedComputerId
-                ? tx.computer.findUnique({ where: { id: sharedComputerId } })
-                : null,
+            target.kind === "devTask"
+              ? null
+              : privateBot
+                ? viewerId
+                  ? tx.computer.findUnique({
+                      where: { scopeKey: memberComputerScopeKey(target.botId, viewerId) },
+                    })
+                  : null
+                : sharedComputerId
+                  ? tx.computer.findUnique({ where: { id: sharedComputerId } })
+                  : null,
             !privateBot
               ? resolveComputerWork(tx, {
                   computer: sharedComputer,

@@ -17,6 +17,7 @@ import {
   messagingEnvFromProcess,
   openAiCompatAllowPublicHosts,
   parseMcpOAuthDefaultClients,
+  parseWorkspaceRootsFromEnv,
   resolveCloudAgentProvider,
   resolveDeploymentModel,
   resolveSandboxProvider,
@@ -24,6 +25,7 @@ import {
   secretStoreOptionsFromEnv,
   webOriginFromEnv,
   workspaceSaveLimits,
+  workspaceStateDir,
 } from "@rakazo/adapters";
 import type { OidcConfig, SocialAuthConfig } from "@rakazo/auth";
 import { API_KEY_RATE_LIMIT, oidcAuthorizationParams, socialAuthFromFields } from "@rakazo/auth";
@@ -103,6 +105,10 @@ export interface AppEnv extends MessagingEnvironmentValues {
   encryptionKey: string;
   contentEncryption: boolean;
   dataDir: string;
+  /** Server-authorized local Git repository roots for the Hybrid development workspace. */
+  workspaceRoots: string[];
+  /** Directory where per-task isolated Git worktrees are materialized. */
+  workspaceStateDir: string;
   /** Opt-in Pi JSONL session recording under DATA_DIR/pi-sessions. Default off. */
   piSessionRecording: boolean;
   /** Labs features this deployment turns on for every account. */
@@ -397,6 +403,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     encryptionKey: resolveEncryptionKey(source),
     contentEncryption: resolveContentEncryption(source),
     dataDir: source.DATA_DIR ?? "./data",
+    workspaceRoots: parseWorkspaceRootsFromEnv(source.RAKAZO_WORKSPACE_ROOTS),
+    workspaceStateDir: workspaceStateDir(
+      source.DATA_DIR ?? "./data",
+      optional(source.RAKAZO_WORKSPACE_STATE_DIR),
+    ),
     piSessionRecording: source.PI_SESSION_RECORDING === "true",
     deploymentLabs: deploymentLabsFromEnv(source),
     userDevicesEnabled: parseEnvFlag("USER_DEVICES_ENABLED", source.USER_DEVICES_ENABLED, true),

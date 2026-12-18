@@ -17,6 +17,7 @@ import { READ_USAGE } from "../../billing/read-usage.tool-definition.js";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
 import { isKnownSandboxKind } from "../../computers/computer-providers.js";
 import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
+import { DEV_WORKSPACE_READ_ONLY_TOOL_NAMES } from "../../dev-workspace/dev-workspace.tool-definition.js";
 import {
   CONNECT_CREDENTIAL_PROXY,
   connectCredentialProxyTool,
@@ -102,6 +103,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_secrets",
   "cloud_agent_status",
   "purchase_status",
+  ...DEV_WORKSPACE_READ_ONLY_TOOL_NAMES,
 ]);
 
 /**

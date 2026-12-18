@@ -8,7 +8,7 @@ import type { ThreadTarget } from "./thread-target.js";
 export function takeoverReleaser(deps: RouterDeps, actor: Actor, target: ThreadTarget) {
   return async (runId: string) => {
     const botId =
-      target.kind === "bot"
+      target.kind === "bot" || target.kind === "devTask"
         ? target.botId
         : (
             await deps.prisma.run.findUnique({

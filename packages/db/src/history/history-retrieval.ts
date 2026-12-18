@@ -220,6 +220,12 @@ async function visible(
       SELECT 1 FROM chat_groups g JOIN chat_group_members member ON member."groupId" = g.id
       WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}
         AND g."archivedAt" IS NULL AND member."botId" = ${scope.botId}
+    )) OR (t."botId" IS NULL AND t."memberBotId" IS NULL AND t."groupId" IS NULL AND EXISTS (
+      SELECT 1 FROM dev_tasks dt
+      WHERE dt."threadId" = t.id AND dt."spaceId" = ${scope.spaceId}
+        AND dt."botId" = ${scope.botId}
+        AND dt."ownerUserId" = ${scope.requesterUserId ?? null}
+        AND dt."archivedAt" IS NULL
     )))`;
   return Prisma.sql`
     t.id = ${scope.threadId} AND t."spaceId" = ${scope.spaceId}

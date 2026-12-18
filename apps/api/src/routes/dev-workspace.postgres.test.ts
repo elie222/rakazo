@@ -1,0 +1,887 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRouterClient } from "@orpc/server";
+import type { AgentRunRequest, AgentRuntime, AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import {
+  createArtifactStore,
+  createRunExecutor,
+  InMemoryJobQueue,
+  returnHelperOutcome,
+  SpaceMemoryProviderResolver,
+} from "@rakazo/adapters";
+import type { Actor } from "@rakazo/contracts";
+import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER } from "@rakazo/core";
+import {
+  asSystem,
+  createDb,
+  createThreadEvents,
+  createThreadMessage,
+  readHistory,
+  runAsSystem,
+  runAsTenant,
+  searchHistory,
+} from "@rakazo/db";
+import { MarkdownMemoryStore } from "@rakazo/memory";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import type { RouterDeps } from "../router.js";
+import { createRouter } from "../router.js";
+
+const databaseUrl = process.env.DATABASE_URL;
+const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
+
+function createTempRepo(parentDir: string, name: string) {
+  const repoPath = path.join(parentDir, name);
+  mkdirSync(path.join(repoPath, "src"), { recursive: true });
+  writeFileSync(
+    path.join(repoPath, "package.json"),
+    JSON.stringify({
+      name,
+      scripts: {
+        test: "node --test src/formatter.test.mjs",
+      },
+    }),
+    "utf8",
+  );
+  writeFileSync(
+    path.join(repoPath, "src/formatter.mjs"),
+    `export function formatSize(bytes) {\n  if (bytes >= 1024 ** 4) return \`\${bytes / 1024 ** 4} TB\`;\n  return \`\${bytes} B\`;\n}\n`,
+    "utf8",
+  );
+  writeFileSync(
+    path.join(repoPath, "src/formatter.test.mjs"),
+    `import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { formatSize } from "./formatter.mjs";\ntest("formats bytes", () => {\n  assert.equal(formatSize(512), "512 B");\n});\n`,
+    "utf8",
+  );
+  const gitEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "Workspace Test",
+    GIT_AUTHOR_EMAIL: "workspace@example.test",
+    GIT_COMMITTER_NAME: "Workspace Test",
+    GIT_COMMITTER_EMAIL: "workspace@example.test",
+  };
+  execFileSync("git", ["init", "-b", "main"], { cwd: repoPath, env: gitEnv });
+  execFileSync("git", ["add", "."], { cwd: repoPath, env: gitEnv });
+  execFileSync("git", ["commit", "-m", "initial commit"], { cwd: repoPath, env: gitEnv });
+  const head = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: repoPath,
+    encoding: "utf8",
+  }).trim();
+  return { repoPath, head };
+}
+
+describePostgres(
+  "Hybrid development workspace end-to-end isolation and lifecycle (PostgreSQL)",
+  () => {
+    const rootTmp = mkdtempSync(path.join(os.tmpdir(), "rakazo-dev-workspace-pg-"));
+    const rootsDir = path.join(rootTmp, "roots");
+    const stateDir = path.join(rootTmp, "state");
+    const dataDir = path.join(rootTmp, "data");
+    mkdirSync(rootsDir, { recursive: true });
+    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(dataDir, { recursive: true });
+
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    const events = createThreadEvents(db.prisma);
+    const jobs = new InMemoryJobQueue();
+    const artifacts = createArtifactStore(dataDir, db.prisma, {});
+    const memory = new MarkdownMemoryStore(db.prisma);
+    const secretStore = {
+      load: async () => "test-offline-openai-key",
+      put: async () => ({ ref: "fixture" }),
+      delete: async () => undefined,
+      isRemote: () => false,
+      redact: (value: string) => value,
+    } as never;
+    const memoryProviders = new SpaceMemoryProviderResolver(db.prisma, secretStore);
+
+    const { repoPath, head } = createTempRepo(rootsDir, "rakazo-sample");
+
+    afterAll(async () => {
+      await db.pool.end();
+      rmSync(rootTmp, { recursive: true, force: true });
+    });
+
+    async function seedSpaceAndBot() {
+      const suffix = randomUUID().slice(0, 8);
+      return runAsSystem("dev workspace pg test seed", async () => {
+        const owner = await system.user.create({
+          data: {
+            id: `u-owner-${suffix}`,
+            email: `owner-${suffix}@example.test`,
+            name: "Owner Dev",
+            emailVerified: true,
+            labs: ["projects"],
+          },
+        });
+        const teammate = await system.user.create({
+          data: {
+            id: `u-mate-${suffix}`,
+            email: `mate-${suffix}@example.test`,
+            name: "Teammate Dev",
+            emailVerified: true,
+            labs: ["projects"],
+          },
+        });
+        const org = await system.organization.create({
+          data: {
+            id: `org-${suffix}`,
+            name: `Org ${suffix}`,
+            slug: `org-${suffix}`,
+            createdAt: new Date(),
+          },
+        });
+        const space = await system.space.create({
+          data: {
+            id: `space-${suffix}`,
+            organizationId: org.id,
+            name: `Space ${suffix}`,
+            createdByUserId: owner.id,
+          },
+        });
+        await system.member.createMany({
+          data: [
+            {
+              id: `m-owner-${suffix}`,
+              organizationId: org.id,
+              userId: owner.id,
+              role: "owner",
+              createdAt: new Date(),
+            },
+            {
+              id: `m-mate-${suffix}`,
+              organizationId: org.id,
+              userId: teammate.id,
+              role: "member",
+              createdAt: new Date(),
+            },
+          ],
+        });
+        await system.spaceMember.createMany({
+          data: [
+            {
+              id: `sm-owner-${suffix}`,
+              organizationId: org.id,
+              spaceId: space.id,
+              userId: owner.id,
+              role: "owner",
+              createdAt: new Date(),
+            },
+            {
+              id: `sm-mate-${suffix}`,
+              organizationId: org.id,
+              spaceId: space.id,
+              userId: teammate.id,
+              role: "member",
+              createdAt: new Date(),
+            },
+          ],
+        });
+        const computer = await system.computer.create({
+          data: {
+            id: `comp-${suffix}`,
+            spaceId: space.id,
+            userId: owner.id,
+            scopeKey: `shared:${space.id}`,
+            kind: "fake",
+            scope: "team",
+            homeKey: `home-${suffix}`,
+            state: "stopped",
+          },
+        });
+        const savedSecret = await system.secret.create({
+          data: {
+            userId: owner.id,
+            kind: "model",
+            ciphertext: "fixture",
+          },
+        });
+        const cred = await system.userModelCredential.create({
+          data: {
+            id: `cred-${suffix}`,
+            userId: owner.id,
+            provider: "openai",
+            label: "OpenAI Test",
+            secretId: savedSecret.id,
+          },
+        });
+        const bot = await system.bot.create({
+          data: {
+            id: `bot-${suffix}`,
+            spaceId: space.id,
+            userId: owner.id,
+            name: "Engineer",
+            color: "blue",
+            instructions: "Keep code clean and verified.",
+            computerId: computer.id,
+            modelProvider: "openai",
+            modelId: "gpt-default-base",
+            modelCredentialId: cred.id,
+          },
+        });
+        const directThread = await system.thread.create({
+          data: {
+            spaceId: space.id,
+            botId: bot.id,
+            userId: owner.id,
+          },
+        });
+        return {
+          ownerActor: {
+            spaceId: space.id,
+            userId: owner.id,
+            email: owner.email,
+            isDeploymentOwner: false,
+          } satisfies Actor,
+          teammateActor: {
+            spaceId: space.id,
+            userId: teammate.id,
+            email: teammate.email,
+            isDeploymentOwner: false,
+          } satisfies Actor,
+          bot,
+          directThread,
+          space,
+        };
+      });
+    }
+
+    function makeClient(actor: Actor) {
+      const deps = {
+        prisma: db.prisma,
+        events,
+        jobs,
+        artifacts,
+        memory,
+        memoryProviders,
+        dataDir,
+        sandbox: {
+          describe: () => ({ id: "fake", capabilities: { graphical: false, unavailable: true } }),
+        },
+        secrets: secretStore,
+        connectors: { list: () => [] },
+        pushTokens: { list: async () => [] },
+        env: {
+          agentRuntime: "scripted",
+          defaultProvider: "openai",
+          defaultModel: "gpt-default-base",
+          deploymentModelConfigured: true,
+          webOrigin: "http://127.0.0.1:5173",
+          screenProxySecret: "test-screen-secret",
+          invitationRecipientKey: "test-invite-key",
+          sandboxProvider: "fake",
+          deploymentLabs: ["projects"],
+          workspaceRoots: [rootsDir],
+          workspaceStateDir: stateDir,
+        },
+      } as unknown as RouterDeps;
+      const router = createRouter(deps);
+      const raw = createRouterClient(router, {
+        context: { actor, userLabs: ["projects"] },
+      });
+      // Wrap calls in tenant RLS context just like HTTP request middleware does.
+      const wrap = <T extends object>(target: T): T =>
+        new Proxy(target, {
+          get(obj, prop, receiver) {
+            const val = Reflect.get(obj, prop, receiver);
+            if (typeof val === "function") {
+              return (...args: unknown[]) => runAsTenant(actor, () => val.apply(obj, args));
+            }
+            if (val && typeof val === "object") return wrap(val);
+            return val;
+          },
+        });
+      return wrap(raw);
+    }
+
+    it("isolates two tasks for one bot across reads, sends, search, context assembly, tools, helpers, approvals, diffs, checks, patch export, drift recovery, and negative access", async () => {
+      const { ownerActor, teammateActor, bot, directThread, space } = await seedSpaceAndBot();
+      const ownerClient = makeClient(ownerActor);
+      const teammateClient = makeClient(teammateActor);
+
+      // 1. Capabilities and unauthorized repository rejection.
+      const caps = await ownerClient.devWorkspace.capabilities();
+      expect(caps.enabled).toBe(true);
+      expect(caps.workspaceConfigured).toBe(true);
+      expect(caps.authorizedRepositories).toHaveLength(1);
+      const authorizedRepo = caps.authorizedRepositories[0]!;
+      expect(authorizedRepo.defaultBaseCommit).toBe(head);
+
+      await expect(
+        ownerClient.devWorkspace.projects.create({
+          name: "Escape",
+          repositoryKey: "/etc",
+        }),
+      ).rejects.toThrow(/authorized/i);
+
+      // 2. Open authorized project with allowlisted named checks.
+      const project = await ownerClient.devWorkspace.projects.create({
+        name: "Rakazo Sample",
+        repositoryKey: authorizedRepo.repositoryKey,
+        checkCommands: [
+          { name: "unit", command: "node", args: ["--test", "src/formatter.test.mjs"] },
+        ],
+      });
+      expect(project.defaultBaseCommit).toBe(head);
+
+      // 3. Create two isolated tasks for the SAME bot (Task A pins a model override; Task B uses bot default).
+      const taskA = await ownerClient.devWorkspace.tasks.create({
+        projectId: project.id,
+        botId: bot.id,
+        title: "Add petabyte formatting",
+        modelProvider: "openai",
+        modelId: "gpt-task-a-override",
+        initialPrompt: "Task A secret marker: MARKER_ALPHA_91",
+      });
+      const taskB = await ownerClient.devWorkspace.tasks.create({
+        projectId: project.id,
+        botId: bot.id,
+        title: "Add unit test coverage",
+        initialPrompt: "Task B secret marker: MARKER_BETA_42",
+      });
+
+      // Direct chat control keeps its own unique thread and untouched bot defaults!
+      await ownerClient.threads.send({
+        botId: bot.id,
+        text: "Direct chat control marker: MARKER_DIRECT_77",
+      });
+
+      const botAfterTasks = await runAsSystem("check bot defaults unchanged", () =>
+        system.bot.findUniqueOrThrow({ where: { id: bot.id } }),
+      );
+      expect(botAfterTasks.modelProvider).toBe("openai");
+      expect(botAfterTasks.modelId).toBe("gpt-default-base");
+      expect(taskA.threadId).not.toBe(taskB.threadId);
+      expect(taskA.threadId).not.toBe(directThread.id);
+      expect(taskB.threadId).not.toBe(directThread.id);
+      expect(taskA.effectiveModel).toEqual({
+        provider: "openai",
+        modelId: "gpt-task-a-override",
+        source: "task_override",
+      });
+      expect(taskB.effectiveModel).toEqual({
+        provider: "openai",
+        modelId: "gpt-default-base",
+        source: "bot_default",
+      });
+
+      // 4. Thread read isolation across Task A, Task B, and Direct Chat.
+      const [snapA, snapB, snapDirect] = await Promise.all([
+        ownerClient.threads.get({ devTaskId: taskA.id }),
+        ownerClient.threads.get({ devTaskId: taskB.id }),
+        ownerClient.threads.get({ botId: bot.id }),
+      ]);
+      const textOf = (snap: Awaited<ReturnType<typeof ownerClient.threads.get>>) =>
+        JSON.stringify(snap.messages);
+      expect(textOf(snapA)).toContain("MARKER_ALPHA_91");
+      expect(textOf(snapA)).not.toContain("MARKER_BETA_42");
+      expect(textOf(snapA)).not.toContain("MARKER_DIRECT_77");
+      expect(textOf(snapB)).toContain("MARKER_BETA_42");
+      expect(textOf(snapB)).not.toContain("MARKER_ALPHA_91");
+      expect(textOf(snapB)).not.toContain("MARKER_DIRECT_77");
+      expect(textOf(snapDirect)).toContain("MARKER_DIRECT_77");
+      expect(textOf(snapDirect)).not.toContain("MARKER_ALPHA_91");
+      expect(textOf(snapDirect)).not.toContain("MARKER_BETA_42");
+
+      // 5. History search & read isolation (SQL-level scope enforcement).
+      await runAsTenant(ownerActor, async () => {
+        const searchA = await searchHistory(
+          db.prisma,
+          {
+            spaceId: ownerActor.spaceId,
+            threadId: taskA.threadId,
+            botId: bot.id,
+            requesterUserId: ownerActor.userId,
+            allowMyChats: false,
+          },
+          { query: "MARKER_ALPHA_91", scope: "this_chat" },
+        );
+        expect(searchA.messages.length).toBe(1);
+
+        const crossSearchA = await searchHistory(
+          db.prisma,
+          {
+            spaceId: ownerActor.spaceId,
+            threadId: taskA.threadId,
+            botId: bot.id,
+            requesterUserId: ownerActor.userId,
+            allowMyChats: false,
+          },
+          { query: "MARKER_BETA_42", scope: "this_chat" },
+        );
+        expect(crossSearchA.messages).toHaveLength(0);
+
+        // Direct chat my_chats search NEVER leaks dev task messages!
+        const directSearch = await searchHistory(
+          db.prisma,
+          {
+            spaceId: ownerActor.spaceId,
+            threadId: directThread.id,
+            botId: bot.id,
+            requesterUserId: ownerActor.userId,
+            allowMyChats: true,
+          },
+          { query: "MARKER_ALPHA_91", scope: "my_chats" },
+        );
+        expect(directSearch.messages).toHaveLength(0);
+
+        // Cross-thread readHistory from Task A targeting Task B's exact messageId & threadId returns empty.
+        const taskBMessageId = snapB.messages[0]!.id;
+        const crossRead = await readHistory(
+          db.prisma,
+          {
+            spaceId: ownerActor.spaceId,
+            threadId: taskA.threadId,
+            botId: bot.id,
+            requesterUserId: ownerActor.userId,
+            allowMyChats: false,
+          },
+          { messageId: taskBMessageId, threadId: taskB.threadId },
+        );
+        expect(crossRead.messages).toHaveLength(0);
+      });
+
+      // 6. Explicit project preference promotion surfaces in Task B context without mutating bot defaults.
+      await ownerClient.devWorkspace.projects.promotePreference({
+        projectId: project.id,
+        label: "Test policy",
+        value: "Always run unit checks before exporting a patch.",
+        sourceTaskId: taskA.id,
+      });
+
+      // 7. Real native RunExecutor context assembly + tool boundary enforcement on Task A!
+      const capturedRequests: AgentRunRequest[] = [];
+      const toolOutcomes: Array<{ name: string; result: unknown }> = [];
+      const probingRuntime: AgentRuntime = {
+        describe: () => ({
+          id: "probe-runtime",
+          contractVersion: "1.0.0",
+          adapterVersion: "1.0.0",
+          capabilities: { scripted: false, streaming: true, compaction: false, tools: true },
+        }),
+        async *run(request: AgentRunRequest): AsyncIterable<AgentRuntimeEvent> {
+          capturedRequests.push(request);
+          // Probe 1: Read-only workspace tool works on Task A's pinned commit.
+          const readRes = await request.executeTool!(
+            "workspace_read_file",
+            { path: "src/formatter.mjs" },
+            "exec-1",
+          );
+          toolOutcomes.push({ name: "workspace_read_file", result: readRes });
+          // Probe 2: Shared computer shell tool is explicitly refused inside a dev task.
+          const compRes = await request.executeTool!("shell", { command: "id" }, "exec-2");
+          toolOutcomes.push({ name: "shell", result: compRes });
+          // Probe 3: Memory write tool is explicitly refused inside a dev task.
+          const memRes = await request.executeTool!("remember", { fact: "leak" }, "exec-3");
+          toolOutcomes.push({ name: "remember", result: memRes });
+          // Probe 4: Global bot settings mutation is explicitly refused inside a dev task.
+          const botRes = await request.executeTool!("update_bot", { name: "Hacked" }, "exec-4");
+          toolOutcomes.push({ name: "update_bot", result: botRes });
+          yield { type: "text", text: "Inspected src/formatter.mjs safely." };
+          yield { type: "done" };
+        },
+        abort: async () => undefined,
+      };
+      const taskARun = await runAsSystem("find task A run", () =>
+        system.run.findFirstOrThrow({
+          where: { threadId: taskA.threadId },
+          orderBy: { createdAt: "desc" },
+        }),
+      );
+      expect(taskARun.modelPinned).toBe(true);
+      expect(taskARun.modelId).toBe("gpt-task-a-override");
+
+      const executor = createRunExecutor({
+        prisma: db.prisma,
+        events,
+        runtime: probingRuntime,
+        sandbox: {
+          describe: () => ({ id: "fake", capabilities: { graphical: false, unavailable: true } }),
+        } as never,
+        memory,
+        memoryProviders,
+        home: {} as never,
+        artifacts,
+        secrets: [],
+        secretStore,
+        jobs,
+        dataDir,
+        devWorkspace: { authorizedRoots: [rootsDir], stateDir },
+        deploymentModelConfigured: true,
+        deploymentLabs: ["projects"],
+      });
+      await runAsTenant(ownerActor, () => executor.continueRun(taskARun.id, "test-worker"));
+      const afterRunA = await runAsSystem("inspect task A run", () =>
+        system.run.findUniqueOrThrow({ where: { id: taskARun.id } }),
+      );
+      expect(afterRunA.error).toBeNull();
+      expect(capturedRequests).toHaveLength(1);
+      expect(capturedRequests[0]!.model.id).toBe("gpt-task-a-override");
+      const reqA = capturedRequests[0]!;
+      expect(reqA.prompt).toContain("MARKER_ALPHA_91");
+      expect(reqA.prompt).toContain("Always run unit checks before exporting a patch.");
+      expect(reqA.prompt).not.toContain("MARKER_BETA_42");
+      expect(reqA.prompt).not.toContain("MARKER_DIRECT_77");
+      const offeredNames = reqA.tools.map((tool) => tool.name);
+      expect(offeredNames).toContain("workspace_read_file");
+      expect(offeredNames).toContain("workspace_save_plan");
+      expect(offeredNames).toContain("run_subagent");
+      expect(offeredNames).not.toContain("shell");
+      expect(offeredNames).not.toContain("remember");
+      expect(offeredNames).not.toContain("update_bot");
+
+      expect(JSON.stringify(toolOutcomes[0]?.result)).toContain("formatSize");
+      expect(JSON.stringify(toolOutcomes[1]?.result)).toContain("Shared computer");
+      expect(JSON.stringify(toolOutcomes[2]?.result)).toContain("memory");
+      expect(JSON.stringify(toolOutcomes[3]?.result)).toContain("Bot settings");
+
+      // 8. Helper isolation inside Task A: read-only workspace snapshot, writes refused, result returns ONLY to Task A!
+      const helperOutcome = await runAsSystem("spawn and run helper in task A", async () => {
+        const card = await createThreadMessage(db.prisma, {
+          threadId: taskA.threadId,
+          botId: bot.id,
+          role: "bot",
+          blocks: [
+            {
+              kind: "subagent",
+              agentId: "helper-a-1",
+              name: "Reviewer",
+              task: "Review formatter.mjs",
+              status: "running",
+            },
+          ],
+        });
+        const helperThread = await system.thread.create({
+          data: { spaceId: space.id, userId: ownerActor.userId, helperBotId: bot.id },
+        });
+        const helperTask = await system.task.create({
+          data: {
+            spaceId: space.id,
+            botId: bot.id,
+            userId: ownerActor.userId,
+            threadId: helperThread.id,
+            prompt: "Inspect formatter.mjs read-only",
+            status: "queued",
+          },
+        });
+        const helperRun = await system.run.create({
+          data: {
+            spaceId: space.id,
+            botId: bot.id,
+            userId: ownerActor.userId,
+            threadId: helperThread.id,
+            taskId: helperTask.id,
+            status: "queued",
+            trigger: BACKGROUND_HELPER_TRIGGER,
+            sourceMessageId: card.id,
+            delegatedFromRunId: taskARun.id,
+          },
+        });
+        let helperWriteResult: unknown;
+        let helperOffered: string[] = [];
+        const helperExecutor = createRunExecutor({
+          prisma: db.prisma,
+          events,
+          runtime: {
+            describe: () => ({
+              id: "probe-helper",
+              contractVersion: "1.0.0",
+              adapterVersion: "1.0.0",
+              capabilities: { scripted: false, streaming: true, compaction: false, tools: true },
+            }),
+            async *run(request: AgentRunRequest): AsyncIterable<AgentRuntimeEvent> {
+              helperOffered = request.tools.map((t) => t.name);
+              helperWriteResult = await request.executeTool!(
+                "workspace_write_file",
+                { path: "src/formatter.mjs", content: "// hacked" },
+                "h-exec-1",
+              );
+              yield { type: "text", text: "HELPER_REVIEW_MARKER_A" };
+              yield { type: "done" };
+            },
+            abort: async () => undefined,
+          },
+          sandbox: {
+            describe: () => ({ id: "fake", capabilities: { graphical: false, unavailable: true } }),
+          } as never,
+          memory,
+          memoryProviders,
+          home: {} as never,
+          artifacts,
+          secrets: [],
+          secretStore,
+          jobs,
+          dataDir,
+          devWorkspace: { authorizedRoots: [rootsDir], stateDir },
+          deploymentModelConfigured: true,
+          deploymentLabs: ["projects"],
+        });
+        await runAsTenant(ownerActor, () =>
+          helperExecutor.continueRun(helperRun.id, "test-worker-helper"),
+        );
+        const settled = await system.run.findUniqueOrThrow({ where: { id: helperRun.id } });
+        await returnHelperOutcome(
+          { prisma: db.prisma, events: { notify: vi.fn(async () => undefined) } } as never,
+          { ...settled, sourceMessageId: card.id },
+          { status: "completed", text: "HELPER_REVIEW_MARKER_A" },
+        );
+        const returnRun = await system.run.findFirst({
+          where: { delegatedFromRunId: helperRun.id, trigger: HELPER_RESULT_TRIGGER },
+        });
+        return { helperOffered, helperWriteResult, returnRun };
+      });
+      expect(helperOutcome.helperOffered).toContain("workspace_read_file");
+      expect(helperOutcome.helperOffered).not.toContain("workspace_write_file");
+      expect(JSON.stringify(helperOutcome.helperWriteResult)).toContain("read-only");
+      expect(helperOutcome.returnRun?.threadId).toBe(taskA.threadId);
+      expect(helperOutcome.returnRun?.threadId).not.toBe(taskB.threadId);
+      expect(helperOutcome.returnRun?.threadId).not.toBe(directThread.id);
+
+      // 9. Plan revision, approval binding, stale invalidation, write scope, idempotent replay, feedback, checks, patch export.
+      await expect(
+        ownerClient.devWorkspace.workspace.applyEdit({
+          taskId: taskA.id,
+          planVersion: 1,
+          workspaceGeneration: 1,
+          operationKey: "edit-unapproved",
+          path: "src/formatter.mjs",
+          content: "// should fail",
+        }),
+      ).rejects.toThrow(/approved current plan/i);
+
+      const planV1 = await ownerClient.devWorkspace.plans.save({
+        taskId: taskA.id,
+        summary: "Initial draft plan",
+        planSteps: [{ id: "s1", title: "Update formatter" }],
+        writeScope: ["src/formatter.mjs"],
+        namedChecks: ["unit"],
+      });
+      expect(planV1.version).toBe(1);
+      await ownerClient.devWorkspace.plans.approve({
+        taskId: taskA.id,
+        planVersion: 1,
+        workspaceGeneration: 1,
+        operation: "workspace.write",
+        operationKey: "approve-v1",
+      });
+
+      // Revising to v2 invalidates v1's approval and pending grant!
+      const planV2 = await ownerClient.devWorkspace.plans.save({
+        taskId: taskA.id,
+        summary: "Support PB formatting and add PB test",
+        planSteps: [
+          { id: "s1", title: "Add PB threshold in formatter.mjs" },
+          { id: "s2", title: "Add PB assertion in formatter.test.mjs" },
+        ],
+        writeScope: ["src/"],
+        namedChecks: ["unit"],
+      });
+      expect(planV2.version).toBe(2);
+
+      await expect(
+        ownerClient.devWorkspace.plans.approve({
+          taskId: taskA.id,
+          planVersion: 1,
+          workspaceGeneration: 1,
+          operation: "workspace.write",
+          operationKey: "approve-stale-v1",
+        }),
+      ).rejects.toThrow(/current plan is v2/i);
+
+      await expect(
+        ownerClient.devWorkspace.workspace.applyEdit({
+          taskId: taskA.id,
+          planVersion: 1,
+          workspaceGeneration: 1,
+          operationKey: "edit-stale-v1",
+          path: "src/formatter.mjs",
+          content: "// stale",
+        }),
+      ).rejects.toThrow(/approved current plan/i);
+
+      await ownerClient.devWorkspace.plans.approve({
+        taskId: taskA.id,
+        planVersion: 2,
+        workspaceGeneration: 1,
+        operation: "workspace.write",
+        operationKey: "approve-v2",
+      });
+
+      // Out-of-scope write is rejected even with approved plan v2!
+      await expect(
+        ownerClient.devWorkspace.workspace.applyEdit({
+          taskId: taskA.id,
+          planVersion: 2,
+          workspaceGeneration: 1,
+          operationKey: "edit-out-of-scope",
+          path: "package.json",
+          content: "{}",
+        }),
+      ).rejects.toThrow(/outside the approved plan write scope/i);
+
+      // Approved in-scope edit produces immutable Candidate c1; replay by operationKey returns c1 idempotently!
+      const updatedFormatter = `export function formatSize(bytes) {\n  if (bytes >= 1024 ** 5) return \`\${bytes / 1024 ** 5} PB\`;\n  if (bytes >= 1024 ** 4) return \`\${bytes / 1024 ** 4} TB\`;\n  return \`\${bytes} B\`;\n}\n`;
+      const candidate1 = await ownerClient.devWorkspace.workspace.applyEdit({
+        taskId: taskA.id,
+        planVersion: 2,
+        workspaceGeneration: 1,
+        operationKey: "edit-pb-1",
+        path: "src/formatter.mjs",
+        content: updatedFormatter,
+        summary: "Add PB formatting",
+      });
+      const candidate1Replay = await ownerClient.devWorkspace.workspace.applyEdit({
+        taskId: taskA.id,
+        planVersion: 2,
+        workspaceGeneration: 1,
+        operationKey: "edit-pb-1",
+        path: "src/formatter.mjs",
+        content: updatedFormatter,
+        summary: "Add PB formatting",
+      });
+      expect(candidate1Replay.id).toBe(candidate1.id);
+      expect(candidate1.sequence).toBe(1);
+
+      // Anchored line feedback succeeds on valid line, posts to Task A's thread, and rejects wrong text!
+      const feedback = await ownerClient.devWorkspace.feedback.submit({
+        taskId: taskA.id,
+        candidateId: candidate1.id,
+        path: "src/formatter.mjs",
+        side: "add",
+        lineStart: 2,
+        lineEnd: 2,
+        selectedText: "1024 ** 5",
+        comment: "Also add a PB unit test.",
+        sendToThread: true,
+      });
+      expect(feedback.threadMessageId).toBeTruthy();
+
+      await expect(
+        ownerClient.devWorkspace.feedback.submit({
+          taskId: taskA.id,
+          candidateId: candidate1.id,
+          path: "src/formatter.mjs",
+          side: "add",
+          lineStart: 2,
+          lineEnd: 2,
+          selectedText: "wrong line snippet",
+          comment: "Stale feedback",
+          sendToThread: false,
+        }),
+      ).rejects.toThrow(/no longer matches/i);
+
+      // Run named check bound to Candidate c1 -> passes & marks Task A verified!
+      const check1 = await ownerClient.devWorkspace.checks.run({
+        taskId: taskA.id,
+        candidateId: candidate1.id,
+        checkName: "unit",
+        operationKey: "check-c1-unit",
+      });
+      expect(check1.status).toBe("passed");
+      expect(check1.exitCode).toBe(0);
+      const afterVerify = await ownerClient.devWorkspace.tasks.get({ taskId: taskA.id });
+      expect(afterVerify.status).toBe("verified");
+
+      // Exported patch applies cleanly with git apply --check on a fresh clone!
+      const exported = await ownerClient.devWorkspace.candidates.exportPatch({
+        taskId: taskA.id,
+        candidateId: candidate1.id,
+      });
+      const freshClone = path.join(rootTmp, "fresh-clone");
+      execFileSync("git", ["clone", repoPath, freshClone]);
+      const patchPath = path.join(rootTmp, exported.filename);
+      writeFileSync(patchPath, exported.patchText, "utf8");
+      execFileSync("git", ["apply", "--check", patchPath], { cwd: freshClone });
+
+      // A second edit creates Candidate c2 and invalidates c1's verification!
+      const candidate2 = await ownerClient.devWorkspace.workspace.applyEdit({
+        taskId: taskA.id,
+        planVersion: 2,
+        workspaceGeneration: 1,
+        operationKey: "edit-pb-test-2",
+        path: "src/formatter.test.mjs",
+        content: `import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { formatSize } from "./formatter.mjs";\ntest("formats bytes and PB", () => {\n  assert.equal(formatSize(512), "512 B");\n  assert.equal(formatSize(1024 ** 5), "1 PB");\n});\n`,
+        summary: "Add PB unit test",
+      });
+      expect(candidate2.sequence).toBe(2);
+      const afterEdit2 = await ownerClient.devWorkspace.tasks.get({ taskId: taskA.id });
+      expect(afterEdit2.status).toBe("review");
+      expect(afterEdit2.latestCheckStatus).toBeNull();
+
+      // Feedback targeting stale Candidate c1 is rejected!
+      await expect(
+        ownerClient.devWorkspace.feedback.submit({
+          taskId: taskA.id,
+          candidateId: candidate1.id,
+          path: "src/formatter.mjs",
+          side: "add",
+          lineStart: 2,
+          lineEnd: 2,
+          selectedText: "1024 ** 5",
+          comment: "Stale candidate",
+          sendToThread: false,
+        }),
+      ).rejects.toThrow(/active candidate/i);
+
+      // 10. Drift detection and non-destructive recovery!
+      const taskARow = await runAsSystem("read task A workspacePath", () =>
+        system.devTask.findUniqueOrThrow({ where: { id: taskA.id } }),
+      );
+      expect(taskARow.workspacePath).toBeTruthy();
+      const driftedFile = path.join(taskARow.workspacePath!, "src/untracked-drift.mjs");
+      writeFileSync(driftedFile, "export const drift = true;\n", "utf8");
+
+      const reconciled = await ownerClient.devWorkspace.workspace.reconcile({ taskId: taskA.id });
+      expect(reconciled.driftDetected).toBe(true);
+      // File on disk is preserved untouched!
+      expect(readFileSync(driftedFile, "utf8")).toContain("drift = true");
+      // Checks cannot run against drifted state!
+      await expect(
+        ownerClient.devWorkspace.checks.run({
+          taskId: taskA.id,
+          candidateId: candidate2.id,
+          checkName: "unit",
+          operationKey: "check-drifted",
+        }),
+      ).rejects.toThrow(/drift detected/i);
+
+      // Capturing drift creates Candidate c3 preserving the file!
+      const recovered = await ownerClient.devWorkspace.workspace.recover({
+        taskId: taskA.id,
+        action: "capture_drift",
+        operationKey: "recover-capture-1",
+      });
+      expect(recovered.reconciliation.driftDetected).toBe(false);
+      expect(recovered.activeCandidate?.sequence).toBe(3);
+      expect(recovered.activeCandidate?.changedFiles.map((f) => f.path)).toContain(
+        "src/untracked-drift.mjs",
+      );
+
+      // 11. Negative access controls: teammate in same Space CANNOT read/send/approve/export owner's task!
+      await expect(teammateClient.devWorkspace.tasks.get({ taskId: taskA.id })).rejects.toThrow();
+      await expect(teammateClient.threads.get({ devTaskId: taskA.id })).rejects.toThrow();
+      await expect(
+        teammateClient.threads.send({ devTaskId: taskA.id, text: "unauthorized" }),
+      ).rejects.toThrow();
+      await expect(
+        teammateClient.devWorkspace.candidates.exportPatch({ taskId: taskA.id }),
+      ).rejects.toThrow();
+      expect(await teammateClient.devWorkspace.tasks.list({ projectId: project.id })).toEqual([]);
+
+      // Space policy disable blocks access immediately!
+      await runAsSystem("disable dev workspaces in space policy", () =>
+        system.spacePolicy.upsert({
+          where: { spaceId: space.id },
+          create: { spaceId: space.id, allowDevWorkspaces: false },
+          update: { allowDevWorkspaces: false },
+        }),
+      );
+      await expect(ownerClient.devWorkspace.tasks.get({ taskId: taskA.id })).rejects.toThrow(
+        /disabled by this Space policy/i,
+      );
+    });
+  },
+);

@@ -401,14 +401,14 @@ export async function sendThreadMessage(
             run.userId === actor.userId,
         )?.id;
 
-      if (target.kind === "bot") {
+      if (target.kind === "bot" || target.kind === "devTask") {
         const mentionTargets = splitMentionTargets(input.mentions);
         const { blocks: attachmentBlocks, artifacts } = await resolveSendAttachments(
           { prisma: tx, maxAttachmentsPerMessage: deps.maxAttachmentsPerMessage },
           actor,
           target.botId,
           input.artifactIds,
-          target.bot.thread?.memberUserId ?? null,
+          target.kind === "bot" ? (target.bot.thread?.memberUserId ?? null) : target.ownerUserId,
         );
         const connectorNames = await resolveOwnedConnectorDisplayNames(
           tx,
@@ -617,6 +617,15 @@ export async function sendThreadMessage(
             status: "queued",
           },
         });
+        const pinnedTaskModel =
+          target.kind === "devTask" && target.modelProvider && target.modelId
+            ? {
+                modelProvider: target.modelProvider,
+                modelId: target.modelId,
+                thinkingLevel: target.thinkingLevel ?? undefined,
+                modelPinned: true,
+              }
+            : {};
         const run = await tx.run.create({
           data: {
             spaceId: actor.spaceId,
@@ -628,6 +637,7 @@ export async function sendThreadMessage(
             trigger: "user",
             clientNonce: sendRunClientNonce(input.clientNonce, message.id),
             sourceMessageId: message.id,
+            ...pinnedTaskModel,
           },
         });
         await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });

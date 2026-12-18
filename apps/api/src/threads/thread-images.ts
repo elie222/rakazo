@@ -41,7 +41,7 @@ export async function skipThreadImage(
         : block,
     );
     if (!changed) return undefined;
-    const botId = target.kind === "bot" ? target.botId : target.memberBotIds[0];
+    const botId = target.kind === "group" ? target.memberBotIds[0] : target.botId;
     if (!botId) throw new ClientError("NOT_FOUND", "Conversation not found.");
     await tx.message.update({ where: { id: message.id }, data: { blocks: changed.stored } });
     const event = await appendEventInTransaction(tx, {

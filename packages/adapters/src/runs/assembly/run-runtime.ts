@@ -92,6 +92,8 @@ import type { SecretCleanupDeps } from "../../secrets/secret-cleanup.js";
 import { webOriginFromEnv } from "../../server/server-foundation.js";
 import { workspaceSaveLimits } from "../../storage/workspace-save-policy.js";
 import { taskCallbackRootKey } from "../../tasks/task-callbacks.js";
+import { parseWorkspaceRootsFromEnv } from "../../dev-workspace/workspace-security.js";
+import { workspaceStateDir } from "../../dev-workspace/workspace-service.js";
 import { createWebProvider } from "../../web/web-provider-factory.js";
 import { auditLogConfig, createAuditLogReconciler } from "../../webhooks/audit-forwarding.js";
 import { createRunExecutor } from "../executor/executor.js";
@@ -106,6 +108,8 @@ import { createJobReconciler } from "../wakeups/job-reconciler.js";
  */
 export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanEnvironmentValues {
   dataDir: string;
+  workspaceRoots?: string[];
+  workspaceStateDir?: string;
   composioApiKey: string | undefined;
   cursorApiKey: string | undefined;
   deploymentModelKey: string | undefined;
@@ -141,8 +145,11 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
 export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeEnv {
   // Same resolver the API uses, so both processes agree on provider, model and key.
   const deploymentModel = resolveDeploymentModel(source);
+  const dataDir = source.DATA_DIR ?? "./data";
   return {
-    dataDir: source.DATA_DIR ?? "./data",
+    dataDir,
+    workspaceRoots: parseWorkspaceRootsFromEnv(source.RAKAZO_WORKSPACE_ROOTS),
+    workspaceStateDir: workspaceStateDir(dataDir, source.RAKAZO_WORKSPACE_STATE_DIR?.trim()),
     encryptionKey: resolveEncryptionKey(source),
     composioApiKey: source.COMPOSIO_API_KEY,
     cursorApiKey: source.CURSOR_API_KEY,
@@ -296,6 +303,7 @@ type SetByRunRuntime =
   | "deploymentModelKey"
   | "deploymentModelConfigured"
   | "dataDir"
+  | "devWorkspace"
   | "deploymentLabs"
   | "phoneCallsEnabled"
   | "phoneCallRingSeconds"
@@ -412,6 +420,10 @@ export function createRunRuntime(
     deploymentModelKey: env.deploymentModelKey,
     deploymentModelConfigured: env.deploymentModelConfigured,
     dataDir: env.dataDir,
+    devWorkspace: {
+      authorizedRoots: env.workspaceRoots ?? [],
+      stateDir: env.workspaceStateDir ?? workspaceStateDir(env.dataDir),
+    },
     deploymentLabs: env.deploymentLabs,
     phoneCallsEnabled: env.phoneCallsEnabled,
     phoneCallRingSeconds: env.phoneCallRingSeconds,

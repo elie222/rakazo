@@ -103,6 +103,8 @@ export {
 } from "./devices/execution/device-invocations.js";
 export * from "./devices/registry/paired-phones.js";
 export * from "./devices/transport/browser-egress-relay.js";
+export * from "./dev-workspace/workspace-security.js";
+export * from "./dev-workspace/workspace-service.js";
 export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";

@@ -75,7 +75,7 @@ export async function reactToThreadMessage(
       : undefined;
     const botId =
       replyBotId ??
-      (currentTarget.kind === "bot" ? currentTarget.botId : currentTarget.memberBotIds[0]);
+      (currentTarget.kind === "group" ? currentTarget.memberBotIds[0] : currentTarget.botId);
     if (!botId) throw new IsolationError();
     const blocks: MessageBlock[] = [{ kind: "text", text: input.reaction }];
     const author = await loadMessageAuthor(tx, actor.userId);
@@ -128,7 +128,7 @@ async function reactionReplyBotId(
 ) {
   // Only the authenticated human reaction route calls this path; bots cannot wake each other.
   if (parent.role !== "bot" || !parent.botId) return undefined;
-  const memberBotIds = target.kind === "bot" ? [target.botId] : target.memberBotIds;
+  const memberBotIds = target.kind === "group" ? target.memberBotIds : [target.botId];
   if (!memberBotIds.includes(parent.botId)) return undefined;
   // Earlier reactions may follow it; any other message means the conversation moved on.
   const newer = await tx.message.findMany({

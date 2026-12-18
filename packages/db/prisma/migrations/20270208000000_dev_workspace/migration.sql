@@ -2,6 +2,13 @@
 ALTER TABLE "space_policies"
     ADD COLUMN "allowDevWorkspaces" BOOLEAN NOT NULL DEFAULT true;
 
+ALTER TABLE "threads" ADD COLUMN "devTaskBotId" TEXT;
+ALTER TABLE "threads" ADD CONSTRAINT "threads_devTaskBotId_fkey" FOREIGN KEY ("devTaskBotId") REFERENCES "bots"("id") ON DELETE CASCADE ON UPDATE CASCADE NOT VALID;
+ALTER TABLE "threads" DROP CONSTRAINT "threads_owner_chk";
+ALTER TABLE "threads" ADD CONSTRAINT "threads_owner_chk" CHECK (
+    num_nonnulls("botId", "groupId", "externalConversationId", "helperBotId", "memberBotId", "devTaskBotId") = 1
+) NOT VALID;
+
 CREATE TABLE "dev_projects" (
     "id" TEXT NOT NULL,
     "spaceId" TEXT NOT NULL,

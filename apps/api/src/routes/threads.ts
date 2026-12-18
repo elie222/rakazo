@@ -115,7 +115,7 @@ export function threadsRoutes(ctx: RouterContext) {
   const { deps, authed, callsEnabled, codexCatalog, repos, agentSkills } = ctx;
   /** The bot a reaction can wake: the thread's bot, or in a group the bot that wrote the message. */
   const reactedBotId = async (target: ThreadTarget, messageId: string) =>
-    target.kind === "bot"
+    target.kind === "bot" || target.kind === "devTask"
       ? target.botId
       : ((
           await deps.prisma.message.findFirst({
@@ -290,7 +290,33 @@ export function threadsRoutes(ctx: RouterContext) {
                   canViewBot(deps.prisma, context.actor, target.botId),
                 );
               }
-            : baseStillAuthorized;
+            : target.kind === "devTask"
+              ? async () => {
+                  if (baseStillAuthorized && !(await baseStillAuthorized())) return false;
+                  return runAsTenant(context.actor, async () => {
+                    const [botVisible, activeTask, policy] = await Promise.all([
+                      canViewBot(deps.prisma, context.actor, target.botId),
+                      deps.prisma.devTask.findFirst({
+                        where: {
+                          id: target.devTaskId,
+                          spaceId: context.actor.spaceId,
+                          ownerUserId: context.actor.userId,
+                          archivedAt: null,
+                          project: { archivedAt: null },
+                        },
+                        select: { id: true },
+                      }),
+                      deps.prisma.spacePolicy.findUnique({
+                        where: { spaceId: context.actor.spaceId },
+                        select: { allowDevWorkspaces: true },
+                      }),
+                    ]);
+                    return Boolean(
+                      botVisible && activeTask && (!policy || policy.allowDevWorkspaces),
+                    );
+                  });
+                }
+              : baseStillAuthorized;
         // Filter before the event becomes a frame. A dropped peer or background event still
         // re-checks the session, and it must not restart the silence window.
         const events = withHeartbeats(
@@ -315,7 +341,10 @@ export function threadsRoutes(ctx: RouterContext) {
               spaceId: context.actor.spaceId,
               threadId: target.threadId,
               // A bot thread's id is not the bot. Groups have no single bot, so the thread id stands in.
-              botId: target.kind === "bot" ? target.botId : target.threadId,
+              botId:
+                target.kind === "bot" || target.kind === "devTask"
+                  ? target.botId
+                  : target.threadId,
               seq: 0,
               type: "heartbeat",
               createdAt: new Date().toISOString(),
@@ -472,12 +501,14 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       clear: authed.threads.clear.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const contextBotId = target.kind === "bot" ? target.botId : target.memberBotIds[0];
+        const contextBotId = target.kind === "group" ? target.memberBotIds[0] : target.botId;
         if (!contextBotId) throw new IsolationError();
         const memberUserId =
           target.kind === "bot" && target.bot.thread?.memberUserId
             ? target.bot.thread.memberUserId
-            : undefined;
+            : target.kind === "devTask"
+              ? target.ownerUserId
+              : undefined;
         // Clearing a shared bot thread erases history for everyone; require edit permission.
         if (target.kind === "bot" && !memberUserId) {
           await assertEditableBotInSpace(deps.prisma, context.actor, target.botId);
@@ -511,8 +542,10 @@ export function threadsRoutes(ctx: RouterContext) {
       followUp: authed.threads.followUp.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         assertShownThread(target, input.expectedThreadId);
-        if (target.kind === "bot") {
-          await assertTeachingSendAllowed(deps.prisma, context.actor, target.botId);
+        if (target.kind === "bot" || target.kind === "devTask") {
+          if (target.kind === "bot") {
+            await assertTeachingSendAllowed(deps.prisma, context.actor, target.botId);
+          }
           const sent = await deps.events.sendUserMessage({
             spaceId: context.actor.spaceId,
             threadId: target.threadId,

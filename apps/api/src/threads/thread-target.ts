@@ -18,6 +18,19 @@ export type ThreadTarget =
       bot: Awaited<ReturnType<ReturnType<typeof createRepos>["getBot"]>>;
     }
   | {
+      kind: "devTask";
+      devTaskId: string;
+      projectId: string;
+      taskTitle: string;
+      botId: string;
+      threadId: string;
+      ownerUserId: string;
+      modelProvider: string | null;
+      modelId: string | null;
+      thinkingLevel: string | null;
+      bot: Awaited<ReturnType<ReturnType<typeof createRepos>["getBot"]>>;
+    }
+  | {
       kind: "group";
       groupId: string;
       threadId: string;
@@ -137,18 +150,19 @@ export async function replyParentBotId(
 export function sendTargetBotIds(
   target:
     | { kind: "bot"; botId: string }
+    | { kind: "devTask"; botId: string }
     | { kind: "group"; members: Array<{ botId: string; name: string }> },
   input: { text?: string; mentions?: MentionTargetInput[] },
   replied?: string,
 ): string[] {
-  if (target.kind === "bot") return [target.botId];
+  if (target.kind === "bot" || target.kind === "devTask") return [target.botId];
   return groupSendTargets(target.members, input, replied).botIds;
 }
 
 export async function resolveThreadTarget(
   prisma: PrismaClient,
   actor: Actor,
-  input: { botId?: string; groupId?: string },
+  input: { botId?: string; groupId?: string; devTaskId?: string },
   options: { includeArchived?: boolean } = {},
 ): Promise<ThreadTarget> {
   const repos = createRepos(prisma);
@@ -160,6 +174,53 @@ export async function resolveThreadTarget(
       kind: "bot",
       botId: bot.id,
       threadId: bot.thread.id,
+      bot,
+    };
+  }
+  if (input.devTaskId) {
+    const [membership, policy] = await Promise.all([
+      prisma.spaceMember.findUnique({
+        where: { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } },
+        select: { userId: true },
+      }),
+      prisma.spacePolicy.findUnique({
+        where: { spaceId: actor.spaceId },
+        select: { allowDevWorkspaces: true },
+      }),
+    ]);
+    if (!membership || (policy && !policy.allowDevWorkspaces)) throw new IsolationError();
+    const devTask = await prisma.devTask.findFirst({
+      where: {
+        id: input.devTaskId,
+        spaceId: actor.spaceId,
+        ownerUserId: actor.userId,
+        ...(options.includeArchived ? {} : { archivedAt: null, project: { archivedAt: null } }),
+      },
+      select: {
+        id: true,
+        projectId: true,
+        title: true,
+        botId: true,
+        threadId: true,
+        ownerUserId: true,
+        modelProvider: true,
+        modelId: true,
+        thinkingLevel: true,
+      },
+    });
+    if (!devTask) throw new IsolationError();
+    const bot = await repos.getBot(actor, devTask.botId, options);
+    return {
+      kind: "devTask",
+      devTaskId: devTask.id,
+      projectId: devTask.projectId,
+      taskTitle: devTask.title,
+      botId: bot.id,
+      threadId: devTask.threadId,
+      ownerUserId: devTask.ownerUserId,
+      modelProvider: devTask.modelProvider,
+      modelId: devTask.modelId,
+      thinkingLevel: devTask.thinkingLevel,
       bot,
     };
   }

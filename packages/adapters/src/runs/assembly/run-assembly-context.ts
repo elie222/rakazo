@@ -1,6 +1,13 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
 import {
+  meetingSummaryInstruction,
+  ProjectCheckCommandSchema,
+  ProjectPreferenceSchema,
+  recordedSpeech,
+  TaskPreferenceSchema,
+} from "@rakazo/contracts";
+import {
+  BACKGROUND_HELPER_TRIGGER,
   expandSkillReferencesInPrompt,
   formatSkillRunPrompt,
   formatSkillsCatalogInstruction,
@@ -8,7 +15,10 @@ import {
   redactSecrets,
   renderBotDirectory,
 } from "@rakazo/core";
-import { readRoutineItems } from "@rakazo/db";
+import { readJsonColumn, readRoutineItems } from "@rakazo/db";
+import * as z from "zod";
+import { devTaskSystemContext } from "../../dev-workspace/dev-workspace.prompt.js";
+import { mapPlanRevision } from "../../dev-workspace/workspace-service.js";
 import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
@@ -239,6 +249,16 @@ export async function createRunContext(
       peerMessage,
       userComputerOwner: userComputerOwnerId,
       ownerComputerRoutine: parts.records.ownerComputerRoutine,
+      ...(parts.records.devTask
+        ? {
+            devTask: {
+              taskId: parts.records.devTask.id,
+              projectId: parts.records.devTask.projectId,
+              threadId: parts.records.devTask.threadId,
+              ownerUserId: parts.records.devTask.ownerUserId,
+            },
+          }
+        : {}),
     },
     computer: {
       stored: storedComputer,
@@ -486,7 +506,55 @@ export async function buildTurnPrompt(
     (run.trigger === "user" || run.trigger === "messaging") && !speakers
       ? history.findLast((m) => m.role === "user" && m.id !== currentTurnMessage?.id)
       : undefined;
+  const devTaskNote = parts.records.devTask
+    ? `<dev_workspace>\n${devTaskSystemContext({
+        projectName: parts.records.devTask.project.name,
+        repositoryKey: parts.records.devTask.project.repositoryKey,
+        taskTitle: parts.records.devTask.title,
+        taskStatus: parts.records.devTask.status,
+        baseRef: parts.records.devTask.baseRef,
+        baseCommit: parts.records.devTask.baseCommit,
+        workspaceGeneration: parts.records.devTask.workspaceGeneration,
+        isHelper: run.trigger === BACKGROUND_HELPER_TRIGGER,
+        activePlan: parts.records.devTask.plans[0]
+          ? mapPlanRevision(parts.records.devTask.plans[0])
+          : null,
+        approvedPlanVersion: parts.records.devTask.approvedPlanVersion,
+        approvedWorkspaceGeneration: parts.records.devTask.approvedWorkspaceGeneration,
+        checkCommands: readJsonColumn(
+          z.array(ProjectCheckCommandSchema),
+          parts.records.devTask.project.checkCommands,
+          {
+            table: "dev_projects",
+            column: "checkCommands",
+            id: parts.records.devTask.project.id,
+          },
+          { fallback: [] },
+        ),
+        projectPreferences: readJsonColumn(
+          z.array(ProjectPreferenceSchema),
+          parts.records.devTask.project.preferences,
+          {
+            table: "dev_projects",
+            column: "preferences",
+            id: parts.records.devTask.project.id,
+          },
+          { fallback: [] },
+        ),
+        taskPreferences: readJsonColumn(
+          z.array(TaskPreferenceSchema),
+          parts.records.devTask.taskPreferences,
+          {
+            table: "dev_tasks",
+            column: "taskPreferences",
+            id: parts.records.devTask.id,
+          },
+          { fallback: [] },
+        ),
+      })}\n</dev_workspace>`
+    : undefined;
   const prompt = [
+    devTaskNote,
     replyContext,
     parts.meetingContext,
     routineNote,
@@ -584,7 +652,7 @@ export async function buildTurnPrompt(
     : replayHistory;
   const runtimeHistory = [...historicalContext, ...historyWithImages, ...recalledContext];
   const groupDirectory =
-    conversationThread.groupId || ownerComputerRoutine
+    conversationThread.groupId || ownerComputerRoutine || parts.records.devTask
       ? undefined
       : await loadBotGroupDirectory(deps.prisma, run);
   const botDirectory =

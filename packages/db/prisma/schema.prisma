@@ -1420,6 +1420,7 @@ model Bot {
   updatedAt         DateTime          @updatedAt
   thread            Thread?           @relation("BotThread")
   helperThreads     Thread[]          @relation("BotHelperThreads")
+  devTaskThreads    Thread[]          @relation("BotDevTaskThreads")
   computerId        String?
   computer          Computer?         @relation(fields: [computerId], references: [id], onDelete: SetNull)
   computerSwitching Boolean           @default(false)
@@ -1585,6 +1586,8 @@ model Thread {
   bot                         Bot?       @relation("BotThread", fields: [botId], references: [id], onDelete: Cascade)
   helperBotId                 String?
   helperBot                   Bot?       @relation("BotHelperThreads", fields: [helperBotId], references: [id], onDelete: Cascade)
+  devTaskBotId                String?
+  devTaskBot                  Bot?       @relation("BotDevTaskThreads", fields: [devTaskBotId], references: [id], onDelete: Cascade)
   groupId                     String?    @unique
   group                       ChatGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
   externalConversationId      String?    @unique

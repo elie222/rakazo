@@ -68,9 +68,9 @@ export async function aiConsentStatus(
   const target =
     query.botId || query.groupId ? await resolveThreadTarget(deps.prisma, actor, query) : null;
   const botIds = target
-    ? target.kind === "bot"
-      ? [target.botId]
-      : target.memberBotIds
+    ? target.kind === "group"
+      ? target.memberBotIds
+      : [target.botId]
     : undefined;
   const [
     preferences,

@@ -8,6 +8,7 @@ import {
 } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, expandSkillReferencesInPrompt } from "@rakazo/core";
 import {
+  canViewBot,
   connectionListIn,
   effectiveMemoryScope,
   expireRunToolQuestions,
@@ -345,6 +346,44 @@ export async function loadRunRecords(
   }
   // Team chat reaches people besides the owner, so their runs get a group channel's limits.
   const conversationThread = origin?.thread ?? thread;
+  const devTaskRecord = await deps.prisma.devTask.findUnique({
+    where: { threadId: conversationThread.id },
+    include: {
+      project: true,
+      plans: { orderBy: { version: "desc" }, take: 1 },
+    },
+  });
+  if (devTaskRecord) {
+    const devTaskBotAllowed = await canViewBot(
+      deps.prisma,
+      { spaceId: run.spaceId, userId: run.userId },
+      devTaskRecord.botId,
+    );
+    const devTaskSpacePolicy = await deps.prisma.spacePolicy.findUnique({
+      where: { spaceId: run.spaceId },
+      select: { allowDevWorkspaces: true },
+    });
+    if (
+      devTaskRecord.spaceId !== run.spaceId ||
+      devTaskRecord.ownerUserId !== run.userId ||
+      devTaskRecord.botId !== run.botId ||
+      devTaskRecord.archivedAt !== null ||
+      devTaskRecord.project.archivedAt !== null ||
+      devTaskRecord.executorKind !== "native" ||
+      !devTaskBotAllowed ||
+      (devTaskSpacePolicy && !devTaskSpacePolicy.allowDevWorkspaces)
+    ) {
+      await deps.prisma.devPlanGrant.updateMany({
+        where: { taskId: devTaskRecord.id, status: "granted" },
+        data: {
+          status: "invalidated",
+          invalidatedAt: new Date(),
+          invalidationReason: "Task access or policy check failed at run start.",
+        },
+      });
+      throw new RunOriginUnauthorizedError();
+    }
+  }
   const teamChatConversationId =
     conversationRun.trigger === "messaging" ? conversationThread.externalConversationId : null;
   const nonOwnerChatRun =
@@ -441,8 +480,10 @@ export async function loadRunRecords(
     : undefined;
   return {
     privateMemberUserId,
-    // A private bot's shared computer is off for every chat; a private chat's run gets its member's own.
-    computerOff: !memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot)),
+    devTask: devTaskRecord,
+    // A private bot's shared computer is off for every chat; development tasks never mount the shared computer.
+    computerOff:
+      Boolean(devTaskRecord) || (!memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot))),
     historyReach,
     ownerComputerRoutine,
     routineInstructions,
@@ -537,9 +578,9 @@ export async function connectRun(
   const memoryScope = configuredMemory
     ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
     : null;
-  // The outside memory connection has no per-reply-thread boundary.
+  // The outside memory connection has no per-reply-thread or per-dev-task boundary.
   const semanticMemory: SemanticMemoryProvider | null =
-    privateMemberUserId || parts.records.isolatedHistory
+    privateMemberUserId || parts.records.isolatedHistory || Boolean(parts.records.devTask)
       ? null
       : (configuredMemory?.provider ?? null);
 

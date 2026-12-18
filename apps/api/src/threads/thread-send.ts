@@ -16,6 +16,7 @@ import { replyParentBotId, resolveThreadTarget, sendTargetBotIds } from "./threa
 export type UserSendInput = Parameters<typeof sendThreadMessage>[3] & {
   botId?: string;
   groupId?: string;
+  devTaskId?: string;
   nativeCalendarDeviceKey?: string;
   expectedThreadId?: string;
 };

@@ -249,7 +249,12 @@ export async function exportChat(
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
-  const title = target.kind === "bot" ? target.bot.name : target.groupName;
+  const title =
+    target.kind === "bot"
+      ? target.bot.name
+      : target.kind === "devTask"
+        ? target.taskTitle
+        : target.groupName;
   if (
     (await prisma.message.count({ where: { threadId: target.threadId } })) > EXPORT_MAX_MESSAGES
   ) {
@@ -280,7 +285,8 @@ export async function exportChat(
     const sections = chatSections(
       messages,
       (botId) =>
-        (botId ? names.get(botId) : undefined) ?? (target.kind === "bot" ? title : undefined),
+        (botId ? names.get(botId) : undefined) ??
+        (target.kind === "bot" || target.kind === "devTask" ? target.bot.name : undefined),
       spend,
     );
     pages.push(sections);
