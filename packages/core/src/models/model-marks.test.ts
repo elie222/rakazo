@@ -19,6 +19,11 @@ describe("modelMark", () => {
     );
   });
 
+  it("marks the Devin CLI provider with Devin's own mark", () => {
+    expect(modelMark({ provider: "devin-cli", modelId: "swe-1.6" })).toBeDefined();
+    expect(modelMark({ provider: "devin-cli" })).toBe(modelMark({ provider: "devin" }));
+  });
+
   it("has no mark for a maker it does not know", () => {
     expect(modelMark({ provider: "my-server", modelId: "local-model" })).toBeUndefined();
   });
