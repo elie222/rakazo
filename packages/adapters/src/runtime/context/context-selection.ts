@@ -14,7 +14,7 @@ import {
   SECRET_PAGE_GET_ONLY_NOTE,
   SECRET_PAGE_READ_ON_NOTE,
 } from "../../secrets/bot-secret-request.prompt.js";
-import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
+import { USE_TOOL } from "../../tools/bridge-tool-names.js";
 import { providerContextPrefix } from "./context-cache-tracker.js";
 import {
   OMITTED_AFTER_USE,
