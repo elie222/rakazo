@@ -39,3 +39,13 @@ export interface TransactionalEmail {
   html?: string;
   headers?: Record<string, string>;
 }
+
+export type IncomingCallNotification = {
+  callId: string;
+  botId: string;
+  botName: string;
+  expiresAt: string;
+  spaceId?: string;
+  /** Stops a ring that is still going on Android devices for a call settled elsewhere. */
+  ended?: true;
+};

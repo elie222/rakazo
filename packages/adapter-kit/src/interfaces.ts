@@ -87,7 +87,11 @@ import type {
   MessagingSendRequest,
   MessagingSendResult,
 } from "./messaging.js";
-import type { NotificationMessage, TransactionalEmail } from "./notifications.js";
+import type {
+  IncomingCallNotification,
+  NotificationMessage,
+  TransactionalEmail,
+} from "./notifications.js";
 import type { ConnectedCalendarProvider } from "./personal-calendar.js";
 import type {
   ArtifactPut,
@@ -708,15 +712,6 @@ export interface RealtimeFanout {
   watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }
-
-export type IncomingCallNotification = {
-  callId: string;
-  botId: string;
-  botName: string;
-  expiresAt: string;
-  /** Stops a ring that is still going on Android devices for a call settled elsewhere. */
-  ended?: true;
-};
 
 export interface NotificationProvider {
   describe(): AdapterDescriptor<{ push: boolean; email: boolean }>;
