@@ -44,6 +44,8 @@ describe("expandCalendarObject", () => {
       "DTSTART;TZID=Europe/Brussels:20261120T100000",
       "DTEND;TZID=Europe/Brussels:20261120T110000",
       "SUMMARY:Design review",
+      "ORGANIZER:mailto:owner@example.test",
+      "ATTENDEE;CN=Team:mailto:team@example.test",
       "LOCATION:https://example.zoom.us/j/123456789?pwd=abc.",
       "END:VEVENT",
     );
@@ -53,6 +55,7 @@ describe("expandCalendarObject", () => {
         recurrenceId: null,
         recurring: false,
         title: "Design review",
+        participantEmails: ["owner@example.test", "team@example.test"],
         startsAt: new Date("2026-11-20T09:00:00Z"),
         endsAt: new Date("2026-11-20T10:00:00Z"),
         meetingUrl: "https://example.zoom.us/j/123456789?pwd=abc",

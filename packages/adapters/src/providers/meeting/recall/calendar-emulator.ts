@@ -28,7 +28,9 @@ interface FakeEvent {
     summary: string;
     recurringEventId?: string;
     status?: string;
-    attendees?: Array<{ self: boolean; responseStatus: string }>;
+    organizer?: { email: string };
+    attendeesOmitted?: boolean;
+    attendees?: Array<{ email?: string; self: boolean; responseStatus: string }>;
   };
 }
 
