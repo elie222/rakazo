@@ -66,6 +66,7 @@ type NativeEdit = {
 };
 
 export type ThreadComposerHandle = {
+  focus: () => void;
   snapshot: () => ComposerSnapshot;
   reset: () => void;
   insert: (text: string) => void;
@@ -242,6 +243,7 @@ export function ThreadComposer({
     };
   }, []);
   useImperativeHandle(ref, () => ({
+    focus: () => inputRef.current?.focus(),
     snapshot: () => ({
       promptText: serializeComposerPrompt(draft, selectedSkills),
       mentions: composerMentionsForPrompt(draft, selectedSkills, mentionBindings),

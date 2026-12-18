@@ -138,6 +138,7 @@ export function useThreadSend({
   function replyToMessage(message: MobileMessage | null) {
     setReplyTarget(message);
     setReplyQuotes(NO_QUOTES);
+    if (message) composerRef.current?.focus();
   }
   function addQuote(message: MobileMessage, text: string, comment = "") {
     const quotes = replyTarget ? replyQuotes : NO_QUOTES;
