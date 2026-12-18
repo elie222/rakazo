@@ -885,6 +885,18 @@ describe("mutating tool effect idempotency keys", () => {
 });
 
 describe("add_mcp_server", () => {
+  it("routes a connection URL through the server approval path", async () => {
+    const f = fixture();
+    f.setCalls([
+      {
+        name: "connect_app",
+        args: { app: "https://mcp.example.test/mcp", transport: "stdio" },
+        executionId: "call_0",
+      },
+    ]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("stdio") });
+  });
   it("never adds a local (stdio) server", async () => {
     const f = fixture();
     f.setCalls([

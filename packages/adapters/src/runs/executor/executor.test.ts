@@ -1686,7 +1686,7 @@ describe("userTurnInstructions", () => {
     "For charts, load render_plot with find_tool and pass the chart spec and data directly.",
     expect.stringContaining("show_products"),
     'For a dashboard, report, tracker or comparison, build a page with save_page (load it with find_tool, then call it with {"help": true} for the kit guide). To change a page, pass its pageId with edits or new source instead of making a new page. {"list": true} lists your pages with their pageIds. In your reply, mention the page by its title; never paste its source.',
-    "When the user asks you to add or connect an MCP server (and gives you its details), use add_mcp_server. When add_mcp_server posts an approval card, end with one short sentence asking the user to approve it. You will be told when they connect it.",
+    "For a remote MCP server, pass its URL as app to connect_app. Wait for the user to approve the card.",
     "Never print API keys, access tokens, or secret values. Prefer tools over claiming you already did the work. Before you say a task is done, open what you made and check it holds what you will say it does; say plainly what failed or is missing.",
     "Treat pagination cursors as opaque: copy the returned continuation value exactly, never calculate or guess it. When the tool reports no next page, stop; if a cursor is rejected, recheck the last successful result before retrying.",
     "Keep reasoning and working notes private, including before tool calls.",
