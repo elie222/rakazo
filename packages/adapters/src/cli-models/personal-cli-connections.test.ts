@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe("personalCliCatalogEntries", () => {
-  it("offers Gemini (Antigravity CLI) on an eligible personal local install", async () => {
+  it("offers Gemini and Devin on an eligible personal local install", async () => {
     const entries = await personalCliCatalogEntries({
       prisma: fakePrisma(1),
       billingEnabled: false,
@@ -50,6 +50,11 @@ describe("personalCliCatalogEntries", () => {
         cliSetup: {
           signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
         },
+      }),
+      expect.objectContaining({
+        provider: "devin-cli",
+        auth: "cli",
+        cliSetup: { signInCommand: "devin auth login" },
       }),
     ]);
   });

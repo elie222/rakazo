@@ -630,3 +630,23 @@ Under **Settings → Organization → Policies**, turn off **Allow personal mode
 to keep personal keys out of this organization's spaces. Configure an organization or deployment
 model first. Personal connections remain saved for other organizations. This setting governs
 Rakazo model connections. Use network controls separately to restrict other outbound traffic.
+
+## Devin CLI
+
+A server that only you use can run its bots through Cognition's Devin CLI (`devin`), so your Devin
+plan works for your bots. For each turn Rakazo starts `devin acp` on the server and talks to it over
+the Agent Client Protocol, as described for [OpenCode](#opencode-cli). Devin gets the bot's
+instructions as the first text of the prompt. Its own tools, subagents and instruction files from
+other tools are switched off, only Rakazo's tools are offered, and a turn in which Devin tries to
+use one of its own is stopped. Rakazo never reads or refreshes your Devin sign-in.
+
+Install Devin CLI in `~/.local/bin` or on that user's `PATH`, and sign in as the user that runs
+Rakazo:
+
+```bash
+devin auth login
+```
+
+Then open **Settings → Models**, choose **Add provider → Devin CLI** and pick a model. Usage counts
+against your Devin plan, and Rakazo shows no cost for these runs. Your use is covered by Devin's own
+terms.

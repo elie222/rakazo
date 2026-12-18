@@ -565,6 +565,26 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/resume")).toHaveLength(0);
   });
 
+  it("lets a turn go on when the agent calls a Rakazo tool the turn does not offer", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+
+    const { text, error } = await collect(runtime, request({ prompt: "call a deferred tool" }));
+
+    expect(error).toBeUndefined();
+    expect(text).toContain("went on");
+  });
+
+  it("does not trust a Rakazo-looking tool name when the turn has no tool server", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+
+    const { error } = await collect(
+      runtime,
+      request({ tools: [], usageOperationKind: "setup", prompt: "call a deferred tool" }),
+    );
+
+    expect(error?.message).toContain("tried to use its own tools (rakazo_user_computer_observe)");
+  });
+
   it("refuses the agent's permission requests and stops the turn", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
 

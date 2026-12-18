@@ -257,6 +257,8 @@ async function runAcpTurn(
     const ownToolCalls = new Set(
       agentTools.map((tool) => descriptor.toolCallName(ACP_TOOL_SERVER, tool.name)),
     );
+    const ownToolPrefix = descriptor.toolCallName(ACP_TOOL_SERVER, "");
+    const verifiedCalls = new Map<string, string>();
     let toolsRunning = 0;
     let quietSince = Date.now();
     let afterTool = false;
@@ -350,6 +352,7 @@ async function runAcpTurn(
         }
         case "tool_call":
         case "tool_call_update": {
+          if (agentTools.length && descriptor.isToolDiscovery?.(update, ACP_TOOL_SERVER)) return;
           const name = descriptor.reportedToolName
             ? descriptor.reportedToolName(update)
             : typeof update.name === "string"
@@ -358,7 +361,13 @@ async function runAcpTurn(
           // Every call the CLI reports must be one of Rakazo's; anything else means its own
           // tools were not off after all.
           if (update.sessionUpdate === "tool_call" || name !== undefined) {
-            if (!name || !ownToolCalls.has(name)) refuse(name ?? "an unnamed tool");
+            // A Rakazo tool the turn does not offer is answered by the tool server with an error.
+            if (name && agentTools.length && name.startsWith(ownToolPrefix)) {
+              if (ownToolCalls.has(name) && typeof update.toolCallId === "string")
+                verifiedCalls.set(update.toolCallId, name);
+            } else if (!name || !ownToolCalls.has(name)) refuse(name ?? "an unnamed tool");
+            else if (typeof update.toolCallId === "string")
+              verifiedCalls.set(update.toolCallId, name);
           }
           return;
         }
@@ -413,7 +422,10 @@ async function runAcpTurn(
             }
             const toolCall = (params.toolCall ?? {}) as Update;
             const reqName = descriptor.reportedToolName
-              ? descriptor.reportedToolName({ ...toolCall, sessionUpdate: "tool_call" })
+              ? (descriptor.reportedToolName({ ...toolCall, sessionUpdate: "tool_call" }) ??
+                (typeof toolCall.toolCallId === "string"
+                  ? verifiedCalls.get(toolCall.toolCallId)
+                  : undefined))
               : typeof toolCall.name === "string"
                 ? toolCall.name
                 : typeof toolCall.title === "string"
@@ -568,7 +580,15 @@ async function runAcpTurn(
     const send = async (prompt: Update[]) => {
       const prompting = agent.request<Update>("session/prompt", {
         sessionId: activeSessionId,
-        prompt,
+        prompt: descriptor.promptPrefix
+          ? [
+              {
+                type: "text",
+                text: descriptor.promptPrefix(request.instructions || fallbackSystemPrompt(false)),
+              },
+              ...prompt,
+            ]
+          : prompt,
       });
       turnState.inFlight = prompting;
       // Follow-up prompts for shell results do not reset acknowledgement of the message.

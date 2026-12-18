@@ -186,6 +186,20 @@ async function prompt(params) {
     });
     return { stopReason: "end_turn" };
   }
+  if (text.includes("deferred")) {
+    update(sessionId, {
+      sessionUpdate: "tool_call",
+      toolCallId: "call-deferred",
+      name: "rakazo_user_computer_observe",
+    });
+    const result = await callTool(sessionId, "user_computer_observe", {});
+    record({ type: "tool_result", result });
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "went on" },
+    });
+    return { stopReason: "end_turn" };
+  }
   if (text.includes("weather")) {
     update(sessionId, {
       sessionUpdate: "agent_message_chunk",

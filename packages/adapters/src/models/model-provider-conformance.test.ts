@@ -28,6 +28,7 @@ const outsideCatalog: readonly string[] = [
   OPENCODE_CLI_PROVIDER_ID,
   ANTIGRAVITY_CLI_PROVIDER_ID,
   KIMI_CODE_CLI_PROVIDER_ID,
+  "devin-cli",
   LOCAL_PROVIDER_ID,
 ];
 

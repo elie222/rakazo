@@ -324,6 +324,15 @@ export const modelProviders = {
       signInCommand: ANTIGRAVITY_SIGN_IN_COMMAND,
     },
   },
+  "devin-cli": {
+    hostCredentials: { source: "CLI", resolvedAtRequest: true },
+    cliConnection: {
+      displayName: "Devin CLI",
+      hint: "Local Devin account via ACP.",
+      billing: "Uses local Devin credentials. Usage counts toward your plan.",
+      signInCommand: "devin auth login",
+    },
+  },
   [KIMI_CODE_CLI_PROVIDER_ID]: {
     hostCredentials: { source: KIMI_CODE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
   },

@@ -35,6 +35,8 @@ export interface AcpAgentDescriptor {
    */
   sessionMeta?(input: { instructions: string; toolServer?: string }): Record<string, unknown>;
   /** The name the CLI reports a call to one of the tool server's tools under. */
+  promptPrefix?(instructions: string): string;
+  isToolDiscovery?(update: Record<string, unknown>, server: string): boolean;
   toolCallName(toolServer: string, tool: string): string;
   /**
    * The tool name a `tool_call` or `tool_call_update` reports, where the CLI puts it somewhere
