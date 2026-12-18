@@ -51,6 +51,7 @@ import {
 } from "./bot-settings-sections";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
 import { InstructionSettings } from "./instruction-settings";
+import { MeetingSpeechSettings } from "./meeting-speech-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
 
 const ScratchpadSection = lazyComponent(() =>
@@ -859,6 +860,7 @@ export function BotSettings({
                 />
               ) : null}
             </SettingsCard>
+            {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
             {canManageAccess && settingsOpen ? (
               <BotAccessSection
                 botId={bot.id}
