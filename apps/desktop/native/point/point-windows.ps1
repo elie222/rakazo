@@ -34,6 +34,7 @@ public static class RakazoPoint {
   [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr hWnd);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hWnd, int command);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
@@ -62,6 +63,7 @@ public static class RakazoPoint {
   const int WS_EX_LAYERED = 0x00080000;
   const int WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
   const int WS_EX_NOACTIVATE = 0x08000000;
+  const int SW_RESTORE = 9;
   const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
   const int DWMWA_CLOAKED = 14;
   const int MAX_CHAIN = 8;
@@ -90,11 +92,12 @@ public static class RakazoPoint {
     return new Dictionary<string, object> { { "x", r.Left }, { "y", r.Top }, { "width", r.Right - r.Left }, { "height", r.Bottom - r.Top } };
   }
 
-  static bool Shown(IntPtr hWnd, out RECT rect) {
+  static bool Shown(IntPtr hWnd, out RECT rect, bool includeMinimized) {
     rect = new RECT();
-    if (!IsWindowVisible(hWnd) || IsIconic(hWnd)) return false;
+    if (!IsWindowVisible(hWnd) || (!includeMinimized && IsIconic(hWnd))) return false;
     int cloaked;
     if (DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out cloaked, 4) == 0 && cloaked != 0) return false;
+    if (includeMinimized && IsIconic(hWnd)) return true;
     if (DwmGetWindowAttribute(hWnd, DWMWA_EXTENDED_FRAME_BOUNDS, out rect, Marshal.SizeOf(typeof(RECT))) != 0 && !GetWindowRect(hWnd, out rect)) return false;
     return rect.Right > rect.Left && rect.Bottom > rect.Top;
   }
@@ -120,11 +123,11 @@ public static class RakazoPoint {
     return new Dictionary<string, object> { { "pid", (int)pid }, { "path", file }, { "appId", exe }, { "app", name }, { "title", title.ToString() }, { "frame", Rect(rect) } };
   }
 
-  static IEnumerable<KeyValuePair<IntPtr, RECT>> Windows(int ownPid) {
+  static IEnumerable<KeyValuePair<IntPtr, RECT>> Windows(int ownPid, bool includeMinimized = false) {
     IntPtr hWnd = GetTopWindow(IntPtr.Zero);
     for (int i = 0; hWnd != IntPtr.Zero && i < 4096; i++, hWnd = GetWindow(hWnd, GW_HWNDNEXT)) {
       RECT rect;
-      if (!Shown(hWnd, out rect)) continue;
+      if (!Shown(hWnd, out rect, includeMinimized)) continue;
       uint pid;
       GetWindowThreadProcessId(hWnd, out pid);
       if ((int)pid == ownPid) continue;
@@ -363,10 +366,14 @@ public static class RakazoPoint {
     reply["status"] = "none";
     IntPtr target = IntPtr.Zero;
     uint selected = 0;
-    foreach (var pair in Windows(ownPid)) {
+    foreach (var pair in Windows(ownPid, includeMinimized: true)) {
       uint pid;
       GetWindowThreadProcessId(pair.Key, out pid);
-      if (pid == 0 || pid == selected) continue;
+      if (pid == 0) continue;
+      if (pid == selected) {
+        if (IsIconic(target) && !IsIconic(pair.Key)) target = pair.Key;
+        continue;
+      }
       Dictionary<string, object> info;
       try { info = WindowInfo(pair.Key, pid, pair.Value); }
       catch (ArgumentException) { continue; }
@@ -380,7 +387,15 @@ public static class RakazoPoint {
       reply["app"] = info["app"];
       reply["pid"] = info["pid"];
     }
-    if (selected != 0 && !Locked()) Activate(reply, target);
+    if (selected == 0 || Locked()) return;
+    if (IsIconic(target)) {
+      if (!ShowWindowAsync(target, SW_RESTORE)) return;
+      var timer = Stopwatch.StartNew();
+      while (IsIconic(target) && timer.ElapsedMilliseconds < 500) System.Threading.Thread.Sleep(10);
+    }
+    uint owner;
+    GetWindowThreadProcessId(target, out owner);
+    if (owner == selected && !IsIconic(target) && !Locked()) Activate(reply, target);
   }
 
   static void Front(Dictionary<string, object> reply, int ownPid) {
