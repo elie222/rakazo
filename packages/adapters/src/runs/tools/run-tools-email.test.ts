@@ -544,6 +544,7 @@ describe("claim_email_address", () => {
         semanticMemoryEnabled: false,
         messagingChannelRun: false,
         emailClaimable: options.emailClaimable,
+        emailSend: true,
       }).map((tool) => tool.name);
 
     expect(names({ trigger: "user", emailClaimable: true })).toContain("claim_email_address");
@@ -556,6 +557,7 @@ describe("claim_email_address", () => {
     );
     // A bot that claims its address in this chat can read the sign-up mail that follows.
     expect(names({ trigger: "user", emailClaimable: true })).toContain("read_email");
+    expect(names({ trigger: "user", emailClaimable: true })).toContain("send_email");
     expect(names({ trigger: "webhook", emailClaimable: true })).not.toContain("read_email");
     expect(toolRequiresExplicitApproval("claim_email_address")).toBe(true);
     // Its result is the bot's own address, so a later preference change in the run still works.
