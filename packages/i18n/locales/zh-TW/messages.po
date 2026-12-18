@@ -2111,6 +2111,11 @@ msgstr "請在系統設定中允許 Rakazo 使用語音辨識和麥克風。"
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "請在設定中允許語音辨識，或連接支援轉寫的語音服務。"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "允許此機器人發言"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "允許此頁面在背景讀取其連結的資料，並在主畫面上顯示這些數值嗎？"
@@ -6192,6 +6197,10 @@ msgstr "無法儲存電腦設定"
 msgid "Could not save group"
 msgstr "無法儲存群組"
 
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "無法儲存會議設定"
+
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Could not save model"
@@ -8136,6 +8145,11 @@ msgstr "啟用 {0}"
 msgid "Enable computer access in Live control settings."
 msgstr "請在即時控制設定中啟用電腦存取。"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "請在機器人加入前啟用發言功能。內部會議僅邀請你組織的成員。貼上的連結視為外部會議。"
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "已啟用"
@@ -8540,6 +8554,11 @@ msgstr "外部"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "External conversation"
 msgstr "外部對話"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "外部會議"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
@@ -9648,6 +9667,11 @@ msgstr "整合服務網域"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "整合"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "內部會議"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts

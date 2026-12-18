@@ -2104,6 +2104,11 @@ msgstr "Izinkan Rakazo menggunakan Pengenalan Suara dan mikrofon di Pengaturan S
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "Izinkan pengenalan suara di Pengaturan, atau hubungkan penyedia suara yang mendukung transkripsi."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "Izinkan bot ini berbicara"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "Izinkan halaman ini membaca data terhubungnya di latar belakang dan menampilkan nilai-nilai ini di Layar Utama Anda?"
@@ -6185,6 +6190,10 @@ msgstr "Tidak dapat menyimpan pengaturan komputer"
 msgid "Could not save group"
 msgstr "Tidak dapat menyimpan grup"
 
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "Tidak dapat menyimpan pengaturan rapat"
+
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Could not save model"
@@ -8129,6 +8138,11 @@ msgstr "Aktifkan {0}"
 msgid "Enable computer access in Live control settings."
 msgstr "Aktifkan akses komputer di pengaturan kontrol Live."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "Aktifkan suara sebelum bot bergabung. Rapat internal hanya mengundang anggota organisasi Anda. Tautan yang ditempelkan dihitung sebagai eksternal."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "Diaktifkan"
@@ -8533,6 +8547,11 @@ msgstr "Eksternal"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "External conversation"
 msgstr "Percakapan eksternal"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "Rapat eksternal"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
@@ -9641,6 +9660,11 @@ msgstr "Domain integrasi"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "Integrasi"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "Rapat internal"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts

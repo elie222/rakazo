@@ -1529,6 +1529,9 @@ describe("updateScheduleFromTool", () => {
 
   it("refuses another member's change to what a schedule does", async () => {
     const { updateMany, update } = setup();
+    await expect(update({ userId: "user-2", sendToMessagingApp: true })).resolves.toHaveProperty(
+      "error",
+    );
     await expect(update({ userId: "user-2", prompt: "Order less" })).resolves.toMatchObject({
       error: expect.stringContaining("Only the person who owns this routine"),
     });
@@ -1536,6 +1539,14 @@ describe("updateScheduleFromTool", () => {
       update({ userId: "user-2", schedule: { cron: "0 9 * * 1" } }),
     ).resolves.toHaveProperty("error");
     expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("can change only external delivery without retiming or pausing the routine", async () => {
+    const { updateMany, update } = setup();
+    await expect(update({ sendToMessagingApp: false })).resolves.toMatchObject({ ok: true });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { sendToMessagingApp: false } }),
+    );
   });
 
   it("lets another member pause a schedule, which stays its owner's", async () => {

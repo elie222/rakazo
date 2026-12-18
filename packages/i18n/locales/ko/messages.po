@@ -2110,6 +2110,11 @@ msgstr "시스템 설정에서 Rakazo가 음성 인식과 마이크를 사용하
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "설정에서 음성 인식을 허용하거나, 텍스트 변환을 지원하는 음성 서비스를 연결하세요."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "이 봇이 말하도록 허용"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "이 페이지가 백그라운드에서 연결된 데이터를 읽고 이 값을 홈 화면에 표시하도록 허용하시겠습니까?"
@@ -6191,6 +6196,10 @@ msgstr "컴퓨터 설정을 저장하지 못했습니다"
 msgid "Could not save group"
 msgstr "그룹을 저장하지 못했습니다."
 
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "회의 설정을 저장할 수 없어요"
+
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Could not save model"
@@ -8135,6 +8144,11 @@ msgstr "{0} 활성화"
 msgid "Enable computer access in Live control settings."
 msgstr "실시간 제어 설정에서 컴퓨터 접근을 사용하도록 설정하세요."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "봇이 참여하기 전에 음성 발언을 켜세요. 내부 회의에는 조직 구성원만 초대돼요. 붙여넣은 링크는 외부 회의로 간주돼요."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "사용 설정됨"
@@ -8539,6 +8553,11 @@ msgstr "외부"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "External conversation"
 msgstr "외부 대화"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "외부 회의"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
@@ -9647,6 +9666,11 @@ msgstr "연동 도메인"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "앱·도구 연동"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "내부 회의"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
