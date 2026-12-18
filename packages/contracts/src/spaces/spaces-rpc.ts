@@ -7,6 +7,7 @@ import { groupId } from "../rpc/inputs.js";
 import { SpaceSettingSchema } from "../settings-scope.js";
 import { CreateGroupInput, GroupDetailSchema, GroupSchema, UpdateGroupInput } from "./groups.js";
 import {
+  MonthlyCreditBudgetSchema,
   OrganizationInvitationPreviewSchema,
   OrganizationListSchema,
   OrganizationMembersSchema,
@@ -104,6 +105,9 @@ export const spacesRpc = {
       .output(z.object({ ok: z.literal(true), activeSpaceId: Id })),
     members: {
       list: oc.input(z.object({ organizationId: Id })).output(OrganizationMembersSchema),
+      setBudget: oc
+        .input(z.object({ organizationId: Id, userId: Id, budgetCents: MonthlyCreditBudgetSchema }))
+        .output(z.object({ ok: z.literal(true) })),
       /** Owner and admins. The owner's role never changes. */
       setRole: oc
         .input(
@@ -132,6 +136,14 @@ export const spacesRpc = {
       create: oc
         .input(z.object({ organizationId: Id, email: z.email().max(254) }))
         .output(z.object({ url: z.string().url(), emailed: z.boolean() })),
+      createMany: oc
+        .input(z.object({ organizationId: Id, emails: z.array(z.email().max(254)).min(1).max(50) }))
+        .output(
+          z.object({
+            failed: z.array(z.string()),
+            manual: z.array(z.object({ email: z.string(), url: z.string().url() })),
+          }),
+        ),
       cancel: oc
         .input(z.object({ organizationId: Id, invitationId: Id }))
         .output(z.object({ ok: z.literal(true) })),

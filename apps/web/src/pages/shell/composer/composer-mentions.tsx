@@ -94,12 +94,14 @@ export function ComposerMentionHighlights({
   text,
   bindings,
   targets,
+  mask,
   className,
 }: {
   ref: Ref<HTMLDivElement>;
   text: string;
   bindings: readonly ComposerMentionBinding[];
   targets: readonly ComposerMention[];
+  mask?: string;
   className: string;
 }) {
   const current = new Map(targets.map((target) => [mentionChipKey(target), target]));
@@ -109,7 +111,18 @@ export function ComposerMentionHighlights({
         const binding = segment.binding;
         if (!binding) return <Fragment key={index}>{segment.text}</Fragment>;
         const mention = current.get(mentionChipKey(binding.mention)) ?? binding.mention;
-        return <MentionChip key={index} mention={mention} text={segment.text} />;
+        // Every glyph stays where the textarea draws it, so nothing moves while a mention is typed,
+        // picked or loses its trailing space. The chip only bleeds into the space or field edge beside it.
+        const start =
+          binding.start === 0 || /\s/.test(text[binding.start - 1]!) ? "-ms-0.75 ps-0.75" : "";
+        const end =
+          binding.end === text.length || /\s/.test(text[binding.end]!) ? "-me-0.75 pe-0.75" : "";
+        return (
+          // Native IME text stays visible. Cover the raw token beneath the translucent chip.
+          <span key={index} className={mask}>
+            <MentionChip mention={mention} text={segment.text} spacing={`${start} ${end}`} />
+          </span>
+        );
       })}
       {text.endsWith("\n") ? " " : null}
     </div>
@@ -120,18 +133,22 @@ export function MentionChip({
   mention,
   text,
   sent,
+  spacing,
 }: {
   mention: ComposerMention;
   text: string;
   sent?: boolean;
+  spacing?: string;
 }) {
   return (
     <span
       data-testid={sent ? "sent-mention" : "mention-chip"}
       data-mention-kind={mention.kind}
       className={cn(
-        "rounded-full bg-accent ring-1 ring-accent box-decoration-clone",
-        sent && "mx-1 inline-flex items-start gap-1 px-1.5",
+        "rounded-full bg-accent ring-1 ring-accent",
+        sent
+          ? "box-decoration-clone mx-1 inline-flex items-start gap-1 px-1.5"
+          : `py-px ${spacing}`,
       )}
       style={
         mention.kind === "bot" && mention.color

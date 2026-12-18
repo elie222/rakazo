@@ -1402,6 +1402,11 @@ msgstr "חשבונות"
 msgid "action"
 msgstr "פעולה"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "פעולה"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1449,10 +1454,17 @@ msgstr "פעילה: {name}"
 msgid "Activity"
 msgstr "פעילות"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "יומן פעילות"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "מבצע הפעולה"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1886,7 +1898,9 @@ msgid "AI usage this month"
 msgstr "שימוש ב-AI החודש"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2280,6 +2294,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "כלשהו"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "כל תאריך"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "כל מודל, עם מפתח משלך"
@@ -2386,7 +2404,9 @@ msgstr "מראה: {label}"
 msgid "Applies on next start."
 msgstr "ייכנס לתוקף בהפעלה הבאה."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "החלה"
@@ -3297,6 +3317,14 @@ msgstr "שיחות דורשות תמלול"
 msgid "Calls, dictation, and replies read aloud."
 msgstr "שיחות, הכתבה ותשובות בהקראה."
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, known tokens: {tokens}"
+msgstr "קריאות: {calls}, אסימונים ידועים: {tokens}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, tokens: {tokens}"
+msgstr "קריאות: {calls}, אסימונים: {tokens}"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Camera"
@@ -3424,6 +3452,7 @@ msgstr "לא ניתן לקרוא תמונות"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/pages/PageAppButton.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -3952,8 +3981,10 @@ msgstr "מנוי Claude"
 msgid "Clean up"
 msgstr "ניקוי"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -4173,15 +4204,15 @@ msgstr "הקוד מ-{host}"
 msgid "Coffee"
 msgstr "קפה"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Collapse {0}"
-msgstr "כיווץ {0}"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Collapse {name}"
 msgstr "כיווץ {name}"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Collapse {title}"
+msgstr "כיווץ {title}"
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4900,6 +4931,10 @@ msgstr "העתקת שורות"
 msgid "Copy text"
 msgstr "העתקת הטקסט"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "העתקת קישורים שלא נשלחו מתוך \"הוזמן\""
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "העתקת ה-URL"
@@ -5391,6 +5426,7 @@ msgstr "לא ניתן לטעון את הגישה"
 msgid "Could not export chat"
 msgstr "לא ניתן לייצא את הצ׳אט"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "לא ניתן לייצא את יומן הפעילות."
@@ -5436,6 +5472,11 @@ msgstr "לא ניתן להתקין את התוסף"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "לא ניתן להזמין"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "לא ניתן היה להזמין את שאר הכתובות"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -6083,6 +6124,11 @@ msgstr "לא ניתן לשמור את הבוט"
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Could not save browser routing"
 msgstr "לא ניתן לשמור את ניתוב הדפדפן"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not save budget"
+msgstr "לא ניתן היה לשמור את התקציב"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not save computer settings"
@@ -6931,6 +6977,14 @@ msgstr "קרדיטים"
 msgid "Credits ($)"
 msgstr "קרדיטים ($)"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, budget: {limit}"
+msgstr "קרדיטים: {spent}, תקציב: {limit}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, held: {held}, budget: {limit}"
+msgstr "קרדיטים: {spent}, מוקפאים: {held}, תקציב: {limit}"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
@@ -7406,7 +7460,9 @@ msgstr "מוחק…"
 msgid "Deletion code"
 msgstr "קוד מחיקה"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "נדחה"
@@ -7753,8 +7809,10 @@ msgstr "שנמוך בחידוש"
 msgid "Download"
 msgstr "הורדה"
 
+#. placeholder {0}: image.name
 #. placeholder {0}: props.name
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
+#: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Download {0}"
 msgstr "הורדת {0}"
 
@@ -7853,6 +7911,11 @@ msgstr "עריכה"
 msgid "Edit avatar"
 msgstr "עריכת תמונת פרופיל"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Edit budget"
+msgstr "עריכת תקציב"
+
 #. placeholder {0}: quote.text
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
@@ -7874,6 +7937,11 @@ msgstr "עריכת פרטי הגישה"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Edit entry"
 msgstr "עריכת הפריט"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "עריכת מסננים"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -7980,6 +8048,11 @@ msgstr "שליחת אימייל אלינו"
 msgid "Email verification required"
 msgstr "נדרש אימות אימייל"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "כתובות אימייל מופרדות בפסיקים"
+
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "מובנה"
@@ -8060,6 +8133,11 @@ msgstr "יש להזין סיסמה"
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "יש להזין כתובת שרת"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Enter a USD amount with up to two decimal places."
+msgstr "יש להזין סכום בדולרים עם עד שתי ספרות אחרי הנקודה העשרונית."
 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
@@ -8235,6 +8313,11 @@ msgstr "כל יום שני"
 msgid "Every site"
 msgstr "כל אתר"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "כולם"
+
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
 msgstr "כל מי שכבר במרחב הזה שומר על הגישה. כדי לבטל גישה יש להסיר אנשים אחד אחד."
@@ -8279,15 +8362,15 @@ msgstr "לא נכלל"
 msgid "Expand"
 msgstr "הרחבה"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Expand {0}"
-msgstr "הרחבת {0}"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Expand {name}"
 msgstr "הרחבת {name}"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Expand {title}"
+msgstr "הרחבת {title}"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Expand table"
@@ -8335,6 +8418,7 @@ msgstr "בתוקף עד {expiry}"
 msgid "Expiry"
 msgstr "תוקף"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8433,6 +8517,11 @@ msgstr "העצירה נכשלה"
 msgid "Failed."
 msgstr "נכשל."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "כישלון"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8498,11 +8587,18 @@ msgstr "סינון לפי ארגון"
 msgid "Filter by who made it"
 msgstr "סינון לפי היוצר"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "סינון חברים"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
 msgstr "סינון משימות"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "מסננים"
@@ -8633,6 +8729,8 @@ msgstr "יום שישי"
 msgid "Friend, X, search…"
 msgstr "חבר, X, חיפוש…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -9475,10 +9573,13 @@ msgstr "יחידת המרווח"
 msgid "Invalid code"
 msgstr "קוד לא תקין"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
 msgstr "ההזמנה נשלחה"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
+msgstr "ההזמנות נשלחו"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
@@ -10435,6 +10536,10 @@ msgstr "שרתי MCP"
 msgid "MCP servers that use it"
 msgstr "שרתי MCP שמשתמשים בו"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Measured: {measured}, estimated: {estimated}"
+msgstr "נמדד: {measured}, משוער: {estimated}"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
 msgid "Medium"
@@ -10483,6 +10588,8 @@ msgstr "הקלטות פגישות"
 msgid "Meetings"
 msgstr "פגישות"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "חבר"
@@ -10805,6 +10912,11 @@ msgstr "חודש"
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "חודשי"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Monthly credit budget (USD)"
+msgstr "תקציב קרדיטים חודשי (USD)"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -11237,6 +11349,10 @@ msgstr "משימה חדשה"
 msgid "New variable"
 msgstr "משתנה חדש"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "אירועים חדשים יותר"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "התגובות החדשות ביותר"
@@ -11410,6 +11526,10 @@ msgstr "לא נרשמו אינטגרציות"
 msgid "No items yet."
 msgstr "אין פריטים עדיין."
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "No limit"
+msgstr "ללא הגבלה"
+
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
 msgstr "לא נמצאה כתובת IP ברשת המקומית. יש לחבר את המחשב הזה ל-Wi-Fi או ל-Ethernet."
@@ -11423,7 +11543,9 @@ msgid "No longer active"
 msgstr "כבר לא פעיל"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -11445,6 +11567,11 @@ msgstr "אין תוצרים תואמים בדף הזה."
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "אין בוטים תואמים"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "אין אירועים תואמים"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11926,6 +12053,10 @@ msgstr "בסדר, עוברים ל-{name}."
 msgid "Older comments"
 msgstr "תגובות ישנות יותר"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "אירועים ישנים יותר"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "בשיחה עם {name}"
@@ -12055,11 +12186,6 @@ msgstr "רק את/ה"
 msgid "Open"
 msgstr "פתיחה"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Open {0}"
-msgstr "פתיחת {0}"
-
 #. placeholder {0}: new URL(server).host
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open {0} in a new window"
@@ -12078,6 +12204,7 @@ msgstr "פתיחת {host}"
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/mobile/components/messages/message-text-card.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Open {name}"
 msgstr "פתיחת {name}"
 
@@ -12378,6 +12505,11 @@ msgstr "מודל אחר…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "אזל מהמלאי"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "תוצאה"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -13747,6 +13879,11 @@ msgstr "להסיר את הגישה?"
 msgid "Remove bot event"
 msgstr "הסרת אירוע בוט"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Remove budget"
+msgstr "הסרת תקציב"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "הסרת טריגר השינוי"
@@ -14592,6 +14729,11 @@ msgstr "שמירת גישה"
 msgid "Save and sign in"
 msgstr "שמירה והתחברות"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Save budget"
+msgstr "שמירת תקציב"
+
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Save mine"
 msgstr "שמירת הגרסה שלי"
@@ -14864,6 +15006,11 @@ msgstr "חיפוש בדואר"
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail…"
 msgstr "חיפוש בדואר…"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "חיפוש חברים"
 
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -15283,6 +15430,10 @@ msgstr "הגדרות"
 msgid "Settings for {0}"
 msgstr "הגדרות עבור {0}"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
+msgid "Settings for {name}"
+msgstr "הגדרות עבור {name}"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/app/(settings)/spaces.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
@@ -15404,6 +15555,10 @@ msgstr "שיתוף אל"
 msgid "Share transcript with Space"
 msgstr "שיתוף התמליל עם המרחב"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "שיתוף קישורים שלא נשלחו מתוך \"הוזמן\""
+
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
 msgstr "לשתף נתוני קול עם {name}?"
@@ -15450,6 +15605,7 @@ msgstr "משותפים בשרת הזה"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Shared with guests"
 msgstr "משותף עם אורחים"
 
@@ -16334,6 +16490,11 @@ msgstr "המינוי חובר."
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Subscription required"
 msgstr "נדרש מנוי"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "הצלחה"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
@@ -17320,6 +17481,11 @@ msgstr "חשב"
 msgid "Thread"
 msgstr "שרשור"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "עד תאריך"
+
 #: packages/i18n/src/cron.ts
 msgid "Thursday"
 msgstr "יום חמישי"
@@ -17791,6 +17957,10 @@ msgstr "ביטול הצמדה לסרגל הצד"
 msgid "Unpin message"
 msgstr "ביטול הצמדת ההודעה"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Unpriced calls: {unpriced}"
+msgstr "קריאות ללא תמחור: {unpriced}"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "לא נקראה"
@@ -17997,6 +18167,16 @@ msgstr "שימוש"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
 msgstr "שימוש לאורך זמן"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Usage this month (UTC)"
+msgstr "שימוש החודש (UTC)"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "USD (blank for no limit)"
+msgstr "USD (ריק לללא הגבלה)"
 
 #. Switches the saved timezone to this device's, e.g. 'Use Pacific/Auckland'
 #. placeholder {0}: deviceTimezone.replaceAll("_", " ")
@@ -18789,6 +18969,7 @@ msgid "year"
 msgstr "שנה"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Yearly"
 msgstr "שנתי"

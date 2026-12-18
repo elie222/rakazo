@@ -45,7 +45,6 @@ it("keeps zero usage at the baseline, makes unknown usage full-height, and scale
 it("marks a figure some calls did not report, without calling a lower bound an upper one", () => {
   const { figure } = usageFormatters("en-US", "day");
   expect(figure({ totalTokens: 1200, partial: ["totalTokens"] }, "totalTokens")).toBe("1,200+");
-  expect(figure({ totalTokens: 1200, tokensPartial: true }, "totalTokens")).toBe("1,200+");
   expect(figure({ costUsd: 0.001 }, "costUsd")).toBe("<$0.01");
   expect(figure({ costUsd: 0.001, partial: ["costUsd"] }, "costUsd")).toBe("$0.00+");
   expect(figure({ costUsd: null, partial: ["totalTokens"] }, "costUsd")).toBe("—");

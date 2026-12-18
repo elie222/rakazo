@@ -362,8 +362,12 @@ export function ShellSidebar({
                   filtersId={activityFiltersId}
                   onOpenRun={(run) => {
                     setMobileOpen(false);
-                    if (run.groupId) navigate(`/app/g/${run.groupId}`);
-                    else navigate(`/app/${run.botId}`);
+                    const path = run.groupId ? `/app/g/${run.groupId}` : `/app/${run.botId}`;
+                    navigate(
+                      run.waitingMessageId
+                        ? `${path}?m=${encodeURIComponent(run.waitingMessageId)}`
+                        : path,
+                    );
                   }}
                 />
               </Suspense>

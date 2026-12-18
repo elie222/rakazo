@@ -65,8 +65,9 @@ they choose.
 2. **Give everyone a model.** Teammates without a model of their own use the
    [deployment model](./self-host-models.md#deployment-model), billed to the operator's key. Each
    person can still connect their own.
-3. **Invite them to the organization.** In **Settings → Organization → Members**, enter an email
-   and choose **Invite**. The invitee signs in with that address and chooses **Join**. Without
+3. **Invite them to the organization.** In **Settings → Organization → Members**, paste up to 50 email
+   addresses separated by commas or line breaks and choose **Invite**. Check any addresses left
+   in the field before retrying. Search by name or email and filter by role or **Invited**. The invitee signs in with that address and chooses **Join**. Without
    [email](#verification-and-password-recovery-email), nothing is sent: choose **Copy invite link**
    on the pending invitation and send it yourself. Invitations expire after 7 days.
 4. **Share spaces.** In a space's **Settings**, **Invite** lists organization members to add

@@ -506,6 +506,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["organizations/remove", { organizationId: "missing-organization" }],
       ["organizations/members/list", { organizationId: "missing-organization" }],
       [
+        "organizations/members/setBudget",
+        { organizationId: "missing-organization", userId: "missing-user", budgetCents: 100 },
+      ],
+      [
         "organizations/members/setRole",
         { organizationId: "missing-organization", userId: "missing-user", role: "member" },
       ],
@@ -524,6 +528,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       [
         "organizations/invitations/create",
         { organizationId: "missing-organization", email: "nobody@example.test" },
+      ],
+      [
+        "organizations/invitations/createMany",
+        { organizationId: "missing-organization", emails: ["nobody@example.test"] },
       ],
       [
         "organizations/invitations/cancel",
@@ -915,6 +923,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["billing/purchaseCredits"],
       ["billing/setMonthlyCredits"],
       ["billing/checkout"],
+      ["billing/startStorePurchase"],
+      ["billing/verifyStorePurchase", { purchaseToken: "test" }],
       ["billing/portal"],
       ["billing/endTrial"],
       ["billing/switchToYearly"],

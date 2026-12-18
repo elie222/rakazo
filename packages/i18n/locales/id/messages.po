@@ -1396,6 +1396,11 @@ msgstr "Akun"
 msgid "action"
 msgstr "tindakan"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "Tindakan"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1443,10 +1448,17 @@ msgstr "Aktif: {name}"
 msgid "Activity"
 msgstr "Aktivitas"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "Log aktivitas"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "Pelaku"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1880,7 +1892,9 @@ msgid "AI usage this month"
 msgstr "Penggunaan AI bulan ini"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2274,6 +2288,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "Apa saja"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "Tanggal apa pun"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "Model apa saja, dengan kunci Anda sendiri"
@@ -2380,7 +2398,9 @@ msgstr "Tampilan: {label}"
 msgid "Applies on next start."
 msgstr "Diterapkan saat mulai berikutnya."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "Terapkan"
@@ -3291,6 +3311,14 @@ msgstr "Panggilan memerlukan transkripsi"
 msgid "Calls, dictation, and replies read aloud."
 msgstr "Panggilan, dikte, dan balasan dibacakan dengan lantang."
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, known tokens: {tokens}"
+msgstr "Panggilan: {calls}, token yang diketahui: {tokens}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, tokens: {tokens}"
+msgstr "Panggilan: {calls}, token: {tokens}"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Camera"
@@ -3418,6 +3446,7 @@ msgstr "Tidak dapat membaca gambar"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/pages/PageAppButton.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -3946,8 +3975,10 @@ msgstr "Langganan Claude"
 msgid "Clean up"
 msgstr "Bersihkan"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -4167,15 +4198,15 @@ msgstr "Kode dari {host}"
 msgid "Coffee"
 msgstr "Kopi"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Collapse {0}"
-msgstr "Ciutkan {0}"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Collapse {name}"
 msgstr "Ciutkan {name}"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Collapse {title}"
+msgstr "Ciutkan {title}"
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4894,6 +4925,10 @@ msgstr "Salin baris"
 msgid "Copy text"
 msgstr "Salin teks"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "Salin tautan yang belum terkirim dari Diundang"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "Salin URL"
@@ -5385,6 +5420,7 @@ msgstr "Tidak dapat mengekspor audio. Rekaman masih ada di sini."
 msgid "Could not export chat"
 msgstr "Tidak dapat mengekspor obrolan"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "Tidak dapat mengekspor log."
@@ -5430,6 +5466,11 @@ msgstr "Tidak dapat menginstal plugin"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "Tidak dapat mengundang"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "Tidak dapat mengundang alamat yang tersisa"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -6077,6 +6118,11 @@ msgstr "Tidak dapat menyimpan bot"
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Could not save browser routing"
 msgstr "Tidak dapat menyimpan perutean browser"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not save budget"
+msgstr "Tidak dapat menyimpan anggaran"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not save computer settings"
@@ -6925,6 +6971,14 @@ msgstr "Kredit"
 msgid "Credits ($)"
 msgstr "Kredit ($)"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, budget: {limit}"
+msgstr "Kredit: {spent}, anggaran: {limit}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, held: {held}, budget: {limit}"
+msgstr "Kredit: {spent}, ditahan: {held}, anggaran: {limit}"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
@@ -7400,7 +7454,9 @@ msgstr "Menghapus…"
 msgid "Deletion code"
 msgstr "Kode penghapusan"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "Ditolak"
@@ -7747,8 +7803,10 @@ msgstr "Turunkan paket saat perpanjangan"
 msgid "Download"
 msgstr "Unduh"
 
+#. placeholder {0}: image.name
 #. placeholder {0}: props.name
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
+#: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Download {0}"
 msgstr "Unduh {0}"
 
@@ -7847,6 +7905,11 @@ msgstr "Edit"
 msgid "Edit avatar"
 msgstr "Edit avatar"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Edit budget"
+msgstr "Ubah anggaran"
+
 #. placeholder {0}: quote.text
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
@@ -7868,6 +7931,11 @@ msgstr "Edit kredensial"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Edit entry"
 msgstr "Edit entri"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "Ubah filter"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -7974,6 +8042,11 @@ msgstr "Email kami"
 msgid "Email verification required"
 msgstr "Verifikasi email diperlukan"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "Email dipisahkan dengan koma"
+
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "Tertanam"
@@ -8054,6 +8127,11 @@ msgstr "Masukkan kata sandi"
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "Masukkan URL server"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Enter a USD amount with up to two decimal places."
+msgstr "Masukkan jumlah dalam USD dengan maksimal dua angka desimal."
 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
@@ -8229,6 +8307,11 @@ msgstr "Setiap Senin"
 msgid "Every site"
 msgstr "Semua situs"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "Semua orang"
+
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
 msgstr "Semua orang yang sudah ada di Ruang ini tetap memiliki akses. Hapus orang satu per satu untuk mencabut akses."
@@ -8273,15 +8356,15 @@ msgstr "Dikecualikan"
 msgid "Expand"
 msgstr "Luaskan"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Expand {0}"
-msgstr "Luaskan {0}"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Expand {name}"
 msgstr "Luaskan {name}"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Expand {title}"
+msgstr "Perluas {title}"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Expand table"
@@ -8329,6 +8412,7 @@ msgstr "Kedaluwarsa {expiry}"
 msgid "Expiry"
 msgstr "Masa berlaku"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8427,6 +8511,11 @@ msgstr "Gagal menghentikan"
 msgid "Failed."
 msgstr "Gagal."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "Gagal"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8492,11 +8581,18 @@ msgstr "Filter menurut organisasi"
 msgid "Filter by who made it"
 msgstr "Filter menurut pembuat"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "Filter anggota"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
 msgstr "Filter tugas"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "Filter"
@@ -8627,6 +8723,8 @@ msgstr "Jumat"
 msgid "Friend, X, search…"
 msgstr "Teman, X, pencarian…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -9469,9 +9567,12 @@ msgstr "Satuan interval"
 msgid "Invalid code"
 msgstr "Kode tidak valid"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
+msgstr "Undangan terkirim"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
 msgstr "Undangan terkirim"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
@@ -10429,6 +10530,10 @@ msgstr "Server MCP"
 msgid "MCP servers that use it"
 msgstr "Server MCP yang menggunakannya"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Measured: {measured}, estimated: {estimated}"
+msgstr "Terukur: {measured}, perkiraan: {estimated}"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
 msgid "Medium"
@@ -10477,6 +10582,8 @@ msgstr "Rekaman rapat"
 msgid "Meetings"
 msgstr "Rapat"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Anggota"
@@ -10799,6 +10906,11 @@ msgstr "Bulan"
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "Bulanan"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Monthly credit budget (USD)"
+msgstr "Anggaran kredit bulanan (USD)"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -11231,6 +11343,10 @@ msgstr "Tugas baru"
 msgid "New variable"
 msgstr "Variabel baru"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "Event lebih baru"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "Komentar terbaru"
@@ -11404,6 +11520,10 @@ msgstr "Tidak ada integrasi yang tercatat"
 msgid "No items yet."
 msgstr "Belum ada item."
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "No limit"
+msgstr "Tanpa batas"
+
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
 msgstr "Alamat IP jaringan lokal tidak ditemukan. Hubungkan komputer ini ke Wi-Fi atau Ethernet."
@@ -11417,7 +11537,9 @@ msgid "No longer active"
 msgstr "Tidak lagi aktif"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -11439,6 +11561,11 @@ msgstr "Tidak ada artefak yang cocok di halaman ini."
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "Tidak ada bot yang cocok"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "Tidak ada event yang cocok"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11920,6 +12047,10 @@ msgstr "Oke, beralih ke {name}."
 msgid "Older comments"
 msgstr "Komentar lama"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "Event lebih lama"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "Dalam panggilan dengan {name}"
@@ -12049,11 +12180,6 @@ msgstr "Hanya Anda"
 msgid "Open"
 msgstr "Buka"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Open {0}"
-msgstr "Buka {0}"
-
 #. placeholder {0}: new URL(server).host
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open {0} in a new window"
@@ -12072,6 +12198,7 @@ msgstr "Buka {host}"
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/mobile/components/messages/message-text-card.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Open {name}"
 msgstr "Buka {name}"
 
@@ -12372,6 +12499,11 @@ msgstr "Model lainnya…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "Stok habis"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "Hasil"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -13741,6 +13873,11 @@ msgstr "Hapus akses?"
 msgid "Remove bot event"
 msgstr "Hapus event bot"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Remove budget"
+msgstr "Hapus anggaran"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "Hapus pemicu perubahan"
@@ -14586,6 +14723,11 @@ msgstr "Simpan akses"
 msgid "Save and sign in"
 msgstr "Simpan dan masuk"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Save budget"
+msgstr "Simpan anggaran"
+
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Save mine"
 msgstr "Simpan milik saya"
@@ -14858,6 +15000,11 @@ msgstr "Cari email"
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail…"
 msgstr "Cari email…"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "Cari anggota"
 
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -15277,6 +15424,10 @@ msgstr "Pengaturan"
 msgid "Settings for {0}"
 msgstr "Pengaturan untuk {0}"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
+msgid "Settings for {name}"
+msgstr "Pengaturan untuk {name}"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/app/(settings)/spaces.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
@@ -15398,6 +15549,10 @@ msgstr "Bagikan ke"
 msgid "Share transcript with Space"
 msgstr "Bagikan transkrip ke Ruang"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "Bagikan tautan yang belum terkirim dari Diundang"
+
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
 msgstr "Bagikan data suara dengan {name}?"
@@ -15444,6 +15599,7 @@ msgstr "Dibagikan di server ini"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Shared with guests"
 msgstr "Dibagikan dengan tamu"
 
@@ -16328,6 +16484,11 @@ msgstr "Langganan terhubung."
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Subscription required"
 msgstr "Langganan diperlukan"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "Berhasil"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
@@ -17314,6 +17475,11 @@ msgstr "Selesai berpikir"
 msgid "Thread"
 msgstr "Utas"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "Sampai"
+
 #: packages/i18n/src/cron.ts
 msgid "Thursday"
 msgstr "Kamis"
@@ -17785,6 +17951,10 @@ msgstr "Lepas sematan dari bilah samping"
 msgid "Unpin message"
 msgstr "Lepas sematan pesan"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Unpriced calls: {unpriced}"
+msgstr "Panggilan tanpa harga: {unpriced}"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "belum dibaca"
@@ -17991,6 +18161,16 @@ msgstr "Penggunaan"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
 msgstr "Penggunaan dari waktu ke waktu"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Usage this month (UTC)"
+msgstr "Penggunaan bulan ini (UTC)"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "USD (blank for no limit)"
+msgstr "USD (kosongkan untuk tanpa batas)"
 
 #. Switches the saved timezone to this device's, e.g. 'Use Pacific/Auckland'
 #. placeholder {0}: deviceTimezone.replaceAll("_", " ")
@@ -18783,6 +18963,7 @@ msgid "year"
 msgstr "tahun"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Yearly"
 msgstr "Tahunan"

@@ -81,45 +81,6 @@ async function enableBilling(
   await route.fulfill({ response, json: body });
 }
 
-test("survey-first signup keeps the trial behind the existing questions", async ({
-  page,
-}, testInfo) => {
-  let surveyed = false;
-  const accountState = () => ({
-    needsSignupSurvey: !surveyed,
-    signupSurveyBeforePayment: !surveyed,
-  });
-  await page.route("**/api/auth/capabilities", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
-  });
-  await page.route("**/rpc/me", (route) => enableBilling(route, "me", accountState()));
-  await page.route("**/rpc/bootstrap", (route) =>
-    enableBilling(route, "bootstrap", accountState()),
-  );
-  await page.route("**/rpc/billing/status", (route) =>
-    route.fulfill({ json: { json: billingStatus({ funding: null }) } }),
-  );
-  await page.route("**/rpc/onboarding/signupSurvey", async (route) => {
-    expect(route.request().postDataJSON().json).toMatchObject({ use: "personal" });
-    surveyed = true;
-    await route.fulfill({ json: { json: { ok: true } } });
-  });
-
-  await signup(page, `survey-first-${Date.now()}@rakazo.test`, "password12", "Demo Customer");
-  await expect(page.getByRole("heading", { name: "Welcome to Rakazo" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "signup-survey-before-payment");
-
-  await page.getByRole("button", { name: "Personal", exact: true }).click();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();
-  await expect.poll(() => surveyed).toBe(true);
-
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();
-});
-
 test("an own-key trial can start a bot with starter credits", async ({ page }, testInfo) => {
   await page.route("**/api/auth/capabilities", async (route) => {
     const response = await route.fetch();

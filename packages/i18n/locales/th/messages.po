@@ -1396,6 +1396,11 @@ msgstr "บัญชี"
 msgid "action"
 msgstr "การดำเนินการ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "การดำเนินการ"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1443,10 +1448,17 @@ msgstr "เปิดใช้งาน: {name}"
 msgid "Activity"
 msgstr "กิจกรรม"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "บันทึกกิจกรรม"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "ผู้ดำเนินการ"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1880,7 +1892,9 @@ msgid "AI usage this month"
 msgstr "การใช้งาน AI เดือนนี้"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2274,6 +2288,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "ใดก็ได้"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "ทุกวันที่"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "ใช้โมเดลใดก็ได้ ด้วย key ของคุณเอง"
@@ -2380,7 +2398,9 @@ msgstr "รูปลักษณ์: {label}"
 msgid "Applies on next start."
 msgstr "มีผลเมื่อเริ่มครั้งถัดไป"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "นำไปใช้"
@@ -3291,6 +3311,14 @@ msgstr "การโทรต้องมีการถอดเสียง"
 msgid "Calls, dictation, and replies read aloud."
 msgstr "การโทร การพิมพ์ด้วยเสียง และการอ่านข้อความตอบออกเสียง"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, known tokens: {tokens}"
+msgstr "การเรียกใช้: {calls}, โทเคนที่ทราบ: {tokens}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, tokens: {tokens}"
+msgstr "การเรียกใช้: {calls}, โทเคน: {tokens}"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Camera"
@@ -3418,6 +3446,7 @@ msgstr "อ่านรูปภาพไม่ได้"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/pages/PageAppButton.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -3946,8 +3975,10 @@ msgstr "การสมัครใช้งาน Claude"
 msgid "Clean up"
 msgstr "ทำความสะอาด"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -4167,15 +4198,15 @@ msgstr "รหัสจาก {host}"
 msgid "Coffee"
 msgstr "กาแฟ"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Collapse {0}"
-msgstr "ยุบ {0}"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Collapse {name}"
 msgstr "ยุบ {name}"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Collapse {title}"
+msgstr "ยุบ {title}"
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4894,6 +4925,10 @@ msgstr "คัดลอกแถว"
 msgid "Copy text"
 msgstr "คัดลอกข้อความ"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "คัดลอกลิงก์ที่ยังไม่ได้ส่งจาก “เชิญแล้ว”"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "คัดลอก URL"
@@ -5385,6 +5420,7 @@ msgstr "ส่งออกเสียงไม่สำเร็จ การ�
 msgid "Could not export chat"
 msgstr "ส่งออกแชทไม่สำเร็จ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "ส่งออกบันทึกไม่สำเร็จ"
@@ -5430,6 +5466,11 @@ msgstr "ติดตั้งปลั๊กอินไม่สำเร็จ
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "ส่งคำเชิญไม่สำเร็จ"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "ไม่สามารถเชิญที่อยู่อีเมลที่เหลือได้"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -6077,6 +6118,11 @@ msgstr "บันทึกบอทไม่สำเร็จ"
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Could not save browser routing"
 msgstr "บันทึกเส้นทางเบราว์เซอร์ไม่สำเร็จ"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not save budget"
+msgstr "ไม่สามารถบันทึกงบประมาณได้"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not save computer settings"
@@ -6925,6 +6971,14 @@ msgstr "เครดิต"
 msgid "Credits ($)"
 msgstr "เครดิต ($)"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, budget: {limit}"
+msgstr "เครดิต: {spent}, งบประมาณ: {limit}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, held: {held}, budget: {limit}"
+msgstr "เครดิต: {spent}, กันไว้: {held}, งบประมาณ: {limit}"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
@@ -7400,7 +7454,9 @@ msgstr "กำลังลบ…"
 msgid "Deletion code"
 msgstr "รหัสยืนยันการลบ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "ปฏิเสธแล้ว"
@@ -7747,8 +7803,10 @@ msgstr "ดาวน์เกรดเมื่อต่ออายุ"
 msgid "Download"
 msgstr "ดาวน์โหลด"
 
+#. placeholder {0}: image.name
 #. placeholder {0}: props.name
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
+#: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Download {0}"
 msgstr "ดาวน์โหลด {0}"
 
@@ -7847,6 +7905,11 @@ msgstr "แก้ไข"
 msgid "Edit avatar"
 msgstr "แก้ไขอวตาร"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Edit budget"
+msgstr "แก้ไขงบประมาณ"
+
 #. placeholder {0}: quote.text
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
@@ -7868,6 +7931,11 @@ msgstr "แก้ไขข้อมูลรับรอง"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Edit entry"
 msgstr "แก้ไขรายการ"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "แก้ไขตัวกรอง"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -7974,6 +8042,11 @@ msgstr "ส่งอีเมลถึงเรา"
 msgid "Email verification required"
 msgstr "ต้องยืนยันอีเมล"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "อีเมลคั่นด้วยเครื่องหมายจุลภาค"
+
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "ฝังในตัว"
@@ -8054,6 +8127,11 @@ msgstr "ป้อนรหัสผ่าน"
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "ป้อน URL ของเซิร์ฟเวอร์"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Enter a USD amount with up to two decimal places."
+msgstr "ป้อนจำนวนเงินเป็น USD ที่มีทศนิยมไม่เกินสองตำแหน่ง"
 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
@@ -8229,6 +8307,11 @@ msgstr "ทุกวันจันทร์"
 msgid "Every site"
 msgstr "ทุกไซต์"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "ทุกคน"
+
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
 msgstr "ทุกคนที่อยู่ในสเปซนี้แล้วยังคงมีสิทธิ์เข้าถึง หากต้องการเพิกถอนสิทธิ์ ให้นำแต่ละคนออก"
@@ -8273,15 +8356,15 @@ msgstr "ไม่รวม"
 msgid "Expand"
 msgstr "ขยาย"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Expand {0}"
-msgstr "ขยาย {0}"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Expand {name}"
 msgstr "ขยาย {name}"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Expand {title}"
+msgstr "ขยาย {title}"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Expand table"
@@ -8329,6 +8412,7 @@ msgstr "หมดอายุ {expiry}"
 msgid "Expiry"
 msgstr "วันหมดอายุ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8427,6 +8511,11 @@ msgstr "หยุดไม่สำเร็จ"
 msgid "Failed."
 msgstr "ล้มเหลว"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "ล้มเหลว"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8492,11 +8581,18 @@ msgstr "กรองตามองค์กร"
 msgid "Filter by who made it"
 msgstr "กรองตามผู้สร้าง"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "กรองสมาชิก"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
 msgstr "กรองงาน"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "ตัวกรอง"
@@ -8627,6 +8723,8 @@ msgstr "วันศุกร์"
 msgid "Friend, X, search…"
 msgstr "เพื่อน, X, การค้นหา…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -9469,9 +9567,12 @@ msgstr "หน่วยช่วงเวลา"
 msgid "Invalid code"
 msgstr "รหัสไม่ถูกต้อง"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
+msgstr "ส่งคำเชิญแล้ว"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
 msgstr "ส่งคำเชิญแล้ว"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
@@ -10429,6 +10530,10 @@ msgstr "เซิร์ฟเวอร์ MCP"
 msgid "MCP servers that use it"
 msgstr "เซิร์ฟเวอร์ MCP ที่ใช้ไคลเอนต์นี้"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Measured: {measured}, estimated: {estimated}"
+msgstr "วัดได้: {measured}, ประมาณการ: {estimated}"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
 msgid "Medium"
@@ -10477,6 +10582,8 @@ msgstr "การบันทึกการประชุม"
 msgid "Meetings"
 msgstr "การประชุม"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "สมาชิก"
@@ -10799,6 +10906,11 @@ msgstr "เดือน"
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "รายเดือน"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Monthly credit budget (USD)"
+msgstr "งบประมาณเครดิตรายเดือน (USD)"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -11231,6 +11343,10 @@ msgstr "งานใหม่"
 msgid "New variable"
 msgstr "ตัวแปรใหม่"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "เหตุการณ์ที่ใหม่กว่า"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "ความคิดเห็นล่าสุด"
@@ -11404,6 +11520,10 @@ msgstr "ไม่มีการเชื่อมต่อที่บันท
 msgid "No items yet."
 msgstr "ยังไม่มีรายการ"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "No limit"
+msgstr "ไม่จำกัด"
+
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
 msgstr "ไม่พบที่อยู่ IP ของเครือข่ายในเครื่อง เชื่อมต่อคอมพิวเตอร์เครื่องนี้กับ Wi-Fi หรือ Ethernet"
@@ -11417,7 +11537,9 @@ msgid "No longer active"
 msgstr "ไม่มีผลแล้ว"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -11439,6 +11561,11 @@ msgstr "ไม่มีอาร์ติแฟกต์ที่ตรงกั
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "ไม่มีบอทที่ตรงกัน"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "ไม่พบเหตุการณ์ที่ตรงกัน"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11920,6 +12047,10 @@ msgstr "ตกลง สลับไปที่ {name}"
 msgid "Older comments"
 msgstr "ความคิดเห็นก่อนหน้า"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "เหตุการณ์ที่เก่ากว่า"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "กำลังโทรคุยกับ {name}"
@@ -12049,11 +12180,6 @@ msgstr "เฉพาะคุณ"
 msgid "Open"
 msgstr "เปิด"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Open {0}"
-msgstr "เปิด {0}"
-
 #. placeholder {0}: new URL(server).host
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open {0} in a new window"
@@ -12072,6 +12198,7 @@ msgstr "เปิด {host}"
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/mobile/components/messages/message-text-card.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Open {name}"
 msgstr "เปิด {name}"
 
@@ -12372,6 +12499,11 @@ msgstr "โมเดลอื่น…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "สินค้าหมด"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "ผลลัพธ์"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -13741,6 +13873,11 @@ msgstr "นำสิทธิ์เข้าถึงออกไหม"
 msgid "Remove bot event"
 msgstr "ลบเหตุการณ์ของบอท"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Remove budget"
+msgstr "ลบงบประมาณ"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "นำทริกเกอร์การเปลี่ยนแปลงออก"
@@ -14586,6 +14723,11 @@ msgstr "บันทึกสิทธิ์การเข้าถึง"
 msgid "Save and sign in"
 msgstr "บันทึกและเข้าสู่ระบบ"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Save budget"
+msgstr "บันทึกงบประมาณ"
+
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Save mine"
 msgstr "บันทึกเวอร์ชันของฉัน"
@@ -14858,6 +15000,11 @@ msgstr "ค้นหาอีเมล"
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail…"
 msgstr "ค้นหาอีเมล…"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "ค้นหาสมาชิก"
 
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -15277,6 +15424,10 @@ msgstr "การตั้งค่า"
 msgid "Settings for {0}"
 msgstr "การตั้งค่าสำหรับ {0}"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
+msgid "Settings for {name}"
+msgstr "การตั้งค่าสำหรับ {name}"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/app/(settings)/spaces.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
@@ -15398,6 +15549,10 @@ msgstr "แชร์ไปยัง"
 msgid "Share transcript with Space"
 msgstr "แชร์บทถอดเสียงกับสเปซ"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "แชร์ลิงก์ที่ยังไม่ได้ส่งจาก “เชิญแล้ว”"
+
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
 msgstr "แชร์ข้อมูลเสียงกับ {name} ไหม?"
@@ -15444,6 +15599,7 @@ msgstr "แชร์บนเซิร์ฟเวอร์นี้"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Shared with guests"
 msgstr "แชร์กับผู้เยี่ยมชมอยู่"
 
@@ -16328,6 +16484,11 @@ msgstr "เชื่อมต่อการสมัครใช้งานแ
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Subscription required"
 msgstr "ต้องสมัครใช้งาน"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "สำเร็จ"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
@@ -17314,6 +17475,11 @@ msgstr "คิดแล้ว"
 msgid "Thread"
 msgstr "เธรด"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "ถึง"
+
 #: packages/i18n/src/cron.ts
 msgid "Thursday"
 msgstr "วันพฤหัสบดี"
@@ -17785,6 +17951,10 @@ msgstr "เลิกปักหมุดจากแถบด้านข้า
 msgid "Unpin message"
 msgstr "ยกเลิกการปักหมุดข้อความ"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Unpriced calls: {unpriced}"
+msgstr "การเรียกใช้ที่ไม่มีราคา: {unpriced}"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "ยังไม่ได้อ่าน"
@@ -17991,6 +18161,16 @@ msgstr "การใช้งาน"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
 msgstr "การใช้งานตามช่วงเวลา"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Usage this month (UTC)"
+msgstr "การใช้งานเดือนนี้ (UTC)"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "USD (blank for no limit)"
+msgstr "USD (เว้นว่างไว้หากไม่จำกัด)"
 
 #. Switches the saved timezone to this device's, e.g. 'Use Pacific/Auckland'
 #. placeholder {0}: deviceTimezone.replaceAll("_", " ")
@@ -18783,6 +18963,7 @@ msgid "year"
 msgstr "ปี"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Yearly"
 msgstr "รายปี"

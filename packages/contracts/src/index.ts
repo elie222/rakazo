@@ -24,6 +24,7 @@ export * from "./artifacts/pages.js";
 export * from "./artifacts/sidebar-pins.js";
 export * from "./billing/access-grants.js";
 export * from "./billing/billing.js";
+export * from "./billing/google-play.js";
 export * from "./billing/partner-click.js";
 export * from "./billing/payments.js";
 export * from "./billing/usage.js";

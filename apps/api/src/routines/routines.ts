@@ -12,7 +12,6 @@ import {
   routineComputerFingerprint,
   routineGroupThreadId,
   routineRunModelPin,
-  storedBotEvents,
 } from "@rakazo/adapters";
 import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
 import {
@@ -93,7 +92,6 @@ export function routineRowData(
     messageProvider: input.messageProvider,
     emailSenders: input.emailSenders,
     eventFilters: input.eventFilters as Prisma.InputJsonValue,
-    spaceEvents: input.spaceEvents as Prisma.InputJsonValue,
     modelProvider: input.modelProvider,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
@@ -131,7 +129,6 @@ export function mapRoutine(row: {
   messageProvider: string | null;
   emailSenders: string | null;
   eventFilters: unknown;
-  spaceEvents?: unknown;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -163,7 +160,6 @@ export function mapRoutine(row: {
       { table: "routines", column: "eventFilters", id: row.id },
       { fallback: {} },
     ),
-    spaceEvents: storedBotEvents(row),
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,
     modelId: row.modelId ?? null,
     thinkingLevel: (row.thinkingLevel as Routine["thinkingLevel"]) ?? null,
