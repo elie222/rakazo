@@ -49,6 +49,7 @@ describe("createVoiceProvider", () => {
     expect(listVoiceCatalog({ allowPrivateEndpoint: true }).map((entry) => entry.id)).toEqual([
       "elevenlabs",
       "openai",
+      "google",
       "cartesia",
       "fish-audio",
       "xai",
@@ -58,6 +59,7 @@ describe("createVoiceProvider", () => {
     expect(listVoiceCatalog().map((entry) => entry.id)).toEqual([
       "elevenlabs",
       "openai",
+      "google",
       "cartesia",
       "fish-audio",
       "xai",

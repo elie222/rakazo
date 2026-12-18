@@ -16,11 +16,13 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   alert: vi.fn(),
   openAuthSessionAsync: vi.fn(async () => ({ type: "dismiss" })),
+  purchasesAllowed: true,
 }));
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../i18n/i18n", () => ({ useDateLocale: () => mocks.locale }));
 vi.mock("./referral", () => ({ rememberReferral: vi.fn() }));
+vi.mock("./store-billing", () => ({ usePurchasesAllowed: () => mocks.purchasesAllowed }));
 vi.mock("../settings/settings-sheet", () => ({ openFromSettingsSheet: vi.fn() }));
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: mocks.openAuthSessionAsync }));
 vi.mock("expo-router", () => ({
@@ -104,6 +106,7 @@ beforeEach(() => {
   mocks.selectedSpace = "space-1";
   mocks.focused = true;
   mocks.locale = "en-US";
+  mocks.purchasesAllowed = true;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -189,4 +192,16 @@ it("does not alert over another page when the status read fails after leaving", 
   await act(async () => read.reject(new Error("offline")));
   await act(async () => queryClient.cancelQueries());
   expect(mocks.alert).not.toHaveBeenCalled();
+});
+
+it("offers no purchases on a Google Play install", async () => {
+  mocks.purchasesAllowed = false;
+  mocks.rpc.mockImplementation(async (method: string) => {
+    if (method === "billing/status")
+      return { ...status, state: "trialing", monthlyAmountCents: 2000 };
+    throw new Error(`Unexpected ${method}`);
+  });
+  await render();
+  expect(container.textContent).toContain("Available credits");
+  expect(container.querySelectorAll("button")).toHaveLength(0);
 });

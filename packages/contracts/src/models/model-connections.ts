@@ -166,6 +166,8 @@ export const ModelCredentialSchema = z.object({
   modelSettings: z.record(z.string(), ModelSettingsSchema).optional(),
   /** What each compatible model does where its own settings say nothing. */
   modelDefaults: z.record(z.string(), ModelSettingsSchema).optional(),
+  /** Thinking levels each offered model supports, for connections whose models come from a CLI. */
+  modelThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
   /** Stored secret kind. Absent when the secret could not be read. */
   authKind: z.enum(["api_key", "oauth", "openai_compatible", "cli"]).optional(),
   /**

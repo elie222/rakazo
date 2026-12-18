@@ -13,12 +13,14 @@ import {
 import {
   authHeaders,
   currentApiBase,
+  currentSpaceSelectionGeneration,
   flushPendingSignOut,
   rpc,
   selectedSpaceId,
   spaceSelectionSeq,
 } from "./api.js";
 import {
+  acceptInboxSpace,
   adoptDeletedSpaceFallback,
   clearSpace,
   configureSessionEndHangUp,
@@ -76,6 +78,18 @@ describe("mobile API server and Space selection", () => {
       authorization: "Bearer session-token",
       "x-rakazo-space-id": "space-support",
     });
+  });
+
+  it("drops a Space selection if the account changes during storage cleanup", async () => {
+    await selectSpace("space-home");
+    const cleanup = deferred();
+    vi.mocked(SecureStore.deleteItemAsync).mockReturnValueOnce(cleanup.promise);
+    const pending = selectSpace("space-stale");
+    await restoreSessionToken("another-session");
+    cleanup.resolve();
+    expect(await pending).toBe(false);
+    expect(selectedSpaceId()).toBe("space-home");
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith("rakazo.space_id", "space-stale");
   });
 
   it("does not switch spaces when the selection cannot be persisted", async () => {
@@ -1396,6 +1410,97 @@ describe("mobile API server and Space selection", () => {
     await expect(pendingA).resolves.toBe(false);
     expect(selectedSpaceId()).toBe("space-b");
     expect(storage.get("rakazo.space_id")).toBe("space-b");
+  });
+
+  it("rejects late inbox reads after a space switch but accepts a recovered default", async () => {
+    mockSecureStore(new Map([["rakazo.space_id", "work"]]));
+    await loadApiBase();
+    const selection = currentSpaceSelectionGeneration();
+    await selectSpace("team");
+    await expect(acceptInboxSpace(selection, "work", "work")).resolves.toBe(false);
+    await selectSpace("work");
+    await expect(acceptInboxSpace(selection, "work", "work")).resolves.toBe(false);
+    await selectSpace("");
+    await expect(acceptInboxSpace(selection, "team", "work")).resolves.toBe(false);
+    await expect(acceptInboxSpace(selection, "work", "work")).resolves.toBe(false);
+    expect(selectedSpaceId()).toBeNull();
+    await expect(
+      acceptInboxSpace(currentSpaceSelectionGeneration(), "team", "work"),
+    ).rejects.toThrow();
+    expect(selectedSpaceId()).toBeNull();
+    await expect(acceptInboxSpace(currentSpaceSelectionGeneration(), "team", "team")).resolves.toBe(
+      true,
+    );
+    expect(selectedSpaceId()).toBe("team");
+  });
+
+  it("rejects a roster read during a space switch that rolls back", async () => {
+    mockSecureStore(new Map([["rakazo.space_id", "work"]]));
+    await loadApiBase();
+    const started = deferred();
+    const save = deferred();
+    vi.mocked(SecureStore.setItemAsync).mockImplementationOnce(() => {
+      started.resolve();
+      return save.promise;
+    });
+    const switching = selectSpace("team");
+    await started.promise;
+    const accepted = acceptInboxSpace(currentSpaceSelectionGeneration(), "team", "team");
+    save.reject(new Error("device locked"));
+    expect(await accepted).toBe(false);
+    expect(await switching).toBe(false);
+    expect(selectedSpaceId()).toBe("work");
+  });
+
+  it("keeps a newer selection when a widget rollback backup lands late", async () => {
+    const store = new Map([["rakazo.space_id", "original"]]);
+    mockSecureStore(store);
+    await loadApiBase();
+    store.set(
+      "rakazo.space_rollback",
+      JSON.stringify({ apiBase: currentApiBase(), spaceId: "original" }),
+    );
+    const started = deferred();
+    const release = deferred();
+    vi.mocked(SecureStore.setItemAsync).mockImplementationOnce(async (key, value) => {
+      started.resolve();
+      await release.promise;
+      store.set(key, value);
+    });
+    const pending = selectSpace("widget-target", () => true);
+    await started.promise;
+    expect(await selectSpace("newer")).toBe(true);
+    release.resolve();
+    expect(await pending).toBe(false);
+    await loadApiBase();
+    expect(selectedSpaceId()).toBe("newer");
+  });
+
+  it("does not claim a widget selection cancelled during rollback cleanup", async () => {
+    const store = new Map([["rakazo.space_id", "original"]]);
+    mockSecureStore(store);
+    await loadApiBase();
+    store.delete("rakazo.space_id");
+    store.set(
+      "rakazo.space_rollback",
+      JSON.stringify({ apiBase: currentApiBase(), spaceId: "original" }),
+    );
+    const cleanup = deferred();
+    const started = deferred();
+    const controller = new AbortController();
+    vi.mocked(SecureStore.deleteItemAsync).mockImplementationOnce(async (key) => {
+      started.resolve();
+      await cleanup.promise;
+      store.delete(key);
+    });
+    const pending = selectSpace("widget-target", () => !controller.signal.aborted);
+    await started.promise;
+    controller.abort();
+    cleanup.resolve();
+    await expect(pending).resolves.toBe(false);
+    expect(selectedSpaceId()).toBe("original");
+    await loadApiBase();
+    expect(selectedSpaceId()).toBe("original");
   });
 
   it("does not commit a selection superseded during rollback cleanup", async () => {

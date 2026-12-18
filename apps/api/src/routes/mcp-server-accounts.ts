@@ -1,21 +1,36 @@
 import { createHash } from "node:crypto";
 import { lockMcpOAuthMaterial, mcpToolName, persistPreparedSecret } from "@rakazo/adapters";
-import type { Actor, McpServerAccountInput } from "@rakazo/contracts";
+import type { Actor, McpServer, McpServerAccountInput, RpcInput } from "@rakazo/contracts";
 import {
   connectionToolRuleValue,
   McpServerConfigInput,
   parseConnectionToolRuleValue,
 } from "@rakazo/contracts";
-import { ClientError, deriveMcpSlug } from "@rakazo/core";
+import {
+  ClientError,
+  customMcpServerInput,
+  deriveMcpSlug,
+  MCP_PRESET_CONNECTOR_ID,
+  mcpPresetForBlock,
+  normalizeMcpEndpoint,
+} from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
+  appendEventInTransaction,
+  assertMcpConnectionAllowed,
+  assertMcpOrganizationPolicy,
+  assertNameFreeWhereAvailable,
+  assertThreadVisible,
+  changeMessageBlocks,
   IsolationError,
   isUniqueViolation,
   lockOwner,
   lockSpacePolicy,
   mcpServerToolKeys,
+  NameTakenError,
+  organizationMcpServerWhere,
   personalOrOrganizationItemIn,
   runAsSystem,
   runAsSystemInTransaction,
@@ -23,13 +38,78 @@ import {
   serverSecretOwner,
   spaceAvailability,
   spacePaused,
+  storedMessageBlocks,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { markAppConnected } from "../account/onboarding.js";
+import { AppCardChangedError } from "../integrations/assign-mcp-server.js";
 import type { McpMaterialUpdate, McpSecretMaterial } from "../integrations/mcp-material.js";
 import { buildMcpUpdateMaterial } from "../integrations/mcp-material.js";
+import { mcpServerDto, mcpViewer } from "../integrations/mcp-servers.js";
 import type { RouterDeps } from "../router.js";
+import { signalCapabilitiesChange } from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
+
+export function clientSetup(server: McpServer, issuer?: string) {
+  if (!server.manageable || server.organization) throw new IsolationError();
+  return {
+    server: issuer ? { ...server, oauthAuthorizationServer: issuer } : server,
+    setupRequired: true,
+    signIn: { status: "authorization_not_requested" as const },
+  };
+}
+
+/** Resolve the exact sign-in from the server callback, even if OAuth replaced the chat tab. */
+export async function finishAppOAuth(
+  ctx: RouterContext,
+  actor: Actor,
+  serverId: string,
+  card: NonNullable<RpcInput<"mcp/oauth/begin">["card"]>,
+  result: number | "already_connected" | "authorization_not_requested",
+) {
+  const revision = typeof result === "number" ? result : undefined;
+  if (!card.appProvider) throw new IsolationError();
+  await assertThreadVisible(ctx.deps.prisma, actor, card.threadId);
+  const server = await ctx.deps.prisma.mcpServer.findFirst({
+    where: { id: serverId, revision, enabled: true, ...personalOrOrganizationItemIn(actor) },
+  });
+  if (!server) throw new AppCardChangedError();
+  const summary = await ctx.mcpOAuth.summaryFor(server, actor);
+  if (result === "authorization_not_requested") {
+    if (!summary.hasBearerToken && !summary.hasRequestHeaders) return false;
+  } else if (summary.status !== "connected")
+    throw new ClientError("CONFLICT", "Sign in to this account before continuing.");
+  await markAppConnected(
+    ctx.onboardingDeps,
+    actor,
+    card.botId,
+    card.appProvider,
+    MCP_PRESET_CONNECTOR_ID,
+    card.threadId,
+    card.messageId,
+    undefined,
+    server,
+  );
+  return true;
+}
+
+export async function completeAppOAuth(
+  ctx: RouterContext,
+  actor: Actor,
+  serverId: string,
+  card: NonNullable<RpcInput<"mcp/oauth/begin">["card"]>,
+  revision: number,
+) {
+  try {
+    await finishAppOAuth(ctx, actor, serverId, card, revision);
+  } catch (error) {
+    // The grant is committed. A stale chat must not turn a successful browser callback into a failure.
+    if (!(error instanceof AppCardChangedError || error instanceof IsolationError)) throw error;
+    return "Signed in, but the chat card is no longer available for this account. Ask for a new connection card.";
+  }
+}
 
 const ACCOUNT_COPY_REASON = "copy the member's own bots and tool rules to their new MCP account";
 
@@ -105,7 +185,10 @@ async function copyToolRules(
 export function mcpServerAccountRoutes(ctx: RouterContext) {
   const { deps, authed, prepareMcpServer, insertMcpServer, announceMcpServer } = ctx;
 
-  async function addAccount(actor: Actor, input: McpServerAccountInput) {
+  async function addAccount(
+    actor: Actor,
+    input: Omit<McpServerAccountInput, "name"> & { name: string | null },
+  ) {
     const ownParent = {
       id: input.id,
       ...personalOrOrganizationItemIn(actor),
@@ -113,6 +196,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     };
     const parent = await deps.prisma.mcpServer.findFirst({ where: ownParent });
     if (!parent) throw new IsolationError();
+    await assertMcpOrganizationPolicy(deps.prisma, actor, parent);
     // A plugin's server is removed and placed with the plugin, which knows nothing of accounts.
     if (parent.transport === "stdio" || !parent.endpoint || parent.accountOfId || parent.installId)
       throw new ClientError("BAD_REQUEST", "This MCP server cannot have other accounts.");
@@ -122,19 +206,15 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
         "BAD_REQUEST",
         "Add accounts to this MCP server from the Space it was added in.",
       );
-    const hasCredentials = Object.values(input.headers).some(Boolean) || Boolean(input.oauthClient);
     const matchesExpected = (server: { endpoint: string | null; transport: string }) =>
       (!input.expectedTransport || server.transport === input.expectedTransport) &&
       (!input.expectedEndpoint ||
-        (Boolean(server.endpoint) &&
-          URL.canParse(server.endpoint!) &&
-          new URL(server.endpoint!).href === new URL(input.expectedEndpoint).href));
-    if (hasCredentials && !matchesExpected(parent))
-      throw new ClientError("CONFLICT", ACCOUNT_ADDRESS_CHANGED);
-    const accountConfig = (server: typeof parent) =>
+        normalizeMcpEndpoint(server.endpoint) === normalizeMcpEndpoint(input.expectedEndpoint));
+    if (!matchesExpected(parent)) throw new ClientError("CONFLICT", ACCOUNT_ADDRESS_CHANGED);
+    const accountConfig = (server: typeof parent, label: string) =>
       McpServerConfigInput.parse({
-        slug: accountSlug(server.slug, input.name),
-        name: `${server.name.slice(0, 117 - input.name.length).trim()} (${input.name})`,
+        slug: accountSlug(server.slug, label),
+        name: `${server.name.slice(0, 117 - label.length).trim()} (${label})`,
         description: server.description,
         transport: server.transport,
         endpoint: server.endpoint,
@@ -144,78 +224,316 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
         headers: input.headers,
         oauthClient: input.oauthClient,
       });
-    const config = accountConfig(parent);
+    const config = accountConfig(parent, input.name ?? "2");
     const stored = await prepareMcpServer(actor, config);
-    const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
-      deps.prisma.$transaction(async (tx) => {
-        // Names, Space policy, then the server's material and row, so this stays in lock order
-        // with policy saves (policy -> tool slots) and address moves (names -> tool slots -> material).
-        await lockOwner(tx, actor.userId, "names:mcpServer");
-        await lockSpacePolicy(tx, actor.spaceId);
-        await lockMcpOAuthMaterial(tx, parent.id);
-        await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${parent.id} FOR UPDATE`;
-        // Read under the lock, so an access change saved meanwhile reaches the account.
-        const current = await tx.mcpServer.findFirst({
-          where: ownParent,
-          include: { availableIn: AVAILABILITY_SELECT },
-        });
-        if (!current) throw new IsolationError();
-        if (
-          current.spaceId !== parent.spaceId ||
-          current.slug !== parent.slug ||
-          current.transport !== parent.transport ||
-          current.endpoint !== parent.endpoint
-        )
-          throw new ClientError(
-            "CONFLICT",
-            hasCredentials && !matchesExpected(current)
-              ? ACCOUNT_ADDRESS_CHANGED
-              : "This MCP server changed. Try again.",
-          );
-        const row = await insertMcpServer(tx, actor, accountConfig(current), stored, {
-          // The account is where its parent is and keeps the parent's bots and tool limits.
-          availability: spaceAvailability(current),
-          allBots: current.allBots,
-          accountOfId: current.id,
-        });
-        // A Space allows a server by its id, so an account is a new tool there, like a new server.
-        await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
-        // The account reaches every Space its parent does, so the member's own bots and
-        // rules there come along, not just the ones this Space's row security shows.
-        await runAsSystemInTransaction(tx, ACCOUNT_COPY_REASON, async () => {
-          // A server open to every bot still holds a bot's own tool limits in its assignment, and an
-          // archived bot keeps its own for when it is restored.
-          const assignments = await tx.botMcpServer.findMany({
-            where: { userId: actor.userId, serverId: current.id },
-            select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
-          });
-          await tx.botMcpServer.createMany({
-            data: assignments.map((assignment) => ({
-              ...assignment,
-              allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
-              userId: actor.userId,
-              serverId: row.id,
-            })),
-            skipDuplicates: true,
-          });
-          await copyToolRules(tx, actor.userId, current, row);
-        });
-        return row;
-      }),
+    const { row, event } = await persistPreparedSecret(
+      deps.prisma,
+      deps.secrets,
+      stored ?? undefined,
+      () =>
+        deps.prisma.$transaction(
+          async (tx) => {
+            // Names, Space policy, then the server's material and row, so this stays in lock order
+            // with policy saves (policy -> tool slots) and address moves (names -> tool slots -> material).
+            await lockOwner(tx, actor.userId, "names:mcpServer");
+            await lockSpacePolicy(tx, actor.spaceId);
+            await lockMcpOAuthMaterial(tx, parent.id);
+            await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${parent.id} FOR UPDATE`;
+            // Read under the lock, so an access change saved meanwhile reaches the account.
+            const current = await tx.mcpServer.findFirst({
+              where: ownParent,
+              include: { availableIn: AVAILABILITY_SELECT },
+            });
+            if (!current) throw new IsolationError();
+            await assertMcpOrganizationPolicy(tx, actor, current);
+            if (
+              current.spaceId !== parent.spaceId ||
+              current.slug !== parent.slug ||
+              current.transport !== parent.transport ||
+              current.endpoint !== parent.endpoint
+            )
+              throw new ClientError(
+                "CONFLICT",
+                !matchesExpected(current)
+                  ? ACCOUNT_ADDRESS_CHANGED
+                  : "This MCP server changed. Try again.",
+              );
+            let label = input.name;
+            if (label === null) {
+              const visible = await tx.mcpServer.findMany({
+                where: personalOrOrganizationItemIn(actor),
+                select: { slug: true },
+              });
+              const taken = new Set(visible.map((row) => row.slug));
+              for (let number = 2; ; number++) {
+                const slug = accountSlug(current.slug, String(number));
+                if (taken.has(slug)) continue;
+                // A server in another Space can also overlap this account's availability.
+                try {
+                  await assertNameFreeWhereAvailable(
+                    tx,
+                    "mcpServer",
+                    actor,
+                    slug,
+                    spaceAvailability(current),
+                  );
+                  label = String(number);
+                  break;
+                } catch (error) {
+                  if (!(error instanceof NameTakenError)) throw error;
+                }
+              }
+            }
+            const row = await insertMcpServer(tx, actor, accountConfig(current, label), stored, {
+              // The account is where its parent is and keeps the parent's bots and tool limits.
+              availability: spaceAvailability(current),
+              allBots: current.allBots,
+              accountOfId: current.id,
+            });
+            // A Space allows a server by its id, so an account is a new tool there, like a new server.
+            await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
+            // The account reaches every Space its parent does, so the member's own bots and
+            // rules there come along, not just the ones this Space's row security shows.
+            await runAsSystemInTransaction(tx, ACCOUNT_COPY_REASON, async () => {
+              // A server open to every bot still holds a bot's own tool limits in its assignment, and an
+              // archived bot keeps its own for when it is restored.
+              const assignments = await tx.botMcpServer.findMany({
+                where: { userId: actor.userId, serverId: current.id },
+                select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
+              });
+              await tx.botMcpServer.createMany({
+                data: assignments.map((assignment) => ({
+                  ...assignment,
+                  allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
+                  userId: actor.userId,
+                  serverId: row.id,
+                })),
+                skipDuplicates: true,
+              });
+              await copyToolRules(tx, actor.userId, current, row);
+            });
+            const event = input.card
+              ? await bindAccountToCard(tx, actor, input.card, current, row.id)
+              : null;
+            return { row, event };
+          },
+          input.card ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
+        ),
     ).catch((error: unknown) => {
       // The slug comes from the name, so this account's name is already taken.
       if (isUniqueViolation(error))
         throw new ClientError("CONFLICT", "An MCP server with that name already exists.");
       throw error;
     });
+    signalCapabilitiesChange(deps.prisma, deps.events, actor.spaceId);
+    if (event && input.card)
+      await bestEffort("notify account card", deps.events.notify(input.card.threadId, event.seq));
     return announceMcpServer(row, actor);
   }
 
+  async function connectServer(
+    actor: Actor,
+    { name, endpoint: address, account, card }: RpcInput<"mcp/servers/connect">,
+  ) {
+    if (card && account?.addName === undefined)
+      await deps.prisma.$transaction(
+        (tx) => checkAppAccount(tx, actor, card, account?.id, address),
+        THREAD_LOCK_TRANSACTION_OPTIONS,
+      );
+    if (account) {
+      if (!card) throw new ClientError("BAD_REQUEST", "Choose an account from a connection card.");
+      if (account.addName !== undefined)
+        return addAccount(actor, {
+          id: account.id,
+          name: account.addName,
+          headers: {},
+          expectedEndpoint: address,
+          card: { threadId: card.threadId, messageId: card.messageId },
+        });
+      const row = await deps.prisma.mcpServer.findFirst({
+        where: {
+          id: account.id,
+          ...personalOrOrganizationItemIn(actor),
+          userId: actor.userId,
+          enabled: true,
+        },
+        include: { availableIn: AVAILABILITY_SELECT },
+      });
+      if (!row || normalizeMcpEndpoint(row.endpoint) !== normalizeMcpEndpoint(address))
+        throw new AppCardChangedError();
+      await assertMcpConnectionAllowed(deps.prisma, actor, row);
+      return mcpServerDto(
+        row,
+        await ctx.mcpOAuth.summaryFor(row, actor),
+        await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
+      );
+    }
+    const config = McpServerConfigInput.parse(customMcpServerInput(name, address));
+    // The same address in another form ("https://host/" for "https://host") is the same server.
+    const endpoint = new URL(address).href;
+    const stored = await prepareMcpServer(actor, config);
+    const { row, created } = await persistPreparedSecret(
+      deps.prisma,
+      deps.secrets,
+      stored ?? undefined,
+      () =>
+        deps.prisma.$transaction(async (tx) => {
+          // Two connects to the same new address share one server.
+          await lockOwner(tx, actor.userId, "mcp-connect");
+          // The organization's server at this address counts as added; an account never
+          // stands in for the server the member chose.
+          const rows = await tx.mcpServer.findMany({
+            where: {
+              ...personalOrOrganizationItemIn(actor),
+              enabled: true,
+              endpoint: { not: null },
+              accountOfId: null,
+              AND: [organizationMcpServerWhere(actor.spaceId)],
+            },
+            include: { availableIn: AVAILABILITY_SELECT },
+            orderBy: { createdAt: "asc" },
+          });
+          const existing = rows.find((row) => normalizeMcpEndpoint(row.endpoint) === endpoint);
+          const row =
+            existing ?? (await insertMcpServer(tx, actor, config, stored, { everywhere: true }));
+          await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
+          return { row, created: !existing };
+        }),
+    );
+    return created
+      ? await announceMcpServer(row, actor)
+      : mcpServerDto(
+          row,
+          await ctx.mcpOAuth.summaryFor(row, actor),
+          await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
+        );
+  }
+
   return {
+    // A browser outside the web app cannot share the original tab's local storage.
+    sessionSpace: authed.mcp.oauth.sessionSpace.handler(async ({ context, input }) => {
+      const { userId } = context.actor;
+      const session = await runAsSystem(
+        "locate the member's own pending OAuth sign-in across their Spaces",
+        () =>
+          deps.prisma.mcpOAuthSession.findFirst({
+            where: { id: input.sessionId, userId, space: { memberships: { some: { userId } } } },
+            select: { spaceId: true },
+          }),
+      );
+      return session?.spaceId ?? null;
+    }),
+    connectServer,
     addAccount: authed.mcp.servers.addAccount.handler(({ context, input }) =>
       addAccount(context.actor, input),
     ),
   };
+}
+
+async function readAccountCard(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  card: NonNullable<McpServerAccountInput["card"]>,
+) {
+  const { threadId, messageId } = card;
+  await assertThreadVisible(tx, actor, threadId);
+  await tx.$executeRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+  const message = await tx.message.findFirst({
+    where: {
+      id: messageId,
+      threadId,
+      role: "bot",
+    },
+    select: { id: true, blocks: true, botId: true, runId: true },
+  });
+  if (
+    !message?.botId ||
+    !message.runId ||
+    !(await tx.run.findFirst({
+      where: {
+        id: message.runId,
+        threadId,
+        botId: message.botId,
+        userId: actor.userId,
+        spaceId: actor.spaceId,
+      },
+      select: { id: true },
+    }))
+  )
+    throw new AppCardChangedError();
+  return { ...message, botId: message.botId };
+}
+
+export async function checkAppAccount(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  card: NonNullable<RpcInput<"mcp/servers/connect">["card"]>,
+  serverId: string | undefined,
+  endpoint: string | null,
+) {
+  const message = await readAccountCard(tx, actor, card);
+  const block = storedMessageBlocks(message).find(
+    (candidate) =>
+      candidate.kind === "app_connect" &&
+      candidate.connectorId === MCP_PRESET_CONNECTOR_ID &&
+      candidate.provider === card.appProvider,
+  );
+  if (message.botId !== card.botId || block?.kind !== "app_connect" || block.status !== "pending")
+    throw new AppCardChangedError();
+  const target = block.accountServerId ?? block.accountParentId;
+  const preset = mcpPresetForBlock(block);
+  if (
+    (target && serverId !== target) ||
+    !preset?.url ||
+    normalizeMcpEndpoint(preset.url) !== normalizeMcpEndpoint(endpoint)
+  )
+    throw new AppCardChangedError();
+}
+
+/** Persist the target before opening a browser. An abandoned or remounted card resumes the same account. */
+async function bindAccountToCard(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  card: NonNullable<McpServerAccountInput["card"]>,
+  parent: { id: string; endpoint: string | null; enabled: boolean },
+  serverId: string,
+) {
+  const { threadId, messageId } = card;
+  const message = await readAccountCard(tx, actor, card);
+  const parentId = parent.id;
+  // Only a deleted account may be replaced. A concurrent second click must roll back.
+  const previous = storedMessageBlocks(message).find(
+    (block) => block.kind === "app_connect" && block.accountParentId === parentId,
+  );
+  if (
+    previous?.kind !== "app_connect" ||
+    !parent.enabled ||
+    !parent.endpoint ||
+    normalizeMcpEndpoint(mcpPresetForBlock(previous)?.url) !== normalizeMcpEndpoint(parent.endpoint)
+  )
+    throw new AppCardChangedError();
+  if (
+    previous.accountServerId &&
+    (await tx.mcpServer.findFirst({
+      where: { id: previous.accountServerId },
+      select: { id: true },
+    }))
+  )
+    throw new AppCardChangedError();
+  const next = changeMessageBlocks(message, (block) =>
+    block.kind === "app_connect" && block.status === "pending" && block.accountParentId === parentId
+      ? { ...block, accountServerId: serverId }
+      : block,
+  );
+  if (!next) throw new AppCardChangedError();
+  await tx.message.update({ where: { id: messageId }, data: { blocks: next.stored } });
+  return appendEventInTransaction(tx, {
+    spaceId: actor.spaceId,
+    threadId,
+    botId: message.botId,
+    type: "thread.message.updated",
+    payload: { messageId, role: "bot", blocks: next.blocks },
+  });
 }
 
 const isRecord = (value: unknown): value is object =>
@@ -446,11 +764,24 @@ export function movedToolKeys(
  * changes lock linked servers in, so the two can't deadlock. Runs before either is read. */
 export async function lockServerAndMoves(
   tx: Prisma.TransactionClient,
+  actor: Actor,
   serverId: string,
   moves: McpAccountMove[] | null,
 ) {
   const ids = [serverId, ...(moves ?? []).map((move) => move.id)].sort();
   for (const id of ids) await lockMcpOAuthMaterial(tx, id);
+  if (!moves?.length) return;
+  // Assignment saves lock rows by database ID. Take the parent and the planned
+  // accounts in that order before rechecking the parent and move plan.
+  await runAsSystemInTransaction(
+    tx,
+    ACCOUNT_MOVE_REASON,
+    () =>
+      tx.$queryRaw`SELECT id FROM mcp_servers WHERE "userId" = ${actor.userId}
+      AND "organizationId" IS NULL AND id = ANY(${ids}::text[])
+      AND (id = ${serverId} OR "accountOfId" = ${serverId})
+      ORDER BY id FOR UPDATE`,
+  );
 }
 
 /** Checks each moved account in its own Space, so one kept to a Space the caller is not in

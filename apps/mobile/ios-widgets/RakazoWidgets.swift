@@ -6,6 +6,8 @@ import WidgetKit
 @main
 struct RakazoWidgets: WidgetBundle {
   var body: some Widget {
+    HomeBots()
+    PageWidget()
     VoiceMessageLiveActivity()
     WorkLiveActivity()
   }

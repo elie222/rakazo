@@ -78,6 +78,8 @@ export function resolveLiveModelSibling(
     sameFamily,
     model: {
       ...sibling,
+      // A similar model name cannot establish a price. Keep any provider-reported cost.
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       id,
       name: id,
       reasoning: sameFamily && sibling.reasoning,

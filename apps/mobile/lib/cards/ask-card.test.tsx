@@ -631,22 +631,49 @@ it("uses the full column for wide asks and reserves only the visible avatar gutt
     expect(card.menuMaxWidth).toBe(324);
     expect(card.menuFullWidth).toBe(true);
   }
-  const allow = [
-    { id: "allow", label: "Allow" },
-    { id: "deny", label: "Deny" },
-  ];
-  for (const ask of [
-    { approvalEffectId: "approval-1" },
-    { instructionUpdate: { botId: "bot-1", before: "", after: "Be brief", reason: "" } },
-  ]) {
-    const layout = messageRowLayout(
-      [{ kind: "ask", text: "Allow?", status: "pending", actions: allow, ...ask }],
-      { inGroup: false, columnWidth: 400 },
-    );
-    expect(layout.menuFullWidth).toBe(false);
-    expect(layout.width).toBeUndefined();
-  }
 });
+
+it("keeps inline instruction edits sized to their content", () => {
+  const layout = messageRowLayout(
+    [
+      {
+        kind: "ask",
+        text: "Update instructions?",
+        status: "pending",
+        approvalEffectId: "approval-1",
+        actions: [
+          { id: "allow", label: "Apply" },
+          { id: "deny", label: "Dismiss" },
+        ],
+        instructionUpdate: { botId: "bot-1", before: "", after: "Be brief", reason: "" },
+      },
+    ],
+    { inGroup: false, columnWidth: 400 },
+  );
+  expect(layout.menuFullWidth).toBe(false);
+  expect(layout.width).toBeUndefined();
+});
+
+it.each([false, true])(
+  "sizes pending approvals for stacked actions (always option: %s)",
+  (always) => {
+    const actions = [
+      { id: "allow", label: "Allow" },
+      ...(always ? [{ id: "always", label: "Always allow this tool" }] : []),
+      { id: "deny", label: "Deny" },
+    ];
+    const ask = { kind: "ask" as const, text: "Allow?", approvalEffectId: "approval-1", actions };
+    const column = { inGroup: false, columnWidth: 400 };
+    expect(messageRowLayout([{ ...ask, status: "pending" }], column)).toMatchObject({
+      width: "90%",
+      menuFullWidth: true,
+      menuMaxWidth: 324,
+    });
+    expect(
+      messageRowLayout([{ ...ask, status: "answered", answer: "deny" }], column).menuFullWidth,
+    ).toBe(false);
+  },
+);
 
 it.each([
   [
@@ -724,7 +751,8 @@ it.each([undefined, "pending", "answered"] as const)(
   },
 );
 
-it("keeps Allow once the one primary approval, without adding a selection state", async () => {
+it("submits each approval choice with Allow once as the only primary action", async () => {
+  const onAnswer = vi.fn(async (_answer: string) => undefined);
   await act(async () =>
     root.render(
       <AskActions
@@ -734,11 +762,13 @@ it("keeps Allow once the one primary approval, without adding a selection state"
           { id: "always", label: "Always allow" },
           { id: "deny", label: "Deny" },
         ]}
-        onAnswer={async () => undefined}
+        onAnswer={onAnswer}
       />,
     ),
   );
   const actions = [...container.querySelectorAll("button")];
+  for (const action of actions) await act(async () => action.click());
+  expect(onAnswer.mock.calls).toEqual([["allow"], ["always"], ["deny"]]);
   expect(actions.map((button) => button.getAttribute("data-prominence"))).toEqual([
     "primary",
     "secondary",

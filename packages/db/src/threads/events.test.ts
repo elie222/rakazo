@@ -1336,6 +1336,7 @@ describe("pauseRunForInput", () => {
           findUnique: vi.fn().mockResolvedValue({
             status: "running",
             userId: owner,
+            trigger: "user",
             createdAt: new Date("2026-08-16T12:00:00.000Z"),
             threadId: "thread-1",
           }),
@@ -1453,7 +1454,11 @@ describe("pauseRunForInput", () => {
         data: expect.objectContaining({
           runId: "run-1",
           type: "run.waiting_input",
-          payload: owner ? { userId: owner } : {},
+          payload: {
+            runCreatedAt: "2026-08-16T12:00:00.000Z",
+            trigger: "user",
+            ...(owner ? { userId: owner } : {}),
+          },
         }),
       });
       expect(publish).toHaveBeenCalledWith("thread:thread-1", JSON.stringify({ cursor: 8 }));
@@ -1617,10 +1622,12 @@ describe("pauseRunForTakeover", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           type: "computer.takeover.requested",
+          // Clients learn whose answer the request waits on without a run.started event.
           payload: {
             reason: "Sign in",
             takeoverRequested: true,
             retainedControl: true,
+            userId: "user-1",
           },
         }),
       }),
@@ -2694,6 +2701,8 @@ describe("eligibleWaitingTextAnswer in a shared group", () => {
         ),
       },
       run: {
+        findUnique: async ({ where }: { where: { id: string } }) =>
+          where.id === "run-2" && newerRun ? { task: { prompt: "Say hello" } } : null,
         findFirst: vi.fn(
           async ({
             where,
@@ -3159,6 +3168,9 @@ describe("answerRunInput approvals", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           update: vi.fn().mockResolvedValue({ id: "effect-1" }),
         },
+        space: {
+          findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+        },
         spaceSettingOverride: {
           findUnique: vi
             .fn()
@@ -3327,6 +3339,9 @@ describe("answerRunInput approvals", () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
+      space: {
+        findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+      },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userActionApprovalRule: {
         findMany: vi.fn().mockResolvedValue([]),
@@ -3418,6 +3433,9 @@ describe("answerRunInput approvals", () => {
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
+      },
+      space: {
+        findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
       },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userActionApprovalRule: {

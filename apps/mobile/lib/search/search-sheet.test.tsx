@@ -89,8 +89,13 @@ vi.mock("../api/api", () => ({
   spaceSelectionSeq: () => state.selectionSeq,
   selectedSpaceId: () => state.spaceId,
   currentApiBase: () => state.apiBase,
+  captureApiRequestContext: async () => ({ apiBase: state.apiBase, headers: {} }),
+  rpc: async () => ({ organizations: [] }),
 }));
-vi.mock("../api/session", () => ({ currentSessionGeneration: () => state.generation }));
+vi.mock("../api/session", () => ({
+  currentSessionGeneration: () => state.generation,
+  currentSessionAccountGeneration: () => state.generation,
+}));
 vi.mock("./search", async (importOriginal) => ({
   ...(await importOriginal<typeof Search>()),
   querySpaceSearch: state.search,

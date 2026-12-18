@@ -123,6 +123,25 @@ describe("apiProxy", () => {
     expect(await response.json()).toMatchObject({ "x-forwarded-for": "203.0.113.9, 127.0.0.1" });
   });
 
+  it("ends a live stream when the API goes away mid-response", async () => {
+    const api = http.createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write("data: ready\n\n");
+    });
+    await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
+    cleanup.push(() => new Promise((resolve) => api.close(() => resolve())));
+    const port = await startPreview(`http://127.0.0.1:${(api.address() as AddressInfo).port}`);
+
+    const response = await fetch(`http://127.0.0.1:${port}/rpc/notifications/subscribe`, {
+      signal: AbortSignal.timeout(3_000),
+    });
+    const reader = response.body?.getReader();
+    await reader?.read();
+    api.closeAllConnections();
+
+    await expect(reader?.read()).rejects.toThrow("terminated");
+  });
+
   it.each([
     "/api/threads",
     "/rpc",

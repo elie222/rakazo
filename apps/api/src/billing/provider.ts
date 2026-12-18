@@ -1,0 +1,17 @@
+import type { BillingProvider } from "@rakazo/adapter-kit";
+import { BillingEmulator, configuredBillingProviders } from "@rakazo/adapters";
+import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
+import type { AppEnv } from "../env.js";
+
+function localBillingProvider(env: AppEnv) {
+  if (!env.billingEmulator) return undefined;
+  if (!isLocalhostOrLoopbackIp(env.apiHost)) {
+    throw new Error("BILLING_EMULATOR requires API_HOST to be a loopback host");
+  }
+  return new BillingEmulator({ modelCredits: true });
+}
+
+export function billingProviders(env: AppEnv, billingOverride?: BillingProvider) {
+  const { store, web } = configuredBillingProviders(env);
+  return { store, billingProvider: billingOverride ?? web ?? localBillingProvider(env) };
+}

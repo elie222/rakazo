@@ -4,8 +4,7 @@ import type * as Mppx from "mppx";
 
 type Challenge = Mppx.Challenge.Challenge;
 
-let loaded: Promise<typeof Mppx> | undefined;
-const mppx = () => (loaded ??= import("mppx"));
+const mppx = () => import("mppx");
 
 export type StripeChargeChallenge = HttpPaymentChallenge & { networkId: string };
 
@@ -17,7 +16,7 @@ export async function readStripeChargeChallenge(
   wwwAuthenticate: string,
 ): Promise<StripeChargeChallenge | null> {
   const { Challenge } = await mppx();
-  const challenge = await findStripeCharge(wwwAuthenticate);
+  const challenge = findStripeCharge(Challenge, wwwAuthenticate);
   if (!challenge) return null;
   const terms = chargeTerms(challenge.request);
   return terms ? { challenge: Challenge.serialize(challenge), ...terms } : null;
@@ -39,8 +38,8 @@ export async function stripeChargeAuthorization(
   sharedPaymentToken: string,
 ): Promise<string> {
   const { Challenge, Credential } = await mppx();
-  const fresh = await findStripeCharge(wwwAuthenticate);
-  const pinned = await findStripeCharge(approved);
+  const fresh = findStripeCharge(Challenge, wwwAuthenticate);
+  const pinned = findStripeCharge(Challenge, approved);
   const comparable = (challenge: Challenge) =>
     Challenge.serialize({ ...challenge, id: "approval-comparison", expires: undefined });
   if (!fresh || !pinned || comparable(fresh) !== comparable(pinned)) {
@@ -58,8 +57,10 @@ export async function stripeChargeAuthorization(
   });
 }
 
-async function findStripeCharge(wwwAuthenticate: string): Promise<Challenge | undefined> {
-  const { Challenge } = await mppx();
+function findStripeCharge(
+  Challenge: typeof Mppx.Challenge,
+  wwwAuthenticate: string,
+): Challenge | undefined {
   let challenges: Challenge[];
   try {
     challenges = Challenge.deserializeList(wwwAuthenticate);

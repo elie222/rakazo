@@ -190,13 +190,13 @@ describe("completed mention occurrence bindings", () => {
       start: binding.start + 2,
       end: binding.end + 2,
     }));
-    for (const skill of [null, { name: "Write" }]) {
-      const prompt = serializeComposerPrompt(draft, skill);
-      const mentions = composerMentionsForPrompt(draft, skill, occurrences);
+    for (const skills of [[], [{ name: "Write" }], [{ name: "Write" }, { name: "Review" }]]) {
+      const prompt = serializeComposerPrompt(draft, skills);
+      const mentions = composerMentionsForPrompt(draft, skills, occurrences);
       expect(
         resolveComposerSendPlan({ text: prompt, mentions, hasAttachments: false }),
       ).toMatchObject({
-        trimmed: skill ? "/Write\n@Bob and" : "@Bob and",
+        trimmed: `${skills.map((skill) => `/${skill.name}\n`).join("")}@Bob and`,
         rerouteGroupId: group.id,
         mentionPayload: [{ kind: "bot", id: bot.id }],
       });

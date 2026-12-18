@@ -1,46 +1,38 @@
-import { describe, expect, it, vi } from "vitest";
-import { createVoiceCatalogCache } from "./voice-catalog-cache";
+import { deferred } from "@rakazo/core/test-async";
+import { expect, it } from "vitest";
+import { createVoiceCatalogCache } from "./voice-catalog-cache.js";
 
-describe("createVoiceCatalogCache", () => {
-  it("does not cache stale in-flight results or reuse stale promises after clear()", async () => {
-    const cache = createVoiceCatalogCache(60_000);
-    const first = Promise.withResolvers<string[]>();
-    const second = Promise.withResolvers<string[]>();
+it("keeps credential IDs and model names separate even when they contain delimiters", async () => {
+  const cache = createVoiceCatalogCache();
+  const first = ["voices", "provider", "id", "a\0b"];
+  const second = ["voices", "provider", "id\0a", "b"];
+  const results = await Promise.all([
+    cache.get(first, async () => ["first"]),
+    cache.get(second, async () => ["second"]),
+  ]);
+  expect(results).toEqual([["first"], ["second"]]);
+  expect(await cache.get(first, async () => [])).toEqual(["first"]);
+});
 
-    const loadFirst = vi.fn(() => first.promise);
-    const loadSecond = vi.fn(() => second.promise);
-    const loadThird = vi.fn(async () => ["should-not-run"]);
+it("does not share linked catalog reads across connection changes", async () => {
+  const cache = createVoiceCatalogCache();
+  const results = await Promise.all([
+    cache.get(null, async () => ["before"]),
+    cache.get(null, async () => ["after"]),
+  ]);
+  expect(results).toEqual([["before"], ["after"]]);
+});
 
-    const firstGet = cache.get(["provider", "acct"], loadFirst);
-    cache.clear();
-
-    const secondGet = cache.get(["provider", "acct"], loadSecond);
-    expect(loadSecond).toHaveBeenCalledTimes(1);
-
-    first.resolve(["stale"]);
-    await expect(firstGet).resolves.toEqual(["stale"]);
-
-    // Resolving the stale load must not overwrite or evict the post-clear in-flight entry.
-    second.resolve(["fresh"]);
-    await expect(secondGet).resolves.toEqual(["fresh"]);
-
-    // Cache now holds the fresh post-clear value, not the stale one.
-    await expect(cache.get(["provider", "acct"], loadThird)).resolves.toEqual(["fresh"]);
-    expect(loadThird).not.toHaveBeenCalled();
-  });
-
-  it("does not populate entries when a pre-clear load resolves with no concurrent get()", async () => {
-    const cache = createVoiceCatalogCache(60_000);
-    const first = Promise.withResolvers<string[]>();
-    const loadSecond = vi.fn(async () => ["fresh"]);
-
-    const firstGet = cache.get(["provider", "acct"], () => first.promise);
-    cache.clear();
-
-    first.resolve(["stale"]);
-    await expect(firstGet).resolves.toEqual(["stale"]);
-
-    await expect(cache.get(["provider", "acct"], loadSecond)).resolves.toEqual(["fresh"]);
-    expect(loadSecond).toHaveBeenCalledTimes(1);
-  });
+it("keeps a cleared load from replacing or detaching the next load", async () => {
+  const cache = createVoiceCatalogCache();
+  const old = deferred<string>();
+  const fresh = deferred<string>();
+  const first = cache.get(["voices"], () => old.promise);
+  cache.clear();
+  const second = cache.get(["voices"], () => fresh.promise);
+  old.resolve("old");
+  await first;
+  const third = cache.get(["voices"], async () => "duplicate");
+  fresh.resolve("fresh");
+  expect(await Promise.all([second, third])).toEqual(["fresh", "fresh"]);
 });

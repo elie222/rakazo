@@ -256,6 +256,7 @@ describe("secrets-guard", () => {
     expect(timingSafeStringEqual("secret-toke", "secret-token")).toBe(false);
     expect(timingSafeStringEqual("Secret-token", "secret-token")).toBe(false);
     expect(timingSafeStringEqual(undefined, "secret-token")).toBe(false);
+    expect(timingSafeStringEqual(undefined, "")).toBe(false);
     expect(timingSafeStringEqual("", "")).toBe(true);
   });
 
@@ -273,6 +274,8 @@ describe("secrets-guard", () => {
     expect(hasValidBearerToken("secret-token", "secret-token")).toBe(false);
     expect(hasValidBearerToken("Basic secret-token", "secret-token")).toBe(false);
     expect(hasValidBearerToken(undefined, "secret-token")).toBe(false);
+    expect(hasValidBearerToken(undefined, "")).toBe(false);
+    expect(hasValidBearerToken("Basic secret-token", "")).toBe(false);
   });
 });
 

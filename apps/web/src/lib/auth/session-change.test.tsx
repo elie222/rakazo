@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { SIGNED_IN_USER_KEY } from "../calls/signed-in-user";
 
 const mocks = vi.hoisted(() => ({
   signOut: vi.fn(),
@@ -35,7 +36,8 @@ vi.mock("@rakazo/core", async (importOriginal) => ({
 }));
 vi.mock("../calls/call-pickup.js", () => ({ pickUp: vi.fn(async () => undefined) }));
 vi.mock("../calls/dictation.js", () => ({
-  dictation: { listen: mocks.listen, stop: mocks.stop, subscribe: () => () => undefined },
+  dictation: { state: { status: "idle" }, stop: vi.fn() },
+  callDictation: { listen: mocks.listen, stop: mocks.stop, subscribe: () => () => undefined },
   usesServerDictation: () => false,
 }));
 vi.mock("../calls/tts.js", () => ({
@@ -143,7 +145,7 @@ it("ends the call and stops the mic on sign-out, hanging up first, then leaves t
     mocks.signOut.mock.invocationCallOrder[0] ?? 0,
   );
   expect(mocks.assign).toHaveBeenCalledWith("/");
-  expect(localStorage.getItem(calls.SIGNED_IN_USER_KEY)).toBeNull();
+  expect(localStorage.getItem(SIGNED_IN_USER_KEY)).toBeNull();
 });
 
 it("waits for a spoken send, then hangs up before signing out", async () => {
@@ -189,7 +191,7 @@ it("does not sign out with another user's cookie when the account changes during
   const signedOut = signOut("/");
   await Promise.resolve();
   // Another tab signs in as someone else while this tab waits to hang up.
-  storageEvent(calls.SIGNED_IN_USER_KEY, "user-b");
+  storageEvent(SIGNED_IN_USER_KEY, "user-b");
   finishSend();
   await signedOut;
   expect(mocks.signOut).not.toHaveBeenCalled();
@@ -216,11 +218,11 @@ it("ends the call here and reloads when another tab signs out", async () => {
 it("reloads when another tab confirms another user, not the same one", async () => {
   const { calls } = await load();
   calls.syncCallIdentity("user-a");
-  expect(localStorage.getItem(calls.SIGNED_IN_USER_KEY)).toBe("user-a");
-  storageEvent(calls.SIGNED_IN_USER_KEY, "user-a");
+  expect(localStorage.getItem(SIGNED_IN_USER_KEY)).toBe("user-a");
+  storageEvent(SIGNED_IN_USER_KEY, "user-a");
   expect(mocks.reload).not.toHaveBeenCalled();
 
-  storageEvent(calls.SIGNED_IN_USER_KEY, "user-b");
+  storageEvent(SIGNED_IN_USER_KEY, "user-b");
   expect(mocks.reload).toHaveBeenCalledOnce();
 });
 
@@ -261,7 +263,7 @@ it.each([
     const container = document.createElement("div");
     const root = createRoot(container);
     try {
-      act(() => root.render(<IncomingCall bots={[bot]} onAnswered={() => undefined} />));
+      act(() => root.render(<IncomingCall ready bots={[bot]} onAnswered={() => undefined} />));
       act(() =>
         [...container.querySelectorAll("button")]
           .find((button) => button.textContent === "Answer")!

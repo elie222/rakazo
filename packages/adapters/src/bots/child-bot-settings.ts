@@ -17,10 +17,9 @@ import {
   invisibleField,
   NOT_FOUND,
   resolveBot,
-  spaceImageLoader,
   unmanagedBotRefusal,
 } from "../tools/fleet-tools.js";
-import { resolveUpdateBotAvatar } from "./bot-avatar.js";
+import { resolveUpdateBotAvatar, spaceImageLoader } from "./bot-avatar.js";
 import { prepareOwnBotSettings } from "./own-bot-settings.js";
 import type { ChildBotSettings, UpdateBotPatch } from "./update-bot-patch.js";
 import {
@@ -261,7 +260,7 @@ export async function updateChildBot(
       color: args.color,
       artifactId: args.artifact_id,
       sourceImageArtifactIds: [],
-      loadArtifact: spaceImageLoader(deps, run.spaceId, context),
+      loadArtifact: spaceImageLoader(deps, run.spaceId, context, run.userId),
     });
     if ("error" in avatar) return avatar;
     patch.color = avatar.color;

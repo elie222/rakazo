@@ -9,6 +9,7 @@ import type {
 import { MAIL_FOLDERS } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
   buttonVariants,
@@ -225,10 +226,30 @@ export function MailPage() {
     read?: boolean;
     archived?: boolean;
   };
+  // A conversation's read changes, the receipt sent on opening and the read toggle, go out one
+  // after another, so a slow one is never overtaken and undone by the next.
+  // `receiptThrough` marks the last one queued as an opening receipt up to that message.
+  const readsSending = useRef(
+    new Map<string, { settled: Promise<unknown>; receiptThrough?: string }>(),
+  );
+  const sendRead = <Sent,>(
+    threadId: string,
+    send: () => Promise<Sent>,
+    receiptThrough?: string,
+  ) => {
+    const sent = (readsSending.current.get(threadId)?.settled ?? Promise.resolve()).then(send);
+    const queued = { settled: Promise.allSettled([sent]), receiptThrough };
+    readsSending.current.set(threadId, queued);
+    void queued.settled.then(() => {
+      if (readsSending.current.get(threadId) === queued) readsSending.current.delete(threadId);
+    });
+    return sent;
+  };
   // Reading and archiving save apart, so an archive is not dropped while opening a conversation
   // still marks it read.
   const readSave = useSave({
-    save: (input: ThreadStateInput, client) => client.mail.setThreadState(input),
+    save: (input: ThreadStateInput, client) =>
+      sendRead(input.threadId, () => client.mail.setThreadState(input)),
     failed: t`Couldn't update conversation`,
     onSaved: () => invalidateMail(),
   });
@@ -277,17 +298,32 @@ export function MailPage() {
     onSaved: () => invalidateMail(),
   });
 
+  // Opening sends its read receipt apart from the read toggle, which drops a press while it
+  // saves, so opening the next conversation before this one is saved still marks that one read.
+  // One that fails leaves the conversation unread on screen, where the toggle can retry it.
+  const markOpenedRead = (summary: MailThreadSummaryDto) => {
+    // Picking it again before that receipt is answered asks for nothing new.
+    if (readsSending.current.get(summary.id)?.receiptThrough === summary.lastMessageId) return;
+    void bestEffort(
+      "Mark opened conversation read",
+      sendRead(
+        summary.id,
+        () =>
+          queries.mail.setThreadState.call({
+            mailboxId: summary.mailboxId,
+            threadId: summary.id,
+            throughMessageId: summary.lastMessageId,
+            read: true,
+          }),
+        summary.lastMessageId,
+      ).then(invalidateMail),
+    );
+  };
+
   const selectThread = (summary: MailThreadSummaryDto) => {
     setSelectedThreadId(summary.id);
     setSelectedThreadMailboxId(summary.mailboxId);
-    if (summary.unread) {
-      readSave.run({
-        mailboxId: summary.mailboxId,
-        threadId: summary.id,
-        throughMessageId: summary.lastMessageId,
-        read: true,
-      });
-    }
+    if (summary.unread) markOpenedRead(summary);
   };
 
   const selectFolder = (next: MailFolderView) => {
@@ -428,7 +464,7 @@ export function MailPage() {
         <aside className="hidden w-56 shrink-0 flex-col border-e border-border bg-sidebar md:flex">
           <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
             <div className="flex items-center gap-2">
-              {desktopBridge() && !rail ? <WindowChrome /> : null}
+              {desktopBridge() ? <WindowChrome besideRail={rail} /> : null}
               <SectionHeading variant="heading">
                 <Trans>Mail</Trans>
               </SectionHeading>
@@ -647,6 +683,9 @@ export function MailPage() {
               }`}
             >
               <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+                {desktopBridge() && sidebarCollapsed && rail ? (
+                  <WindowChrome besideRail className="max-md:hidden" />
+                ) : null}
                 <IconTooltip label={sidebarCollapsed ? t`Show sidebar ([)` : t`Hide sidebar ([)`}>
                   <Button
                     variant="ghost"
@@ -763,6 +802,8 @@ export function MailPage() {
                       read: item.unread,
                     });
                   }}
+                  archivePending={archiveSave.pending}
+                  readPending={readSave.pending}
                 />
               </div>
             </section>
@@ -792,6 +833,7 @@ export function MailPage() {
                   archivePending={archiveSave.pending}
                   readPending={readSave.pending}
                   labelsPending={threadLabelsSave.pending}
+                  besideRail={sidebarCollapsed && showDetailFullScreen && rail}
                   replyInputRef={replyInputRef}
                   onBack={() => setSelectedThreadId(null)}
                   onToggleArchive={(archived, throughMessageId) => {

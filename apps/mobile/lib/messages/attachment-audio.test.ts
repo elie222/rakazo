@@ -3,7 +3,7 @@ import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), activate: vi.fn(async () => undefined) }));
-vi.mock("../voice/voice", () => ({ activateVoiceAudio: mocks.activate }));
+vi.mock("../voice/voice", () => ({ enterReadAloudAudio: mocks.activate }));
 vi.mock("expo-audio", () => ({ createAudioPlayer: mocks.create }));
 
 import { createAttachmentAudioPlayer } from "./attachment-audio";
