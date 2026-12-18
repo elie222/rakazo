@@ -15,6 +15,21 @@
       "statusCode": 301
     },
     {
+      "source": "/black-friday",
+      "destination": "/pricing/",
+      "statusCode": 301
+    },
+    {
+      "source": "/black-friday/",
+      "destination": "/pricing/",
+      "statusCode": 301
+    },
+    {
+      "source": "/black-friday.md",
+      "destination": "/pricing.md",
+      "statusCode": 301
+    },
+    {
       "source": "/x",
       "destination": "https://x.com/rakazobot",
       "permanent": false
