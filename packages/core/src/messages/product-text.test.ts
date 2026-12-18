@@ -5,9 +5,9 @@ import {
   productPhotos,
   productRestockCard,
   productStoreName,
-  productTextLines,
   restockWatchUrl,
-} from "./product-text.js";
+} from "./product-card.js";
+import { productTextLines } from "./product-text.js";
 
 describe("productTextLines", () => {
   it("names a sold-out item's variant and says it is out of stock", () => {
@@ -72,6 +72,10 @@ describe("productPhotos", () => {
       productPhotos({
         images: [
           "http://images.example.test/a.png",
+          "https://0x7f000001/photo",
+          "https://[::ffff:10.0.0.1]/photo",
+          "https://files.internal./photo",
+          "https://printer/photo",
           "data:image/png;base64,AAAA",
           "https://images.example.test/b.png",
         ],
@@ -80,6 +84,11 @@ describe("productPhotos", () => {
   });
 });
 
+it("keeps hotel stays out of shopping carts and restock watches", () => {
+  const stay = { title: "Park Hotel", href: "https://stay.example.test/park", isHotel: true };
+  expect(productBuyTarget(stay)).toBeUndefined();
+  expect(productRestockCard({ ...stay, inStock: false }).watchUrl).toBeUndefined();
+});
 describe("productBuyTarget", () => {
   const item = { title: "Trail\nShoe", price: "€89", href: "https://shop.example.test/a?v=42" };
 

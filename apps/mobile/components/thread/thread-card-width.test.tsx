@@ -611,6 +611,36 @@ describe("thread cards", () => {
     expect(card.querySelector('[aria-label="0 reviews"]')).not.toBeNull();
   });
 
+  it("opens a hotel booking draft in the chat without following the link", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const offered = vi.fn();
+    const stop = subscribeComposerOffer("bot-1", offered);
+    renderBlocks([
+      {
+        kind: "products",
+        items: [
+          {
+            title: "Park Hotel",
+            isHotel: true,
+            href: "https://stay.example.test/park",
+            images: [],
+            variant: "May 12–15, two guests",
+          },
+        ],
+      },
+    ]);
+    const book = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Book",
+    );
+    act(() => book!.click());
+    stop();
+    expect(offered).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("May 12–15, two guests"),
+    );
+    expect(linkConfirm).not.toHaveBeenCalled();
+  });
+
   const soldOut: MessageBlock = {
     kind: "products",
     items: [
