@@ -31,6 +31,8 @@ import {
 
 /** An answer to a run's waiting card, in whichever conversation the input names. */
 const answerFields = {
+  /** A tap applies only to the approval the caller saw. */
+  approvalEffectId: Id.optional(),
   runId: Id,
   messageId: Id,
   answer: z.string(),
