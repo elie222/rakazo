@@ -3100,7 +3100,7 @@ describe("createMessagingInboundHandler channel routing", () => {
     const deps = createDeps();
     const handle = createMessagingInboundHandler(deps);
 
-    await handle({ ...groupEvent, edited: true });
+    await handle({ ...groupEvent, editId: "edit-1" });
 
     expect(deps.prisma.messagingChannel.upsert).not.toHaveBeenCalled();
     expect(deps.prisma.routine.findMany).not.toHaveBeenCalled();

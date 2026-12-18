@@ -593,10 +593,14 @@ describe("TeamChatBridge.receive", () => {
         inbound({ kind: "ambient", content: "Review the plan" }),
       );
       chat.change(externalMessageId, { status, judgedAt: new Date() });
-      const edited = inbound({ edited: true, content: "@Helper review the plan" });
+      const edited = inbound({ editId: "edit-1", content: "@Helper review the plan" });
 
       await Promise.all([chat.bridge.receive(edited), chat.bridge.receive(edited)]);
-      await chat.bridge.receive({ ...edited, content: "@Helper another request" });
+      await chat.bridge.receive({
+        ...edited,
+        editId: "edit-2",
+        content: "@Helper another request",
+      });
 
       expect(chat.rows()).toEqual([
         expect.objectContaining({
@@ -620,7 +624,7 @@ describe("TeamChatBridge.receive", () => {
     const { externalMessageId } = await chat.bridge.receive(inbound({ kind: "ambient" }));
     chat.change(externalMessageId, settled);
 
-    await chat.bridge.receive(inbound({ edited: true, content: "@Helper review the plan" }));
+    await chat.bridge.receive(inbound({ editId: "edit-1", content: "@Helper review the plan" }));
 
     expect(chat.row(externalMessageId)).toMatchObject({ kind: "ambient", ...settled });
     expect(chat.runSends()).toEqual([]);
@@ -630,7 +634,7 @@ describe("TeamChatBridge.receive", () => {
     const chat = setup();
     const original = inbound({ kind: "ambient", attachments: [pdf] });
     const target = await chat.bridge.receive(original, { defer: true });
-    const edit = inbound({ edited: true, attachments: [{ ...pdf, name: "new.pdf" }] });
+    const edit = inbound({ editId: "edit-1", attachments: [{ ...pdf, name: "new.pdf" }] });
     const updated = await chat.bridge.receive(edit, { defer: true });
     expect(updated.files?.artifacts.map((file) => file.name)).toEqual(["new.pdf"]);
     await chat.teamChat.routeToAgent(target.externalMessageId, "ambient");
@@ -644,6 +648,21 @@ describe("TeamChatBridge.receive", () => {
     ]);
   });
 
+  it("reuses the stored attachment when two processes receive the same edit", async () => {
+    const chat = setup();
+    await chat.bridge.receive(inbound({ kind: "ambient" }));
+    const edit = inbound({ editId: "edit-1", attachments: [pdf] });
+    const saved = new Map<string, ReturnType<typeof chat.store>>();
+    chat.storeAttachment.mockImplementation((input) => {
+      const file = saved.get(input.clientNonce) ?? chat.store(input);
+      saved.set(input.clientNonce, file);
+      return file;
+    });
+    await Promise.all([chat.bridge.receive(edit), chat.newBridge().receive(edit)]);
+    expect(saved.size).toBe(1);
+    expect(chat.runSends()).toHaveLength(1);
+  });
+
   it("keeps a slower edit's files out of the winning mention", async () => {
     const chat = setup();
     await chat.bridge.receive(inbound({ kind: "ambient" }));
@@ -655,9 +674,9 @@ describe("TeamChatBridge.receive", () => {
       await resume.promise;
       return artifact;
     });
-    const first = chat.bridge.receive(inbound({ edited: true, attachments: [pdf] }));
+    const first = chat.bridge.receive(inbound({ editId: "edit-1", attachments: [pdf] }));
     await stored.promise;
-    await chat.bridge.receive(inbound({ edited: true, content: "@Helper ignore the report" }));
+    await chat.bridge.receive(inbound({ editId: "edit-2", content: "@Helper ignore the report" }));
     resume.resolve();
     await first;
     expect(chat.runSends().map((run) => run.blocks)).toEqual([
@@ -842,7 +861,9 @@ describe("TeamChatBridge voice notes", () => {
     const chat = setup({ transcribe: async () => "Ship it Friday" });
     downloading(chat);
     const target = await chat.bridge.receive(inbound({ kind: "ambient", attachments: [voice] }));
-    await chat.bridge.receive(inbound({ edited: true, content: "@Helper stop" }), { defer: true });
+    await chat.bridge.receive(inbound({ editId: "edit-1", content: "@Helper stop" }), {
+      defer: true,
+    });
     await chat.teamChat.engageJob(target.externalMessageId);
     expect(chat.runSends().map((run) => run.blocks)).toEqual([
       [{ kind: "text", text: "Slack message from Ada:\n\n@Helper stop" }],

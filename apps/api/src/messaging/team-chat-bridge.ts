@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type {
   JobPublisher,
   MessagingInboundAttachment,
@@ -144,7 +143,7 @@ export class TeamChatBridge {
     // Only the delivery that promoted the message may route the edited text.
     if (
       recorded.kind !== message.kind ||
-      (!accepted && (message.edited || mentionEditFileKey(recorded)))
+      (!accepted && (message.editId || mentionEditFileKey(recorded)))
     )
       return { ...target, deferred: false };
     const live = { ...recorded, externalConversation: conversation };
@@ -329,7 +328,7 @@ export class TeamChatBridge {
         existing &&
         !history &&
         !(
-          message.edited &&
+          message.editId &&
           existing.kind === "ambient" &&
           unanswered.status.in.includes(existing.status) &&
           existing.engagementReason === null
@@ -339,7 +338,8 @@ export class TeamChatBridge {
 
       // Concurrent edits may both store files before one claims the row. Commit only
       // the winning file key with its text, so recovery cannot pick up another edit's files.
-      const editKey = existing && message.edited ? `mention_edit:${randomUUID()}` : null;
+      const editKey =
+        existing && message.editId ? `mention_edit:${existing.id}:${message.editId}` : null;
       const editFiles = editKey
         ? await this.storeFiles(editKey, conversation, message.attachments ?? [], {
             transcribe: true,

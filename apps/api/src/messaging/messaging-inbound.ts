@@ -85,7 +85,7 @@ export function createMessagingInboundHandler(deps: MessagingInboundDeps) {
   };
   const handle = async (event: MessagingInboundMessage): Promise<void> => {
     // Groups here answer every message whether or not it mentions the bot, so the edit adds nothing.
-    if (event.edited) return;
+    if (event.editId) return;
     if (!event.isDirect) {
       await handleChannelEvent(deps, event);
       return;

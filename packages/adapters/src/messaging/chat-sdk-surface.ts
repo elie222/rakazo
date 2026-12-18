@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { createMemoryState } from "@chat-adapter/state-memory";
 import type {
   AdapterContext,
@@ -253,13 +254,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
           }
         }
         await fillAttachmentSizes(platform, message);
-        const inbound = this.toInbound(mounted, thread.id, thread.isDM, message);
+        const inbound = this.toInbound(mounted, thread.id, thread.isDM, message, edited);
         if (!inbound) return;
-        const named =
+        const event =
           inbound.isDirect || inbound.channelName
             ? inbound
             : { ...inbound, channelName: await lookUpChannelName(platform, thread.id) };
-        const event = edited ? { ...named, edited: true as const } : named;
         try {
           await this.sink?.(event);
         } catch (error) {
@@ -631,6 +631,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     threadId: string,
     isDirect: boolean,
     message: Message,
+    edited = false,
   ): MessagingInboundMessage | null {
     if (message.author.isMe || message.author.isSystem) return null;
     const { platform } = mounted;
@@ -647,6 +648,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       provider: platform.provider,
       ...(transport ? { transport } : {}),
       handle: message.id,
+      ...(edited ? { editId: message.metadata.editedAt?.toISOString() ?? randomUUID() } : {}),
       ...(sentAt && !Number.isNaN(sentAt.getTime()) ? { sentAt } : {}),
       threadId: toProviderThreadId(
         mounted,

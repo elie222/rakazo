@@ -274,7 +274,7 @@ describe("ChatSdkMessagingSurface inbound", () => {
                 url_private_download: "https://files.slack.com/new.pdf",
               },
             ],
-            edited: { user: "USENDER", ts: "1700000100.000000" },
+            edited: { user: "USENDER", ts: "1700000100.000012" },
           },
           previous_message: { ...message, text: before },
         },
@@ -307,7 +307,7 @@ describe("ChatSdkMessagingSurface inbound", () => {
             workspaceId: "TTEST",
             attachments: [{ name: "new.pdf", fetch: expect.any(Function) }],
             replyThreadId: message.thread_ts,
-            edited: true,
+            editId: "1700000100.000012",
           });
         }
       } finally {
