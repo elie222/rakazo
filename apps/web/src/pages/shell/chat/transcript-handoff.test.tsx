@@ -148,11 +148,10 @@ it("keeps the next sender header and recognizes mentions across case and roster 
   );
   expect.soft(header("next")).toBe("G1");
   const only = container.querySelector('[data-message-id="only"]')!;
-  expect(only.querySelector('[data-testid="message-hover-rail"]')).toBeNull();
-  act(() => only.querySelector<HTMLButtonElement>('[data-slot="collapsible-trigger"]')!.click());
-  const trigger = only.querySelector('[data-slot="collapsible-trigger"]')!;
-  expect(trigger.parentElement?.querySelector('[data-testid="message-hover-rail"]')).not.toBeNull();
-  expect(only.querySelector('[data-handoff-body] [data-testid="message-hover-rail"]')).toBeNull();
+  // A recipient-only handoff has nothing to expand: its actions sit beside the label right away.
+  expect(only.querySelector('[data-slot="collapsible-trigger"]')).toBeNull();
+  const rail = only.querySelector('[data-testid="message-hover-rail"]');
+  expect(rail?.parentElement?.textContent).toContain("G1 messaged Team");
   expect(only.querySelector(".rk-chat-markdown")).toBeNull();
   const old = container.querySelector('[data-message-id="old"]')!;
   expect(findTextRanges(container, "Old Team")).toHaveLength(1);

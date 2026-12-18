@@ -461,13 +461,15 @@ export const MessageView = memo(function MessageView({
             const to = target ?? t`bot`;
             const label = t`${from} messaged ${to}`;
             const actions = handoffOwnsActions ? hoverActions : null;
-            if (!body.trim() && !actions) {
+            // Nothing to expand: show the label, with any actions beside it as for other bot messages.
+            if (!body.trim()) {
               return (
                 <div
                   key={i}
-                  className="text-center wrap-anywhere text-body-sm text-muted-foreground"
+                  className={`text-center wrap-anywhere text-body-sm text-muted-foreground ${actions ? "relative mx-auto w-fit max-w-full" : ""}`}
                 >
                   {label}
+                  {actions}
                 </div>
               );
             }
