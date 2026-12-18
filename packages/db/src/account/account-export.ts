@@ -233,6 +233,7 @@ async function* spaceRecords(
         icon: page.icon,
         iconColor: PageIconColorSchema.safeParse(page.iconColor).data ?? null,
         pinnedAt: isoOrNull(page.sidebarPins[0]?.createdAt ?? null),
+        chatUpdates: page.chatUpdates,
         currentVersion: page.currentVersion,
         createdAt: iso(page.createdAt),
         updatedAt: iso(page.updatedAt),

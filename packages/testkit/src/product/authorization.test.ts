@@ -828,6 +828,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["pages/rename"],
       ["pages/setVisibility"],
       ["pages/pin"],
+      ["pages/setChatUpdates"],
       ["pages/remove"],
       ["pageApps/install"],
       ["pageApps/remove"],
