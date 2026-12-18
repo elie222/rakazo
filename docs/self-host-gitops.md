@@ -87,8 +87,8 @@ running one.
 To go back, copy the newer `CURRENT` computer image into `PREVIOUS`, then set the app digest and
 `CURRENT` to the older release. The newer worker can then still start computers until it has
 stopped. Do not simply revert the upgrade commit, which drops the newer image from the allowed list.
-Going back does not undo migrations, and running an older release's migration Job against a newer
-database has not been tested: restore the backup if it fails.
+Going back does not undo migrations: the older release runs against the newer database. If its
+migration Job fails, restore the backup.
 
 A stopping worker finishes its running turns and jobs first, for up to 50 minutes, and the new
 worker starts only after that. The sync shows as progressing until then.
