@@ -451,7 +451,8 @@ export async function loadRunRecords(
   const policy = await readSpacePolicy(deps.prisma, run.spaceId);
   // modelPinned distinguishes the captured choice from an attempt's recorded model. A model the
   // Space locks wins over both, keeping the bot's thinking level unless it was for another model.
-  const ownChoice = runModelChoice(run, bot);
+  const taskModel = devTaskRecord?.modelProvider && devTaskRecord.modelId ? devTaskRecord : bot;
+  const ownChoice = runModelChoice(run, taskModel);
   const modelChoice = policy.model
     ? {
         modelProvider: policy.model.provider,

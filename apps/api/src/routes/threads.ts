@@ -517,6 +517,7 @@ export function threadsRoutes(ctx: RouterContext) {
             threadId: target.threadId,
             botId: contextBotId,
             ...(target.kind === "group" ? { groupId: target.groupId } : {}),
+            ...(target.kind === "devTask" ? { devTaskId: target.devTaskId } : {}),
             ...(memberUserId ? { memberUserId } : {}),
           });
         await Promise.all(

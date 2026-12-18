@@ -282,7 +282,6 @@ describePostgres(
       const raw = createRouterClient(router, {
         context: { actor, userLabs: ["projects"] },
       });
-      // Wrap calls in tenant RLS context just like HTTP request middleware does.
       const wrap = <T extends object>(target: T): T =>
         new Proxy(target, {
           get(obj, prop, receiver) {
@@ -323,6 +322,9 @@ describePostgres(
         clientNonce: randomUUID(),
       });
       expect(another.id).not.toBe(first.id);
+      await client.threads.clear({ devTaskId: first.id });
+      expect((await client.threads.get({ devTaskId: first.id })).messages).toHaveLength(0);
+      expect((await client.threads.get({ devTaskId: another.id })).messages).toHaveLength(1);
     });
 
     it("retains a shared repository and the other member's task when a creator leaves", async () => {
@@ -355,7 +357,6 @@ describePostgres(
       const ownerClient = makeClient(ownerActor);
       const teammateClient = makeClient(teammateActor);
 
-      // 1. Capabilities and unauthorized repository rejection.
       const caps = await ownerClient.devWorkspace.capabilities();
       expect(caps.enabled).toBe(true);
       expect(caps.workspaceConfigured).toBe(true);
@@ -370,7 +371,6 @@ describePostgres(
         }),
       ).rejects.toThrow(/authorized/i);
 
-      // 2. Open authorized project with allowlisted named checks.
       const project = await ownerClient.devWorkspace.projects.create({
         name: "Rakazo Sample",
         repositoryKey: authorizedRepo.repositoryKey,
@@ -380,7 +380,6 @@ describePostgres(
       });
       expect(project.defaultBaseCommit).toBe(head);
 
-      // 3. Create two isolated tasks for the SAME bot (Task A pins a model override; Task B uses bot default).
       const taskA = await ownerClient.devWorkspace.tasks.create({
         projectId: project.id,
         botId: bot.id,
@@ -396,7 +395,6 @@ describePostgres(
         initialPrompt: "Task B secret marker: MARKER_BETA_42",
       });
 
-      // Direct chat control keeps its own unique thread and untouched bot defaults!
       await ownerClient.threads.send({
         botId: bot.id,
         text: "Direct chat control marker: MARKER_DIRECT_77",
@@ -421,7 +419,6 @@ describePostgres(
         source: "bot_default",
       });
 
-      // 4. Thread read isolation across Task A, Task B, and Direct Chat.
       const [snapA, snapB, snapDirect] = await Promise.all([
         ownerClient.threads.get({ devTaskId: taskA.id }),
         ownerClient.threads.get({ devTaskId: taskB.id }),
@@ -439,7 +436,6 @@ describePostgres(
       expect(textOf(snapDirect)).not.toContain("MARKER_ALPHA_91");
       expect(textOf(snapDirect)).not.toContain("MARKER_BETA_42");
 
-      // 5. History search & read isolation (SQL-level scope enforcement).
       await runAsTenant(ownerActor, async () => {
         const searchA = await searchHistory(
           db.prisma,
@@ -467,7 +463,6 @@ describePostgres(
         );
         expect(crossSearchA.messages).toHaveLength(0);
 
-        // Direct chat my_chats search NEVER leaks dev task messages!
         const directSearch = await searchHistory(
           db.prisma,
           {
@@ -481,7 +476,6 @@ describePostgres(
         );
         expect(directSearch.messages).toHaveLength(0);
 
-        // Cross-thread readHistory from Task A targeting Task B's exact messageId & threadId returns empty.
         const taskBMessageId = snapB.messages[0]!.id;
         const crossRead = await readHistory(
           db.prisma,
@@ -497,7 +491,6 @@ describePostgres(
         expect(crossRead.messages).toHaveLength(0);
       });
 
-      // 6. Explicit project preference promotion surfaces in Task B context without mutating bot defaults.
       await ownerClient.devWorkspace.projects.promotePreference({
         projectId: project.id,
         label: "Test policy",
@@ -505,7 +498,6 @@ describePostgres(
         sourceTaskId: taskA.id,
       });
 
-      // 7. Real native RunExecutor context assembly + tool boundary enforcement on Task A!
       const capturedRequests: AgentRunRequest[] = [];
       const toolOutcomes: Array<{ name: string; result: unknown }> = [];
       const probingRuntime: AgentRuntime = {
@@ -517,20 +509,16 @@ describePostgres(
         }),
         async *run(request: AgentRunRequest): AsyncIterable<AgentRuntimeEvent> {
           capturedRequests.push(request);
-          // Probe 1: Read-only workspace tool works on Task A's pinned commit.
           const readRes = await request.executeTool!(
             "workspace_read_file",
             { path: "src/formatter.mjs" },
             "exec-1",
           );
           toolOutcomes.push({ name: "workspace_read_file", result: readRes });
-          // Probe 2: Shared computer shell tool is explicitly refused inside a dev task.
           const compRes = await request.executeTool!("shell", { command: "id" }, "exec-2");
           toolOutcomes.push({ name: "shell", result: compRes });
-          // Probe 3: Memory write tool is explicitly refused inside a dev task.
           const memRes = await request.executeTool!("remember", { fact: "leak" }, "exec-3");
           toolOutcomes.push({ name: "remember", result: memRes });
-          // Probe 4: Global bot settings mutation is explicitly refused inside a dev task.
           const botRes = await request.executeTool!("update_bot", { name: "Hacked" }, "exec-4");
           toolOutcomes.push({ name: "update_bot", result: botRes });
           yield { type: "text", text: "Inspected src/formatter.mjs safely." };
@@ -591,7 +579,6 @@ describePostgres(
       expect(JSON.stringify(toolOutcomes[2]?.result)).toContain("memory");
       expect(JSON.stringify(toolOutcomes[3]?.result)).toContain("Bot settings");
 
-      // 8. Helper isolation inside Task A: read-only workspace snapshot, writes refused, result returns ONLY to Task A!
       const helperOutcome = await runAsSystem("spawn and run helper in task A", async () => {
         const card = await createThreadMessage(db.prisma, {
           threadId: taskA.threadId,
@@ -635,6 +622,7 @@ describePostgres(
         });
         let helperWriteResult: unknown;
         let helperOffered: string[] = [];
+        let resolvedHelperModel: string | undefined;
         const helperExecutor = createRunExecutor({
           prisma: db.prisma,
           events,
@@ -646,6 +634,7 @@ describePostgres(
               capabilities: { scripted: false, streaming: true, compaction: false, tools: true },
             }),
             async *run(request: AgentRunRequest): AsyncIterable<AgentRuntimeEvent> {
+              resolvedHelperModel = request.model.id;
               helperOffered = request.tools.map((t) => t.name);
               helperWriteResult = await request.executeTool!(
                 "workspace_write_file",
@@ -684,8 +673,9 @@ describePostgres(
         const returnRun = await system.run.findFirst({
           where: { delegatedFromRunId: helperRun.id, trigger: HELPER_RESULT_TRIGGER },
         });
-        return { helperOffered, helperWriteResult, returnRun };
+        return { helperOffered, helperWriteResult, returnRun, resolvedHelperModel };
       });
+      expect(helperOutcome.resolvedHelperModel).toBe("gpt-task-a-override");
       expect(helperOutcome.helperOffered).toContain("workspace_read_file");
       expect(helperOutcome.helperOffered).not.toContain("workspace_write_file");
       expect(JSON.stringify(helperOutcome.helperWriteResult)).toContain("read-only");
@@ -693,7 +683,6 @@ describePostgres(
       expect(helperOutcome.returnRun?.threadId).not.toBe(taskB.threadId);
       expect(helperOutcome.returnRun?.threadId).not.toBe(directThread.id);
 
-      // 9. Plan revision, approval binding, stale invalidation, write scope, idempotent replay, feedback, checks, patch export.
       await expect(
         ownerClient.devWorkspace.workspace.applyEdit({
           taskId: taskA.id,
@@ -721,7 +710,6 @@ describePostgres(
         operationKey: "approve-v1",
       });
 
-      // Revising to v2 invalidates v1's approval and pending grant!
       const planV2 = await ownerClient.devWorkspace.plans.save({
         taskId: taskA.id,
         summary: "Support PB formatting and add PB test",
@@ -763,7 +751,6 @@ describePostgres(
         operationKey: "approve-v2",
       });
 
-      // Out-of-scope write is rejected even with approved plan v2!
       await expect(
         ownerClient.devWorkspace.workspace.applyEdit({
           taskId: taskA.id,
@@ -775,7 +762,6 @@ describePostgres(
         }),
       ).rejects.toThrow(/outside the approved plan write scope/i);
 
-      // Approved in-scope edit produces immutable Candidate c1; replay by operationKey returns c1 idempotently!
       const updatedFormatter = `export function formatSize(bytes) {\n  if (bytes >= 1024 ** 5) return \`\${bytes / 1024 ** 5} PB\`;\n  if (bytes >= 1024 ** 4) return \`\${bytes / 1024 ** 4} TB\`;\n  return \`\${bytes} B\`;\n}\n`;
       const candidate1 = await ownerClient.devWorkspace.workspace.applyEdit({
         taskId: taskA.id,
@@ -798,7 +784,6 @@ describePostgres(
       expect(candidate1Replay.id).toBe(candidate1.id);
       expect(candidate1.sequence).toBe(1);
 
-      // Anchored line feedback succeeds on valid line, posts to Task A's thread, and rejects wrong text!
       const feedbackInput = {
         clientNonce: randomUUID(),
         taskId: taskA.id,
@@ -831,7 +816,6 @@ describePostgres(
         }),
       ).rejects.toThrow(/no longer matches/i);
 
-      // Run named check bound to Candidate c1 -> passes & marks Task A verified!
       const check1 = await ownerClient.devWorkspace.checks.run({
         taskId: taskA.id,
         candidateId: candidate1.id,
@@ -843,7 +827,6 @@ describePostgres(
       const afterVerify = await ownerClient.devWorkspace.tasks.get({ taskId: taskA.id });
       expect(afterVerify.status).toBe("verified");
 
-      // Exported patch applies cleanly with git apply --check on a fresh clone!
       const exported = await ownerClient.devWorkspace.candidates.exportPatch({
         taskId: taskA.id,
         candidateId: candidate1.id,
@@ -854,7 +837,6 @@ describePostgres(
       writeFileSync(patchPath, exported.patchText, "utf8");
       execFileSync("git", ["apply", "--check", patchPath], { cwd: freshClone });
 
-      // A second edit creates Candidate c2 and invalidates c1's verification!
       const candidate2 = await ownerClient.devWorkspace.workspace.applyEdit({
         taskId: taskA.id,
         planVersion: 2,
@@ -869,7 +851,6 @@ describePostgres(
       expect(afterEdit2.status).toBe("review");
       expect(afterEdit2.latestCheckStatus).toBeNull();
 
-      // Feedback targeting stale Candidate c1 is rejected!
       await expect(
         ownerClient.devWorkspace.feedback.submit({
           taskId: taskA.id,
@@ -884,7 +865,6 @@ describePostgres(
         }),
       ).rejects.toThrow(/active candidate/i);
 
-      // 10. Drift detection and non-destructive recovery!
       const taskARow = await runAsSystem("read task A workspacePath", () =>
         system.devTask.findUniqueOrThrow({ where: { id: taskA.id } }),
       );
@@ -894,9 +874,7 @@ describePostgres(
 
       const reconciled = await ownerClient.devWorkspace.workspace.reconcile({ taskId: taskA.id });
       expect(reconciled.driftDetected).toBe(true);
-      // File on disk is preserved untouched!
       expect(readFileSync(driftedFile, "utf8")).toContain("drift = true");
-      // Checks cannot run against drifted state!
       await expect(
         ownerClient.devWorkspace.checks.run({
           taskId: taskA.id,
@@ -906,7 +884,6 @@ describePostgres(
         }),
       ).rejects.toThrow(/drift detected/i);
 
-      // Capturing drift creates Candidate c3 preserving the file!
       const recovered = await ownerClient.devWorkspace.workspace.recover({
         taskId: taskA.id,
         action: "capture_drift",
@@ -918,7 +895,6 @@ describePostgres(
         "src/untracked-drift.mjs",
       );
 
-      // 10b. Interrupted write reconciliation and reset_to_base generation bump!
       await runAsSystem("simulate interrupted in-flight write", () =>
         system.devTask.update({
           where: { id: taskA.id },
@@ -934,7 +910,6 @@ describePostgres(
       });
       expect(interruptedState.interrupted).toBe(true);
       expect(interruptedState.interruptionReason).toBe("Worker restarted mid-edit");
-      // Writes remain refused while interrupted!
       await expect(
         ownerClient.devWorkspace.workspace.applyEdit({
           taskId: taskA.id,
@@ -946,7 +921,6 @@ describePostgres(
         }),
       ).rejects.toThrow(/interrupted/i);
 
-      // Reset to base increments workspaceGeneration, clears interruption, and invalidates prior plan grants!
       const resetTask = await ownerClient.devWorkspace.workspace.recover({
         taskId: taskA.id,
         action: "reset_to_base",
@@ -957,7 +931,6 @@ describePostgres(
       expect(resetTask.reconciliation.driftDetected).toBe(false);
       expect(resetTask.approvedPlanVersion).toBeNull();
       expect(resetTask.grants.every((grant) => grant.status !== "granted")).toBe(true);
-      // Old generation=1 write is rejected!
       await expect(
         ownerClient.devWorkspace.workspace.applyEdit({
           taskId: taskA.id,
@@ -969,7 +942,6 @@ describePostgres(
         }),
       ).rejects.toThrow(/generation/i);
 
-      // 11. Negative access controls: teammate in same Space CANNOT read/send/approve/export owner's task!
       await expect(teammateClient.devWorkspace.tasks.get({ taskId: taskA.id })).rejects.toThrow();
       await expect(teammateClient.threads.get({ devTaskId: taskA.id })).rejects.toThrow();
       await expect(
@@ -980,7 +952,6 @@ describePostgres(
       ).rejects.toThrow();
       expect(await teammateClient.devWorkspace.tasks.list({ projectId: project.id })).toEqual([]);
 
-      // Bot access revocation (archiving the bot) blocks task access immediately!
       await runAsSystem("archive bot to revoke task access", () =>
         system.bot.update({
           where: { id: bot.id },
@@ -995,7 +966,6 @@ describePostgres(
         }),
       );
 
-      // Space policy disable blocks access immediately!
       await runAsSystem("disable dev workspaces in space policy", () =>
         system.spacePolicy.upsert({
           where: { spaceId: space.id },
