@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { isApprovalAskBlock } from "../runs/action-approval.js";
 import { TAKEOVER_COMPUTER_PENDING_STATE } from "../threads/thread-message-updates.js";
 import { isQuestionAskBlock } from "./ask-replies.js";
 
@@ -22,6 +23,52 @@ export function chatAppAskText(block: MessageBlock, appUrl?: string): string | u
     : [];
   const note = appUrl ? `Answer in the app: ${appUrl}` : CHAT_APP_ASK_NOTE;
   return [block.text.trim(), ...lines, note].filter(Boolean).join("\n");
+}
+
+type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
+
+/**
+ * The answers a chat app's buttons give. Always allow stays in the app, whose card shows which
+ * connector and actions the standing rule covers.
+ */
+export const CHAT_APP_APPROVAL_ANSWERS: readonly string[] = ["allow", "deny"];
+
+/**
+ * A pending approval a chat app with buttons can answer in the chat, since Allow once and Deny are
+ * each a whole answer. A card whose content is the decision (a draft to edit, a receipt, an
+ * instruction, settings or routine change) stays in the app, where that content is shown.
+ */
+export function chatAppButtonApproval(block: MessageBlock): AskBlock | undefined {
+  return block.kind === "ask" &&
+    block.status !== "answered" &&
+    !block.outgoingDraft &&
+    !block.receipt &&
+    !block.instructionUpdate &&
+    !block.settingsUpdate &&
+    !block.routineUpdate &&
+    isApprovalAskBlock(block)
+    ? block
+    : undefined;
+}
+
+/**
+ * The approval as a chat app with buttons posts it: its title, where to see it in full, then its
+ * detail (a command, a diff, tool input or the change it makes), so the answer is never given
+ * blind. The link comes first, so a chat app that cuts a long detail short still shows it.
+ */
+export function chatAppApprovalText(block: AskBlock, appUrl?: string): string {
+  const detail = block.detail?.trim();
+  return [
+    block.text.trim(),
+    appUrl && `Details: ${appUrl}`,
+    detail &&
+      (block.detailFormat === "code"
+        ? // A fence inside the detail would end the block early and show the rest as formatting.
+          `\`\`\`\n${detail.replace(/`{3,}/g, (run) => [...run].join("\u200b"))}\n\`\`\``
+        : detail),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** What a chat app adds to a request to take over the bot's computer screen. */
