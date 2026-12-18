@@ -11,7 +11,7 @@ import {
 } from "../../../computers/sandbox/sandbox-errors.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
 import type { PcplaceApi } from "./pcplace-api.js";
-import { PcplaceApiError } from "./pcplace-api.js";
+import { isPcplaceRefusal as isRefusal } from "./pcplace-api.js";
 
 const DEFAULT_COMMAND_TIMEOUT_MS = 60_000;
 /** How long one exec waits on the PC for a job to end before it answers that it still runs. */
@@ -22,8 +22,14 @@ const ABORTABLE_FIRST_WAIT_SECONDS = 5;
 const WAIT_GRACE_SECONDS = 15;
 /** After its deadline a job gets this long to end, as `timeout -k` kills it 5 s later. */
 const DEADLINE_GRACE_MS = 30_000;
-/** The exec endpoint returns at most 1 MiB of each stream. */
-const MAX_OUTPUT_BYTES = 1024 * 1024;
+/**
+ * The exec endpoint returns at most 1 MiB of each stream, so a job keeps no more on disk. Errors
+ * keep a little less, leaving room in the reply for a note on what was cut.
+ */
+const MAX_STDOUT_BYTES = 1024 * 1024;
+const MAX_STDERR_BYTES = MAX_STDOUT_BYTES - 4 * 1024;
+/** How long a collected result stays, so a wait whose reply was lost can read it again. */
+const KEEP_COLLECTED_MINUTES = 10;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const JOB_ROOT = "/tmp/rakazo-job-";
 /** Exit statuses only the wrapper gives, each with its job's own line on stderr. */
@@ -74,7 +80,12 @@ export async function runPcplaceCommand(
       "look for a PC Place job after a failed start",
       wait(api, name, job, 0),
     );
-    if (!probe || probe.missing) throw error;
+    if (probe?.missing) throw error;
+    if (!probe) {
+      // It may be running with nobody to collect it.
+      await confirmJobStopped(api, name, job, pause);
+      throw error;
+    }
     first = probe;
   }
   if (first.missing) throw new Error("PC Place command did not start");
@@ -98,9 +109,11 @@ export async function runPcplaceCommand(
       },
     );
   } catch (error) {
-    if (!signal?.aborted) throw error;
+    // A deleted computer runs nothing; otherwise the job may still run with nobody waiting.
+    if (!signal?.aborted && isSandboxGoneError(error)) throw error;
     await confirmJobStopped(api, name, job, pause);
-    return ABORTED;
+    if (signal?.aborted) return ABORTED;
+    throw error;
   }
   if (reply === "timed out") {
     await confirmJobStopped(api, name, job, pause);
@@ -166,19 +179,42 @@ function jobScript(command: string, { cwd, envs }: CommandStartOpts): string {
 const jobDir = (job: string) => shellQuote(`${JOB_ROOT}${job}`);
 
 /**
- * Saves the script from stdin and starts it in a session of its own, whose id it records so a
- * kill reaches every process it started. Jobs a lost caller never collected go after a day.
+ * Runs the job's script in a session of its own, whose id it records so a kill reaches every
+ * process it started. Each stream goes through a FIFO to a reader that keeps its first part and
+ * discards the rest, so output cannot fill the disk; the status is written once the command
+ * ends, even when a program it left running still holds a stream.
+ */
+const JOB_RUNNER = [
+  'd="$1"; echo $$ > "$d/pid"',
+  'mkfifo -- "$d/out.pipe" "$d/err.pipe"',
+  // head reads one byte past the cap to tell a cut stream from one that fits.
+  'keep() { head -c $(($2 + 1)) > "$d/$1"; if [ "$(stat -c %s -- "$d/$1")" -gt "$2" ]; then truncate -s "$2" -- "$d/$1"; : > "$d/$1.cut"; cat > /dev/null; fi; }',
+  `keep out ${MAX_STDOUT_BYTES} < "$d/out.pipe" & o=$!`,
+  `keep err ${MAX_STDERR_BYTES} < "$d/err.pipe" & e=$!`,
+  'timeout -k 5 "$2" bash "$d/run.sh" < /dev/null > "$d/out.pipe" 2> "$d/err.pipe"; s=$?',
+  "i=0",
+  'while { kill -0 "$o" || kill -0 "$e"; } 2> /dev/null && [ "$i" -lt 10 ]; do sleep 0.1; i=$((i + 1)); done',
+  'echo "$s" > "$d/status.part"; mv -- "$d/status.part" "$d/status"',
+].join("\n");
+
+/**
+ * Saves the script from stdin and starts the job. Results collected a while ago, and jobs a lost
+ * caller never collected, are removed first.
  */
 function startJob(job: string, seconds: number): string {
   return [
     `d=${jobDir(job)}`,
+    `find /tmp -maxdepth 2 -path '/tmp/rakazo-job-*/collected' -mmin +${KEEP_COLLECTED_MINUTES} -printf '%h\\0' 2>/dev/null | xargs -0 -r rm -rf --`,
     `find /tmp -maxdepth 1 -name 'rakazo-job-*' -mmin +1440 -exec rm -rf -- {} + 2>/dev/null`,
     `(umask 077 && mkdir -- "$d" && cat > "$d/run.sh") || exit 1`,
-    `setsid bash -c 'echo $$ > "$1/pid"; timeout -k 5 ${seconds} bash "$1/run.sh" < /dev/null > "$1/out" 2> "$1/err"; echo $? > "$1/status.part"; mv -- "$1/status.part" "$1/status"' rakazo "$d" < /dev/null > /dev/null 2>&1 &`,
+    `setsid bash -c ${shellQuote(JOB_RUNNER)} rakazo "$d" ${seconds} < /dev/null > /dev/null 2>&1 &`,
   ].join("\n");
 }
 
-/** Waits up to `seconds` for the job, then prints its output and exits with its status. */
+/**
+ * Waits up to `seconds` for the job, then prints its output and exits with its status. The result
+ * stays for a while after, so a wait whose reply was lost gets it again.
+ */
 function waitJob(job: string, seconds: number): string {
   return [
     `d=${jobDir(job)}`,
@@ -186,11 +222,12 @@ function waitJob(job: string, seconds: number): string {
     `while [ -d "$d" ] && [ ! -e "$d/status" ] && [ "$i" -lt ${seconds * 10} ]; do sleep 0.1; i=$((i + 1)); done`,
     `[ -d "$d" ] || { echo 'rakazo job missing ${job}' >&2; exit ${MISSING}; }`,
     `[ -e "$d/status" ] || { echo 'rakazo job running ${job}' >&2; exit ${STILL_RUNNING}; }`,
-    `head -c ${MAX_OUTPUT_BYTES} -- "$d/out"`,
-    `head -c ${MAX_OUTPUT_BYTES} -- "$d/err" >&2`,
-    `s=$(cat -- "$d/status")`,
-    `rm -rf -- "$d"`,
-    `exit "$s"`,
+    `: > "$d/collected"`,
+    `cat -- "$d/out"`,
+    `[ ! -e "$d/out.cut" ] || echo 'rakazo: output cut at ${MAX_STDOUT_BYTES} bytes' >&2`,
+    `[ ! -e "$d/err.cut" ] || echo 'rakazo: errors cut at ${MAX_STDERR_BYTES} bytes' >&2`,
+    `cat -- "$d/err" >&2`,
+    `exit "$(cat -- "$d/status")"`,
   ].join("\n");
 }
 
@@ -231,12 +268,4 @@ async function confirmJobStopped(
     if (isSandboxGoneError(error)) return;
     await pauseAfterUnsafeCommand("PC Place", pause, error);
   }
-}
-
-/** The API refused the call, so nothing ran: a 4xx, a paused PC, or an account problem. */
-function isRefusal(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if (error instanceof PcplaceApiError) return error.status < 500;
-  if (isSandboxGoneError(error)) return true;
-  return error.cause instanceof PcplaceApiError && error.cause.status < 500;
 }

@@ -6,7 +6,10 @@ import {
 import { deadlineSignal, retry } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
-import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import {
+  isSandboxGoneError,
+  sandboxNotFoundError,
+} from "../../../computers/sandbox/sandbox-errors.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
 
 const API_ORIGIN = "https://api.pc.place";
@@ -32,6 +35,7 @@ export type PcplaceFetch = (input: string, init: RequestInit) => Promise<Respons
 export const PC_RUNNING = "running";
 export const PC_PAUSED = "paused";
 export const PC_FAILED = "failed";
+export const PC_CREATING = "creating";
 
 const View = z.object({
   name: z.string().min(1),
@@ -51,7 +55,7 @@ const Accepted = z.object({});
 const ErrorReply = z.object({ error: z.string().optional() });
 
 /** A refusal from the PC Place API: its status, never its body, which can echo request details. */
-export class PcplaceApiError extends Error {
+class PcplaceApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
@@ -262,4 +266,12 @@ async function apiError(response: Response, signal: AbortSignal): Promise<Error>
     return notRunning;
   }
   return error;
+}
+
+/** The API refused the call, so nothing ran: a 4xx, a paused or missing PC, or an account problem. */
+export function isPcplaceRefusal(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error instanceof PcplaceApiError) return error.status < 500;
+  if (isSandboxGoneError(error)) return true;
+  return error.cause instanceof PcplaceApiError && error.cause.status < 500;
 }

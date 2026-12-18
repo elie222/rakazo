@@ -16,7 +16,7 @@ interface EmulatedPc {
   size: string;
   files: Map<string, { content: Uint8Array; mode: number }>;
   respond: ReturnType<typeof desktopCommandResponder>;
-  /** Jobs started and not yet collected: their result, or undefined while they run. */
+  /** Jobs started and not yet removed: their result, or undefined while they run. */
   jobs: Map<string, Output | undefined>;
 }
 
@@ -47,11 +47,27 @@ export class PcplaceEmulator {
   hangs: (command: string) => boolean = () => false;
   /** Whether a kill ends a job's processes. */
   killWorks = true;
+  /**
+   * A network fault for a request, as `METHOD /path` and its exec command if any: "lost" carries
+   * the request out and then loses its reply, "unreachable" never reaches the API.
+   */
+  fault: (request: string, command?: string) => "lost" | "unreachable" | undefined = () =>
+    undefined;
 
   readonly fetch: PcplaceFetch = async (input, init) => {
     const url = new URL(input);
     const method = init.method ?? "GET";
     this.requests.push(`${method} ${url.pathname}`);
+    const command =
+      typeof init.body === "string" ? (JSON.parse(init.body).command as string) : undefined;
+    const fault = this.fault(`${method} ${url.pathname}`, command);
+    if (fault === "unreachable") throw new TypeError("fetch failed");
+    const response = await this.answer(url, method, init);
+    if (fault === "lost") throw new TypeError("fetch failed");
+    return response;
+  };
+
+  private async answer(url: URL, method: string, init: RequestInit): Promise<Response> {
     if ((init.headers as Record<string, string>).authorization !== "Bearer test-pcplace")
       return json(401, { error: "unknown token" });
     if (url.pathname === "/v1/pcs" && method === "POST") {
@@ -118,7 +134,7 @@ export class PcplaceEmulator {
       return json(200, exec(exitCode, stdout, stderr));
     }
     return json(404, { error: "no such call" });
-  };
+  }
 
   /** Ends a hanging job with this result, as if its command had exited. */
   finish(job: string, result: Output) {
@@ -200,7 +216,6 @@ function collect(pc: EmulatedPc, job: string): Output {
   if (!pc.jobs.has(job)) return { exitCode: 76, stdout: "", stderr: `rakazo job missing ${job}\n` };
   const result = pc.jobs.get(job);
   if (!result) return { exitCode: 75, stdout: "", stderr: `rakazo job running ${job}\n` };
-  pc.jobs.delete(job);
   return result;
 }
 
@@ -264,11 +279,12 @@ function json(status: number, body: unknown) {
 export function emulatedPcplace(
   emulator = new PcplaceEmulator(),
   machines?: UnreferencedMachineRecords,
+  onUnsafeStop?: (providerRef: string) => Promise<void>,
 ) {
   return {
     emulator,
     provider: new PcplaceSandboxProvider(
-      { apiKey: "test-pcplace", unreferencedMachines: machines },
+      { apiKey: "test-pcplace", unreferencedMachines: machines, onUnsafeStop },
       emulator.fetch,
     ),
   };

@@ -3,7 +3,8 @@ import { posix } from "node:path";
 import type { UnreferencedMachine, UnreferencedMachineRecords } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { pollUntil, retry } from "@rakazo/core";
+import { pollUntil } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import { encodeTarEntry } from "../../../computers/sandbox/exec-computer.js";
 import type {
   CommandResult,
@@ -27,7 +28,14 @@ import {
 } from "../../../computers/sandbox/sandbox-errors.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
 import type { PcplaceFetch, PcplaceView } from "./pcplace-api.js";
-import { PC_FAILED, PC_PAUSED, PC_RUNNING, PcplaceApi } from "./pcplace-api.js";
+import {
+  isPcplaceRefusal,
+  PC_CREATING,
+  PC_FAILED,
+  PC_PAUSED,
+  PC_RUNNING,
+  PcplaceApi,
+} from "./pcplace-api.js";
 import { runPcplaceCommand } from "./pcplace-commands.js";
 
 /** PC Place sizes by memory; each has half as many vCPUs as the plan size names. */
@@ -57,6 +65,8 @@ const LINK_HOME =
 
 interface PcplaceSandboxOptions {
   apiKey: string;
+  /** Fences off the computer before a safety pause, so nothing resumes the command it holds. */
+  onUnsafeStop?: (providerRef: string) => Promise<void>;
   unreferencedMachines?: UnreferencedMachineRecords;
 }
 
@@ -71,7 +81,7 @@ export class PcplaceSandboxProvider extends RemoteDesktopSandboxProvider {
       label: "PC Place",
       apiKey: options.apiKey,
       template: "ubuntu",
-      sdk: pcplaceSdk(api, options.unreferencedMachines),
+      sdk: pcplaceSdk(api, options.onUnsafeStop, options.unreferencedMachines),
       // A command past its deadline comes back as exit 124, never as an error.
       isTimeoutError: () => false,
     });
@@ -84,19 +94,48 @@ export class PcplaceSandboxProvider extends RemoteDesktopSandboxProvider {
   }
 }
 
-function pcplaceSdk(api: PcplaceApi, machines?: UnreferencedMachineRecords): RemoteDesktopSdk {
+function pcplaceSdk(
+  api: PcplaceApi,
+  onUnsafeStop?: (providerRef: string) => Promise<void>,
+  machines?: UnreferencedMachineRecords,
+): RemoteDesktopSdk {
+  // A paused PC keeps a command that could not be killed in memory, so other instances must be
+  // fenced off before the pause or a later resume would run it on.
+  const safetyPause = (id: string) => async () => {
+    let fenceError: unknown;
+    try {
+      await onUnsafeStop?.(id);
+    } catch (error) {
+      fenceError = error;
+    }
+    try {
+      await api.pause(id);
+    } catch (error) {
+      if (!isSandboxNotFoundError(error)) throw error;
+    }
+    if (fenceError) throw fenceError;
+  };
   return {
     create: async (_template, options, size) => {
+      // The name is ours, so it is recorded before the request: a lost reply can still have made it.
       const name = `rakazo-${randomUUID().slice(0, 8)}`;
-      await api.create(name, SIZES[size ?? "standard"]);
       const created = { provider: "pcplace", machineId: name, homeKey: options.metadata.botId };
       await recordUnreferencedMachine(machines, created);
+      let refused = false;
       try {
-        return await ready(api, await untilRunning(api, name));
+        await api.create(name, SIZES[size ?? "standard"]).catch((error: unknown) => {
+          refused = isPcplaceRefusal(error);
+          throw error;
+        });
+        return await ready(api, await untilRunning(api, name), safetyPause(name));
       } catch (error) {
-        // Nothing has the new computer's reference yet, so nothing else would delete it.
-        await deleteUnreferencedMachine(machines, created, (signal) =>
-          deleteWhenMade(api, name, signal),
+        // Nothing has the new computer's reference yet, so nothing else would delete it. A
+        // refused create made nothing; any other failure may have, so it is deleted by name,
+        // once it is made: a PC being made refuses deletion for longer than cleanup waits.
+        if (!refused)
+          await bestEffort("wait for a PC Place computer to be made", untilMade(api, name));
+        await deleteUnreferencedMachine(machines, created, async (signal) =>
+          refused ? false : deleteWhenMade(api, name, signal),
         );
         throw error;
       }
@@ -105,14 +144,14 @@ function pcplaceSdk(api: PcplaceApi, machines?: UnreferencedMachineRecords): Rem
       const view = await api.get(id);
       if (view.state === PC_FAILED) throw computerGoneError("PC Place", id);
       if (view.state === PC_PAUSED) await api.start(id);
-      return ready(api, await untilRunning(api, id));
+      return ready(api, await untilRunning(api, id), safetyPause(id));
     },
     connectRunning: async (id) => {
       const view = await api.get(id);
       if (view.state === PC_PAUSED)
         throw new SandboxPausedError("PC Place computer is paused; start it before using it");
       if (view.state !== PC_RUNNING) throw notRunning(view.state);
-      return desktop(api, view);
+      return desktop(api, view, safetyPause(id));
     },
     isRunning: async (id, { signal }) => (await api.get(id, signal)).state === PC_RUNNING,
     isStopped: async (id, { signal }) => (await api.get(id, signal)).state === PC_PAUSED,
@@ -129,13 +168,34 @@ function pcplaceSdk(api: PcplaceApi, machines?: UnreferencedMachineRecords): Rem
 }
 
 /** Deletes the PC, waiting out one still being made; false when it was already gone. */
-async function deleteWhenMade(api: PcplaceApi, name: string, signal?: AbortSignal) {
-  return retry(() => api.destroy(name, signal), {
-    attempts: Math.ceil(DELETE_TIMEOUT_MS / 10_000),
-    delayMs: 10_000,
-    retryable: (error) => error instanceof Error && error.name === "SandboxNotRunningError",
-    signal,
-  });
+async function deleteWhenMade(
+  api: PcplaceApi,
+  name: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  try {
+    return await api.destroy(name, signal);
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== "SandboxNotRunningError") throw error;
+  }
+  if (!(await untilMade(api, name, signal))) return false;
+  return api.destroy(name, signal);
+}
+
+/** Waits until the PC is no longer being made; false when the account has no such PC. */
+async function untilMade(api: PcplaceApi, name: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    await pollUntil(async () => (await api.get(name, signal)).state !== PC_CREATING, {
+      intervalMs: (looks) => Math.min(5_000, 1_000 * looks),
+      timeoutMs: DELETE_TIMEOUT_MS,
+      signal,
+      waitingFor: "the PC Place computer to be made",
+    });
+    return true;
+  } catch (error) {
+    if (isSandboxNotFoundError(error)) return false;
+    throw error;
+  }
 }
 
 async function untilRunning(api: PcplaceApi, name: string): Promise<PcplaceView> {
@@ -154,11 +214,15 @@ async function untilRunning(api: PcplaceApi, name: string): Promise<PcplaceView>
 }
 
 /** Waits until the PC runs commands and links its home where the desktop runtime expects it. */
-async function ready(api: PcplaceApi, view: PcplaceView): Promise<RemoteDesktop> {
+async function ready(
+  api: PcplaceApi,
+  view: PcplaceView,
+  pause: () => Promise<void>,
+): Promise<RemoteDesktop> {
   const linked = await api.exec(view.name, { command: LINK_HOME, timeoutSeconds: 60 });
   if (linked.exitCode !== 0)
     throw new Error(linked.stderr.trim() || "could not prepare the PC Place computer's home");
-  return desktop(api, view);
+  return desktop(api, view, pause);
 }
 
 function notRunning(state: string) {
@@ -179,12 +243,9 @@ function hostOf(view: PcplaceView): string {
   return `${view.host_name ?? view.name}.on.pc.place`;
 }
 
-function desktop(api: PcplaceApi, view: PcplaceView): RemoteDesktop {
+function desktop(api: PcplaceApi, view: PcplaceView, pause: () => Promise<void>): RemoteDesktop {
   const id = view.name;
   const host = hostOf(view);
-  const pause = async () => {
-    await api.pause(id);
-  };
   const run = (command: string, options: CommandStartOpts = {}) =>
     runPcplaceCommand(api, id, command, options, pause);
   return {

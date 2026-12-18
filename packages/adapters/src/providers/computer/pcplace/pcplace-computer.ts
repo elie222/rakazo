@@ -25,6 +25,7 @@ export const pcplaceComputer: ComputerProviderDefinition = {
     const { PcplaceSandboxProvider } = await import("./pcplace-sandbox.js");
     return new PcplaceSandboxProvider({
       apiKey: opts.pcplaceApiKey!,
+      onUnsafeStop: opts.onUnsafeStop,
       unreferencedMachines: opts.unreferencedMachines,
     });
   },

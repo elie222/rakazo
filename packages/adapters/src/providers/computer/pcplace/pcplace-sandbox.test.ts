@@ -2,6 +2,7 @@ import { SandboxProviderAccountError, SandboxRateLimitError } from "@rakazo/adap
 import { describe, expect, it } from "vitest";
 import { isSandboxUnsafeStopError } from "../../../computers/sandbox/sandbox-errors.js";
 import { PcplaceApi } from "./pcplace-api.js";
+import { PcplaceSandboxProvider } from "./pcplace-sandbox.js";
 import { emulatedPcplace, PcplaceEmulator } from "./pcplace-sandbox.test-support.js";
 
 const ctx = {
@@ -34,6 +35,15 @@ async function output(
     if (event.type === "exit") code = event.code;
   }
   return { stdout, code };
+}
+
+/** A look at a job that has started, as opposed to its start or its kill. */
+function isWait(command?: string) {
+  return (
+    !!command?.startsWith("d='/tmp/rakazo-job-") &&
+    !command.includes("setsid bash") &&
+    !command.includes("pkill")
+  );
 }
 
 describe("PC Place computer backend", () => {
@@ -96,8 +106,14 @@ describe("PC Place computer backend", () => {
     expect(emulator.killed).toEqual([job]);
   });
 
-  it("pauses the PC when an aborted command cannot be killed", async () => {
-    const { emulator, provider, computer } = await started();
+  it("fences the PC off, then pauses it, when an aborted command cannot be killed", async () => {
+    const emulator = new PcplaceEmulator();
+    const fenced: string[] = [];
+    const { provider } = emulatedPcplace(emulator, undefined, async (ref) => {
+      fenced.push(`${ref} ${emulator.pcs.get(ref)!.state}`);
+    });
+    const computer = await provider.provision(request, ctx);
+    await provider.prepare(computer, ctx);
     emulator.hangs = (command) => command.includes("unkillable");
     emulator.killWorks = false;
     const abort = new AbortController();
@@ -112,7 +128,68 @@ describe("PC Place computer backend", () => {
       (failure: unknown) => failure,
     );
     expect(isSandboxUnsafeStopError(error)).toBe(true);
+    expect(fenced).toEqual([`${computer.providerRef} running`]);
     expect(emulator.pcs.get(computer.providerRef)!.state).toBe("paused");
+  });
+
+  it("kills a command it can no longer wait for before failing", async () => {
+    const { emulator, provider, computer } = await started();
+    emulator.hangs = (command) => command.includes("unwatched");
+    emulator.fault = (_request, command) =>
+      isWait(command) && emulator.running().length ? "unreachable" : undefined;
+    await expect(output(provider, computer, ["echo", "unwatched"])).rejects.toThrow(/fetch failed/);
+    expect(emulator.killed).toHaveLength(1);
+    expect(emulator.running()).toEqual([]);
+  });
+
+  it("kills a command whose start and first look both went unanswered", async () => {
+    const { emulator, provider, computer } = await started();
+    emulator.hangs = (command) => command.includes("unseen");
+    emulator.fault = (_request, command) => {
+      if (command?.includes("setsid bash")) return "lost";
+      return isWait(command) ? "unreachable" : undefined;
+    };
+    await expect(output(provider, computer, ["echo", "unseen"])).rejects.toThrow(/fetch failed/);
+    expect(emulator.killed).toHaveLength(1);
+    expect(emulator.running()).toEqual([]);
+  });
+
+  it("reads a result again when the reply that carried it was lost", async () => {
+    const { emulator, provider, computer } = await started();
+    emulator.hangs = (command) => command.includes("slow-step");
+    const running = output(provider, computer, ["echo", "slow-step"]);
+    await expect.poll(() => emulator.running().length).toBe(1);
+    const [job] = emulator.running();
+    let lost = false;
+    emulator.fault = (_request, command) => {
+      if (lost || !isWait(command)) return undefined;
+      lost = true;
+      return "lost";
+    };
+    emulator.finish(job!, { exitCode: 0, stdout: "slow-step done\n", stderr: "" });
+    await expect(running).resolves.toEqual({ stdout: "slow-step done\n", code: 0 });
+    expect(lost).toBe(true);
+  });
+
+  it("deletes a PC whose create reply was lost", async () => {
+    const emulator = new PcplaceEmulator();
+    emulator.creatingReads = 2;
+    emulator.fault = (request) => (request === "POST /v1/pcs" ? "lost" : undefined);
+    const { provider } = emulatedPcplace(emulator);
+    await expect(provider.provision(request, ctx)).rejects.toThrow(/fetch failed/);
+    expect(emulator.pcs.size).toBe(0);
+    expect(emulator.requests.filter((line) => line.startsWith("DELETE"))).not.toHaveLength(0);
+  });
+
+  it("deletes nothing when PC Place refuses the create", async () => {
+    const emulator = new PcplaceEmulator();
+    const limited: typeof emulator.fetch = async (input, init) =>
+      init.method === "POST" && new URL(input).pathname === "/v1/pcs"
+        ? Response.json({ error: "that would pass your account's limit" }, { status: 429 })
+        : emulator.fetch(input, init);
+    const refused = new PcplaceSandboxProvider({ apiKey: "test-pcplace" }, limited);
+    await expect(refused.provision(request, ctx)).rejects.toBeInstanceOf(SandboxRateLimitError);
+    expect(emulator.requests.filter((line) => line.startsWith("DELETE"))).toEqual([]);
   });
 
   it("reads a file larger than one exec reply in parts", async () => {
