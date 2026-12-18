@@ -1,5 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   currentDbContext,
@@ -795,3 +795,77 @@ it.each([true, false])(
     expect(await ownerCliRun(db, request, run.userId)).toBe(typed);
   },
 );
+
+it("resumes the owner's request only for a linked answer from the requested peer", async () => {
+  const wake = {
+    ...run,
+    threadId: request.threadId,
+    trigger: "bot_message",
+    sourceMessageId: "in",
+  };
+  const reply = {
+    kind: "bot_message_received",
+    fromBotId: "peer",
+    fromBotName: "Peer",
+    text: "Done",
+    intent: "result",
+    returnToMessageId: "echo",
+  };
+  const sent = {
+    kind: "bot_message_sent",
+    toBotId: "peer",
+    toBotName: "Peer",
+    text: "Review",
+    intent: "request",
+  };
+  const receipt = { replyToMessageId: "out" as string | null, blocks: [reply] };
+  const original = { ...run, id: "original" };
+  const parent = {
+    ...run,
+    id: "parent",
+    threadId: request.threadId,
+    status: "completed",
+    trigger: HELPER_RESULT_TRIGGER,
+    delegatedFromRunId: original.id,
+  };
+  const db = {
+    run: {
+      findFirst: async ({ where }: { where: typeof parent }) =>
+        where.id === original.id
+          ? original
+          : where.id === wake.id
+            ? wake
+            : where.id === parent.id &&
+                where.userId === parent.userId &&
+                where.threadId === parent.threadId &&
+                where.botId === parent.botId &&
+                where.spaceId === parent.spaceId
+              ? parent
+              : null,
+    },
+    message: {
+      findFirst: async ({ where }: { where: { id: string } }) =>
+        where.id === "in"
+          ? receipt
+          : where.id === "out"
+            ? { runId: parent.id, blocks: [sent] }
+            : null,
+    },
+  } as unknown as PrismaClient;
+  const allowed = () => ownerCliRun(db, request, run.userId);
+  expect(await allowed()).toBe(true);
+  parent.userId = "other";
+  expect(await allowed()).toBe(false);
+  parent.userId = run.userId;
+  original.sourceMessage = { role: "user", authorUserId: "other" };
+  expect(await allowed()).toBe(false);
+  original.sourceMessage = run.sourceMessage;
+  reply.fromBotId = "stranger";
+  expect(await allowed()).toBe(false);
+  reply.fromBotId = "peer";
+  reply.intent = "request";
+  expect(await allowed()).toBe(false);
+  reply.intent = "result";
+  receipt.replyToMessageId = null;
+  expect(await allowed()).toBe(false);
+});

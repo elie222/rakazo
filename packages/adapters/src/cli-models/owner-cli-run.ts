@@ -1,6 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { MessageBlock } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, isQuietPeerRequest } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   currentDbContext,
@@ -51,6 +51,49 @@ async function crossBotCloudReply(
     agent.wakeGeneration >= Number(match[2]) &&
     !agent.providerKey.startsWith(USER_CLOUD_AGENT_KEY_PREFIX)
   );
+}
+
+// Only a reply linked by delivery to this bot's own request can resume its CLI account.
+async function peerRequestRun(
+  prisma: PrismaClient,
+  wake: { id: string; sourceMessageId: string | null; threadId: string; botId: string },
+) {
+  if (!wake.sourceMessageId) return null;
+  const receipt = await prisma.message.findFirst({
+    where: {
+      id: wake.sourceMessageId,
+      threadId: wake.threadId,
+      role: "user",
+      authorUserId: null,
+      runId: wake.id,
+    },
+    select: { blocks: true, replyToMessageId: true },
+  });
+  if (!receipt?.replyToMessageId || !Array.isArray(receipt.blocks)) return null;
+  const reply = MessageBlock.safeParse(receipt.blocks[0]).data;
+  if (
+    reply?.kind !== "bot_message_received" ||
+    reply.fromBotId === wake.botId ||
+    !reply.returnToMessageId ||
+    isQuietPeerRequest(reply.intent)
+  )
+    return null;
+  const request = await prisma.message.findFirst({
+    where: {
+      id: receipt.replyToMessageId,
+      threadId: wake.threadId,
+      botId: wake.botId,
+      role: "bot",
+    },
+    select: { blocks: true, runId: true },
+  });
+  if (!request?.runId || !Array.isArray(request.blocks)) return null;
+  const sent = MessageBlock.safeParse(request.blocks[0]).data;
+  return sent?.kind === "bot_message_sent" &&
+    sent.toBotId === reply.fromBotId &&
+    isQuietPeerRequest(sent.intent)
+    ? request.runId
+    : null;
 }
 
 /** A shared bot's model preference alone never authorizes spending someone's personal plan. */
@@ -194,6 +237,21 @@ export async function ownerCliRun(
           ...(message.runId
             ? { threadId: origin.threadId, thread: { group } }
             : { thread: { groupId: null } }),
+        },
+        select,
+      });
+    } else if (origin.trigger === "bot_message") {
+      const requestRunId = await peerRequestRun(prisma, origin);
+      if (!requestRunId) return false;
+      origin = await prisma.run.findFirst({
+        where: {
+          id: requestRunId,
+          userId: ownerId,
+          spaceId: origin.spaceId,
+          space,
+          botId: origin.botId,
+          threadId: origin.threadId,
+          status: { in: [...ACTIVE_RUN_STATUSES, "completed"] },
         },
         select,
       });
