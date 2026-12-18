@@ -283,3 +283,17 @@ it("offers to buy a linked item, and opens an ordered item's order instead", () 
   expect(order?.getAttribute("aria-label")).toBe("View order for Metro mug");
   expect(unlinked!.textContent).not.toContain("Buy");
 });
+
+it("offers a hotel to the chat without a cart action, even with no photo", () => {
+  const hotel = {
+    title: "Park Hotel",
+    isHotel: true,
+    href: "https://stay.example.test/park",
+    images: [],
+  };
+  const onBuy = vi.fn();
+  act(() => root.render(<ProductsBlockView items={[hotel]} onBuy={onBuy} inCart={() => false} />));
+  expect(button("Add Park Hotel to cart")).toBeNull();
+  act(() => button("Book Park Hotel")!.click());
+  expect(onBuy).toHaveBeenCalledExactlyOnceWith(hotel);
+});

@@ -594,7 +594,7 @@ export function userTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "show_products",
-      "Use show_products to present a set of items the person can compare or buy, with their photos, prices and links.",
+      "Present product and hotel options as cards with show_products (load via find_tool), not lists or tables. Get real photo URLs from listings. Respect requested formats.",
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
