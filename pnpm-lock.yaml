@@ -1610,6 +1610,9 @@ importers:
 
   packages/page-kit:
     dependencies:
+      '@observablehq/plot':
+        specifier: 0.6.19
+        version: 0.6.19
       '@rakazo/contracts':
         specifier: workspace:*
         version: link:../contracts
