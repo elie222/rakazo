@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
+import { devinPromptPrefix } from "./devin-agent.prompt.js";
 
 export const devinAgent: AcpAgentDescriptor = {
   id: "devin-cli",
@@ -74,9 +75,7 @@ export const devinAgent: AcpAgentDescriptor = {
     };
   },
   toolCallName: (server, tool) => `mcp__${server}__${tool}`,
-  promptPrefix: (instructions) =>
-    instructions +
-    "\nUse only the rakazo MCP tools. Never use built-in tools or external integrations.\n",
+  promptPrefix: devinPromptPrefix,
   isToolDiscovery(update, server) {
     const meta = update._meta as Record<string, unknown> | undefined;
     const input = update.rawInput as Record<string, unknown> | undefined;
