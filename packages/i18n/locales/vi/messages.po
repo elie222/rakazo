@@ -1332,6 +1332,7 @@ msgstr "Access key secret"
 msgid "Access token (optional)"
 msgstr "Access token (không bắt buộc)"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Accessibility"
 msgstr "Trợ năng"
@@ -2017,6 +2018,10 @@ msgstr "Cho phép truy cập"
 msgid "Allow all current and future tools"
 msgstr "Cho phép mọi công cụ hiện tại và sau này"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Allow clicks and typing."
+msgstr "Cho phép nhấp chuột và nhập phím."
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Allow cross-space bot communication"
@@ -2034,6 +2039,14 @@ msgstr "Cho phép mọi trang"
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Allow in this space"
 msgstr "Cho phép trong không gian này"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Allow Live and bots to use this computer"
+msgstr "Cho phép Live và các trợ lý sử dụng máy tính này"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Allow Live to see your screen. Restart the app after granting access."
+msgstr "Cho phép Live nhìn thấy màn hình của bạn. Hãy khởi động lại ứng dụng sau khi cấp quyền."
 
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Allow microphone access in your device or browser settings."
@@ -3781,6 +3794,10 @@ msgstr "Kiểm tra cập nhật"
 msgid "Check in."
 msgstr "Ghé xem."
 
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Check that live calls are ready in Voice settings."
+msgstr "Kiểm tra xem cuộc gọi trực tiếp đã sẵn sàng trong cài đặt Giọng nói chưa."
+
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Check the MCP event arguments"
 msgstr "Kiểm tra tham số của sự kiện MCP"
@@ -3906,10 +3923,6 @@ msgstr "Chọn một giá trị"
 msgid "Choose a voice for calls"
 msgstr "Chọn giọng cho cuộc gọi"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Choose a voice provider that supports live calls."
-msgstr "Chọn một nhà cung cấp giọng nói hỗ trợ cuộc gọi trực tiếp."
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
 msgstr "Chọn một sự kiện"
@@ -3953,8 +3966,8 @@ msgid "Choose how to use Rakazo"
 msgstr "Chọn cách dùng Rakazo"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Choose Point and Ask from the Rakazo tray icon."
-msgstr "Chọn Chỉ và Hỏi từ biểu tượng Rakazo trên khay hệ thống."
+msgid "Choose provider"
+msgstr "Chọn nhà cung cấp"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Choose Same network to pair a phone on trusted Wi-Fi over plain HTTP."
@@ -4076,10 +4089,6 @@ msgstr "Đang xoá…"
 msgid "Click {0}?"
 msgstr "Nhấp vào {0}?"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Click the Rakazo icon near the clock and choose Point and Ask."
-msgstr "Nhấp vào biểu tượng Rakazo cạnh đồng hồ và chọn Chỉ và Hỏi."
-
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
@@ -4122,6 +4131,7 @@ msgstr "Client secret (tuỳ chọn)"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 #: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Close"
 msgstr "Đóng"
@@ -4398,10 +4408,6 @@ msgstr "Máy tính đã dừng"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "Bàn phím máy tính"
-
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Computer settings"
-msgstr "Cài đặt máy tính"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -4688,6 +4694,8 @@ msgstr "Đang kết nối tới màn hình…"
 #: apps/web/src/pages/plugins/source-form.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Connecting…"
 msgstr "Đang kết nối…"
 
@@ -4806,9 +4814,9 @@ msgstr "Tiếp tục bằng passkey"
 msgid "Control"
 msgstr "Điều khiển"
 
-#: apps/web/src/pages/shell/point-ask/point-live.tsx
-msgid "Controlling {app}"
-msgstr "Đang điều khiển {app}"
+#: apps/web/src/pages/settings/settings-nav.ts
+msgid "Control apps by voice with Live, or select part of the screen with Point and Ask."
+msgstr "Điều khiển ứng dụng bằng giọng nói với Live, hoặc chọn một phần màn hình với Chỉ và Hỏi."
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6685,6 +6693,10 @@ msgstr "Không thể xóa nhãn"
 msgid "Couldn't finish setup. Try again."
 msgstr "Không hoàn tất được thiết lập. Hãy thử lại."
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Couldn’t forget Live approval."
+msgstr "Không thể xóa quyền phê duyệt Live."
+
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Couldn't install this app. Try again."
 msgstr "Không cài được ứng dụng này. Thử lại."
@@ -6743,6 +6755,10 @@ msgstr "Không tải được ví của bạn"
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Couldn't open {app}. Send the code manually."
 msgstr "Không thể mở {app}. Hãy gửi mã theo cách thủ công."
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Couldn’t open System Settings."
+msgstr "Không thể mở Cài đặt hệ thống."
 
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
@@ -8115,6 +8131,10 @@ msgstr "Bật"
 msgid "Enable {0}"
 msgstr "Bật {0}"
 
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Enable computer access in Live control settings."
+msgstr "Bật quyền truy cập máy tính trong cài đặt Điều khiển trực tiếp."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "Đã bật"
@@ -8715,10 +8735,6 @@ msgstr "Đã xong."
 msgid "Finishing MCP connection…"
 msgstr "Đang hoàn tất kết nối MCP…"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "First ask your bot to read the app in a private chat. Then pick one control and choose Live."
-msgstr "Trước tiên hãy nhờ trợ lý đọc ứng dụng trong một hội thoại riêng tư. Sau đó chọn một điều khiển và chọn Trực tiếp."
-
 #: packages/i18n/src/app-icon.ts
 msgid "Flower"
 msgstr "Hoa"
@@ -8747,6 +8763,14 @@ msgstr "Đang theo trợ lý"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "Đang theo mô hình chính"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Forget"
+msgstr "Xóa"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Forget to stop Live and ask again next time."
+msgstr "Hãy xóa để dừng Live và hỏi lại vào lần sau."
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9863,7 +9887,7 @@ msgid "Key options"
 msgstr "Tuỳ chọn key"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Keyboard shortcut"
 msgstr "Phím tắt"
 
@@ -10104,6 +10128,7 @@ msgid "Listed in Bot templates."
 msgstr "Đã có trong Mẫu trợ lý."
 
 #: apps/web/src/components/call/CallCard.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Listening"
 msgstr "Đang nghe"
 
@@ -10116,7 +10141,11 @@ msgid "Live"
 msgstr "Trực tiếp"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-#: apps/web/src/pages/settings/settings-search.ts
+msgid "Live approval on this device"
+msgstr "Quyền phê duyệt Live trên thiết bị này"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Live control"
 msgstr "Điều khiển trực tiếp"
 
@@ -10736,7 +10765,7 @@ msgstr "Có nhắc đến tính năng OpenClaw"
 msgid "Mentions: {mentions}"
 msgstr "Lượt nhắc: {mentions}"
 
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Menu bar"
 msgstr "Thanh menu"
 
@@ -10837,6 +10866,10 @@ msgstr "Tin nhắn, tệp, chỉ dẫn của trợ lý, bộ nhớ và nội dun
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Messaging"
 msgstr "Nhắn tin"
+
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Mic off"
+msgstr "Micro đã tắt"
 
 #: apps/web/src/lib/calls/call-session.ts
 #: apps/web/src/lib/calls/dictation.ts
@@ -12108,6 +12141,7 @@ msgid "OAuth connection failed"
 msgstr "Kết nối OAuth thất bại"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "Tắt"
@@ -12164,6 +12198,10 @@ msgstr "Trên máy tính, mở Cài đặt → Máy tính & điện thoại. B�
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "On your Home Screen, touch and hold, then choose Edit → Add Widget → Rakazo → Page. Edit the widget to select this page."
 msgstr "Trên Màn hình chính, chạm và giữ, rồi chọn Sửa → Thêm tiện ích → Rakazo → Trang. Sửa tiện ích để chọn trang này."
+
+#: apps/web/src/lib/calls/live-voice-client.ts
+msgid "On-device transcription is unavailable. Check your Mac’s speech language or turn off local transcription in Live control."
+msgstr "Không thể chép lời trên thiết bị. Hãy kiểm tra ngôn ngữ giọng nói của máy Mac hoặc tắt chép lời cục bộ trong Điều khiển trực tiếp."
 
 #: packages/i18n/src/cron.ts
 msgid "One-time"
@@ -12295,6 +12333,10 @@ msgstr "Mở issue trên GitHub"
 msgid "Open a GitHub issue or email {SUPPORT_EMAIL}."
 msgstr "Mở issue trên GitHub hoặc gửi email tới {SUPPORT_EMAIL}."
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Open Accessibility"
+msgstr "Mở Trợ năng"
+
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
 msgid "Open admin"
 msgstr "Mở trang quản trị"
@@ -12381,6 +12423,10 @@ msgstr "Mở ảnh {0}/{1}"
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "Mở Rakazo"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Open Screen Recording"
+msgstr "Mở Ghi màn hình"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Open settings"
@@ -13113,12 +13159,16 @@ msgid "Plugins"
 msgstr "Tiện ích mở rộng"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Point and Ask"
 msgstr "Chỉ và Hỏi"
 
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Point and Ask needs a private chat. For voice control, choose Live control from the Rakazo menu."
+msgstr "Chỉ và Hỏi cần một cuộc trò chuyện riêng tư. Để điều khiển bằng giọng nói, hãy chọn Điều khiển trực tiếp từ menu Rakazo."
+
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Point Ask"
 msgstr "Chỉ và Hỏi"
 
@@ -13516,6 +13566,10 @@ msgstr "Lượt đọc"
 #: apps/web/src/pages/shell/bots/import-status.ts
 msgid "Ready"
 msgstr "Sẵn sàng"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Realtime voice"
+msgstr "Giọng nói thời gian thực"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
@@ -15024,13 +15078,10 @@ msgstr "Phạm vi quyền (tuỳ chọn)"
 msgid "Screen not connected"
 msgstr "Chưa kết nối màn hình"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Screen Recording"
 msgstr "Ghi màn hình"
-
-#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
-msgid "Screen selections need a private chat. Click a bot’s name in Rakazo, then choose Settings → Conversations → Private per member."
-msgstr "Vùng chọn trên màn hình cần một hội thoại riêng tư. Nhấp vào tên trợ lý trong Rakazo, rồi chọn Cài đặt → Hội thoại → Riêng tư cho từng thành viên."
 
 #: apps/mobile/app/search.tsx
 #: apps/mobile/components/inbox/inbox-header.tsx
@@ -15708,6 +15759,10 @@ msgid "Short texts"
 msgstr "Tin nhắn ngắn"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Shortcut action"
+msgstr "Hành động của phím tắt"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Shortcut keys"
 msgstr "Tổ hợp phím"
 
@@ -16273,6 +16328,7 @@ msgid "Speak message"
 msgstr "Đọc tin nhắn"
 
 #: apps/web/src/components/call/CallCard.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Speaking"
 msgstr "Đang nói"
 
@@ -16292,6 +16348,10 @@ msgstr "Người gửi cụ thể"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 msgid "Speech model"
 msgstr "Mô hình giọng nói"
+
+#: apps/web/src/lib/calls/live-voice-client.ts
+msgid "Speech recognition fell behind. Restart Live to use the microphone again."
+msgstr "Nhận dạng giọng nói bị chậm trễ. Hãy khởi động lại Live để dùng lại micro."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -16404,6 +16464,10 @@ msgstr "Bắt đầu trễ {count} phút"
 #: packages/i18n/src/run-status.ts
 msgid "Starting"
 msgstr "Đang khởi động"
+
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Starting microphone…"
+msgstr "Đang khởi động micro…"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -16658,6 +16722,11 @@ msgstr "Đổi mô hình"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
 msgstr "Chuyển máy chủ, đã đăng nhập bằng {0}"
+
+#. placeholder {0}: approvalText(approval.control)
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Switch to {0}?"
+msgstr "Chuyển sang {0}?"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Switch to {account}"
@@ -17137,6 +17206,7 @@ msgstr "Suy luận: {thinkingLabel} ({name})"
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Thinking…"
 msgstr "Đang suy luận…"
@@ -17637,10 +17707,6 @@ msgstr "Đến {0}"
 msgid "To add"
 msgstr "Để thêm"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "To control an app by voice, let bots use this computer."
-msgstr "Để điều khiển ứng dụng bằng giọng nói, hãy cho phép trợ lý dùng máy tính này."
-
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "To do"
@@ -17751,6 +17817,10 @@ msgstr "Tổng"
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "Theo dõi liên hệ, giao dịch, dự án và các danh sách tuỳ chỉnh do trợ lý của bạn cập nhật"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Transcribe Live commands on this Mac"
+msgstr "Chép lời lệnh Live trên máy Mac này"
+
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 #: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
@@ -17813,7 +17883,7 @@ msgstr "Bản ghi được chia sẻ với Không gian này."
 msgid "Transport"
 msgstr "Phương thức truyền"
 
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Tray"
 msgstr "Khay hệ thống"
 
@@ -18669,10 +18739,6 @@ msgstr "Nhà cung cấp giọng nói"
 msgid "Voice request timed out."
 msgstr "Yêu cầu giọng nói quá thời gian."
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Voice settings"
-msgstr "Cài đặt giọng nói"
-
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Voice settings changed. Try again."
 msgstr "Cài đặt giọng nói đã thay đổi. Hãy thử lại."
@@ -18896,6 +18962,10 @@ msgstr "Khi có email đến"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "When bots check with you before acting."
 msgstr "Khi nào trợ lý hỏi bạn trước khi hành động."
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "When enabled, audio stays on this Mac. Your voice provider receives text and screen context."
+msgstr "Khi bật, âm thanh sẽ ở lại trên máy Mac này. Nhà cung cấp giọng nói của bạn nhận văn bản và ngữ cảnh màn hình."
 
 #: apps/mobile/app/bot-settings.tsx
 msgid "When it finishes or needs input"
