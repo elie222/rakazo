@@ -2110,6 +2110,11 @@ msgstr "Rakazo'nun Konuşma Tanıma ve mikrofonu kullanmasına Sistem Ayarları'
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "Ayarlar'da konuşma tanımaya izin ver veya yazıya döken bir ses sağlayıcısı bağla."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "Bu botun konuşmasına izin ver"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "Bu sayfanın bağlı verilerini arka planda okuyup bu değerleri Ana Ekranında göstermesine izin verilsin mi?"
@@ -6191,6 +6196,10 @@ msgstr "Bilgisayar ayarları kaydedilemedi"
 msgid "Could not save group"
 msgstr "Grup kaydedilemedi"
 
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "Toplantı ayarları kaydedilemedi"
+
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Could not save model"
@@ -8135,6 +8144,11 @@ msgstr "{0} etkinleştir"
 msgid "Enable computer access in Live control settings."
 msgstr "Canlı kontrol ayarlarında bilgisayar erişimini etkinleştir."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "Bot katılmadan önce konuşmayı etkinleştir. Dahili toplantılara yalnızca kuruluşunun üyeleri davet edilir. Yapıştırılan bağlantılar harici sayılır."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "Etkinleştirildi"
@@ -8539,6 +8553,11 @@ msgstr "Harici"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "External conversation"
 msgstr "Harici sohbet"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "Harici toplantılar"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
@@ -9647,6 +9666,11 @@ msgstr "Entegrasyon etki alanı"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "Entegrasyonlar"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "Dahili toplantılar"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
