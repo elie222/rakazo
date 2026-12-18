@@ -199,6 +199,9 @@ export function persistentComputerInstruction(options: {
   return `You have a persistent sandbox${capabilities}. This backend does not provide model-visible graphical control.${toolSentence}`;
 }
 
+export const RESUMABLE_SERVICES_INSTRUCTION =
+  "Idle sleep can end processes. Only when asked to restart a service on resume, enable it with systemd as the guest user and verify it. Keep its files in the workspace. A service cannot run while the computer sleeps.";
+
 export function dockerComputerToolInstruction(
   computerKind: string,
   disabled?: ReadonlySet<string>,

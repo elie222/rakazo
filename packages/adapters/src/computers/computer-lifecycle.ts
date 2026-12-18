@@ -225,7 +225,14 @@ export async function provisionComputer(
     !existing.restorePending &&
     deps.sandbox.isRunning
   ) {
-    const ref: ComputerRef = { ...toComputerRef(existing), startSize: size, trial };
+    // The execution probe can renew the current provider deadline before reconnect.
+    if (await sandboxAllowanceUsedUp(deps, existing)) throw new SandboxAllowanceUsedError();
+    const ref: ComputerRef = {
+      ...toComputerRef(existing),
+      ownConnection: existing.ownConnection,
+      startSize: size,
+      trial,
+    };
     const checking = performance.now();
     const running = await confirmedRunning(deps.sandbox, ref, context);
     providerReadyMs += performance.now() - checking;
@@ -251,7 +258,7 @@ export async function provisionComputer(
           ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
         },
         // A row activated by an older release has no clock yet; start it now.
-        data: { updatedAt: new Date(), runningSince },
+        data: { updatedAt: new Date(), runningSince, lastForegroundAt: new Date() },
       });
       if (retained.count !== 1) throw busy("running_claim_lost");
       await recordComputerRunStart(deps.prisma, existing, runningSince);
@@ -643,6 +650,8 @@ export async function provisionComputer(
           ownConnection: ref.ownConnection === true,
           restorePending: false,
           runningSince,
+          lastForegroundAt: new Date(),
+          ...(!continued ? { awakeUntil: null } : {}),
           ...sizing,
           ...(!reconnecting || pendingRevoke
             ? {
@@ -789,7 +798,7 @@ async function confirmedRunning(
 ): Promise<boolean | undefined> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const running = await sandbox.isRunning?.(ref, context);
+      const running = await sandbox.isRunning?.(ref, { ...context, forExecution: true });
       // Some status reads ignore the signal and answer after the run was cancelled.
       context.signal.throwIfAborted();
       return running;

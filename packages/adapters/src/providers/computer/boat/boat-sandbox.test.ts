@@ -1803,7 +1803,7 @@ describe("BoatSandboxProvider", () => {
       await expect(stopped).rejects.toThrow("did not reach archived");
 
       expect(stop).toHaveBeenCalledExactlyOnceWith(
-        { sandboxId: computer.id },
+        { sandboxId: computer.id, stopRequest: { exact: true } },
         { signal: context.signal },
       );
       expect(api.state(computer.id)).toBe("ready");
@@ -1853,7 +1853,7 @@ describe("BoatSandboxProvider", () => {
       await provider.stop(computer, context, { discardUnsaved: true });
 
       expect(stop).toHaveBeenCalledExactlyOnceWith(
-        { sandboxId: computer.id },
+        { sandboxId: computer.id, stopRequest: { exact: true } },
         { signal: context.signal },
       );
       expect(api.state(computer.id)).toBe("archived");
@@ -3712,7 +3712,10 @@ describe("BoatSandboxProvider", () => {
     const { api, provider, computer } = await boat();
 
     await provider.stop(computer, context);
-    expect(stop).toHaveBeenCalledWith({ sandboxId: computer.id }, { signal: context.signal });
+    expect(stop).toHaveBeenCalledWith(
+      { sandboxId: computer.id, stopRequest: { exact: true } },
+      { signal: context.signal },
+    );
     expect(api.state(computer.id)).toBe("archived");
     await provider.destroy(computer, context);
     expect(api.state(computer.id)).toBeUndefined();
@@ -4139,6 +4142,68 @@ describe("Boat computer snapshot", () => {
     await expect(provider.deleteMachine(machine, signal)).resolves.toBeUndefined();
   });
 });
+
+it("keeps successive runs alive across Boat deadlines without extending a passive read", async () => {
+  const { api, provider, computer } = await boat();
+  const start = Date.now();
+  const read = () => api.get({ sandboxId: computer.id }).then((r) => r.sandbox);
+  for (const minute of [89, 90, 121, 179, 180, 211, 245]) {
+    vi.setSystemTime(start + minute * 60_000);
+    expect(await provider.isRunning(computer, { ...context, forExecution: true })).toBe(true);
+  }
+  const deadline = (await read()).archiveAfter!;
+  vi.setSystemTime(deadline.getTime() - 1);
+  expect(await provider.isRunning(computer, context)).toBe(true);
+  vi.setSystemTime(deadline);
+  expect((await read()).state).toBe("archived");
+  await api.resume({ sandboxId: computer.id });
+  expect((await read()).archiveAfter!.getTime()).toBe(Date.now() + 7200000);
+});
+
+it("records the old and new deadline and releases a failed renewal for the next run", async () => {
+  const sink = createTestSink();
+  installLogger(createLogger({ service: "test", sinks: [sink] }));
+  const update = vi
+    .spyOn(FakeBoatApi.prototype, "update")
+    .mockRejectedValueOnce(new Error("offline"));
+  const { provider, computer } = await boat();
+  const started = Date.now();
+  vi.setSystemTime(started + 90 * 60_000);
+  const check = () => provider.isRunning(computer, { ...context, forExecution: true });
+  expect(await check()).toBe(true);
+  await Promise.all([check(), check()]);
+  expect(update).toHaveBeenCalledTimes(2);
+  const events = sink.events.filter((e) => e.message === "sandbox.deadline");
+  expect(events.map((e) => e.outcome)).toEqual(["created", "failed", "renewed"]);
+  expect(events[2]).toMatchObject({
+    "sandbox.id": computer.id,
+    previousDeadline: new Date(started + 120 * 60_000).toISOString(),
+    archiveAfter: new Date(started + 210 * 60_000).toISOString(),
+  });
+});
+
+it.each([9, 10])(
+  "restores disk after %i minutes stopped and only retains warm processes",
+  async (minutes) => {
+    const { api, computer, provider } = await boat();
+    const sandboxId = computer.id;
+    api.detachedRunMs = 3600000;
+    const content = Uint8Array.of(1, 2, 3);
+    await provider.writeFile(computer, { path: "state", content }, context);
+    const result = await api.command({
+      sandboxId,
+      commandRequest: { command: "echo test", detached: true },
+    });
+    if (!("processId" in result)) throw new Error("Expected a detached process");
+    await provider.stop(computer, context);
+    vi.setSystemTime(Date.now() + minutes * 60_000);
+    await api.resume({ sandboxId });
+    expect(await provider.readFile(computer, "state", context)).toEqual(content);
+    const status = api.commandStatus({ sandboxId, processId: result.processId! });
+    if (minutes < 10) expect((await status).running).toBe(true);
+    else await expect(status).rejects.toMatchObject({ response: { status: 404 } });
+  },
+);
 
 describe("Boat unreferenced machines", () => {
   it("records a new sandbox for its computer until the computer stores it", async () => {
