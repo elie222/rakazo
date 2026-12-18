@@ -35,7 +35,7 @@ export function MeetingSpeechSettings({ botId, canEdit }: { botId: string; canEd
         disabled={!canEdit || saveSpeech.pending}
         onChange={(checked) => saveSpeech.run({ speakInExternalMeetings: checked })}
       />
-      <p className="pb-2 text-muted-foreground text-sm">
+      <p className="pb-2 text-body-sm text-muted-foreground">
         <Trans>
           Only invitations limited to organization members count as internal. Pasted links count as
           external.
