@@ -341,7 +341,11 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
   );
   if (!outcome.ok) {
     return call.finish({
-      error: outcome.message,
+      error:
+        outcome.code === "recipient"
+          ? outcome.message +
+            " Do not retry. Tell the owner the bot mailbox cannot send to this address."
+          : outcome.message,
       ...(outcome.existingId ? { id: outcome.existingId } : {}),
     });
   }
