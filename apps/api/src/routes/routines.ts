@@ -1,7 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import {
-  botEventSourceError,
   botsWithEventRoutines,
   captureRoutineCreated,
   eventFiltersAfterUpdate,
@@ -25,7 +24,6 @@ import {
   runBeforeEnd,
   stableStringify,
   stopThreadRuns,
-  storedBotEvents,
   TRANSFERRED_WATCH_ERROR,
   transferredToolWatch,
   validateMcpRoutineEvent,
@@ -358,15 +356,6 @@ export function routinesRoutes(ctx: RouterContext) {
           );
         }
         const binding = input.watch && (await validateWatch(input.watch, context.actor, bot));
-        if (input.spaceEvents.length) {
-          const error = await botEventSourceError(
-            deps.prisma,
-            bot,
-            context.actor.userId,
-            input.spaceEvents,
-          );
-          if (error) throw new ClientError("BAD_REQUEST", error);
-        }
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
@@ -427,16 +416,6 @@ export function routinesRoutes(ctx: RouterContext) {
         const githubEnabled = input.githubEnabled ?? existing.githubEnabled;
         const messageProvider =
           input.messageProvider === undefined ? existing.messageProvider : input.messageProvider;
-        const spaceEvents = input.spaceEvents ?? storedBotEvents(existing);
-        if (input.spaceEvents?.length) {
-          const error = await botEventSourceError(
-            deps.prisma,
-            bot,
-            context.actor.userId,
-            input.spaceEvents,
-          );
-          if (error) throw new ClientError("BAD_REQUEST", error);
-        }
         const emailSenders =
           input.emailSenders === undefined ? existing.emailSenders : input.emailSenders;
         // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
@@ -537,7 +516,6 @@ export function routinesRoutes(ctx: RouterContext) {
           !githubEnabled &&
           !messageProvider &&
           !emailSenders &&
-          !spaceEvents.length &&
           !watch &&
           !keepsUnreadableWatch
         ) {
@@ -629,7 +607,6 @@ export function routinesRoutes(ctx: RouterContext) {
               githubEnabled,
               messageProvider,
               emailSenders,
-              spaceEvents,
             }),
           },
           {
@@ -652,11 +629,7 @@ export function routinesRoutes(ctx: RouterContext) {
                   watch,
                   botUserId: bot.userId,
                   eventTriggered: Boolean(
-                    webhookEnabled ||
-                      githubEnabled ||
-                      messageProvider ||
-                      emailSenders ||
-                      spaceEvents.length,
+                    webhookEnabled || githubEnabled || messageProvider || emailSenders,
                   ),
                 })
               : null;
@@ -704,7 +677,6 @@ export function routinesRoutes(ctx: RouterContext) {
               githubEnabled: input.githubEnabled,
               messageProvider: input.messageProvider,
               emailSenders: input.emailSenders,
-              spaceEvents: input.spaceEvents,
               eventFilters: eventFilters as Prisma.InputJsonValue | undefined,
               ...(touchesModel ? { modelProvider, modelId, thinkingLevel } : {}),
               // Changing an MCP watch's interval preserves its subscription cursor.

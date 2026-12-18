@@ -1,7 +1,7 @@
 import type { Routine } from "@rakazo/contracts";
 import { defaultCronPreset, draftFromRoutine, emptyRoutineDraft, routineCopy } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
-import { draftWebTriggers, routineDraftChanged, routineSaveRequest } from "./routine-draft";
+import { routineDraftChanged, routineSaveRequest } from "./routine-draft";
 
 const routine: Routine = {
   id: "routine-1",
@@ -173,7 +173,6 @@ describe("routineSaveRequest", () => {
       webhookEnabled: true,
       githubEnabled: true,
       emailSenders: "owner",
-      spaceEvents: [{ botId: "bot-2", topic: "server.disk.measured" }],
     };
     const copy = routineCopy(shared, "Inbox (copy)")!;
     expect(routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy)).toEqual({
@@ -187,9 +186,6 @@ describe("routineSaveRequest", () => {
     expect(
       routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy),
     ).not.toHaveProperty("create.emailSenders");
-    expect(
-      routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy),
-    ).not.toHaveProperty("create.spaceEvents");
   });
 
   it("creates a copy in the zone of the routine it copies, not the device's", () => {
@@ -343,42 +339,6 @@ describe("routineSaveRequest", () => {
         "UTC",
       ),
     ).toEqual({ error: "trigger" });
-  });
-
-  it("keeps the other subscription and its filter when one event is removed", () => {
-    const remaining = {
-      botId: "bot-3",
-      topic: "server.disk.measured",
-      where: { status: ["full"] },
-    };
-    const listening = {
-      ...routine,
-      crons: [],
-      spaceEvents: [{ botId: "bot-2", topic: remaining.topic }, remaining],
-    };
-    const draft = { ...draftFromRoutine(listening), spaceEvents: [remaining] };
-    expect(draftWebTriggers(listening, draft).spaceEvents).toEqual([remaining]);
-    expect(routineSaveRequest(draft, listening, "bot-1", "UTC")).toEqual({
-      update: { routineId: listening.id, spaceEvents: [remaining] },
-    });
-    expect(routineSaveRequest({ ...draft, spaceEvents: [] }, listening, "bot-1", "UTC")).toEqual({
-      error: "trigger",
-    });
-  });
-
-  it("keeps or removes a bot event trigger set up on web", () => {
-    const listening: Routine = {
-      ...routine,
-      crons: ["0 9 * * *"],
-      spaceEvents: [{ botId: "bot-2", topic: "server.disk.measured" }],
-    };
-    const opened = draftFromRoutine(listening);
-    expect(routineSaveRequest({ ...opened, name: "Disk" }, listening, "bot-1", "UTC")).toEqual({
-      update: { routineId: "routine-1", name: "Disk" },
-    });
-    expect(routineSaveRequest({ ...opened, spaceEvents: [] }, listening, "bot-1", "UTC")).toEqual({
-      update: { routineId: "routine-1", spaceEvents: [] },
-    });
   });
 
   it("preserves an HTTP watch when editing its routine from mobile", () => {
