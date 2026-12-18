@@ -22,6 +22,7 @@ import {
   connectCredentialProxyTool,
 } from "../../credential-proxy/credential-proxy.tool-definition.js";
 import {
+  DEV_WORKSPACE_ALL_TOOL_NAMES,
   DEV_WORKSPACE_READ_ONLY_TOOL_NAMES,
   devWorkspaceReadOnlyTools,
   devWorkspaceWriteTools,
@@ -134,7 +135,10 @@ const COLLECTION_TOOL_NAMES = new Set(["collections", "save_collection"]);
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
 
 const MAC_APP_NAMES = new Set(macAppTools.map((tool) => tool.name));
-export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
+export const BUILTIN_AGENT_TOOL_NAMES = new Set([
+  ...builtinAgentTools.map((tool) => tool.name),
+  ...DEV_WORKSPACE_ALL_TOOL_NAMES,
+]);
 
 const CONNECTOR_PREFIX = "connector__";
 

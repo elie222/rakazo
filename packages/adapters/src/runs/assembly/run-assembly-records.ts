@@ -346,13 +346,16 @@ export async function loadRunRecords(
   }
   // Team chat reaches people besides the owner, so their runs get a group channel's limits.
   const conversationThread = origin?.thread ?? thread;
-  const devTaskRecord = await deps.prisma.devTask.findUnique({
-    where: { threadId: conversationThread.id },
-    include: {
-      project: true,
-      plans: { orderBy: { version: "desc" }, take: 1 },
-    },
-  });
+  const devTaskRecord = conversationThread.devTaskBotId
+    ? await deps.prisma.devTask.findUnique({
+        where: { threadId: conversationThread.id },
+        include: {
+          project: true,
+          plans: { orderBy: { version: "desc" }, take: 1 },
+        },
+      })
+    : null;
+  if (conversationThread.devTaskBotId && !devTaskRecord) throw new RunOriginUnauthorizedError();
   if (devTaskRecord) {
     const devTaskBotAllowed = await canViewBot(
       deps.prisma,
