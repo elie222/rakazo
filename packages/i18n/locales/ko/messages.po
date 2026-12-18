@@ -1402,6 +1402,11 @@ msgstr "계정"
 msgid "action"
 msgstr "작업"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "작업"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1449,10 +1454,17 @@ msgstr "활성: {name}"
 msgid "Activity"
 msgstr "활동"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "활동 로그"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "실행자"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1886,7 +1898,9 @@ msgid "AI usage this month"
 msgstr "이번 달 AI 사용량"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2280,6 +2294,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "전체"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "모든 날짜"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "내 키로 모든 모델 사용"
@@ -2386,7 +2404,9 @@ msgstr "모양: {label}"
 msgid "Applies on next start."
 msgstr "다음 시작 시 적용됩니다."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "적용"
@@ -3297,6 +3317,14 @@ msgstr "통화에는 텍스트 변환이 필요합니다"
 msgid "Calls, dictation, and replies read aloud."
 msgstr "통화, 받아쓰기, 답장 소리 내어 읽기."
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, known tokens: {tokens}"
+msgstr "호출: {calls}회, 확인된 토큰: {tokens}개"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, tokens: {tokens}"
+msgstr "호출: {calls}회, 토큰: {tokens}개"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Camera"
@@ -3424,6 +3452,7 @@ msgstr "이미지를 읽을 수 없음"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/pages/PageAppButton.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -3952,8 +3981,10 @@ msgstr "Claude 구독"
 msgid "Clean up"
 msgstr "정리하기"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -4173,15 +4204,15 @@ msgstr "{host}의 코드"
 msgid "Coffee"
 msgstr "커피"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Collapse {0}"
-msgstr "{0} 접기"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Collapse {name}"
 msgstr "{name} 접기"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Collapse {title}"
+msgstr "{title} 접기"
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4900,6 +4931,10 @@ msgstr "행 복사"
 msgid "Copy text"
 msgstr "텍스트 복사"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "초대됨에서 전송되지 않은 링크 복사"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "URL 복사"
@@ -5391,6 +5426,7 @@ msgstr "오디오를 내보내지 못했습니다. 녹음은 그대로 남아 �
 msgid "Could not export chat"
 msgstr "채팅을 내보내지 못했습니다."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "로그를 내보내지 못했습니다."
@@ -5436,6 +5472,11 @@ msgstr "플러그인을 설치하지 못했습니다"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "초대하지 못했습니다"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "나머지 주소를 초대할 수 없습니다"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -6083,6 +6124,11 @@ msgstr "봇을 저장하지 못했습니다"
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Could not save browser routing"
 msgstr "브라우저 경로를 저장하지 못했습니다"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not save budget"
+msgstr "예산을 저장할 수 없습니다"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not save computer settings"
@@ -6931,6 +6977,14 @@ msgstr "크레딧"
 msgid "Credits ($)"
 msgstr "크레딧($)"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, budget: {limit}"
+msgstr "크레딧: {spent}, 예산: {limit}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, held: {held}, budget: {limit}"
+msgstr "크레딧: {spent}, 보류: {held}, 예산: {limit}"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
@@ -7406,7 +7460,9 @@ msgstr "삭제 중…"
 msgid "Deletion code"
 msgstr "삭제 코드"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "거부됨"
@@ -7753,8 +7809,10 @@ msgstr "갱신 시 다운그레이드"
 msgid "Download"
 msgstr "다운로드"
 
+#. placeholder {0}: image.name
 #. placeholder {0}: props.name
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
+#: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Download {0}"
 msgstr "{0} 다운로드"
 
@@ -7853,6 +7911,11 @@ msgstr "편집"
 msgid "Edit avatar"
 msgstr "아바타 편집"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Edit budget"
+msgstr "예산 편집"
+
 #. placeholder {0}: quote.text
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
@@ -7874,6 +7937,11 @@ msgstr "자격 증명 편집"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Edit entry"
 msgstr "일정 편집"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "필터 편집"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -7980,6 +8048,11 @@ msgstr "이메일 보내기"
 msgid "Email verification required"
 msgstr "이메일 인증이 필요합니다"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "쉼표로 구분한 이메일"
+
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "내장"
@@ -8060,6 +8133,11 @@ msgstr "비밀번호를 입력하세요"
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "서버 URL을 입력하세요"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Enter a USD amount with up to two decimal places."
+msgstr "소수점 둘째 자리까지 USD 금액을 입력하세요."
 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
@@ -8235,6 +8313,11 @@ msgstr "매주 월요일"
 msgid "Every site"
 msgstr "모든 사이트"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "모든 사람"
+
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
 msgstr "이미 이 스페이스에 있는 사람은 모두 접근 권한을 유지합니다. 접근 권한을 취소하려면 한 명씩 제거하세요."
@@ -8279,15 +8362,15 @@ msgstr "제외됨"
 msgid "Expand"
 msgstr "펼치기"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Expand {0}"
-msgstr "{0} 펼치기"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Expand {name}"
 msgstr "{name} 펼치기"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Expand {title}"
+msgstr "{title} 펼치기"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Expand table"
@@ -8335,6 +8418,7 @@ msgstr "{expiry} 만료"
 msgid "Expiry"
 msgstr "만료일"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8433,6 +8517,11 @@ msgstr "작업을 중지하지 못했습니다."
 msgid "Failed."
 msgstr "실패했습니다."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "실패"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8498,11 +8587,18 @@ msgstr "조직별 필터"
 msgid "Filter by who made it"
 msgstr "만든 주체로 필터링"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "멤버 필터"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
 msgstr "작업 필터"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "필터"
@@ -8633,6 +8729,8 @@ msgstr "금요일"
 msgid "Friend, X, search…"
 msgstr "친구, X, 검색…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -9475,9 +9573,12 @@ msgstr "간격 단위"
 msgid "Invalid code"
 msgstr "잘못된 코드"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
+msgstr "초대를 보냈습니다"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
 msgstr "초대를 보냈습니다"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
@@ -10435,6 +10536,10 @@ msgstr "MCP 서버"
 msgid "MCP servers that use it"
 msgstr "이 클라이언트를 사용하는 MCP 서버"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Measured: {measured}, estimated: {estimated}"
+msgstr "측정: {measured}, 추정: {estimated}"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
 msgid "Medium"
@@ -10483,6 +10588,8 @@ msgstr "회의 녹음"
 msgid "Meetings"
 msgstr "회의"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "멤버"
@@ -10805,6 +10912,11 @@ msgstr "월"
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "매월"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Monthly credit budget (USD)"
+msgstr "월 크레딧 예산(USD)"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -11237,6 +11349,10 @@ msgstr "새 작업"
 msgid "New variable"
 msgstr "새 변수"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "최신 이벤트"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "최신 댓글"
@@ -11410,6 +11526,10 @@ msgstr "기록된 연동이 없습니다"
 msgid "No items yet."
 msgstr "아직 항목이 없습니다."
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "No limit"
+msgstr "제한 없음"
+
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
 msgstr "로컬 네트워크 IP를 찾지 못했습니다. 이 컴퓨터를 Wi-Fi 또는 이더넷에 연결하세요."
@@ -11423,7 +11543,9 @@ msgid "No longer active"
 msgstr "이미 종료된 요청입니다"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -11445,6 +11567,11 @@ msgstr "이 페이지에 일치하는 아티팩트가 없습니다."
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "일치하는 봇 없음"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "일치하는 이벤트 없음"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11926,6 +12053,10 @@ msgstr "네, {name}(으)로 전환합니다."
 msgid "Older comments"
 msgstr "이전 댓글"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "이전 이벤트"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "{name}와(과) 통화 중"
@@ -12055,11 +12186,6 @@ msgstr "나만"
 msgid "Open"
 msgstr "열기"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Open {0}"
-msgstr "{0} 열기"
-
 #. placeholder {0}: new URL(server).host
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open {0} in a new window"
@@ -12078,6 +12204,7 @@ msgstr "{host} 열기"
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/mobile/components/messages/message-text-card.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Open {name}"
 msgstr "{name} 열기"
 
@@ -12378,6 +12505,11 @@ msgstr "다른 모델 직접 입력…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "품절"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "결과"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -13747,6 +13879,11 @@ msgstr "액세스를 삭제할까요?"
 msgid "Remove bot event"
 msgstr "봇 이벤트 제거"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Remove budget"
+msgstr "예산 삭제"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "변경 트리거 제거"
@@ -14592,6 +14729,11 @@ msgstr "액세스 저장"
 msgid "Save and sign in"
 msgstr "저장하고 로그인"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Save budget"
+msgstr "예산 저장"
+
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Save mine"
 msgstr "내 것 저장"
@@ -14864,6 +15006,11 @@ msgstr "메일 검색"
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail…"
 msgstr "메일 검색…"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "멤버 검색"
 
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -15283,6 +15430,10 @@ msgstr "설정"
 msgid "Settings for {0}"
 msgstr "{0} 설정"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
+msgid "Settings for {name}"
+msgstr "{name} 설정"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/app/(settings)/spaces.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
@@ -15404,6 +15555,10 @@ msgstr "공유 대상"
 msgid "Share transcript with Space"
 msgstr "대화 기록을 스페이스와 공유"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "초대됨에서 전송되지 않은 링크 공유"
+
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
 msgstr "{name}과(와) 음성 데이터를 공유할까요?"
@@ -15450,6 +15605,7 @@ msgstr "이 서버에서 공유됨"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Shared with guests"
 msgstr "게스트와 공유됨"
 
@@ -16334,6 +16490,11 @@ msgstr "구독이 연결되었습니다."
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Subscription required"
 msgstr "구독 필요"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "성공"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
@@ -17320,6 +17481,11 @@ msgstr "생각 완료"
 msgid "Thread"
 msgstr "스레드"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "종료"
+
 #: packages/i18n/src/cron.ts
 msgid "Thursday"
 msgstr "목요일"
@@ -17791,6 +17957,10 @@ msgstr "사이드바 고정 해제"
 msgid "Unpin message"
 msgstr "메시지 고정 해제"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Unpriced calls: {unpriced}"
+msgstr "가격 미책정 호출: {unpriced}회"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "읽지 않음"
@@ -17997,6 +18167,16 @@ msgstr "사용량"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
 msgstr "기간별 사용량"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Usage this month (UTC)"
+msgstr "이번 달 사용량(UTC)"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "USD (blank for no limit)"
+msgstr "USD(비워 두면 제한 없음)"
 
 #. Switches the saved timezone to this device's, e.g. 'Use Pacific/Auckland'
 #. placeholder {0}: deviceTimezone.replaceAll("_", " ")

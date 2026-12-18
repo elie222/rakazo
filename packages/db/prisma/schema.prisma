@@ -93,6 +93,8 @@ model User {
   pendingCreditsConnect       Int?
   /// When an organization this person owns first subscribed; uses up every trial kind.
   billingTrialUsedAt          DateTime?
+  /// Assigned only when a new trial enters the onboarding experiment.
+  trialModelPicker             String?
   /// When an organization this person owns was given free own-key days; uses up only that
   /// trial, and survives the organization the days belonged to.
   byokTrialUsedAt             DateTime?
@@ -994,6 +996,7 @@ model ActionAutoReviewPreference {
 }
 
 model Member {
+  monthlyCreditBudgetCents Int?
   id               String        @id
   organizationId   String
   organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)

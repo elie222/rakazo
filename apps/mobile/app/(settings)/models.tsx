@@ -426,7 +426,10 @@ export default function Models() {
         ) : null}
         {me ? (
           <>
-            {firstConnection && !hasOrganizationModels && popularFirstOptions.length > 0 ? (
+            {firstConnection &&
+            !me.classicModelPicker &&
+            !hasOrganizationModels &&
+            popularFirstOptions.length > 0 ? (
               <>
                 <SettingsGroup label={t`Connect a model`}>
                   {popularFirstOptions.map((option) => (

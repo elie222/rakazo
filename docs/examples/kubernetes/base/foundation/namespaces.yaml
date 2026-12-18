@@ -1,4 +1,4 @@
-# See ../../self-host-kubernetes.md before applying.
+# See ../../../../self-host-kubernetes.md before applying.
 apiVersion: v1
 kind: Namespace
 metadata:

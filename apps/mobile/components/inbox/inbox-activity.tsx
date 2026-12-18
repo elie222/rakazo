@@ -88,14 +88,15 @@ export function ActivitySection({
       : { kind: "bot", chat: botsById.get(run.botId) as MobileBot };
   };
   const openRun = (run: RunActivityRow) => {
+    const target = run.waitingMessageId ? { messageId: run.waitingMessageId } : {};
     if (run.groupId) {
       openChat({
         pathname: "/group-thread",
-        params: { groupId: run.groupId, name: run.groupName ?? t`Group` },
+        params: { ...target, groupId: run.groupId, name: run.groupName ?? t`Group` },
       });
       return;
     }
-    openChat({ pathname: "/thread", params: { botId: run.botId, name: run.botName } });
+    openChat({ pathname: "/thread", params: { ...target, botId: run.botId, name: run.botName } });
   };
   const runRows = (runs: RunActivityRow[], detailed = false) =>
     runs.map((run) =>

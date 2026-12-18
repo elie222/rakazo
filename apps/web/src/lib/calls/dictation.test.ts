@@ -1279,6 +1279,16 @@ describe("Dictation web speech", () => {
     vi.stubGlobal("navigator", { language: "en-US" });
   });
 
+  it("releases speech recognition after a terminal capture error", async () => {
+    const dictation = new Dictation();
+    await dictation.listen({ mode: "hold", onFinal: vi.fn() });
+    const rec = instances[0]!;
+    rec.onerror?.({ error: "audio-capture" });
+    expect(rec.abort).toHaveBeenCalledOnce();
+    expect(rec.onend).toBeNull();
+    expect(dictation.state.status).toBe("idle");
+  });
+
   type Part = string | { transcript: string; isFinal: true };
 
   /** One onresult carrying the whole session so far, the way Chrome reports it. */
