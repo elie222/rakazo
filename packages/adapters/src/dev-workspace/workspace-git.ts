@@ -21,6 +21,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { DevCandidateFile, DevFeedbackSide } from "@rakazo/contracts";
+import { parseDevDiffLines } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import {
@@ -741,43 +742,6 @@ export function cleanBaseTreeDigest(baseCommit: string): string {
   return createHash("sha256").update(`base:${baseCommit}\n`).digest("hex");
 }
 
-interface ParsedDiffLine {
-  side: DevFeedbackSide;
-  oldLine: number | null;
-  newLine: number | null;
-  text: string;
-}
-
-function parseFilePatchLines(filePatch: string): ParsedDiffLine[] {
-  const lines = filePatch.split("\n");
-  const result: ParsedDiffLine[] = [];
-  let oldLine = 0;
-  let newLine = 0;
-  let inHunk = false;
-  for (const line of lines) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-    if (hunk) {
-      oldLine = Number.parseInt(hunk[1]!, 10);
-      newLine = Number.parseInt(hunk[2]!, 10);
-      inHunk = true;
-      continue;
-    }
-    if (!inHunk) continue;
-    if (line.startsWith("+")) {
-      result.push({ side: "add", oldLine: null, newLine, text: line.slice(1) });
-      newLine += 1;
-    } else if (line.startsWith("-")) {
-      result.push({ side: "del", oldLine, newLine: null, text: line.slice(1) });
-      oldLine += 1;
-    } else if (line.startsWith(" ")) {
-      result.push({ side: "context", oldLine, newLine, text: line.slice(1) });
-      oldLine += 1;
-      newLine += 1;
-    }
-  }
-  return result;
-}
-
 export function verifyLineFeedbackAnchor(input: {
   changedFiles: readonly DevCandidateFile[];
   path: string;
@@ -797,11 +761,10 @@ export function verifyLineFeedbackAnchor(input: {
       `File "${normalizedPath}" is not part of the active candidate diff.`,
     );
   }
-  const parsedLines = parseFilePatchLines(file.patch);
+  const parsedLines = parseDevDiffLines(file.patch);
   const matched = parsedLines.filter((entry) => {
     if (entry.side !== input.side) return false;
-    const lineNumber = input.side === "del" ? entry.oldLine : entry.newLine;
-    return lineNumber !== null && lineNumber >= input.lineStart && lineNumber <= input.lineEnd;
+    return entry.lineNumber >= input.lineStart && entry.lineNumber <= input.lineEnd;
   });
   if (matched.length === 0) {
     throw new ClientError(
@@ -810,7 +773,11 @@ export function verifyLineFeedbackAnchor(input: {
     );
   }
   const actualText = matched.map((entry) => entry.text).join("\n");
-  if (!actualText.includes(input.selectedText.trim())) {
+  if (
+    input.selectedText.trim()
+      ? !actualText.includes(input.selectedText.trim())
+      : actualText !== input.selectedText
+  ) {
     throw new ClientError(
       "CONFLICT",
       `Selected text no longer matches candidate lines ${input.lineStart}-${input.lineEnd} in "${normalizedPath}".`,

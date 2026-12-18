@@ -193,7 +193,7 @@ export const devWorkspaceRpc = {
             side: DevFeedbackSideSchema,
             lineStart: z.number().int().positive(),
             lineEnd: z.number().int().positive(),
-            selectedText: z.string().min(1).max(4_000),
+            selectedText: z.string().max(4_000),
             comment: z.string().trim().min(1).max(8_000),
             sendToThread: z.boolean().default(true),
             clientNonce: OperationKeySchema.optional(),

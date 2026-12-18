@@ -113,6 +113,27 @@ afterEach(() => {
 });
 
 describe("dev-workspace security and real git operations", () => {
+  it("anchors empty added lines without accepting an empty selection on a nonempty line", () => {
+    const anchor = {
+      path: "a.ts",
+      side: "add" as const,
+      selectedText: "",
+      changedFiles: [
+        {
+          path: "a.ts",
+          status: "added" as const,
+          additions: 2,
+          deletions: 0,
+          patch: "@@ -0,0 +1,2 @@\n+\n+text\n",
+        },
+      ],
+    };
+    expect(() => verifyLineFeedbackAnchor({ ...anchor, lineStart: 1, lineEnd: 1 })).not.toThrow();
+    expect(() => verifyLineFeedbackAnchor({ ...anchor, lineStart: 2, lineEnd: 2 })).toThrow(
+      /no longer matches/i,
+    );
+  });
+
   it("lists only authorized repositories, detects trusted checks, and rejects custom check definitions", async () => {
     const rootsDir = makeTempDir("rakazo-roots-");
     const outsideDir = makeTempDir("rakazo-outside-");

@@ -1,10 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   DevCandidateFile,
+  DevDiffLine,
   DevFeedbackSide,
   DevPlanRevision,
   DevTaskDetail,
 } from "@rakazo/contracts";
+import { parseDevDiffLines } from "@rakazo/contracts";
 import {
   Badge,
   Button,
@@ -45,48 +47,11 @@ import {
 import { useProjectLabels } from "./project-labels";
 import { TaskPlanTab } from "./TaskPlanTab";
 
-interface DiffDisplayLine {
-  side: DevFeedbackSide;
-  lineNumber: number;
-  text: string;
-  raw: string;
-}
-
 interface FeedbackDraft {
   candidateId: string;
   path: string;
-  line: DiffDisplayLine;
+  line: DevDiffLine;
   comment: string;
-}
-
-function parseDiffDisplayLines(patch: string): DiffDisplayLine[] {
-  const lines = patch.split("\n");
-  const result: DiffDisplayLine[] = [];
-  let oldLine = 0;
-  let newLine = 0;
-  let inHunk = false;
-  for (const line of lines) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-    if (hunk) {
-      oldLine = Number.parseInt(hunk[1]!, 10);
-      newLine = Number.parseInt(hunk[2]!, 10);
-      inHunk = true;
-      continue;
-    }
-    if (!inHunk) continue;
-    if (line.startsWith("+")) {
-      result.push({ side: "add", lineNumber: newLine, text: line.slice(1), raw: line });
-      newLine += 1;
-    } else if (line.startsWith("-")) {
-      result.push({ side: "del", lineNumber: oldLine, text: line.slice(1), raw: line });
-      oldLine += 1;
-    } else if (line.startsWith(" ")) {
-      result.push({ side: "context", lineNumber: newLine, text: line.slice(1), raw: line });
-      oldLine += 1;
-      newLine += 1;
-    }
-  }
-  return result;
 }
 
 export function TaskWorkspaceInspector({
@@ -296,7 +261,7 @@ function DiffReviewTab({
     [candidate, selectedPath],
   );
   const displayLines = useMemo(
-    () => (activeFile ? parseDiffDisplayLines(activeFile.patch) : []),
+    () => (activeFile ? parseDevDiffLines(activeFile.patch) : []),
     [activeFile],
   );
 
@@ -467,7 +432,7 @@ function DiffReviewTab({
               side: activeFeedbackDraft.line.side,
               lineStart: activeFeedbackDraft.line.lineNumber,
               lineEnd: activeFeedbackDraft.line.lineNumber,
-              selectedText: activeFeedbackDraft.line.text || activeFeedbackDraft.line.raw,
+              selectedText: activeFeedbackDraft.line.text,
               comment: trimmedComment,
             });
           }}

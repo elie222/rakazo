@@ -1209,6 +1209,19 @@ describePostgres(
         events,
         config: { authorizedRoots: [isolatedRootsDir], stateDir },
       };
+      await expect(
+        runAsTenant(ownerActor, () =>
+          applyApprovedTaskEdit(serviceDeps, ownerActor, {
+            taskId: defaultTask.id,
+            planVersion: 1,
+            workspaceGeneration: 1,
+            operationKey: "outside-scope",
+            path: "README.md",
+            content: "Title",
+            consumeGrantKey: "single-use-write-grant",
+          }),
+        ),
+      ).rejects.toThrow(/outside the approved plan write scope/i);
       const firstGrantEdit = await runAsTenant(ownerActor, () =>
         applyApprovedTaskEdit(serviceDeps, ownerActor, {
           taskId: defaultTask.id,

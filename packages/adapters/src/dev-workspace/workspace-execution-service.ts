@@ -19,7 +19,7 @@ import {
   restoreFileRollbackState,
   verifyLineFeedbackAnchor,
 } from "./workspace-git.js";
-import { resolveAuthorizedRepository } from "./workspace-security.js";
+import { assertPathInWriteScope, resolveAuthorizedRepository } from "./workspace-security.js";
 import type { DevWorkspaceDeps, WorkspaceActor } from "./workspace-service-shared.js";
 import {
   assertAuthorizedDevTask,
@@ -475,6 +475,8 @@ export async function applyApprovedTaskEdit(
       throw new ClientError("FORBIDDEN", "The referenced plan revision is no longer approved.");
     }
 
+    const writeScope = parsePlanStringList(plan.id, "writeScope", plan.writeScope);
+    assertPathInWriteScope(input.path, writeScope);
     const repo = await resolveAuthorizedRepository(
       deps.config.authorizedRoots,
       task.project.repositoryKey,
@@ -578,7 +580,6 @@ export async function applyApprovedTaskEdit(
     lease.signal.throwIfAborted();
     await recordEditIntent(deps.prisma, lease, task.id, input.operationKey);
 
-    const writeScope = parsePlanStringList(plan.id, "writeScope", plan.writeScope);
     let rollback: FileRollbackState | null = null;
     let candidate: Awaited<ReturnType<typeof commitCandidateEdit>>;
     try {
