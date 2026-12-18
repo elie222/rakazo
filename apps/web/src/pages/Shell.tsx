@@ -269,6 +269,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshThreadRef,
     refreshGroupThreadRef,
     refreshActiveThread,
+    viewingCachedSnapshot,
     paging,
     terminalRunReceipts,
   } = useThreadSync({
@@ -287,6 +288,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     searchParamsRef,
     refreshBots,
     notifyBrowserForEvent,
+    clearReadBoundary: read.clearReadBoundary,
   });
   const {
     editorProps: routineEditorProps,
@@ -438,7 +440,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     ready: shellReady,
   });
 
-  const { scrollRequest, clearScrollRequest, jumpToReplyMessage } = useMessageJump({
+  const messageJump = useMessageJump({
     rpc,
     queries,
     thread,
@@ -752,7 +754,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       <ChatColumn
         pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
         cartThreadId={view.shownThreadId}
-        onJumpToMessage={jumpToReplyMessage}
+        onJumpToMessage={messageJump.jumpToReplyMessage}
         drawerOpen={mobileSidebarOpen}
         covered={panelCoversChat}
         findOpen={findOpen}
@@ -809,13 +811,12 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             key={activeSnapshot?.threadId}
             meId={userId}
             scrollRef={thread.messageScroll}
-            scrollRequest={scrollRequest}
-            onScrollRequestHandled={clearScrollRequest}
+            {...messageJump.transcriptProps}
             {...view.transcriptProps}
             {...composer.transcriptProps}
-            markedUnreadMessageId={read.markedUnreadMessageId}
+            {...read.transcriptProps}
             showToolActivity={showToolActivity}
-            unreadAfterSeq={read.unreadAfterSeq}
+            viewingCachedSnapshot={viewingCachedSnapshot}
             {...paging}
             userBubble={userBubble}
             onCallBack={onCallBack}
@@ -826,7 +827,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             onQuote={quoteMessage}
             onQuoteShortcutChange={registerQuoteShortcut}
             onReact={composer.reactToMessage}
-            onJumpToMessage={jumpToReplyMessage}
             onOpenPeerMessages={setPeerConversation}
             onRefresh={refreshActiveThread}
             onBotChanged={refreshBots}
@@ -909,7 +909,10 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           me={bootstrapMe}
           spaces={spaces}
           discardChatAttachments={composer.discardThreadAttachments}
-          clearOpenThread={thread.clearOpenThread}
+          clearOpenThread={() => {
+            thread.clearOpenThread();
+            read.clearReadBoundary();
+          }}
           deleteRoutineDialogProps={deleteRoutineDialogProps}
           paletteActions={paletteActions}
         />

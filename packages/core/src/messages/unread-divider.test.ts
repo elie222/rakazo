@@ -3,6 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 import { groupVoiceChats } from "../calls/voice-chat-groups.js";
 import { peerExchangeLines } from "../peers/peer-exchanges.js";
 import { deferred, flush } from "../primitives/async.test-support.js";
+import { reduceThreadSnapshot } from "../threads/thread-snapshot-events.js";
+import {
+  appendNewerThreadPage,
+  leaveThreadWindow,
+  openThreadWindow,
+  threadWindowMessages,
+} from "./message-pages.js";
 import { messageUnreadFor } from "./message-replies.js";
 import { foldPeerReplies } from "./message-visibility.js";
 import type { ReadBoundary } from "./unread-divider.js";
@@ -10,9 +17,15 @@ import {
   canMarkMessageUnread,
   createChatQueues,
   createSerialQueue,
+  hasVisibleMessageContent,
+  isUnreadSubstantiveMessage,
+  isVisibleTranscriptMessage,
+  resolveFoldedMessageId,
+  resolveUnreadJumpPill,
   settleReadBoundary,
   unreadDividerMessageId,
   voiceChatHoldsMessage,
+  withResolvedFirstUnread,
 } from "./unread-divider.js";
 
 const thread = [
@@ -102,7 +115,7 @@ describe("unreadDividerMessageId", () => {
 
   it("marks a saved unread update after quiet traffic pushed the read position off the page", () => {
     const receipt = {
-      kind: "bot_message_received",
+      kind: "bot_message_received" as const,
       fromBotId: "bot-reviewer",
       fromBotName: "Reviewer",
       text: "The review is finished.",
@@ -114,14 +127,14 @@ describe("unreadDividerMessageId", () => {
         seq: 80,
         blocks: [
           {
-            kind: "bot_message_sent",
+            kind: "bot_message_sent" as const,
             toBotId: receipt.fromBotId,
             toBotName: receipt.fromBotName,
             text: "Please keep the report.",
           },
         ],
       },
-      { id: "unread", role: "user", seq: 81, blocks: [{ ...receipt, markUnread: true }] },
+      { id: "unread", role: "user", seq: 81, blocks: [{ ...receipt, markUnread: true as const }] },
     ];
 
     expect(unreadDividerMessageId(latestPage, 1, 80)).toBe("unread");
@@ -129,18 +142,23 @@ describe("unreadDividerMessageId", () => {
 
   it("places the divider above an unread bot reply ahead of the saved unread update", () => {
     const latestPage = [
-      { id: "reply", role: "bot", seq: 80, blocks: [{ kind: "text", text: "I filed it." }] },
+      {
+        id: "reply",
+        role: "bot",
+        seq: 80,
+        blocks: [{ kind: "text" as const, text: "I filed it." }],
+      },
       {
         id: "unread",
         role: "user",
         seq: 81,
         blocks: [
           {
-            kind: "bot_message_received",
+            kind: "bot_message_received" as const,
             fromBotId: "bot-reviewer",
             fromBotName: "Reviewer",
             text: "The review is finished.",
-            markUnread: true,
+            markUnread: true as const,
           },
         ],
       },
@@ -153,13 +171,242 @@ describe("unreadDividerMessageId", () => {
     // The page starts at seq 50, a hidden tool message; only the reply at 51 is visible.
     expect(unreadDividerMessageId([{ id: "m51", role: "bot", seq: 51 }], 49, 50)).toBe("m51");
   });
+
+  it("follows the server's first unread over a peer reply whose marker sits on the read part of the page", () => {
+    const receipt = {
+      kind: "bot_message_received" as const,
+      fromBotId: "bot-reviewer",
+      fromBotName: "Reviewer",
+      text: "Please check the draft.",
+    };
+    // Seq 1 is run-a's marker: read, and outside the page that starts at seq 3.
+    const page = [
+      {
+        id: "msg_3",
+        role: "bot",
+        seq: 3,
+        runId: "run-a",
+        blocks: [{ kind: "text" as const, text: "Checked." }],
+      },
+      { id: "msg_4", role: "user", seq: 4, runId: "run-b", blocks: [receipt] },
+      {
+        id: "msg_5",
+        role: "bot",
+        seq: 5,
+        runId: "run-b",
+        blocks: [{ kind: "text" as const, text: "Done." }],
+      },
+      {
+        id: "msg_6",
+        role: "bot",
+        seq: 6,
+        blocks: [{ kind: "text" as const, text: "Your report is ready." }],
+      },
+    ];
+    const { messages } = foldPeerReplies(page, {
+      includePeerReceipts: true,
+      knownPeerRunIds: ["run-a"],
+    });
+    expect(messages.map((message) => message.id)).toEqual(["msg_3", "msg_4", "msg_6"]);
+
+    expect(unreadDividerMessageId(messages, 2, 3, "me", "msg_6")).toBe("msg_6");
+    expect(
+      resolveUnreadJumpPill({
+        readBoundary: { visit: 1, seq: 2, firstUnreadMessageId: "msg_6" },
+        visibleMessages: messages,
+        olderCursor: 3,
+        dividerVisibleInViewport: false,
+        viewingJumpedWindow: false,
+        dismissed: false,
+        meId: "me",
+      }),
+    ).toEqual({ visible: true, mode: "in-page", targetMessageId: "msg_6" });
+  });
+
+  it("preserves 3-tier priority across string, null, and undefined firstUnreadMessageId with saved unread receipts", () => {
+    const latestPage = [
+      {
+        id: "quiet",
+        role: "bot",
+        seq: 80,
+        blocks: [
+          {
+            kind: "bot_message_sent" as const,
+            toBotId: "bot-reviewer",
+            toBotName: "Reviewer",
+            text: "Sent",
+          },
+        ],
+      },
+      {
+        id: "receipt-unread",
+        role: "user",
+        seq: 81,
+        blocks: [
+          {
+            kind: "bot_message_received" as const,
+            fromBotId: "bot-reviewer",
+            fromBotName: "Reviewer",
+            text: "Saved unread",
+            markUnread: true as const,
+          },
+        ],
+      },
+    ];
+    // Tier 2 (off-page server string): later receipt never steals divider; pill jumps cross-page.
+    expect(unreadDividerMessageId(latestPage, 1, 80, "me", "m20")).toBeNull();
+    expect(
+      resolveUnreadJumpPill({
+        readBoundary: { visit: 1, seq: 1, firstUnreadMessageId: "m20" },
+        visibleMessages: latestPage,
+        olderCursor: 80,
+        dividerVisibleInViewport: false,
+        viewingJumpedWindow: false,
+        dismissed: false,
+        meId: "me",
+      }),
+    ).toEqual({ visible: true, mode: "cross-page", targetMessageId: "m20" });
+
+    // Tier 2 (in-page server string): targets that receipt in-page.
+    expect(unreadDividerMessageId(latestPage, 1, 80, "me", "receipt-unread")).toBe(
+      "receipt-unread",
+    );
+    expect(
+      resolveUnreadJumpPill({
+        readBoundary: { visit: 1, seq: 1, firstUnreadMessageId: "receipt-unread" },
+        visibleMessages: latestPage,
+        olderCursor: 80,
+        dividerVisibleInViewport: false,
+        viewingJumpedWindow: false,
+        dismissed: false,
+        meId: "me",
+      }),
+    ).toEqual({ visible: true, mode: "in-page", targetMessageId: "receipt-unread" });
+
+    // Tier 2 (server confirmed null): both divider and pill are absent regardless of olderCursor.
+    expect(unreadDividerMessageId(latestPage, 1, 80, "me", null)).toBeNull();
+    expect(unreadDividerMessageId(latestPage, 1, null, "me", null)).toBeNull();
+    expect(
+      resolveUnreadJumpPill({
+        readBoundary: { visit: 1, seq: 1, firstUnreadMessageId: null },
+        visibleMessages: latestPage,
+        olderCursor: 80,
+        dividerVisibleInViewport: false,
+        viewingJumpedWindow: false,
+        dismissed: false,
+        meId: "me",
+      }),
+    ).toEqual({ visible: false, mode: "in-page", targetMessageId: null });
+
+    // Tier 3 (undefined / legacy / timed-out): preserves #8441 fallback and pill matches divider.
+    expect(unreadDividerMessageId(latestPage, 1, 80, "me", undefined)).toBe("receipt-unread");
+    expect(
+      resolveUnreadJumpPill({
+        readBoundary: { visit: 1, seq: 1 },
+        visibleMessages: latestPage,
+        olderCursor: 80,
+        dividerVisibleInViewport: false,
+        viewingJumpedWindow: false,
+        dismissed: false,
+        meId: "me",
+      }),
+    ).toEqual({ visible: true, mode: "in-page", targetMessageId: "receipt-unread" });
+  });
+
+  it("classifies visible rows, substantive unreads, hidden prefixes, and folded targets", () => {
+    const step = { blocks: [{ kind: "steps" as const, steps: [{ label: "T", count: 1 }] }] };
+    const dismissed = {
+      kind: "choice" as const,
+      question: "Q",
+      options: [{ id: "a", letter: "A", label: "A" }],
+      answerId: "_dismissed",
+    };
+    for (const blocks of [
+      step.blocks,
+      [{ kind: "progress" as const, text: "W", activity: true as const }],
+      [{ kind: "import_setup" as const, items: [], undone: true as const }],
+      [dismissed],
+    ]) {
+      expect(hasVisibleMessageContent({ blocks })).toBe(false);
+    }
+    expect(hasVisibleMessageContent(step, true)).toBe(true);
+    const quote = {
+      role: "user",
+      author: { id: "me", name: "A" },
+      blocks: [],
+      replyQuotes: [{ messageId: "m0", quote: "Q" }],
+    };
+    const peer = {
+      role: "bot",
+      blocks: [{ kind: "bot_message_sent" as const, toBotId: "b2", toBotName: "P", text: "Hi" }],
+    };
+    const peerUnread = {
+      role: "bot",
+      blocks: [
+        {
+          kind: "bot_message_sent" as const,
+          toBotId: "b2",
+          toBotName: "P",
+          text: "Hi",
+          markUnread: true as const,
+        },
+      ],
+    };
+    const react = {
+      role: "user",
+      author: { id: "o", name: "B" },
+      replyToMessageId: "m0",
+      blocks: [{ kind: "text" as const, text: "👍" }],
+    };
+    expect([
+      hasVisibleMessageContent(quote),
+      isUnreadSubstantiveMessage(quote, "me"),
+      isUnreadSubstantiveMessage(quote, "o"),
+    ]).toEqual([true, false, true]);
+    expect([
+      isVisibleTranscriptMessage(peer),
+      isUnreadSubstantiveMessage(peer, "me"),
+      isUnreadSubstantiveMessage(peerUnread, "me"),
+      isVisibleTranscriptMessage(react),
+      isUnreadSubstantiveMessage(react, "me"),
+    ]).toEqual([true, false, true, false, false]);
+    expect(
+      unreadDividerMessageId(
+        [
+          { id: "m0", role: "bot", seq: 0, ...step },
+          { id: "m1", role: "bot", seq: 1, blocks: [{ kind: "text", text: "R" }] },
+        ],
+        0,
+        null,
+      ),
+    ).toBeNull();
+    const [a, b] = [new Map([["m1", "m2"]]), new Map([["m2", "m3"]])];
+    expect(resolveFoldedMessageId("m1", a, b)).toBe("m3");
+    expect(
+      withResolvedFirstUnread({ visit: 1, seq: 0, firstUnreadMessageId: "m1" }, a, b)
+        ?.firstUnreadMessageId,
+    ).toBe("m3");
+  });
 });
 
 describe("voiceChatHoldsMessage", () => {
   it("finds the first unread reply inside a voice card that starts with the user's turn", () => {
     const messages = [
-      { id: "m1", role: "user", seq: 1, callId: "call-1", runId: "run-1", blocks: [] },
-      { id: "m2", role: "bot", seq: 2, runId: "run-1", blocks: [] },
+      {
+        id: "m1",
+        role: "user",
+        seq: 1,
+        callId: "call-1",
+        runId: "run-1",
+        blocks: [{ kind: "text" as const, text: "Hello" }],
+      },
+      {
+        id: "m2",
+        role: "bot",
+        seq: 2,
+        runId: "run-1",
+        blocks: [{ kind: "text" as const, text: "Hi" }],
+      },
     ];
     const [card] = groupVoiceChats(messages);
     const dividerId = unreadDividerMessageId(messages, 1, null);
@@ -172,9 +419,11 @@ describe("voiceChatHoldsMessage", () => {
 
 describe("settleReadBoundary", () => {
   it("keeps the first answer of the open visit", () => {
-    const first = settleReadBoundary(null, 1, { visit: 1, seq: 3 });
-    expect(first).toEqual({ visit: 1, seq: 3 });
-    expect(settleReadBoundary(first, 1, { visit: 1, seq: null })).toBe(first);
+    const first = settleReadBoundary(null, 1, { visit: 1, seq: 3, firstUnreadMessageId: "m4" });
+    expect(first).toEqual({ visit: 1, seq: 3, firstUnreadMessageId: "m4" });
+    expect(settleReadBoundary(first, 1, { visit: 1, seq: null, firstUnreadMessageId: null })).toBe(
+      first,
+    );
   });
 
   it("drops a late answer from a chat the user has left", () => {
@@ -182,6 +431,24 @@ describe("settleReadBoundary", () => {
     const b = settleReadBoundary(null, 2, { visit: 2, seq: 7 });
     expect(settleReadBoundary(b, 2, { visit: 1, seq: 3 })).toEqual({ visit: 2, seq: 7 });
     expect(settleReadBoundary(null, 2, { visit: 1, seq: 3 })).toBeNull();
+  });
+
+  it("keeps the earliest ordered answer when responses settle out of order and lets clear (order 0) win", () => {
+    const req1: ReadBoundary = { visit: 1, seq: 100, firstUnreadMessageId: "m101", order: 1 };
+    const req2: ReadBoundary = { visit: 1, seq: 120, order: 2 };
+    const cleared: ReadBoundary = { visit: 1, seq: null, firstUnreadMessageId: null, order: 0 };
+
+    // Out-of-order: req2 arrives first (e.g. after 10s queue release), then req1 replaces it.
+    const afterReq2 = settleReadBoundary(null, 1, req2);
+    expect(afterReq2).toEqual(req2);
+    expect(settleReadBoundary(afterReq2, 1, req1)).toEqual(req1);
+    expect(settleReadBoundary(req1, 1, req2)).toEqual(req1);
+
+    // Explicit clear (order 0) blocks late req1 and req2 regardless of arrival order.
+    const afterClear = settleReadBoundary(afterReq2, 1, cleared);
+    expect(afterClear).toEqual(cleared);
+    expect(settleReadBoundary(afterClear, 1, req1)).toEqual(cleared);
+    expect(settleReadBoundary(afterClear, 1, req2)).toEqual(cleared);
   });
 });
 
@@ -453,6 +720,212 @@ describe("settleReadBoundary properties", () => {
         },
       ),
       { seed: 42, numRuns: 200 },
+    );
+  });
+});
+
+describe("unread jump invariants U1-U7", () => {
+  const kinds = "bot me other reaction delivery steps receipt".split(" ");
+  const mk = (seq: number, k: string, target?: string) => {
+    const b = { id: `m${seq}`, threadId: "t", seq, createdAt: "2026-01-01T00:00:00.000Z" };
+    if (k === "me" || k === "other")
+      return {
+        ...b,
+        role: "user" as const,
+        author: { id: k === "me" ? "me" : "o", name: k },
+        blocks: [{ kind: "text" as const, text: k }],
+      };
+    if (k === "reaction" && target)
+      return {
+        ...b,
+        role: "user" as const,
+        author: { id: "o", name: "o" },
+        replyToMessageId: target,
+        blocks: [{ kind: "text" as const, text: "👍" }],
+      };
+    if (k === "delivery")
+      return { ...b, role: "user" as const, blocks: [{ kind: "delivery" as const }] };
+    if (k === "steps")
+      return {
+        ...b,
+        role: "bot" as const,
+        blocks: [{ kind: "steps" as const, steps: [{ label: "T", count: 1 }] }],
+      };
+    if (k === "receipt")
+      return {
+        ...b,
+        role: "bot" as const,
+        blocks: [{ kind: "bot_message_sent" as const, toBotId: "b2", toBotName: "P", text: "Go" }],
+      };
+    return { ...b, role: "bot" as const, blocks: [{ kind: "text" as const, text: `b${seq}` }] };
+  };
+  type Msg = ReturnType<typeof mk>;
+
+  it("U1/U2/U7: pill mode, suppression, hidden gaps, and legacy fallback match divider semantics", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom(...kinds), { maxLength: 35 }),
+        fc.option(fc.integer({ min: -1, max: 35 }), { nil: null }),
+        fc.nat(35),
+        fc.tuple(fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean()),
+        (ks, readSeq, splitAt, [inView, jumped, dismissed, legacy]) => {
+          const msgs: Msg[] = [];
+          let lastVis: string | undefined;
+          for (const [i, k] of ks.entries()) {
+            const m = mk(i, k, lastVis);
+            msgs.push(m);
+            if (k !== "reaction" && k !== "delivery" && k !== "steps") lastVis = m.id;
+          }
+          const srv = unreadDividerMessageId(msgs, readSeq, null, "me");
+          const from = Math.min(splitAt, msgs.length);
+          const loaded = msgs.slice(from);
+          const oc = from > 0 ? from : null;
+          const rb = { visit: 1, seq: readSeq, ...(legacy ? {} : { firstUnreadMessageId: srv }) };
+          const pill = resolveUnreadJumpPill({
+            readBoundary: rb,
+            visibleMessages: loaded,
+            olderCursor: oc,
+            dividerVisibleInViewport: inView,
+            viewingJumpedWindow: jumped,
+            dismissed,
+            meId: "me",
+          });
+          if (readSeq === null || dismissed || jumped || (!legacy && srv === null)) {
+            expect(pill.visible).toBe(false);
+            return;
+          }
+          const loc = unreadDividerMessageId(loaded, readSeq, oc, "me", legacy ? undefined : srv);
+          if (loc !== null)
+            expect(pill).toEqual({
+              visible: !inView,
+              mode: "in-page",
+              targetMessageId: !inView ? loc : null,
+            });
+          else if (!legacy && srv !== null && oc !== null && oc > readSeq + 1)
+            expect(pill).toEqual({ visible: true, mode: "cross-page", targetMessageId: srv });
+          else expect(pill.visible).toBe(false);
+        },
+      ),
+      { seed: 2026, numRuns: 250 },
+    );
+  });
+
+  it("U3-U6: visit lifecycle, dismissal monotonicity, cross-page jump, and forward bridge", () => {
+    const snap = (rows: Msg[]) => {
+      const lo = Math.max(0, rows.length - 6);
+      return {
+        threadId: "t",
+        cursor: rows.length,
+        olderCursor: lo > 0 ? lo : null,
+        run: null,
+        messages: rows.slice(lo),
+      };
+    };
+    type Snap = ReturnType<typeof snap>;
+    const opsArb = fc.array(fc.constantFrom(..."open sse click bridge leave".split(" ")), {
+      maxLength: 20,
+    });
+    fc.assert(
+      fc.property(opsArb, (ops) => {
+        const rows = [mk(0, "me"), ...Array.from({ length: 12 }, (_, i) => mk(i + 1, "bot"))];
+        let visit = 1;
+        let dis: number | null = null;
+        let snapshot: Snap = snap(rows);
+        let newerCursor: number | null = null;
+        let rb: ReadBoundary | null = {
+          visit: 1,
+          seq: 1,
+          firstUnreadMessageId: unreadDividerMessageId(rows, 1, null, "me"),
+          order: 1,
+        };
+        const pillOf = (cached = false) =>
+          cached
+            ? { visible: false, mode: "in-page" as const, targetMessageId: null }
+            : resolveUnreadJumpPill({
+                readBoundary: rb?.visit === visit ? rb : null,
+                visibleMessages: threadWindowMessages(snapshot.messages, newerCursor),
+                olderCursor: snapshot.olderCursor,
+                dividerVisibleInViewport: false,
+                viewingJumpedWindow: newerCursor !== null,
+                dismissed: dis === visit,
+                meId: "me",
+              });
+        for (const op of ops) {
+          if (op === "open") {
+            visit += 1;
+            newerCursor = null;
+            snapshot = snap(rows);
+            expect(pillOf(true).visible).toBe(false);
+            rb = settleReadBoundary(rb, visit, {
+              visit: visit - 1,
+              seq: 0,
+              firstUnreadMessageId: null,
+              order: 1,
+            });
+            rb = settleReadBoundary(rb, visit, {
+              visit,
+              seq: 1,
+              firstUnreadMessageId: unreadDividerMessageId(rows, 1, null, "me"),
+              order: 1,
+            });
+            expect(rb?.visit).toBe(visit);
+          } else if (op === "sse") {
+            const m = mk(rows.length, "bot");
+            rows.push(m);
+            const reduced = reduceThreadSnapshot(snapshot, {
+              type: "thread.message.created",
+              seq: m.seq + 1,
+              payload: { ...m, messageId: m.id },
+            });
+            expect(reduced).not.toBeNull();
+            snapshot = reduced!;
+            expect(snapshot.messages.at(-1)?.id).toBe(m.id);
+            if (dis === visit) expect(pillOf().visible).toBe(false);
+          } else if (op === "click") {
+            const p = pillOf();
+            if (!p.visible || !p.targetMessageId) continue;
+            if (p.mode === "cross-page") {
+              const i = rows.findIndex((r) => r.id === p.targetMessageId);
+              const [lo, hi] = [Math.max(0, i - 2), Math.min(rows.length - 1, i + 2)];
+              const opened = openThreadWindow(snapshot, {
+                threadId: "t",
+                olderCursor: lo > 0 ? lo : null,
+                messages: rows.slice(lo, hi + 1),
+              });
+              snapshot = opened.snapshot;
+              newerCursor = opened.newerCursor;
+              expect(newerCursor).not.toBeNull();
+            }
+            dis = visit;
+            expect(pillOf().visible).toBe(false);
+          } else if (op === "bridge" && newerCursor !== null) {
+            const probe: number = newerCursor + 1;
+            const hi = Math.min(rows.length - 1, probe + 4);
+            const bridged: { snapshot: Snap; newerCursor: number | null } = appendNewerThreadPage(
+              snapshot,
+              newerCursor,
+              {
+                threadId: "t",
+                olderCursor: probe > 0 ? probe : null,
+                messages: rows.slice(probe, hi + 1),
+              },
+              hi,
+            );
+            snapshot = bridged.snapshot;
+            newerCursor = bridged.newerCursor;
+            if (newerCursor === null) {
+              expect(threadWindowMessages(snapshot.messages, newerCursor).at(-1)?.id).toBe(
+                rows.at(-1)?.id,
+              );
+            }
+          } else if (op === "leave" && newerCursor !== null) {
+            snapshot = leaveThreadWindow(snapshot, newerCursor);
+            newerCursor = null;
+            expect(snapshot.messages.at(-1)?.id).toBe(rows.at(-1)?.id);
+          }
+        }
+      }),
+      { seed: 8062, numRuns: 100 },
     );
   });
 });

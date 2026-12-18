@@ -121,6 +121,7 @@ export function useThreadRows({
   userBubble,
   columnWidth,
   readSeq,
+  firstUnreadMessageId,
   markedUnreadMessageId,
   highlightedMessageId,
   selectedIds,
@@ -143,6 +144,8 @@ export function useThreadRows({
   columnWidth: number;
   /** What the user had read up to when this visit began. */
   readSeq: number | null;
+  /** Server-located first unread message id (post-fold) for large hidden/self gaps. */
+  firstUnreadMessageId?: string | null;
   markedUnreadMessageId?: string;
   highlightedMessageId: string | null;
   /** The messages chosen to copy together; null while not choosing. */
@@ -171,8 +174,15 @@ export function useThreadRows({
     return next;
   }, [visibleMessages]);
   const unreadDividerId = useMemo(
-    () => unreadDividerMessageId(visibleMessages, readSeq, snap?.olderCursor ?? null, userId),
-    [visibleMessages, readSeq, snap?.olderCursor, userId],
+    () =>
+      unreadDividerMessageId(
+        visibleMessages,
+        readSeq,
+        snap?.olderCursor ?? null,
+        userId,
+        firstUnreadMessageId,
+      ),
+    [visibleMessages, readSeq, snap?.olderCursor, userId, firstUnreadMessageId],
   );
   const prevItemsRef = useRef<Map<string, ThreadItem<MobileMessage>>>(new Map());
   const prevContinuedSenderIds = useRef<ReadonlySet<string>>(new Set());

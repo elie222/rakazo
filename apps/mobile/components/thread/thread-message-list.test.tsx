@@ -215,3 +215,50 @@ it("remounts the pinned list when re-jumping to the same message after dragging 
   expect(native.scrollMounts).toBe(2);
   await act(async () => root.unmount());
 });
+
+it("renders the unread jump pill slot and forwards stable viewability callbacks to the live list", async () => {
+  const root = createRoot(container);
+  const onViewableItemsChanged = vi.fn();
+  const viewabilityConfig = { itemVisiblePercentThreshold: 1 };
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          unreadJumpPill: createElement("div", { "data-unread-pill": "shown" }),
+          viewabilityConfig,
+          onViewableItemsChanged,
+        }),
+      ),
+    ),
+  );
+  expect(container.querySelector('[data-unread-pill="shown"]')).not.toBeNull();
+  expect(native.flat?.viewabilityConfig).toBe(viewabilityConfig);
+  const stableCallback = native.flat?.onViewableItemsChanged as NonNullable<
+    ListProps["onViewableItemsChanged"]
+  >;
+  const update = { viewableItems: [] };
+  stableCallback(update);
+  expect(onViewableItemsChanged).toHaveBeenCalledWith(update);
+
+  const nextCallback = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          unreadJumpPill: null,
+          viewabilityConfig: { itemVisiblePercentThreshold: 50 },
+          onViewableItemsChanged: nextCallback,
+        }),
+      ),
+    ),
+  );
+  expect(container.querySelector('[data-unread-pill="shown"]')).toBeNull();
+  expect(native.flat?.viewabilityConfig).toBe(viewabilityConfig);
+  expect(native.flat?.onViewableItemsChanged).toBe(stableCallback);
+  stableCallback(update);
+  expect(onViewableItemsChanged).toHaveBeenCalledTimes(1);
+  expect(nextCallback).toHaveBeenCalledWith(update);
+  await act(async () => root.unmount());
+});

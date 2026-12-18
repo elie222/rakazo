@@ -8,7 +8,7 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
-import type { ChildBotBlock, FoldedTranscript } from "@rakazo/core";
+import type { ChildBotBlock, FoldedTranscript, ReadBoundary } from "@rakazo/core";
 import {
   continuedSenderMessageIds,
   expandPeerReplies,
@@ -19,10 +19,12 @@ import {
   peerExchangeLines,
   projectBotMentions,
   projectMessageReactions,
+  resolveFoldedMessageId,
   separateAskAnswers,
   timeSeparatorIds,
   unreadDividerMessageId,
   voiceChatHoldsMessage,
+  withResolvedFirstUnread,
 } from "@rakazo/core";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
@@ -43,11 +45,6 @@ import {
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
 import { VoiceChatCard } from "../../../components/call/VoiceChatCard";
-import {
-  isDetachedRange,
-  lastSelectedText,
-  quoteDraftForSelection,
-} from "../../../lib/chat/quote-selection";
 import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
@@ -59,18 +56,21 @@ import {
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
-import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { PointPanelContext } from "../point-ask/point-panel-context";
-import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { UnreadJumpPill } from "./unread-jump-pill";
+import type { LandedJump } from "./use-message-jump";
+import { useQuoteSelection } from "./use-quote-selection";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
+import type { UnreadJumpHandler } from "./use-unread-jump";
+import { useUnreadJump } from "./use-unread-jump";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
@@ -87,13 +87,18 @@ export const Transcript = memo(function Transcript({
   scrollRef,
   scrollRequest,
   onScrollRequestHandled,
+  landedJump,
   followRequest,
   artifactTarget,
   transcript,
   meId,
   showToolActivity,
   olderCursor,
+  viewingCachedSnapshot = false,
+  pendingJump = false,
   unreadAfterSeq,
+  readBoundary,
+  readVisit,
   loadingOlder,
   answerableAskIds,
   dismissableAskIds,
@@ -105,6 +110,7 @@ export const Transcript = memo(function Transcript({
   onLoadOlder,
   onLoadNewer,
   onShowLatest,
+  onJumpToUnread,
   onOpenBot,
   onAnswer,
   onReply,
@@ -134,6 +140,7 @@ export const Transcript = memo(function Transcript({
   scrollRef: RefObject<HTMLDivElement | null>;
   scrollRequest: { messageId: string; nonce: number } | null;
   onScrollRequestHandled: () => void;
+  landedJump?: LandedJump | null;
   /** Changes when you send: the view moves to the end and follows the reply. */
   followRequest: number;
   artifactTarget: ArtifactTarget;
@@ -141,8 +148,14 @@ export const Transcript = memo(function Transcript({
   meId?: string;
   showToolActivity: boolean;
   olderCursor: number | null;
+  /** Whether the transcript is currently painted from a stale cached snapshot. */
+  viewingCachedSnapshot?: boolean;
+  /** Whether a `?m=` deep link is loading for this chat. */
+  pendingJump?: boolean;
   /** The seq read up to when this chat opened; null when nothing was unread. */
   unreadAfterSeq: number | null;
+  readBoundary?: ReadBoundary | null;
+  readVisit?: number;
   loadingOlder: boolean;
   answerableAskIds: Set<string>;
   dismissableAskIds: Set<string>;
@@ -156,6 +169,7 @@ export const Transcript = memo(function Transcript({
   onLoadNewer?: () => Promise<void>;
   onShowLatest?: () => readonly ThreadMessage[] | undefined;
   onLoadOlder: () => void | Promise<void>;
+  onJumpToUnread?: UnreadJumpHandler;
   onOpenBot: (botId: string) => void;
   onAnswer: (
     message: ThreadMessage,
@@ -338,11 +352,43 @@ export const Transcript = memo(function Transcript({
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
   );
+  const resolvedScrollTargetId = useMemo(
+    () =>
+      resolveFoldedMessageId(
+        scrollRequest?.messageId,
+        mentionView.foldedInto,
+        pageView.foldedInto,
+        exchanges.lineOf,
+      ),
+    [exchanges.lineOf, mentionView.foldedInto, pageView.foldedInto, scrollRequest?.messageId],
+  );
   const pointPanel = use(PointPanelContext);
   const separatorIds = pointPanel ? new Set<string>() : timeSeparatorIds(shownMessages);
+  const effectiveReadBoundary: ReadBoundary | null =
+    readBoundary !== undefined
+      ? readBoundary
+      : unreadAfterSeq !== null
+        ? { visit: 0, seq: unreadAfterSeq }
+        : null;
+  const resolvedReadBoundary = useMemo(
+    () =>
+      withResolvedFirstUnread(
+        effectiveReadBoundary,
+        mentionView.foldedInto,
+        pageView.foldedInto,
+        exchanges.lineOf,
+      ),
+    [effectiveReadBoundary, exchanges.lineOf, mentionView.foldedInto, pageView.foldedInto],
+  );
   const unreadDividerId = pointPanel
     ? null
-    : unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
+    : unreadDividerMessageId(
+        shownMessages,
+        resolvedReadBoundary?.seq ?? null,
+        olderCursor,
+        meId,
+        resolvedReadBoundary?.firstUnreadMessageId,
+      );
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
@@ -363,99 +409,6 @@ export const Transcript = memo(function Transcript({
   const activityLine = retrying ? modelRetryLabel() : activity?.text.trim() || undefined;
   const workingLabel =
     activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
-  const [quoteDraft, setQuoteDraft] = useState<{
-    message: ThreadMessage;
-    text: string;
-    range: Range;
-    /** The range's text when armed: a rewrite that removes one endpoint moves it without collapsing. */
-    rangeText: string;
-  } | null>(null);
-  const selectingWithMouse = useRef(false);
-  const applyQuote = useCallback(() => {
-    const selection = window.getSelection();
-    if (
-      !quoteDraft ||
-      !selection ||
-      selection.isCollapsed ||
-      !selection.rangeCount ||
-      isDetachedRange(quoteDraft.range) ||
-      quoteDraft.range.toString() !== quoteDraft.rangeText
-    ) {
-      return false;
-    }
-    const range = selection.getRangeAt(0);
-    if (
-      range.compareBoundaryPoints(Range.START_TO_START, quoteDraft.range) !== 0 ||
-      range.compareBoundaryPoints(Range.END_TO_END, quoteDraft.range) !== 0
-    ) {
-      return false;
-    }
-    // Clear the selection first: onQuote focuses the composer, and clearing afterwards drops its caret.
-    selection.removeAllRanges();
-    onQuote(quoteDraft.message, quoteDraft.text);
-    setQuoteDraft(null);
-    return true;
-  }, [onQuote, quoteDraft]);
-  useLayoutEffect(() => {
-    onQuoteShortcutChange?.(
-      quoteDraft ? () => !isEditableTarget(document.activeElement) && applyQuote() : null,
-    );
-    return () => onQuoteShortcutChange?.(null);
-  }, [onQuoteShortcutChange, applyQuote, quoteDraft]);
-
-  // A streaming edit can replace the selected nodes without firing selectionchange: replacing
-  // both endpoints collapses the range, replacing one moves it; the pill must not keep its
-  // stale placement either way.
-  useLayoutEffect(() => {
-    setQuoteDraft((prev) =>
-      prev && (isDetachedRange(prev.range) || prev.range.toString() !== prev.rangeText)
-        ? null
-        : prev,
-    );
-  }, [messages]);
-
-  const evaluateSelection = useCallback(() => {
-    const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
-      setQuoteDraft(null);
-      return;
-    }
-    const range = selection.getRangeAt(0);
-    const contentOf = (node: Node) =>
-      (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
-        "[data-quote-message-id]",
-      ) ?? null;
-    const startContent = contentOf(range.startContainer);
-    const endContent = contentOf(lastSelectedText(range));
-    // selection.toString() serializes the whole range (a Ctrl+A transcript is
-    // unbounded), so it only runs once both endpoints sit in one message.
-    const draft = quoteDraftForSelection(
-      {
-        startContent,
-        endContent,
-        text: startContent && startContent === endContent ? selection.toString() : "",
-      },
-      messageById,
-    );
-    setQuoteDraft((prev) => {
-      if (!draft) return null;
-      // Repeat firings for an unchanged selection reuse the draft so the
-      // transcript isn't re-rendered by every unrelated selection event. A
-      // moved selection (e.g. keyboard-selecting a second occurrence of the
-      // same text) must carry its new Range — the pill anchors to it.
-      if (
-        prev &&
-        prev.message === draft.message &&
-        prev.text === draft.text &&
-        prev.range.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
-        prev.range.compareBoundaryPoints(Range.END_TO_END, range) === 0
-      ) {
-        return prev;
-      }
-      return { ...draft, range, rangeText: range.toString() };
-    });
-  }, [messageById]);
-
   // A click, selection or small nudge that ends near the end leaves the reader at the
   // latest message, so new messages keep following; scrolling away beyond it does not.
   const followIfNearEnd = useCallback(() => {
@@ -470,42 +423,12 @@ export const Transcript = memo(function Transcript({
       following.current = true;
     }
   }, [scrollRef, onLoadNewer]);
-
-  // Keyboard and assistive-tech selections never reach a mouseup, so the pill
-  // lifecycle listens on selectionchange; the mouse flag keeps it hidden while
-  // a drag is still in flight.
-  useEventListener(
-    document,
-    "mousedown",
-    (event) => {
-      selectingWithMouse.current = true;
-      if ((event.target as Element | null)?.closest?.("[data-quote-selection]")) return;
-      setQuoteDraft(null);
-    },
-    true,
-  );
-  useEventListener(
-    document,
-    "mouseup",
-    () => {
-      selectingWithMouse.current = false;
-      // Clicks and selection drags end here even when released over the composer.
-      followIfNearEnd();
-      evaluateSelection();
-    },
-    true,
-  );
-  useEventListener(document, "selectionchange", () => {
-    if (!selectingWithMouse.current) evaluateSelection();
-  });
-  // On window, so a handler on document (the phone drawer closing) consumes the key first.
-  useEventListener(window, "keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented) setQuoteDraft(null);
-  });
-  // A drag that ends outside the window never fires document mouseup; reset
-  // the flag on blur so keyboard selections keep working afterwards.
-  useEventListener(window, "blur", () => {
-    selectingWithMouse.current = false;
+  const { quoteDraft, applyQuote } = useQuoteSelection({
+    messages,
+    messageById,
+    onQuote,
+    onQuoteShortcutChange,
+    onMouseUp: followIfNearEnd,
   });
   const snapToEnd = useCallback(() => {
     const element = scrollRef.current;
@@ -557,11 +480,10 @@ export const Transcript = memo(function Transcript({
   // (or user input interrupting it, which also fires scrollend) ends the
   // suppression, with the timeout as fallback when no scroll happens.
   useLayoutEffect(() => {
-    if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
+    if (!scrollRequest || !resolvedScrollTargetId || scrolledJump.current === scrollRequest.nonce)
+      return;
     const element = scrollRef.current;
-    const row = element?.querySelector(
-      `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
-    );
+    const row = element?.querySelector(`[data-message-id="${CSS.escape(resolvedScrollTargetId)}"]`);
     if (!element || !row) return;
     scrolledJump.current = scrollRequest.nonce;
     previewWheelTop.current = null;
@@ -572,7 +494,11 @@ export const Transcript = memo(function Transcript({
     setJumpScroll(scrollRequest.nonce);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Streaming layout updates can interrupt a smooth jump before it reaches the row.
-    row.scrollIntoView({ behavior: "auto", block: "center" });
+    const scrollTarget =
+      unreadDividerId === resolvedScrollTargetId
+        ? (element.querySelector<HTMLElement>('[data-testid="unread-divider"]') ?? row)
+        : row;
+    scrollTarget.scrollIntoView({ behavior: "auto", block: "center" });
     row.animate(
       reducedMotion
         ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
@@ -584,7 +510,14 @@ export const Transcript = memo(function Transcript({
       { duration: 1200 },
     );
     onScrollRequestHandled();
-  }, [messages, scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
+  }, [
+    messages,
+    scrollRequest,
+    resolvedScrollTargetId,
+    scrollRef,
+    onScrollRequestHandled,
+    unreadDividerId,
+  ]);
 
   const pageNearEnd = useCallback(() => {
     const element = scrollRef.current;
@@ -652,6 +585,39 @@ export const Transcript = memo(function Transcript({
       setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
     }
   }, [messages, running, showTail, scrollRef, snapToEnd]);
+
+  const resolvedLandedJump = useMemo(() => {
+    if (!landedJump) return null;
+    const ids = new Set(landedJump.ids);
+    for (const id of landedJump.ids) {
+      const folded = resolveFoldedMessageId(
+        id,
+        mentionView.foldedInto,
+        pageView.foldedInto,
+        exchanges.lineOf,
+      );
+      if (folded) ids.add(folded);
+    }
+    return { ids: [...ids], nonce: landedJump.nonce };
+  }, [exchanges.lineOf, landedJump, mentionView.foldedInto, pageView.foldedInto]);
+
+  // Measure divider visibility only AFTER snapToEnd() settles initial scrollTop.
+  const unreadJump = useUnreadJump({
+    scrollRef,
+    readBoundary: pointPanel ? null : resolvedReadBoundary,
+    readVisit: pointPanel ? null : readVisit,
+    rawFirstUnreadMessageId: pointPanel ? null : effectiveReadBoundary?.firstUnreadMessageId,
+    landedJump: pointPanel ? null : resolvedLandedJump,
+    visibleMessages: shownMessages,
+    olderCursor,
+    unreadDividerId,
+    viewingJumpedWindow: Boolean(onLoadNewer) || Boolean(pendingJump),
+    viewingCachedSnapshot,
+    showTail,
+    scrollRequestActive: Boolean(scrollRequest),
+    meId,
+    onJumpToUnread,
+  });
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -958,6 +924,13 @@ export const Transcript = memo(function Transcript({
           ) : null}
         </div>
       </ImageGalleryProvider>
+      {!pointPanel ? (
+        <UnreadJumpPill
+          pill={unreadJump.pill}
+          disabled={unreadJump.jumping}
+          onClick={unreadJump.jump}
+        />
+      ) : null}
       <span role="status" data-testid="reply-announcement" className="sr-only">
         {announcement}
       </span>
@@ -983,9 +956,3 @@ export const Transcript = memo(function Transcript({
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {
   return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
 }
-
-/**
- * Floating Quote action anchored to the selection's bounding rect. Measures
- * itself after mount so it can flip below the selection when there is no room
- * above and stay clamped inside the viewport; re-anchors on scroll/resize.
- */

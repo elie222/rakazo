@@ -83,7 +83,7 @@ it("starts a fresh read visit when a retained thread regains focus", async () =>
   const initialVisit = latest.readVisit.current.visit;
   act(() => latest.markReadIfVisible());
   await flush();
-  expect(latest.readBoundary).toEqual({ visit: initialVisit, seq: 3 });
+  expect(latest.readBoundary).toEqual({ visit: initialVisit, seq: 3, order: 1 });
   expect(latest.readVisibleTarget.current).toBe("bot-1");
 
   // Re-rendering while focused, or blurring, keeps the visit.
@@ -101,7 +101,7 @@ it("starts a fresh read visit when a retained thread regains focus", async () =>
   act(() => latest.markReadIfVisible());
   await flush();
   expect(calls("threads/markRead")).toBe(2);
-  expect(latest.readBoundary).toEqual({ visit: returnedVisit, seq: null });
+  expect(latest.readBoundary).toEqual({ visit: returnedVisit, seq: null, order: 1 });
 
   // Opening another chat is also a new visit.
   render({ botId: "bot-2", focused: true });
@@ -183,11 +183,15 @@ it("sends the displayed frontier as displayedSeq so a cached transcript cannot o
   render({ botId: "bot-1", focused: true, displayedSeq: 10 });
   act(() => latest.markReadIfVisible());
   await flush();
-  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1", displayedSeq: 10 });
+  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", {
+    botId: "bot-1",
+    displayedSeq: 10,
+    includeFirstUnread: true,
+  });
 });
 
 it("acknowledges again when the rendered frontier advances while the chat stays visible", async () => {
-  state.rpc.mockResolvedValue({ unreadAfterSeq: 10 });
+  state.rpc.mockResolvedValue({ unreadAfterSeq: 10, firstUnreadMessageId: "m11" });
   render({ botId: "bot-1", focused: true, displayedSeq: 10 });
   await flush();
   // The focus/effect ack at seq 10 is deduplicated; advance the rendered frontier to 11.
@@ -195,9 +199,10 @@ it("acknowledges again when the rendered frontier advances while the chat stays 
   render({ botId: "bot-1", focused: true, displayedSeq: 11 });
   await flush();
   const readCalls = state.rpc.mock.calls.filter(([name]) => name === "threads/markRead");
-  const caps = readCalls.map(([, input]) => (input as { displayedSeq?: number }).displayedSeq);
-  expect(caps).toContain(10);
-  expect(caps).toContain(11);
+  expect(readCalls.map(([, input]) => input)).toEqual([
+    { botId: "bot-1", displayedSeq: 10, includeFirstUnread: true },
+    { botId: "bot-1", displayedSeq: 11 },
+  ]);
 });
 
 it("waits for the snapshot frontier before the first acknowledgement (#8449)", async () => {
@@ -212,14 +217,21 @@ it("waits for the snapshot frontier before the first acknowledgement (#8449)", a
   // Once the cached transcript is committed, the effect acknowledges exactly its frontier.
   render({ botId: "bot-1", focused: true, snapshotReady: true, displayedSeq: 10 });
   await flush();
-  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1", displayedSeq: 10 });
+  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", {
+    botId: "bot-1",
+    displayedSeq: 10,
+    includeFirstUnread: true,
+  });
 });
 
 it("acknowledges without a cap once an empty snapshot is ready", async () => {
   state.rpc.mockResolvedValue({ unreadAfterSeq: null });
   render({ botId: "bot-1", focused: true, snapshotReady: true });
   await flush();
-  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1" });
+  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", {
+    botId: "bot-1",
+    includeFirstUnread: true,
+  });
 });
 
 it("keeps the last rendered read when switching chats with one-second RPC latency", async () => {
@@ -331,4 +343,193 @@ it("keeps a manual unread visible while an older automatic read finishes", async
   manual.resolve({ ok: true });
   await flush();
   expect(overrides.get("bot:bot-1")).toBe(true);
+});
+
+it("preserves firstUnreadMessageId with visit isolation and retries includeFirstUnread after failure", async () => {
+  type Ans = { unreadAfterSeq: number | null; firstUnreadMessageId?: string | null };
+  const firstVisit = deferred<Ans>();
+  const secondVisit = deferred<Ans>();
+  state.rpc
+    .mockReturnValueOnce(firstVisit.promise)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockReturnValueOnce(secondVisit.promise)
+    .mockResolvedValueOnce({ unreadAfterSeq: 99 });
+
+  render({ botId: "bot-1", focused: true });
+  const visit1 = latest.readVisit.current.visit;
+  await flush();
+  render({ botId: "bot-2", focused: true, displayedSeq: 10 });
+  const visit2 = latest.readVisit.current.visit;
+  await flush();
+  // First visit-2 read failed before settling a boundary, so the retry still asks for firstUnread.
+  render({ botId: "bot-2", focused: true, displayedSeq: 11 });
+  await flush();
+
+  await act(async () => secondVisit.resolve({ unreadAfterSeq: 10, firstUnreadMessageId: "m11" }));
+  await flush();
+  await act(async () => firstVisit.resolve({ unreadAfterSeq: 2, firstUnreadMessageId: "m3" }));
+  await flush();
+  render({ botId: "bot-2", focused: true, displayedSeq: 12 });
+  await flush();
+
+  expect(state.rpc.mock.calls.map(([, input]) => input)).toEqual([
+    { botId: "bot-1", includeFirstUnread: true },
+    { botId: "bot-2", displayedSeq: 10, includeFirstUnread: true },
+    { botId: "bot-2", displayedSeq: 11, includeFirstUnread: true },
+    { botId: "bot-2", displayedSeq: 12 },
+  ]);
+  expect(latest.readBoundary).toEqual({
+    visit: visit2,
+    seq: 10,
+    firstUnreadMessageId: "m11",
+    order: 2,
+  });
+  expect(visit2).toBe(visit1 + 1);
+});
+
+it("prefers earlier visit order when markRead answers arrive out of order after queue release", async () => {
+  vi.useFakeTimers();
+  try {
+    type Ans = { unreadAfterSeq: number | null; firstUnreadMessageId?: string | null };
+    const first = deferred<Ans>();
+    const second = deferred<Ans>();
+    state.rpc.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+    render({ botId: "bot-1", focused: true, displayedSeq: 10 });
+    const visit = latest.readVisit.current.visit;
+    render({ botId: "bot-1", focused: true, displayedSeq: 11 });
+    // Release the per-chat read queue after its 10s wait so request 2 starts and lands first.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(calls("threads/markRead")).toBe(2);
+
+    await act(async () => second.resolve({ unreadAfterSeq: 10 }));
+    await flush();
+    expect(latest.readBoundary).toEqual({ visit, seq: 10, order: 2 });
+
+    await act(async () => first.resolve({ unreadAfterSeq: 4, firstUnreadMessageId: "m5" }));
+    await flush();
+    expect(latest.readBoundary).toEqual({
+      visit,
+      seq: 4,
+      firstUnreadMessageId: "m5",
+      order: 1,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("blocks a late in-flight markRead after clearReadBoundary and omits includeFirstUnread on later reads", async () => {
+  const first = deferred<{ unreadAfterSeq: number; firstUnreadMessageId: string }>();
+  state.rpc.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ unreadAfterSeq: 11 });
+
+  render({ botId: "bot-1", focused: true, displayedSeq: 10 });
+  const visit = latest.readVisit.current.visit;
+  await flush();
+
+  act(() => latest.clearReadBoundary());
+  expect(latest.readBoundary).toEqual({
+    visit,
+    seq: null,
+    firstUnreadMessageId: null,
+    order: 0,
+  });
+
+  await act(async () => first.resolve({ unreadAfterSeq: 4, firstUnreadMessageId: "m5" }));
+  await flush();
+  expect(latest.readBoundary).toEqual({
+    visit,
+    seq: null,
+    firstUnreadMessageId: null,
+    order: 0,
+  });
+
+  render({ botId: "bot-1", focused: true, displayedSeq: 12 });
+  await flush();
+  expect(state.rpc).toHaveBeenLastCalledWith("threads/markRead", {
+    botId: "bot-1",
+    displayedSeq: 12,
+  });
+});
+
+it("sends includeFirstUnread on a queued order-2 read when order-1 fails before settling (M5)", async () => {
+  type Ans = { unreadAfterSeq: number | null; firstUnreadMessageId?: string | null };
+  const first = deferred<Ans>();
+  const second = deferred<Ans>();
+  state.rpc.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+  render({ botId: "bot-1", focused: true, displayedSeq: 10 });
+  const visit = latest.readVisit.current.visit;
+  await flush();
+  // Queue order-2 behind the still-in-flight order-1 before order-1 fails.
+  render({ botId: "bot-1", focused: true, displayedSeq: 11 });
+  await flush();
+  expect(calls("threads/markRead")).toBe(1);
+
+  await act(async () => first.reject(new Error("offline")));
+  await flush();
+  expect(calls("threads/markRead")).toBe(2);
+  expect(state.rpc.mock.calls.map(([, input]) => input)).toEqual([
+    { botId: "bot-1", displayedSeq: 10, includeFirstUnread: true },
+    { botId: "bot-1", displayedSeq: 11, includeFirstUnread: true },
+  ]);
+
+  await act(async () => second.resolve({ unreadAfterSeq: 4, firstUnreadMessageId: "m5" }));
+  await flush();
+  expect(latest.readBoundary).toEqual({
+    visit,
+    seq: 4,
+    firstUnreadMessageId: "m5",
+    order: 2,
+  });
+});
+
+it("does not clear newer visit or newer request ack tracking when an older markRead fails (m2)", async () => {
+  type Ans = { unreadAfterSeq: number | null; firstUnreadMessageId?: string | null };
+  const visit1Req = deferred<Ans>();
+  const visit2Req = deferred<Ans>();
+  state.rpc.mockReturnValueOnce(visit1Req.promise).mockReturnValueOnce(visit2Req.promise);
+
+  render({ botId: "bot-1", focused: true, displayedSeq: 10 });
+  await flush();
+
+  // Switch to a fresh visit of the same chat with the same displayedSeq.
+  render({ botId: "bot-1", focused: false, displayedSeq: 10 });
+  render({ botId: "bot-1", focused: true, displayedSeq: 10 });
+  act(() => latest.markReadIfVisible());
+  await flush();
+
+  // Stale visit-1 read fails; visit-2 succeeds and must retain its ack tracking.
+  await act(async () => visit1Req.reject(new Error("offline")));
+  await flush();
+  expect(latest.readVisibleTarget.current).toBe("bot-1");
+  await act(async () => visit2Req.resolve({ unreadAfterSeq: 9, firstUnreadMessageId: "m10" }));
+  await flush();
+
+  expect(latest.readVisibleTarget.current).toBe("bot-1");
+  act(() => latest.markReadIfVisible());
+  await flush();
+  expect(calls("threads/markRead")).toBe(2);
+
+  // Within the same visit, a failing earlier request must not clear a newer request's ack tracking.
+  const olderReq = deferred<Ans>();
+  const newerReq = deferred<Ans>();
+  state.rpc.mockReturnValueOnce(olderReq.promise).mockReturnValueOnce(newerReq.promise);
+
+  render({ botId: "bot-1", focused: true, displayedSeq: 11 });
+  await flush();
+  render({ botId: "bot-1", focused: true, displayedSeq: 12 });
+  await flush();
+
+  await act(async () => olderReq.reject(new Error("offline")));
+  await flush();
+  await act(async () => newerReq.resolve({ unreadAfterSeq: null }));
+  await flush();
+
+  expect(latest.readVisibleTarget.current).toBe("bot-1");
+  act(() => latest.markReadIfVisible());
+  await flush();
+  expect(calls("threads/markRead")).toBe(4);
 });

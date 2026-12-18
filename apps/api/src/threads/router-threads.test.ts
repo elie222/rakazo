@@ -819,3 +819,134 @@ describe("threads.endCall", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 });
+
+describe("threads.markRead", () => {
+  const actor: Actor = {
+    spaceId: "w1",
+    userId: "u1",
+    email: "u@rakazo.test",
+    isDeploymentOwner: true,
+  };
+
+  function markReadFixture() {
+    let inTx = false;
+    const base = { runId: null, replyToMessageId: null, replyQuotes: null };
+    const findMany = vi.fn(async () => {
+      expect(inTx).toBe(false);
+      return [
+        {
+          ...base,
+          id: "m0",
+          seq: 0,
+          role: "user",
+          botId: null,
+          authorUserId: "u1",
+          blocks: [{ kind: "text", text: "hi" }],
+        },
+        {
+          ...base,
+          id: "m1",
+          seq: 1,
+          role: "bot",
+          botId: "b1",
+          authorUserId: null,
+          blocks: [{ kind: "text", text: "yo" }],
+        },
+      ];
+    });
+    let readRow = { unread: true, lastReadSeq: 0, woke: false };
+    const publishSpaceChange = vi.fn(async () => undefined);
+    const prisma = {
+      bot: { findFirst: vi.fn(async () => ({ id: "b1", thread: { id: "t1" }, computer: null })) },
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
+        inTx = true;
+        try {
+          return await cb({
+            $queryRaw: vi
+              .fn()
+              .mockResolvedValueOnce([{ nextMessageSeq: 2 }])
+              .mockResolvedValueOnce([readRow]),
+            threadRead: {
+              update: vi.fn(async () => {
+                readRow = { unread: false, lastReadSeq: 1, woke: false };
+              }),
+            },
+          });
+        } finally {
+          inTx = false;
+        }
+      }),
+      message: { findMany },
+    } as unknown as PrismaClient;
+    const client = createRouterClient(
+      createRouter({ prisma, events: { publishSpaceChange } } as unknown as RouterDeps),
+      { context: { actor } },
+    );
+    return {
+      client,
+      findMany,
+      publishSpaceChange,
+      resetUnread: () => {
+        readRow = { unread: true, lastReadSeq: 0, woke: false };
+      },
+    };
+  }
+
+  it("skips firstUnread lookup when includeFirstUnread is omitted, resolves it outside tx when requested, and degrades on error", async () => {
+    const { client, findMany, resetUnread } = markReadFixture();
+
+    // Without includeFirstUnread: no message scan, no firstUnreadMessageId key.
+    expect(await client.threads.markRead({ botId: "b1" })).toEqual({
+      ok: true,
+      unreadAfterSeq: 0,
+      unread: false,
+    });
+    expect(findMany).not.toHaveBeenCalled();
+
+    // With includeFirstUnread on an unread thread: scans outside lock tx.
+    resetUnread();
+    expect(await client.threads.markRead({ botId: "b1", includeFirstUnread: true })).toEqual({
+      ok: true,
+      unreadAfterSeq: 0,
+      unread: false,
+      firstUnreadMessageId: "m1",
+    });
+    expect(findMany).toHaveBeenCalled();
+
+    // Caught-up thread with includeFirstUnread: returns null without scanning messages.
+    findMany.mockClear();
+    expect(await client.threads.markRead({ botId: "b1", includeFirstUnread: true })).toEqual({
+      ok: true,
+      unreadAfterSeq: null,
+      unread: false,
+      firstUnreadMessageId: null,
+    });
+    expect(findMany).not.toHaveBeenCalled();
+
+    // Scan failure degrades to omitting firstUnreadMessageId.
+    resetUnread();
+    findMany.mockRejectedValueOnce(new Error("db error"));
+    expect(await client.threads.markRead({ botId: "b1", includeFirstUnread: true })).toEqual({
+      ok: true,
+      unreadAfterSeq: 0,
+      unread: false,
+    });
+  });
+
+  it("degrades cleanly to undefined when firstUnread lookup exceeds the 2s deadline", async () => {
+    const { client, findMany } = markReadFixture();
+    const stalled = deferred<never[]>();
+    findMany.mockImplementationOnce(() => stalled.promise);
+
+    await expect(
+      client.threads.markRead({ botId: "b1", includeFirstUnread: true }),
+    ).resolves.toEqual({
+      ok: true,
+      unreadAfterSeq: 0,
+      unread: false,
+    });
+    // Settling the stalled query after timeout causes no unhandled rejection.
+    stalled.reject(new Error("late db error"));
+    await Promise.resolve();
+  });
+});

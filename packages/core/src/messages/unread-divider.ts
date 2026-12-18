@@ -1,22 +1,95 @@
-import type { MessageAuthor } from "@rakazo/contracts";
+import type { MessageAuthor, MessageBlock } from "@rakazo/contracts";
 import { peerReceiptMarksUnread } from "@rakazo/contracts";
+import { isRetiredImportSetup, isToolActivityBlock } from "../runs/tool-activity.js";
+import { messageReaction } from "./message-reactions.js";
 import { messageUnreadFor } from "./message-replies.js";
+import { isDeliveryMessage, isPeerReceiptBlocks } from "./message-visibility.js";
 
-type DividerCandidate = {
+export type DividerCandidate = {
   id: string;
   role: string;
   seq?: number;
   author?: MessageAuthor;
-  blocks?: unknown;
+  blocks?: readonly MessageBlock[];
+  replyToMessageId?: string | null;
+  replyQuotes?: unknown;
 };
+
+type SubstantiveUnreadCandidate = {
+  role: string;
+  author?: MessageAuthor;
+  blocks: readonly MessageBlock[];
+  replyToMessageId?: string | null;
+  replyQuotes?: unknown;
+};
+
+/**
+ * Whether a stored message has at least one block (or reply quotes) rendered in the transcript.
+ * Delivery prompts, retired import setups, dismissed focus choices, and (unless enabled) tool
+ * activity blocks never render on their own.
+ */
+export function hasVisibleMessageContent(
+  message: { blocks: readonly MessageBlock[]; replyQuotes?: unknown },
+  showToolActivity = false,
+): boolean {
+  if (isDeliveryMessage(message.blocks)) return false;
+  if (Array.isArray(message.replyQuotes) && message.replyQuotes.length > 0) return true;
+  return message.blocks.some(
+    (block) =>
+      !isRetiredImportSetup(block) &&
+      !(block.kind === "choice" && block.answerId === "_dismissed") &&
+      (!isToolActivityBlock(block) || (showToolActivity && block.kind === "steps")),
+  );
+}
+
+/**
+ * Whether a message survives transcript filtering (excluding peer/background run pruning) as a
+ * visible row: includes own messages and peer receipt chips, excludes delivery prompts, reactions,
+ * and hidden-only tool/retired/dismissed blocks.
+ */
+export function isVisibleTranscriptMessage(
+  message: Pick<SubstantiveUnreadCandidate, "role" | "blocks" | "replyToMessageId" | "replyQuotes">,
+  showToolActivity = false,
+): boolean {
+  return (
+    hasVisibleMessageContent(message, showToolActivity) &&
+    !messageReaction({ ...message, blocks: [...message.blocks] })
+  );
+}
+
+/**
+ * Whether a message counts as a substantive visible unread message for `meId`.
+ * Shared between server `findFirstUnreadMessageId` and client `unreadDividerMessageId`.
+ */
+export function isUnreadSubstantiveMessage(
+  message: SubstantiveUnreadCandidate,
+  meId?: string,
+): boolean {
+  return (
+    isVisibleTranscriptMessage(message, false) &&
+    (!isPeerReceiptBlocks(message.blocks) || peerReceiptMarksUnread(message.blocks)) &&
+    messageUnreadFor(message, meId)
+  );
+}
+
+function isDividerUnreadCandidate(message: DividerCandidate, meId?: string): boolean {
+  if (message.seq === undefined || !messageUnreadFor(message, meId)) return false;
+  if (!message.blocks) return true;
+  return isUnreadSubstantiveMessage({ ...message, blocks: message.blocks }, meId);
+}
 
 /**
  * The message the "New" divider sits above: the first message after the seq the user had read
  * up to when the chat opened that is new to them, a bot's or another member's. Their own
  * messages never start it, and it never sits above the start of the chat, where there is
  * nothing read to divide from. `olderCursor` is the seq the loaded page starts at, hidden
- * messages included (null once nothing older is left). A receipt saved unread lets the
- * first loaded unread message start the divider even while earlier history is missing.
+ * messages included (null once nothing older is left).
+ *
+ * `knownFirstUnreadId` carries 3-state server knowledge:
+ * - `string`: authoritative first unread target (suppresses later receipts while off-page).
+ * - `null`: server confirmed no substantive unread message exists.
+ * - `undefined`: unqueried / older / timed-out server; falls back to `#8441` receipt detection.
+ *
  * `messages` are in reading order.
  */
 export function unreadDividerMessageId(
@@ -24,31 +97,37 @@ export function unreadDividerMessageId(
   readUpToSeq: number | null,
   olderCursor: number | null,
   meId?: string,
+  knownFirstUnreadId?: string | null,
 ): string | null {
-  if (readUpToSeq === null) return null;
+  if (readUpToSeq === null || knownFirstUnreadId === null) return null;
+  let index = -1;
   const missingReadPosition = olderCursor !== null && olderCursor > readUpToSeq + 1;
-  if (
-    missingReadPosition &&
-    !messages.some(
+  const firstUnreadCandidate = (message: DividerCandidate) =>
+    isDividerUnreadCandidate(message, meId) && message.seq! > readUpToSeq;
+  if (typeof knownFirstUnreadId === "string") {
+    index = messages.findIndex(
+      (message) => message.id === knownFirstUnreadId && firstUnreadCandidate(message),
+    );
+    if (index === -1 && !missingReadPosition) index = messages.findIndex(firstUnreadCandidate);
+  } else if (!missingReadPosition) {
+    index = messages.findIndex(firstUnreadCandidate);
+  } else if (
+    messages.some(
       (message) =>
         message.seq !== undefined &&
         message.seq > readUpToSeq &&
         peerReceiptMarksUnread(message.blocks),
     )
-  )
-    return null;
-  const index = messages.findIndex((message) => {
-    if (message.seq === undefined || message.seq <= readUpToSeq) return false;
-    if (
-      missingReadPosition &&
-      Array.isArray(message.blocks) &&
-      message.blocks.some((block) => block?.kind === "bot_message_sent")
-    ) {
-      return peerReceiptMarksUnread(message.blocks);
-    }
-    return messageUnreadFor(message, meId);
-  });
-  if (index === -1 || (index === 0 && olderCursor === null)) return null;
+  ) {
+    index = messages.findIndex(firstUnreadCandidate);
+  }
+  if (index === -1) return null;
+  if (olderCursor === null) {
+    const hasEarlierVisible = messages
+      .slice(0, index)
+      .some((c) => !c.blocks || isVisibleTranscriptMessage({ ...c, blocks: c.blocks }, false));
+    if (!hasEarlierVisible) return null;
+  }
   return messages[index]?.id ?? null;
 }
 
@@ -112,12 +191,18 @@ function waitAtMost(previous: Promise<void>, ms: number): Promise<void> {
   });
 }
 
-/** What the open chat's "New" divider follows: the first markRead answer of the visit. */
-export type ReadBoundary = { visit: number; seq: number | null };
+/** What the open chat's "New" divider follows: the earliest markRead answer of the visit. */
+export type ReadBoundary = {
+  visit: number;
+  seq: number | null;
+  firstUnreadMessageId?: string | null;
+  order?: number;
+};
 
 /**
- * Keeps the first markRead answer of the open visit. An answer that started in an earlier
- * visit, such as a chat the user has since left, is dropped.
+ * Keeps the earliest markRead answer of the open visit (lowest `order`, or first arrival when
+ * omitted). An answer from an earlier visit is dropped, and an explicit clear (`order: 0`) wins
+ * over any later arrival for the same visit.
  */
 export function settleReadBoundary(
   current: ReadBoundary | null,
@@ -125,7 +210,110 @@ export function settleReadBoundary(
   answer: ReadBoundary,
 ): ReadBoundary | null {
   if (answer.visit !== openVisit) return current;
-  return current?.visit === openVisit ? current : answer;
+  if (current?.visit !== openVisit) return answer;
+  return (answer.order ?? 0) < (current.order ?? 0) ? answer : current;
+}
+
+type UnreadJumpPillInput = {
+  readBoundary: ReadBoundary | null;
+  visibleMessages: readonly DividerCandidate[];
+  olderCursor: number | null;
+  dividerVisibleInViewport: boolean;
+  viewingJumpedWindow: boolean;
+  dismissed: boolean;
+  meId?: string;
+};
+
+export type UnreadJumpPillState = {
+  visible: boolean;
+  mode: "in-page" | "cross-page";
+  targetMessageId: string | null;
+};
+
+export const HIDDEN_UNREAD_JUMP_PILL: UnreadJumpPillState = {
+  visible: false,
+  mode: "in-page",
+  targetMessageId: null,
+};
+
+/** Follows chained fold maps (`child_bot` mentions, page cards, peer exchanges) to a rendered row id. */
+export function resolveFoldedMessageId(
+  id: string | null | undefined,
+  ...maps: readonly (ReadonlyMap<string, string> | undefined)[]
+): string | null {
+  if (!id) return null;
+  let current = id;
+  for (const map of maps) {
+    if (map) current = map.get(current) ?? current;
+  }
+  return current;
+}
+
+/** Returns `boundary` with `firstUnreadMessageId` resolved through client fold maps. */
+export function withResolvedFirstUnread(
+  boundary: ReadBoundary | null,
+  ...maps: readonly (ReadonlyMap<string, string> | undefined)[]
+): ReadBoundary | null {
+  const raw = boundary?.firstUnreadMessageId;
+  if (!boundary || raw == null) return boundary;
+  const resolved = resolveFoldedMessageId(raw, ...maps);
+  return resolved === raw ? boundary : { ...boundary, firstUnreadMessageId: resolved };
+}
+
+/**
+ * Resolves the top "jump to new messages" pill for the open visit: either in-page (when the
+ * divider is already loaded above the viewport), cross-page (when unloaded older history holds
+ * the server-located `firstUnreadMessageId`), or hidden. Older servers omit `firstUnreadMessageId`,
+ * gracefully falling back to in-page `"New messages"` without extra probing.
+ */
+export function resolveUnreadJumpPill({
+  readBoundary,
+  visibleMessages,
+  olderCursor,
+  dividerVisibleInViewport,
+  viewingJumpedWindow,
+  dismissed,
+  meId,
+}: UnreadJumpPillInput): UnreadJumpPillState {
+  if (
+    readBoundary?.seq == null ||
+    dismissed ||
+    viewingJumpedWindow ||
+    readBoundary.firstUnreadMessageId === null
+  ) {
+    return HIDDEN_UNREAD_JUMP_PILL;
+  }
+
+  const dividerId = unreadDividerMessageId(
+    visibleMessages,
+    readBoundary.seq,
+    olderCursor,
+    meId,
+    readBoundary.firstUnreadMessageId,
+  );
+  if (dividerId !== null) {
+    if (dividerVisibleInViewport) return HIDDEN_UNREAD_JUMP_PILL;
+    return {
+      visible: true,
+      mode: "in-page",
+      targetMessageId: dividerId,
+    };
+  }
+
+  if (
+    olderCursor !== null &&
+    olderCursor > readBoundary.seq + 1 &&
+    typeof readBoundary.firstUnreadMessageId === "string" &&
+    readBoundary.firstUnreadMessageId.length > 0
+  ) {
+    return {
+      visible: true,
+      mode: "cross-page",
+      targetMessageId: readBoundary.firstUnreadMessageId,
+    };
+  }
+
+  return HIDDEN_UNREAD_JUMP_PILL;
 }
 
 /**

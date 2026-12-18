@@ -7,10 +7,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useChatRead } from "./use-chat-read";
 
+type MarkReadAnswer = {
+  unreadAfterSeq: number | null;
+  unread?: boolean;
+  firstUnreadMessageId?: string | null;
+};
+
 type Request = {
   kind: "markRead" | "markUnread";
-  input: { botId?: string; groupId?: string; messageId?: string; displayedSeq?: number };
-  resolve: (unread?: boolean) => void;
+  input: {
+    botId?: string;
+    groupId?: string;
+    messageId?: string;
+    displayedSeq?: number;
+    includeFirstUnread?: boolean;
+  };
+  resolve: (value?: boolean | MarkReadAnswer) => void;
   reject: (error: Error) => void;
 };
 
@@ -33,8 +45,13 @@ function request(kind: Request["kind"]) {
       requests.push({
         kind,
         input,
-        resolve: (unread = false) =>
-          resolve(kind === "markRead" ? { unreadAfterSeq: 5, unread } : {}),
+        resolve: (value = false) => {
+          if (kind !== "markRead") {
+            resolve({});
+            return;
+          }
+          resolve(typeof value === "boolean" ? { unreadAfterSeq: 5, unread: value } : value);
+        },
         reject,
       });
     });
@@ -90,9 +107,9 @@ async function open(chat: Chat) {
   await flush();
 }
 
-async function settle(index: number) {
+async function settle(index: number, value?: boolean | MarkReadAnswer) {
   await flush();
-  requests[index]!.resolve();
+  requests[index]!.resolve(value);
   await flush();
 }
 
@@ -292,5 +309,177 @@ describe("useChatRead Mark as Unread", () => {
     await open({ group: groupG, seq: 11 });
     await flush();
     expect(sent()).toHaveLength(2);
+  });
+});
+
+describe("useChatRead readBoundary and includeFirstUnread", () => {
+  it("sends includeFirstUnread only on the first open-visit read and omits it on follow-up and manual reads", async () => {
+    await open({ active: botA, seq: 7 });
+    expect(requests[0]?.input).toEqual({
+      botId: "bot-a",
+      displayedSeq: 7,
+      includeFirstUnread: true,
+    });
+    await settle(0, { unreadAfterSeq: 5, unread: true, firstUnreadMessageId: "m6" });
+    expect(latest.read.readBoundary).toEqual({
+      visit: 1,
+      seq: 5,
+      order: 1,
+      firstUnreadMessageId: "m6",
+    });
+
+    await open({ active: botA, seq: 42 });
+    expect(requests[1]?.input).toEqual({ botId: "bot-a", displayedSeq: 42 });
+    await settle(1, { unreadAfterSeq: 7, unread: false });
+    expect(latest.read.readBoundary).toEqual({
+      visit: 1,
+      seq: 5,
+      order: 1,
+      firstUnreadMessageId: "m6",
+    });
+
+    await focus();
+    expect(requests[2]?.input).toEqual({ botId: "bot-a", displayedSeq: 42 });
+    await settle(2, { unreadAfterSeq: null, unread: false });
+
+    const manualBot = latest.read.markBotRead("bot-a");
+    await flush();
+    expect(requests[3]?.input).toEqual({ botId: "bot-a" });
+    await settle(3, { unreadAfterSeq: null, unread: false });
+    await act(() => manualBot);
+
+    act(() => latest.read.toggleGroupUnread("group-g", false));
+    await flush();
+    expect(requests[4]?.input).toEqual({ groupId: "group-g" });
+    await settle(4, { unreadAfterSeq: null, unread: false });
+  });
+
+  it("retries includeFirstUnread after an initial read fails before any boundary settles", async () => {
+    await open({ active: botA, seq: 10 });
+    expect(requests[0]?.input.includeFirstUnread).toBe(true);
+    requests[0]!.reject(new Error("offline"));
+    await flush();
+    expect(latest.read.readBoundary).toBeNull();
+
+    await focus();
+    expect(requests[1]?.input.includeFirstUnread).toBe(true);
+    await settle(1, { unreadAfterSeq: 5, unread: false, firstUnreadMessageId: "m6" });
+    expect(latest.read.readBoundary).toEqual({
+      visit: 1,
+      seq: 5,
+      order: 2,
+      firstUnreadMessageId: "m6",
+    });
+
+    await focus();
+    expect(requests[2]?.input.includeFirstUnread).toBeUndefined();
+    await settle(2, { unreadAfterSeq: null, unread: false });
+  });
+
+  it("preserves the first read boundary when a later displayedSeq read settles out of order", async () => {
+    vi.useFakeTimers();
+    try {
+      await open({ active: botA, seq: 7 });
+      expect(requests[0]?.input).toEqual({
+        botId: "bot-a",
+        displayedSeq: 7,
+        includeFirstUnread: true,
+      });
+
+      await open({ active: botA, seq: 42 });
+      expect(requests).toHaveLength(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.input).toEqual({ botId: "bot-a", displayedSeq: 42 });
+
+      // Request 2 answers first; request 1 (earlier order) answers later and wins.
+      await settle(1, { unreadAfterSeq: 12, unread: false });
+      expect(latest.read.readBoundary).toEqual({ visit: 1, seq: 12, order: 2 });
+
+      await settle(0, { unreadAfterSeq: 5, unread: true, firstUnreadMessageId: "m6" });
+      expect(latest.read.readBoundary).toEqual({
+        visit: 1,
+        seq: 5,
+        order: 1,
+        firstUnreadMessageId: "m6",
+      });
+      expect(latest.bots.find((bot) => bot.id === "bot-a")?.unread).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([{ active: botA }, { group: groupG }])(
+    "keeps sidebar unread at the highest settled order when a delayed >10s order-1 read arrives late (M6)",
+    async (chat) => {
+      vi.useFakeTimers();
+      try {
+        await open({ ...chat, seq: 7 });
+        await open({ ...chat, seq: 42 });
+        expect(requests).toHaveLength(1);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(10_000);
+        });
+        expect(requests).toHaveLength(2);
+
+        // Order-2 settles first and marks the chat read in the sidebar.
+        await settle(1, { unreadAfterSeq: 12, unread: false });
+        expect(("group" in chat ? latest.groups : latest.bots)[0]?.unread).toBe(false);
+
+        // Delayed order-1 arrives with unread: true — updates readBoundary to earliest frontier
+        // without flipping sidebar unread back to true.
+        await settle(0, { unreadAfterSeq: 5, unread: true, firstUnreadMessageId: "m6" });
+        expect(latest.read.readBoundary).toEqual({
+          visit: 1,
+          seq: 5,
+          order: 1,
+          firstUnreadMessageId: "m6",
+        });
+        expect(("group" in chat ? latest.groups : latest.bots)[0]?.unread).toBe(false);
+
+        // Explicit clear (order: 0) still clears the read boundary afterwards.
+        act(() => latest.read.clearReadBoundary());
+        expect(latest.read.readBoundary).toEqual({
+          visit: 1,
+          seq: null,
+          firstUnreadMessageId: null,
+          order: 0,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("blocks a late in-flight read from resurrecting a cleared boundary and drops stale visits", async () => {
+    await open({ active: botA, seq: 10 });
+    act(() => latest.read.clearReadBoundary());
+    expect(latest.read.readBoundary).toEqual({
+      visit: 1,
+      seq: null,
+      firstUnreadMessageId: null,
+      order: 0,
+    });
+    await settle(0, { unreadAfterSeq: 5, unread: false, firstUnreadMessageId: "m6" });
+    expect(latest.read.readBoundary).toEqual({
+      visit: 1,
+      seq: null,
+      firstUnreadMessageId: null,
+      order: 0,
+    });
+
+    await open({ active: botB, seq: 10 });
+    await open({ group: groupG, seq: 10 });
+    await settle(1, { unreadAfterSeq: 4, unread: false, firstUnreadMessageId: "b5" });
+    expect(latest.read.readBoundary).toBeNull();
+    await settle(2, { unreadAfterSeq: 20, unread: false, firstUnreadMessageId: "g21" });
+    expect(latest.read.readBoundary).toEqual({
+      visit: 3,
+      seq: 20,
+      order: 1,
+      firstUnreadMessageId: "g21",
+    });
   });
 });

@@ -59,13 +59,31 @@ export function useThreadRead({
     focused,
   });
   const [readBoundary, setReadBoundary] = useState<ReadBoundary | null>(null);
+  const readBoundaryRef = useRef<ReadBoundary | null>(null);
+  const visitReadOrder = useRef(0);
+  const readRequestGen = useRef(0);
+  const firstUnreadRequestedVisit = useRef<number | null>(null);
   const threadKey = groupId ?? botId;
   if (readVisit.current.target !== threadKey || (focused && !readVisit.current.focused)) {
     readVisit.current = { target: threadKey, visit: readVisit.current.visit + 1, focused };
     readVisibleTarget.current = null;
     readAckedSeq.current = undefined;
+    visitReadOrder.current = 0;
   }
   readVisit.current.focused = focused;
+
+  const clearReadBoundary = useCallback(() => {
+    const visit = readVisit.current.visit;
+    const cleared: ReadBoundary = {
+      visit,
+      seq: null,
+      firstUnreadMessageId: null,
+      order: 0,
+    };
+    firstUnreadRequestedVisit.current = visit;
+    readBoundaryRef.current = cleared;
+    setReadBoundary(cleared);
+  }, []);
 
   // After "Mark as unread" on a message, the chat stays unread for the rest of this visit. The
   // hold names the visit, so returning to the chat (a new visit) reads it again.
@@ -130,6 +148,23 @@ export function useThreadRead({
     readVisibleTarget.current = target;
     readAckedSeq.current = cap;
     const visit = readVisit.current.visit;
+    const order = ++visitReadOrder.current;
+    const requestGen = ++readRequestGen.current;
+    let askedFirstUnread = false;
+    const releaseFirstUnreadClaim = () => {
+      if (
+        askedFirstUnread &&
+        firstUnreadRequestedVisit.current === visit &&
+        readBoundaryRef.current?.visit !== visit
+      ) {
+        firstUnreadRequestedVisit.current = null;
+      }
+    };
+    const clearAckTracking = () => {
+      if (readVisit.current.visit !== visit || readRequestGen.current !== requestGen) return;
+      if (readVisibleTarget.current === target) readVisibleTarget.current = null;
+      if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
+    };
     if (activeThreadId.current) {
       void dismissThreadNotifications({ threadId: activeThreadId.current }).catch(() => undefined);
     }
@@ -140,38 +175,64 @@ export function useThreadRead({
     void writeInboxRead(
       unreadOverrideKey(groupId ? "group" : "bot", target),
       hasNewerMessages ? undefined : false,
-      () =>
-        current() &&
-        heldUnread.current !== visit &&
-        (cap !== undefined ||
-          (readVisit.current.visit === visit &&
-            AppState.currentState === "active" &&
-            navigation.isFocused()))
-          ? rpc("threads/markRead", {
-              ...(groupId ? { groupId } : { botId: botId! }),
-              ...(cap !== undefined ? { displayedSeq: cap } : {}),
-            })
-          : Promise.resolve(null),
+      async () => {
+        const canSend =
+          current() &&
+          heldUnread.current !== visit &&
+          (cap !== undefined ||
+            (readVisit.current.visit === visit &&
+              AppState.currentState === "active" &&
+              navigation.isFocused()));
+        if (!canSend) return null;
+        const includeFirstUnread =
+          firstUnreadRequestedVisit.current !== visit && readBoundaryRef.current?.visit !== visit;
+        if (includeFirstUnread) {
+          askedFirstUnread = true;
+          firstUnreadRequestedVisit.current = visit;
+        }
+        try {
+          const answer = await rpc("threads/markRead", {
+            ...(groupId ? { groupId } : { botId: botId! }),
+            ...(cap !== undefined ? { displayedSeq: cap } : {}),
+            ...(includeFirstUnread ? { includeFirstUnread: true } : {}),
+          });
+          if (!answer) releaseFirstUnreadClaim();
+          return answer;
+        } catch (error) {
+          releaseFirstUnreadClaim();
+          throw error;
+        }
+      },
       (answer) => (current() ? answer?.unread : undefined),
     )
       .then((answer) => {
         if (!answer) {
-          if (readVisibleTarget.current === target) readVisibleTarget.current = null;
-          if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
+          clearAckTracking();
+          releaseFirstUnreadClaim();
           return;
         }
         if (!current()) return;
         if (readVisit.current.visit !== visit || !navigation.isFocused()) notifyInboxChanged();
+        const nextBoundary: ReadBoundary = {
+          visit,
+          seq: answer.unreadAfterSeq ?? null,
+          order,
+          ...(answer.firstUnreadMessageId !== undefined
+            ? { firstUnreadMessageId: answer.firstUnreadMessageId }
+            : {}),
+        };
+        readBoundaryRef.current = settleReadBoundary(
+          readBoundaryRef.current,
+          readVisit.current.visit,
+          nextBoundary,
+        );
         setReadBoundary((current) =>
-          settleReadBoundary(current, readVisit.current.visit, {
-            visit,
-            seq: answer.unreadAfterSeq ?? null,
-          }),
+          settleReadBoundary(current, readVisit.current.visit, nextBoundary),
         );
       })
       .catch(() => {
-        if (readVisibleTarget.current === target) readVisibleTarget.current = null;
-        if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
+        clearAckTracking();
+        releaseFirstUnreadClaim();
       });
   }, [botId, groupId, hasNewerMessages, navigation, readOnly]);
 
@@ -190,6 +251,7 @@ export function useThreadRead({
     readVisibleTarget,
     readBoundary,
     setReadBoundary,
+    clearReadBoundary,
     markedUnreadMessageId,
     markUnreadFrom,
     markReadIfVisible,

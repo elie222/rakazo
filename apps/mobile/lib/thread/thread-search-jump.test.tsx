@@ -45,7 +45,7 @@ function mountJumpProbe(
         method === "threads/get" ? structuredClone(latest) : page)) as never,
   );
   const probe = {
-    jump: undefined as unknown as (target: JumpTarget) => Promise<void>,
+    jump: undefined as unknown as (target: JumpTarget) => Promise<boolean>,
     snapshot: null as MobileSnapshot | null,
     showingSaved: false,
     pinned: null as PinnedThreadWindow | null,
@@ -151,7 +151,11 @@ describe("mobile search jump", () => {
       try {
         expect(container.querySelector('[data-list="live"]')).not.toBeNull();
         for (const seq of [1, 2]) {
-          await act(() => probe.jump({ [targetKey]: "target-1", messageId: `message-${seq}` }));
+          let landed = false;
+          await act(async () => {
+            landed = await probe.jump({ [targetKey]: "target-1", messageId: `message-${seq}` });
+          });
+          expect(landed).toBe(true);
           expect(probe.snapshot).toBe(latest);
           expect(container.querySelector('[data-list="pinned"]')?.getAttribute("data-target")).toBe(
             `message-${seq}`,
@@ -178,7 +182,11 @@ describe("mobile search jump", () => {
       const page = { threadId: latest.threadId, olderCursor: null, messages: latest.messages };
       const { probe, container, unmount } = mountJumpProbe(latest, page, targetKey);
       try {
-        await act(() => probe.jump({ [targetKey]: "target-1", messageId: "deleted" }));
+        let landed = true;
+        await act(async () => {
+          landed = await probe.jump({ [targetKey]: "target-1", messageId: "deleted" });
+        });
+        expect(landed).toBe(false);
         expect(probe.snapshot).toEqual(latest);
         expect(probe.anchor.holds()).toBe(false);
         expect(container.querySelector('[data-list="live"]')).not.toBeNull();

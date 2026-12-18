@@ -1,8 +1,8 @@
 import type { ThreadItem } from "@rakazo/core";
 import { threadWindowMessages } from "@rakazo/core";
 import type { ReactElement, ReactNode } from "react";
-import { useMemo } from "react";
-import type { ListRenderItem } from "react-native";
+import { useMemo, useRef } from "react";
+import type { ListRenderItem, ListViewToken } from "react-native";
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -14,6 +14,8 @@ import {
   threadMediaViewport,
 } from "../../lib/thread/scroll/thread-media-viewport";
 import type { useThreadPaging } from "../../lib/thread/thread-paging";
+import type { ListViewabilityConfig } from "../../lib/thread/thread-unread-jump";
+import { threadItemKey } from "../../lib/thread/thread-unread-jump";
 import { JumpToLatestButton } from "./thread-list-controls";
 import { ThreadScrollSurface } from "./thread-scroll-surface";
 
@@ -24,9 +26,7 @@ const styles = StyleSheet.create({
 });
 const messageListPosition = { minIndexForVisible: 0 };
 const liveMessageListPosition = { ...messageListPosition, autoscrollToTopThreshold: 80 };
-function threadItemKey(item: ThreadItem<MobileMessage>) {
-  return item.kind === "voiceChat" ? item.key : item.message.id;
-}
+const fallbackViewabilityConfig: ListViewabilityConfig = { itemVisiblePercentThreshold: 1 };
 
 /**
  * The chat's messages: the inverted live list, or the pinned page a search jump opened, with the
@@ -50,6 +50,9 @@ export function ThreadMessageList({
   workingFooter,
   loadingNewer,
   showLatest,
+  unreadJumpPill,
+  viewabilityConfig,
+  onViewableItemsChanged,
 }: {
   scroll: ThreadListScroll;
   pinnedListHandlers: ReturnType<typeof useThreadPaging>["pinnedListHandlers"];
@@ -73,6 +76,9 @@ export function ThreadMessageList({
   workingFooter: ReactNode;
   loadingNewer: boolean;
   showLatest: () => void;
+  unreadJumpPill?: ReactNode;
+  viewabilityConfig?: ListViewabilityConfig;
+  onViewableItemsChanged?: (info: { viewableItems: ListViewToken[] }) => void;
 }) {
   const tokens = mobileTokens();
   const { showPinnedPage, pinnedTarget, pinnedNewerCursor, behavior, state } = scroll;
@@ -81,6 +87,12 @@ export function ThreadMessageList({
     ? `${pinnedTarget.messageId}:${pinnedTarget.jumpId ?? 0}`
     : (jumpTarget ?? threadKey);
   const { helperViewport } = scroll;
+  const onViewableItemsChangedRef = useRef(onViewableItemsChanged);
+  onViewableItemsChangedRef.current = onViewableItemsChanged;
+  const stableViewabilityConfig = useRef(viewabilityConfig ?? fallbackViewabilityConfig).current;
+  const stableOnViewableItemsChanged = useRef((info: { viewableItems: ListViewToken[] }) => {
+    onViewableItemsChangedRef.current?.(info);
+  }).current;
   const mediaViewport = useMemo(
     () => threadMediaViewport(() => helperViewport.current),
     [helperViewport],
@@ -184,6 +196,8 @@ export function ThreadMessageList({
                 </View>
               }
               renderItem={renderItem}
+              viewabilityConfig={stableViewabilityConfig}
+              onViewableItemsChanged={stableOnViewableItemsChanged}
               // A screenful of the newest messages draws first and the rest follow in small
               // batches, so opening a chat neither waits on rows off screen nor stalls behind them.
               initialNumToRender={6}
@@ -195,6 +209,7 @@ export function ThreadMessageList({
           </ThreadScrollSurface>
         )}
       </ThreadMediaViewportContext>
+      {unreadJumpPill}
       {showPinnedPage || state.detached ? (
         <JumpToLatestButton
           bottomInset={bottomInset}

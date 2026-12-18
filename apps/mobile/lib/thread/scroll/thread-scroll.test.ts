@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   isOwnThreadMessage,
+  LiveIndexScrollController,
   latestArrivalMessage,
   latestThreadRowKey,
   ThreadScrollBehavior,
@@ -653,4 +654,193 @@ it("marks a receipt joining the last exchange unread while folded replies stay h
   });
   expect(arrive()).toBeNull();
   expect(behavior.state()).toEqual({ detached: true, unread: true });
+});
+
+it("stays detached after a programmatic jump scroll until returning to latest", () => {
+  const behavior = createScrollBehavior();
+  behavior.onLayout(600);
+  behavior.onContentSizeChanged(2000);
+  expect(behavior.onContentChanged(false, latestThreadRowKey("m1"))).toBe("jump");
+
+  expect(behavior.beginProgrammaticJump()).toEqual({ detached: true, unread: false });
+  // List/header layout and initialNumToRender content-size updates cannot snap back during jump.
+  expect(behavior.onLayout()).toBeNull();
+  expect(behavior.onContentSizeChanged(400)).toEqual({ detached: true, unread: false });
+  expect(behavior.onProgrammaticScrollTo(420)).toEqual({ detached: true, unread: false });
+  expect(behavior.onContentChanged(false, latestThreadRowKey("m2"))).toBeNull();
+  behavior.endProgrammaticJump();
+  behavior.onContentSizeChanged(2000);
+  expect(behavior.onUserScroll(420)).toEqual({ detached: true, unread: true });
+
+  expect(behavior.jumpToLatest()).toBe("smooth");
+  expect(behavior.state()).toEqual({ detached: false, unread: false });
+});
+
+describe("LiveIndexScrollController", () => {
+  function setupController() {
+    const behavior = createScrollBehavior();
+    behavior.onLayout(600);
+    behavior.onContentSizeChanged(2000);
+    let offset = 0;
+    let state = behavior.state();
+    let nextFrameId = 1;
+    const frames = new Map<number, () => void>();
+    const highlights: string[] = [];
+    const indexCalls: number[] = [];
+    const offsetCalls: number[] = [];
+    let resets = 0;
+    let idleSchedules = 0;
+    const controller = new LiveIndexScrollController({
+      behavior,
+      getOffset: () => offset,
+      setOffset: (next) => {
+        offset = next;
+      },
+      publish: (next) => {
+        state = next;
+      },
+      onHighlight: (id) => highlights.push(id),
+      resetIdle: () => {
+        resets += 1;
+      },
+      scheduleIdle: () => {
+        idleSchedules += 1;
+      },
+      scrollToIndex: (index) => indexCalls.push(index),
+      scrollToOffset: (next) => offsetCalls.push(next),
+      requestFrame: (cb) => {
+        const id = nextFrameId++;
+        frames.set(id, cb);
+        return id;
+      },
+      cancelFrame: (id) => {
+        frames.delete(id);
+      },
+    });
+    return {
+      behavior,
+      controller,
+      frames,
+      highlights,
+      indexCalls,
+      offsetCalls,
+      getOffset: () => offset,
+      setOffset: (next: number) => {
+        offset = next;
+      },
+      getState: () => state,
+      getResets: () => resets,
+      getIdleSchedules: () => idleSchedules,
+      flushFrame: () => {
+        const entry = frames.entries().next().value as [number, () => void] | undefined;
+        if (!entry) return false;
+        frames.delete(entry[0]);
+        entry[1]();
+        return true;
+      },
+    };
+  }
+
+  it("re-resolves shifted indices, resists layout snap-back, protects pending RAF, and syncs on cancel(true)", () => {
+    const h = setupController();
+    let ids = ["m3", "m2", "m1"];
+
+    // Missing target is a no-op.
+    h.controller.scrollTo("missing", () => ids.indexOf("missing"));
+    expect(h.indexCalls).toEqual([]);
+    expect(h.behavior.isProgrammaticJumpActive()).toBe(false);
+
+    h.controller.scrollTo("m1", () => ids.indexOf("m1"));
+    expect(h.indexCalls).toEqual([2]);
+    expect(h.highlights).toEqual(["m1"]);
+    expect(h.getResets()).toBe(1);
+    expect(h.getIdleSchedules()).toBe(1);
+    expect(h.getState().detached).toBe(true);
+    expect(h.behavior.onLayout()).toBeNull();
+
+    // New row inserted at head shifts m1 from 2 -> 3 before retry.
+    ids = ["m4", "m3", "m2", "m1"];
+    h.controller.onScrollToIndexFailed(100);
+    expect(h.offsetCalls).toEqual([300]);
+    expect(h.getOffset()).toBe(300);
+    expect(h.frames.size).toBe(1);
+
+    // Idle timeout while a retry frame is queued must not end the programmatic jump.
+    h.controller.finishIfIdle();
+    expect(h.behavior.isProgrammaticJumpActive()).toBe(true);
+
+    // Another shift before RAF fires is resolved freshly inside the frame callback.
+    ids = ["m5", "m4", "m3", "m2", "m1"];
+    expect(h.flushFrame()).toBe(true);
+    expect(h.indexCalls).toEqual([2, 4]);
+    expect(h.behavior.isProgrammaticJumpActive()).toBe(true);
+
+    // Once no RAF is pending, finishIfIdle completes the jump and keeps detached state at offset 300.
+    h.controller.finishIfIdle();
+    expect(h.behavior.isProgrammaticJumpActive()).toBe(false);
+    expect(h.getState().detached).toBe(true);
+
+    // Target disappearing during failure clears pending RAF and ends the jump.
+    h.controller.scrollTo("m1", () => ids.indexOf("m1"));
+    h.controller.onScrollToIndexFailed(100);
+    expect(h.frames.size).toBe(1);
+    ids = [];
+    h.controller.onScrollToIndexFailed(100);
+    expect(h.behavior.isProgrammaticJumpActive()).toBe(false);
+    expect(h.frames.size).toBe(0);
+
+    // cancel(true) syncs detached state to the current offset (0 -> attached) and drops queued RAF.
+    ids = ["m2", "m1"];
+    h.controller.scrollTo("m1", () => ids.indexOf("m1"));
+    h.controller.onScrollToIndexFailed(100);
+    h.setOffset(0);
+    h.controller.cancel(true);
+    expect([h.getState().detached, h.behavior.isProgrammaticJumpActive(), h.frames.size]).toEqual([
+      false,
+      false,
+      0,
+    ]);
+  });
+
+  it("caps retries at 5 attempts, cancels when target vanishes before RAF, and ignores stale frames", () => {
+    const h = setupController();
+    let ids = ["m3", "m2", "m1"];
+
+    h.controller.scrollTo("m1", () => ids.indexOf("m1"));
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      h.controller.onScrollToIndexFailed(100);
+      expect(h.offsetCalls).toHaveLength(attempt);
+      expect(h.behavior.isProgrammaticJumpActive()).toBe(true);
+      expect(h.flushFrame()).toBe(true);
+    }
+    expect(h.indexCalls).toHaveLength(6);
+
+    // 6th failure exceeds the 5-attempt cap and cancels with offset sync.
+    h.setOffset(0);
+    h.controller.onScrollToIndexFailed(100);
+    expect(h.offsetCalls).toHaveLength(5);
+    expect(h.frames.size).toBe(0);
+    expect(h.behavior.isProgrammaticJumpActive()).toBe(false);
+    expect(h.getState().detached).toBe(false);
+
+    // Target vanishes between failure and RAF callback.
+    h.controller.scrollTo("m1", () => ids.indexOf("m1"));
+    h.controller.onScrollToIndexFailed(100);
+    ids = [];
+    h.setOffset(0);
+    expect(h.flushFrame()).toBe(true);
+    expect(h.behavior.isProgrammaticJumpActive()).toBe(false);
+    expect(h.getState().detached).toBe(false);
+
+    // Starting a new jump cancels the earlier frame and rejects an out-of-band stale callback.
+    ids = ["m3", "m2", "m1"];
+    h.controller.scrollTo("m1", () => ids.indexOf("m1"));
+    h.controller.onScrollToIndexFailed(100);
+    const staleFrame = [...h.frames.values()][0]!;
+    h.controller.scrollTo("m2", () => ids.indexOf("m2"));
+    expect(h.frames.size).toBe(0);
+    const callsBeforeStale = h.indexCalls.length;
+    staleFrame();
+    expect(h.indexCalls).toHaveLength(callsBeforeStale);
+  });
 });
