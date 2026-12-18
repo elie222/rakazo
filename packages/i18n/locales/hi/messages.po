@@ -18198,6 +18198,7 @@ msgstr "संदेश से पिन हटाएं"
 msgid "Unpriced calls: {unpriced}"
 msgstr "बिना मूल्य वाली कॉल: {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "अपठित"

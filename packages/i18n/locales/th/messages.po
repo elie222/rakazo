@@ -18192,6 +18192,7 @@ msgstr "ยกเลิกการปักหมุดข้อความ"
 msgid "Unpriced calls: {unpriced}"
 msgstr "การเรียกใช้ที่ไม่มีราคา: {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "ยังไม่ได้อ่าน"
