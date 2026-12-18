@@ -76,9 +76,6 @@ function syncInput({
     searchParamsRef: ref(new URLSearchParams()),
     refreshBots,
     notifyBrowserForEvent: vi.fn(),
-    markBotReadIfVisible: vi.fn(),
-    markGroupReadOnReply: vi.fn(),
-    meId: "user-1",
   } as unknown as Parameters<typeof useThreadSync>[0];
 }
 
