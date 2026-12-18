@@ -44,6 +44,10 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
   --filter="@rakazo/api..." --filter="@rakazo/worker..." \
   --filter="@rakazo/web..." --filter="@rakazo/sandbox-supervisor..."
 
+# Production peers pull in TypeScript 7. Keep its declarations, but leave the Go-based
+# compiler and its embedded standard library out of the runtime on both architectures.
+RUN find node_modules -path '*/@typescript/typescript-linux-*/lib/tsc' -type f -delete
+
 FROM manifests AS build
 # Only what the image runs (api, worker, web, supervisor) and the root build tools, with
 # native binaries for this image's platform alone. Mobile, desktop and the marketing site
