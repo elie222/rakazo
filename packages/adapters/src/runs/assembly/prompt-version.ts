@@ -24,6 +24,7 @@ import {
   persistentComputerInstruction,
   runIdentityInstruction,
   userTurnInstructions,
+  VOICE_CALL_RESULT_INSTRUCTION,
   voiceCallInstruction,
 } from "./run-instructions.prompt.js";
 import { GROUP_UNADDRESSED_REPLY_GUIDANCE, runReplyGuidance } from "./run-replies.prompt.js";
@@ -78,7 +79,10 @@ export function promptVersionParts() {
       messagingChannelPrivacyBlock(),
       nonOwnerChatPrivacyBlock(),
     ],
-    voiceCall: toolSets.map((disabled) => voiceCallInstruction(disabled)),
+    voiceCall: [
+      ...toolSets.map((disabled) => voiceCallInstruction(disabled, true)),
+      VOICE_CALL_RESULT_INSTRUCTION,
+    ],
     identity: ["user", "created"].map((trigger) => runIdentityInstruction(bot, trigger)),
     email: botEmailInstruction("bot@example.com", { read: true, send: true, delete: true }),
     groupReply: GROUP_UNADDRESSED_REPLY_GUIDANCE,
@@ -112,8 +116,6 @@ export function promptVersionParts() {
             botInstructions: "",
             groupContext: undefined,
             messagingContext: undefined,
-            redactedMemoryContext: undefined,
-            redactedScratchpadContext: undefined,
             hasHistoricalContext: true,
             historyRetrievalEnabled: true,
             historyMyChats,

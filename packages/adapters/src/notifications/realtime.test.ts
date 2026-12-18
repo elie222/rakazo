@@ -119,11 +119,18 @@ describe("PostgresRealtimeFanout", () => {
     vi.useFakeTimers();
     const { realtime, clients } = setup({ reconnectBaseMs: 1 });
     const received = vi.fn();
+    const states: boolean[] = [];
+    const unwatch = realtime.watchConnection((connected) => states.push(connected));
     await realtime.subscribe("thread:a", received);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states).toEqual([false, true]);
     received.mockClear();
     clients[0]?.disconnect();
+    expect(states.at(-1)).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(clients).toHaveLength(2);
+    expect(states).toEqual([false, true, false, true]);
+    unwatch();
     expect(received).toHaveBeenCalledWith("");
     received.mockClear();
     clients[1]?.notify(

@@ -16,6 +16,7 @@ import { useThreadSnapshot } from "./thread-history";
 import { useThreadSync } from "./thread-sync";
 
 vi.mock("../api/api", () => ({
+  captureApiRequestContext: async (spaceId: string) => ({ spaceId }),
   rpc: vi.fn(),
   selectedSpaceId: () => "space-1",
 }));

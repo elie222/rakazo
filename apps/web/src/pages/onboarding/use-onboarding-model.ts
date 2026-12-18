@@ -1,5 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
+import type { BillingStatus, HeldCreditAmount } from "@rakazo/contracts";
 import {
+  DEFAULT_MONTHLY_CREDIT_AMOUNT,
+  ModelCreditAmountSchema,
   ModelHeaderRowsSchema,
   modelHeadersInput,
   modelRoutingInput,
@@ -30,6 +33,10 @@ const CREDITS_OPTION = "__rakazo_credits__";
 /** Select value for a hosted compatible service; the rest of the value is its base URL. */
 const ENDPOINT_PRESET_OPTION = "endpoint-preset:";
 
+function needsCreditPlan(status: BillingStatus | null) {
+  return status != null && !status.monthlyAmountCents && (status.balanceUsd ?? 0) <= 0;
+}
+
 function providerOptionValue(provider: string, auth?: ModelProviderAuth): string {
   return auth ? `${provider}:${auth}` : provider;
 }
@@ -43,14 +50,29 @@ export type OnboardingModel = ReturnType<typeof useOnboardingModel>;
 export function useOnboardingModel({
   catalog,
   billingEnabled,
+  starterCredits,
   onConnected,
 }: {
   catalog: ModelCatalogEntry[];
   billingEnabled: boolean;
+  starterCredits: boolean;
   onConnected: () => void;
 }) {
   const { t } = useLingui();
-  const { showPlans } = useBilling();
+  const { status, spaceId } = useBilling();
+  const [refreshed, setRefreshed] = useState<{
+    previous: BillingStatus | null;
+    current: BillingStatus;
+  }>();
+  const billing = refreshed?.previous === status ? refreshed.current : status;
+  const [amount, setAmount] = useState<HeldCreditAmount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
+  const needsPlan = !starterCredits && needsCreditPlan(billing);
+  const offerCredits =
+    starterCredits ||
+    (billingEnabled &&
+      (!billing ||
+        (billing.canManage &&
+          (needsPlan ? billing.creditPurchasesEnabled : (billing.balanceUsd ?? 0) > 0))));
   const [providerAuth, setProviderAuth] = useState<ModelProviderAuth | undefined>();
   const [credits, setCredits] = useState(false);
   const [manualModelId, setManualModelId] = useState(false);
@@ -182,7 +204,14 @@ export function useOnboardingModel({
             ),
         }),
       ),
-      ...(billingEnabled ? [{ value: CREDITS_OPTION, label: t`AI included with Rakazo` }] : []),
+      ...(offerCredits
+        ? [
+            {
+              value: CREDITS_OPTION,
+              label: t`Rakazo credits`,
+            },
+          ]
+        : []),
     ];
     const rest = popularModelProvidersFirst(
       providers
@@ -204,7 +233,7 @@ export function useOnboardingModel({
       (option) => option.label,
     );
     return { main, rest };
-  }, [billingEnabled, providers, t]);
+  }, [offerCredits, providers, t]);
   // Base UI Select.Value only resolves labels when Root gets `items`.
   const providerItems = useMemo(
     () => [...providerOptions.main, ...providerOptions.rest],
@@ -268,19 +297,29 @@ export function useOnboardingModel({
     connect.run(undefined);
   }
 
-  async function fundWithCredits() {
-    setError(null);
-    try {
-      await rpc.billing.selectFunding({ funding: "credits", surface: analyticsSurface() });
-      // With no credits yet, the choice is only made by buying some, and a member who already
-      // has a plan never meets the paywall that would offer them. Choosing expires lapsed
-      // credits, so only a status read after it says whether any are left.
-      if ((await rpc.billing.status()).funding === "credits") window.location.assign("/onboarding");
-      else showPlans();
-    } catch {
-      setError(t`Could not open billing`);
-    }
-  }
+  const funding = useSave({
+    spaceId,
+    save: async (_input: undefined, scopedClient) => {
+      const api = scopedClient.billing;
+      await api.selectFunding({ funding: "credits", surface: analyticsSurface() });
+      // Grants can arrive or expire while the picker is open. Only Subscribe may open checkout.
+      const current = await api.status();
+      if (needsPlan && needsCreditPlan(current) && current.creditPurchasesEnabled) {
+        return api.purchaseCredits({
+          amountCents: ModelCreditAmountSchema.parse(amount),
+          monthly: true,
+        });
+      }
+      return current;
+    },
+    onSaved: (result) => {
+      if ("url" in result) window.location.assign(result.url);
+      else if (result.funding === "credits" && (result.balanceUsd ?? 0) > 0)
+        window.location.assign("/onboarding");
+      else setRefreshed({ previous: status, current: result });
+    },
+    onFailed: () => setError(t`Could not open billing`),
+  });
 
   function beginSelectedSubscriptionSignIn() {
     if (!selected?.id) return;
@@ -310,7 +349,13 @@ export function useOnboardingModel({
     providerValue,
     chooseProvider,
     saveModel,
-    fundWithCredits,
+    funding,
+    needsPlan,
+    amount,
+    setAmount,
+    offerCredits,
+    starterCredits,
+    continueWithCredits: starterCredits ? onConnected : () => funding.run(undefined),
     beginSelectedSubscriptionSignIn,
   };
 }

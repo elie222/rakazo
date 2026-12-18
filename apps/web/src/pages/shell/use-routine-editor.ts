@@ -11,6 +11,7 @@ import {
   routineDraftEndsAt,
   routineEndUpdate,
   routineItemTrackingUpdate,
+  zonedDateTime,
 } from "@rakazo/core";
 import type { BotChatConnection } from "@rakazo/core/messaging-providers";
 import { botChatApps } from "@rakazo/core/messaging-providers";
@@ -242,6 +243,7 @@ export function useRoutineEditor({
             !routineDraft.githubEnabled &&
             !routineDraft.messageProvider &&
             !routineDraft.emailSenders &&
+            !routineDraft.spaceEvents?.length &&
             !routineDraft.watch
           ) {
             setRoutineError(t`Add a trigger to run this routine.`);
@@ -295,8 +297,8 @@ export function useRoutineEditor({
                   setRoutineError(t`Add a run time for this one-shot.`);
                   return;
                 }
-                const parsed = new Date(routineDraft.runAtLocal);
-                if (!Number.isFinite(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+                const parsed = zonedDateTime(routineDraft.runAtLocal, targetRoutine.timezone);
+                if (!parsed || parsed.getTime() <= Date.now()) {
                   setRoutineError(t`Run time must be in the future.`);
                   return;
                 }
@@ -318,6 +320,10 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                ...(JSON.stringify(routineDraft.spaceEvents) !==
+                JSON.stringify(targetRoutine.spaceEvents)
+                  ? { spaceEvents: routineDraft.spaceEvents }
+                  : {}),
                 // Sent only when edited: the server drops a removed trigger's condition itself.
                 ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
                 watch,
@@ -354,6 +360,7 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                spaceEvents: routineDraft.spaceEvents,
                 eventFilters: conditions.filters,
                 watch,
                 inChat: routineDraft.inChat,

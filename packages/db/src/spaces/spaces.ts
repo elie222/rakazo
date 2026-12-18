@@ -1,9 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { ClientError, displayName } from "@rakazo/core";
+import {
+  lockWorkspaceSetup,
+  seedSpaceMemory,
+  spaceCreationOptions,
+  waitForWorkspaceSetup,
+} from "../account/bootstrap-user.js";
 import type { PageShareSecret } from "../artifacts/page-shares.js";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
 import { GUEST_ROLE, isOwnerRole, ownedOrganizationId } from "../billing/billing.js";
 import { releasePendingSpacePayments } from "../billing/spending.js";
+import type { DeletedDevSandboxTemplate } from "../computers/dev-sandbox-templates.js";
+import { listSpaceDevSandboxTemplates } from "../computers/dev-sandbox-templates.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import type { HeldLease } from "../database/leases.js";
@@ -21,6 +29,13 @@ export class SpacePausedError extends ClientError {
 }
 
 export const MAX_SPACES_PER_MEMBER = 32;
+
+class SpaceCreationForbiddenError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "Only full organization members can create a space");
+    this.name = "SpaceCreationForbiddenError";
+  }
+}
 
 export class SpaceLimitError extends ClientError {
   constructor() {
@@ -82,7 +97,13 @@ export const SPACE_DELETION_CLAIM_TIMEOUT_MS = 5 * 60_000;
 
 type SpaceClient = Pick<
   PrismaClient,
-  "space" | "spaceMember" | "memoryDocument" | "notificationPreference" | "bot" | "chatGroup"
+  | "space"
+  | "spaceMember"
+  | "spaceKey"
+  | "memoryDocument"
+  | "notificationPreference"
+  | "bot"
+  | "chatGroup"
 >;
 
 interface CreateSpaceInput {
@@ -114,21 +135,11 @@ async function createSpace(prisma: SpaceClient, input: CreateSpaceInput): Promis
       createdAt: input.createdAt,
     },
   });
-}
-
-async function createSpaceDefaults(
-  prisma: SpaceClient,
-  input: { spaceId: string; userId: string; memoryContent: string },
-): Promise<void> {
-  await prisma.memoryDocument.create({
-    data: {
-      spaceId: input.spaceId,
-      userId: input.userId,
-      scope: "user",
-      path: "MEMORY.md",
-      content: input.memoryContent,
-    },
-  });
+  await seedSpaceMemory(
+    prisma,
+    { spaceId: input.spaceId, userId: input.userId, content: "# Space memory\n\n" },
+    true,
+  );
   await prisma.notificationPreference.create({
     data: {
       spaceId: input.spaceId,
@@ -148,11 +159,6 @@ export async function createOwnSpace(
     spaceId,
     spaceMembershipId: randomUUID(),
     createdAt: new Date(),
-  });
-  await createSpaceDefaults(tx, {
-    spaceId,
-    userId: input.userId,
-    memoryContent: "# Space memory\n\n",
   });
   return spaceId;
 }
@@ -186,6 +192,14 @@ export async function createSpaceForMember(
           spaceId: input.currentSpaceId,
         });
         await lockOrganizationSpaces(tx, organizationId);
+        // Manual additions and automatic enrollment lock the same member. Count in
+        // a fresh statement after the lock so a waiting creator sees the last slot taken.
+        const [member] = await tx.$queryRaw<Array<{ role: string }>>`
+          SELECT role FROM "member" WHERE "organizationId" = ${organizationId}
+            AND "userId" = ${input.userId} FOR UPDATE
+        `;
+        if (!member || member.role === GUEST_ROLE) throw new SpaceCreationForbiddenError();
+        await lockWorkspaceSetup(tx, input.userId);
         const deleting = await tx.space.count({
           where: {
             organizationId,
@@ -206,13 +220,11 @@ export async function createSpaceForMember(
           name,
           createdAt,
         });
-        await createSpaceDefaults(tx, {
-          spaceId,
-          userId: input.userId,
-          memoryContent: "# Space memory\n\n",
-        });
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      {
+        ...spaceCreationOptions(prisma),
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      },
     ),
   );
 
@@ -568,6 +580,7 @@ export async function deleteClaimedSpaceForMember(
   artifactKeys: string[];
   homeKeys: string[];
   pageShareSecrets: PageShareSecret[];
+  devSandboxTemplates: DeletedDevSandboxTemplate[];
 }> {
   return withTransactionRetry(() =>
     prisma.$transaction(
@@ -580,15 +593,20 @@ export async function deleteClaimedSpaceForMember(
         });
         if (!claim) throw new SpaceDeletionInProgressError();
         const memberships = await assertSpaceDeletable(tx, input);
-        const [remainingBots, provisioned, artifacts, computers] = await Promise.all([
-          tx.bot.count({ where: { spaceId: input.spaceId } }),
-          tx.computer.count({ where: { spaceId: input.spaceId, providerRef: { not: null } } }),
-          tx.artifact.findMany({
-            where: { spaceId: input.spaceId },
-            select: { storageKey: true },
-          }),
-          tx.computer.findMany({ where: { spaceId: input.spaceId }, select: { homeKey: true } }),
-        ]);
+        const [remainingBots, provisioned, artifacts, computers, devSandboxTemplates] =
+          await Promise.all([
+            tx.bot.count({ where: { spaceId: input.spaceId } }),
+            tx.computer.count({ where: { spaceId: input.spaceId, providerRef: { not: null } } }),
+            tx.artifact.findMany({
+              where: { spaceId: input.spaceId },
+              select: { storageKey: true },
+            }),
+            tx.computer.findMany({
+              where: { spaceId: input.spaceId },
+              select: { homeKey: true },
+            }),
+            listSpaceDevSandboxTemplates(tx, input.spaceId),
+          ]);
         // Content creation is blocked while claimed, so this only trips when teardown
         // was cut short; a retry finishes it.
         if (remainingBots > 0 || provisioned > 0) throw new SpaceDeletionInProgressError();
@@ -608,6 +626,7 @@ export async function deleteClaimedSpaceForMember(
           artifactKeys: [...artifacts.map((artifact) => artifact.storageKey), ...pageImageKeys],
           homeKeys: computers.map((computer) => computer.homeKey),
           pageShareSecrets,
+          devSandboxTemplates,
         };
         if (input.spaceId !== input.currentSpaceId) {
           return { id: input.currentSpaceId, ...removed };
@@ -761,6 +780,7 @@ export async function claimSpacesLeavingWithAccount(
   spaceIds: string[];
   takenOver: SpaceDeletionTakeover[];
 }> {
+  await waitForWorkspaceSetup(prisma, userId);
   const organizationIds = await personalOrganizationIds(prisma, userId);
   const claimId = `account-deletion:${userId}`;
   // Marks every Space this attempt claims, so its rollback and handover touch only those.
@@ -776,17 +796,21 @@ export async function claimSpacesLeavingWithAccount(
         { deletionClaimId: claimId },
       ],
     },
-    select: { id: true },
+    select: { id: true, organizationId: true },
     orderBy: { createdAt: "asc" },
   });
   const spaceIds: string[] = [];
   const takenOver: SpaceDeletionTakeover[] = [];
   try {
-    for (const { id } of candidates) {
+    for (const { id, organizationId } of candidates) {
       const outcome = await withTransactionRetry(() =>
         prisma.$transaction(
-          (tx) => claimSpaceForDeletion(tx, id, claimId, userId, { resume: true, attemptId }),
-          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+          async (tx) => {
+            // Read membership after any in-flight automatic enrollment commits.
+            await lockOrganizationSpaces(tx, organizationId);
+            return claimSpaceForDeletion(tx, id, claimId, userId, { resume: true, attemptId });
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
         ),
       );
       if (!outcome.claimed) continue;
@@ -892,19 +916,27 @@ export async function deleteClaimedSpace(
     organizationId?: string;
     lease?: Pick<HeldLease, "key" | "fence">;
   },
-): Promise<{ artifactKeys: string[]; pageShareSecrets: PageShareSecret[] } | null> {
+): Promise<{
+  artifactKeys: string[];
+  pageShareSecrets: PageShareSecret[];
+  devSandboxTemplates: DeletedDevSandboxTemplate[];
+} | null> {
   const { spaceId, claimId, soleMemberId, organizationId, lease } = input;
   return withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
         if (lease) await assertLeaseHeld(tx, lease);
         await lockSpaceDeletion(tx, spaceId);
-        const [others, remainingBots, remainingComputers, artifacts] = await Promise.all([
-          soleMemberId ? tx.spaceMember.count({ where: otherNonGuests(spaceId, soleMemberId) }) : 0,
-          tx.bot.count({ where: { spaceId } }),
-          tx.computer.count({ where: { spaceId } }),
-          tx.artifact.findMany({ where: { spaceId }, select: { storageKey: true } }),
-        ]);
+        const [others, remainingBots, remainingComputers, artifacts, devSandboxTemplates] =
+          await Promise.all([
+            soleMemberId
+              ? tx.spaceMember.count({ where: otherNonGuests(spaceId, soleMemberId) })
+              : 0,
+            tx.bot.count({ where: { spaceId } }),
+            tx.computer.count({ where: { spaceId } }),
+            tx.artifact.findMany({ where: { spaceId }, select: { storageKey: true } }),
+            listSpaceDevSandboxTemplates(tx, spaceId),
+          ]);
         if (others > 0) {
           await tx.space.updateMany({
             where: { id: spaceId, deletionClaimId: claimId },
@@ -934,6 +966,7 @@ export async function deleteClaimedSpace(
               ? [...artifacts.map((artifact) => artifact.storageKey), ...pageImageKeys]
               : [],
           pageShareSecrets: gone.count > 0 ? pageShareSecrets : [],
+          devSandboxTemplates: gone.count > 0 ? devSandboxTemplates : [],
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

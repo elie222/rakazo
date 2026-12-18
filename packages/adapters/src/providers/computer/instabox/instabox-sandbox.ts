@@ -24,6 +24,7 @@ import {
   isSandboxNotFoundError,
   isSandboxUnsafeStopError,
   pauseAfterUnsafeCommand,
+  SandboxPausedError,
   sandboxNotFoundError,
 } from "../../../computers/sandbox/sandbox-errors.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
@@ -155,16 +156,11 @@ export function instaboxSdk(
   machines?: UnreferencedMachineRecords,
 ): RemoteDesktopSdk {
   let loaded: Promise<InstaboxApi> | undefined;
-  const api = () => {
-    if (!loaded) {
-      const pending = load().catch((error: unknown) => {
-        if (loaded === pending) loaded = undefined;
-        throw error;
-      });
-      loaded = pending;
-    }
-    return loaded;
-  };
+  const api = () =>
+    (loaded ??= load().catch((error: unknown) => {
+      loaded = undefined;
+      throw error;
+    }));
   const reach = async (id: string, resume: boolean) => {
     try {
       return await (await api()).connect(id, resume);
@@ -247,9 +243,15 @@ export function instaboxSdk(
     },
     connectRunning: async (id) => {
       const machine = await reach(id, false);
-      if ((await state(machine)) !== "running")
-        throw new Error("instabox computer is paused; start it before using it");
+      const current = await state(machine);
+      if (current === "suspended" || current === "stopped")
+        throw new SandboxPausedError("instabox computer is paused; start it before using it");
+      if (current !== "running") throw new Error("instabox computer is not running");
       return openDesktop(machine, false, pause(machine));
+    },
+    isStopped: async (id) => {
+      const current = await state(await reach(id, false));
+      return current === "suspended" || current === "stopped";
     },
     isRunning: async (id) => (await state(await reach(id, false))) === "running",
     pause: async (id) => {

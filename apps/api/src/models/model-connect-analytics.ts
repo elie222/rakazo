@@ -35,10 +35,8 @@ export type ModelConnectClient = { surface?: AnalyticsSurface; appVersion?: stri
 
 type ModelConnectRecorder = (provider: string | undefined, outcome: ModelConnectOutcome) => void;
 
-/** Whether the member has no model chat can run; undefined when that could not be read. */
-async function needsFirstModel(deps: RouterDeps, actor: Actor): Promise<boolean | undefined> {
-  // Measurement must never fail a connection.
-  return (await bestEffort("model connect measurement", modelSetup(deps, actor)))?.needsModel;
+function readSetup(deps: RouterDeps, actor: Actor) {
+  return bestEffort("model connect measurement", modelSetup(deps, actor));
 }
 
 function recorder(
@@ -70,7 +68,7 @@ export function signInRecorder(
 }
 
 /**
- * Measures the "Connect a model" step: only while the user has no model chat can run, so
+ * Measures the "Connect a model" step: only while the user needs a model or only has starter credits, so
  * later settings edits stay out of the funnel. Begins a measured try: numbers it for the
  * person and records that it started. `measure` is what a sign-in carries so its later
  * steps are reported; absent when the try is not measured.
@@ -83,7 +81,8 @@ export async function startModelConnect(
   { surface, appVersion }: ModelConnectClient,
 ): Promise<{ record: ModelConnectRecorder; measure?: PiOAuthMeasure }> {
   const analytics = deps.analytics;
-  if (!analytics || !(await needsFirstModel(deps, actor))) return { record: () => {} };
+  const setup = analytics && (await readSetup(deps, actor));
+  if (!analytics || !(setup?.needsModel || setup?.starterCredits)) return { record: () => {} };
   const counted = await bestEffort(
     "model connect try number",
     deps.prisma.user.update({
@@ -112,7 +111,7 @@ export async function recordCreditsChoice(
   started: Awaited<ReturnType<typeof startModelConnect>>,
 ): Promise<void> {
   if (!started.measure) return;
-  const needsModel = await needsFirstModel(deps, actor);
+  const needsModel = (await readSetup(deps, actor))?.needsModel;
   if (needsModel === false) started.record(undefined, { name: "model_connected" });
   if (needsModel !== true) return;
   await bestEffort(

@@ -1,5 +1,6 @@
 import type { SettingsScope, VoiceCatalogEntry } from "@rakazo/contracts";
 import {
+  activeVoiceProvider,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   savedVoiceTranscriptionVocabulary,
   voiceConnectionForm,
@@ -18,6 +19,7 @@ export const voiceSources: Pick<
   | "voiceTranscriptionVocabulary"
   | "connectVoice"
   | "disconnectVoice"
+  | "useIncludedVoice"
   | "saveVoice"
   | "saveVoiceSpeechModel"
 > = {
@@ -28,7 +30,14 @@ export const voiceSources: Pick<
       spaceId &&
       !(await rpc(store, "spaceSettings/overrides", undefined, options)).includes("voice")
     ) {
-      return { loaded: true, customized: false, ready: false, defaultProvider: "", providers: [] };
+      return {
+        loaded: true,
+        customized: false,
+        ready: false,
+        included: "",
+        defaultProvider: "",
+        providers: [],
+      };
     }
     const [catalog, credentials, status] = await Promise.all([
       rpc(store, "voice/catalog", undefined, options),
@@ -53,7 +62,8 @@ export const voiceSources: Pick<
       loaded: true,
       customized: true,
       ready: status.ready,
-      defaultProvider: status.provider ?? "",
+      included: status.included ?? "",
+      defaultProvider: activeVoiceProvider(status),
       providers: [...catalog, ...unavailable].map((entry) => {
         const credential = credentials.find((item) => item.provider === entry.id);
         const { modelConnections, modelSignIn, serverEndpoint, minKeyLength } = voiceConnectionForm(
@@ -169,6 +179,10 @@ export const voiceSources: Pick<
   disconnectVoice: ([spaceId, provider], store) =>
     reply(async () => {
       await rpc(store, "voice/disconnect", { provider }, { space: spaceId || undefined });
+    }),
+  useIncludedVoice: (_args, store) =>
+    reply(async () => {
+      await rpc(store, "voice/setVoice", { scope: "account", useIncluded: true });
     }),
   saveVoice: ([spaceId, provider, voiceId], store) =>
     reply(async () => {

@@ -157,11 +157,28 @@ second push that stops the ring. iOS stops ringing through the open app; a VoIP 
 again, so a backgrounded iPhone rings until the call expires. Declining from the lock screen uses the authenticated decline endpoint.
 Its session is kept in the device keychain with access after first unlock, on that device
 only, so a locked phone can reject the call; sign-out clears it and revokes delivery.
+With a live voice provider, answering on a locked iPhone starts the conversation without
+unlocking it, so the app's saved session and settings are also readable after the first
+unlock. Turn-based calls start once the app is open.
 Payloads contain only the call ID, bot ID/name, and expiry, never message content or credentials.
 
 Verify locked-screen delivery, answering, declining, token rotation, and multiple-device
 races on physical iOS and Android devices with the matching push credentials. Simulators
 and offline unit tests cannot validate APNs delivery or operating-system push throttling.
+
+## Desktop notifications while the app is closed
+
+The desktop app shows alerts while its chat page is loaded. Closing the last Mac window keeps that page loaded for 15 minutes by default.
+On macOS it can also get them after you quit it, through APNs. It signs with the same team key
+as [iOS VoIP ringing](#mobile-incoming-calls) (`APNS_VOIP_KEY_ID`, `APNS_VOIP_TEAM_ID`,
+`APNS_VOIP_PRIVATE_KEY`), so the desktop app must belong to that team, with Push Notifications
+enabled on the `dev.rakazo.desktop` App ID and in its provisioning profile.
+
+Use `RAKAZO_DESKTOP_PUSH=production` for both the desktop build and entitlement generation.
+For a development-signed build, use `development` and set the shared `APNS_VOIP_ENVIRONMENT`
+to `sandbox` on the API and worker. The Mac and iOS builds must use the same APNs environment.
+The server skips pushes while the desktop chat view can display the Space's live alerts.
+Sign out before switching accounts on the same Mac. Signing out or letting the session expire releases the registration for another account.
 
 ## Client updates
 

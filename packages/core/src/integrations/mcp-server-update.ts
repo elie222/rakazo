@@ -1,4 +1,7 @@
 import type { McpServer, McpServerAccountInput, McpServerConfigInput } from "@rakazo/contracts";
+import { McpToolNamesSchema } from "@rakazo/contracts";
+import { appToolLabel } from "../messages/events.js";
+import type { AppPermissionTool } from "../runs/approval/approval-rule-settings.js";
 
 /**
  * The save rules web and mobile share for a remote MCP server's form. A form edits one header,
@@ -242,4 +245,50 @@ function remoteMcpOAuthClient(server: McpServer, edit: RemoteMcpServerEdit) {
     params: edit.oauthParams,
     stored: server,
   });
+}
+
+export type McpToolDraft = { revision: number; all: boolean; names: string[] };
+
+export function mcpToolAccess(server: McpServer, tools: AppPermissionTool[], draft?: McpToolDraft) {
+  const saved = server.organizationTools;
+  const edit = draft ?? { revision: server.revision, all: saved === null, names: saved ?? [] };
+  // Probes can be offline or partial. Every saved grant remains visible and revocable.
+  const grantable = tools
+    .map((tool) => tool.name)
+    .filter((name) => McpToolNamesSchema.element.safeParse(name).success);
+  const names = new Set([...grantable, ...(saved ?? []), ...edit.names]);
+  const labels = new Map<string, number>();
+  const choices = Array.from(names, (name) => {
+    const label = appToolLabel(name, server.slug);
+    labels.set(label, (labels.get(label) ?? 0) + 1);
+    return { name, label };
+  });
+  const selected = new Set(edit.names);
+  const allowed =
+    saved === undefined && server.organization && server.manageable !== true
+      ? new Set<string>()
+      : saved && new Set(saved);
+  return {
+    personal: tools.filter((tool) => tool.approvalKey && (!allowed || allowed.has(tool.name))),
+    choices: choices.map(({ name, label }) => ({
+      name,
+      label: labels.get(label) === 1 ? label : `${label} (${name})`,
+      checked: selected.has(name),
+    })),
+    edit,
+    stale: edit.revision !== server.revision,
+    setAll: (all: boolean) => ({ ...edit, all }),
+    toggle: (name: string) => ({
+      ...edit,
+      all: false,
+      names: selected.has(name)
+        ? edit.names.filter((item) => item !== name)
+        : [...edit.names, name],
+    }),
+    request: {
+      id: server.id,
+      expectedRevision: edit.revision,
+      tools: edit.all ? null : edit.names,
+    },
+  };
 }

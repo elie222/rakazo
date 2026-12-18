@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import { installPageBrowserCommand } from "../../../browser/page-browser-install.js";
 import type { RemoteDesktopSdk } from "../../../computers/sandbox/remote-desktop-sandbox.js";
 import { RemoteDesktopSandboxProvider } from "../../../computers/sandbox/remote-desktop-sandbox.js";
-import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
+import {
+  isSandboxGoneError,
+  SandboxPausedError,
+} from "../../../computers/sandbox/sandbox-errors.js";
 import {
   assertSandboxWorkspaceContract,
   MachineRecords,
@@ -62,8 +65,9 @@ describe("instabox computer backend", () => {
         })),
       } as unknown as InstaboxApi;
     });
-    await expect(sdk.isRunning("box-1")).rejects.toThrow("sdk load failed");
-    await expect(sdk.isRunning("box-1")).resolves.toBe(true);
+    const options = { apiKey: "fake-key", signal: new AbortController().signal };
+    await expect(sdk.isRunning!("box-1", options)).rejects.toThrow("sdk load failed");
+    await expect(sdk.isRunning!("box-1", options)).resolves.toBe(true);
     expect(attempts).toBe(2);
   });
 
@@ -120,6 +124,22 @@ describe("instabox computer backend", () => {
     expect(emulator.computers.has(computer.id)).toBe(false);
     await expect(provider.destroy(computer, ctx)).resolves.toBeUndefined();
     await expect(provider.stop(computer, ctx)).resolves.toBeUndefined();
+  });
+
+  it("keeps an idle-paused disk until an explicit start resumes it", async () => {
+    const { emulator, computer } = await started();
+    emulator.computers.get(computer.id)!.state = "suspended";
+    const elsewhere = emulatedInstabox(emulator).provider();
+    await expect(elsewhere.connectScreen(computer, { view: "stream" }, ctx)).rejects.toBeInstanceOf(
+      SandboxPausedError,
+    );
+    expect(await elsewhere.isStopped(computer, ctx)).toBe(true);
+    const resumed = await elsewhere.provision(
+      { ...request, providerRef: computer.id, providerKind: "instabox" },
+      ctx,
+    );
+    expect(resumed).toMatchObject({ id: computer.id, fresh: false });
+    expect(await elsewhere.isStopped(computer, ctx)).toBe(false);
   });
 
   it("replaces a deleted computer, but not one missing a file", async () => {

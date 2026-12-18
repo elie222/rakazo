@@ -1,4 +1,5 @@
 import type { SpaceNavigation } from "@rakazo/contracts";
+import { affectsAvatarGeneration } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX } from "@rakazo/contracts/groups";
 import { chatUserBubbleColors, groupAvatarLayout } from "@rakazo/core/avatar-art";
 import { callIsRinging } from "@rakazo/core/call-client";
@@ -56,6 +57,7 @@ const QUIET = {
   meetings: 0,
   meetingCalendar: 0,
   organizations: 0,
+  avatarGeneration: 0,
   preferences: 0,
   memory: 0,
   pages: 0,
@@ -346,6 +348,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
             organizations: signals.organizations + Number(opening),
             routines: signals.routines + Number(opening),
             runs: signals.runs + Number(opening),
+            avatarGeneration: signals.avatarGeneration + Number(opening),
             preferences: signals.preferences + Number(opening),
             memory: signals.memory + Number(opening),
             messagePins: signals.messagePins + Number(opening),
@@ -362,8 +365,12 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
               alerts: alert.seq,
               recent: [...signals.recent.filter((prior) => alert.at - prior.at < 60_000), alert],
             };
-        } else if (isSpaceChange(event.type))
-          signals = { ...signals, [event.type]: signals[event.type] + 1 };
+        } else {
+          if (affectsAvatarGeneration(event.type))
+            signals = { ...signals, avatarGeneration: signals.avatarGeneration + 1 };
+          if (isSpaceChange(event.type))
+            signals = { ...signals, [event.type]: signals[event.type] + 1 };
+        }
       },
       onEnd: (end) => {
         status ||= end.status;
