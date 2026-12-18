@@ -12,11 +12,13 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, VoiceCatalogEntry } from "@rakazo/contracts";
 import { connectionDisplayName, storedPiProviderIds } from "@rakazo/contracts";
+import type { Prisma } from "@rakazo/db";
 import {
   findModelCredential,
   newestModelCredentialOrder,
   organizationPolicyForSpace,
   personalModelIn,
+  runAsSystemInTransaction,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { VoiceDeps } from "./voice.js";
@@ -187,4 +189,56 @@ export async function linkedVoiceModelProvider(
     if (await findModelCredential(deps.prisma, actor, candidate)) return candidate;
   }
   return candidates[0];
+}
+
+/**
+ * A self-hosted connection's editable settings, read from its secret. Undefined for
+ * hosted providers and for a secret that cannot be read, which still lists the connection.
+ */
+export async function voiceCredentialServer(
+  deps: VoiceDeps,
+  actor: Actor,
+  row: { provider: string; secretId: string },
+) {
+  if (row.provider !== OPENAI_COMPATIBLE_VOICE_PROVIDER_ID) return undefined;
+  try {
+    const secret = await deps.prisma.secret.findFirst({
+      where: { id: row.secretId, userId: actor.userId, spaceId: null },
+    });
+    if (!secret) return undefined;
+    return openAiCompatibleVoiceServer(await deps.secrets.load(secret.ciphertext, secret.id));
+  } catch {
+    // Reconnecting replaces an unreadable secret.
+    return undefined;
+  }
+}
+
+/**
+ * Keeps every settings copy of a replaced voice credential on its linked call model so
+ * customized Spaces do not send a call-model link's token to an API-key-only endpoint.
+ */
+export async function syncLinkedCallModelPreferences(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  scope: "account" | "space",
+  credentialId: string,
+  callModel: string,
+) {
+  const where = { userId: actor.userId, credentialId };
+  if (scope === "space") {
+    await tx.userVoicePreference.updateMany({ where, data: { realtimeModel: callModel } });
+  }
+  await runAsSystemInTransaction(
+    tx,
+    "move a voice connection's other Spaces onto its linked call model",
+    () =>
+      tx.spaceVoicePreference.updateMany({
+        where: {
+          ...where,
+          spaceMember: { settingOverrides: { some: { setting: "voice" } } },
+          ...(scope === "space" ? { spaceId: { not: actor.spaceId } } : {}),
+        },
+        data: { realtimeModel: callModel },
+      }),
+  );
 }

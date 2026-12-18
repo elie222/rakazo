@@ -66,9 +66,13 @@ import { includedBotVoice, loadBotVoiceId } from "./bot-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import {
   linkedVoiceModelProvider,
+  syncLinkedCallModelPreferences,
   voiceCredentialDetails,
+  voiceCredentialServer,
   voiceLinkOf,
 } from "./voice-model-connection.js";
+
+export { voiceCredentialServer };
 
 export interface VoiceDeps {
   prisma: PrismaClient;
@@ -174,28 +178,6 @@ export function toVoiceCredential(row: {
       ? { transcriptionVocabulary: row.server.transcriptionVocabulary }
       : {}),
   };
-}
-
-/**
- * A self-hosted connection's editable settings, read from its secret. Undefined for
- * hosted providers and for a secret that cannot be read, which still lists the connection.
- */
-export async function voiceCredentialServer(
-  deps: VoiceDeps,
-  actor: Actor,
-  row: { provider: string; secretId: string },
-) {
-  if (row.provider !== OPENAI_COMPATIBLE_VOICE_PROVIDER_ID) return undefined;
-  try {
-    const secret = await deps.prisma.secret.findFirst({
-      where: { id: row.secretId, userId: actor.userId, spaceId: null },
-    });
-    if (!secret) return undefined;
-    return openAiCompatibleVoiceServer(await deps.secrets.load(secret.ciphertext, secret.id));
-  } catch {
-    // Reconnecting replaces an unreadable secret.
-    return undefined;
-  }
 }
 
 /**
@@ -636,28 +618,7 @@ export async function persistVoiceCredential(
           await selectVoicePreference(tx, target, credential.id, selectedVoiceId, speechModel);
         }
         if (existing && callModel) {
-          // The replaced secret is account-wide, so every Space overriding voice must also use
-          // the call model backed by the link instead of keeping an API-key-only call model.
-          const linkedWhere = { userId: actor.userId, credentialId: existing.id };
-          if (target.scope === "space") {
-            await tx.userVoicePreference.updateMany({
-              where: linkedWhere,
-              data: { realtimeModel: callModel },
-            });
-          }
-          await runAsSystemInTransaction(
-            tx,
-            "move a voice connection's other Spaces onto its linked call model",
-            () =>
-              tx.spaceVoicePreference.updateMany({
-                where: {
-                  ...linkedWhere,
-                  spaceMember: { settingOverrides: { some: { setting: "voice" } } },
-                  ...(target.scope === "space" ? { spaceId: { not: actor.spaceId } } : {}),
-                },
-                data: { realtimeModel: callModel },
-              }),
-          );
+          await syncLinkedCallModelPreferences(tx, actor, target.scope, existing.id, callModel);
         }
         if (existing && choicesChanged) {
           // The credential is account-wide but the account and each Space that overrides
