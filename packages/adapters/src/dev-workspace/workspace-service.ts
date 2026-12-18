@@ -1,11 +1,10 @@
 export { normalizeCheckRunnerImage } from "./workspace-checks.js";
+export { listDevTaskChecks, runDevTaskCheck } from "./workspace-checks-service.js";
 export {
   applyApprovedTaskEdit,
   approveDevPlanRevision,
   exportCandidatePatch,
   listDevTaskCandidates,
-  listDevTaskChecks,
-  runDevTaskCheck,
   saveDevPlanRevision,
   submitCandidateFeedback,
 } from "./workspace-execution-service.js";

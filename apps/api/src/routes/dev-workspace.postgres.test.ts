@@ -916,6 +916,8 @@ describePostgres(
       expect(whitespaceCheck.status).toBe("passed");
       expect(whitespaceCheck.exitCode).toBe(0);
 
+      const partial = await ownerClient.devWorkspace.tasks.get({ taskId: taskA.id });
+      expect(partial.status).toBe("review");
       if (dockerEnabledClient) {
         const isolatedTestCheck = await dockerEnabledClient.devWorkspace.checks.run({
           taskId: taskA.id,
@@ -928,7 +930,7 @@ describePostgres(
       }
 
       const afterVerify = await ownerClient.devWorkspace.tasks.get({ taskId: taskA.id });
-      expect(afterVerify.status).toBe("verified");
+      expect(afterVerify.status).toBe(dockerEnabledClient ? "verified" : "review");
 
       const exported = await ownerClient.devWorkspace.candidates.exportPatch({
         taskId: taskA.id,
@@ -988,6 +990,10 @@ describePostgres(
       const reconciled = await ownerClient.devWorkspace.workspace.reconcile({ taskId: taskA.id });
       expect(reconciled.driftDetected).toBe(true);
       expect(readFileSync(driftedFile, "utf8")).toContain("drift = true");
+      rmSync(driftedFile);
+      const restored = await ownerClient.devWorkspace.workspace.reconcile({ taskId: taskA.id });
+      expect(restored.interruptionReason).toBeNull();
+      writeFileSync(driftedFile, "export const drift = true;\n", "utf8");
       await expect(
         ownerClient.devWorkspace.checks.run({
           taskId: taskA.id,
