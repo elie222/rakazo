@@ -60,7 +60,10 @@ import {
   lazyCatalogTools,
   resolveCatalogCall,
 } from "../../tools/lazy-tool-catalog.js";
-import { approvalRuleCallArgs } from "../tools/run-tools-approval-rules.js";
+import {
+  approvalRuleCallArgs,
+  prepareApprovalRuleSuggestion,
+} from "../tools/run-tools-approval-rules.js";
 import type { TurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { serializeTurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { createRunExecutor } from "./executor.js";
@@ -170,7 +173,7 @@ function fixture({
    */
   reportCompletions?: boolean | "after_all";
   /** The bot has an email address on this server. */
-  inbox?: boolean;
+  inbox?: boolean | "claimable";
   /** Text the model writes before its tool calls. */
   textBeforeCalls?: string;
   replyMode?: ReplyMode;
@@ -593,7 +596,9 @@ function fixture({
       updateMany: vi.fn(async () => ({ count: 0 })),
     },
     chatGroup: { findMany: vi.fn(async () => []) },
-    botEmailAddress: { findUnique: vi.fn(async () => (inbox ? { name: "assistant" } : null)) },
+    botEmailAddress: {
+      findUnique: vi.fn(async () => (inbox === true ? { name: "assistant" } : null)),
+    },
     botSection: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
@@ -866,6 +871,7 @@ function fixture({
       web,
       userDevices,
       deploymentLabs,
+      email: inbox ? { send: vi.fn() } : undefined,
       inboundEmailDomain: inbox ? "mail.example.test" : undefined,
     }),
   );
@@ -7429,6 +7435,21 @@ describe("Auto Review of actions on the bot's own computer after outside content
   });
 });
 
+it("guides an addressless bot through setup before requesting send approval", async () => {
+  const f = fixture({ name: "send_email", builtin: true, inbox: "claimable" });
+  f.setCalls([
+    { args: { to: ["owner@example.test"], subject: "Report", text: "Done" }, executionId: "send" },
+  ]);
+  await f.run();
+  expect(f.offeredTools()).toContain("send_email");
+  expect(f.results[0]).toMatchObject({
+    sent: false,
+    next: expect.stringContaining("claim_email_address"),
+  });
+  expect(f.effects).toEqual([]);
+  expect(f.pauseRunForInput).not.toHaveBeenCalled();
+});
+
 describe("suggest_approval_rule", () => {
   const block = { change: "block", tool: "shell", reason: "You asked me to stop using it" };
   const pausedCard = (f: ReturnType<typeof fixture>) =>
@@ -7705,26 +7726,43 @@ describe("suggest_approval_rule", () => {
     },
   };
 
-  it("saves an app action under the key its app permissions use", async () => {
-    const f = fixture(appAction);
-    f.setCalls([
-      {
-        name: "suggest_approval_rule",
-        args: { change: "block", tool: appAction.name },
-        executionId: "call-1",
-      },
-    ]);
-    await f.run();
-    await apply(f);
-    expect(f.prisma.userActionApprovalRule.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({
-          effect: "deny",
-          matchValue: 'app-tool/["demo","resource-1","demo_send_message"]',
-        }),
+  it("does not guess which connected app a plain action name means", async () => {
+    const other = {
+      name: "demo_send_message__other",
+      route: { ...appAction.route, resourceId: "resource-2", connectionId: "other" },
+    };
+    const connector = new Map([appAction, other].map((tool) => [tool.name, tool]));
+    expect(
+      await prepareApprovalRuleSuggestion({ tools: { connector } } as never, {
+        change: "allow",
+        tool: appAction.route.toolName,
       }),
-    );
+    ).toMatchObject({ code: "approval_rule_invalid_target" });
   });
+
+  it.each([appAction.name, appAction.route.toolName])(
+    "saves %s under the key its app permissions use",
+    async (tool) => {
+      const f = fixture(appAction);
+      f.setCalls([
+        {
+          name: "suggest_approval_rule",
+          args: { change: "block", tool },
+          executionId: "call-1",
+        },
+      ]);
+      await f.run();
+      await apply(f);
+      expect(f.prisma.userActionApprovalRule.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            effect: "deny",
+            matchValue: 'app-tool/["demo","resource-1","demo_send_message"]',
+          }),
+        }),
+      );
+    },
+  );
 
   it("never suggests allowing an app action that asks every time", async () => {
     const f = fixture({

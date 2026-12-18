@@ -199,17 +199,17 @@ describe("reading the memory archive", () => {
       deps: { memory },
       secrets: [secret],
     };
-    const truncated = (await memoryTools.read_memory_archive!(
-      ctx as never,
-      { args: {}, finish: (value: unknown) => value } as never,
+    const truncated = (await memoryTools.recall_memory!(
+      { ...ctx, memory: { native: true }, tools: { disabled: new Set() } } as never,
+      { args: { past: true }, finish: (value: unknown) => value } as never,
     )) as { content: string; truncated?: boolean };
     expect(truncated.truncated).toBe(true);
     expect(truncated.content).not.toContain("SECRET-BOUNDARY");
 
     memory.read.mockClear();
-    const rejected = await memoryTools.read_memory_archive!(
-      ctx as never,
-      { args: { query: "x".repeat(501) }, finish: (value: unknown) => value } as never,
+    const rejected = await memoryTools.recall_memory!(
+      { ...ctx, memory: { native: true }, tools: { disabled: new Set() } } as never,
+      { args: { past: true, query: "x".repeat(501) }, finish: (value: unknown) => value } as never,
     );
     expect(rejected).toMatchObject({ error: expect.stringContaining("500") });
     expect(memory.read).not.toHaveBeenCalled();

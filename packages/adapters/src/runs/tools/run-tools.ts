@@ -36,6 +36,7 @@ import {
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
 import { macAppTools } from "../../tools/builtin.tool-definition.js";
+import { EMAIL_ADDRESS_SETUP } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
@@ -370,6 +371,17 @@ async function dispatchTool(
       refusal("connector_name_conflict", "Connector tool name conflicts with a built-in tool"),
       request.name,
     );
+  }
+  // A claim can finish in this run. Check before asking the owner to approve a send.
+  if (
+    name === "send_email" &&
+    ctx.tools.builtins.some((tool) => tool.name === "claim_email_address") &&
+    !(await ctx.deps.prisma.botEmailAddress.findUnique({
+      where: { botId: ctx.bot.id },
+      select: { name: true },
+    }))
+  ) {
+    return { sent: false, next: EMAIL_ADDRESS_SETUP };
   }
   const refused = await prepareToolRequest(ctx, request);
   if (refused) return refuse(refused, request.name);
