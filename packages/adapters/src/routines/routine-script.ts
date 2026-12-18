@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { containsSecret } from "@rakazo/core";
 import { z } from "zod";
+import { operatorInstructionsText } from "../runs/assembly/operator-instructions.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { codeModeRuntime } from "../runtime/pi/tools/code-mode/code-mode.js";
 import { routineTimerNonce, routineTimerScheduledFor } from "./routine-coalescing.js";
@@ -40,6 +41,8 @@ export async function prepareRoutineScript(
         ctx.thread.historyCompactionGeneration,
         basePrompt,
         ctx.bot.instructions,
+        // A saved script runs before the model reads operator rules, so a changed policy must miss.
+        operatorInstructionsText() ?? "",
         request.model.provider,
         request.model.id,
         request.model.connectionId,
