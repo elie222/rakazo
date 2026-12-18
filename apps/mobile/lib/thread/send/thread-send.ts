@@ -169,13 +169,17 @@ export function useThreadSend({
     );
   }
   // An app card in this chat offers its text straight into the open composer.
-  useEffect(
-    () =>
-      threadKey
-        ? subscribeComposerOffer(threadKey, (text) => composerRef.current?.addReply(text))
-        : undefined,
-    [threadKey],
-  );
+  useEffect(() => {
+    if (!threadKey) return;
+    return subscribeComposerOffer(threadKey, (text) => {
+      const handle = composerRef.current;
+      if (handle?.dictationPending) {
+        Alert.alert(t`Finish dictation before adding to the draft.`);
+        return;
+      }
+      handle?.addReply(text);
+    });
+  }, [threadKey, t]);
   const composerEmptied = useCallback(() => {
     replyPage.current = null;
   }, []);
@@ -445,7 +449,12 @@ export function useThreadSend({
       const snap = history.snapRef.current;
       if (!handle || snap?.threadId !== threadId || preparingSend.current || importingShare.current)
         return undefined;
-      if (replyTarget || replyPage.current || handle.snapshot().skills.length > 0)
+      if (
+        handle.dictationPending ||
+        replyTarget ||
+        replyPage.current ||
+        handle.snapshot().skills.length > 0
+      )
         throw new Error(t`Finish the current draft before checking out.`);
       return cartComposer(handle, groupId ? (snap.members ?? []) : undefined);
     },
