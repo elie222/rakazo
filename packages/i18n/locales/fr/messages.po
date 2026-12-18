@@ -2110,6 +2110,11 @@ msgstr "Autorisez Rakazo à utiliser la reconnaissance vocale et le micro dans l
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "Autorisez la reconnaissance vocale dans Réglages, ou connectez un fournisseur vocal qui transcrit."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "Autoriser ce bot à parler"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "Autoriser cette page à lire ses données connectées en arrière-plan et à afficher ces valeurs sur votre écran d’accueil ?"
@@ -2176,6 +2181,11 @@ msgstr "Déjà enregistré"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Also on"
 msgstr "Aussi sur"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Also send replies to {messagingApp}"
+msgstr "Envoyer aussi les réponses à {messagingApp}"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -4363,6 +4373,10 @@ msgstr "Ordinateur"
 msgid "Computer access"
 msgstr "Accès à l’ordinateur"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "Actions de l’ordinateur"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4408,6 +4422,10 @@ msgstr "L'ordinateur est arrêté"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "Clavier de l'ordinateur"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "L’ordinateur a redémarré, mais l’écran n’a pas pu s’actualiser. Reconnectez-vous pour réessayer."
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5189,8 +5207,6 @@ msgid "Could not connect this voice provider"
 msgstr "Impossible de se connecter à ce fournisseur vocal"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "Impossible de se connecter à l'écran de l'ordinateur"
 
@@ -6096,6 +6112,10 @@ msgstr "Impossible de réorganiser les bots"
 msgid "Could not reset password"
 msgstr "Impossible de réinitialiser le mot de passe"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "Impossible de redémarrer l’ordinateur"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Could not restore bot"
@@ -6190,6 +6210,10 @@ msgstr "Impossible d'enregistrer les paramètres de l'ordinateur"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "Impossible d'enregistrer le groupe"
+
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "Impossible d’enregistrer les paramètres de réunion"
 
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
@@ -8135,6 +8159,11 @@ msgstr "Activer {0}"
 msgid "Enable computer access in Live control settings."
 msgstr "Activez l’accès à l’ordinateur dans les paramètres du contrôle Live."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "Activez la parole avant que le bot ne rejoigne la réunion. Les réunions internes n’invitent que les membres de votre organisation. Les liens collés sont considérés comme externes."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "Activé"
@@ -8540,6 +8569,11 @@ msgstr "Externe"
 msgid "External conversation"
 msgstr "Conversation externe"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "Réunions externes"
+
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
 msgstr "Très élevé"
@@ -8763,6 +8797,18 @@ msgstr "Suit le bot"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "Suit le modèle principal"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "Forcer le redémarrage"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "Forcer le redémarrage de l’ordinateur"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "Forcer le redémarrage de l’ordinateur ?"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -9647,6 +9693,11 @@ msgstr "Domaine d'intégration"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "Intégrations"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "Réunions internes"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -12142,6 +12193,7 @@ msgstr "Échec de la connexion OAuth"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: packages/i18n/src/routine-approval.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "Désactivé"
@@ -12163,6 +12215,10 @@ msgstr "Commentaires plus anciens"
 #: apps/mobile/app/(settings)/organization/activity.tsx
 msgid "Older events"
 msgstr "Événements plus anciens"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "On"
+msgstr "Activé"
 
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
@@ -14391,6 +14447,14 @@ msgstr "Redémarrer le serveur"
 msgid "Restart to update"
 msgstr "Redémarrez pour mettre à jour"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "Le redémarrage interrompt le travail en cours et fait perdre les modifications non enregistrées. Si l’ordinateur a disparu, seul le dernier espace de travail enregistré peut être restauré."
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "Redémarrage…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14423,7 +14487,7 @@ msgstr "Restaurer les groupes ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "Restaurer la dernière sauvegarde"
@@ -14692,6 +14756,7 @@ msgstr "Exécuter dans le chat"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
 msgid "Run now"
 msgstr "Exécuter maintenant"
 
@@ -15075,6 +15140,7 @@ msgid "Scopes (optional)"
 msgstr "Portées (facultatif)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "Écran non connecté"
 
@@ -15364,6 +15430,10 @@ msgstr "Envoyer pour validation"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "Envoyer l’enregistrement"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "Send replies to linked messaging app"
+msgstr "Envoyer les réponses à l’application de messagerie liée"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
@@ -17376,6 +17446,10 @@ msgstr "Ce fichier n'est pas un texte UTF-8 valide."
 msgid "This file is too large to import."
 msgstr "Ce fichier est trop volumineux pour être importé."
 
+#: apps/mobile/app/artifact.tsx
+msgid "This file is too large to preview. Share it to open it in another app."
+msgstr "Ce fichier est trop volumineux pour être prévisualisé. Partagez-le pour l'ouvrir dans une autre application."
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -19161,6 +19235,7 @@ msgid "Yes"
 msgstr "Oui"
 
 #: apps/mobile/components/thread/time-separator.tsx
+#: apps/mobile/lib/inbox/inbox.ts
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx

@@ -2105,6 +2105,11 @@ msgstr "Дозвольте Rakazo використовувати розпізн�
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "Дозвольте розпізнавання мовлення в налаштуваннях або під'єднайте постачальника голосу, який транскрибує."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "Дозволити цьому боту говорити"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "Дозволити цій сторінці читати свої під'єднані дані у фоновому режимі й показувати ці значення на вашому головному екрані?"
@@ -2171,6 +2176,11 @@ msgstr "Уже збережено"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Also on"
 msgstr "Також на"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Also send replies to {messagingApp}"
+msgstr "Також надсилати відповіді в {messagingApp}"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -4358,6 +4368,10 @@ msgstr "Комп'ютер"
 msgid "Computer access"
 msgstr "Доступ до комп'ютера"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "Дії з комп'ютером"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4403,6 +4417,10 @@ msgstr "Комп'ютер зупинено"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "Клавіатура комп'ютера"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "Комп'ютер перезапущено, але екран не вдалося оновити. Підключіться знову, щоб повторити спробу."
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5184,8 +5202,6 @@ msgid "Could not connect this voice provider"
 msgstr "Не вдалося під'єднати цього постачальника голосу"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "Не вдалося під'єднатися до екрана комп'ютера"
 
@@ -6091,6 +6107,10 @@ msgstr "Не вдалося змінити порядок ботів"
 msgid "Could not reset password"
 msgstr "Не вдалося скинути пароль"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "Не вдалося перезапустити комп'ютер"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Could not restore bot"
@@ -6185,6 +6205,10 @@ msgstr "Не вдалося зберегти налаштування комп'�
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "Не вдалося зберегти групу"
+
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "Не вдалося зберегти налаштування зустрічей"
 
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
@@ -8130,6 +8154,11 @@ msgstr "Увімкнути {0}"
 msgid "Enable computer access in Live control settings."
 msgstr "Увімкніть доступ до комп'ютера в налаштуваннях керування Live."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "Увімкніть мовлення до того, як бот приєднається. На внутрішні зустрічі запрошують лише учасників вашої організації. Вставлені посилання вважаються зовнішніми."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "Увімкнено"
@@ -8535,6 +8564,11 @@ msgstr "Зовнішній"
 msgid "External conversation"
 msgstr "Зовнішня розмова"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "Зовнішні зустрічі"
+
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
 msgstr "Дуже високий"
@@ -8758,6 +8792,18 @@ msgstr "Слідує за ботом"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "Слідує за основною моделлю"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "Примусовий перезапуск"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "Примусово перезапустити комп'ютер"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "Примусово перезапустити комп'ютер?"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -9642,6 +9688,11 @@ msgstr "Домен інтеграції"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "Інтеграції"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "Внутрішні зустрічі"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -12137,6 +12188,7 @@ msgstr "Не вдалося під'єднати OAuth"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: packages/i18n/src/routine-approval.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "Вимкнено"
@@ -12158,6 +12210,10 @@ msgstr "Давніші коментарі"
 #: apps/mobile/app/(settings)/organization/activity.tsx
 msgid "Older events"
 msgstr "Старіші події"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "On"
+msgstr "Увімкнено"
 
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
@@ -14386,6 +14442,14 @@ msgstr "Перезапустити сервер"
 msgid "Restart to update"
 msgstr "Перезапустити для оновлення"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "Перезапуск перериває роботу, і незбережені зміни буде втрачено. Якщо комп'ютер зник, можна відновити лише останній збережений робочий простір."
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "Перезапуск…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14418,7 +14482,7 @@ msgstr "Відновити групи ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "Відновити останнє збереження"
@@ -14687,6 +14751,7 @@ msgstr "Запустити в чаті"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
 msgid "Run now"
 msgstr "Запустити зараз"
 
@@ -15070,6 +15135,7 @@ msgid "Scopes (optional)"
 msgstr "Обсяги (необов'язково)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "Екран не під'єднано"
 
@@ -15359,6 +15425,10 @@ msgstr "Надіслати на перевірку"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "Надіслати запис"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "Send replies to linked messaging app"
+msgstr "Надсилати відповіді в пов'язаний застосунок для обміну повідомленнями"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
@@ -17371,6 +17441,10 @@ msgstr "Цей файл не є коректним текстом UTF-8."
 msgid "This file is too large to import."
 msgstr "Цей файл завеликий для імпорту."
 
+#: apps/mobile/app/artifact.tsx
+msgid "This file is too large to preview. Share it to open it in another app."
+msgstr "Цей файл завеликий для попереднього перегляду. Поділіться ним, щоб відкрити в іншому застосунку."
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -19156,6 +19230,7 @@ msgid "Yes"
 msgstr "Так"
 
 #: apps/mobile/components/thread/time-separator.tsx
+#: apps/mobile/lib/inbox/inbox.ts
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx

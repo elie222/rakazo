@@ -47,6 +47,7 @@ export const boatComputer: ComputerProviderDefinition = {
     browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
+    forceRestart: true,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: { width: 1920, height: 1080 },

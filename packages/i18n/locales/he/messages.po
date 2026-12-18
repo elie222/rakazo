@@ -2110,6 +2110,11 @@ msgstr "יש לאפשר ל-Rakazo להשתמש בזיהוי דיבור ובמי�
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "יש לאפשר זיהוי דיבור בהגדרות, או לחבר ספק קול שמתמלל."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "לאפשר לבוט הזה לדבר"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "לאפשר לדף הזה לקרוא ברקע את הנתונים המחוברים אליו ולהציג את הערכים האלה במסך הבית?"
@@ -2176,6 +2181,11 @@ msgstr "כבר שמור"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Also on"
 msgstr "גם באתרים"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Also send replies to {messagingApp}"
+msgstr "שלח תשובות גם אל {messagingApp}"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -4363,6 +4373,10 @@ msgstr "מחשב"
 msgid "Computer access"
 msgstr "גישה למחשב"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "פעולות מחשב"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4408,6 +4422,10 @@ msgstr "המחשב כבוי"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "מקלדת המחשב"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "המחשב הופעל מחדש, אך לא ניתן היה לרענן את המסך. יש להתחבר מחדש כדי לנסות שוב."
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5189,8 +5207,6 @@ msgid "Could not connect this voice provider"
 msgstr "לא ניתן לחבר את ספק הקול הזה"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "לא ניתן להתחבר למסך המחשב"
 
@@ -6096,6 +6112,10 @@ msgstr "לא ניתן לשמור את הגישה לכלים"
 msgid "Could not reset password"
 msgstr "לא ניתן לאפס את הסיסמה"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "לא ניתן להפעיל מחדש את המחשב"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Could not restore bot"
@@ -6190,6 +6210,10 @@ msgstr "לא ניתן לשמור את הגדרות המחשב"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "לא ניתן לשמור את הקבוצה"
+
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "לא ניתן לשמור את הגדרות הפגישה"
 
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
@@ -8135,6 +8159,11 @@ msgstr "הפעלת {0}"
 msgid "Enable computer access in Live control settings."
 msgstr "יש להפעיל גישה למחשב בהגדרות השליטה החיה."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "הפעילו דיבור לפני שהבוט מצטרף. פגישות פנימיות מזמינות רק חברים בארגון שלכם. קישורים שהודבקו נחשבים חיצוניים."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "הופעל"
@@ -8540,6 +8569,11 @@ msgstr "חיצוני"
 msgid "External conversation"
 msgstr "שיחה חיצונית"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "פגישות חיצוניות"
+
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
 msgstr "גבוה מאוד"
@@ -8763,6 +8797,18 @@ msgstr "עוקב אחר הבוט"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "עוקב אחר המודל הראשי"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "הפעלה מחדש בכפייה"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "הפעלה מחדש בכפייה של המחשב"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "להפעיל מחדש את המחשב בכפייה?"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -9647,6 +9693,11 @@ msgstr "דומיין האינטגרציה"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "אינטגרציות"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "פגישות פנימיות"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -12142,6 +12193,7 @@ msgstr "חיבור OAuth נכשל"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: packages/i18n/src/routine-approval.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "כבוי"
@@ -12163,6 +12215,10 @@ msgstr "תגובות ישנות יותר"
 #: apps/mobile/app/(settings)/organization/activity.tsx
 msgid "Older events"
 msgstr "אירועים ישנים יותר"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "On"
+msgstr "פועל"
 
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
@@ -14391,6 +14447,14 @@ msgstr "הפעלה מחדש של השרת"
 msgid "Restart to update"
 msgstr "הפעלה מחדש לעדכון"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "הפעלה מחדש מפסיקה את העבודה ומאבדת שינויים שלא נשמרו. אם המחשב אינו קיים עוד, ניתן לשחזר רק את סביבת העבודה האחרונה שנשמרה."
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "מפעיל מחדש…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14423,7 +14487,7 @@ msgstr "שחזור קבוצות ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "שחזור השמירה האחרונה"
@@ -14692,6 +14756,7 @@ msgstr "הרצה בצ׳אט"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
 msgid "Run now"
 msgstr "הרצה עכשיו"
 
@@ -15075,6 +15140,7 @@ msgid "Scopes (optional)"
 msgstr "היקפים (אופציונלי)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "המסך אינו מחובר"
 
@@ -15364,6 +15430,10 @@ msgstr "שליחה לבדיקה"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "שליחת ההקלטה"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "Send replies to linked messaging app"
+msgstr "שליחת תשובות לאפליקציית ההודעות המקושרת"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
@@ -17376,6 +17446,10 @@ msgstr "הקובץ אינו טקסט UTF-8 תקין."
 msgid "This file is too large to import."
 msgstr "הקובץ הזה גדול מדי לייבוא."
 
+#: apps/mobile/app/artifact.tsx
+msgid "This file is too large to preview. Share it to open it in another app."
+msgstr "הקובץ הזה גדול מכדי להציג תצוגה מקדימה. אפשר לשתף אותו כדי לפתוח אותו באפליקציה אחרת."
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -19161,6 +19235,7 @@ msgid "Yes"
 msgstr "כן"
 
 #: apps/mobile/components/thread/time-separator.tsx
+#: apps/mobile/lib/inbox/inbox.ts
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx

@@ -40,6 +40,9 @@ export type MobileBot = Pick<
   | "crossSpaceCommunication"
   | "dailyCheckIns"
   | "meetingsEnabled"
+  | "meetingVoiceAvailable"
+  | "speakInInternalMeetings"
+  | "speakInExternalMeetings"
 > &
   Partial<
     Pick<

@@ -2104,6 +2104,11 @@ msgstr "Izinkan Rakazo menggunakan Pengenalan Suara dan mikrofon di Pengaturan S
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "Izinkan pengenalan suara di Pengaturan, atau hubungkan penyedia suara yang mendukung transkripsi."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "Izinkan bot ini berbicara"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "Izinkan halaman ini membaca data terhubungnya di latar belakang dan menampilkan nilai-nilai ini di Layar Utama Anda?"
@@ -2170,6 +2175,11 @@ msgstr "Sudah disimpan"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Also on"
 msgstr "Juga di"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Also send replies to {messagingApp}"
+msgstr "Kirim juga balasan ke {messagingApp}"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -4357,6 +4367,10 @@ msgstr "Komputer"
 msgid "Computer access"
 msgstr "Akses komputer"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "Tindakan komputer"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4402,6 +4416,10 @@ msgstr "Komputer dihentikan"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "Keyboard komputer"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "Komputer dimulai ulang, tetapi layar tidak dapat dimuat ulang. Sambungkan kembali untuk mencoba lagi."
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5183,8 +5201,6 @@ msgid "Could not connect this voice provider"
 msgstr "Tidak dapat menghubungkan penyedia suara ini"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "Tidak dapat terhubung ke layar komputer"
 
@@ -6090,6 +6106,10 @@ msgstr "Tidak dapat mengurutkan ulang bot"
 msgid "Could not reset password"
 msgstr "Tidak dapat mengatur ulang kata sandi"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "Tidak dapat memulai ulang komputer"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Could not restore bot"
@@ -6184,6 +6204,10 @@ msgstr "Tidak dapat menyimpan pengaturan komputer"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "Tidak dapat menyimpan grup"
+
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "Tidak dapat menyimpan pengaturan rapat"
 
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
@@ -8129,6 +8153,11 @@ msgstr "Aktifkan {0}"
 msgid "Enable computer access in Live control settings."
 msgstr "Aktifkan akses komputer di pengaturan kontrol Live."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "Aktifkan suara sebelum bot bergabung. Rapat internal hanya mengundang anggota organisasi Anda. Tautan yang ditempelkan dihitung sebagai eksternal."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "Diaktifkan"
@@ -8534,6 +8563,11 @@ msgstr "Eksternal"
 msgid "External conversation"
 msgstr "Percakapan eksternal"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "Rapat eksternal"
+
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
 msgstr "Sangat tinggi"
@@ -8757,6 +8791,18 @@ msgstr "Mengikuti bot"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "Mengikuti model utama"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "Paksa mulai ulang"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "Paksa mulai ulang komputer"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "Paksa mulai ulang komputer?"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -9641,6 +9687,11 @@ msgstr "Domain integrasi"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "Integrasi"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "Rapat internal"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -12136,6 +12187,7 @@ msgstr "Koneksi OAuth gagal"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: packages/i18n/src/routine-approval.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "Nonaktif"
@@ -12157,6 +12209,10 @@ msgstr "Komentar lama"
 #: apps/mobile/app/(settings)/organization/activity.tsx
 msgid "Older events"
 msgstr "Event lebih lama"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "On"
+msgstr "Aktif"
 
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
@@ -14385,6 +14441,14 @@ msgstr "Mulai ulang server"
 msgid "Restart to update"
 msgstr "Mulai ulang untuk memperbarui"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "Memulai ulang akan menghentikan pekerjaan dan menghilangkan perubahan yang belum disimpan. Jika komputer sudah hilang, hanya workspace yang terakhir disimpan yang dapat dipulihkan."
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "Memulai ulang…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14417,7 +14481,7 @@ msgstr "Pulihkan grup ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "Pulihkan simpanan terakhir"
@@ -14686,6 +14750,7 @@ msgstr "Jalankan di obrolan"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
 msgid "Run now"
 msgstr "Jalankan sekarang"
 
@@ -15069,6 +15134,7 @@ msgid "Scopes (optional)"
 msgstr "Cakupan (opsional)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "Layar tidak terhubung"
 
@@ -15358,6 +15424,10 @@ msgstr "Kirim untuk ditinjau"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "Kirim rekaman"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "Send replies to linked messaging app"
+msgstr "Kirim balasan ke aplikasi pesan yang terhubung"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
@@ -17370,6 +17440,10 @@ msgstr "File ini bukan teks UTF-8 yang valid."
 msgid "This file is too large to import."
 msgstr "File ini terlalu besar untuk diimpor."
 
+#: apps/mobile/app/artifact.tsx
+msgid "This file is too large to preview. Share it to open it in another app."
+msgstr "File ini terlalu besar untuk dipratinjau. Bagikan untuk membukanya di aplikasi lain."
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -19155,6 +19229,7 @@ msgid "Yes"
 msgstr "Ya"
 
 #: apps/mobile/components/thread/time-separator.tsx
+#: apps/mobile/lib/inbox/inbox.ts
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx

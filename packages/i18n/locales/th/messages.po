@@ -2104,6 +2104,11 @@ msgstr "อนุญาตให้ Rakazo ใช้การจดจำเส�
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "อนุญาตการจดจำเสียงพูดในการตั้งค่า หรือเชื่อมต่อผู้ให้บริการเสียงที่ถอดเสียงเป็นข้อความได้"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "อนุญาตให้บอทนี้พูด"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "อนุญาตให้หน้านี้อ่านข้อมูลที่เชื่อมต่อในเบื้องหลังและแสดงค่าเหล่านี้บนหน้าจอโฮมของคุณไหม"
@@ -2170,6 +2175,11 @@ msgstr "บันทึกแล้ว"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Also on"
 msgstr "อยู่บนเว็บอื่นด้วย"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Also send replies to {messagingApp}"
+msgstr "ส่งคำตอบไปยัง {messagingApp} ด้วย"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -4357,6 +4367,10 @@ msgstr "คอมพิวเตอร์"
 msgid "Computer access"
 msgstr "การเข้าถึงคอมพิวเตอร์"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "การดำเนินการของคอมพิวเตอร์"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4402,6 +4416,10 @@ msgstr "คอมพิวเตอร์หยุดทำงาน"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "คีย์บอร์ดคอมพิวเตอร์"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "รีสตาร์ทคอมพิวเตอร์แล้ว แต่รีเฟรชหน้าจอไม่ได้ เชื่อมต่อใหม่เพื่อลองอีกครั้ง"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5183,8 +5201,6 @@ msgid "Could not connect this voice provider"
 msgstr "เชื่อมต่อผู้ให้บริการเสียงนี้ไม่สำเร็จ"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "เชื่อมต่อหน้าจอคอมพิวเตอร์ไม่สำเร็จ"
 
@@ -6090,6 +6106,10 @@ msgstr "จัดเรียงบอทใหม่ไม่สำเร็จ
 msgid "Could not reset password"
 msgstr "รีเซ็ตรหัสผ่านไม่สำเร็จ"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "รีสตาร์ทคอมพิวเตอร์ไม่ได้"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Could not restore bot"
@@ -6184,6 +6204,10 @@ msgstr "บันทึกการตั้งค่าคอมพิวเต
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "บันทึกกลุ่มไม่สำเร็จ"
+
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "บันทึกการตั้งค่าการประชุมไม่สำเร็จ"
 
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
@@ -8129,6 +8153,11 @@ msgstr "เปิดใช้ {0}"
 msgid "Enable computer access in Live control settings."
 msgstr "เปิดใช้การเข้าถึงคอมพิวเตอร์ในการตั้งค่าการควบคุม Live"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "เปิดใช้การพูดก่อนที่บอทจะเข้าร่วม การประชุมภายในจะเชิญเฉพาะสมาชิกในองค์กรของคุณ ลิงก์ที่วางจะนับเป็นการประชุมภายนอก"
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "เปิดใช้แล้ว"
@@ -8534,6 +8563,11 @@ msgstr "ภายนอก"
 msgid "External conversation"
 msgstr "การสนทนาภายนอก"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "การประชุมภายนอก"
+
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
 msgstr "สูงมาก"
@@ -8757,6 +8791,18 @@ msgstr "ใช้ตามบอท"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "ใช้ตามโมเดลหลัก"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "บังคับรีสตาร์ท"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "บังคับรีสตาร์ทคอมพิวเตอร์"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "บังคับรีสตาร์ทคอมพิวเตอร์ไหม"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -9641,6 +9687,11 @@ msgstr "โดเมนที่เชื่อมต่อ"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "การเชื่อมต่อ"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "การประชุมภายใน"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -12136,6 +12187,7 @@ msgstr "การเชื่อมต่อ OAuth ล้มเหลว"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: packages/i18n/src/routine-approval.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "ปิด"
@@ -12157,6 +12209,10 @@ msgstr "ความคิดเห็นก่อนหน้า"
 #: apps/mobile/app/(settings)/organization/activity.tsx
 msgid "Older events"
 msgstr "เหตุการณ์ที่เก่ากว่า"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "On"
+msgstr "เปิด"
 
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
@@ -14385,6 +14441,14 @@ msgstr "รีสตาร์ทเซิร์ฟเวอร์"
 msgid "Restart to update"
 msgstr "รีสตาร์ทเพื่ออัปเดต"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "การรีสตาร์ทจะขัดจังหวะงานและทำให้การเปลี่ยนแปลงที่ยังไม่ได้บันทึกสูญหาย หากคอมพิวเตอร์หายไป จะกู้คืนได้เฉพาะพื้นที่ทำงานที่บันทึกไว้ล่าสุดเท่านั้น"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "กำลังรีสตาร์ท…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14417,7 +14481,7 @@ msgstr "กู้คืนกลุ่ม ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "คืนค่าที่บันทึกล่าสุด"
@@ -14686,6 +14750,7 @@ msgstr "รันในแชท"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
 msgid "Run now"
 msgstr "รันทันที"
 
@@ -15069,6 +15134,7 @@ msgid "Scopes (optional)"
 msgstr "ขอบเขต (ไม่บังคับ)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "ยังไม่ได้เชื่อมต่อหน้าจอ"
 
@@ -15358,6 +15424,10 @@ msgstr "ส่งให้ตรวจสอบ"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "ส่งบันทึกเสียง"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "Send replies to linked messaging app"
+msgstr "ส่งคำตอบไปยังแอปแชทที่เชื่อมต่อ"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
@@ -17370,6 +17440,10 @@ msgstr "ไฟล์นี้ไม่ใช่ข้อความ UTF-8 ท�
 msgid "This file is too large to import."
 msgstr "ไฟล์นี้มีขนาดใหญ่เกินกว่าจะนำเข้า"
 
+#: apps/mobile/app/artifact.tsx
+msgid "This file is too large to preview. Share it to open it in another app."
+msgstr "ไฟล์นี้มีขนาดใหญ่เกินกว่าจะแสดงตัวอย่างได้ แชร์ไฟล์เพื่อเปิดในแอปอื่น"
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -19155,6 +19229,7 @@ msgid "Yes"
 msgstr "ใช่"
 
 #: apps/mobile/components/thread/time-separator.tsx
+#: apps/mobile/lib/inbox/inbox.ts
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx

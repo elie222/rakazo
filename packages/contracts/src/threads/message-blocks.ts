@@ -126,6 +126,7 @@ export const RoutineApprovalField = z.enum([
   "schedule",
   "timezone",
   "nextRun",
+  "sendToMessagingApp",
   "inChat",
   "prompt",
 ]);
@@ -176,6 +177,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
       .optional(),
     detail: z.string().optional(),
     detailFormat: z.enum(["text", "code"]).optional(),
+    /** Older clients keep showing the text literally. */
+    detailMarkdown: z.literal(true).optional(),
     /** A proposed routine edit. The detail remains readable by clients using the plain card. */
     routineUpdate: RoutineUpdateApproval.optional(),
     /** On a payment card, the order as the page shows it, drawn as a receipt in place of `detail`. */

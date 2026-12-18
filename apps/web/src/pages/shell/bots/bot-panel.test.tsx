@@ -350,7 +350,7 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer"]);
+  ).toEqual(["Model", "Notifications", "Own computer", "Manage other bots"]);
 });
 
 it.each([
@@ -695,6 +695,7 @@ describe("BotSettings for someone who can only use the bot", () => {
       container.querySelector<HTMLButtonElement | HTMLTextAreaElement>(selector)?.disabled;
     expect(locked('[aria-label="Avatar color"]')).toBe(true);
     expect(descriptionField().disabled).toBe(true);
+    expect(locked('[id$="-fleet-management"]')).toBe(true);
     expect(locked('[aria-label="Enable Remember"]')).toBe(true);
   });
 });
