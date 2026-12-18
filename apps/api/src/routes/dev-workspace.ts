@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   applyApprovedTaskEdit,
   approveDevPlanRevision,
@@ -83,6 +82,7 @@ export function devWorkspaceRoutes(ctx: RouterContext) {
             projectId: input.projectId,
             botId: input.botId,
             title: input.title,
+            clientNonce: input.clientNonce,
             baseRef: input.baseRef,
             modelProvider: input.modelProvider,
             modelId: input.modelId,
@@ -146,14 +146,14 @@ export function devWorkspaceRoutes(ctx: RouterContext) {
             lineEnd: input.lineEnd,
             selectedText: input.selectedText,
             comment: input.comment,
+            clientNonce: input.clientNonce,
           });
-          if (input.sendToThread) {
+          if (input.sendToThread && !feedback.threadMessageId) {
             const lineLabel =
               input.lineStart === input.lineEnd
                 ? `L${input.lineStart}`
                 : `L${input.lineStart}-L${input.lineEnd}`;
-            const nonce =
-              input.clientNonce ?? `dev-feedback:${feedback.id}:${randomUUID().slice(0, 8)}`;
+            const nonce = `dev-feedback:${feedback.id}`;
             const text = [
               `Review feedback on ${input.path} (${lineLabel}, ${input.side}, candidate ${input.candidateId.slice(0, 8)}):`,
               `> ${input.selectedText.split("\n").join("\n> ")}`,

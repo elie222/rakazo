@@ -136,10 +136,22 @@ export function parseCandidateFiles(id: string, value: Prisma.JsonValue): DevCan
   );
 }
 
+export function workspaceRequestId(
+  actor: WorkspaceActor,
+  scope: "task" | "feedback",
+  parentId: string,
+  nonce?: string,
+): string | undefined {
+  if (!nonce) return undefined;
+  return createHash("sha256")
+    .update(JSON.stringify([actor.spaceId, actor.userId, scope, parentId, nonce]))
+    .digest("hex");
+}
+
 export function mapProject(row: {
   id: string;
   spaceId: string;
-  createdByUserId: string;
+  createdByUserId: string | null;
   name: string;
   repositoryKey: string;
   defaultBaseRef: string;

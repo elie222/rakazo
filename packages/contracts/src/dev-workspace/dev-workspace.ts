@@ -82,7 +82,7 @@ export type AuthorizedRepository = z.infer<typeof AuthorizedRepositorySchema>;
 export const DevProjectSchema = z.object({
   id: Id,
   spaceId: Id,
-  createdByUserId: Id,
+  createdByUserId: Id.nullable(),
   name: z.string(),
   repositoryKey: z.string(),
   defaultBaseRef: z.string(),

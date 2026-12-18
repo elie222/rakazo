@@ -34,6 +34,7 @@ import {
   parseProjectCheckCommands,
   TASK_WRITER_LEASE_TTL_MS,
   taskWriterLeaseKey,
+  workspaceRequestId,
 } from "./workspace-service-shared.js";
 
 export async function saveDevPlanRevision(
@@ -499,10 +500,28 @@ export async function submitCandidateFeedback(
     lineEnd: number;
     selectedText: string;
     comment: string;
+    clientNonce?: string;
     threadMessageId?: string;
   },
 ): Promise<DevTaskFeedback> {
   const task = await assertAuthorizedDevTask(deps.prisma, actor, input.taskId);
+  const requestId = workspaceRequestId(actor, "feedback", task.id, input.clientNonce);
+  if (requestId) {
+    const existing = await deps.prisma.devTaskFeedback.findUnique({ where: { id: requestId } });
+    if (existing) {
+      if (
+        existing.candidateId !== input.candidateId ||
+        existing.path !== input.path ||
+        existing.side !== input.side ||
+        existing.lineStart !== input.lineStart ||
+        existing.lineEnd !== input.lineEnd ||
+        existing.selectedText !== input.selectedText ||
+        existing.comment !== input.comment.trim()
+      )
+        throw new ClientError("CONFLICT", "Feedback has changed. Submit it as a new comment.");
+      return mapFeedback(existing);
+    }
+  }
   if (!task.activeCandidateId || task.activeCandidateId !== input.candidateId) {
     throw new ClientError(
       "CONFLICT",
@@ -522,23 +541,29 @@ export async function submitCandidateFeedback(
     lineEnd: input.lineEnd,
     selectedText: input.selectedText,
   });
-  const created = await deps.prisma.devTaskFeedback.create({
-    data: {
-      spaceId: actor.spaceId,
-      taskId: task.id,
-      ownerUserId: actor.userId,
-      candidateId: candidate.id,
-      authorUserId: actor.userId,
-      path: input.path,
-      side: input.side,
-      lineStart: input.lineStart,
-      lineEnd: input.lineEnd,
-      selectedText: input.selectedText,
-      comment: input.comment.trim(),
-      threadMessageId: input.threadMessageId ?? null,
-      status: "open",
-    },
-  });
+  const data = {
+    id: requestId,
+    spaceId: actor.spaceId,
+    taskId: task.id,
+    ownerUserId: actor.userId,
+    candidateId: candidate.id,
+    authorUserId: actor.userId,
+    path: input.path,
+    side: input.side,
+    lineStart: input.lineStart,
+    lineEnd: input.lineEnd,
+    selectedText: input.selectedText,
+    comment: input.comment.trim(),
+    threadMessageId: input.threadMessageId ?? null,
+    status: "open",
+  };
+  const created = requestId
+    ? await deps.prisma.devTaskFeedback.upsert({
+        where: { id: requestId },
+        create: data,
+        update: {},
+      })
+    : await deps.prisma.devTaskFeedback.create({ data });
   await deps.events?.publishSpaceChange?.(actor.spaceId, "projects");
   return mapFeedback(created);
 }

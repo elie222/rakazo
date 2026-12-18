@@ -4247,8 +4247,8 @@ model DevProject {
   id                String    @id @default(cuid())
   spaceId           String
   space             Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  createdByUserId   String
-  createdByUser     User      @relation("DevProjectCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  createdByUserId   String?
+  createdByUser     User?     @relation("DevProjectCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
   name              String
   /// Server-authorized repository key (never an arbitrary browser-supplied path).
   repositoryKey     String

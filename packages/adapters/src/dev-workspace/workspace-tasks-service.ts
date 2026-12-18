@@ -14,7 +14,7 @@ import {
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { canViewBot, IsolationError, withLease } from "@rakazo/db";
+import { canViewBot, IsolationError, isUniqueViolation, withLease } from "@rakazo/db";
 import {
   captureWorkspaceSnapshot,
   cleanBaseTreeDigest,
@@ -40,6 +40,7 @@ import {
   resolveEffectiveModelForTask,
   TASK_WRITER_LEASE_TTL_MS,
   taskWriterLeaseKey,
+  workspaceRequestId,
 } from "./workspace-service-shared.js";
 
 export async function listDevTasks(
@@ -319,6 +320,7 @@ export async function createDevTask(
     projectId: string;
     botId: string;
     title: string;
+    clientNonce?: string;
     baseRef?: string;
     modelProvider?: string | null;
     modelId?: string | null;
@@ -349,44 +351,57 @@ export async function createDevTask(
   });
   if (!bot) throw new IsolationError();
 
+  const requestId = workspaceRequestId(actor, "task", project.id, input.clientNonce);
+  if (requestId) {
+    const previous = await deps.prisma.devTask.findUnique({
+      where: { id: requestId },
+      select: { id: true },
+    });
+    if (previous) return getDevTaskDetail(deps, actor, previous.id);
+  }
   const baseRef = input.baseRef?.trim() || project.defaultBaseRef;
   const baseCommit = await resolveBaseCommit(repo.canonicalPath, baseRef);
   const pinnedSkills = await captureBotPinnedSkills(deps.prisma, actor, bot.id);
 
-  const created = await deps.prisma.$transaction(async (tx) => {
-    // Dedicated task thread owned via devTaskBotId so direct chat uniqueness stays intact.
-    const thread = await tx.thread.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        devTaskBotId: bot.id,
-      },
-      select: { id: true },
+  const created = await deps.prisma
+    .$transaction(async (tx) => {
+      const thread = await tx.thread.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          devTaskBotId: bot.id,
+        },
+        select: { id: true },
+      });
+      return tx.devTask.create({
+        data: {
+          spaceId: actor.spaceId,
+          id: requestId,
+          projectId: project.id,
+          ownerUserId: actor.userId,
+          botId: bot.id,
+          threadId: thread.id,
+          title: input.title.trim(),
+          status: "planning",
+          executorKind: "native",
+          baseRef,
+          baseCommit,
+          workspaceGeneration: 1,
+          version: 1,
+          activePlanVersion: 0,
+          modelProvider: input.modelProvider ?? null,
+          modelId: input.modelId ?? null,
+          thinkingLevel: input.thinkingLevel ?? null,
+          pinnedSkills,
+          taskPreferences: input.taskPreferences ?? [],
+        },
+        select: { id: true },
+      });
+    })
+    .catch((error: unknown) => {
+      if (requestId && isUniqueViolation(error)) return { id: requestId };
+      throw error;
     });
-    return tx.devTask.create({
-      data: {
-        spaceId: actor.spaceId,
-        projectId: project.id,
-        ownerUserId: actor.userId,
-        botId: bot.id,
-        threadId: thread.id,
-        title: input.title.trim(),
-        status: "planning",
-        executorKind: "native",
-        baseRef,
-        baseCommit,
-        workspaceGeneration: 1,
-        version: 1,
-        activePlanVersion: 0,
-        modelProvider: input.modelProvider ?? null,
-        modelId: input.modelId ?? null,
-        thinkingLevel: input.thinkingLevel ?? null,
-        pinnedSkills,
-        taskPreferences: input.taskPreferences ?? [],
-      },
-      select: { id: true },
-    });
-  });
 
   await deps.events?.publishSpaceChange?.(actor.spaceId, "projects");
   return getDevTaskDetail(deps, actor, created.id);

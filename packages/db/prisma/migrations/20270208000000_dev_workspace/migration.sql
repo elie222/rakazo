@@ -12,7 +12,7 @@ ALTER TABLE "threads" ADD CONSTRAINT "threads_owner_chk" CHECK (
 CREATE TABLE "dev_projects" (
     "id" TEXT NOT NULL,
     "spaceId" TEXT NOT NULL,
-    "createdByUserId" TEXT NOT NULL,
+    "createdByUserId" TEXT,
     "name" TEXT NOT NULL,
     "repositoryKey" TEXT NOT NULL,
     "repositoryPath" TEXT NOT NULL,
@@ -186,7 +186,7 @@ CREATE UNIQUE INDEX "dev_task_checks_taskId_operationKey_key" ON "dev_task_check
 CREATE INDEX "dev_task_checks_spaceId_taskId_candidateId_createdAt_idx" ON "dev_task_checks"("spaceId", "taskId", "candidateId", "createdAt");
 
 ALTER TABLE "dev_projects" ADD CONSTRAINT "dev_projects_spaceId_fkey" FOREIGN KEY ("spaceId") REFERENCES "spaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "dev_projects" ADD CONSTRAINT "dev_projects_createdByUserId_fkey" FOREIGN KEY ("createdByUserId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "dev_projects" ADD CONSTRAINT "dev_projects_createdByUserId_fkey" FOREIGN KEY ("createdByUserId") REFERENCES "user"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 ALTER TABLE "dev_tasks" ADD CONSTRAINT "dev_tasks_spaceId_fkey" FOREIGN KEY ("spaceId") REFERENCES "spaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "dev_tasks" ADD CONSTRAINT "dev_tasks_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "dev_projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;

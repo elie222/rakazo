@@ -297,6 +297,59 @@ describePostgres(
       return wrap(raw);
     }
 
+    it("reuses the stored task and its original message on retries from the same owner", async () => {
+      const { ownerActor, bot } = await seedSpaceAndBot();
+      const client = makeClient(ownerActor);
+      const [repo] = (await client.devWorkspace.capabilities()).authorizedRepositories;
+      const project = await client.devWorkspace.projects.create({
+        name: "Retry example",
+        repositoryKey: repo!.repositoryKey,
+      });
+      const request = {
+        projectId: project.id,
+        botId: bot.id,
+        title: "Start one task",
+        initialPrompt: "Read the source before planning.",
+        clientNonce: randomUUID(),
+      };
+      const first = await client.devWorkspace.tasks.create(request);
+      const retry = await client.devWorkspace.tasks.create(request);
+      expect(retry.id).toBe(first.id);
+      expect(retry.threadId).toBe(first.threadId);
+      expect(await client.devWorkspace.tasks.list({ projectId: project.id })).toHaveLength(1);
+      expect((await client.threads.get({ devTaskId: first.id })).messages).toHaveLength(1);
+      const another = await client.devWorkspace.tasks.create({
+        ...request,
+        clientNonce: randomUUID(),
+      });
+      expect(another.id).not.toBe(first.id);
+    });
+
+    it("retains a shared repository and the other member's task when a creator leaves", async () => {
+      const { ownerActor, teammateActor, bot } = await seedSpaceAndBot();
+      const client = makeClient(ownerActor);
+      const [repo] = (await client.devWorkspace.capabilities()).authorizedRepositories;
+      const project = await client.devWorkspace.projects.create({
+        name: "Continuity",
+        repositoryKey: repo!.repositoryKey,
+      });
+      const task = await client.devWorkspace.tasks.create({
+        projectId: project.id,
+        botId: bot.id,
+        title: "Continue after handover",
+      });
+      await runAsSystem("remove former project creator", async () => {
+        await system.devProject.update({
+          where: { id: project.id },
+          data: { createdByUserId: teammateActor.userId },
+        });
+        await system.user.delete({ where: { id: teammateActor.userId } });
+      });
+      const resumed = await client.devWorkspace.tasks.get({ taskId: task.id });
+      expect(resumed.project.createdByUserId).toBeNull();
+      expect(resumed.threadId).toBe(task.threadId);
+    });
+
     it("isolates two tasks for one bot across reads, sends, search, context assembly, tools, helpers, approvals, diffs, checks, patch export, drift recovery, and negative access", async () => {
       const { ownerActor, teammateActor, bot, directThread, space } = await seedSpaceAndBot();
       const ownerClient = makeClient(ownerActor);
@@ -746,7 +799,8 @@ describePostgres(
       expect(candidate1.sequence).toBe(1);
 
       // Anchored line feedback succeeds on valid line, posts to Task A's thread, and rejects wrong text!
-      const feedback = await ownerClient.devWorkspace.feedback.submit({
+      const feedbackInput = {
+        clientNonce: randomUUID(),
         taskId: taskA.id,
         candidateId: candidate1.id,
         path: "src/formatter.mjs",
@@ -756,8 +810,12 @@ describePostgres(
         selectedText: "1024 ** 5",
         comment: "Also add a PB unit test.",
         sendToThread: true,
-      });
+      } as const;
+      const feedback = await ownerClient.devWorkspace.feedback.submit(feedbackInput);
       expect(feedback.threadMessageId).toBeTruthy();
+      const replayed = await ownerClient.devWorkspace.feedback.submit(feedbackInput);
+      expect(replayed.id).toBe(feedback.id);
+      expect(replayed.threadMessageId).toBe(feedback.threadMessageId);
 
       await expect(
         ownerClient.devWorkspace.feedback.submit({
