@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { createRouterClient } from "@orpc/server";
 import {
   EncryptedSecretStore,
@@ -21,6 +24,7 @@ import {
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAgentSkillsService } from "../bots/agent-skills.js";
+import { localPlugin } from "../cli/admin/local-plugin.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { installPlugin } from "./plugin-installs.js";
@@ -911,4 +915,90 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
       expect(await prisma.secret.findUnique({ where: { id: server.secretId! } })).toBeNull();
     }),
   );
+
+  it("adds only previewed local skills and preserves customized skills through removal", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "local-plugin-"));
+    const reference = path.join(directory, "skills/new-local/references/guide.md");
+    const command = (confirm?: string) =>
+      runAsSystem("preview or confirm local fixture", () =>
+        localPlugin(
+          { prisma, secrets, signal: new AbortController().signal },
+          { ...actorScope(teammate), directory, confirm },
+        ),
+      );
+    const custom = await runAsTenant(teammate, () =>
+      prisma.agentSkill.create({
+        data: {
+          ...actorScope(teammate),
+          name: "custom-review",
+          description: "Customized",
+          content: "Preserve this local methodology",
+          files: { "notes.md": "original notes" },
+        },
+      }),
+    );
+    try {
+      await mkdir(path.dirname(reference), { recursive: true });
+      await mkdir(path.join(directory, "agents"));
+      await mkdir(path.join(directory, ".claude-plugin"));
+      await writeFile(
+        path.join(directory, ".claude-plugin/plugin.json"),
+        '{"name":"local-fixture"}',
+      );
+      await writeFile(
+        path.join(directory, "skills/new-local/SKILL.md"),
+        buildSkillMd({
+          name: "new-local",
+          description: "Local recipe",
+          body: "Read references/guide.md.",
+        }),
+      );
+      await writeFile(reference, "Version one");
+      for (const name of ["custom-review", "new-review"]) {
+        await writeFile(
+          path.join(directory, "agents", `${name}.md`),
+          buildSkillMd({ name, description: "Reviewer", body: "Review the changes." }),
+        );
+      }
+      const preview = await command();
+      expect(preview.json).toMatchObject({
+        skills: ["new-local", "new-review"],
+        kept: ["custom-review"],
+      });
+      const digest = String(preview.json.digest);
+      await writeFile(reference, "Version two");
+      await expect(command(digest)).rejects.toThrow(/preview again/i);
+      await runAsTenant(teammate, async () => {
+        expect(await prisma.agentSkill.count({ where: { name: "new-local" } })).toBe(0);
+      });
+      await writeFile(reference, "Version one");
+      const installed = await command(digest);
+      const id = String(installed.json.installId);
+      await runAsTenant(teammate, async () => {
+        const install = await prisma.capabilityInstall.findUniqueOrThrow({ where: { id } });
+        expect(install.digest).toBe(digest);
+        expect(JSON.stringify(install)).not.toContain(directory);
+        expect(
+          await skillReadFromTool(prisma, teammate, {
+            name: "new-local",
+            file: "references/guide.md",
+          }),
+        ).toMatchObject({ content: "Version one" });
+        expect(await skillReadFromTool(prisma, teammate, { name: "new-review" })).toMatchObject({
+          content: expect.stringContaining('call run_subagent with name "new-review"'),
+        });
+        expect(await prisma.agentSkill.findUnique({ where: { id: custom.id } })).toEqual(custom);
+      });
+      expect((await command()).json.skills).toEqual([]);
+      await expect(command(digest)).rejects.toThrow(/preview again/i);
+      await runAsTenant(teammate, async () => {
+        await client(teammate).capabilities.remove({ id });
+        expect(await prisma.agentSkill.count({ where: { installId: id } })).toBe(0);
+        expect(await prisma.agentSkill.findUnique({ where: { id: custom.id } })).toEqual(custom);
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+      await runAsTenant(teammate, () => prisma.agentSkill.deleteMany({ where: { id: custom.id } }));
+    }
+  });
 });

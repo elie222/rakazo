@@ -70,6 +70,8 @@ import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop
 
 import type { MentionTargetInput, ThreadTarget } from "./thread-target.js";
 import {
+  assertDevTaskTargetAuthorized,
+  devTaskPinnedModel,
   groupSendTargets,
   lockAndLoadGroupMembers,
   resolveOwnedConnectorDisplayNames,
@@ -401,14 +403,14 @@ export async function sendThreadMessage(
             run.userId === actor.userId,
         )?.id;
 
-      if (target.kind === "bot") {
+      if (target.kind === "bot" || target.kind === "devTask") {
         const mentionTargets = splitMentionTargets(input.mentions);
         const { blocks: attachmentBlocks, artifacts } = await resolveSendAttachments(
           { prisma: tx, maxAttachmentsPerMessage: deps.maxAttachmentsPerMessage },
           actor,
           target.botId,
           input.artifactIds,
-          target.bot.thread?.memberUserId ?? null,
+          target.kind === "bot" ? (target.bot.thread?.memberUserId ?? null) : target.ownerUserId,
         );
         const connectorNames = await resolveOwnedConnectorDisplayNames(
           tx,
@@ -417,6 +419,7 @@ export async function sendThreadMessage(
         );
         // Match message counter locking before inspecting runs, without changing counters on rejection.
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+        await assertDevTaskTargetAuthorized(tx, actor, target);
         if (sourceBlocks.length) {
           await assertPointChat(tx, actor, target.botId, target.threadId);
           for (const { imageArtifactId } of sourceBlocks) {
@@ -617,6 +620,7 @@ export async function sendThreadMessage(
             status: "queued",
           },
         });
+        const pinnedTaskModel = devTaskPinnedModel(target);
         const run = await tx.run.create({
           data: {
             spaceId: actor.spaceId,
@@ -628,6 +632,7 @@ export async function sendThreadMessage(
             trigger: "user",
             clientNonce: sendRunClientNonce(input.clientNonce, message.id),
             sourceMessageId: message.id,
+            ...pinnedTaskModel,
           },
         });
         await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });
@@ -964,6 +969,7 @@ export async function sendThreadMessage(
   if (committed.runs.length > 0 || committed.routineRuns.length > 0)
     await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
   if (
+    target.kind !== "devTask" &&
     memberMessageAlerts({
       callId,
       blocks: committed.message.blocks,

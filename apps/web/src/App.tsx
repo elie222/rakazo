@@ -118,6 +118,9 @@ const CalendarPage = lazyComponent(() =>
 const CollectionsPage = lazyComponent(() =>
   import("./pages/space/Collections").then((module) => module.CollectionsPage),
 );
+const ProjectsPage = lazyComponent(() =>
+  import("./pages/projects/ProjectsPage").then((module) => module.ProjectsPage),
+);
 const MailPage = lazyComponent(() =>
   import("./pages/space/Mail").then((module) => module.MailPage),
 );
@@ -210,6 +213,7 @@ function SessionApp() {
   const calendarEnabled = workspaceApps.some((app) => app.id === "calendar");
   const boardEnabled = workspaceApps.some((app) => app.id === "board");
   const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
+  const projectsEnabled = workspaceApps.some((app) => app.id === "projects");
   const session = authClient.useSession();
   const { pathname, search } = useLocation();
   const screen = analyticsScreen(pathname);
@@ -569,6 +573,16 @@ function SessionApp() {
                     <Route element={<CallLayout />}>
                       <Route path="/app/collections" element={<CollectionsPage />} />
                       <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />
+                    </Route>
+                  ) : null}
+                  {projectsEnabled ? (
+                    <Route element={<CallLayout />}>
+                      <Route path="/app/projects" element={<ProjectsPage />} />
+                      <Route path="/app/projects/:projectId" element={<ProjectsPage />} />
+                      <Route
+                        path="/app/projects/:projectId/tasks/:taskId"
+                        element={<ProjectsPage />}
+                      />
                     </Route>
                   ) : null}
                 </Route>

@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { WorkspaceAppDescriptor, WorkspaceAppId } from "@rakazo/contracts";
+import type { MobileWorkspaceAppDescriptor } from "@rakazo/contracts";
 import type { Href } from "expo-router";
 import { useNavigation, useRouter } from "expo-router";
 import { useLayoutEffect } from "react";
@@ -32,7 +32,7 @@ export function useInboxHeader({
   activityMode: boolean;
   toggleActivityMode: () => void;
   runCreateAction: (action: CreateAction) => void;
-  workspaceApps?: readonly WorkspaceAppDescriptor[];
+  workspaceApps?: readonly MobileWorkspaceAppDescriptor[];
 }) {
   const navigation = useNavigation();
   const router = useRouter();
@@ -51,7 +51,7 @@ export function useInboxHeader({
               icon: { type: "sfSymbol" as const, name: "square.grid.2x2" as const },
               menu: {
                 items: workspaceApps.map((app) => {
-                  const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
+                  const meta = WORKSPACE_APP_META[app.id];
                   return {
                     type: "action" as const,
                     label: meta.label(),

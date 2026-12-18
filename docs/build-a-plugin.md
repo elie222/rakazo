@@ -96,8 +96,7 @@ each other and from Rakazo's built-in skills.
 
 ### 4. Test in Rakazo
 
-1. Publish your plugin files in a public GitHub repository. Private repositories and local
-   folders are not supported sources.
+1. For the **From GitHub** flow, publish your plugin files in a public GitHub repository.
 2. Open **Integrations**, choose **+** → **From GitHub**, paste the repository URL, and choose
    **Preview**. For a folder, use `https://github.com/example/plugins/tree/main/mcp-server`.
 3. Check the preview's servers, skills, and skipped parts. Choose **Connect** to install the
@@ -108,6 +107,25 @@ each other and from Rakazo's built-in skills.
 Fix skipped parts before submitting. A valid config does not prove that tool calls or
 sign-in work. Installed content is pinned to a commit; if files change during preview,
 preview again.
+
+#### Import skills from a local checkout
+
+On a self-hosted server, an operator can preview a plugin directory, a skill catalog or a
+single skill from a private checkout. From the Rakazo repository root, run
+
+```sh
+pnpm exec tsx apps/api/src/cli/admin.ts plugin local <spaceId> <userId> <directory>
+```
+
+Use the API environment and select a directory on the machine running the command. The user
+must belong to that Space. Review the list of new, existing and skipped skills. Append the
+printed `sha256:…` value to the same command to confirm. If the contents or selection change,
+preview again. Add `--json` for structured output.
+
+The import adds skills across the user's Spaces, including agent definitions converted to
+skills. Existing skills keep their contents and ownership. The command never installs MCP
+servers or runs plugin code. Use a dedicated directory without links or private data. The
+web API cannot read local directories.
 
 ### 5. Submit to the marketplace
 

@@ -1,5 +1,7 @@
 [
   ".agents/skills/pr-watch/pr-digest.test.ts",
+  "apps/api/src/routes/dev-workspace.postgres.test.ts",
+  "apps/api/src/threads/dev-task-privacy.postgres.test.ts",
   "apps/web/src/lib/locale/i18n-missing-message.test.ts",
   "infra/sandboxes/supervisor/src/computer-spec.test.ts",
   "infra/sandboxes/supervisor/src/egress-probe.test.ts",
@@ -15,6 +17,8 @@
   "packages/adapters/src/credential-providers/example-gateway.test.ts",
   "packages/adapters/src/credential-providers/vaultwarden-gateway.test.ts",
   "packages/adapters/src/credential-proxy/credential-proxy-shell.test.ts",
+  "packages/adapters/src/dev-workspace/workspace-checks.test.ts",
+  "packages/adapters/src/dev-workspace/workspace-git.test.ts",
   "packages/adapters/src/mcp/mcp-connector-launch.test.ts",
   "packages/adapters/src/mcp/mcp-package-installer.test.ts",
   "packages/adapters/src/providers/computer/createos/createos-sandbox.test.ts",

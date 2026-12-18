@@ -83,6 +83,7 @@ export function cancelThreadRuns(
   actor: Pick<Actor, "spaceId">,
   target:
     | { kind: "bot"; botId: string; threadId: string }
+    | { kind: "devTask"; botId: string; threadId: string }
     | { kind: "group"; memberBotIds: string[]; threadId: string },
   note?: { botId: string },
   scope?: StopScope,
@@ -124,7 +125,7 @@ export function cancelThreadRuns(
     if (!scope) {
       await tx.steeringMessage.deleteMany({
         where: {
-          botId: { in: target.kind === "bot" ? [target.botId] : target.memberBotIds },
+          botId: { in: target.kind === "group" ? target.memberBotIds : [target.botId] },
           message: { threadId: target.threadId },
         },
       });

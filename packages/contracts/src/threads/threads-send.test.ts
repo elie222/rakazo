@@ -67,4 +67,16 @@ describe("threads.send screen sources", () => {
       }).success,
     ).toBe(true);
   });
+
+  it("accepts an explicit devTaskId target and rejects combined targets or screen sources", () => {
+    expect(threadSendInput.safeParse({ devTaskId: "task-1", text: "Revise plan" }).success).toBe(
+      true,
+    );
+    expect(
+      threadSendInput.safeParse({ devTaskId: "task-1", botId: "bot-1", text: "Ambiguous" }).success,
+    ).toBe(false);
+    expect(threadSendInput.safeParse({ devTaskId: "task-1", pointSources: [source] }).success).toBe(
+      false,
+    );
+  });
 });

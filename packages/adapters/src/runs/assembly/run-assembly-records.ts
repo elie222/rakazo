@@ -6,13 +6,9 @@ import {
   spaceToolAllowed,
   spaceToolKey,
 } from "@rakazo/contracts";
+import { BACKGROUND_HELPER_TRIGGER, expandSkillReferencesInPrompt } from "@rakazo/core";
 import {
-  BACKGROUND_HELPER_TRIGGER,
-  expandSkillReferencesInPrompt,
-  isMessagingChannelRun,
-  messagingChannelId,
-} from "@rakazo/core";
-import {
+  canViewBot,
   connectionListIn,
   effectiveMemoryScope,
   expireRunToolQuestions,
@@ -22,7 +18,6 @@ import {
   ModelLockedError,
   organizationPolicyForSpace,
   privateMemberOfRun,
-  readMessageBlocks,
   readSpacePolicy,
   teamChatRunFromOwner,
 } from "@rakazo/db";
@@ -81,6 +76,7 @@ import {
 } from "../lifecycle/run-origin.js";
 import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
+import { loadMessagingHistoryScope } from "./run-messaging-history.js";
 
 export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold) {
   const { resolveConnectedModel } = services;
@@ -203,24 +199,8 @@ export async function loadRunRecords(
   if (isDelegatedRun(run.trigger) && run.delegatedFromRunId && !origin)
     throw new RunOriginUnauthorizedError();
   const conversationRun = origin ?? run;
-  const messagingSource =
-    conversationRun.trigger === "messaging" && conversationRun.sourceMessageId
-      ? await deps.prisma.message.findUnique({
-          where: { id: conversationRun.sourceMessageId },
-          select: { id: true, blocks: true, clientNonce: true },
-        })
-      : null;
-  const source = messagingSource ? readMessageBlocks(messagingSource) : undefined;
-  const sourceBlocks = source?.blocks;
-  const channelId = messagingChannelId(sourceBlocks);
-  // A source that lost entries may have lost its channel marker: the run gets a channel's
-  // limits, and its reply is not sent to a chat app (see MessagingDelivery.deliverRun).
-  const messagingChannelRun =
-    isMessagingChannelRun(conversationRun.trigger, sourceBlocks) || source?.intact === false;
-  // Without the marker nothing says which of the thread's messages that channel may see,
-  // so the run reads only the message that woke it and gets no history tools.
-  const unknownChannelSourceId =
-    messagingChannelRun && !channelId ? messagingSource?.id : undefined;
+  const historyScope = await loadMessagingHistoryScope(deps.prisma, conversationRun);
+  const { channelId, messagingChannelRun, replyThreadId, unknownChannelSourceId } = historyScope;
   // A routine the owner let use their computer reads only its own prompt.
   const ownerComputerRoutine = await routineRunUsesOwnerComputer(deps.prisma, run);
   const historyReach = ownerComputerRoutine ? "none" : runHistoryReach(run);
@@ -289,7 +269,10 @@ export async function loadRunRecords(
             earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
           }
         : undefined,
-      { includeToolHistory: mayReplayToolHistory },
+      {
+        includeToolHistory: mayReplayToolHistory,
+        replyThreadId: run.threadId === conversationRun.threadId ? replyThreadId : undefined,
+      },
     ),
     run.trigger === "bot_message"
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
@@ -363,6 +346,55 @@ export async function loadRunRecords(
   }
   // Team chat reaches people besides the owner, so their runs get a group channel's limits.
   const conversationThread = origin?.thread ?? thread;
+  const devTaskRecord = conversationThread.devTaskBotId
+    ? await deps.prisma.devTask.findUnique({
+        where: { threadId: conversationThread.id },
+        include: {
+          project: true,
+          plans: { orderBy: { version: "desc" }, take: 1 },
+        },
+      })
+    : null;
+  if (conversationThread.devTaskBotId && !devTaskRecord) throw new RunOriginUnauthorizedError();
+  if (devTaskRecord) {
+    const [devTaskMember, devTaskBotAllowed, devTaskSpacePolicy] = await Promise.all([
+      typeof deps.prisma.spaceMember?.findUnique === "function"
+        ? deps.prisma.spaceMember.findUnique({
+            where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
+            select: { userId: true },
+          })
+        : Promise.resolve({ userId: run.userId }),
+      canViewBot(deps.prisma, { spaceId: run.spaceId, userId: run.userId }, devTaskRecord.botId),
+      deps.prisma.spacePolicy.findUnique({
+        where: { spaceId: run.spaceId },
+        select: { allowDevWorkspaces: true },
+      }),
+    ]);
+    if (
+      !devTaskMember ||
+      bot.archivedAt !== null ||
+      conversationThread.devTaskBotId !== devTaskRecord.botId ||
+      conversationThread.memberUserId !== run.userId ||
+      devTaskRecord.spaceId !== run.spaceId ||
+      devTaskRecord.ownerUserId !== run.userId ||
+      devTaskRecord.botId !== run.botId ||
+      devTaskRecord.archivedAt !== null ||
+      devTaskRecord.project.archivedAt !== null ||
+      devTaskRecord.executorKind !== "native" ||
+      !devTaskBotAllowed ||
+      !devTaskSpacePolicy?.allowDevWorkspaces
+    ) {
+      await deps.prisma.devPlanGrant.updateMany({
+        where: { taskId: devTaskRecord.id, status: { in: ["granted", "consumed"] } },
+        data: {
+          status: "invalidated",
+          invalidatedAt: new Date(),
+          invalidationReason: "Task access or policy check failed at run start.",
+        },
+      });
+      throw new RunOriginUnauthorizedError();
+    }
+  }
   const teamChatConversationId =
     conversationRun.trigger === "messaging" ? conversationThread.externalConversationId : null;
   const nonOwnerChatRun =
@@ -371,7 +403,7 @@ export async function loadRunRecords(
     (teamChatConversationId
       ? !(await teamChatRunFromOwner(deps.prisma, {
           externalConversationId: teamChatConversationId,
-          sourceClientNonce: messagingSource?.clientNonce,
+          sourceClientNonce: historyScope.sourceClientNonce,
         }))
       : false);
   const routineItems =
@@ -415,9 +447,9 @@ export async function loadRunRecords(
     ...runLoginRedactions,
     ...runCodeRedactions,
   );
-  const agentEnvironmentInstruction = formatAgentEnvironmentInstruction(
-    initialBotCommandEnvironment,
-  );
+  const agentEnvironmentInstruction = devTaskRecord
+    ? undefined
+    : formatAgentEnvironmentInstruction(initialBotCommandEnvironment);
   // For a Linux shell, which goes through the credential proxy when the vault gives this bot one.
   const shellProxyInstruction =
     credentialProxy &&
@@ -427,7 +459,8 @@ export async function loadRunRecords(
   const policy = await readSpacePolicy(deps.prisma, run.spaceId);
   // modelPinned distinguishes the captured choice from an attempt's recorded model. A model the
   // Space locks wins over both, keeping the bot's thinking level unless it was for another model.
-  const ownChoice = runModelChoice(run, bot);
+  const taskModel = devTaskRecord?.modelProvider && devTaskRecord.modelId ? devTaskRecord : bot;
+  const ownChoice = runModelChoice(run, taskModel);
   const modelChoice = policy.model
     ? {
         modelProvider: policy.model.provider,
@@ -454,13 +487,17 @@ export async function loadRunRecords(
       : Promise.resolve(null),
     privateMemberOfRun(deps.prisma, run, thread),
   ]);
-  const memberComputer = privateMemberUserId
-    ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
-    : undefined;
+  const memberComputer =
+    privateMemberUserId && !devTaskRecord
+      ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
+      : undefined;
   return {
     privateMemberUserId,
+    devTask: devTaskRecord,
     // A private bot's shared computer is off for every chat; a private chat's run gets its member's own.
-    computerOff: !memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot)),
+    computerOff:
+      Boolean(devTaskRecord) ||
+      (!memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot))),
     historyReach,
     ownerComputerRoutine,
     routineInstructions,
@@ -468,10 +505,7 @@ export async function loadRunRecords(
     origin,
     conversationRun,
     conversationThread,
-    sourceBlocks,
-    channelId,
-    messagingChannelRun,
-    unknownChannelSourceId,
+    ...historyScope,
     bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
     thread,
     messages,
@@ -483,9 +517,11 @@ export async function loadRunRecords(
     main,
     settings,
     configuredMemory,
-    // A member's private skills reach only their own private chat.
+    // A member's private skills reach only their own private chat (and private-bot dev tasks).
     savedSkills: savedSkills.filter(
-      (skill) => !skill.memberUserId || skill.memberUserId === privateMemberUserId,
+      (skill) =>
+        !skill.memberUserId ||
+        (skill.memberUserId === privateMemberUserId && (!devTaskRecord || isPrivateBot(bot))),
     ),
     agentSkills,
     nonOwnerChatRun,
@@ -558,10 +594,11 @@ export async function connectRun(
   const memoryScope = configuredMemory
     ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
     : null;
-  // A member's private chat sends nothing to the Space's outside memory connection.
-  const semanticMemory: SemanticMemoryProvider | null = privateMemberUserId
-    ? null
-    : (configuredMemory?.provider ?? null);
+  // The outside memory connection has no per-reply-thread boundary.
+  const semanticMemory: SemanticMemoryProvider | null =
+    privateMemberUserId || parts.records.isolatedHistory || parts.records.devTask
+      ? null
+      : (configuredMemory?.provider ?? null);
 
   await deps.events.append({
     spaceId: run.spaceId,

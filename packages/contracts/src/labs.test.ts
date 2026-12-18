@@ -22,7 +22,7 @@ describe("labs helpers", () => {
     expect(enabledWorkspaceApps([])).toEqual([]);
     expect(enabledWorkspaceApps(["brief_updates"])).toEqual([]);
     expect(enabledWorkspaceApps(["board"])).toEqual([WORKSPACE_APPS[2]]);
-    expect(enabledWorkspaceApps(["collections", "calendar", "board", "mail"])).toEqual(
+    expect(enabledWorkspaceApps(["projects", "collections", "calendar", "board", "mail"])).toEqual(
       WORKSPACE_APPS,
     );
     expect(WORKSPACE_APPS.map((app) => app.id)).toEqual([
@@ -30,6 +30,21 @@ describe("labs helpers", () => {
       "calendar",
       "board",
       "collections",
+      "projects",
+    ]);
+  });
+
+  it("enabledWorkspaceApps filters out web-only apps on mobile", () => {
+    expect(enabledWorkspaceApps(["projects"], "mobile")).toEqual([]);
+    expect(
+      enabledWorkspaceApps(["projects", "collections", "calendar", "board", "mail"], "mobile").map(
+        (app) => ({ id: app.id, mobilePath: app.mobilePath }),
+      ),
+    ).toEqual([
+      { id: "mail", mobilePath: "/mail" },
+      { id: "calendar", mobilePath: "/calendar" },
+      { id: "board", mobilePath: "/board" },
+      { id: "collections", mobilePath: "/collections" },
     ]);
   });
 });

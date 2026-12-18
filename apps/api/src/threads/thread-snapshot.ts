@@ -60,10 +60,11 @@ export async function threadSnapshot(
   // before the lock could stay stale. A torn Promise.all can otherwise advance the client cursor
   // past thread.message.created while the ask message page still omits it — leaving
   // waiting_input with no AskCard.
-  if (target.kind === "bot") {
+  if (target.kind === "bot" || target.kind === "devTask") {
     // A private bot's chat is the viewer's own, and so is the computer it works on.
     const privateBot = isPrivateBot(target.bot);
-    const sharedComputer = privateBot ? null : target.bot.computer;
+    const exposesSharedComputer = target.kind !== "devTask" && !privateBot;
+    const sharedComputer = exposesSharedComputer ? target.bot.computer : null;
     const sharedComputerId = sharedComputer?.id;
     const core = await deps.prisma.$transaction(
       async (tx) => {
@@ -113,17 +114,19 @@ export async function threadSnapshot(
               },
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             }),
-            !privateBot && spaceIsShared(tx, target.bot.spaceId),
-            privateBot
-              ? viewerId
-                ? tx.computer.findUnique({
-                    where: { scopeKey: memberComputerScopeKey(target.botId, viewerId) },
-                  })
-                : null
-              : sharedComputerId
-                ? tx.computer.findUnique({ where: { id: sharedComputerId } })
-                : null,
-            !privateBot
+            exposesSharedComputer && spaceIsShared(tx, target.bot.spaceId),
+            target.kind === "devTask"
+              ? null
+              : privateBot
+                ? viewerId
+                  ? tx.computer.findUnique({
+                      where: { scopeKey: memberComputerScopeKey(target.botId, viewerId) },
+                    })
+                  : null
+                : sharedComputerId
+                  ? tx.computer.findUnique({ where: { id: sharedComputerId } })
+                  : null,
+            exposesSharedComputer
               ? resolveComputerWork(tx, {
                   computer: sharedComputer,
                   botId: target.botId,

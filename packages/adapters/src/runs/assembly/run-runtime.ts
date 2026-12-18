@@ -37,6 +37,11 @@ import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js"
 import { browserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
+import { parseWorkspaceRootsFromEnv } from "../../dev-workspace/workspace-security.js";
+import {
+  normalizeCheckRunnerImage,
+  workspaceStateDir,
+} from "../../dev-workspace/workspace-service.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
@@ -106,6 +111,9 @@ import { createJobReconciler } from "../wakeups/job-reconciler.js";
  */
 export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanEnvironmentValues {
   dataDir: string;
+  workspaceRoots?: string[];
+  workspaceStateDir?: string;
+  workspaceCheckImage?: string;
   composioApiKey: string | undefined;
   cursorApiKey: string | undefined;
   deploymentModelKey: string | undefined;
@@ -141,8 +149,12 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
 export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeEnv {
   // Same resolver the API uses, so both processes agree on provider, model and key.
   const deploymentModel = resolveDeploymentModel(source);
+  const dataDir = source.DATA_DIR ?? "./data";
   return {
-    dataDir: source.DATA_DIR ?? "./data",
+    dataDir,
+    workspaceRoots: parseWorkspaceRootsFromEnv(source.RAKAZO_WORKSPACE_ROOTS),
+    workspaceStateDir: workspaceStateDir(dataDir, source.RAKAZO_WORKSPACE_STATE_DIR?.trim()),
+    workspaceCheckImage: normalizeCheckRunnerImage(source.RAKAZO_WORKSPACE_CHECK_IMAGE),
     encryptionKey: resolveEncryptionKey(source),
     composioApiKey: source.COMPOSIO_API_KEY,
     cursorApiKey: source.CURSOR_API_KEY,
@@ -296,6 +308,7 @@ type SetByRunRuntime =
   | "deploymentModelKey"
   | "deploymentModelConfigured"
   | "dataDir"
+  | "devWorkspace"
   | "deploymentLabs"
   | "phoneCallsEnabled"
   | "phoneCallRingSeconds"
@@ -412,6 +425,11 @@ export function createRunRuntime(
     deploymentModelKey: env.deploymentModelKey,
     deploymentModelConfigured: env.deploymentModelConfigured,
     dataDir: env.dataDir,
+    devWorkspace: {
+      authorizedRoots: env.workspaceRoots ?? [],
+      stateDir: env.workspaceStateDir ?? workspaceStateDir(env.dataDir),
+      checkRunnerImage: env.workspaceCheckImage,
+    },
     deploymentLabs: env.deploymentLabs,
     phoneCallsEnabled: env.phoneCallsEnabled,
     phoneCallRingSeconds: env.phoneCallRingSeconds,

@@ -160,6 +160,8 @@ model User {
   devices                     UserDevice[]
   phoneLines                  PhoneLine[]
   phoneCalls                  PhoneCall[]
+  createdDevProjects          DevProject[]                 @relation("DevProjectCreator")
+  ownedDevTasks               DevTask[]                    @relation("DevTaskOwner")
 
   @@unique([email])
   @@map("user")
@@ -1091,6 +1093,8 @@ model Space {
   capabilityInstallSpaces     CapabilityInstallSpace[]
   phoneLines                  PhoneLine[]
   phoneCalls                  PhoneCall[]
+  devProjects                 DevProject[]
+  devTasks                    DevTask[]
 
   @@unique([id, organizationId])
   @@index([organizationId, createdAt])
@@ -1112,6 +1116,8 @@ model SpacePolicy {
   restrictTools     Boolean  @default(false)
   /// `app:<slug>`, `mcp:<server id>` or `capability:<install id>`.
   allowedTools      String[] @default([])
+  /// When false, development workspace projects and tasks are disabled in this Space.
+  allowDevWorkspaces Boolean @default(false)
   updatedAt         DateTime @updatedAt
 
   @@map("space_policies")
@@ -1414,6 +1420,7 @@ model Bot {
   updatedAt         DateTime          @updatedAt
   thread            Thread?           @relation("BotThread")
   helperThreads     Thread[]          @relation("BotHelperThreads")
+  devTaskThreads    Thread[]          @relation("BotDevTaskThreads")
   computerId        String?
   computer          Computer?         @relation(fields: [computerId], references: [id], onDelete: SetNull)
   computerSwitching Boolean           @default(false)
@@ -1475,6 +1482,7 @@ model Bot {
   emailMessages     BotEmailMessage[]
   emailLabels       EmailLabel[]
   phoneCalls        PhoneCall[]
+  devTasks          DevTask[]
 
   @@unique([id, spaceId])
   @@unique([spaceId, spawnKey])
@@ -1578,6 +1586,8 @@ model Thread {
   bot                         Bot?       @relation("BotThread", fields: [botId], references: [id], onDelete: Cascade)
   helperBotId                 String?
   helperBot                   Bot?       @relation("BotHelperThreads", fields: [helperBotId], references: [id], onDelete: Cascade)
+  devTaskBotId                String?
+  devTaskBot                  Bot?       @relation("BotDevTaskThreads", fields: [devTaskBotId], references: [id], onDelete: Cascade)
   groupId                     String?    @unique
   group                       ChatGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
   externalConversationId      String?    @unique
@@ -1603,6 +1613,7 @@ model Thread {
   runs                        Run[]
   routines                    Routine[]
   phoneCalls                  PhoneCall[]
+  devTask                     DevTask?
 
   @@index([spaceId])
   @@index([spaceId, userId])
@@ -4229,4 +4240,211 @@ model MeetingCalendarBooking {
   @@id([connectionId, eventId])
   @@index([sessionId])
   @@map("meeting_calendar_bookings")
+}
+
+/// An authorized Git repository registered in a Space for Hybrid development tasks.
+model DevProject {
+  id                String    @id @default(cuid())
+  spaceId           String
+  space             Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  createdByUserId   String?
+  createdByUser     User?     @relation("DevProjectCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  name              String
+  /// Server-authorized repository key (never an arbitrary browser-supplied path).
+  repositoryKey     String
+  /// Canonical server-resolved repository directory verified against configured roots.
+  repositoryPath    String
+  defaultBaseRef    String    @default("HEAD")
+  defaultBaseCommit String
+  /// Allowlisted named checks configured for this project.
+  checkCommands     Json      @default("[]")
+  /// Explicitly promoted project-local preferences shared across tasks in this project.
+  preferences       Json      @default("[]")
+  archivedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  tasks             DevTask[]
+
+  @@unique([spaceId, repositoryKey])
+  @@index([spaceId, archivedAt, updatedAt])
+  @@map("dev_projects")
+}
+
+/// An isolated development task owned by one member and assigned to one bot inside a DevProject.
+model DevTask {
+  id                          String             @id @default(cuid())
+  spaceId                     String
+  space                       Space              @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  projectId                   String
+  project                     DevProject         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ownerUserId                 String
+  ownerUser                   User               @relation("DevTaskOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  botId                       String
+  bot                         Bot                @relation(fields: [botId], references: [id], onDelete: Cascade)
+  threadId                    String             @unique
+  thread                      Thread             @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  title                       String
+  status                      String             @default("planning")
+  /// Bound once at creation ("native"); never silently fails over to another executor.
+  executorKind                String             @default("native")
+  baseRef                     String
+  baseCommit                  String
+  workspacePath               String?
+  workspaceGeneration         Int                @default(1)
+  version                     Int                @default(1)
+  activePlanVersion           Int                @default(0)
+  approvedPlanVersion         Int?
+  approvedWorkspaceGeneration Int?
+  activeCandidateId           String?
+  /// Optional per-task model override pinned onto runs without mutating bot defaults.
+  modelProvider               String?
+  modelId                     String?
+  thinkingLevel               String?
+  /// Skill identities and versions pinned when the task started.
+  pinnedSkills                Json               @default("[]")
+  /// Task-local preference overrides (explicitly promoted to project only on user action).
+  taskPreferences             Json               @default("[]")
+  activeOperationKey          String?
+  lastReconciledAt            DateTime?
+  interruptionReason          String?
+  archivedAt                  DateTime?
+  createdAt                   DateTime           @default(now())
+  updatedAt                   DateTime           @updatedAt
+  plans                       DevPlanRevision[]
+  grants                      DevPlanGrant[]
+  candidates                  DevTaskCandidate[]
+  feedback                    DevTaskFeedback[]
+  checks                      DevTaskCheck[]
+
+  @@index([spaceId, projectId, updatedAt])
+  @@index([spaceId, ownerUserId, updatedAt])
+  @@index([spaceId, botId])
+  @@map("dev_tasks")
+}
+
+/// A versioned, reviewable plan for a development task. Revising supersedes prior approvals.
+model DevPlanRevision {
+  id                  String         @id @default(cuid())
+  spaceId             String
+  taskId              String
+  task                DevTask        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  ownerUserId         String
+  version             Int
+  workspaceGeneration Int
+  baseCommit          String
+  summary             String         @db.Text
+  planSteps           Json           @default("[]")
+  writeScope          Json           @default("[]")
+  namedChecks         Json           @default("[]")
+  status              String         @default("draft")
+  createdByActor      String         @default("user")
+  approvedByUserId    String?
+  approvedAt          DateTime?
+  createdAt           DateTime       @default(now())
+  grants              DevPlanGrant[]
+
+  @@unique([taskId, version])
+  @@index([spaceId, taskId, version])
+  @@map("dev_plan_revisions")
+}
+
+/// An operation-bound approval grant tied to actor, task, workspace generation, and plan revision.
+model DevPlanGrant {
+  id                  String          @id @default(cuid())
+  spaceId             String
+  taskId              String
+  task                DevTask         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  ownerUserId         String
+  actorUserId         String
+  planRevisionId      String
+  planRevision        DevPlanRevision @relation(fields: [planRevisionId], references: [id], onDelete: Cascade)
+  planVersion         Int
+  workspaceGeneration Int
+  operation           String
+  operationKey        String
+  status              String          @default("granted")
+  grantedAt           DateTime        @default(now())
+  consumedAt          DateTime?
+  invalidatedAt       DateTime?
+  invalidationReason  String?
+
+  @@unique([taskId, operationKey])
+  @@index([spaceId, taskId, status])
+  @@map("dev_plan_grants")
+}
+
+/// Immutable diff snapshot captured from a task's isolated worktree against baseCommit.
+model DevTaskCandidate {
+  id                  String            @id @default(cuid())
+  spaceId             String
+  taskId              String
+  task                DevTask           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  ownerUserId         String
+  sequence            Int
+  workspaceGeneration Int
+  planVersion         Int
+  baseCommit          String
+  treeDigest          String
+  patchText           String            @db.Text
+  changedFiles        Json              @default("[]")
+  summary             String?
+  operationKey        String?
+  artifactId          String?
+  createdAt           DateTime          @default(now())
+  feedback            DevTaskFeedback[]
+  checks              DevTaskCheck[]
+
+  @@unique([taskId, sequence])
+  @@unique([taskId, operationKey])
+  @@index([spaceId, taskId, sequence])
+  @@map("dev_task_candidates")
+}
+
+/// Line-anchored review feedback tied to one immutable DevTaskCandidate.
+model DevTaskFeedback {
+  id              String           @id @default(cuid())
+  spaceId         String
+  taskId          String
+  task            DevTask          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  ownerUserId     String
+  candidateId     String
+  candidate       DevTaskCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  authorUserId    String
+  path            String
+  side            String
+  lineStart       Int
+  lineEnd         Int
+  selectedText    String           @db.Text
+  comment         String           @db.Text
+  threadMessageId String?
+  status          String           @default("open")
+  createdAt       DateTime         @default(now())
+
+  @@index([spaceId, taskId, candidateId])
+  @@map("dev_task_feedback")
+}
+
+/// Verification receipt for one named check executed against one immutable DevTaskCandidate.
+model DevTaskCheck {
+  id                  String           @id @default(cuid())
+  spaceId             String
+  taskId              String
+  task                DevTask          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  ownerUserId         String
+  candidateId         String
+  candidate           DevTaskCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  workspaceGeneration Int
+  checkName           String
+  commandSummary      String
+  operationKey        String
+  status              String           @default("queued")
+  exitCode            Int?
+  output              String           @db.Text @default("")
+  startedAt           DateTime?
+  finishedAt          DateTime?
+  createdAt           DateTime         @default(now())
+
+  @@unique([taskId, operationKey])
+  @@index([spaceId, taskId, candidateId, createdAt])
+  @@map("dev_task_checks")
 }

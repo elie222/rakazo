@@ -18,6 +18,7 @@ import {
 } from "@rakazo/core";
 
 import { BACKGROUND_HELPER_TASK_CUE } from "../tasks/background-helpers.prompt.js";
+import { helperOutcomes, relayHelperOutcomes } from "./scripted-helper-results.js";
 
 const running = new Map<string, AbortController>();
 
@@ -44,7 +45,7 @@ export class ScriptedAgentRuntime implements AgentRuntime {
     const signal = context?.signal ?? controller.signal;
     try {
       const referenceOnly =
-        containsMeetingTranscript(request.prompt) || helperOutcome(request.prompt) !== undefined;
+        containsMeetingTranscript(request.prompt) || helperOutcomes(request.prompt).length > 0;
       if (!referenceOnly && request.prompt.toLowerCase().includes("fail this run")) {
         throw new Error(scriptedFailure(request.prompt));
       }
@@ -184,18 +185,8 @@ export function inferScript(
       { assistant: `helper result: ${summarize(task)}`, complete: true },
     ];
   }
-  const outcome = helperOutcome(prompt);
-  if (outcome) {
-    return [
-      {
-        assistant:
-          outcome.status === "failed"
-            ? `your helper could not finish: ${outcome.text}`
-            : `your helper finished: ${outcome.text}`,
-        complete: true,
-      },
-    ];
-  }
+  const outcomes = helperOutcomes(prompt);
+  if (outcomes.length) return [{ assistant: relayHelperOutcomes(outcomes), complete: true }];
   // A bot-message wake embeds the sender's name and id around the peer's words, and an
   // ordinary reply opens with the quoted target; a generated id can contain a journey
   // keyword by chance ("crm" inside a cuid), so the branches key on the words alone.
@@ -842,18 +833,6 @@ code-b
       complete: true,
     },
   ];
-}
-
-/** The outcome a helper-result turn relays, from the block its prompt wraps it in. */
-function helperOutcome(
-  prompt: string,
-): { status: "completed" | "failed"; text: string } | undefined {
-  if (prompt.startsWith(BACKGROUND_HELPER_TASK_CUE)) return undefined;
-  const match =
-    /<helper_result from="[^"]*" status="(completed|failed)">\n([\s\S]*?)\n<\/helper_result>/.exec(
-      prompt,
-    );
-  return match ? { status: match[1] as "completed" | "failed", text: match[2]! } : undefined;
 }
 
 /**

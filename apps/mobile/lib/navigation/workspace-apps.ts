@@ -1,4 +1,4 @@
-import type { WorkspaceAppId } from "@rakazo/contracts";
+import type { MobileWorkspaceAppId } from "@rakazo/contracts";
 import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import type { ComponentProps } from "react";
 import type { NativeSymbol } from "../../components/native/native-symbol";
@@ -9,8 +9,8 @@ type WorkspaceAppMeta = {
   readonly android: ComponentProps<typeof NativeSymbol>["android"];
 };
 
-/** Display labels and platform icons for workspace lab apps on mobile. */
-export const WORKSPACE_APP_META: Record<WorkspaceAppId, WorkspaceAppMeta> = {
+/** Display labels and platform icons for workspace lab apps supported on mobile. */
+export const WORKSPACE_APP_META: Record<MobileWorkspaceAppId, WorkspaceAppMeta> = {
   mail: { label: () => workspaceAppLabel("mail"), ios: "envelope", android: "mail-outline" },
   calendar: {
     label: () => workspaceAppLabel("calendar"),

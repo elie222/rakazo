@@ -396,6 +396,21 @@ describe("acpAgentRuntime", () => {
     expect(promptText()).toContain("[You]: Reply from the other turn");
   });
 
+  it("starts isolated replies without resuming another parent in the same room", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    await collect(runtime, request({ threadId, prompt: "earlier room message" }));
+    for (const prompt of ["first parent", "second parent"]) {
+      await collect(
+        runtime,
+        request({ threadId, runId: randomUUID(), prompt, isolateSession: true }),
+      );
+    }
+    expect(requests("session/new")).toHaveLength(3);
+    expect(requests("session/resume")).toHaveLength(0);
+    expect(requests("session/delete")).toHaveLength(2);
+  });
+
   it("runs a routine beside the chat in a session of its own", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;

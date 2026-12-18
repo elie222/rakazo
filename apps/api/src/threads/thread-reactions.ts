@@ -16,7 +16,11 @@ import {
 import { enqueueRunsNeedingContinue, sendRunClientNonce } from "./send-receipt.js";
 import { cancelSupersededQueuedRuns } from "./thread-dispatch.js";
 import type { ThreadTarget } from "./thread-target.js";
-import { lockAndLoadGroupMembers } from "./thread-target.js";
+import {
+  assertDevTaskTargetAuthorized,
+  devTaskPinnedModel,
+  lockAndLoadGroupMembers,
+} from "./thread-target.js";
 
 const REACTION_TURN_COOLDOWN_MS = 30_000;
 
@@ -45,6 +49,7 @@ export async function reactToThreadMessage(
     const members =
       target.kind === "group" ? await lockAndLoadGroupMembers(tx, actor, target) : undefined;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+    await assertDevTaskTargetAuthorized(tx, actor, target);
     const parent = await tx.message.findFirst({
       where: { id: input.messageId, threadId: target.threadId },
       select: { id: true, seq: true, role: true, botId: true, runId: true },
@@ -75,7 +80,7 @@ export async function reactToThreadMessage(
       : undefined;
     const botId =
       replyBotId ??
-      (currentTarget.kind === "bot" ? currentTarget.botId : currentTarget.memberBotIds[0]);
+      (currentTarget.kind === "group" ? currentTarget.memberBotIds[0] : currentTarget.botId);
     if (!botId) throw new IsolationError();
     const blocks: MessageBlock[] = [{ kind: "text", text: input.reaction }];
     const author = await loadMessageAuthor(tx, actor.userId);
@@ -90,7 +95,8 @@ export async function reactToThreadMessage(
     const runs = replyBotId
       ? await startReactionTurn(tx, actor, target.threadId, replyBotId, parent, message, {
           ...input,
-          canReleaseTakeover: Boolean(releaseTakeover),
+          canReleaseTakeover: Boolean(releaseTakeover) && target.kind !== "devTask",
+          pinnedTaskModel: devTaskPinnedModel(target),
         })
       : [];
     if (target.kind === "group") await touchGroupUpdatedAt(tx, target.groupId);
@@ -128,7 +134,7 @@ async function reactionReplyBotId(
 ) {
   // Only the authenticated human reaction route calls this path; bots cannot wake each other.
   if (parent.role !== "bot" || !parent.botId) return undefined;
-  const memberBotIds = target.kind === "bot" ? [target.botId] : target.memberBotIds;
+  const memberBotIds = target.kind === "group" ? target.memberBotIds : [target.botId];
   if (!memberBotIds.includes(parent.botId)) return undefined;
   // Earlier reactions may follow it; any other message means the conversation moved on.
   const newer = await tx.message.findMany({
@@ -153,7 +159,12 @@ async function startReactionTurn(
   botId: string,
   parent: { id: string; runId: string | null },
   message: { id: string; seq: number },
-  input: { reaction: MessageReaction; clientNonce: string; canReleaseTakeover: boolean },
+  input: {
+    reaction: MessageReaction;
+    clientNonce: string;
+    canReleaseTakeover: boolean;
+    pinnedTaskModel: ReturnType<typeof devTaskPinnedModel>;
+  },
 ): Promise<Array<{ id: string; taskId: string; status: string }>> {
   const activeRuns = await tx.run.findMany({
     where: { threadId, botId, status: { in: [...ACTIVE_RUN_STATUSES] } },
@@ -247,6 +258,7 @@ async function startReactionTurn(
       trigger: "reaction",
       clientNonce: sendRunClientNonce(input.clientNonce, message.id),
       sourceMessageId: message.id,
+      ...input.pinnedTaskModel,
     },
   });
   await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });

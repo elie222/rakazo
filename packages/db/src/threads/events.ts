@@ -80,6 +80,8 @@ import {
 } from "./messages.js";
 import type { AnswerRunInput, PauseRunForInput, RunSecretWriter } from "./thread-ask.js";
 import { answerRunInput, pauseRunForInput } from "./thread-ask.js";
+import type { ClearThreadInput, ClearThreadResult } from "./thread-clear.js";
+import { lockThreadForClear } from "./thread-clear.js";
 import { clearThreadReads } from "./thread-reads.js";
 import type { ClaimedSteeringMessage, ClaimSteeringInput } from "./thread-steering.js";
 import {
@@ -100,6 +102,7 @@ import {
   releaseUserControl,
 } from "./thread-takeover.js";
 
+export type { ClearThreadInput, ClearThreadResult };
 export { THREAD_LOCK_TRANSACTION_OPTIONS };
 
 export interface AppendEventInput {
@@ -161,24 +164,6 @@ export interface ThreadEvents {
   ): Promise<boolean | { continuationRunId: string; waiting?: true }>;
   sendUserMessage(input: SendUserMessageInput): Promise<SendUserMessageResult>;
   follow(threadId: string, cursor: number, signal?: AbortSignal): AsyncGenerator<ProductEvent>;
-}
-
-export interface ClearThreadInput {
-  spaceId: string;
-  threadId: string;
-  /** Event author and the bot-scoped target for one-to-one chats. */
-  botId: string;
-  groupId?: string;
-  /** The member whose private chat with the bot this is; only they clear it. */
-  memberUserId?: string;
-}
-
-export interface ClearThreadResult {
-  event: ProductEvent;
-  cancelledRunIds: string[];
-  /** Stored files of the cleared replies' kept screenshots, for the caller to remove. */
-  removedStorageKeys: string[];
-  historyCompactionGeneration: number;
 }
 
 export interface FinalizeRunResult {
@@ -329,27 +314,7 @@ export async function clearThread(
   realtime?: RealtimeFanout,
 ): Promise<ClearThreadResult> {
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    // Group before thread, the order every group writer uses (see lockSpaceGroup).
-    if (input.groupId) {
-      await tx.$queryRaw`
-        SELECT id FROM chat_groups
-        WHERE id = ${input.groupId} AND "spaceId" = ${input.spaceId}
-        FOR NO KEY UPDATE`;
-    }
-    const thread = await tx.thread.update({
-      where: {
-        id: input.threadId,
-        spaceId: input.spaceId,
-        ...(input.groupId
-          ? { groupId: input.groupId }
-          : input.memberUserId
-            ? { memberBotId: input.botId, memberUserId: input.memberUserId }
-            : { botId: input.botId }),
-      },
-      // Takes the thread's row lock, as every message writer does; nothing in it changes.
-      data: { nextMessageSeq: { increment: 0 } },
-      select: { nextMessageSeq: true, historyCompactionGeneration: true, userId: true },
-    });
+    const thread = await lockThreadForClear(tx, input);
     await clearThreadReads(tx, input.threadId);
     const activeRuns = await tx.run.findMany({
       where: {
@@ -376,7 +341,9 @@ export async function clearThread(
               },
             },
           },
-          ...(!input.groupId ? [{ helperBotId: input.botId, runs: { none: {} } }] : []),
+          ...(!input.groupId && !input.devTaskId
+            ? [{ helperBotId: input.botId, runs: { none: {} } }]
+            : []),
         ],
       },
       select: { id: true },
@@ -428,7 +395,7 @@ export async function clearThread(
     }
     if (input.groupId) {
       await tx.chatGroup.update({ where: { id: input.groupId }, data: { updatedAt: now } });
-    } else {
+    } else if (!input.devTaskId) {
       await tx.bot.update({
         where: { id: input.botId, spaceId: input.spaceId },
         data: { updatedAt: now },
@@ -450,7 +417,7 @@ export async function clearThread(
   await notifyRealtime(realtime, committed.event.threadId, committed.event.seq);
   if (committed.cancelledRunIds.length > 0)
     await publishSpaceChange(realtime, input.spaceId, "runs");
-  if (!input.groupId && committed.userId)
+  if (!input.groupId && !input.devTaskId && committed.userId)
     await realtime?.publish(`incoming-calls:${committed.userId}`, "").catch(() => undefined);
   return {
     event: mapProductEvent(committed.event),

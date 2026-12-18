@@ -78,6 +78,7 @@ import { connectionsRoutes } from "./routes/connections.js";
 import { contentRoutes } from "./routes/content.js";
 import { createRouterContext } from "./routes/context.js";
 import { credentialProviderRoutes } from "./routes/credential-providers.js";
+import { devWorkspaceRoutes } from "./routes/dev-workspace.js";
 import { devicesRoutes } from "./routes/devices.js";
 import { mailRoutes } from "./routes/mail.js";
 import { mcpRoutes } from "./routes/mcp.js";
@@ -209,6 +210,10 @@ export interface RouterDeps {
     creditCodes?: Map<string, CreditCode>;
     /** Labs features this deployment turns on for every account. */
     deploymentLabs?: LabFeature[];
+    workspaceRoots?: string[];
+    workspaceStateDir?: string;
+    /** Optional local Docker image for isolated repository checks (disabled when unset). */
+    workspaceCheckImage?: string;
     phoneCallsEnabled?: boolean;
     /** Desktop apps can get notifications while closed. */
     desktopPushEnabled?: boolean;
@@ -281,6 +286,7 @@ export function createRouter(deps: RouterDeps) {
     ...pagesRoutes(ctx),
     ...pinsRoutes(ctx),
     ...collectionsRoutes(ctx),
+    ...devWorkspaceRoutes(ctx),
     ...calendarRoutes(ctx),
     ...mailRoutes(ctx),
     ...paymentWalletRoutes(ctx),
@@ -295,6 +301,9 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     inboundEmailDomain: env.inboundEmail?.domain,
     publishedInboundOrigin: env.publishedInboundOrigin,
     deploymentLabs: env.deploymentLabs,
+    workspaceRoots: env.workspaceRoots,
+    workspaceStateDir: env.workspaceStateDir,
+    workspaceCheckImage: env.workspaceCheckImage,
     deploymentVoice: env.deploymentVoice,
     phoneCallsEnabled: env.phoneCallsEnabled,
     desktopPushEnabled: Boolean(env.apnsVoip),

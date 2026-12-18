@@ -6,6 +6,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { DEV_SANDBOX_TOOL } from "../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
+import { DEV_WORKSPACE_ALL_TOOL_NAMES } from "../dev-workspace/dev-workspace.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../meetings/meeting-chat.tool-definition.js";
 import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import { bridgeToolDefinitions } from "./builtin.tool-definition.js";
@@ -31,6 +32,7 @@ const FIND_TOOL_LIMIT_PER_SOURCE = 3;
  * use_tool, so the listed tools stay small and never change mid-run.
  */
 export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...DEV_WORKSPACE_ALL_TOOL_NAMES,
   "shell",
   "user_computer_list",
   "user_computer_shell",

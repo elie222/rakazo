@@ -3,6 +3,7 @@ import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
+  helperCardState,
   isApprovalAskBlock,
   isConversationalRun,
   QUEUE_HOLDING_RUN_STATUSES,
@@ -12,6 +13,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertRunCanWriteHistory,
+  canViewBot,
   changeMessageBlocks,
   createThreadMessageInTransaction,
   loadRunSourceAttachmentMessages,
@@ -32,6 +34,7 @@ import { fleetPrepareDeps } from "../runs/turn/run-model.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
 import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-runtime-subagent.js";
+import type { HelperOutcome } from "./background-helpers.prompt.js";
 import {
   backgroundHelperLimitNote,
   HELPER_MODEL_DECLINED,
@@ -42,6 +45,7 @@ import {
 } from "./background-helpers.prompt.js";
 
 const RESULT_LIMIT = 12_000;
+const COMBINED_RESULT_LIMIT = 48_000;
 /**
  * A helper works unattended through one long turn, so nothing else bounds it: no person ends it,
  * and a model with a large window would carry every tool result whole until that window fills.
@@ -180,12 +184,13 @@ export async function startBackgroundHelper(
     // The helper's own thread: no chat list shows it, nothing sent to the bot waits behind the
     // helper, and it goes when the bot is deleted. A helper started from a private chat keeps that
     // member on its thread so exports, departures and row security keep its content private too.
+    const helperMemberUserId = ctx.privateMemberUserId ?? ctx.source?.devTask?.ownerUserId;
     const helperThread = await tx.thread.create({
       data: {
         spaceId: run.spaceId,
         userId: run.userId,
         helperBotId: bot.id,
-        ...(ctx.privateMemberUserId ? { memberUserId: ctx.privateMemberUserId } : {}),
+        ...(helperMemberUserId ? { memberUserId: helperMemberUserId } : {}),
       },
       select: { id: true },
     });
@@ -304,6 +309,20 @@ export async function returnHelperOutcome(
           select: {
             groupId: true,
             memberUserId: true,
+            devTaskBotId: true,
+            devTask: {
+              select: {
+                id: true,
+                ownerUserId: true,
+                botId: true,
+                archivedAt: true,
+                executorKind: true,
+                modelProvider: true,
+                modelId: true,
+                thinkingLevel: true,
+                project: { select: { archivedAt: true } },
+              },
+            },
             group: {
               select: {
                 archivedAt: true,
@@ -384,13 +403,51 @@ export async function returnHelperOutcome(
       }),
     ]);
     if (!member || !bot) return { threadId: card.threadId, eventSeq: event.seq };
+    const devTask = card.thread?.devTaskBotId ? card.thread.devTask : null;
+    if (card.thread?.devTaskBotId) {
+      const [botVisible, spacePolicy] = await Promise.all([
+        canViewBot(tx, { spaceId: run.spaceId, userId: run.userId }, run.botId),
+        tx.spacePolicy.findUnique({
+          where: { spaceId: run.spaceId },
+          select: { allowDevWorkspaces: true },
+        }),
+      ]);
+      if (
+        !devTask ||
+        devTask.ownerUserId !== run.userId ||
+        devTask.botId !== run.botId ||
+        card.thread.memberUserId !== run.userId ||
+        devTask.archivedAt !== null ||
+        devTask.project.archivedAt !== null ||
+        devTask.executorKind !== "native" ||
+        !botVisible ||
+        !spacePolicy?.allowDevWorkspaces
+      ) {
+        return { threadId: card.threadId, eventSeq: event.seq };
+      }
+    }
+    const pinnedTaskModel =
+      devTask?.modelProvider && devTask.modelId
+        ? {
+            modelProvider: devTask.modelProvider,
+            modelId: devTask.modelId,
+            thinkingLevel: devTask.thinkingLevel ?? undefined,
+            modelPinned: true,
+          }
+        : {};
     const task = await tx.task.create({
       data: {
         spaceId: run.spaceId,
         botId: run.botId,
         threadId: card.threadId,
         userId: run.userId,
-        prompt: resultPrompt(helper.name, outcome.status, result),
+        prompt: resultPrompt(
+          await deliveredOutcomes(tx, run.id, card.threadId, {
+            name: helper.name,
+            status: outcome.status,
+            result,
+          }),
+        ),
         status: "queued",
       },
     });
@@ -405,6 +462,7 @@ export async function returnHelperOutcome(
         trigger: HELPER_RESULT_TRIGGER,
         delegatedFromRunId: run.id,
         clientNonce: `helper-result:${run.id}`,
+        ...pinnedTaskModel,
       },
       select: { id: true },
     });
@@ -448,6 +506,59 @@ export async function returnHelperOutcome(
   if (!committed) return;
   await deps.events.notify(committed.threadId, committed.eventSeq);
   if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
+}
+
+/**
+ * This helper's outcome alone, or, when it is the last of the helpers one turn started to return,
+ * every one of theirs in the order they started. Deliveries hold the chat's lock, so exactly one
+ * sees the rest returned. Their settled cards hold their results.
+ */
+async function deliveredOutcomes(
+  tx: Prisma.TransactionClient,
+  helperRunId: string,
+  threadId: string,
+  own: HelperOutcome,
+): Promise<HelperOutcome[]> {
+  const { delegatedFromRunId } = await tx.run.findUniqueOrThrow({
+    where: { id: helperRunId },
+    select: { delegatedFromRunId: true },
+  });
+  const helpers = delegatedFromRunId
+    ? await tx.run.findMany({
+        where: { delegatedFromRunId, trigger: BACKGROUND_HELPER_TRIGGER },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, botOutcomeReturnedAt: true, sourceMessageId: true },
+      })
+    : [];
+  const others = helpers.filter(({ id }) => id !== helperRunId);
+  if (!others.length || others.some(({ botOutcomeReturnedAt }) => !botOutcomeReturnedAt))
+    return [own];
+  const cards = await tx.message.findMany({
+    where: {
+      id: { in: others.flatMap(({ sourceMessageId }) => sourceMessageId ?? []) },
+      threadId,
+    },
+    select: { id: true, blocks: true },
+  });
+  const outcomes = helpers.flatMap(({ id, sourceMessageId }): HelperOutcome[] => {
+    if (id === helperRunId) return [own];
+    const message = cards.find((card) => card.id === sourceMessageId);
+    const card = message
+      ? storedMessageBlocks(message).find(
+          (block): block is HelperBlock => block.kind === "subagent",
+        )
+      : undefined;
+    if (!card || card.status === "running") return [];
+    const { stopped, failed, body } = helperCardState(card);
+    const status = stopped ? "stopped" : failed ? "failed" : "completed";
+    return [{ name: card.name, status, result: body }];
+  });
+  // A turn can start more helpers as earlier ones finish. Its budget is independent of concurrency.
+  const share = Math.floor(COMBINED_RESULT_LIMIT / outcomes.length);
+  return outcomes.map((outcome) => ({
+    ...outcome,
+    result: helperResultText(outcome.result, undefined, share),
+  }));
 }
 
 type ShownBlock = Extract<

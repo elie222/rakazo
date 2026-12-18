@@ -772,6 +772,14 @@ export function createRouterContext(deps: RouterDeps) {
     }
     return next();
   });
+
+  const projectsEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("projects")) return next();
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "projects")) {
+      throw new ClientError("FORBIDDEN", "Projects is not enabled for this account");
+    }
+    return next();
+  });
   const ticketDeps = {
     prisma: deps.prisma,
     onTicketChange: deps.ticketChanges,
@@ -808,6 +816,7 @@ export function createRouterContext(deps: RouterDeps) {
     calendarEnabled,
     collectionsEnabled,
     mailEnabled,
+    projectsEnabled,
     ticketDeps,
   };
 }

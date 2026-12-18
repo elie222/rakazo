@@ -115,15 +115,50 @@ callbacks.
 
 ## Feature switches
 
-| Variable                      | Default          | Effect                                                                                                                                                                               |
-| ----------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `TICKET_BOARD_ENABLED`        | `false`          | Turns Tasks on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                                                            |
-| `USER_DEVICES_ENABLED`        | on               | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                                                        |
-| `PI_SESSION_RECORDING`        | off              | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install.                              |
-| `PRIVACY_POLICY_URL`          | Rakazo's policy  | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                                                        |
-| `AUTH_RATE_LIMIT_ENABLED`     | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.                                       |
-| `MAX_API_KEYS_PER_ACCOUNT`    | `50`             | Maximum number of API keys one account may hold (positive integer). Set it on the API.                                                                                               |
-| `API_KEY_REQUESTS_PER_MINUTE` | `60`             | Requests each API key or MCP OAuth client may make per minute (positive integer). Reported in `/api/v1/openapi.json` and applied to existing keys on API restart. Set it on the API. |
+| Variable                       | Default                   | Effect                                                                                                                                                                                                                                                                           |
+| ------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TICKET_BOARD_ENABLED`         | `false`                   | Turns Tasks on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                                                                                                                                                        |
+| `USER_DEVICES_ENABLED`         | on                        | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                                                                                                                                                    |
+| `PI_SESSION_RECORDING`         | off                       | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install.                                                                                                                          |
+| `PRIVACY_POLICY_URL`           | Rakazo's policy           | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                                                                                                                                                    |
+| `AUTH_RATE_LIMIT_ENABLED`      | on in production          | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.                                                                                                                                   |
+| `MAX_API_KEYS_PER_ACCOUNT`     | `50`                      | Maximum number of API keys one account may hold (positive integer). Set it on the API.                                                                                                                                                                                           |
+| `API_KEY_REQUESTS_PER_MINUTE`  | `60`                      | Requests each API key or MCP OAuth client may make per minute (positive integer). Reported in `/api/v1/openapi.json` and applied to existing keys on API restart. Set it on the API.                                                                                             |
+| `RAKAZO_WORKSPACE_ROOTS`       | empty                     | Comma- or newline-separated local Git repository roots authorized for Hybrid development workspaces. Set on the API and worker.                                                                                                                                                  |
+| `RAKAZO_WORKSPACE_STATE_DIR`   | `DATA_DIR/dev-workspaces` | Directory where per-task Git worktrees and recovery receipts are stored. Set on the API and worker.                                                                                                                                                                              |
+| `RAKAZO_WORKSPACE_CHECK_IMAGE` | unset (disabled)          | Local Docker image for isolated repository checks (`--pull=never`, `--network=none`, read-only root, no host mounts, non-root). When unset, repository checks stay disabled and the built-in `patch-whitespace` check still runs on the stored patch. Set on the API and worker. |
+
+## Projects for local Git repositories
+
+Projects is an opt-in web and desktop feature. A server operator chooses repositories and enables each trusted Space. Everyone in an enabled Space can open those repositories and send their contents to a connected model. Use a dedicated clone with no private files or credentials in its Git history. Each task has its own thread and detached worktree. Tasks share the project's saved preferences and pinned starting commit.
+
+1. Run `pnpm --filter @rakazo/api db:migrate` during the normal upgrade. Install Git on both the API and worker hosts. Point both services at the same repository and persistent worktree storage, using identical absolute paths. Use a single host unless both paths and Git worktree metadata are shared. For example, set these values and restart both services.
+
+   ```dotenv
+   RAKAZO_WORKSPACE_ROOTS=/srv/code/rakazo
+   RAKAZO_WORKSPACE_STATE_DIR=/srv/rakazo-data/dev-workspaces
+   ```
+
+   A path to a Git repository authorizes that repository. A directory without a Git checkout authorizes **every immediate Git repository inside it**, including future additions. Use explicit repository paths where possible. Git needs write access to its worktree metadata. Keep the state directory outside the repositories.
+
+2. Enable only the intended Space from a configured source checkout. Use the Space ID from the server database (the `id` column of `spaces`). On a built API installation, replace `pnpm --filter @rakazo/api exec tsx src/cli/admin.ts` with `node dist/cli/admin.js`.
+
+   ```sh
+   pnpm --filter @rakazo/api exec tsx src/cli/admin.ts space projects <space-id> enable
+   pnpm --filter @rakazo/api exec tsx src/cli/admin.ts space projects <space-id> status
+   ```
+
+   Use `disable` to revoke outstanding grants and block access. Re-enabling preserves task history. Revise the plan and approve it again before continuing work.
+
+3. In **Settings → Labs**, enable **Projects** and open it from the app rail. Choose **Open project**, select the repository and base, then **New task**. Pick a bot and optionally a model. Ask for a plan that lists the allowed paths and checks. Review the steps and scope before **Approve plan**. **Approve checks** authorizes named checks separately. **Continue implementing** starts the turn. Approval covers multiple in-scope edits on the same plan and workspace generation. A revision or reset requires fresh approval.
+
+4. Review **Changes**, select a line to send feedback, then run the planned checks in **Checks**. The built-in `patch-whitespace` check looks for whitespace and merge markers in the patch. It does not run the project test suite. **Export patch** downloads the selected changes. Apply the patch in a clean checkout of the recorded base with `git apply --check path/to/change.patch` followed by `git apply path/to/change.patch`. Review, test and commit there. The source checkout stays on its current branch.
+
+### Running repository checks
+
+Repository scripts are off until the operator sets `RAKAZO_WORKSPACE_CHECK_IMAGE` on the API and worker. Use a trusted local Linux image with a shell, tar, and the required toolchain and dependencies available offline. The runner never pulls images or installs packages. It streams a snapshot into a disposable container with no network or host mounts. The snapshot excludes Git metadata, symlinks, submodules, ignored files and sensitive paths. The container runs as UID 65534 with a read-only root and temporary writable storage. The Docker client must work for the service account. Access to a host Docker daemon is privileged.
+
+A stock Node image does not include this monorepo's dependencies. For Rakazo, start with the built-in check and run the full suite on the exported patch in a prepared checkout. Checks that require a package install, more than 512 MiB of RAM, or more than 60 seconds need a separate build environment. Keep the state directory when restarting or recovering. A reset starts a new generation and leaves the previous directory on disk.
 
 ## Chat history retention
 

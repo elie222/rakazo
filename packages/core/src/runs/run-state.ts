@@ -20,10 +20,14 @@ export const QUEUE_HOLDING_RUN_STATUSES = ACTIVE_RUN_STATUSES.filter(
   (status) => status !== "waiting_input",
 );
 export const APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX = "app-connected:";
-/** Turns that wait for their chat to be free instead of joining the run working in it. */
+/**
+ * Turns that wait for their chat to be free instead of joining the run working in it. A helper's
+ * result turn waits too, so results from one request answer in turn and the last one answers last.
+ */
 export const CHAT_WAITING_RUN_TRIGGERS = [
   "routine",
   "bot_message",
+  "helper_result",
 ] as const satisfies readonly RunTrigger[];
 
 export function isAppConnectionFollowUp(run: { trigger: string; clientNonce: string | null }) {

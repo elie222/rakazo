@@ -1,6 +1,14 @@
 import { isTimeoutError } from "@rakazo/core";
 import type { PluginSourceRef } from "./plugin-connectors.js";
 
+export type PluginTreeEntry = {
+  path: string;
+  type: string;
+  mode: string;
+  size?: number;
+  sha?: string;
+};
+
 function hasControlCharacters(value: string): boolean {
   return [...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
 }

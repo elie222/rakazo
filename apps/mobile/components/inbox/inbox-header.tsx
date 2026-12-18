@@ -1,6 +1,6 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
-import type { WorkspaceAppDescriptor, WorkspaceAppId } from "@rakazo/contracts";
+import type { MobileWorkspaceAppDescriptor } from "@rakazo/contracts";
 import type { Href } from "expo-router";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
@@ -49,7 +49,7 @@ export function InboxHeader({
   runCreateAction: (action: CreateAction) => void;
   columnInsets: { left: number; right: number };
   embedded?: boolean;
-  workspaceApps?: readonly WorkspaceAppDescriptor[];
+  workspaceApps?: readonly MobileWorkspaceAppDescriptor[];
 }) {
   const tokens = mobileTokens();
   const appearance = resolveMobileAppearance();
@@ -129,7 +129,7 @@ export function InboxHeader({
           >
             <MenuView
               actions={workspaceApps.map((app) => {
-                const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
+                const meta = WORKSPACE_APP_META[app.id];
                 return {
                   id: app.id,
                   title: meta.label(),

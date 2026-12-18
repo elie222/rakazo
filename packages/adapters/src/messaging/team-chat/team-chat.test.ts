@@ -438,7 +438,7 @@ describe("TeamChat.startAgentRun", () => {
     expect(chat.jobs.has(teamChatEngageJobKey(message.id))).toBe(false);
     const [send] = chat.runSends();
     expect(send).toMatchObject({
-      prompt: teamChatPrompt("slack", "Ada", "Can you review the launch plan?"),
+      prompt: teamChatPrompt("slack", "Ada", "Can you review the launch plan?", "mention"),
       clientNonce: "teamchat:slack:Ev-1",
       trigger: "messaging",
       linkMessageToRun: true,
@@ -694,7 +694,7 @@ describe("TeamChat.mirrorTranscript", () => {
     // The thread copy shows what was sent; the words stay out of its blocks.
     expect(JSON.stringify(chat.transcripts()[0]?.blocks)).not.toContain("Ship it Friday");
     expect(chat.runSends()).toEqual([
-      expect.objectContaining({ prompt: teamChatPrompt("slack", "Ada", said) }),
+      expect.objectContaining({ prompt: teamChatPrompt("slack", "Ada", said, "mention") }),
     ]);
   });
 

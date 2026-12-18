@@ -34,6 +34,17 @@ describe("team chat prompts", () => {
     );
   });
 
+  it("uses the provider's mention classification even when the same text names several people", () => {
+    const text = "@Avery ask @Harbor about the plan";
+    const plain = teamChatPrompt("slack", "Pat", text);
+    expect(teamChatPrompt("slack", "Pat", text, "direct")).toBe(plain);
+    expect(teamChatPrompt("slack", "Pat", text, "ambient")).toBe(plain);
+    const mention = teamChatPrompt("slack", "Pat", text, "mention");
+    expect(mention).toContain("Slack app");
+    expect(mention).toContain("Rakazo");
+    expect(mention.endsWith(plain)).toBe(true);
+  });
+
   it("keeps provider IDs out of ambient conversation context", () => {
     const prompt = teamChatAmbientPrompt({
       provider: "slack",

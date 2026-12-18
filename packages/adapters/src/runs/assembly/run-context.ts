@@ -339,6 +339,7 @@ export interface RunSource {
   meetingChat: boolean;
   messagingChannelRun: boolean;
   channelId: string | undefined;
+  replyThreadId?: string;
   historySearchBeforeSeq: number;
   /** See historyMyChatsAllowed; claimed outside steering still revokes it per call. */
   myChatsAllowed: boolean;
@@ -351,6 +352,13 @@ export interface RunSource {
   userComputerOwner: string | undefined;
   /** A routine run its owner let use their computer: it may call only the tools it was offered. */
   ownerComputerRoutine: boolean;
+  /** Bound development task when this run (or its originating helper parent) belongs to one. */
+  devTask?: {
+    taskId: string;
+    projectId: string;
+    threadId: string;
+    ownerUserId: string;
+  };
 }
 
 export interface RunTools {

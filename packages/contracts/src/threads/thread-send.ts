@@ -26,14 +26,17 @@ export const threadTarget = z
   .object({
     botId: Id.optional(),
     groupId: Id.optional(),
+    devTaskId: Id.optional(),
   })
   .superRefine((input, ctx) => {
-    const hasBot = Boolean(input.botId);
-    const hasGroup = Boolean(input.groupId);
-    if (hasBot === hasGroup) {
+    const targetCount =
+      Number(Boolean(input.botId)) +
+      Number(Boolean(input.groupId)) +
+      Number(Boolean(input.devTaskId));
+    if (targetCount !== 1) {
       ctx.addIssue({
         code: "custom",
-        message: "Provide exactly one of botId or groupId",
+        message: "Provide exactly one of botId, groupId, or devTaskId",
         path: ["botId"],
       });
     }
@@ -70,7 +73,8 @@ const sendFields = threadTarget.safeExtend({
 
 const threadSendFields = sendFields.superRefine((input, ctx) => {
   if (!input.pointSources) return;
-  if (!input.botId || input.groupId) ctx.addIssue({ code: "custom", path: ["pointSources"] });
+  if (!input.botId || input.groupId || input.devTaskId)
+    ctx.addIssue({ code: "custom", path: ["pointSources"] });
   const crops = new Set<string>();
   for (const [index, { role, imageArtifactId: id }] of input.pointSources.entries()) {
     if (id ? !input.artifactIds?.includes(id) || crops.has(id) : role === "region")

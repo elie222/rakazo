@@ -77,6 +77,11 @@ async function render(path: string, apps: readonly WorkspaceAppDescriptor[]) {
                 <Route path="/app/board" element={<p>board</p>} />
                 <Route path="/app/collections" element={<p>collections</p>} />
                 <Route path="/app/collections/:id" element={<p>collection</p>} />
+                <Route path="/app/projects" element={<p>projects</p>} />
+                <Route
+                  path="/app/projects/:projectId/tasks/:taskId"
+                  element={<p>project task</p>}
+                />
               </Route>
             </Routes>
           </MemoryRouter>
@@ -110,6 +115,9 @@ it("marks the section on screen", async () => {
   await render("/app/collections/col-1", WORKSPACE_APPS);
   expect(host.textContent).toContain("collection");
   expect(current()).toBe("CRM");
+  await render("/app/projects/proj-1/tasks/task-1", WORKSPACE_APPS);
+  expect(host.textContent).toContain("project task");
+  expect(current()).toBe("Projects");
 });
 
 it("leaves the page alone when no workspace app is enabled", async () => {

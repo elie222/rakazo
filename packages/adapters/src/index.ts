@@ -96,6 +96,8 @@ export * from "./credential-providers/external-credentials.js";
 export * from "./credential-providers/external-login-use.js";
 export * from "./credential-providers/external-login-value.js";
 export * from "./credential-providers/provider-logins-sync.js";
+export * from "./dev-workspace/workspace-security.js";
+export * from "./dev-workspace/workspace-service.js";
 export {
   claimDeviceWork,
   deviceWorkScope,
@@ -120,6 +122,7 @@ export * from "./integrations/connector-registry.js";
 export * from "./integrations/graphql-connectors.js";
 export * from "./integrations/installed-connectors.js";
 export * from "./integrations/integration-provider-settings.js";
+export { readLocalPlugin } from "./integrations/local-plugin.js";
 export * from "./integrations/plugin-connectors.js";
 export * from "./integrations/plugin-marketplace.js";
 export * from "./integrations/remote-mcp-details.js";

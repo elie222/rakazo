@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { WorkspaceAppDescriptor, WorkspaceAppId } from "@rakazo/contracts";
 import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import { Button, buttonVariants, cn, TooltipProvider } from "@rakazo/ui-web";
-import { Calendar, Mail, MessagesSquare, SquareKanban, Table2 } from "lucide-react";
+import { Calendar, FolderGit2, Mail, MessagesSquare, SquareKanban, Table2 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { createContext, Suspense, use, useLayoutEffect, useMemo, useRef } from "react";
 import { Link, matchPath, Outlet, useLocation } from "react-router-dom";
@@ -106,6 +106,7 @@ function AppRail({
     calendar: { label: workspaceAppLabel("calendar"), icon: <Calendar strokeWidth={1.75} /> },
     board: { label: workspaceAppLabel("board"), icon: <SquareKanban strokeWidth={1.75} /> },
     collections: { label: workspaceAppLabel("collections"), icon: <Table2 strokeWidth={1.75} /> },
+    projects: { label: workspaceAppLabel("projects"), icon: <FolderGit2 strokeWidth={1.75} /> },
   };
   const activeAppId =
     apps.find((app) => matchPath({ path: app.webPath, end: false }, pathname) !== null)?.id ?? null;

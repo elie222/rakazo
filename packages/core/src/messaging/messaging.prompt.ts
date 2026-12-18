@@ -71,9 +71,18 @@ export function sanitizeMessagingLabel(value: string): string {
 
 const AMBIENT_CONTEXT_MESSAGE_CHARS = 2_000;
 
-export function teamChatPrompt(provider: string, senderName: string, content: string): string {
+export function teamChatPrompt(
+  provider: string,
+  senderName: string,
+  content: string,
+  kind?: string,
+): string {
   const label = provider.charAt(0).toUpperCase() + provider.slice(1);
-  return `${label} message from ${sanitizeMessagingLabel(senderName)}:\n\n${content}`;
+  const context =
+    kind === "mention"
+      ? `This message mentions the ${label} app you reply through. People here see the app’s display name, which can differ from your Rakazo bot name.\n\n`
+      : "";
+  return `${context}${label} message from ${sanitizeMessagingLabel(senderName)}:\n\n${content}`;
 }
 
 export function teamChatResponseText(

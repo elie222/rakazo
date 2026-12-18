@@ -28,6 +28,10 @@ export default function Labs() {
       title: t`CRM`,
       detail: t`Track contacts, deals, projects, and custom lists your bots keep up to date`,
     },
+    projects: {
+      title: t`Projects`,
+      detail: t`Isolated development workspaces with plans, diffs, and checks. Available on web and desktop.`,
+    },
     brief_updates: {
       title: t`Short texts`,
       detail: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,

@@ -3,6 +3,7 @@ import { GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
 import { resolveGroupTargets } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  canViewBot,
   connectionIn,
   createGroupRepos,
   createRepos,
@@ -15,6 +16,19 @@ export type ThreadTarget =
       kind: "bot";
       botId: string;
       threadId: string;
+      bot: Awaited<ReturnType<ReturnType<typeof createRepos>["getBot"]>>;
+    }
+  | {
+      kind: "devTask";
+      devTaskId: string;
+      projectId: string;
+      taskTitle: string;
+      botId: string;
+      threadId: string;
+      ownerUserId: string;
+      modelProvider: string | null;
+      modelId: string | null;
+      thinkingLevel: string | null;
       bot: Awaited<ReturnType<ReturnType<typeof createRepos>["getBot"]>>;
     }
   | {
@@ -137,18 +151,81 @@ export async function replyParentBotId(
 export function sendTargetBotIds(
   target:
     | { kind: "bot"; botId: string }
+    | { kind: "devTask"; botId: string }
     | { kind: "group"; members: Array<{ botId: string; name: string }> },
   input: { text?: string; mentions?: MentionTargetInput[] },
   replied?: string,
 ): string[] {
-  if (target.kind === "bot") return [target.botId];
+  if (target.kind === "bot" || target.kind === "devTask") return [target.botId];
   return groupSendTargets(target.members, input, replied).botIds;
+}
+
+type DevTaskAuthDb = Pick<PrismaClient, "spaceMember" | "spacePolicy" | "devTask" | "bot"> &
+  Partial<Pick<PrismaClient, "botMember">>;
+
+export async function isAuthorizedDevTaskAccess(
+  db: DevTaskAuthDb,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  devTaskId: string,
+  botId: string,
+  options: { includeArchived?: boolean } = {},
+): Promise<boolean> {
+  const [membership, policy, task, botVisible] = await Promise.all([
+    db.spaceMember.findUnique({
+      where: { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } },
+      select: { userId: true },
+    }),
+    db.spacePolicy.findUnique({
+      where: { spaceId: actor.spaceId },
+      select: { allowDevWorkspaces: true },
+    }),
+    db.devTask.findFirst({
+      where: {
+        id: devTaskId,
+        spaceId: actor.spaceId,
+        ownerUserId: actor.userId,
+        botId,
+        executorKind: "native",
+        thread: { devTaskBotId: botId, memberUserId: actor.userId },
+        ...(options.includeArchived
+          ? {}
+          : { archivedAt: null, project: { archivedAt: null }, bot: { archivedAt: null } }),
+      },
+      select: { id: true },
+    }),
+    canViewBot(db, actor, botId),
+  ]);
+  return Boolean(membership && policy?.allowDevWorkspaces === true && task && botVisible);
+}
+
+export async function assertDevTaskTargetAuthorized(
+  db: PrismaClient | Prisma.TransactionClient,
+  actor: Actor,
+  target: ThreadTarget,
+): Promise<void> {
+  if (
+    target.kind === "devTask" &&
+    !(await isAuthorizedDevTaskAccess(db, actor, target.devTaskId, target.botId))
+  ) {
+    throw new IsolationError();
+  }
+}
+
+export function devTaskPinnedModel(target: ThreadTarget) {
+  return target.kind === "devTask" && target.modelProvider && target.modelId
+    ? {
+        modelProvider: target.modelProvider,
+        modelId: target.modelId,
+        thinkingLevel: target.thinkingLevel ?? undefined,
+        modelPinned: true as const,
+      }
+    : {};
 }
 
 export async function resolveThreadTarget(
   prisma: PrismaClient,
   actor: Actor,
-  input: { botId?: string; groupId?: string },
+  input: { botId?: string; groupId?: string; devTaskId?: string },
   options: { includeArchived?: boolean } = {},
 ): Promise<ThreadTarget> {
   const repos = createRepos(prisma);
@@ -160,6 +237,56 @@ export async function resolveThreadTarget(
       kind: "bot",
       botId: bot.id,
       threadId: bot.thread.id,
+      bot,
+    };
+  }
+  if (input.devTaskId) {
+    const [membership, policy] = await Promise.all([
+      prisma.spaceMember.findUnique({
+        where: { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } },
+        select: { userId: true },
+      }),
+      prisma.spacePolicy.findUnique({
+        where: { spaceId: actor.spaceId },
+        select: { allowDevWorkspaces: true },
+      }),
+    ]);
+    if (!membership || !policy?.allowDevWorkspaces) throw new IsolationError();
+    const devTask = await prisma.devTask.findFirst({
+      where: {
+        id: input.devTaskId,
+        spaceId: actor.spaceId,
+        ownerUserId: actor.userId,
+        executorKind: "native",
+        thread: { memberUserId: actor.userId },
+        ...(options.includeArchived ? {} : { archivedAt: null, project: { archivedAt: null } }),
+      },
+      select: {
+        id: true,
+        projectId: true,
+        title: true,
+        botId: true,
+        threadId: true,
+        ownerUserId: true,
+        modelProvider: true,
+        modelId: true,
+        thinkingLevel: true,
+        thread: { select: { devTaskBotId: true } },
+      },
+    });
+    if (!devTask || devTask.thread.devTaskBotId !== devTask.botId) throw new IsolationError();
+    const bot = await repos.getBot(actor, devTask.botId, options);
+    return {
+      kind: "devTask",
+      devTaskId: devTask.id,
+      projectId: devTask.projectId,
+      taskTitle: devTask.title,
+      botId: bot.id,
+      threadId: devTask.threadId,
+      ownerUserId: devTask.ownerUserId,
+      modelProvider: devTask.modelProvider,
+      modelId: devTask.modelId,
+      thinkingLevel: devTask.thinkingLevel,
       bot,
     };
   }

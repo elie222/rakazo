@@ -219,6 +219,7 @@ function modelTurnRequest(
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
+    isolateSession: turn.records.isolatedHistory,
     instructions: userTurnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
@@ -258,7 +259,9 @@ function modelTurnRequest(
       replyGuidance: runReplyGuidance(run.trigger, replyMode),
       // These runs get a narrow tool set, so guidance names only the tools they have.
       disabledBuiltinTools:
-        isStrategicInitiativeRun(run) || run.trigger === BACKGROUND_HELPER_TRIGGER
+        isStrategicInitiativeRun(run) ||
+        run.trigger === BACKGROUND_HELPER_TRIGGER ||
+        turn.records.devTask
           ? new Set(
               builtinAgentTools
                 .map((tool) => tool.name)

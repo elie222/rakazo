@@ -4,12 +4,9 @@ import { diskNoteInstruction } from "../../computers/computer-disk.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { teamWorkspaceInstruction } from "../../computers/screens/computer-support.prompt.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
-import type {
-  PreparedRunComputer,
-  RunCapabilities,
-  SelectedRunTools,
-} from "./run-assembly-capabilities.js";
+import type { PreparedRunComputer, RunCapabilities } from "./run-assembly-capabilities.js";
 import type { ConnectedRun, RunRecords } from "./run-assembly-records.js";
+import type { SelectedRunTools } from "./run-assembly-tools.js";
 import {
   COMPUTER_USE_INSTRUCTION,
   dockerComputerToolInstruction,

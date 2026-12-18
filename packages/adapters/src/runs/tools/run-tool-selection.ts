@@ -8,7 +8,9 @@ import {
 import {
   approvalCardExpires,
   BACKGROUND_HELPER_TRIGGER,
+  HELPER_RESULT_TRIGGER,
   isBackgroundRunTrigger,
+  isConversationalRun,
   isOwnerStartedRun,
   PERSON_RUN_TRIGGERS,
 } from "@rakazo/core";
@@ -21,6 +23,12 @@ import {
   CONNECT_CREDENTIAL_PROXY,
   connectCredentialProxyTool,
 } from "../../credential-proxy/credential-proxy.tool-definition.js";
+import {
+  DEV_WORKSPACE_ALL_TOOL_NAMES,
+  DEV_WORKSPACE_READ_ONLY_TOOL_NAMES,
+  devWorkspaceReadOnlyTools,
+  devWorkspaceWriteTools,
+} from "../../dev-workspace/dev-workspace.tool-definition.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
@@ -102,6 +110,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_secrets",
   "cloud_agent_status",
   "purchase_status",
+  ...DEV_WORKSPACE_READ_ONLY_TOOL_NAMES,
 ]);
 
 /**
@@ -128,7 +137,10 @@ const COLLECTION_TOOL_NAMES = new Set(["collections", "save_collection"]);
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
 
 const MAC_APP_NAMES = new Set(macAppTools.map((tool) => tool.name));
-export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
+export const BUILTIN_AGENT_TOOL_NAMES = new Set([
+  ...builtinAgentTools.map((tool) => tool.name),
+  ...DEV_WORKSPACE_ALL_TOOL_NAMES,
+]);
 
 const CONNECTOR_PREFIX = "connector__";
 
@@ -591,4 +603,36 @@ export function followUpsOffered(
     trigger !== "routine" &&
     FOLLOW_UP_TOOL_NAMES.every((name) => tools.some((tool) => tool.name === name))
   );
+}
+
+export function selectDevTaskBuiltinTools(options: {
+  trigger: string;
+  historyRetrievalEnabled: boolean;
+  disabledBuiltinTools?: readonly string[] | null;
+}): ConnectorTool[] {
+  const isHelper = options.trigger === BACKGROUND_HELPER_TRIGGER;
+  const allowSubagents =
+    !isHelper && options.trigger !== HELPER_RESULT_TRIGGER && isConversationalRun(options.trigger);
+  const allowedBuiltins: ReadonlySet<string> = new Set([
+    "ask_user",
+    "skill_read",
+    "read_history",
+    "search_history",
+    ...(allowSubagents ? ["run_subagent"] : []),
+  ]);
+  const baseBuiltins = selectBuiltinToolsForRun({
+    historyRetrievalEnabled: options.historyRetrievalEnabled,
+    historyMyChats: false,
+    graphicalToolsAllowed: false,
+    groupId: null,
+    semanticMemoryEnabled: false,
+    messagingChannelRun: false,
+    trigger: options.trigger,
+    disabledBuiltinTools: options.disabledBuiltinTools ?? undefined,
+  }).filter((tool) => allowedBuiltins.has(tool.name));
+  return [
+    ...baseBuiltins,
+    ...devWorkspaceReadOnlyTools,
+    ...(isHelper ? [] : devWorkspaceWriteTools),
+  ];
 }

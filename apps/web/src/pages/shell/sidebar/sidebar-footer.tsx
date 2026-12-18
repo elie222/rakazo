@@ -23,6 +23,7 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  FolderGit2,
   FolderOpen,
   Gauge,
   History,
@@ -300,6 +301,8 @@ export function SidebarFooter({
                         <Calendar className="text-muted-foreground" strokeWidth={1.75} />
                       ) : id === "board" ? (
                         <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "projects" ? (
+                        <FolderGit2 className="text-muted-foreground" strokeWidth={1.75} />
                       ) : (
                         <Table2 className="text-muted-foreground" strokeWidth={1.75} />
                       )}

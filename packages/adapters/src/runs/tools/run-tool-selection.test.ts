@@ -4,7 +4,9 @@ import {
   BUILTIN_AGENT_TOOL_NAMES,
   COMPUTER_TOOL_NAMES,
   devSandboxAvailability,
+  dispatchToolName,
   selectBuiltinToolsForRun,
+  selectDevTaskBuiltinTools,
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
 
@@ -265,5 +267,23 @@ describe("selectBuiltinToolsForRun", () => {
     expect(offered).toContain("web_search");
     expect(offered).toContain("save_page");
     expect(offered).toContain("user_computer_shell");
+  });
+});
+
+describe("development workspace tools", () => {
+  it("reserves native workspace names without adding them to ordinary chats", () => {
+    const tools = selectDevTaskBuiltinTools({ trigger: "user", historyRetrievalEnabled: true });
+    const workspace = tools.filter((tool) => tool.name.startsWith("workspace_"));
+    expect(workspace.map((tool) => tool.name)).toContain("workspace_save_plan");
+    for (const tool of workspace) expect(dispatchToolName(tool)).toBeUndefined();
+    expect(
+      selectBuiltinToolsForRun({
+        trigger: "user",
+        groupId: null,
+        graphicalToolsAllowed: false,
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+      }).some((tool) => tool.name.startsWith("workspace_") && tool.name !== "workspace_calendar"),
+    ).toBe(false);
   });
 });

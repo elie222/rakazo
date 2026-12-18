@@ -57,6 +57,10 @@ export function useLabCopy() {
       title: t`CRM`,
       description: t`Track contacts, deals, projects, and custom lists your bots keep up to date`,
     },
+    projects: {
+      title: t`Projects`,
+      description: t`Develop inside authorized Git repositories with isolated tasks, plans, diffs, and checks`,
+    },
     brief_updates: {
       title: t`Short texts`,
       description: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,

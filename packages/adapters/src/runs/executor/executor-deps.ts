@@ -30,6 +30,7 @@ import type {
 } from "../../cloud-agents/cloud-agent-factory.js";
 import type { BrowserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
+import type { DevWorkspaceConfig } from "../../dev-workspace/workspace-service.js";
 import type { McpEventClient } from "../../mcp/events/event-client.js";
 import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
 import type { MeetingCalendarService } from "../../meetings/calendar/calendar-service.js";
@@ -80,6 +81,7 @@ export interface ExecutorDeps {
   /** The deployment default model can run; see resolveDeploymentModel. */
   deploymentModelConfigured?: boolean;
   dataDir?: string;
+  devWorkspace?: DevWorkspaceConfig;
   notifications?: NotificationProvider;
   jobs: JobPublisher;
   /** Publishes board-change signals and wakes ticket owners; absent disables both. */

@@ -1,6 +1,7 @@
 import {
   APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
   CHAT_WAITING_RUN_TRIGGERS,
+  HELPER_RESULT_TRIGGER,
   isAppConnectionFollowUp,
   PERSON_RUN_TRIGGERS,
   QUEUE_HOLDING_RUN_STATUSES,
@@ -43,12 +44,12 @@ export function isWaitingForFirstChatTurn(
 }
 
 /**
- * A scheduled task, a message from another bot or an app connection follow-up waits for its chat, so
- * their messages never mix and it reads what that run did instead of doing the same work at the
- * same time: its claim waits for that run to end. Holds until then; after a while a scheduled task
- * hands itself to that run instead, so a run that goes on for hours does not hold it back. A
- * routine that runs alongside its chat starts on time. A check-in belongs to no routine and runs
- * in the chat.
+ * A scheduled task, a message from another bot, a helper's result or an app connection follow-up
+ * waits for its chat, so their messages never mix and it reads what that run did instead of doing
+ * the same work at the same time: its claim waits for that run to end. Holds until then; after a
+ * while a scheduled task hands itself to that run instead, so a run that goes on for hours does not
+ * hold it back. A routine that runs alongside its chat starts on time. A check-in belongs to no
+ * routine and runs in the chat.
  */
 export function claimWaitsForChat(
   run: Pick<ChatWaitingRun, "id" | "botId" | "trigger" | "createdAt">,
@@ -71,12 +72,17 @@ const PERSON_TURN: Prisma.RunWhereInput = {
 
 /**
  * Another run in the chat is under way, or due and ahead of this one: queued earlier, or a
- * person's turn, since someone waiting for an answer goes before work queued for the bot.
+ * person's turn, since someone waiting for an answer goes before work queued for the bot. An
+ * earlier helper result is ahead even while it waits, so the last result answers last.
  */
 function busyRunWhere(
-  run: Pick<ChatWaitingRun, "id" | "botId" | "createdAt">,
+  run: Pick<ChatWaitingRun, "id" | "botId" | "trigger" | "createdAt">,
   now: Date,
 ): Prisma.RunWhereInput {
+  const queuedEarlier: Prisma.RunWhereInput[] = [
+    { createdAt: { lt: run.createdAt } },
+    { createdAt: run.createdAt, id: { lt: run.id } },
+  ];
   return {
     id: { not: run.id },
     botId: run.botId,
@@ -86,13 +92,12 @@ function busyRunWhere(
       { startedAt: { not: null } },
       { status: { not: "queued" } },
       {
-        OR: [
-          { createdAt: { lt: run.createdAt } },
-          { createdAt: run.createdAt, id: { lt: run.id } },
-          PERSON_TURN,
-        ],
+        OR: [...queuedEarlier, PERSON_TURN],
         AND: [{ OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] }],
       },
+      ...(run.trigger === HELPER_RESULT_TRIGGER
+        ? [{ trigger: HELPER_RESULT_TRIGGER, OR: queuedEarlier }]
+        : []),
     ],
   };
 }
