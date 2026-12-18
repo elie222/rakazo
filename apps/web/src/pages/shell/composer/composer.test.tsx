@@ -91,6 +91,7 @@ function renderComposer(
     onRunErrorPresented: () => {},
     onDismissError: () => {},
     sending: false,
+    stopping: false,
     fileInputRef: createRef(),
     onAttachmentPick: () => true,
     onRemoveAttachment: () => {},
@@ -137,7 +138,10 @@ it("switches between voice chat and sending text or attachments without hiding d
   expect(send()?.disabled).toBe(false);
   rerenderComposer({ pendingAttachments: [], running: true, sending: true });
   expect(call()?.disabled).toBe(true);
-  expect(container?.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+  // A send under way never holds back stopping the reply.
+  expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')?.disabled).toBe(
+    false,
+  );
   rerenderComposer({ sending: false, voiceCall: undefined });
   expect(call()).toBeNull();
   expect(send()?.disabled).toBe(true);
@@ -1191,7 +1195,7 @@ describe("Composer", () => {
     expect(textarea.value).toBe("@Bob please ");
     expect(textarea.selectionStart).toBe(12);
     expect(container?.querySelector("[data-testid='skill-chip']")?.textContent).toBe("summarize");
-    // One skill per message: another / offers nothing once the draft has one.
+    // A skill already on the message is not offered again.
     type(textarea, "@Bob please /s");
     expect(picker()).toBeNull();
     type(textarea, "@Bob please check the notes");
@@ -1202,6 +1206,64 @@ describe("Composer", () => {
       [bob],
       expect.any(String),
     );
+  });
+
+  it("attaches a skill for every / pick and removes them one at a time", async () => {
+    let finishSend: Deferred<boolean> | undefined;
+    const onSend = vi.fn(() => {
+      finishSend = deferred();
+      return finishSend.promise;
+    });
+    const textarea = renderComposer(onSend, {
+      agentSkills: [
+        summarize,
+        { ...summarize, id: "skill-2", name: "release-notes" },
+        { ...summarize, id: "skill-3", name: "review" },
+      ],
+    });
+    const chips = () =>
+      Array.from(
+        container?.querySelectorAll("[data-testid='skill-chip']") ?? [],
+        (chip) => chip.textContent,
+      );
+    const offered = () =>
+      Array.from(
+        container?.querySelectorAll('[data-testid="slash-picker"] [role="option"]') ?? [],
+        (option) => option.getAttribute("aria-label"),
+      );
+    type(textarea, "/sum");
+    pressEnter(textarea);
+    type(textarea, "/");
+    expect(offered()).toEqual(expect.arrayContaining(["Skill release-notes", "Skill review"]));
+    expect(offered()).not.toContain("Skill summarize");
+    type(textarea, "/rev");
+    pressEnter(textarea);
+    type(textarea, "draft /rel");
+    pressEnter(textarea);
+    expect(textarea.value).toBe("draft ");
+    expect(chips()).toEqual(["summarize", "review", "release-notes"]);
+
+    act(() =>
+      container?.querySelector<HTMLButtonElement>('[aria-label="Remove skill review"]')?.click(),
+    );
+    expect(chips()).toEqual(["summarize", "release-notes"]);
+
+    type(textarea, "draft the notes");
+    pressEnter(textarea);
+    expect(onSend).toHaveBeenCalledWith(
+      "/summarize\n/release-notes\ndraft the notes",
+      [],
+      expect.any(String),
+    );
+    expect(chips()).toEqual([]);
+    await act(async () => finishSend?.resolve(false));
+    expect(chips()).toEqual(["summarize", "release-notes"]);
+
+    type(textarea, "");
+    act(() =>
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true })),
+    );
+    expect(chips()).toEqual(["summarize"]);
   });
 
   it("sends a / in ordinary prose as typed instead of picking a row", async () => {

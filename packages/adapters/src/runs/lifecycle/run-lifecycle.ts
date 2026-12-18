@@ -9,6 +9,7 @@ import {
   assertTransition,
   BACKGROUND_HELPER_TRIGGER,
   displayName,
+  isConversationalRun,
   isTerminal,
   nextFence,
   PERSON_RUN_TRIGGERS,
@@ -670,11 +671,39 @@ export async function finishRunAttempt(
         .releaseScreen?.(computerUse.screenRelease.computer, releaseContext)
         .catch(() => undefined);
     }
+    if (computerLease && computerUse.screenRelease && lease.valid) {
+      // Work started near the end of a long run gets the full background window.
+      await bestEffort(
+        "record foreground completion",
+        deps.prisma.computer.updateMany({
+          where: {
+            id: computerLease.computerId,
+            state: "running",
+            providerRef: computerUse.screenRelease.computer.providerRef,
+            executionLeases: {
+              some: { runId, botId: computerLease.botId, fence: computerLease.fence },
+            },
+          },
+          data: { lastForegroundAt: new Date() },
+        }),
+      );
+    }
     await bestEffort(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
-    if (run.trigger === "routine" && computerLease && computerUse.screenRelease?.computer.started) {
+    if (
+      computerLease &&
+      computerUse.screenRelease &&
+      lease.valid &&
+      isConversationalRun(run.trigger)
+    ) {
+      scheduleComputerSleep(deps.jobs, computerLease.computerId);
+    } else if (
+      !isConversationalRun(run.trigger) &&
+      computerLease &&
+      computerUse.screenRelease?.computer.started
+    ) {
       scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
     }
     // A stopping process requeues this run instead, and a run handed back after a database

@@ -41,6 +41,8 @@ export interface WebFetchResult {
   title: string;
   text: string;
   truncated: boolean;
+  /** The page’s own preview image, when available. */
+  previewImageUrl?: string;
   /** The URL served a picture rather than a page: its raw bytes, with `text` left empty. */
   image?: Uint8Array;
 }
@@ -268,6 +270,7 @@ export type PageBrowserResult = Partial<BrowserSnapshotResult & BrowserActResult
   ok: boolean;
   /** Internal browser helper diagnostics, validated before logging. */
   browserHealth?: unknown;
+  browserCrash?: unknown;
   /** A purchase check: the page's host, and what the purchase is as the page shows it. */
   site?: string;
   purchase?: unknown;

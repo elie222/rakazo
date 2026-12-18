@@ -59,6 +59,7 @@ import { useEventListener } from "../../lib/use-event-listener";
 import { isComposingKey } from "../shell/shell-shortcuts";
 import { VoiceIdLookupRow } from "./VoiceIdLookupRow";
 import { VoiceSpeechModelRow } from "./VoiceSpeechModelRow";
+import { VoiceCallModelRow } from "./voice-call-model-row";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
 
 function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -490,7 +491,7 @@ export function VoiceSettingsOverlay({
   }
 
   /** The server moved the voice to one the new model has; show it with the new model's voices. */
-  async function showSavedSpeechModelVoices(providerId: string) {
+  async function showSavedModelVoices(providerId: string) {
     const request = ++voicesRequest.current;
     try {
       const listed = await queryClient.fetchQuery(
@@ -515,16 +516,33 @@ export function VoiceSettingsOverlay({
     if (next === credential.speechModel) return;
     if (speechModelSave.current === next) return;
     speechModelSave.current = next;
+    const saved = await saveModel(
+      rpc.voice.setSpeechModel({ scope, provider: selected.id, speechModel: next }),
+      t`Could not save that speech model`,
+    );
+    speechModelSave.current = null;
+    if (!saved) return;
+    setSpeechModel(saved.speechModel);
+    if (selected.speechModels) await showSavedModelVoices(selected.id);
+  }
+
+  async function saveCallModel(realtimeModel: string) {
+    if (!selected) return;
+    const saved = await saveModel(
+      rpc.voice.setRealtimeModel({ scope, provider: selected.id, realtimeModel }),
+      t`Could not save that call model`,
+    );
+    if (saved) await showSavedModelVoices(selected.id);
+  }
+
+  async function saveModel(
+    request: Promise<VoiceCredential>,
+    failed: string,
+  ): Promise<VoiceCredential | undefined> {
     setError(null);
     markPending("voice");
-    let saved: VoiceCredential;
     try {
-      saved = await rpc.voice.setSpeechModel({
-        scope,
-        provider: selected.id,
-        speechModel: next,
-      });
-      setSpeechModel(saved.speechModel);
+      const saved = await request;
       // The server moved the voice to one the new model has, unless one was typed meanwhile.
       if (!edited.current.has("voiceId")) setVoiceId(saved.voiceId);
       const update = (current: VoiceCredential[]) =>
@@ -533,14 +551,13 @@ export function VoiceSettingsOverlay({
       queryClient.setQueryData(queries.voice.credentials.queryKey(scoped), (current) =>
         current ? update(current) : current,
       );
+      return saved;
     } catch (err) {
-      setError(errorText(err, t`Could not save that speech model`));
-      return;
+      setError(errorText(err, failed));
+      return undefined;
     } finally {
-      speechModelSave.current = null;
       markPending(null);
     }
-    if (selected.speechModels) await showSavedSpeechModelVoices(selected.id);
   }
 
   async function testVoice() {
@@ -925,6 +942,14 @@ export function VoiceSettingsOverlay({
                 />
               ) : null}
             </SettingsRow>
+          ) : null}
+          {selected?.realtimeModels && credential ? (
+            <VoiceCallModelRow
+              models={selected.realtimeModels}
+              value={credential.realtimeModel}
+              disabled={busy}
+              onChange={(next) => void saveCallModel(next)}
+            />
           ) : null}
           {scope === "account" ? (
             <SettingsSwitchRow

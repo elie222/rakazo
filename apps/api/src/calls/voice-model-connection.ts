@@ -30,7 +30,12 @@ export async function accountVoiceCatalog(
   const allowlist = modelProviderAllowlist();
   const { allowPersonalModels } = await organizationPolicyForSpace(deps.prisma, actor.spaceId);
   return Promise.all(
-    catalog.map(async ({ modelConnection, ...entry }) => {
+    catalog.map(async ({ modelConnection, ...listed }) => {
+      const realtimeModels = listed.realtimeModels?.filter(
+        ({ modelProvider }) =>
+          !modelProvider || (allowPersonalModels && modelProviderAllowed(allowlist, modelProvider)),
+      );
+      const entry = { ...listed, ...(realtimeModels ? { realtimeModels } : {}) };
       // A model provider the deployment refuses can't lend voice a connection or a sign-in.
       if (!allowPersonalModels || !modelConnection || !modelProviderAllowed(allowlist, entry.id))
         return entry;

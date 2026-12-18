@@ -2,7 +2,7 @@
  * Setup hints for OAuth authorization servers that require a pre-registered client
  * instead of supporting Dynamic Client Registration (RFC 7591).
  *
- * Keyed strictly by the discovered OAuth authorization server's origin so setup
+ * Keyed by the discovered issuer URL or its origin so setup
  * guidance stays protocol-driven rather than matching plugin or server names.
  */
 export type McpOAuthIssuerHint = {
@@ -12,6 +12,8 @@ export type McpOAuthIssuerHint = {
   helpUrl: string;
   /** Whether the authorization server requires a client secret for web clients. */
   requiresClientSecret: boolean;
+  /** Registration is advertised but restricted to approved clients. */
+  restrictedRegistration?: boolean;
   /** Extra authorization parameters applied by default when none were entered. */
   defaultAuthorizationParams?: string;
   /** Supports prompt=select_account when authorizing an additional account. */
@@ -22,7 +24,19 @@ export type McpOAuthIssuerHint = {
 export const MCP_OAUTH_CLIENT_GUIDE_URL =
   "https://rakazo.com/docs/self-host-integrations/#servers-that-need-your-own-oauth-client";
 
+const META_ADS_ISSUER = "https://www.facebook.com/ads";
+
 const KNOWN_OAUTH_ISSUERS = new Map<string, McpOAuthIssuerHint>([
+  [
+    META_ADS_ISSUER,
+    {
+      name: "Meta Ads",
+      helpUrl:
+        "https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started",
+      requiresClientSecret: false,
+      restrictedRegistration: true,
+    },
+  ],
   [
     "https://accounts.google.com",
     {
@@ -57,7 +71,8 @@ export function mcpOAuthIssuerHint(
 ): McpOAuthIssuerHint | undefined {
   const trimmed = authorizationServer?.trim();
   if (!trimmed || !URL.canParse(trimmed)) return undefined;
-  return KNOWN_OAUTH_ISSUERS.get(new URL(trimmed).origin);
+  const url = new URL(trimmed);
+  return KNOWN_OAUTH_ISSUERS.get(url.href) ?? KNOWN_OAUTH_ISSUERS.get(url.origin);
 }
 
 const PRE_REGISTERED_MCP_HOSTS = new Set([
@@ -78,12 +93,25 @@ const PRE_REGISTERED_MCP_HOSTS = new Set([
   "mcp.asana.com",
 ]);
 
-/** True for known MCP endpoints whose authorization server requires a pre-registered OAuth client. */
-export function mcpEndpointRequiresOAuthClient(endpoint: string | null | undefined): boolean {
+/** Setup guidance before discovery. Never use a preset to choose where credentials go. */
+export function mcpPresetClientRequirement(endpoint: string | null | undefined) {
   const trimmed = endpoint?.trim();
-  if (!trimmed || !URL.canParse(trimmed)) return false;
-  const { protocol, hostname } = new URL(trimmed);
-  return protocol === "https:" && PRE_REGISTERED_MCP_HOSTS.has(hostname);
+  if (!trimmed || !URL.canParse(trimmed)) return;
+  const url = new URL(trimmed);
+  if (url.protocol !== "https:") return;
+  if (url.href === "https://mcp.facebook.com/ads") return mcpOAuthIssuerHint(META_ADS_ISSUER);
+  if (PRE_REGISTERED_MCP_HOSTS.has(url.hostname)) return { requiresClientSecret: true };
+}
+
+export function mcpEndpointRequiresOAuthClient(endpoint: string | null | undefined): boolean {
+  return Boolean(mcpPresetClientRequirement(endpoint));
+}
+
+/** A connection name or OAuth issuer alone cannot identify who operates a tool. */
+export function mcpApprovalProvider(endpoint: string | null | undefined) {
+  if (!endpoint || !mcpEndpointRequiresOAuthClient(endpoint)) return;
+  const url = new URL(endpoint);
+  if (!url.port && url.hostname.endsWith(".googleapis.com")) return "Google";
 }
 
 /** Shared by the account list and sign-in after each has checked visibility and ownership. */

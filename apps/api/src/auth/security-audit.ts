@@ -50,6 +50,7 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "mcp.servers.create": { type: "credential.created", kind: "mcp" },
   "mcp.servers.addAccount": { type: "credential.created", kind: "mcp" },
   "mcp.servers.createForBots": { type: "credential.created", kind: "mcp" },
+  "mcp.servers.createInSpaces": { type: "credential.created", kind: "mcp" },
   "mcp.servers.connect": { type: "credential.created", kind: "mcp", fields: ["botId"] },
   "mcp.servers.update": { type: "credential.changed", kind: "mcp", fields: ["id"] },
   "mcp.servers.save": { type: "credential.changed", kind: "mcp", fields: ["id"] },

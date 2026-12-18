@@ -34,6 +34,38 @@ If your phone asks for Calendar or Reminders access, allow it only if you want t
 Review any approval request in chat, and check the calendar or reminder list shown on your phone
 before confirming the request there.
 
+## Use your Mac's calendar
+
+In the desktop app on a Mac, open a private text chat with a bot and ask what's on your calendar or
+ask to add an event. It uses the calendars in the Mac's Calendar app, so you don't need to connect
+an account. Keep the chat open while the bot works. The Mac asks before the bot reads a calendar or
+adds an event, and shows which calendar it will use.
+
+If you declined Calendar access, allow Rakazo under **Calendars** in System Settings → Privacy &
+Security.
+
+Reminders work the same way with the Mac's Reminders app: ask the bot to list, add or complete
+reminders. The Mac asks before the bot reads a list, adds a reminder or completes one. If you
+declined Reminders access, allow Rakazo under **Reminders** in the same settings.
+
+You can also search and read unlocked notes, add a note, look up contacts, search and read Mail,
+or open a draft for review. You send the draft yourself. For nearby places, you can share a
+single approximate location. Each request needs your confirmation on the Mac.
+
+## Use your Mac's Messages
+
+In the desktop app on a Mac, a bot in a private text chat can read your recent iMessage and SMS
+texts and send a text as you from the Mac's Messages app. This is your own Messages, not a
+[bot's own number](./hosted-imessage-sms.md). It isn't available on iPhone, which doesn't let apps
+read or send texts. Keep the chat open while the bot works.
+
+The Mac asks before each read. Every send shows an approval card in chat, even in **Never ask**,
+and then the Mac shows the exact text and who gets it before sending.
+
+Turn on Rakazo under **Full Disk Access** in System Settings → Privacy & Security. Reading needs it,
+and so does sending, since the Mac looks up who's in the chat before it asks you. The first send
+also asks to let Rakazo control Messages; if you declined, allow it under **Automation**.
+
 ## Add your own tools
 
 GitHub, Linear and Notion can connect directly from Integrations without a managed app catalog.
@@ -58,11 +90,12 @@ The **+** in **Integrations** adds tools that aren't in the catalog:
   network setup.
 - **From GitHub**: install a plugin from its repository. See [Build a plugin](./build-a-plugin.md).
 
-Choose an authentication method (**No auth**, **Bearer token** or **API key header**) and then
-**Verify and add**. Credentials are encrypted and never sent to the model.
+For a custom MCP server, choose how to authenticate and which spaces and bots can use it.
+The current space is included when you add the server. Choose **Add server**, or **Save and sign in**
+for OAuth. Credentials are encrypted and never sent to the model.
 
-**Manage MCP servers** lists every server you've added, with **Test connection**, OAuth sign-in, and
-which bots can use each one.
+Open **Your apps** to change access. Choose **Manage MCP servers** there to test connections,
+sign in again, or change server settings.
 
 - **Multiple accounts**: open a personal remote MCP server's menu and choose **Add account** to
   connect more than one account (such as Personal and Work).
@@ -106,11 +139,11 @@ and a message an app suggests goes into the message box for you to send.
 
 ## Choose which bots use what
 
-Bots pick the apps they need. To add an MCP server to the bot you're chatting with, open it in
-**Integrations** and choose **Use in this bot**.
+Ask your bot to connect an app by name or give it a remote MCP server URL. The bot shows a
+connection card in chat. Review the server address before granting access.
 
-When a bot wants a server it hasn't used before, it asks first in the chat. Choose **Approve**, or
-**Authorize** if the server needs you to sign in.
+Choose **Connect** to give that bot access in the current space. Sign in if prompted. To share
+the server with other bots or spaces later, open **Your apps**.
 
 ## Available in
 

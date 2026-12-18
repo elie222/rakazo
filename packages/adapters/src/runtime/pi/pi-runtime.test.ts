@@ -1,11 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
-import {
-  agentToolDefinitions,
-  connectorStepNames,
-  describeToolActivity,
-  redactAskUserDetailInMessage,
-} from "./tools/pi-runtime-tools.js";
+import { agentToolDefinitions, redactAskUserDetailInMessage } from "./tools/pi-runtime-tools.js";
+import { connectorStepNames, describeToolActivity } from "./tools/tool-activity.js";
 
 describe("connector tool labels", () => {
   const search: ConnectorTool = {
@@ -54,15 +50,13 @@ describe("connector tool labels", () => {
 });
 
 describe("describeToolActivity", () => {
-  it("summarizes builtin tools with their most informative argument", () => {
+  it("summarizes builtin tools without exposing queries, commands or paths", () => {
     expect(describeToolActivity("shell", { command: "pnpm test --filter web" })).toBe(
-      "Running: pnpm test --filter web",
+      "Running a command",
     );
-    expect(describeToolActivity("read_file", { path: "notes/plan.md" })).toBe(
-      "Reading notes/plan.md",
-    );
+    expect(describeToolActivity("read_file", { path: "notes/plan.md" })).toBe("Reading a file");
     expect(describeToolActivity("write_file", { path: "out.csv", content: "…" })).toBe(
-      "Writing out.csv",
+      "Writing a file",
     );
     expect(describeToolActivity("list_fleet", {})).toBe("Checking your bots");
     expect(describeToolActivity("render_plot", { spec: {} })).toBe("Rendering a chart");
@@ -83,10 +77,10 @@ describe("describeToolActivity", () => {
       "Creating space: Customer support",
     );
     expect(describeToolActivity("web_search", { query: "rakazo agents" })).toBe(
-      "Searching the web: rakazo agents",
+      "Searching the web",
     );
     expect(describeToolActivity("web_fetch", { url: "https://example.com" })).toBe(
-      "Reading page: https://example.com/",
+      "Reading example.com",
     );
   });
 
@@ -97,17 +91,17 @@ describe("describeToolActivity", () => {
 
   it("truncates long details and collapses whitespace", () => {
     const long = `x${"y".repeat(200)}`;
-    const line = describeToolActivity("shell", { command: `a\n\t${long}` });
-    expect(line.length).toBeLessThanOrEqual("Running: ".length + 91);
+    const line = describeToolActivity("create_space", { name: `a\n\t${long}` });
+    expect(line.length).toBeLessThanOrEqual("Creating space: ".length + 91);
     expect(line).toContain("…");
     expect(line).not.toContain("\n");
-    expect(line).toMatch(/^Running: a x/);
+    expect(line).toMatch(/^Creating space: a x/);
   });
 
   it("redacts credentials from activity details", () => {
     const token = "fake-token";
-    const line = describeToolActivity("shell", {
-      command: `curl -H 'Authorization: Bearer ${token}' https://example.test?api_key=fake-key password=fake-password`,
+    const line = describeToolActivity("create_space", {
+      name: `curl -H 'Authorization: Bearer ${token}' https://example.test?api_key=fake-key password=fake-password`,
     });
 
     expect(line).toContain("Bearer [redacted]");
@@ -121,7 +115,7 @@ describe("describeToolActivity", () => {
     const line = describeToolActivity("web_fetch", {
       url: "https://user:secret@cdn.example.test/doc.pdf?X-Amz-Signature=abc123&token=leak#frag",
     });
-    expect(line).toBe("Reading page: https://cdn.example.test/doc.pdf");
+    expect(line).toBe("Reading cdn.example.test");
     expect(line).not.toContain("secret");
     expect(line).not.toContain("X-Amz-Signature");
     expect(line).not.toContain("token=");
@@ -133,7 +127,7 @@ describe("describeToolActivity", () => {
     const line = describeToolActivity("web_fetch", {
       url: "https://user:secret@[",
     });
-    expect(line).toBe("Reading page: [invalid URL]");
+    expect(line).toBe("Reading a page");
     expect(line).not.toContain("secret");
     expect(line).not.toContain("user:");
   });

@@ -117,7 +117,7 @@ export function hasSavedUnsentSends(): boolean {
     readIndex(new File(legacyRoot(), "sends-v4.json.bak"));
   return (legacy?.length ?? 0) > 0;
 }
-function storedEntry(attempt: SendAttempt) {
+function storedEntry({ retry: _retry, ...attempt }: SendAttempt) {
   return {
     ...attempt,
     state: attempt.state === "pending" ? "queued" : attempt.state,

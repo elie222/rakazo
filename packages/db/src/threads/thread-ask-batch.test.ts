@@ -44,7 +44,7 @@ describe("findTextAnswerableAsks", () => {
     expect(findMany).toHaveBeenCalledWith({
       where: { id: { in: ["m-chatty", "m-quiet"] } },
       orderBy: { seq: "desc" },
-      select: { id: true, runId: true, blocks: true },
+      select: { id: true, seq: true, runId: true, blocks: true },
     });
     expect(found.get("run-quiet")).toEqual({
       messageId: "m-quiet",
@@ -105,7 +105,7 @@ describe("findTextAnswerableAsks", () => {
     expect(findMany).toHaveBeenCalledWith({
       where: { id: { in: ["m-beta-card", "m-beta-question", "m-alpha"] } },
       orderBy: { seq: "desc" },
-      select: { id: true, runId: true, blocks: true },
+      select: { id: true, seq: true, runId: true, blocks: true },
     });
   });
 

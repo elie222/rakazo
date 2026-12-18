@@ -24,7 +24,15 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { I18nManager, LogBox, Platform, ScrollView, StyleSheet, View } from "react-native";
+import {
+  AppState,
+  I18nManager,
+  LogBox,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import type { SharedValue } from "react-native-reanimated";
@@ -64,8 +72,10 @@ import {
   loadSessionToken,
   registerSessionDiskCache,
   sessionOnlyInMemory,
+  snapshotSessionToken,
   subscribeSessionGeneration,
 } from "../lib/api/session";
+import { untilSessionReadable } from "../lib/api/session-readable";
 import { loadAppearancePreference, mobileTokens } from "../lib/appearance/appearance";
 import { capTextScaling } from "../lib/appearance/text-scale";
 import { replaceWithSignIn } from "../lib/auth/auth-routing";
@@ -103,6 +113,7 @@ import {
 import { useNotificationResponses } from "../lib/notifications/open-notification";
 import { invalidateWatchChat } from "../lib/notifications/watch-chat";
 import { startWorkActivities } from "../lib/notifications/work-activity";
+import { clearPageWidgets } from "../lib/pages/page-widget";
 import { subscribeAppState } from "../lib/platform/app-foreground";
 import { analyticsAppVersion } from "../lib/platform/app-version";
 import { setMobileMonitoringScreen } from "../lib/platform/monitoring";
@@ -137,6 +148,7 @@ capTextScaling();
 configureForegroundNotifications();
 registerSessionDiskCache(clearSavedChats);
 registerSessionDiskCache(() => publishHomeBots(null));
+registerSessionDiskCache(clearPageWidgets);
 registerSessionDiskCache(clearQueries);
 keepSavedReads(queryClient);
 retryUnreachableQueries();
@@ -175,7 +187,8 @@ function SplitFrame({ children }: { children: ReactNode }) {
   useEffect(() => {
     paneSpace.current = pathname === "/" ? null : selectedSpaceId();
   }, [routeKey]);
-  const { split, inboxShown, inboxWidth, foldGap, foldActive, windowWidth } = useSplitView();
+  const { split, inboxShown, inboxWidth, foldGap, foldActive, windowWidth, edgeInset } =
+    useSplitView();
   const tokens = useMobileTokens();
   // iOS presents settings as a sheet over the window; Android pushes them as a page, which
   // takes the whole window rather than sitting beside the chat list.
@@ -213,6 +226,7 @@ function SplitFrame({ children }: { children: ReactNode }) {
         dragStart.current,
         event.translationX,
         rtl,
+        edgeInset,
       );
     })
     .onEnd((_event, success) => {
@@ -406,6 +420,8 @@ function LayoutContent() {
     return startIncomingCalls();
   }, [ready, callSession]);
   const pathname = usePathname();
+  const floatingCall =
+    Platform.OS === "ios" && (pathname === "/thread" || pathname === "/group-thread");
   const screen = analyticsScreen(pathname);
   const monitoringScreen = pathname === "/share" ? "share" : screen;
   useEffect(() => setMobileMonitoringScreen(monitoringScreen), [monitoringScreen]);
@@ -494,16 +510,23 @@ function LayoutContent() {
         trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
       ]),
     );
-    void Promise.all([
-      Promise.all([
-        trackMobileStartup("server", loadApiBase()),
-        trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
-          setAppearanceReady(true),
-        ),
-        trackMobileStartup("inbox", loadInboxWidth()),
-      ]).catch(() => undefined),
-      trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
-    ])
+    void untilSessionReadable(
+      async () => (await snapshotSessionToken()).ok,
+      () => AppState.currentState,
+      subscribeAppState,
+    )
+      .then(() =>
+        Promise.all([
+          Promise.all([
+            trackMobileStartup("server", loadApiBase()),
+            trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
+              setAppearanceReady(true),
+            ),
+            trackMobileStartup("inbox", loadInboxWidth()),
+          ]).catch(() => undefined),
+          trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
+        ]),
+      )
       .then(() => {
         // The native poller stores the locale its notification copy uses, so the
         // restart waits for the language to load rather than saving the default.
@@ -687,7 +710,8 @@ function LayoutContent() {
                       <Stack.Screen
                         name="page"
                         options={{
-                          headerShown: false,
+                          headerShown: Platform.OS === "ios",
+                          title: "",
                           // An iPad shows a page as a sheet over the chat; a phone shows it whole.
                           presentation:
                             Platform.OS === "ios" && Platform.isPad
@@ -795,7 +819,7 @@ function LayoutContent() {
                         backgroundColor: navigationTheme.colors.background,
                       }}
                     >
-                      <CallCard />
+                      {!floatingCall ? <CallCard /> : null}
                       <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
                     </ScrollView>
                   </CallKeyboardFrame>

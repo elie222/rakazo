@@ -1,10 +1,11 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
+import { buildApprovalContinuation } from "../runs/lifecycle/run-effects.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
   selectBuiltinToolsForRun,
 } from "../runs/tools/run-tool-selection.js";
-import { describeToolActivity } from "../runtime/pi/tools/pi-runtime-tools.js";
+import { describeToolActivity } from "../runtime/pi/tools/tool-activity.js";
 import { FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
 import { CORE_BUILTIN_TOOL_NAMES, findTools, partitionTools } from "./builtin-tool-bridge.js";
 
@@ -33,8 +34,27 @@ const definitionBytes = (tools: typeof ownerChat) =>
   );
 
 describe("built-in tool bridge", () => {
+  it("resumes a remote server approval through the visible connection tool without exposing credentials", () => {
+    const request = {
+      endpoint: "https://mcp.example.test/events",
+      name: "Notes",
+      transport: "sse",
+      headers: { Authorization: "private-header" },
+      secret: "private-token",
+    };
+    const continuation = buildApprovalContinuation(
+      [{ kind: "add_mcp_server", request }],
+      JSON.stringify,
+      { exposedTools: partitionTools(ownerChat).listed },
+    );
+    expect(continuation?.split("\n").at(-1)).toBe(
+      'connect_app: {"app":"https://mcp.example.test/events","name":"Notes","transport":"sse"}',
+    );
+  });
+
   it("lists a pinned tool set within a byte budget on an owner chat run", () => {
     const { listed, deferred } = partitionTools(ownerChat);
+    expect(deferred.some((tool) => tool.name === "add_mcp_server")).toBe(false);
     expect(listed.map((tool) => tool.name).sort()).toEqual([
       "ask_user",
       "attach_file",
@@ -55,6 +75,7 @@ describe("built-in tool bridge", () => {
       "search_history",
       "shell",
       "skill_read",
+      "stop_subagent",
       "update_bot",
       "update_preferences",
       "use_tool",
@@ -84,8 +105,9 @@ describe("built-in tool bridge", () => {
     // create_child_routine offered, schedule_create says a job in a teammate's area goes on that
     // teammate; find_tool's name index lists show_products; a watch can wait for a product page's
     // restock; handoff_to_bot is listed for a bot that can work in a group, where it is the only
-    // way to start a teammate's turn; web_search says results carry publication dates when known.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_574);
+    // way to start a teammate's turn. Web search describes publication dates, and stop_subagent
+    // sits beside run_subagent so a cancellation needs no lookup.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_930);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",
@@ -284,4 +306,40 @@ describe("bridge tool definitions", () => {
       },
     ]);
   });
+});
+
+it("keeps Mac tools out of other chats and defers their schemas on Mac", () => {
+  const options = {
+    trigger: "user",
+    groupId: null,
+    graphicalToolsAllowed: false,
+    semanticMemoryEnabled: false,
+    messagingChannelRun: false,
+  };
+  const eligible = partitionTools(selectBuiltinToolsForRun({ ...options, macApps: true }));
+  for (const followUpFromUser of [true, false]) {
+    const queued = selectBuiltinToolsForRun({
+      ...options,
+      trigger: "follow_up",
+      followUpFromUser,
+      macApps: true,
+    });
+    expect(queued.some((tool) => tool.name === "search_notes")).toBe(followUpFromUser);
+  }
+  const names = eligible.deferred
+    .filter((t) => !ownerChat.some((other) => other.name === t.name))
+    .map((t) => t.name);
+  expect(names).toEqual(
+    expect.arrayContaining([
+      "search_notes",
+      "read_mac_messages",
+      "search_contacts",
+      "draft_mac_mail",
+      "get_current_location",
+    ]),
+  );
+  for (const groupId of [null, "group"]) {
+    const tools = selectBuiltinToolsForRun({ ...options, groupId, macApps: Boolean(groupId) });
+    expect(tools.some((t) => names.includes(t.name))).toBe(false);
+  }
 });

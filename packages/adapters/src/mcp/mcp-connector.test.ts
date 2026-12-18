@@ -102,7 +102,7 @@ function mcpFetch(
       name: string;
       description?: string;
       inputSchema: Record<string, unknown>;
-      annotations?: { readOnlyHint?: boolean };
+      annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
     }>;
     calls?: string[];
     toolResult?: (name: string | undefined, args: unknown) => unknown;
@@ -2953,7 +2953,6 @@ describe("MCP connector session cache", () => {
         expect.objectContaining({ events: expect.anything() }),
         expect.objectContaining({ runId: "run-1", botId: "bot-1" }),
         SERVER,
-        expect.anything(),
       );
     });
 
@@ -4132,6 +4131,62 @@ describe("MCP connector tool list cache", () => {
       await connector.close();
     }
   });
+
+  it.each(["first", "second", "both"])(
+    "cancels only the requested callers during a shared handshake (%s)",
+    async (cancel) => {
+      const state = { failNext: false, initializations: 0 };
+      vi.stubGlobal("fetch", mcpFetch(state));
+      const server = { ...SERVER, secretId: "credential" } as never;
+      const prisma = {
+        secret: { findFirst: async () => ({ id: "credential", ciphertext: "ref" }) },
+      };
+      const started = deferred<AbortSignal>();
+      const release = deferred();
+      const load = async (_ref: string, { signal }: { signal: AbortSignal }) => {
+        started.resolve(signal);
+        await release.promise;
+        signal.throwIfAborted();
+        return "{}";
+      };
+      const sessions = new McpSessions(prisma as never, { load } as never, {
+        network: TEST_NETWORK,
+      });
+      const caller = new AbortController();
+      const call = (cancel: boolean) =>
+        sessions.withSession(
+          server,
+          cancel
+            ? ({ spaceId: "w1", userId: "u1", botId: "bot-1", signal: caller.signal } as never)
+            : context,
+          async () => "ready",
+        );
+      try {
+        const first = call(cancel !== "second");
+        const handshake = await started.promise;
+        const second = call(cancel !== "first");
+        caller.abort();
+        await expect(cancel === "second" ? second : first).rejects.toMatchObject({
+          name: "AbortError",
+        });
+        if (cancel === "both") {
+          await expect(second).rejects.toMatchObject({ name: "AbortError" });
+          expect(handshake.aborted).toBe(true);
+          const replacement = call(false);
+          release.resolve();
+          await expect(replacement).resolves.toBe("ready");
+        } else {
+          expect(handshake.aborted).toBe(false);
+          release.resolve();
+          await expect(cancel === "first" ? second : first).resolves.toBe("ready");
+        }
+        expect(state.initializations).toBe(1);
+      } finally {
+        release.resolve();
+        await sessions.close();
+      }
+    },
+  );
 
   it("closes cached transports while a probe is still writing health", async () => {
     vi.stubGlobal("fetch", mcpFetch({ failNext: false, initializations: 0 }));
@@ -5725,6 +5780,11 @@ it("preserves explicit MCP read-only annotations for unattended consumers", asyn
       { name: "read", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
       { name: "write", inputSchema: { type: "object" }, annotations: { readOnlyHint: false } },
       { name: "unknown", inputSchema: { type: "object" } },
+      {
+        name: "contradicts",
+        inputSchema: { type: "object" },
+        annotations: { readOnlyHint: true, destructiveHint: true },
+      },
     ],
   };
   vi.stubGlobal("fetch", mcpFetch(state));
@@ -5746,7 +5806,9 @@ it("preserves explicit MCP read-only annotations for unattended consumers", asyn
       botId: "bot-1",
       signal: new AbortController().signal,
     });
-    expect(tools.map((tool) => tool.readOnly)).toEqual([true, false, undefined]);
+    expect(tools.map((tool) => tool.readOnly)).toEqual([true, false, undefined, false]);
+    // The server's own hint is never vetted: only the registry marks a provider's reads.
+    expect(tools.some((tool) => tool.readOnlyVetted)).toBe(false);
   } finally {
     await connector.close();
   }

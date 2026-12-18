@@ -67,7 +67,7 @@ export default function ChatModelScreen() {
       error={failure && !choices ? errorText(failure, t`Could not load model settings`) : null}
       onSelect={(choice) => {
         const href = connectableCliHref(choice, {
-          needsModel: me.data?.needsModel,
+          needsModel: me.data?.needsModel || me.data?.starterCredits,
           credentialCount: credentials.data?.length ?? 0,
         });
         if (href) {

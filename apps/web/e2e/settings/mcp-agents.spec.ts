@@ -7,31 +7,7 @@ import {
   rpc,
   signup,
 } from "../helpers/helpers";
-
-const server: McpServer = {
-  id: "mcp-agents-server",
-  spaceId: "mcp-agents-workspace",
-  slug: "search-console",
-  name: "Search Console",
-  description: "",
-  transport: "streamable_http",
-  endpoint: "https://mcp.search-console.test/mcp",
-  command: null,
-  hasArgs: false,
-  envKeys: [],
-  fileKeys: [],
-  headerKeys: [],
-  hasSecret: false,
-  oauthStatus: "none",
-  oauthClientId: null,
-  health: { status: "ok", message: null, toolCount: 7, checkedAt: "2026-10-30T00:00:00.000Z" },
-  enabled: true,
-  verbatimResults: false,
-  allBots: true,
-  revision: 1,
-  createdAt: "2026-10-30T00:00:00.000Z",
-  updatedAt: "2026-10-30T00:00:00.000Z",
-};
+import { searchConsoleServer as server } from "./mcp-server-fixture";
 
 test("a server the user adds reaches every bot until they pick some", async ({
   page,
@@ -48,7 +24,7 @@ test("a server the user adds reaches every bot until they pick some", async ({
     .route("**/rpc/mcp/servers/list", (route) =>
       route.fulfill({ contentType: "application/json", body: JSON.stringify({ json: servers }) }),
     );
-  await page.context().route("**/rpc/mcp/servers/create", async (route) => {
+  await page.context().route("**/rpc/mcp/servers/create*", async (route) => {
     servers.push(server);
     await route.fulfill({
       contentType: "application/json",
@@ -78,7 +54,7 @@ test("a server the user adds reaches every bot until they pick some", async ({
   });
 
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
-  await openIntegrationsAdd(page, "Manage MCP servers");
+  await openIntegrationsAdd(page, "MCP server");
   await page.getByLabel("Server name").fill("Search Console");
   await page.getByLabel("Server URL").fill(server.endpoint!);
   await captureScreenshot(page, testInfo, "mcp-agents-add");

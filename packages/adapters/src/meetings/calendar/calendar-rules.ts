@@ -16,12 +16,6 @@ import { parseMeetingUrl } from "../meeting-link.js";
 // An empty digest keeps the provider cancellation retryable even after a session closes.
 export const pendingRemovalDigest = "";
 
-// compat-shim(after v0.30.0) Older writers omit seriesId. Keep one-offs distinct
-// until existing reservations have been refreshed or expired.
-export function bookingSeriesId(event: MeetingCalendarEvent) {
-  return event.seriesId ?? "";
-}
-
 type Owner = { spaceId: string; userId: string };
 
 export type CalendarRule = { scope: string; targetId: string; botId: string | null };
@@ -195,7 +189,7 @@ async function attachPrivateBookings(
     (keys.get(activeKey) ?? []).map((event) => ({
       connectionId,
       eventId: event.id,
-      seriesId: bookingSeriesId(event),
+      seriesId: event.seriesId,
       startsAt: event.startsAt,
       sessionId: id,
       shareTranscript: false,
@@ -373,10 +367,10 @@ export async function refreshWithdrawals(
   owner: Owner,
   connectionId: string,
   now: Date,
-  change: "calendar" | "series" | { eventId: string },
+  eventId?: string,
 ) {
   const bookings = await tx.meetingCalendarBooking.findMany({
-    where: { connectionId, startsAt: { gt: now }, ...(typeof change === "object" ? change : {}) },
+    where: { connectionId, startsAt: { gt: now }, eventId },
     select: { eventId: true, seriesId: true, sessionId: true, withdrawn: true },
   });
   if (!bookings.length) return;
@@ -398,15 +392,6 @@ export async function refreshWithdrawals(
   const changed = bookings.filter((b) => {
     const rule = matchCalendarRule(rules, { id: b.eventId, seriesId: b.seriesId });
     const botId = bots.get(b.sessionId);
-    // compat-shim(after v0.30.0) The previous version only booked explicit picks.
-    // A calendar toggle cannot override a series whose ID sync has yet to recover.
-    if (
-      change === "calendar" &&
-      b.seriesId === null &&
-      rule?.scope !== "event" &&
-      rules.some((r) => r.scope === "series" && r.botId === botId)
-    )
-      return false;
     return b.withdrawn !== (rule?.botId !== botId);
   });
   for (const withdrawn of [true, false]) {
@@ -520,4 +505,35 @@ export async function pruneOccurrenceRules(
       }
     });
   }
+}
+
+export function isInternalMeeting(
+  emails: readonly string[] | undefined,
+  members: ReadonlySet<string>,
+) {
+  return Boolean(
+    emails &&
+      emails.length > 1 &&
+      emails.every((email) => email.trim() && members.has(email.trim().toLowerCase())),
+  );
+}
+
+export type CalendarReservation = {
+  expiresAt: Date;
+  internalMeeting: boolean;
+  configDigest: string;
+  key: string;
+  linkedSessionId?: string;
+};
+
+/** Keep the database query independent of the number of untrusted calendar invitees. */
+export async function meetingOrganizationMembers(prisma: PrismaClient, spaceId: string) {
+  const members = await prisma.member.findMany({
+    where: {
+      organization: { spaces: { some: { id: spaceId } } },
+      user: { deactivatedAt: null },
+    },
+    select: { user: { select: { email: true } } },
+  });
+  return new Set(members.map(({ user }) => user.email.toLowerCase()));
 }

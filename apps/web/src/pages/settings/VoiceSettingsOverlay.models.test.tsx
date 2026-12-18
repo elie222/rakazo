@@ -18,6 +18,7 @@ const voice = vi.hoisted(() => ({
   disconnect: vi.fn(),
   setVoice: vi.fn(),
   setSpeechModel: vi.fn(),
+  setRealtimeModel: vi.fn(),
 }));
 
 const { speak, activeCall } = vi.hoisted(() => ({
@@ -175,6 +176,63 @@ it("offers the speech models a provider lists and follows the new model's voices
     });
     await vi.waitFor(() => expect(selects()[2]?.textContent).toContain("en_paul"));
     expect(voice.setVoice).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("offers the call models of a provider and follows the new model's voices", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const openai = { ...fish, id: "cred-openai", provider: "openai", voiceId: "onyx" };
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "openai",
+      name: "OpenAI",
+      description: "",
+      transcribe: true,
+      realtime: true,
+      realtimeModels: [
+        { id: "gpt-realtime", label: "GPT Realtime" },
+        { id: "gpt-live", label: "GPT Live" },
+      ],
+    },
+  ]);
+  voice.credentials.mockReset().mockResolvedValue([openai]);
+  voice.status.mockReset().mockResolvedValue({ ready: true, provider: "openai" });
+  voice.voices.mockReset().mockResolvedValue([{ id: "onyx", label: "Onyx" }]);
+  voice.setRealtimeModel.mockReset().mockImplementation(async () => {
+    voice.voices.mockResolvedValue([{ id: "halo", label: "Halo" }]);
+    return { ...openai, realtimeModel: "gpt-live", voiceId: "halo" };
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(<VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />),
+      );
+    });
+    const selects = () => [...container.querySelectorAll<HTMLElement>('[role="combobox"]')];
+    await vi.waitFor(() => expect(selects()).toHaveLength(3));
+    expect(selects()[2]?.textContent).toContain("GPT Realtime");
+
+    await act(async () => selects()[2]!.click());
+    await act(async () =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent === "GPT Live")!
+        .click(),
+    );
+
+    expect(voice.setRealtimeModel).toHaveBeenCalledWith({
+      scope: "account",
+      provider: "openai",
+      realtimeModel: "gpt-live",
+    });
+    await vi.waitFor(() => expect(selects()[1]?.textContent).toContain("Halo"));
+    expect(selects()[2]?.textContent).toContain("GPT Live");
   } finally {
     await act(async () => root.unmount());
     container.remove();

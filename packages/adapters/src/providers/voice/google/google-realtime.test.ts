@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AdapterContext, RealtimeVoiceEvent } from "@rakazo/adapter-kit";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import { GOOGLE_REALTIME_MODEL, openGoogleRealtimeSession } from "./google-realtime.js";
@@ -41,6 +41,8 @@ describe("Google Gemini realtime session", () => {
         ws.on("message", (data) => {
           const event = JSON.parse(data.toString()) as Record<string, unknown>;
           received.push(event);
+          if (event.event_type === "interaction.create")
+            ws.send(JSON.stringify({ event_type: "interaction.created" }));
           if ("setup" in event) {
             // Gemini Live delivers UTF-8 JSON payloads in binary WebSocket frames.
             const reply = setupError ? { error: { code: setupError } } : { setupComplete: {} };
@@ -58,6 +60,66 @@ describe("Google Gemini realtime session", () => {
     wss.close();
     http.closeAllConnections();
     await new Promise<void>((resolve) => http.close(() => resolve()));
+  });
+
+  it("routes duplex audio, overlapping captions and a tool result independently", async () => {
+    const captions = vi.fn();
+    const session = await openGoogleRealtimeSession(
+      {
+        apiKey: "test",
+        model: "gemini-live-duplex-1",
+        audioFormat: "pcm16_24k",
+        instructions: "",
+        tools: [{ name: "ask_bot", description: "Look up", parameters: {} }],
+        onCaption: captions,
+        onEvent: (e) => events.push(e),
+      },
+      context,
+      { url },
+    );
+    expect(received[0]).toMatchObject({ event_type: "interaction.create", store: false });
+    const send = (event_type: string, data: object) =>
+      sockets[0]!.send(JSON.stringify({ event_type, ...data }));
+    send("output.audio.append", { data: "AAAA" });
+    send("output.audio.append", { data: "AQI=" });
+    for (const source of ["user", "model"]) {
+      send("output.transcript.start", { source, transcript_id: source });
+      send("output.transcript.delta", {
+        transcript_id: source,
+        text: "draft",
+        transcription_type: "interim",
+      });
+      send("output.transcript.delta", {
+        transcript_id: source,
+        text: source,
+        transcription_type: "final",
+      });
+    }
+    send("function_call", { name: "ask_bot", call_id: "one", arguments: { request: "lookup" } });
+    await vi.waitFor(() => expect(events).toHaveLength(3));
+    expect(captions.mock.calls).toEqual([
+      ["party", "draft"],
+      ["party", "user"],
+      ["agent", "draft"],
+      ["agent", "model"],
+    ]);
+    expect(events).toMatchObject([
+      { type: "audio", payload: "AQI=" },
+      { type: "transcript", speaker: "party", text: "user" },
+      { type: "tool_call", callId: "one" },
+    ]);
+    session.toolResult("one", "done", true);
+    await vi.waitFor(() =>
+      expect(received).toContainEqual(
+        expect.objectContaining({
+          event_type: "function_result",
+          call_id: "one",
+          result: { output: "done" },
+        }),
+      ),
+    );
+    await session.close();
+    expect(events[3]).toMatchObject({ type: "transcript", speaker: "agent", text: "model" });
   });
 
   it.each([
@@ -175,6 +237,7 @@ describe("Google Gemini realtime session", () => {
     expect(received[0]).toEqual({
       setup: {
         model: GOOGLE_REALTIME_MODEL,
+        realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 350 } },
         generationConfig: {
           responseModalities: ["AUDIO"],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Puck" } } },

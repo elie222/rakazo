@@ -290,6 +290,11 @@
       "development": "./src/messages/message-quote.ts",
       "default": "./src/messages/message-quote.ts"
     },
+    "./email-markdown": {
+      "types": "./src/messages/email-markdown.ts",
+      "development": "./src/messages/email-markdown.ts",
+      "default": "./src/messages/email-markdown.ts"
+    },
     "./screen-reconnect": {
       "types": "./src/computers/screen-reconnect.ts",
       "development": "./src/computers/screen-reconnect.ts",
@@ -449,23 +454,26 @@
     "@observablehq/plot": "0.6.19",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
-    "@tanstack/query-core": "5.107.1",
+    "@tanstack/query-core": "5.108.7",
     "croner": "10.0.1",
     "d3-dsv": "3.0.2",
     "dotenv": "17.4.2",
     "fflate": "0.8.3",
+    "hast-util-to-html": "9.0.7",
     "hast-util-to-text": "4.0.5",
     "json5": "2.2.3",
     "mdast-util-to-hast": "13.2.2",
+    "remark-breaks": "4.0.0",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
-    "tldts": "7.4.19",
+    "tldts": "7.6.9",
     "unicode-segmenter": "0.17.3",
     "unified": "11.0.5",
     "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/d3-dsv": "3.0.7",
+    "@types/hast": "3.0.5",
     "fast-check": "4.10.2",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

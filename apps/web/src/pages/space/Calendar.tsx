@@ -1,6 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
-import { ClientError, followStream } from "@rakazo/core";
+import {
+  addDaysLocal,
+  ClientError,
+  entryDayKeys,
+  entryLastDay,
+  followStream,
+  localDateKey,
+  monthGridDays,
+  startOfDayLocal,
+} from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -44,14 +53,6 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import { AskBotButton } from "../../components/spaces/AskBotButton";
-import {
-  addDaysLocal,
-  entryDayKeys,
-  entryLastDay,
-  localDateKey,
-  monthGridDays,
-  startOfDayLocal,
-} from "../../components/views/record-format";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -66,14 +67,13 @@ function toLocalDateTimeInput(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${localDateKey(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function toLocalDateInput(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return localDateKey(date);
 }
 
 function parseLocalInputToIso(value: string, allDay: boolean): string | null {

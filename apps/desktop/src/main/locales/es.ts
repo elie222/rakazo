@@ -76,10 +76,25 @@ export const ES_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "No se pudo conectar con el servidor de actualizaciones.",
 
   // Computer access
+  "your voice provider": "tu proveedor de voz",
+  "Allow {provider} to control apps when you start Live?":
+    "¿Permitir que {provider} controle aplicaciones al iniciar el control en vivo?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} recibe tus comandos como texto y puede leer el contenido de las aplicaciones, controlarlas y ver imágenes de sus ventanas. El audio se queda en esta Mac a menos que desactives la transcripción local. Puedes revocar este permiso en la configuración de Control en vivo.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} recibe tu audio y puede leer el contenido de las aplicaciones que le pidas al control en vivo que abra, controlarlas y ver imágenes de sus ventanas. Puedes revocar este permiso en la configuración de Control en vivo.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "El control en vivo empieza en {app} y puede cambiar de aplicación. {provider} recibe tu audio, el texto de las ventanas e imágenes de las ventanas de las aplicaciones. Esto también se aplica a las futuras sesiones de control en vivo en este dispositivo. Puedes revocar este permiso en la configuración de Control en vivo.",
+  "Allow and start Live": "Permitir e iniciar el control en vivo",
   "Let your voice provider read and control {app} while you talk?":
     "¿Permitir que tu proveedor de voz lea el contenido de {app} y controle la aplicación mientras hablas?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Recibirá tu audio y el texto de la ventana y podrá ver imágenes de toda la ventana de la aplicación.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "¿Permitir que tu proveedor de voz lea y controle las aplicaciones a las que cambies en esta sesión, empezando por {app}?",
+  "Live control": "Control en vivo",
+  "Click the app you want to control by voice.":
+    "Haz clic en la aplicación que quieras controlar con la voz.",
   "Start live control": "Iniciar control en vivo",
   "Allow local computer access?": "¿Permitir el acceso a la computadora local?",
   "Allow bots to use this computer?": "¿Permitir que los bots usen esta computadora?",
@@ -282,7 +297,42 @@ export const ES_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "¿Permitir que {name} muestre notificaciones?",
   "{name} was removed.": "{name} se eliminó.",
   "Move to Trash": "Trasladar a la papelera",
+  "Share calendar names?": "¿Compartir nombres de calendarios?",
+  "Share reminder list names?": "¿Compartir nombres de listas de recordatorios?",
+  "Read calendar events?": "¿Leer eventos del calendario?",
+  "Add calendar event?": "¿Agregar evento al calendario?",
+  Add: "Agregar",
+  "All day": "Todo el día",
+  "Repeats every {interval} day(s)": "Se repite cada {interval} día(s)",
+  "Repeats every {interval} week(s)": "Se repite cada {interval} semana(s)",
+  "{count} occurrences": "{count} repeticiones",
+  "Read reminders?": "¿Leer recordatorios?",
+  "Add reminder?": "¿Agregar recordatorio?",
+  "Complete reminder?": "¿Completar recordatorio?",
+  Complete: "Completar",
+  "Search notes?": "¿Buscar en notas?",
+  "Read note?": "¿Leer nota?",
+  "Add note?": "¿Agregar nota?",
+  "Read your messages?": "¿Leer tus mensajes?",
+  "All conversations": "Todas las conversaciones",
+  "Send this message?": "¿Enviar este mensaje?",
+  Send: "Enviar",
+  "Search contacts?": "¿Buscar en los contactos?",
+  "Search Mail?": "¿Buscar en Mail?",
+  Inbox: "Bandeja de entrada",
+  Sent: "Enviados",
+  "Read email?": "¿Leer correo?",
+  "To: {addresses}": "Para: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
+  "Create email draft?": "¿Crear borrador de correo?",
+  Create: "Crear",
+  "Share your location?": "¿Compartir tu ubicación?",
+  Share: "Compartir",
   "Can't read this part of the screen.": "No se puede leer esta parte de la pantalla.",
+  "Click something to ask about it, or drag to select an area.":
+    "Haz clic en algo para preguntar sobre ello o arrastra para seleccionar un área.",
+  "Drag the app into the list and turn it on.": "Arrastra la app a la lista y actívala.",
+  "Return to Rakazo": "Volver a Rakazo",
   "Point and Ask works in other apps. Move Rakazo out of the way.":
     "«Señalar y preguntar» funciona en otras aplicaciones. Mueve la ventana de Rakazo a un lado.",
   "Can't tell which window is on top here.": "No se puede saber qué ventana está delante aquí.",

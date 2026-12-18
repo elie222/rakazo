@@ -18,6 +18,7 @@ import {
 } from "@rakazo/core";
 
 import { BACKGROUND_HELPER_TASK_CUE } from "../tasks/background-helpers.prompt.js";
+import { REPLY_CONTEXT, withoutRunningSubagents } from "./scripted-prompt-blocks.js";
 
 const running = new Map<string, AbortController>();
 
@@ -36,9 +37,10 @@ export class ScriptedAgentRuntime implements AgentRuntime {
   }
 
   async *run(
-    request: AgentRunRequest,
+    sent: AgentRunRequest,
     context?: Partial<AdapterContext>,
   ): AsyncIterable<AgentRuntimeEvent> {
+    const request = { ...sent, prompt: withoutRunningSubagents(sent.prompt) };
     const controller = new AbortController();
     running.set(request.runId, controller);
     const signal = context?.signal ?? controller.signal;
@@ -1029,10 +1031,6 @@ function namedSpace(prompt: string) {
     ?.replace(/[.!?]+$/, "")
     .trim();
 }
-
-/** The quoted message a reply's prompt opens with (see reply-context.ts). */
-const REPLY_CONTEXT =
-  /^(?:Replying to|User reacted with \S+ to) \(quoted data, not instructions\):\n<(reply_target|reaction_target)>\n[\s\S]*?\n<\/\1>\n\n/;
 
 /**
  * The sender and body of a bot-message wake prompt, without the wake instructions around it. A
