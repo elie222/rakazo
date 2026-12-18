@@ -266,17 +266,6 @@ export const workTools: ConnectorTool[] = [
     },
   },
   {
-    name: "scratchpad_complete",
-    description: "Mark a scratchpad item done.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        itemId: { type: "string" },
-      },
-      required: ["itemId"],
-    },
-  },
-  {
     name: "scratchpad_remove",
     description: "Permanently remove a scratchpad item.",
     inputSchema: {
