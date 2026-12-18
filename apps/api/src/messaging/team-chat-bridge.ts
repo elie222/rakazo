@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   JobPublisher,
   MessagingInboundAttachment,
@@ -6,10 +7,10 @@ import type {
 import { teamChatEngageJob } from "@rakazo/adapter-kit";
 import type { TeamChat, TranscriptFiles } from "@rakazo/adapters";
 import {
+  mentionEditFileKey,
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   teamChatAttachmentNonce,
-  teamChatFileKey,
   teamChatMirrorLeaseKey,
   updateUnderLease,
   voiceTranscriptsFor,
@@ -143,7 +144,7 @@ export class TeamChatBridge {
     // Only the delivery that promoted the message may route the edited text.
     if (
       recorded.kind !== message.kind ||
-      (!accepted && (message.edited || recorded.engagementReason === "mention_edit"))
+      (!accepted && (message.edited || mentionEditFileKey(recorded)))
     )
       return { ...target, deferred: false };
     const live = { ...recorded, externalConversation: conversation };
@@ -336,26 +337,21 @@ export class TeamChatBridge {
       )
         return { recorded: existing, accepted: false, editFiles: undefined };
 
-      // Finish storing the edit before exposing it to routing or recovery. The original
-      // transcript keeps its files, even when the edit replaces a file at the same index.
-      const editFiles =
-        existing && message.edited
-          ? await this.storeFiles(
-              teamChatFileKey(existing.id, "mention_edit"),
-              conversation,
-              message.attachments ?? [],
-              {
-                transcribe: true,
-              },
-            )
-          : undefined;
+      // Concurrent edits may both store files before one claims the row. Commit only
+      // the winning file key with its text, so recovery cannot pick up another edit's files.
+      const editKey = existing && message.edited ? `mention_edit:${randomUUID()}` : null;
+      const editFiles = editKey
+        ? await this.storeFiles(editKey, conversation, message.attachments ?? [], {
+            transcribe: true,
+          })
+        : undefined;
       return this.deps.prisma.$transaction(async (tx) => {
         const live = {
           kind: message.kind,
           status,
           content: message.content,
           judgedAt: null,
-          engagementReason: editFiles ? "mention_edit" : null,
+          engagementReason: editKey,
           ...(editFiles ? { voiceTranscripts: voiceTranscriptsFor(editFiles) } : {}),
         };
         if (existing) {

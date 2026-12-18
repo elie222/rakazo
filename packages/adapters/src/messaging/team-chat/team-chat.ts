@@ -31,7 +31,7 @@ import {
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
 import { unavailableFileLine } from "../intake/settle-inbound.js";
-import { teamChatAttachmentNonce, teamChatFileKey, transcriptFiles } from "./team-chat-files.js";
+import { mentionEditFileKey, teamChatAttachmentNonce, transcriptFiles } from "./team-chat-files.js";
 import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
 
 /** A received message's run starts at once; its backup job takes over after this. */
@@ -311,13 +311,14 @@ export class TeamChat {
    */
   async storedFiles(
     message: WithVoiceTranscripts & {
+      kind: string;
       engagementReason?: string | null;
       externalConversation: Pick<Conversation, "spaceId" | "userId" | "botId">;
     },
     attachments: ReadonlyArray<{ name: string }> = [],
   ): Promise<TranscriptFiles> {
     const conversation = message.externalConversation;
-    const fileId = teamChatFileKey(message.id, message.engagementReason);
+    const fileId = mentionEditFileKey(message) ?? message.id;
     const nonces = Array.from({ length: ATTACHMENT_MAX_COUNT }, (_, index) =>
       teamChatAttachmentNonce(fileId, index),
     );
@@ -374,14 +375,13 @@ export class TeamChat {
     await this.mirrorTranscript(message);
     const batch = readBatchContext(message.batchContext);
     const prompt = options?.prompt ?? (await this.promptFor(message, batch));
-    const fileBlocks =
-      message.engagementReason === "mention_edit"
-        ? (await this.storedFiles(message)).artifacts.map(messageBlockForArtifact)
-        : await transcriptFiles(
-            this.deps.prisma,
-            batch?.messageIds.length ? batch.messageIds : [message.id],
-            thread.id,
-          );
+    const fileBlocks = mentionEditFileKey(message)
+      ? (await this.storedFiles(message)).artifacts.map(messageBlockForArtifact)
+      : await transcriptFiles(
+          this.deps.prisma,
+          batch?.messageIds.length ? batch.messageIds : [message.id],
+          thread.id,
+        );
     const link = (runId: string) => ({ status: "running", runId });
     let sent: Awaited<ReturnType<TeamChatDeps["events"]["sendUserMessage"]>>;
     try {

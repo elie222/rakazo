@@ -644,6 +644,27 @@ describe("TeamChatBridge.receive", () => {
     ]);
   });
 
+  it("keeps a slower edit's files out of the winning mention", async () => {
+    const chat = setup();
+    await chat.bridge.receive(inbound({ kind: "ambient" }));
+    const stored = deferred();
+    const resume = deferred();
+    chat.storeAttachment.mockImplementationOnce(async (input) => {
+      const artifact = await chat.store(input);
+      stored.resolve();
+      await resume.promise;
+      return artifact;
+    });
+    const first = chat.bridge.receive(inbound({ edited: true, attachments: [pdf] }));
+    await stored.promise;
+    await chat.bridge.receive(inbound({ edited: true, content: "@Helper ignore the report" }));
+    resume.resolve();
+    await first;
+    expect(chat.runSends().map((run) => run.blocks)).toEqual([
+      [{ kind: "text", text: "Slack message from Ada:\n\n@Helper ignore the report" }],
+    ]);
+  });
+
   it("stores a mention's files before its run starts and hands them to the run", async () => {
     const chat = setup();
     const bytes = new Uint8Array([1, 2, 3]);

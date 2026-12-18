@@ -2,8 +2,9 @@ import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
 
-export function teamChatFileKey(id: string, reason?: string | null) {
-  return reason === "mention_edit" ? `${id}:edit` : id;
+export function mentionEditFileKey(message: { kind: string; engagementReason?: string | null }) {
+  const reason = message.engagementReason;
+  return message.kind === "mention" && reason?.startsWith("mention_edit:") ? reason : undefined;
 }
 
 /** The transcript-file nonce for one of a team-chat message's attachments. */
