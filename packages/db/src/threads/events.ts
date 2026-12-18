@@ -61,6 +61,7 @@ import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
 import type { ChatAlerts } from "./chat-alerts.js";
 import { createChatAlerts } from "./chat-alerts.js";
+import { completedRunBlocks, pinRoutineReply } from "./completed-reply.js";
 import {
   followIncomingCallSignals,
   followThreadEvents,
@@ -841,24 +842,6 @@ export async function finalizeRun(
   };
 }
 
-/** Stamps one turn-level wall-clock duration on the final tool block. */
-export function completedRunBlocks(
-  blocks: MessageBlock[],
-  startedAt: Date | null,
-  completedAt: Date,
-): MessageBlock[] {
-  if (!startedAt) return blocks;
-  const durationMs = completedAt.getTime() - startedAt.getTime();
-  if (!Number.isFinite(durationMs) || durationMs < 0) return blocks;
-  const index = blocks.findLastIndex((block) => block.kind === "steps");
-  if (index < 0) return blocks;
-  return blocks.map((block, blockIndex) =>
-    blockIndex === index && block.kind === "steps"
-      ? { ...block, durationMs: Math.round(durationMs) }
-      : block,
-  );
-}
-
 // The thread lock is shared with snapshot reads that may hold it for up to 15s. Prisma's 5s
 // default counts that wait, and expiring would fail a run whose work already finished.
 const FINALIZE_TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 20_000 };
@@ -882,7 +865,7 @@ async function finalizeRunOnce(
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const itemScope = routineItems ? await lockRoutineItemScope(tx, input.runId) : undefined;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
-    let writableRun: { startedAt: Date | null; userId: string } | undefined;
+    let writableRun: Awaited<ReturnType<typeof assertRunCanWriteHistory>>;
     try {
       writableRun = await assertRunCanWriteHistory(tx, input.runId);
     } catch (error) {
@@ -969,6 +952,13 @@ async function finalizeRunOnce(
           : { clientNonce: partialReplyClientNonce(input.runId) }),
       });
       messageId = message.id;
+      if (
+        input.outcome === "completed" &&
+        writableRun?.trigger === "routine" &&
+        writableRun.routineId
+      ) {
+        await pinRoutineReply(tx, writableRun.routineId, writableRun.userId, input, message.id);
+      }
       const response = await appendEventInTransaction(tx, {
         spaceId: input.spaceId,
         threadId: input.threadId,
