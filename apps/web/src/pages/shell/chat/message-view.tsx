@@ -42,7 +42,6 @@ import {
   ToolSteps,
 } from "../../../components/messages/ToolActivityDisclosure";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
-import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import {
   isToolOnlyNarration,
   renderableMessageBlocks,
@@ -84,6 +83,10 @@ const McpAppCard = lazyComponent(() =>
 
 const ToolQuestionCard = lazyComponent(() =>
   import("../../../components/messages/ToolQuestionCard").then((module) => module.ToolQuestionCard),
+);
+
+const SkillDraftCard = lazyComponent(() =>
+  import("../../../components/teach/SkillDraftCard").then((module) => module.SkillDraftCard),
 );
 
 const PhoneCallCard = lazyComponent(() =>
@@ -859,7 +862,15 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "skill_draft") {
             return (
               <div key={`${i}:${block.skillId}`} className="flex justify-start">
-                <SkillDraftCard block={block} onRefresh={onRefresh} onAddRoutine={onAddRoutine} />
+                <ErrorBoundary fallback={<SectionLoadFailed />}>
+                  <Suspense fallback={null}>
+                    <SkillDraftCard
+                      block={block}
+                      onRefresh={onRefresh}
+                      onAddRoutine={onAddRoutine}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
               </div>
             );
           }
