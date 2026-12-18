@@ -9,6 +9,13 @@ export const RELEASED_CONTROL = {
   controlBotId: null,
 } as const;
 
+/** End access now, keeping the lease and bot until resume can stop their guest processes. */
+export function controlAfterPause(leaseId: string | null) {
+  return leaseId
+    ? { controlHolder: "none" as const, controlLeaseExpiresAt: new Date(0) }
+    : RELEASED_CONTROL;
+}
+
 /**
  * The fields a stop writes. A `kept` machine still holds its disk with the provider, so the next
  * start resumes it; a `gone` one was destroyed or lost and the next start restores the saved home.

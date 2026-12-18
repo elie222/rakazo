@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import {
   Button,
+  cn,
   Dialog,
   DialogClose,
   DialogContent,
@@ -29,8 +30,6 @@ export function OverlayDialog({
   banner,
   closeLabel,
   closeDisabled = false,
-  contentClassName,
-  headerClassName,
   bodyClassName,
   testId,
   children,
@@ -46,13 +45,13 @@ export function OverlayDialog({
   banner?: ReactNode;
   closeLabel?: string;
   closeDisabled?: boolean;
-  contentClassName?: string;
-  headerClassName?: string;
   bodyClassName?: string;
   testId?: string;
   children: ReactNode;
 }) {
   const { t } = useLingui();
+  const compact = size === "md";
+  const insetX = compact ? "px-6" : "px-6 sm:px-8";
   return (
     <Dialog
       open={open}
@@ -70,16 +69,17 @@ export function OverlayDialog({
         size={size}
         data-testid={testId}
         {...(description ? {} : { "aria-describedby": undefined })}
-        className={["bg-card", contentClassName].filter(Boolean).join(" ")}
       >
         <DialogHeader
-          className={[
-            "shrink-0 flex-row items-start justify-between gap-3 px-6 pt-6 sm:px-8 sm:pt-7",
-            headerBorder && "border-b border-border/50 pb-4",
-            headerClassName,
-          ]
-            .filter(Boolean)
-            .join(" ")}
+          className={cn(
+            "shrink-0 flex-row items-start justify-between gap-3",
+            insetX,
+            compact
+              ? headerBorder
+                ? "border-b border-border/50 py-5"
+                : "pt-6 pb-4"
+              : cn("pt-6 sm:pt-7", headerBorder && "border-b border-border/50 pb-4"),
+          )}
         >
           <div className="flex min-w-0 items-center gap-2">
             {headerLeading}
@@ -104,11 +104,14 @@ export function OverlayDialog({
             </DialogClose>
           </div>
         </DialogHeader>
-        {banner}
+        {banner ? <div className={cn("shrink-0 pt-5", insetX)}>{banner}</div> : null}
         <div
-          className={["rk-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6 sm:px-8", bodyClassName]
-            .filter(Boolean)
-            .join(" ")}
+          className={cn(
+            "rk-scroll min-h-0 flex-1 overflow-y-auto",
+            insetX,
+            compact ? (headerBorder ? "py-5" : "pt-0 pb-6") : "py-6",
+            bodyClassName,
+          )}
         >
           {children}
         </div>

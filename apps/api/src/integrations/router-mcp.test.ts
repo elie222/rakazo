@@ -20,7 +20,8 @@ describe("MCP server deletion", () => {
       },
       mcpServerSpace: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
       secret: { deleteMany: deleteSecrets },
-      message: { findMany: vi.fn().mockResolvedValue([]) },
+      $executeRaw: vi.fn(),
+      $queryRaw: vi.fn().mockResolvedValue([]),
       $transaction: vi.fn(async (run: (tx: unknown) => Promise<unknown>) => run(prisma)),
     } as unknown as PrismaClient;
     const deps = {

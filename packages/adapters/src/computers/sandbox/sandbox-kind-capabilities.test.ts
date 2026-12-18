@@ -60,6 +60,21 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   ],
   fake: [true, true, false, false, DEFAULT_SCREEN, "never", false, false],
 };
+const OPTIONAL_BROWSERS: KnownSandboxKind[] = [
+  "boat",
+  "boxd",
+  "daytona",
+  "digitalocean",
+  "docker",
+  "e2b",
+  "exe",
+  "incus",
+  "instabox",
+  "kubernetes",
+  "local-vm",
+  "novita",
+  "railway",
+];
 const OFFERS_HOST_COMPUTER: string[] = ["docker", "local-vm"];
 const IN_GUEST_REMOTE_DISK: string[] = [
   "boat",
@@ -71,6 +86,7 @@ const IN_GUEST_REMOTE_DISK: string[] = [
   "novita",
 ];
 const UNAVAILABLE: string[] = ["none"];
+const DEV_SANDBOXES: string[] = ["boat", "fake"];
 const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false];
 
 function capabilities([
@@ -111,9 +127,13 @@ describe("sandbox kind capabilities", () => {
   it.each(knownSandboxKinds)("%s declares the pinned values", (kind) => {
     expect(sandboxKindCapabilities(kind)).toEqual({
       ...capabilities(EXPECTED[kind]),
+      ...(OPTIONAL_BROWSERS.includes(kind)
+        ? { browsers: [{ id: "camouwolf", name: "Camouwolf", experimental: true }] }
+        : {}),
       ...(OFFERS_HOST_COMPUTER.includes(kind) ? { offersHostComputer: true } : {}),
       ...(IN_GUEST_REMOTE_DISK.includes(kind) ? { remoteDiskMount: "in-guest" as const } : {}),
       ...(UNAVAILABLE.includes(kind) ? { unavailable: true } : {}),
+      ...(DEV_SANDBOXES.includes(kind) ? { devSandboxes: true } : {}),
     });
   });
 

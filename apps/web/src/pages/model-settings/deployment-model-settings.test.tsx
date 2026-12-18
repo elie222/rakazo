@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import type { DeploymentModelSettings as Settings } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
@@ -16,6 +17,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
     <button {...props} />
   ),
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  FieldDescription: (await importOriginal<typeof UiWeb>()).FieldDescription,
   FieldGroup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
     <label htmlFor={htmlFor}>{children}</label>
@@ -75,6 +77,7 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
   host = document.createElement("div");

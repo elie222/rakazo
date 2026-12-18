@@ -107,7 +107,7 @@ describe("deleteOrganization lease", () => {
     const cleanup = deferred();
     vi.mocked(deleteClaimedSpace).mockImplementation(async () => {
       spacesLeft = 0;
-      return { artifactKeys: ["blob-1"], pageShareSecrets: [] };
+      return { artifactKeys: ["blob-1"], pageShareSecrets: [], devSandboxTemplates: [] };
     });
     const remove = vi.fn(() => cleanup.promise);
 
@@ -140,7 +140,7 @@ describe("deleteOrganization lease", () => {
       expect(resolve).toHaveBeenCalledWith("space-1");
       configured = false;
       spacesLeft = 0;
-      return { artifactKeys: [], pageShareSecrets: [] };
+      return { artifactKeys: [], pageShareSecrets: [], devSandboxTemplates: [] };
     });
 
     await deleteOrganization(deps({ memoryProviders }), "user-1", "org-1");
@@ -190,6 +190,7 @@ describe("deleteAccountContent private rows", () => {
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
     bot: model(),
     botDeletion: model(),
+    user: { updateMany: async () => ({ count: 1 }) },
     computer: model(),
     meetingCalendarConnection: { findFirst: vi.fn(async () => null) },
     page: model(),
@@ -205,6 +206,7 @@ describe("deleteAccountContent private rows", () => {
   };
   const deps = {
     prisma,
+    sandbox: {},
     artifacts: { remove: vi.fn(async () => undefined) },
   } as unknown as Parameters<typeof deleteAccountContent>[0];
 

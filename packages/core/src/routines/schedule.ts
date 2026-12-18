@@ -440,6 +440,11 @@ export function resolveRoutineNextRunAt(
 export class InvalidRecurringCronError extends RangeError {}
 
 export function nextCronDate(cron: string, from: Date, timezone = "UTC"): Date {
+  return cronRunsAfter(cron, timezone)(from);
+}
+
+/** nextCronDate for one schedule, parsed once for callers that step through many runs. */
+export function cronRunsAfter(cron: string, timezone = "UTC"): (from: Date) => Date {
   if (isOneShotRoutineCron(cron)) {
     throw new Error("nextCronDate does not apply to one-shot routines");
   }
@@ -456,15 +461,17 @@ export function nextCronDate(cron: string, from: Date, timezone = "UTC"): Date {
     if (!(error instanceof Error)) throw error;
     throw new InvalidRecurringCronError(error.message, { cause: error });
   }
-  let wall = wallTime(from.getTime(), zone);
-  for (;;) {
-    const match = schedule.nextRun(new Date(wall));
-    if (!match) throw new InvalidRecurringCronError(`Cron expression has no future run: ${cron}`);
-    wall = match.getTime();
-    const next = instantOfWallTime(wall, zone);
-    // In the second pass of a repeated hour, the times left in it already ran in the first.
-    if (next > from.getTime()) return new Date(next);
-  }
+  return (from) => {
+    let wall = wallTime(from.getTime(), zone);
+    for (;;) {
+      const match = schedule.nextRun(new Date(wall));
+      if (!match) throw new InvalidRecurringCronError(`Cron expression has no future run: ${cron}`);
+      wall = match.getTime();
+      const next = instantOfWallTime(wall, zone);
+      // In the second pass of a repeated hour, the times left in it already ran in the first.
+      if (next > from.getTime()) return new Date(next);
+    }
+  };
 }
 
 /** The preset of an interval step that recurs from the scheduled fire, or undefined. */
@@ -496,6 +503,16 @@ export function nextRoutineRunDate(cron: string, anchor: Date, now: Date, timezo
     return new Date(anchor.getTime() + steps * gap);
   }
 
+  return nextDayIntervalDate(preset.n, anchor, from, timezone);
+}
+
+/** The first time after `from` that is a whole number of `days` from `anchor`, before or after it. */
+export function nextDayIntervalDate(
+  days: number,
+  anchor: Date,
+  from: Date,
+  timezone = "UTC",
+): Date {
   const zone = validTimezoneOrUtc(timezone);
   const startOfDay = (wall: number) => Math.floor(wall / DAY_MS) * DAY_MS;
   const anchorWall = wallTime(anchor.getTime(), zone);
@@ -504,9 +521,9 @@ export function nextRoutineRunDate(cron: string, anchor: Date, now: Date, timezo
   // counts from it, so later runs return there; any other anchor keeps its own time of day.
   const timeOfDay =
     instantOfWallTime(anchorDay, zone) === anchor.getTime() ? 0 : anchorWall - anchorDay;
-  const gap = preset.n * DAY_MS;
+  const gap = days * DAY_MS;
   const fromDay = startOfDay(wallTime(from.getTime(), zone));
-  for (let steps = Math.max(1, Math.floor((fromDay - anchorDay) / gap)); ; steps++) {
+  for (let steps = Math.floor((fromDay - anchorDay) / gap); ; steps++) {
     const next = instantOfWallTime(anchorDay + steps * gap + timeOfDay, zone);
     if (next > from.getTime()) return new Date(next);
   }

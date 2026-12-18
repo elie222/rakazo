@@ -2,27 +2,35 @@
 
 set -Eeuo pipefail
 
-# A pinned release gets its own Compose files. Like Compose, prefer the shell's tag over .env.
-image_tag="${RAKAZO_IMAGE_TAG-}"
-if [[ -z "${RAKAZO_IMAGE_TAG+x}" && -f .env ]]; then
-  image_tag=$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?RAKAZO_IMAGE_TAG[[:space:]]*=[[:space:]]*[\"']?([^\"'#[:space:]]*).*/\2/p" .env | tail -n 1)
-fi
-download_ref=main
-if [[ "$image_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  download_ref="$image_tag"
-fi
-DOWNLOAD_BASE="${RAKAZO_DOWNLOAD_BASE:-https://raw.githubusercontent.com/elie222/rakazo/${download_ref}/infra/compose}"
-while [[ "$DOWNLOAD_BASE" == */ ]]; do
-  DOWNLOAD_BASE="${DOWNLOAD_BASE%/}"
+# A setting as Compose reads it: the shell's value, even an empty one, over the last one in .env.
+setting() {
+  if [[ -n "${!1+x}" ]]; then
+    printf '%s' "${!1}"
+  elif [[ -f .env ]]; then
+    sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*[\"']?([^\"'#[:space:]]*).*/\2/p" .env | tail -n 1
+  fi
+}
+
+# The Compose files come from the release the images run: a pinned release or commit, or for
+# `latest` (the default) the newest stable release.
+image_tag=$(setting RAKAZO_IMAGE_TAG)
+image=$(setting RAKAZO_IMAGE)
+readonly REPO_URL="https://github.com/elie222/rakazo"
+readonly OFFICIAL_IMAGE="ghcr.io/elie222/rakazo/app"
+# Set on first download, since `latest` needs a network lookup that --local and --offline skip.
+download_base="${RAKAZO_DOWNLOAD_BASE:-}"
+while [[ "$download_base" == */ ]]; do
+  download_base="${download_base%/}"
 done
-case "$DOWNLOAD_BASE" in
+case "$download_base" in
   https://*) ;;
   *)
-    echo "Rakazo setup failed: RAKAZO_DOWNLOAD_BASE must use https." >&2
-    exit 1
+    if [[ -n "${RAKAZO_DOWNLOAD_BASE:-}" ]]; then
+      echo "Rakazo setup failed: RAKAZO_DOWNLOAD_BASE must use https." >&2
+      exit 1
+    fi
     ;;
 esac
-readonly DOWNLOAD_BASE
 
 readonly COMPOSE_FILE="docker-compose.images.yml"
 # Optional operator overlay, layered after the base file the way Compose itself does by default.
@@ -229,9 +237,40 @@ curl_download() {
   return 1
 }
 
+# `latest` images are published from each stable vX.Y.Z tag, so pick the highest one, as the
+# updater does. The ref listing is what `git ls-remote` reads, and needs no git or API token.
+latest_release() {
+  local refs tag=""
+  refs=$(mktemp "${TMPDIR:-/tmp}/rakazo-refs.XXXXXX")
+  if curl_download "${REPO_URL}.git/info/refs?service=git-upload-pack" "$refs"; then
+    # Each advertised ref is "<length><sha> <name>", so a full tag name follows the space.
+    tag=$(grep -aoE ' refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' "$refs" | sed 's|^ refs/tags/||' |
+      sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1) || true
+  fi
+  rm -f -- "$refs"
+  [[ -n "$tag" ]] || return 1
+  printf '%s\n' "$tag"
+}
+
+resolve_download_base() {
+  local ref=main
+  [[ -z "$download_base" ]] || return 0
+  if [[ "$image_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    ref="$image_tag"
+  elif [[ "$image_tag" =~ ^sha-([0-9a-f]{40})$ && "${image:-$OFFICIAL_IMAGE}" == "$OFFICIAL_IMAGE" ]]; then
+    # The updater pins these. A fork's commit is not in this repository.
+    ref="${BASH_REMATCH[1]}"
+  elif [[ -z "$image_tag" || "$image_tag" == latest ]]; then
+    ref=$(latest_release) ||
+      fail "could not find the latest release at ${REPO_URL}. Set HTTP_PROXY/HTTPS_PROXY in the shell or .env, set RAKAZO_IMAGE_TAG to a release such as v0.8.0, or pre-place the files and use --local / --offline."
+    echo "Using the Compose files from release ${ref}."
+  fi
+  download_base="https://raw.githubusercontent.com/elie222/rakazo/${ref}/infra/compose"
+}
+
 download() {
   local filename="$1"
-  local url="${DOWNLOAD_BASE}/${filename}"
+  local url
 
   if [[ "$skip_existing" == true && -e "$filename" ]]; then
     echo "Using local ${filename}"
@@ -241,6 +280,8 @@ download() {
     fail "--offline cannot download missing ${filename}; copy it into the working directory first."
   fi
 
+  resolve_download_base
+  url="${download_base}/${filename}"
   temporary_file=$(mktemp "./${filename}.tmp.XXXXXX")
   if ! curl_download "$url" "$temporary_file"; then
     fail "could not download ${filename} from ${url}. Set HTTP_PROXY/HTTPS_PROXY in the shell or .env (NO_PROXY for localhost), or pre-place the file and use --local / --offline."

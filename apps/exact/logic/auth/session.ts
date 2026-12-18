@@ -50,6 +50,7 @@ type Profile = Pick<
   | "phoneCallsEnabled"
 >;
 type Me = {
+  botAvatarSet?: string | null;
   name: string;
   email: string;
   billingEnabled?: boolean;
@@ -81,6 +82,7 @@ const keptProfileSchema = z
     name: z.string(),
     email: z.string(),
     modelPicker: z.boolean(),
+    botAvatarSet: z.string(),
     sounds: z.boolean(),
     billingEnabled: z.boolean(),
     labsAvailable: z.boolean(),
@@ -90,7 +92,7 @@ const keptProfileSchema = z
   })
   .partial();
 
-export function keptProfile(store: Store): Profile {
+export function keptProfile(store: Store): Profile & { botAvatarSet?: string } {
   try {
     const kept = keptProfileSchema.safeParse(JSON.parse(store.get(KEPT.profile) ?? "{}"));
     return kept.success ? { ...NO_PROFILE, ...kept.data } : NO_PROFILE;
@@ -101,10 +103,13 @@ export function keptProfile(store: Store): Profile {
 }
 
 /** Who is signed in, and whether they show the model picker in chat, as kept for the next launch. */
-export function profileOf(me: Me): Profile & { maxUploadSizeBytes?: number } {
+export function profileOf(
+  me: Me,
+): Profile & { maxUploadSizeBytes?: number; botAvatarSet?: string } {
   return {
     name: me.name,
     email: me.email,
+    botAvatarSet: me.botAvatarSet ?? undefined,
     modelPicker: me.chatPreferences?.composerModelPicker === true,
     sounds: me.chatPreferences?.notificationSounds === true,
     billingEnabled: me.billingEnabled === true,

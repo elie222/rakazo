@@ -3,7 +3,7 @@ import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import {
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
-  isBackgroundRunTrigger,
+  containsSecret,
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
@@ -21,7 +21,9 @@ import {
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
+import { canEmitBotEvent, emitSpaceEvent } from "../../routines/bot-events.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
+import { stopBackgroundHelper } from "../../tasks/running-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   canPostLongTaskHeadsUp,
@@ -30,6 +32,7 @@ import {
   flushProgress,
   publishInterimMessage,
   publishMidTurnNarration,
+  publishNarrationBeforeAsk,
   showNarrationStatus,
 } from "../lifecycle/run-progress.js";
 import {
@@ -259,9 +262,11 @@ export const messagingTools: ToolHandlers = {
       ctx.source.messagingChannelRun ||
       thread.groupId ||
       ctx.source.voiceCall ||
-      isBackgroundRunTrigger(run.trigger)
+      !ctx.source.ownerStartedRun
     ) {
-      return call.finish({ error: "Calls require a one-to-one chat." });
+      return call.finish({
+        error: "Calls require a user-initiated chat or routine in a one-to-one conversation.",
+      });
     }
     return call.finish(
       await requestUserCall(deps, run, {
@@ -305,6 +310,9 @@ export const messagingTools: ToolHandlers = {
       }),
     );
   },
+  async stop_subagent(ctx, call) {
+    return call.finish(await stopBackgroundHelper(ctx, String(call.args.id ?? "").trim()));
+  },
   async message_user(ctx, call) {
     const { args } = call;
     const { reply } = ctx.state;
@@ -342,7 +350,7 @@ export const messagingTools: ToolHandlers = {
       reply.workingNotes.length = 0;
       reply.lastDiscardedMidTurnNarration = text;
       await showNarrationStatus(ctx, text);
-      return call.finish(result);
+      return call.finish({ ...result, posted: false, reason: "working_status_only" });
     }
     if (!repeat) await publishInterimMessage(ctx, text, true);
     // The person already has this message; notes written before it are no longer a missing answer.
@@ -350,7 +358,9 @@ export const messagingTools: ToolHandlers = {
       reply.workingNotes.length = 0;
       reply.lastDiscardedMidTurnNarration = "";
     }
-    return call.finish(result);
+    return call.finish(
+      repeat ? { ...result, posted: false, reason: "already_posted" } : { ...result, posted: true },
+    );
   },
   async message_bot(ctx, call) {
     const { deps, run, bot } = ctx;
@@ -451,6 +461,9 @@ export const messagingTools: ToolHandlers = {
     if ("error" in stored) return call.finish({ error: stored.error });
     const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
     if ("error" in delivered) return call.finish({ error: delivered.error });
+    // A handoff in its own group ends the turn with no reply, so the stage's result is posted
+    // first, where the next member reads it.
+    if (groupId === thread.groupId) await publishNarrationBeforeAsk(ctx);
     const result = await handoffToGroupBot(deps, run, groupId, {
       bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
       confirm_name: stored.recipientId
@@ -464,6 +477,24 @@ export const messagingTools: ToolHandlers = {
     });
     if ("ok" in result && result.ok && thread.groupId) ctx.state.handedOff = true;
     return call.finish(result);
+  },
+  async emit_event(ctx, call) {
+    const { deps, run, bot } = ctx;
+    if (!canEmitBotEvent(run, bot.userId, ctx.thread.groupId) || !ctx.source.ownerStartedRun) {
+      return call.finish({ error: "only the bot's owner can have it send events." });
+    }
+    // Stored, and read by other runs, so a secret is refused rather than redacted out of shape.
+    if (containsSecret([call.args.topic, call.args.data], ctx.secrets)) {
+      return call.finish({ error: "the event holds a secret. Nothing was sent." });
+    }
+    return call.finish(
+      await emitSpaceEvent(deps, run, {
+        topic: call.args.topic,
+        data: call.args.data,
+        effectKey: call.effectKey,
+        privateChat: Boolean(ctx.privateMemberUserId),
+      }),
+    );
   },
   async post_to_group(ctx, call) {
     if (ctx.privateMemberUserId) return call.finish({ error: PRIVATE_CHAT_STAYS });

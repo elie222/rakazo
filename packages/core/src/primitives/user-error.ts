@@ -103,6 +103,19 @@ export function isServerUnreachable(error: unknown): boolean {
   return false;
 }
 
+/**
+ * True when the server answered but the body could not be read, so whether it acted is unknown;
+ * the same request must be sent again with the same nonce, never as a new one.
+ */
+export function isUnreadableResponse(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; current instanceof Error && depth < 4; depth += 1) {
+    if (current instanceof SyntaxError) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
 export function isTechnicalErrorMessage(message: string): boolean {
   return TECHNICAL_MESSAGE.some((pattern) => pattern.test(message));
 }

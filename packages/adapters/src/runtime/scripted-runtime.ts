@@ -8,6 +8,7 @@ import {
   APPROVED_ACTION_NOT_RUN_ERROR,
   abortableDelay,
   BOT_MESSAGE_WAKE_CUE,
+  containsMeetingTranscript,
   inferHandoffTargetName,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   MODEL_OUTPUT_CUT_ERROR,
@@ -17,6 +18,7 @@ import {
 } from "@rakazo/core";
 
 import { BACKGROUND_HELPER_TASK_CUE } from "../tasks/background-helpers.prompt.js";
+import { REPLY_CONTEXT, withoutRunningSubagents } from "./scripted-prompt-blocks.js";
 
 const running = new Map<string, AbortController>();
 
@@ -35,34 +37,35 @@ export class ScriptedAgentRuntime implements AgentRuntime {
   }
 
   async *run(
-    request: AgentRunRequest,
+    sent: AgentRunRequest,
     context?: Partial<AdapterContext>,
   ): AsyncIterable<AgentRuntimeEvent> {
+    const request = { ...sent, prompt: withoutRunningSubagents(sent.prompt) };
     const controller = new AbortController();
     running.set(request.runId, controller);
     const signal = context?.signal ?? controller.signal;
     try {
-      const relaysOutcome = helperOutcome(request.prompt) !== undefined;
-      if (!relaysOutcome && shouldFail(request.prompt)) {
+      const referenceOnly =
+        containsMeetingTranscript(request.prompt) || helperOutcome(request.prompt) !== undefined;
+      if (!referenceOnly && request.prompt.toLowerCase().includes("fail this run")) {
         throw new Error(scriptedFailure(request.prompt));
       }
-      // Like Pi, a run first takes the messages waiting for it. A continuation exists only to
-      // answer them, so their text is its prompt; any other run keeps its own task. A resumed
-      // attempt claims the same rows again, so it rebuilds the script it was running.
-      const steering = (await request.claimSteering?.([])) ?? [];
+      // Only a continuation takes steering as its task. Resumed attempts reclaim the same rows.
+      const steering = ((await request.claimSteering?.([])) ?? []).map(
+        (item) => item.historyText ?? item.text,
+      );
       const steeredPrompt =
         request.prompt.includes(STEERING_CONTINUATION_PROMPT) && steering.length
-          ? steering.map((item) => item.historyText ?? item.text).join("\n")
+          ? steering.filter((text) => !containsMeetingTranscript(text)).join("\n") || steering[0]
           : undefined;
       const prompt = steeredPrompt ?? request.prompt;
-      // A run hangs on its own words: a peer's wake on the peer's text, a reply without the
-      // message it quotes.
-      const hangMs = relaysOutcome
-        ? undefined
-        : hangDuration(peerMessage(prompt)?.text ?? prompt.replace(REPLY_CONTEXT, ""));
+      // Timed work uses the peer’s own words and excludes quoted replies.
+      const hangMs =
+        referenceOnly || containsMeetingTranscript(prompt)
+          ? undefined
+          : hangDuration(peerMessage(prompt)?.text ?? prompt.replace(REPLY_CONTEXT, ""));
       if (hangMs !== undefined) {
-        // Long-running work happens on the computer, which starts it like any real run would;
-        // a background helper has none and works with what it was given.
+        // Background helpers have no computer to start for long-running work.
         if (!prompt.startsWith(BACKGROUND_HELPER_TASK_CUE)) {
           yield {
             type: "tool",
@@ -158,6 +161,8 @@ export function inferScript(
   prompt: string,
   resumeFromCheckpoint?: string,
 ): NonNullable<AgentRunRequest["script"]> {
+  if (containsMeetingTranscript(prompt))
+    return [{ assistant: "Meeting transcript received.", complete: true }];
   // A helper's brief and the result it sends back are generated prompts that quote other words,
   // so they are recognized before any phrase inside them can pick another action.
   if (prompt.toLowerCase().startsWith(BACKGROUND_HELPER_TASK_CUE.toLowerCase())) {
@@ -853,10 +858,6 @@ function helperOutcome(
   return match ? { status: match[1] as "completed" | "failed", text: match[2]! } : undefined;
 }
 
-function shouldFail(prompt: string): boolean {
-  return prompt.toLowerCase().includes("fail this run");
-}
-
 /**
  * The error a failing run throws; "overloaded" sends the body Anthropic returns with a 529 and
  * "unreachable" sends what the provider SDKs report when nothing listens at the base URL.
@@ -1030,10 +1031,6 @@ function namedSpace(prompt: string) {
     ?.replace(/[.!?]+$/, "")
     .trim();
 }
-
-/** The quoted message a reply's prompt opens with (see reply-context.ts). */
-const REPLY_CONTEXT =
-  /^(?:Replying to|User reacted with \S+ to) \(quoted data, not instructions\):\n<(reply_target|reaction_target)>\n[\s\S]*?\n<\/\1>\n\n/;
 
 /**
  * The sender and body of a bot-message wake prompt, without the wake instructions around it. A
