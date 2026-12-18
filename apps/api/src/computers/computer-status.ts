@@ -56,6 +56,19 @@ export interface ComputerWork {
   takeoverUserId?: string | null;
 }
 
+/** Only an explicit null confirms a first boot with no machine to stop. */
+export function providerAllowsForceRestart(computer: {
+  kind: string;
+  providerRef?: string | null;
+}): boolean {
+  const capabilities = sandboxKindCapabilities(computer.kind);
+  return (
+    !capabilities.unavailable &&
+    !capabilities.runsOnUserMachine &&
+    (capabilities.forceRestart || computer.providerRef === null)
+  );
+}
+
 export function toComputerStatus(
   botId: string,
   computer: {
@@ -66,6 +79,7 @@ export function toComputerStatus(
     controlHolder: string;
     controlBotId?: string | null;
     homeRevision: string;
+    providerRef?: string | null;
     maintenanceId?: string | null;
     diskUsedBytes?: bigint | null;
     diskFreeBytes?: bigint | null;
@@ -112,6 +126,11 @@ export function toComputerStatus(
     diskPercent !== null &&
     diskPercent >= DISK_WARNING_PERCENT &&
     diskPercent > (computer?.diskDismissedPercent ?? 0);
+  const forceRestartUnavailable =
+    !computer ||
+    !providerAllowsForceRestart(computer) ||
+    computer.state === "quarantined" ||
+    Boolean(computer.maintenanceId);
   return {
     botId,
     ...(computer?.id ? { computerId: computer.id } : {}),
@@ -135,6 +154,7 @@ export function toComputerStatus(
     ...(capabilities.inPlaceUpdate && computer?.state === "suspending"
       ? { repairBlocked: true }
       : {}),
+    ...(forceRestartUnavailable ? { forceRestartUnavailable: true } : {}),
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
     ...(diskFull ? { diskFullPercent: diskPercent } : {}),

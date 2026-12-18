@@ -497,27 +497,6 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
-    name: "emit_event",
-    description:
-      "Announce something that already happened, for any of the user's routines listening for it. Name it as a past-tense fact (server.disk.measured), never a request. Only matching routines of the same owner in this Space receive it.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        topic: {
-          type: "string",
-          description:
-            "3 to 6 lower-case parts joined by dots: subject area, thing, what happened. a-z, 0-9 and _.",
-        },
-        data: {
-          type: "object",
-          description:
-            "Facts listeners need, as small JSON. Point to big things (a path, a link) instead of including them.",
-        },
-      },
-      required: ["topic"],
-    },
-  },
-  {
     name: "update_preferences",
     description:
       "Read or change the user's app preferences. Change only what the user asks. Omit fields to read. A null result for a chat preference means there is no account override. Use update_bot for the agent's own model. Email, password, sign-in, billing and deletion require the app's settings.",
@@ -547,12 +526,15 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "suggest_approval_rule",
     description:
-      "Offer the user one change to their approval rules: allow a tool or site without asking, always ask first, block it, or remove their rule. It only posts a card; nothing changes until they approve it. Use it only when the user asks to stop or start being asked about something, or never to do it; end with one short sentence asking them to look at the card.",
+      "Only when the user asks, propose one approval rule change for exactly one tool or site. Never use for research source preferences. Use find_tool to check unfamiliar names. For app catalog actions, direct the user to the app's permissions in Settings. Nothing changes until they approve the card. Ask them to review it.",
     inputSchema: {
       type: "object",
       properties: {
         change: { type: "string", enum: ["allow", "ask", "block", "remove"] },
-        tool: { type: "string", description: "Exact tool name, built-in or app." },
+        tool: {
+          type: "string",
+          description: "Exact listed tool name. No categories or wildcards.",
+        },
         site: { type: "string", description: "A site such as example.com, instead of a tool." },
         reason: { type: "string", maxLength: 200, description: "Shown on the card." },
       },

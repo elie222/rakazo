@@ -16,7 +16,6 @@ import {
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
   RoutineSchema,
-  RoutineSpaceEventsSchema,
 } from "./routine.js";
 import { McpRoutineEventTypeSchema, RoutineWatchSchema } from "./routine-watch.js";
 
@@ -57,6 +56,7 @@ export const routinesRpc = {
             active: z.boolean().optional(),
             notify: z.boolean().optional(),
             inChat: z.boolean().optional(),
+            sendToMessagingApp: z.boolean().optional(),
             rememberItems: z.boolean().optional(),
             /**
              * Only the owner of the routine and its bot, with a computer paired, may send it. Turning
@@ -76,7 +76,6 @@ export const routinesRpc = {
             emailSenders: RoutineEmailSendersSchema.nullable().optional(),
             /** Replaces every trigger's condition; `{}` lets every event start it again. */
             eventFilters: RoutineEventFiltersSchema.optional(),
-            spaceEvents: RoutineSpaceEventsSchema.optional(),
             /** Null clears the routine's own model and runs it on the bot's. */
             modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
             modelId: z.string().trim().min(1).max(200).nullable().optional(),
@@ -95,7 +94,6 @@ export const routinesRpc = {
               value.githubEnabled === false &&
               value.messageProvider === null &&
               value.emailSenders === null &&
-              value.spaceEvents?.length === 0 &&
               value.watch === null
             ) {
               ctx.addIssue({

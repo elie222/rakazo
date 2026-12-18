@@ -96,6 +96,7 @@ x-app-environment: &app-environment # Runtime
   APNS_VOIP_PRIVATE_KEY:
   APNS_VOIP_ENVIRONMENT:
   APNS_VOIP_BUNDLE_ID:
+  APNS_VOIP_ADDITIONAL_BUNDLE_IDS:
   # Secret storage
   SECRET_STORE: ${SECRET_STORE:-encrypted}
   INFISICAL_URL: ${INFISICAL_URL:-}
@@ -573,6 +574,9 @@ services:
     environment:
       DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
       DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
+      # Set by the updater and deploy script to the running release's migrations. No default: an
+      # empty value would hold back every deferred migration.
+      RAKAZO_DEPLOYED_MIGRATIONS:
     networks:
       - data
     depends_on:

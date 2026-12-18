@@ -22,6 +22,7 @@ import {
   hostComputerInstruction,
   PRIVATE_WORKSPACE_INSTRUCTION,
   persistentComputerInstruction,
+  RESUMABLE_SERVICES_INSTRUCTION,
   runIdentityInstruction,
   userTurnInstructions,
   VOICE_CALL_RESULT_INSTRUCTION,
@@ -56,6 +57,7 @@ export function promptVersionParts() {
       tool.inputSchema,
     ]),
     computerUse: COMPUTER_USE_INSTRUCTION,
+    resumableServices: RESUMABLE_SERVICES_INSTRUCTION,
     computers: toolSets.flatMap((disabled) =>
       [true, false].flatMap((heldForTakeover) =>
         [true, false].flatMap((graphicalToolsAllowed) =>

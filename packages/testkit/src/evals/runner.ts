@@ -1205,7 +1205,7 @@ export async function runTrial(
           notifications: structuredClone(
             notifications.sent
               .slice(notificationOffset)
-              .map(({ alertPublishedAt: _, ...message }) => message),
+              .map(({ alertPublishedAt: _, skipPhonePush: _skip, ...message }) => message),
           ),
           calls: structuredClone(services.calls),
           observedCompletion:

@@ -12,7 +12,17 @@ import { cronLabels } from "@rakazo/i18n/cron";
 import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, Switch } from "@rakazo/ui-web";
 import type { LucideIcon } from "lucide-react";
-import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus, Repeat, Zap } from "lucide-react";
+import {
+  Clock,
+  Eye,
+  GitBranch,
+  Globe,
+  Mail,
+  MessageSquare,
+  Play,
+  Plus,
+  Repeat,
+} from "lucide-react";
 import { OwnerLabel } from "./routine-editor/access-note";
 
 export function routineTriggerSummary(
@@ -37,7 +47,6 @@ export function routineTriggerSummary(
   if (routine.emailSenders) event(t({ message: "Email", context: "routine trigger" }), "email");
   if (routine.webhookEnabled) event(t`When a webhook fires`, "webhook");
   if (routine.githubEnabled) event(t`Git event`, "git");
-  if (routine.spaceEvents?.length) parts.push(t`Bot event`);
   return parts.length > 0 ? parts.join(", ") : t`No trigger`;
 }
 
@@ -49,7 +58,6 @@ function routineTriggerIcon(routine: Routine): LucideIcon {
   if (routine.emailSenders) return Mail;
   if (routine.webhookEnabled) return Globe;
   if (routine.githubEnabled) return GitBranch;
-  if (routine.spaceEvents?.length) return Zap;
   return Clock;
 }
 
@@ -79,6 +87,7 @@ export function RoutineList({
   runningRoutineId,
   onCreate,
   onEdit,
+  onRun,
   onStop,
   onToggle,
   preview = false,
@@ -91,6 +100,7 @@ export function RoutineList({
   runningRoutineId?: string;
   onCreate: () => void;
   onEdit: (routine: Routine) => void;
+  onRun: ((routine: Routine) => void) | undefined;
   onStop: () => void;
   /** Turns a routine on or off from its row. */
   onToggle: (routine: Routine, active: boolean) => void;
@@ -122,6 +132,7 @@ export function RoutineList({
               routine={routine}
               running={runningRoutineId === routine.id}
               onOpen={() => onEdit(routine)}
+              onRun={onRun}
               onStop={onStop}
               onToggle={(active) => onToggle(routine, active)}
             />
@@ -155,6 +166,7 @@ export function RoutineList({
           routine={routine}
           running={runningRoutineId === routine.id}
           onOpen={() => onEdit(routine)}
+          onRun={onRun}
           onStop={onStop}
           onToggle={(active) => onToggle(routine, active)}
         />
@@ -178,12 +190,14 @@ function RoutineListRow({
   routine,
   running,
   onOpen,
+  onRun,
   onStop,
   onToggle,
 }: {
   routine: Routine;
   running: boolean;
   onOpen: () => void;
+  onRun: ((routine: Routine) => void) | undefined;
   onStop: () => void;
   onToggle: (active: boolean) => void;
 }) {
@@ -228,7 +242,20 @@ function RoutineListRow({
             <Trans>Stop</Trans>
           </Button>
         </>
-      ) : null}
+      ) : (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="shrink-0 text-muted-foreground"
+          aria-label={t`Run now`}
+          aria-description={routine.name}
+          title={t`Run now`}
+          disabled={!onRun}
+          onClick={() => onRun?.(routine)}
+        >
+          <Play />
+        </Button>
+      )}
       <Switch
         checked={routine.active}
         disabled={finishedOneShot(routine)}

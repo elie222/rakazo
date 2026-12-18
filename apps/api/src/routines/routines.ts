@@ -12,7 +12,6 @@ import {
   routineComputerFingerprint,
   routineGroupThreadId,
   routineRunModelPin,
-  storedBotEvents,
 } from "@rakazo/adapters";
 import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
 import {
@@ -86,6 +85,7 @@ export function routineRowData(
     notify: input.notify,
     // What a watch read is not the owner's words, so it never runs as a turn in the chat.
     inChat: input.inChat && !input.watch,
+    sendToMessagingApp: input.sendToMessagingApp,
     rememberItems: input.rememberItems,
     active: input.active,
     webhookEnabled: input.webhookEnabled,
@@ -93,7 +93,6 @@ export function routineRowData(
     messageProvider: input.messageProvider,
     emailSenders: input.emailSenders,
     eventFilters: input.eventFilters as Prisma.InputJsonValue,
-    spaceEvents: input.spaceEvents as Prisma.InputJsonValue,
     modelProvider: input.modelProvider,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
@@ -125,13 +124,13 @@ export function mapRoutine(row: {
   active: boolean;
   notify: boolean;
   inChat: boolean;
+  sendToMessagingApp?: boolean;
   rememberItems?: boolean;
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
   emailSenders: string | null;
   eventFilters: unknown;
-  spaceEvents?: unknown;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -152,6 +151,7 @@ export function mapRoutine(row: {
     active: row.active,
     notify: row.notify,
     inChat: row.inChat,
+    sendToMessagingApp: row.sendToMessagingApp ?? false,
     rememberItems: row.rememberItems ?? false,
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
@@ -163,7 +163,6 @@ export function mapRoutine(row: {
       { table: "routines", column: "eventFilters", id: row.id },
       { fallback: {} },
     ),
-    spaceEvents: storedBotEvents(row),
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,
     modelId: row.modelId ?? null,
     thinkingLevel: (row.thinkingLevel as Routine["thinkingLevel"]) ?? null,

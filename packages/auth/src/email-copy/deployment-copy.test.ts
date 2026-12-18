@@ -105,6 +105,9 @@ describe("deployment email copy", () => {
     expect(readCopyFile(EMAIL_COPY_KEYS, EMAIL_LOCALES, "later", {}).unused).toEqual([
       "later: no such email",
     ]);
+    const proto = readCopyFile(EMAIL_COPY_KEYS, EMAIL_LOCALES, "toString", { en: {} });
+    expect(proto.complete).toBe(false);
+    expect(proto.unused).toEqual(["toString: no such email"]);
   });
 
   it("lists every language an email can be written in", () => {

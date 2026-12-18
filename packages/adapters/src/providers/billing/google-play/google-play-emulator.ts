@@ -188,7 +188,8 @@ function subscriptionPurchaseV2(record: GooglePlayRecord) {
         productId: GOOGLE_PLAY_OWN_KEY.productId,
         latestSuccessfulOrderId: orderId(record),
         expiryTime: record.expiryTime,
-        autoRenewingPlan: { autoRenewEnabled: record.autoRenewEnabled },
+        // Play can omit the false flag when a subscriber cancels.
+        autoRenewingPlan: record.autoRenewEnabled ? { autoRenewEnabled: true } : {},
         offerDetails: { basePlanId: record.basePlanId },
         offerPhase: record.freeTrial ? { freeTrial: {} } : { basePrice: {} },
       },

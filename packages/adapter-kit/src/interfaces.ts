@@ -52,13 +52,7 @@ import type {
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "./computers.js";
-import type {
-  ConnectorCall,
-  ConnectorCapabilities,
-  ConnectorCatalogItem,
-  ConnectorEvent,
-  ConnectorTool,
-} from "./connectors.js";
+import type { ConnectorCatalogItem, ConnectorProvider, ConnectorTool } from "./connectors.js";
 import type {
   MemoryCapabilities,
   MemoryCommitRequest,
@@ -87,7 +81,11 @@ import type {
   MessagingSendRequest,
   MessagingSendResult,
 } from "./messaging.js";
-import type { NotificationMessage, TransactionalEmail } from "./notifications.js";
+import type {
+  IncomingCallNotification,
+  NotificationMessage,
+  TransactionalEmail,
+} from "./notifications.js";
 import type { ConnectedCalendarProvider } from "./personal-calendar.js";
 import type {
   ArtifactPut,
@@ -316,20 +314,6 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   ): Promise<void>;
   /** Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent. */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
-}
-
-export interface ConnectorProvider {
-  describe(): AdapterDescriptor<ConnectorCapabilities>;
-  discoverTools(context: AdapterContext): Promise<ConnectorTool[]>;
-  /** Resolve a lazy catalog call to its authoritative authorized tool before approval. */
-  resolveCall?(
-    call: ConnectorCall,
-    context: AdapterContext,
-  ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined>;
-  execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent>;
-  /** Release run-scoped state (open sessions) of a run that ended for good on
-   * this worker. A run that ended elsewhere is bounded by the provider itself. */
-  endRun?(runId: string): void;
 }
 
 export interface ConnectionAuthProvider {
@@ -708,15 +692,6 @@ export interface RealtimeFanout {
   watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }
-
-export type IncomingCallNotification = {
-  callId: string;
-  botId: string;
-  botName: string;
-  expiresAt: string;
-  /** Stops a ring that is still going on Android devices for a call settled elsewhere. */
-  ended?: true;
-};
 
 export interface NotificationProvider {
   describe(): AdapterDescriptor<{ push: boolean; email: boolean }>;

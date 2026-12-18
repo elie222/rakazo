@@ -10,7 +10,7 @@ import {
   routineDraftEndsAt,
   routineEndUpdate,
   routineEventTriggered,
-  routineItemTrackingUpdate,
+  routinePreferenceUpdate,
 } from "@rakazo/core";
 import type { RoutineWebTrigger } from "./routine";
 import { routineWebTriggers } from "./routine";
@@ -44,7 +44,6 @@ export function routineWithDraftTriggers<R extends Pick<Routine, RoutineWebTrigg
     ...(draft.githubEnabled === false ? { githubEnabled: false } : {}),
     ...(draft.messageProvider !== undefined ? { messageProvider: draft.messageProvider } : {}),
     ...(draft.watch === null ? { watch: null } : {}),
-    ...(draft.spaceEvents !== undefined ? { spaceEvents: draft.spaceEvents } : {}),
   };
 }
 
@@ -53,7 +52,6 @@ const NO_WEB_TRIGGERS: Pick<Routine, RoutineWebTrigger> = {
   githubEnabled: false,
   messageProvider: null,
   watch: null,
-  spaceEvents: [],
 };
 
 /** The web-only triggers a draft would save: those of the routine it edits or copies, if any. */
@@ -100,7 +98,7 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
     ...(!routineScheduleLocked(routine) && !sameCrons(crons, savedCrons) ? { crons } : {}),
     ...(draft.emailSenders !== routine.emailSenders ? { emailSenders: draft.emailSenders } : {}),
     ...(draft.active !== routine.active ? { active: draft.active } : {}),
-    ...routineItemTrackingUpdate(draft, routine),
+    ...routinePreferenceUpdate(draft, routine),
     ...(draft.webhookEnabled !== undefined && draft.webhookEnabled !== routine.webhookEnabled
       ? { webhookEnabled: draft.webhookEnabled }
       : {}),
@@ -109,9 +107,6 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
       ? { messageProvider: draft.messageProvider }
       : {}),
     ...(draft.watch === null && routine.watch ? { watch: null } : {}),
-    ...(draft.spaceEvents !== undefined && routine.spaceEvents?.length
-      ? { spaceEvents: draft.spaceEvents }
-      : {}),
     ...routineEndUpdate(
       routine,
       draft.endsOn,
@@ -192,6 +187,7 @@ export function routineSaveRequest(
         crons,
         timezone: zone,
         active: draft.active,
+        sendToMessagingApp: draft.sendToMessagingApp,
         rememberItems: draft.rememberItems,
         ...(endsAt ? { endsAt } : {}),
         notify: kept?.notify ?? true,
@@ -202,7 +198,6 @@ export function routineSaveRequest(
               githubEnabled: kept.githubEnabled,
               messageProvider: kept.messageProvider,
               watch: kept.watch,
-              ...(kept.spaceEvents?.length ? { spaceEvents: kept.spaceEvents } : {}),
               inChat: kept.inChat,
               // A copy starts on the same events as its original, so it keeps what narrows them,
               // except a chat condition when it now starts from another app.

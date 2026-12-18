@@ -6,6 +6,80 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-18
+
+### Added
+
+- Product cards offer **Buy** for available items with a store link, which fills an editable draft. Ordered items can show **View order**. Sending and payment approval stay separate steps.
+- Collect products from several stores in a shared cart for the chat. Checkout puts the items into an editable draft and does not place an order or charge anyone.
+- **iOS:** Add a Bots widget to the Lock Screen and tap it to open that bot's chat.
+
+### Fixed
+
+- Bots can keep reading long `secret_request` responses and other tool-specific results when they run tools found through tool search.
+- A chat offers the sign-in card for an assigned MCP server even when the expired sign-in was detected earlier outside that chat.
+- **Mobile:** Choosing **Reply** on a message focuses the composer.
+
+## [0.34.0] - 2026-12-18
+
+### Security
+
+- Source installs and the CLI require Node.js 26.15.1 or later on the 26.x line to address a memory safety issue when parsing JSON. Official Docker images use Node.js 24.
+- Markdown links that browsers resolve to another site now receive external link checks even when they look like relative paths.
+- **Web and desktop:** Computer screens reject malformed addresses and loopback URLs on a different port, including implicit default ports.
+- Screen proxy headers, background job logs and email template lookups ignore reserved or inherited object properties.
+- Slack installation webhooks reject malformed signatures without interrupting verification.
+- Updated Hono to 4.13.27 for routing and request validation fixes.
+
+### Added
+
+- **Web and mobile:** See [live captions](docs/voice-and-calls.md) as people speak during a call.
+- Organization admins can [invite up to 50 people at once](docs/self-host-accounts.md), search members and invitations, filter activity and export matching events as JSON Lines.
+- Organization owners and admins can [review monthly usage and set recurring credit budgets](docs/self-host-billing.md#member-usage-and-budgets) for each member using a shared wallet.
+- **Web and desktop:** Download images from the chat preview and collapse a whole Space in the sidebar.
+- **Android:** Google Play builds can offer monthly and yearly Standard subscriptions for people using their own model keys.
+- **Exact on iPhone:** Answer or decline calls from the system call screen while the app is in the background.
+- **Self-host:** [Kubernetes computers](docs/self-host-sandbox-providers.md) warn before reaching the configured `KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT`.
+
+### Changed
+
+- Tools that a trusted provider marks as read-only can run without an approval prompt. Write approvals and protections after reading external content still apply.
+- Opening a request in **Needs attention** takes you to its message. Reading it clears the reminder without answering or dismissing the request.
+- Shorter bot instructions use fewer input tokens on each model call.
+- **Mobile:** Find **Invite a friend** at the top of the one-to-one chat menu.
+- **iOS:** Page actions now use the system navigation bar.
+- **Self-host:** The `:edge` image updates every two hours when main changes and advances on newer stable releases.
+
+### Removed
+
+- Bots can no longer publish or subscribe to bot events. [Routines](docs/routines.md) triggered only by bot events are paused. Add another trigger before reactivating them. Other triggers, direct messages and handoffs keep working.
+
+### Fixed
+
+- Bots can continue reading long `secret_request` responses without skipping text when conversation space runs low.
+- Starting a new model sign-in cancels the previous attempt so it cannot overwrite the new login.
+- Imported agent instructions keep headings inside fenced code examples out of memory.
+- Failed snooze changes no longer block later changes to the same chat.
+- Activity previews and mobile notifications show messages from other bots without Markdown formatting marks.
+- Changing a connection no longer lets an earlier refresh restore stale voice or Composio tool lists.
+- Dictation releases the microphone handlers after an error. Interrupted voice consent requests now report cancellation correctly.
+- **Web:** Reloading offline after an update can use the previous cached app.
+- **Desktop:** Returning from checkout refreshes your subscription even when the browser is signed out.
+- **Mobile:** Login requests refresh after conflicting submissions.
+- **iOS:** Tap or pull the handle below the chat title to open the call transcript.
+- **Self-host:** The updater keeps deferred database changes on hold while an older API or worker still needs the original schema, including during retries.
+- **Self-host:** Kubernetes computers tolerate brief API outages, explain startup timeouts and wait for the previous computer to finish saving before reusing its mounted home.
+- **Self-host:** Novita and Instabox retry failed initialization. Canceling one DigitalOcean lookup no longer interrupts other requests. Failed exe.dev proxy authorization no longer leaves a screen or terminal session open.
+- **Self-host:** Stripe billing accepts spaces in signature headers and respects retry dates. Task streams return HTTP 429 when the connection limit is reached.
+
+### Self-host upgrade notes
+
+- If running Node.js 26 from source, upgrade to 26.15.1 or later before installing. Upgrade all servers before relying on member budgets.
+- The bot event migration preserves saved subscriptions and pauses event-only routines. Downgrading does not automatically resume them.
+- Custom Kubernetes computer images need a numeric, non-root user under the restricted Pod Security standard. The published image already uses UID 1000.
+- The [Kubernetes example](docs/self-host-kubernetes.md) now groups manifests by phase. Keep your existing PostgreSQL image digest or follow the guide to reindex and refresh the collation version when switching images.
+- For [Exact iPhone calls](docs/self-host-clients.md), check that the APNs key covers each app. `APNS_VOIP_ADDITIONAL_BUNDLE_IDS` defaults to `com.rakazo.exact`. Set it to an empty value to disable additional bundles.
+
 ## [0.33.0] - 2026-12-17
 
 ### Security
