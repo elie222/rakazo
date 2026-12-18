@@ -6,9 +6,9 @@ import { siteHost } from "@rakazo/core";
 import { secretAnswerErrorText } from "@rakazo/i18n/vault";
 import { Button, FormActions, Input } from "@rakazo/ui-web";
 import { Suspense, useState } from "react";
-import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { useEventListener } from "../../lib/use-event-listener";
 import { BuiCard } from "../ai/primitives";
+import { lazyOverlay } from "../ErrorBoundary";
 import { VaultTile } from "../vault/kinds";
 import { passwordManagerIgnore } from "../vault/password-manager-ignore";
 import { useVaultContacts } from "../vault/use-vault-contacts";
@@ -16,7 +16,7 @@ import type { VaultEditorResult } from "../vault/VaultItemEditor";
 import type { AskBlock, AskCardProps } from "./AskCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 
-const VaultItemEditor = lazyComponent(() =>
+const VaultItemEditor = lazyOverlay(() =>
   import("../vault/VaultItemEditor").then((mod) => mod.VaultItemEditor),
 );
 
@@ -143,8 +143,7 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
         : block.credential?.origin;
   const editorProps = form
     ? {
-        open: editorOpen,
-        onOpenChange: setEditorOpen,
+        onClose: () => setEditorOpen(false),
         kind: form,
         mode: "ask" as const,
         heading: block.text,
