@@ -34,10 +34,9 @@ export function scheduleComputerSleep(
   });
 }
 
-// Ordinary idle checks already refresh holds at short intervals. A separate key keeps
-// activity from postponing renewal when automatic sleep is disabled or infrequent.
+// File reads and other activity can postpone the idle job indefinitely. A timed hold
+// must renew on its own key regardless of the automatic sleep interval.
 function holdRenewalJob(computerId: string, until: Date): BackgroundJob | undefined {
-  if (computerIdleSleepEnabled() && sandboxIdleMs() <= IDLE_SWEEP_INTERVAL_MS) return;
   const next = Date.now() + IDLE_SWEEP_INTERVAL_MS;
   if (next >= until.getTime()) return;
   return {

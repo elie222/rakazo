@@ -516,7 +516,7 @@ export async function sleepComputerIfIdle(
   if (policy.phase === "held") {
     logHold(policy.reason, "before_checkpoint");
     scheduleComputerSleep(deps.jobs, computerId, policy.until);
-    await sendHeldHeartbeat(deps.sandbox, ref);
+    if (policy.reason === "user_input") await sendHeldHeartbeat(deps.sandbox, ref);
     return;
   }
   const hold = holdingRun ?? (takeoverHeldUntil ? "takeover" : await backgroundHold());

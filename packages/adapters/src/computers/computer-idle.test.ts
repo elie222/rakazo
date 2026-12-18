@@ -2,7 +2,12 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { FetchError } from "@boatdev/sdk";
-import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  AgentHomeStore,
+  BackgroundJobHandlers,
+  JobPublisher,
+  SandboxProvider,
+} from "@rakazo/adapter-kit";
 import {
   SandboxDamagedError,
   SandboxDiskTooLargeError,
@@ -22,6 +27,7 @@ import {
   fakeBoatProvider,
 } from "../providers/computer/boat/boat-sandbox.test-support.js";
 import { e2bCreateOptions } from "../providers/computer/e2b/e2b-sandbox.js";
+import { InMemoryJobQueue } from "../runs/wakeups/in-memory-job-queue.js";
 import { HomeSaveConflictError } from "../storage/home-object-store.js";
 import {
   ABANDONED_SUSPEND_CLAIM_MS,
@@ -1784,11 +1790,44 @@ describe("maximum active lifetime", () => {
       },
     );
 
-    it("renews an explicit hold across the cap and expires it", async () => {
+    it("keeps a four-hour hold alive when file reads keep postponing the default idle check", async () => {
+      const api = new FakeBoatApi();
+      const { sandbox } = await api.create({ createSandboxRequest: { ttlSeconds: 7200 } });
+      const jobs = new InMemoryJobQueue();
+      const { computer, deps } = idleHarness();
+      const until = new Date(now + 4 * 3600_000);
+      Object.assign(computer, {
+        kind: "boat",
+        providerRef: sandbox.id,
+        awakeUntil: until,
+        runningSince: new Date(now),
+      });
+      const worker = { ...deps, jobs, sandbox: fakeBoatProvider(api) };
+      await jobs.start({
+        "computer.sleep": ({ computerId, renewHold }) =>
+          sleepComputerIfIdle(worker, computerId, renewHold),
+      } as BackgroundJobHandlers);
+      try {
+        scheduleHoldRenewal(jobs, computer.id, until);
+        // File reads replace the idle job each time, without touching the provider deadline.
+        for (let minute = 0; minute <= 126; minute += 9) {
+          vi.setSystemTime(now + minute * 60_000);
+          scheduleComputerSleep(jobs, computer.id);
+          await jobs.awaitIdle();
+        }
+        expect(jobs.failureCounts()).toEqual([]);
+        expect((await api.get({ sandboxId: sandbox.id })).sandbox.state).toBe("ready");
+      } finally {
+        await jobs.close();
+      }
+    });
+
+    it("respects a timed hold without duplicating its heartbeat and sleeps at expiry", async () => {
       const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
       Object.assign(harness.computer, { awakeUntil: new Date(now + 60_000) });
       await sleepComputerIfIdle(harness.deps, harness.computer.id);
-      expect(harness.sandbox.keepAlive).toHaveBeenCalledOnce();
+      expect(harness.sandbox.stop).not.toHaveBeenCalled();
+      expect(harness.sandbox.keepAlive).not.toHaveBeenCalled();
       vi.setSystemTime(now + 60_000);
       await sleepComputerIfIdle(harness.deps, harness.computer.id);
       expect(harness.sandbox.stop).toHaveBeenCalledOnce();
