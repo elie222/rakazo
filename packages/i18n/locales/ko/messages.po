@@ -10097,6 +10097,26 @@ msgstr "마지막 확인 {checkedAt}: 변경됨"
 msgid "Last check {checkedAt}: no changes"
 msgstr "마지막 확인 {checkedAt}: 변경 없음"
 
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Command"
+msgstr "마지막 단계 · 명령"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Files"
+msgstr "마지막 단계 · 파일"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web browsing"
+msgstr "마지막 단계 · 웹 탐색"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web page request"
+msgstr "마지막 단계 · 웹 페이지 요청"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web search"
+msgstr "마지막 단계 · 웹 검색"
+
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Last synced {synced}"
@@ -12858,6 +12878,10 @@ msgstr "페이지 링크"
 msgid "Page not found"
 msgstr "페이지를 찾을 수 없습니다"
 
+#: packages/i18n/src/chat/working-label.ts
+msgid "Page requests · {count}"
+msgstr "페이지 요청 · {count}"
+
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Page title"
@@ -13587,6 +13611,7 @@ msgid "Put your bots to work"
 msgstr "봇에게 일을 맡기세요"
 
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
+#: packages/i18n/src/chat/working-label.ts
 msgid "Putting it together"
 msgstr "정리하는 중"
 
@@ -14870,13 +14895,9 @@ msgstr "실행 중"
 msgid "Running"
 msgstr "실행 중"
 
-#: apps/mobile/components/thread/thread-screen.tsx
-msgid "Running {name}…"
-msgstr "{name} 실행 중…"
-
-#: apps/web/src/pages/shell/chat/transcript.tsx
-msgid "Running {workingRoutine}…"
-msgstr "{workingRoutine} 실행 중…"
+#: packages/i18n/src/chat/working-label.ts
+msgid "Running {routine}…"
+msgstr "{routine} 실행 중…"
 
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 msgid "Running…"
@@ -17372,11 +17393,10 @@ msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "생각 깊이: {thinkingLabel} ({name})"
 
 #: apps/mobile/components/calls/floating-call.ios.tsx
-#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
-#: apps/web/src/pages/shell/chat/transcript.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
+#: packages/i18n/src/chat/working-label.ts
 msgid "Thinking…"
 msgstr "생각 중…"
 
@@ -18979,6 +18999,10 @@ msgstr "깨우기"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Wallet"
 msgstr "지갑"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Web searches · {count}"
+msgstr "웹 검색 · {count}"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Web, desktop and mobile"
