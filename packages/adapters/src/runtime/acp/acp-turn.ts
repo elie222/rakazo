@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import type { AgentInputImage, AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentInputImage, AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
+import { withoutSteeringMessages } from "../pi/pi-runtime-history.js";
+import { withInitialSteering } from "../runtime.prompt.js";
 import type { AgentSession } from "./acp-sessions.js";
 import {
   conversationClose,
@@ -43,6 +45,26 @@ function unsentImages(
   });
   if (sent.size) session.imaged.set(id, sent);
   return unsent;
+}
+
+/** The turn's request with its claimed steering moved from the history into the message. */
+export function withClaimedSteering(
+  request: AgentRunRequest,
+  steering: AgentSteeringMessage[],
+): AgentRunRequest {
+  if (steering.length === 0) return request;
+  return {
+    ...request,
+    history: withoutSteeringMessages(request.history, steering),
+    prompt: withInitialSteering(
+      request.prompt,
+      steering.map((item) => item.text),
+    ),
+    currentTurnImages: [
+      ...(request.currentTurnImages ?? []),
+      ...steering.flatMap((item) => item.images ?? []),
+    ],
+  };
 }
 
 export function contentHash(text: string): string {

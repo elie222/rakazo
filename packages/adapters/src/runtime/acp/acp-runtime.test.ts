@@ -10,6 +10,7 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { STEERING_CONTINUATION_PROMPT } from "@rakazo/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
@@ -314,6 +315,33 @@ describe("acpAgentRuntime", () => {
     expect(second).not.toContain("Earlier question");
     expect(second).not.toContain("[User]: hello");
     expect(second.endsWith("next")).toBe(true);
+  });
+
+  it("claims the message a continuation was started for and sends it as the new message", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const claimSteering = vi.fn(async () => [
+      { id: "s1", messageId: "m2", text: "Only the headlines, please", origin: "user" as const },
+    ]);
+
+    const { error } = await collect(
+      runtime,
+      request({
+        sourceMessageId: "m2",
+        history: [
+          { id: "m1", role: "assistant", content: "Want a daily digest?" },
+          { id: "m2", role: "user", content: "Only the headlines, please" },
+        ],
+        prompt: STEERING_CONTINUATION_PROMPT,
+        claimSteering,
+      }),
+    );
+
+    expect(error).toBeUndefined();
+    expect(claimSteering).toHaveBeenCalledOnce();
+    const sent = promptText();
+    expect(sent).toContain("[You]: Want a daily digest?");
+    expect(sent.endsWith("Only the headlines, please")).toBe(true);
+    expect(sent.match(/Only the headlines, please/g)).toHaveLength(1);
   });
 
   it("does not show a continued session older messages that a narrower history reaches", async () => {

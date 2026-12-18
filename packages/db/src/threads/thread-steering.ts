@@ -273,6 +273,28 @@ export async function discardAnsweredSteering(
   });
 }
 
+/**
+ * Settle a completed run's steering: what it claimed is answered, and so is what a continuation
+ * was started for even if its runtime never claimed it, since releasing that would start the same
+ * continuation again, without end. Anything else handed to it waits for a run of its own.
+ */
+export async function settleCompletedRunSteering(tx: Prisma.TransactionClient, runId: string) {
+  const { sourceMessage } = await tx.run.findUniqueOrThrow({
+    where: { id: runId },
+    select: { sourceMessage: { select: { seq: true } } },
+  });
+  await tx.steeringMessage.deleteMany({
+    where: {
+      runId,
+      OR: [
+        { claimedAt: { not: null } },
+        ...(sourceMessage ? [{ message: { seq: { lte: sourceMessage.seq } } }] : []),
+      ],
+    },
+  });
+  await tx.steeringMessage.updateMany({ where: { runId }, data: { runId: null } });
+}
+
 /** Release steering a failed reply never answered. Return whether its source can be retried. */
 export async function settleFailedRunSteering(
   tx: Prisma.TransactionClient,
