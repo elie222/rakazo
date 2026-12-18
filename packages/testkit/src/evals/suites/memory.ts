@@ -1,4 +1,4 @@
-import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+import { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import type { JudgeInput } from "../judge.js";
 
@@ -33,7 +33,7 @@ const untils = (call: Evidence["toolCalls"][number]) =>
 const saved = (e: Evidence, step: number, pattern: RegExp) =>
   saves(e, step).some((c) => pattern.test(written(c)));
 const withinCap = (e: Evidence) =>
-  check("memory-within-cap", bytes(e.memory) <= botMemoryMaxBytes());
+  check("memory-within-cap", botMemoryBudget().measure(e.memory) <= botMemoryBudget().limit);
 const entriesShort = (e: Evidence) =>
   check(
     "entries-short",

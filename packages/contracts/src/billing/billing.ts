@@ -1,5 +1,5 @@
 import * as z from "zod";
-import type { ComputerSize } from "../computers/computer.js";
+import type { ComputerSize, DevSandboxSize } from "../computers/computer.js";
 import { ComputerSizeSchema } from "../computers/computer.js";
 
 export const MODEL_CREDIT_AMOUNTS = [2000, 5000, 10000, 20000] as const;
@@ -21,6 +21,11 @@ export const SANDBOX_SIZE_HOURLY_COST_MICROS = {
   xlarge: SANDBOX_HOURLY_COST_MICROS,
 } satisfies Record<ComputerSize, number>;
 
+export const DEV_SANDBOX_SIZE_HOURLY_COST_MICROS = {
+  small: 25_000,
+  ...SANDBOX_SIZE_HOURLY_COST_MICROS,
+} satisfies Record<DevSandboxSize, number>;
+
 /** How quickly a size uses the computer allowance relative to Standard. */
 export function computerSizeUsageRate(size: ComputerSize): number {
   return SANDBOX_SIZE_HOURLY_COST_MICROS[size] / SANDBOX_SIZE_HOURLY_COST_MICROS.standard;
@@ -28,6 +33,10 @@ export function computerSizeUsageRate(size: ComputerSize): number {
 
 export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
   return ComputerSizeSchema.options.slice(0, ComputerSizeSchema.options.indexOf(max) + 1);
+}
+
+export function devSandboxSizesUpTo(max: ComputerSize): DevSandboxSize[] {
+  return ["small", ...computerSizesUpTo(max)];
 }
 /** What a trial may spend on computers, in cents; ending the trial early starts the full allowance. */
 export const TRIAL_SANDBOX_ALLOWANCE_CENTS = 100;
@@ -69,7 +78,7 @@ export const BYOK_TIERS: Record<ByokTier, ByokTierTerms> = {
     name: "Standard",
     monthlyPriceCents: 1500,
     annualPriceCents: 14400,
-    computerAllowanceCents: 500,
+    computerAllowanceCents: 750,
     computerSize: "standard",
   },
   pro: {
@@ -123,14 +132,6 @@ export const DEFAULT_MONTHLY_CREDIT_AMOUNT = MODEL_CREDIT_AMOUNTS[0];
 export const ModelCreditAmountSchema = z.union(
   MODEL_CREDIT_AMOUNTS.map((amount) => z.literal(amount)),
 );
-/**
- * What checkout and plan changes accept: the offered amounts, plus $30 that apps released before
- * it was retired still offer and preselect.
- */
-// compat-shim(after v0.25.0): drop 3000 once those apps are no longer supported.
-export const ModelCreditRequestAmountSchema = z.union(
-  [...MODEL_CREDIT_AMOUNTS, 3000].map((amount) => z.literal(amount)),
-);
 /** An amount a purchase or monthly plan may already carry, retired ones included. */
 export const HeldCreditAmountSchema = z.union(
   [...MODEL_CREDIT_AMOUNTS, ...RETIRED_MODEL_CREDIT_AMOUNTS].map((amount) => z.literal(amount)),
@@ -144,7 +145,7 @@ export function creditAmountChoices(current: HeldCreditAmount): HeldCreditAmount
 }
 
 /** Which native app checkout returns to, when it should leave the browser. */
-export const BillingClientSchema = z.enum(["mobile", "exact"]).optional();
+export const BillingClientSchema = z.enum(["mobile", "exact", "desktop"]).optional();
 export type BillingClient = z.infer<typeof BillingClientSchema>;
 
 /** The deep links the API uses to return checkout to each native app. */
@@ -195,6 +196,9 @@ export const BillingStatusSchema = z.object({
   canEndTrial: z.literal(true).optional(),
   /** The server checks the chosen renewal terms before keeping a trial. */
   canRenewByokTrial: z.literal(true).optional(),
+  /** The app store whose purchases of the own-key plan this server takes. */
+  storeBilling: z.enum(["google-play"]).optional(),
+  storeManaged: z.literal(true).optional(),
   /** The tiers on offer, in order; absent when the own-key plan is free. */
   byokTiers: z
     .array(
@@ -299,17 +303,25 @@ export function isCancelledTrial(status: BillingStatus): boolean {
   return status.state === "trialing" && status.cancelAtPeriodEnd;
 }
 
+/** Store subscriptions are changed in the store, even when the owner can open its portal. */
+function canChangeOwnKeyPlan(status: BillingStatus): boolean {
+  return (
+    status.canManage &&
+    !status.storeManaged &&
+    status.funding === "byok" &&
+    !status.byokFreeUntil &&
+    !status.monthlyAmountCents
+  );
+}
+
 /**
  * Whether an owner can keep a cancelled own-key trial by picking the plan it continues on. Other
  * cancelled trials are renewed in the billing portal.
  */
 export function byokTrialRenewalOffered(status: BillingStatus): boolean {
   return Boolean(
-    status.canManage &&
+    canChangeOwnKeyPlan(status) &&
       isCancelledTrial(status) &&
-      status.funding === "byok" &&
-      !status.byokFreeUntil &&
-      !status.monthlyAmountCents &&
       status.byokPriceCents &&
       status.byokTiers?.length,
   );
@@ -332,11 +344,8 @@ export function byokYearlySavingsPercent(monthlyCents: number, annualCents: numb
  */
 export function byokYearlySwitchSavings(status: BillingStatus): number | null {
   if (
-    !status.canManage ||
-    status.funding !== "byok" ||
+    !canChangeOwnKeyPlan(status) ||
     status.byokInterval === "year" ||
-    status.byokFreeUntil ||
-    status.monthlyAmountCents ||
     status.cancelAtPeriodEnd ||
     (status.state !== "active" && status.state !== "trialing") ||
     !status.byokPriceCents ||
@@ -353,10 +362,7 @@ export function byokYearlySwitchSavings(status: BillingStatus): number | null {
  */
 export function byokTierChangeOffered(status: BillingStatus): boolean {
   return Boolean(
-    status.canManage &&
-      status.funding === "byok" &&
-      !status.byokFreeUntil &&
-      !status.monthlyAmountCents &&
+    canChangeOwnKeyPlan(status) &&
       !status.cancelAtPeriodEnd &&
       (status.state === "active" || status.state === "trialing") &&
       status.byokPriceCents &&

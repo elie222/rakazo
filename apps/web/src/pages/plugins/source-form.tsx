@@ -250,6 +250,9 @@ export function SourceFormView({
                     : "https://example.com/openapi.json")
               }
             />
+            {sourcePreset?.connectHint ? (
+              <FieldDescription>{sourcePreset.connectHint}</FieldDescription>
+            ) : null}
             {unreviewed ? (
               <FieldDescription>
                 <Trans>Not reviewed by Rakazo. Only add it if you trust this address.</Trans>

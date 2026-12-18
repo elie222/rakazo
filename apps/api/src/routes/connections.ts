@@ -49,7 +49,7 @@ import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "./context.js";
 
 async function reconcileConnections(
-  { prisma, analytics }: Pick<RouterDeps, "prisma" | "analytics">,
+  { prisma, analytics, events }: Pick<RouterDeps, "prisma" | "analytics" | "events">,
   owner: Pick<Actor, "spaceId" | "userId">,
   connectorId: string,
   connectedProviders: string[],
@@ -95,6 +95,7 @@ async function reconcileConnections(
   }
   // One update per row so the credential event goes only to rows this call actually connected.
   const connectedIds: string[] = [];
+  let changed = false;
   const updates = [
     ...sync.connectIds.map((id) => async (tx: Prisma.TransactionClient) => {
       const row = rows.find((candidate) => candidate.id === id);
@@ -109,12 +110,15 @@ async function reconcileConnections(
         where: { id, spaceId: owner.spaceId, userId: owner.userId, status: "pending" },
         data: { status: "connected" },
       });
-      if (updated.count > 0) connectedIds.push(id);
+      if (updated.count > 0) {
+        connectedIds.push(id);
+        changed = true;
+      }
     }),
     ...(sync.revokeIds.length > 0
       ? [
-          (tx: Prisma.TransactionClient) =>
-            tx.connection.updateMany({
+          async (tx: Prisma.TransactionClient) => {
+            const updated = await tx.connection.updateMany({
               where: {
                 id: { in: sync.revokeIds },
                 spaceId: owner.spaceId,
@@ -122,14 +126,16 @@ async function reconcileConnections(
                 status: "pending",
               },
               data: { status: "revoked" },
-            }),
+            });
+            if (updated.count > 0) changed = true;
+          },
         ]
       : []),
     // The provider reports these accounts dead, so the app offers to connect them again.
     ...(reconnectRefs.length > 0
       ? [
-          (tx: Prisma.TransactionClient) =>
-            tx.connection.updateMany({
+          async (tx: Prisma.TransactionClient) => {
+            const updated = await tx.connection.updateMany({
               where: {
                 spaceId: owner.spaceId,
                 userId: owner.userId,
@@ -138,7 +144,9 @@ async function reconcileConnections(
                 providerRef: { in: reconnectRefs },
               },
               data: { status: "error" },
-            }),
+            });
+            if (updated.count > 0) changed = true;
+          },
         ]
       : []),
   ];
@@ -154,6 +162,12 @@ async function reconcileConnections(
     await recordSecurityEvent(connectionCreatedEvent("connections.catalog", id, owner));
     const row = rows.find((candidate) => candidate.id === id);
     if (row) recordToolConnected(analytics, owner.userId, row);
+  }
+  if (changed && events?.publishSpaceChange) {
+    void bestEffort(
+      "publish reconciled connection change",
+      events.publishSpaceChange(owner.spaceId, "integrations"),
+    );
   }
 }
 

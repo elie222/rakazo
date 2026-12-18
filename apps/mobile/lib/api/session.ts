@@ -224,8 +224,13 @@ export function holdSessionReads<T>(work: () => Promise<T>): Promise<T> {
  * so a request aimed at the server being left cannot pick up the next server's session.
  */
 export async function settledSessionToken() {
+  const snapshot = await settledSessionSnapshot();
+  return snapshot.ok ? snapshot.value : "";
+}
+
+export async function settledSessionSnapshot() {
   while (switchingSession) await switchingSession;
-  return loadSessionToken();
+  return snapshotSessionToken();
 }
 
 export async function loadSessionToken() {

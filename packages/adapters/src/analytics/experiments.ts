@@ -32,7 +32,7 @@ export function createExperiments<C extends ExperimentCatalog = typeof EXPERIMEN
 
 export type Experiments = ReturnType<typeof createExperiments<typeof EXPERIMENTS>>;
 
-const surveyOrderEvents = new Set<AnalyticsEvent["name"]>([
+const walkthroughEvents = new Set<AnalyticsEvent["name"]>([
   "account_created",
   "screen_viewed",
   "signup_survey_answered",
@@ -42,30 +42,43 @@ const surveyOrderEvents = new Set<AnalyticsEvent["name"]>([
   "run_completed",
 ]);
 
+// Only trial_model_picker_assigned enrolls a subject. Join outcomes to it by person and time.
+const trialModelPickerEvents = new Set<AnalyticsEvent["name"]>([
+  "trial_model_picker_assigned",
+  "model_connected",
+  "message_sent",
+  "run_completed",
+  "tool_connected",
+  "trial_ended",
+  "subscription_first_paid",
+  "model_connect_started",
+  "model_connect_code_issued",
+  "model_connect_page_opened",
+  "model_connect_ended",
+  "model_connect_failed",
+]);
+
 /** Use the account assignment even when billing syncs or a worker finishes the run later. */
 export function addExperimentTags(
   analytics: ProductAnalytics | undefined,
   experiments: Experiments,
 ): ProductAnalytics | undefined {
-  const surveyOrder = experiments.running("signup-survey-order");
   const walkthrough = experiments.running("onboarding-walkthrough");
-  if (!analytics || (!surveyOrder && !walkthrough)) return analytics;
+  const replyMode = experiments.running("first-bot-reply-mode");
+  const trialModelPicker = experiments.running("trial-model-picker");
+  if (!analytics || (!walkthrough && !replyMode && !trialModelPicker)) return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
       let extra: Record<string, string> | undefined;
-      if (surveyOrder) {
-        // Outcomes join to this signup cohort. Accounts outside it are never enrolled by an outcome.
-        const eligibleSignup =
-          event.name !== "account_created" ||
-          event.surface === "web" ||
-          event.surface === "desktop";
-        if (eligibleSignup && surveyOrderEvents.has(event.name)) {
-          extra = { ...extra, ...experiments.tags("signup-survey-order", userId) };
-        }
-      }
-      if (walkthrough && surveyOrderEvents.has(event.name)) {
+      if (walkthrough && walkthroughEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("onboarding-walkthrough", userId) };
+      }
+      if (replyMode && (event.name === "account_created" || event.name === "message_sent")) {
+        extra = { ...extra, ...experiments.tags("first-bot-reply-mode", userId) };
+      }
+      if (trialModelPicker && trialModelPickerEvents.has(event.name)) {
+        extra = { ...extra, ...experiments.tags("trial-model-picker", userId) };
       }
       analytics.capture(userId, event, identity, extra ? { ...tags, ...extra } : tags);
     },

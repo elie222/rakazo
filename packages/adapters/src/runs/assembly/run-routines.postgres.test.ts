@@ -14,7 +14,7 @@ import {
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { McpEventClient } from "../../mcp/events/event-client.js";
-import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
+import { McpOAuthBroker } from "../../mcp/oauth/mcp-oauth.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { routineGroupThreadId } from "../../routines/routine-thread.js";
 import { createRunExecutor } from "../executor/executor.js";
@@ -132,6 +132,7 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     const run = await system.run.findFirstOrThrow({ where: { routineId: routine.id } });
     const task = await system.task.findUniqueOrThrow({ where: { id: run.taskId } });
     expect(task.prompt).toContain("CORRECTED");
+    expect(task.routinePromptPluginFree).toBe(true);
     expect(run).toMatchObject({ modelProvider: "prov-b", modelId: "model-B", modelPinned: true });
   });
 

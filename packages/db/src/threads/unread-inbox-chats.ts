@@ -3,6 +3,7 @@ import { GUEST_ROLE } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
+import { inboxOrganizations } from "../spaces/personal-organization.js";
 import { homeOrganizationId } from "../spaces/spaces.js";
 
 /** Matches thread `t` with read state `r` when the inbox lists it as unread. */
@@ -13,11 +14,15 @@ const unreadInboxChat = Prisma.sql`r.unread
     AND (
       EXISTS (SELECT 1 FROM bots b WHERE b.id = t."botId"
         AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL
-        AND b."conversationMode" = 'shared')
+        AND b."conversationMode" = 'shared'
+        AND (b."access" = 'space' OR b."userId" = r."userId" OR m.role LIKE '%owner%'
+          OR EXISTS (SELECT 1 FROM bot_members bm WHERE bm."botId" = b.id AND bm."spaceId" = b."spaceId" AND bm."userId" = r."userId")))
       -- A private bot lists each member's own chat in place of the shared one.
       OR (t."memberUserId" = r."userId" AND EXISTS (SELECT 1 FROM bots b WHERE b.id = t."memberBotId"
         AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL
-        AND b."conversationMode" = 'private'))
+        AND b."conversationMode" = 'private'
+        AND (b."access" = 'space' OR b."userId" = r."userId" OR m.role LIKE '%owner%'
+          OR EXISTS (SELECT 1 FROM bot_members bm WHERE bm."botId" = b.id AND bm."spaceId" = b."spaceId" AND bm."userId" = r."userId"))))
       OR EXISTS (SELECT 1 FROM chat_groups g WHERE g.id = t."groupId"
         AND g."spaceId" = t."spaceId" AND g."archivedAt" IS NULL
         AND (SELECT count(*) FROM chat_group_members gm JOIN bots b ON b.id = gm."botId"
@@ -26,8 +31,7 @@ const unreadInboxChat = Prisma.sql`r.unread
 
 /**
  * Counts the chats unread for this person that the inbox lists: every chat in each Space the
- * sidebar shows around this one, those of the user's own organization and those shared with
- * them as a guest.
+ * sidebar shows around this one, including those shared with them as a guest.
  */
 export function countUnreadInboxChats(
   prisma: PrismaClient,
@@ -36,12 +40,14 @@ export function countUnreadInboxChats(
   // Cross-Space RLS bypass is restricted to this user's memberships.
   return runAsSystem("count unread inbox chats across the member's Spaces", async () => {
     const organizationId = await homeOrganizationId(prisma, { userId, spaceId });
+    const organizations = await inboxOrganizations(prisma, userId, organizationId);
+    const ids = organizations ? [...organizations.keys()] : [organizationId];
     const [result] = await prisma.$queryRaw<Array<{ count: number }>>`
       WITH member_spaces AS (
-        SELECT m."spaceId" FROM space_members m
+        SELECT m."spaceId", m.role FROM space_members m
         JOIN member o ON o."organizationId" = m."organizationId" AND o."userId" = m."userId"
         WHERE m."userId" = ${userId}
-          AND (m."organizationId" = ${organizationId} OR o.role = ${GUEST_ROLE})
+          AND (m."organizationId" = ANY(${ids}::text[]) OR o.role = ${GUEST_ROLE})
       )
       SELECT count(*)::int AS count FROM threads t
       JOIN member_spaces m ON m."spaceId" = t."spaceId"

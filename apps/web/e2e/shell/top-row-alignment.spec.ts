@@ -121,7 +121,6 @@ for (const shell of [false, true]) {
         page.getByTestId("sidebar-search-trigger"),
         page.getByRole("button", { name: "Activity" }),
         page.getByTestId("create-menu-trigger"),
-        page.getByTestId("call-button"),
         page.getByRole("button", { name: "Meetings" }),
         panelMore,
         panelClose,
@@ -207,7 +206,6 @@ test("the mobile chat header keeps its buttons 36px on one line", async ({ page 
   await expectIconButtons(
     [
       page.getByRole("button", { name: "Open navigation" }),
-      page.getByTestId("call-button"),
       page.getByRole("button", { name: "Meetings" }),
     ],
     centreY,

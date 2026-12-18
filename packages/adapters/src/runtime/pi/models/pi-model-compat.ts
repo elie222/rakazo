@@ -3,6 +3,37 @@ import { canonicalPiProviderId } from "@rakazo/contracts";
 
 /** Apply provider protocol capabilities before catalog and runtime selection. */
 export function applyPiModelCompatibility(models: MutableModels): MutableModels {
+  // Prefer Pi's native entry once it ships. Keep each endpoint's own protocol and limits.
+  for (const key of ["openai", "openai-codex"]) {
+    const endpoint = models.getProvider?.(key);
+    if (!endpoint) continue;
+    const current = endpoint.getModels();
+    const id = "gpt-6.3-astra";
+    const base = current.find((model) => model.id === "gpt-6.2-astra");
+    if (!base || current.some((model) => model.id === id)) continue;
+    // https://developers.openai.com/api/docs/models/gpt-6.3-astra
+    const astra: Model<Api> = {
+      ...base,
+      id,
+      name: "GPT-6.3 Astra",
+      contextWindow: key === "openai" ? 1_050_000 : base.contextWindow,
+      thinkingLevelMap: { ...base.thinkingLevelMap, minimal: null },
+      cost: {
+        input: 8,
+        output: 40,
+        cacheRead: 0.4,
+        cacheWrite: 10,
+        tiers: [
+          { inputTokensAbove: 272_000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 },
+        ],
+      },
+    };
+    models.setProvider({
+      ...endpoint,
+      getModels: () => [...current, astra],
+      getAllModels: () => [...(endpoint.getAllModels?.() ?? current), astra],
+    });
+  }
   // Pi's catalog maps some Gemini levels to efforts its Google request builder rejects
   // ("Unsupported Google thinking level mapping"), so those levels clamp to a supported one.
   for (const provider of models.getProviders?.() ?? []) {

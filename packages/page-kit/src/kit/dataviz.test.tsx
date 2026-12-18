@@ -1269,4 +1269,9 @@ describe("data display", () => {
     expect(container.textContent).toContain("Alpha 0");
     act(() => root.unmount());
   });
+
+  it("renders nothing for a snapshot SourceStamp with only a refresh callback", () => {
+    const root = mount(<SourceStamp source={{ status: "snapshot", refresh: () => {} }} />);
+    expect(root.querySelector(".rk-stamp")).toBeNull();
+  });
 });
