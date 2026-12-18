@@ -14,7 +14,20 @@ Without network access the lookup fails quietly and no notice appears.
 
 ## Upgrade
 
-A Compose deployment on a published release tag upgrades by moving that tag:
+An install made with `install-images.sh` upgrades by running the installer again from its folder. It
+keeps `.env`, replaces `docker-compose.images.yml` and starts the new images:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/install-images.sh
+bash install-images.sh
+```
+
+This follows `RAKAZO_IMAGE_TAG` in `.env`. After **Update server** or a scheduled update, that and
+`RAKAZO_COMPUTER_IMAGE_TAG` name one exact build (`sha-<full-commit>`), so the installer stays on it.
+To follow releases again, set both to `latest` first, unless the build is newer than the latest
+release: an update may already have changed the database in ways older images do not support.
+
+A production Compose deployment on a published release tag upgrades by moving that tag:
 
 ```bash
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml pull api worker web
@@ -174,22 +187,27 @@ also pull the same app tags once `RAKAZO_IMAGE_TAG` is set to a published value.
 If you deploy from your own fork, set `RAKAZO_IMAGE` and `RAKAZO_UPDATER_IMAGE` to your namespace —
 your CI cannot publish into someone else's.
 
-| Tag                   | Published on                                   | Moves?                                        |
-| --------------------- | ---------------------------------------------- | --------------------------------------------- |
-| `local`               | nothing — built locally by `up --build`        | rebuilt in place                              |
-| `local-<full-commit>` | nothing — built on the server by a fork update | never                                         |
-| `vX.Y.Z`, `vX.Y`      | release tags                                   | conventionally no / on patch releases         |
-| `latest`              | stable `vX.Y.Z` tags only (not prereleases)    | yes, to the newest stable release             |
-| `sha-<full-commit>`   | every main commit, release tag and manual run  | source-addressed; used by the updater sidecar |
-| `edge`                | pushes to main                                 | yes, to the newest main build                 |
+| Tag                   | Published on                                     | Moves?                                        |
+| --------------------- | ------------------------------------------------ | --------------------------------------------- |
+| `local`               | nothing — built locally by `up --build`          | rebuilt in place                              |
+| `local-<full-commit>` | nothing — built on the server by a fork update   | never                                         |
+| `vX.Y.Z`, `vX.Y`      | release tags                                     | conventionally no / on patch releases         |
+| `latest`              | stable `vX.Y.Z` tags only (not prereleases)      | yes, to the newest stable release             |
+| `sha-<full-commit>`   | release tags, scheduled builds and manual runs   | source-addressed; used by the updater sidecar |
+| `edge`                | scheduled/manual main builds and stable releases | yes, to the newest published snapshot         |
 
-Every publish, including `edge` from main merges, is multi-arch (`amd64` + `arm64`): each
+Ordinary main pushes build only the AMD64 cloud app when production deployment is enabled.
+They leave self-hosted tags unchanged. Scheduled builds run every two hours when `main` has
+advanced since the last `edge` image, and stable releases also advance `edge` when ahead of it.
+To publish the current main revision immediately, run the image publication workflow manually on `main`.
+
+Self-hosted builds publish both `amd64` and `arm64` for each image. Each
 architecture builds natively, on Depot when the `DEPOT_PROJECT_ID` repository variable names a
 project and on GitHub's runners otherwise, and one manifest is assembled per image. Depot builds
 publish and attest each image in the same job; native GitHub builds combine their architecture
-artifacts in a separate publication job. Main CI revisions validate independently. Publication
-locks are per image, and a superseded main build keeps its commit tag without moving `edge`.
-Image and release queues retain pending jobs so a slower older run cannot displace a newer one.
+artifacts in a separate publication job. Scheduled snapshots can update `edge` even when
+main advances during the build. Manual runs and retries only move `edge` at the current main tip,
+and stable releases advance `edge` only when ahead of it.
 Production deployment remains serialized and deploys the exact revision that passed its checks.
 Before any tag points at a new app image, CI fails the publish if it holds a `.env` file, a `.git` directory or a
 private key (`infra/compose/check-image.sh`). Until a
@@ -233,13 +251,28 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
 
 It exposes `/health`, `/state`, `/plan`, `/apply`, and `/rollback` at `http://updater:7092` with
 `RAKAZO_UPDATER_TOKEN`. Operator CLI upgrades above do not need it; the sidecar is for automated
-apply/rollback over that private HTTP API. Only deployment tooling calls it; app accounts have no update endpoint, and the application API does not receive the updater token.
+apply/rollback over that private HTTP API. On the published-images stack (`docker-compose.images.yml`),
+`install-images.sh` enables the `updater` profile by default on Linux and `api` connects to
+`http://updater:7092` automatically so [server admins](./self-host-accounts.md#server-admin-setup) get the **Update server**
+button on `/admin` (to disable it, remove `COMPOSE_PROFILES=updater` and run
+`docker compose --env-file .env -f docker-compose.images.yml rm -sf updater`). On production Compose
+(`docker-compose.prod.yml`), both the profile and `RAKAZO_UPDATER_URL=http://updater:7092` remain
+opt-in so CI-managed servers do not run the sidecar.
+
+**Update server** sends `channel: "main"` to `/plan` and `/apply`. It targets the published
+`edge` snapshot of the official `main` branch. Commits merged after that snapshot become available
+with the next scheduled, release or manual publication. Older updater sidecars still target the Git branch tip.
+[Upgrade the sidecar](#upgrade) to use published snapshots. If a required image is missing,
+the updater stops before recreating any services.
+The button accepts only the official repository. Scheduled updates and requests to the official
+repository without a channel select stable releases.
 
 The API cannot update itself — its image has no `.git`, and nothing inside the container would
 restart it — so the work happens in a separate `updater` container that outlives the recreate:
 
-- _Official repository:_ resolves the newest stable release and its source commit with
-  `git ls-remote --tags`, pins the corresponding full `sha-<commit>` image tag in `.env`, keeps the
+- _Official repository:_ reads the source revision from the `edge` app image labels for the admin
+  button or the newest stable release with `git ls-remote --tags` for the default channel.
+  It pins the corresponding full `sha-<commit>` image tag in `.env`, keeps the
   outgoing tag in `RAKAZO_IMAGE_TAG_PREVIOUS`, explicitly pulls the new image, then runs
   `up -d --wait --pull never`. No build runs on the server.
 - _Fork (Advanced):_ a fork has no published images, so the sidecar fast-forwards the checkout in
@@ -381,8 +414,8 @@ fetch("http://127.0.0.1:7092/rollback", {
 For a manual stable update using the second command, change the path to `/apply` and add
 `"content-type": "application/json"` to its headers and
 `body: JSON.stringify({repoUrl: "https://github.com/elie222/rakazo", branch: "main"})` to its
-fetch options. The official repository still selects stable releases; `main` here does not select
-a main-build image. Keep the updater profile running with an interval of `0` to use only these
+fetch options. This request omits `channel`, so it selects a stable release even with
+`branch: "main"`. Keep the updater profile running with an interval of `0` to use only these
 manual controls. Operator-initiated `/apply` does not use the scheduler's stable-source gate,
 so review release notes and database compatibility before manually moving an edge or unknown
 build to stable. Review the result's recovery advice if an update or rollback fails; neither

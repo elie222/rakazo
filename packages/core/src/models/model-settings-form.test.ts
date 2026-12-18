@@ -385,6 +385,29 @@ describe("connection-specific live capabilities", () => {
       modelThinkingLevels(customized, { ...entry, thinkingLevels: ["low", "high"] }, "live-model"),
     ).toEqual(["low", "high"]);
   });
+
+  it("uses per-model thinking levels probed from a CLI connection", () => {
+    const cli = credential({
+      provider: "antigravity-cli",
+      authKind: "cli",
+      enabledModelIds: ["gemini-4-neon", "gemini-plain"],
+      modelThinkingLevels: { "gemini-4-neon": ["low", "medium", "high", "xhigh"] },
+    });
+    expect(modelThinkingLevels(cli, undefined, "gemini-4-neon")).toEqual([
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
+    expect(modelThinkingLevels(cli, undefined, "gemini-plain")).toEqual([]);
+    expect(modelSettingsThinkingLevels(cli, undefined, "gemini-4-neon")).toEqual([
+      "off",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
+  });
 });
 
 describe("newestModelsFirst", () => {

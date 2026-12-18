@@ -254,3 +254,25 @@ export function mcpUpdateMoves(
         material.oauthClient?.authorization_server)
   );
 }
+
+/** Loads and parses an MCP server's stored credential JSON without throwing on unreadable or malformed rows. */
+export async function readMcpSecretMaterial(
+  secrets: { load(ciphertext: string, id: string): Promise<string> },
+  secret: { id: string; ciphertext: string } | null,
+): Promise<{ material: Record<string, unknown>; malformed: boolean; loadFailure?: unknown }> {
+  if (!secret) return { material: {}, malformed: false };
+  let plaintext: string;
+  try {
+    plaintext = await secrets.load(secret.ciphertext, secret.id);
+  } catch (loadFailure) {
+    return { material: {}, malformed: false, loadFailure };
+  }
+  try {
+    const value = JSON.parse(plaintext);
+    if (value && typeof value === "object" && !Array.isArray(value))
+      return { material: value as Record<string, unknown>, malformed: false };
+  } catch {
+    // Existing malformed secrets are replaced only when new credentials are supplied or the endpoint moves.
+  }
+  return { material: {}, malformed: true };
+}

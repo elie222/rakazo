@@ -30,7 +30,7 @@ export async function loadComputerInstructions(
 ) {
   const { deps } = hold;
   const { heldForTakeover } = hold.takeover;
-  const { bot } = parts.records;
+  const { bot, shellProxyInstruction } = parts.records;
   const { context } = parts.connected;
   const { computerAvailable, computerKind, computerMode, graphical, storedComputer } =
     parts.computer;
@@ -74,6 +74,7 @@ export async function loadComputerInstructions(
       : dockerToolInstruction
         ? `${baseComputerInstruction} ${dockerToolInstruction}`
         : baseComputerInstruction,
+    !sandboxKindCapabilities(computerKind).nativeShell && shellProxyInstruction,
     diskNoteInstruction(storedComputer),
   ]
     .filter(Boolean)

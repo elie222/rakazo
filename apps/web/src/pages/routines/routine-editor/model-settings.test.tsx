@@ -40,7 +40,7 @@ it("turns on running in the chat from the advanced settings", async () => {
   const draft = emptyRoutineDraftState();
   const { root, onChange } = await open(draft);
 
-  expect(inChatSwitch()?.closest("label")?.textContent).toContain("Run in the chat");
+  expect(inChatSwitch()?.closest('[data-slot="field"]')?.textContent).toContain("Run in the chat");
   await act(async () => inChatSwitch()!.click());
   expect(onChange).toHaveBeenCalledWith({ ...draft, inChat: true });
   await act(async () => root.unmount());
@@ -79,7 +79,9 @@ it("offers Use my computer only where the server offers it, and not with a run i
 
   const draft = emptyRoutineDraftState();
   const { root, onChange } = await open(draft, vi.fn(), true);
-  expect(computerSwitch()?.closest("label")?.textContent).toContain("Use my computer");
+  expect(computerSwitch()?.closest('[data-slot="field"]')?.textContent).toContain(
+    "Use my computer",
+  );
   await act(async () => computerSwitch()!.click());
   expect(onChange).toHaveBeenCalledWith({ ...draft, useComputer: true });
   await act(async () => root.unmount());

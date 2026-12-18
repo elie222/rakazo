@@ -6,7 +6,7 @@ export const PART_BYTES = 16 * 1024 * 1024;
  * Parts of one object sent at once: enough to keep a slow link busy while each part waits on its
  * round trips. An upload holds about one part more than this in memory.
  */
-export const PART_CONCURRENCY = 3;
+const PART_CONCURRENCY = 3;
 
 export interface ObjectStorageTarget {
   bucket: string;

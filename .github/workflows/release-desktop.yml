@@ -98,6 +98,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
+          check-latest: true
       - run: pnpm install --frozen-lockfile
       - name: Generate the database client for desktop compilation
         run: pnpm db:generate
@@ -277,12 +278,36 @@ jobs:
           lipo "$native/@oxc-parser/binding-darwin-arm64/parser.darwin-arm64.node" -verify_arch arm64
           # Dictation's system recognizer captures audio itself, so it needs the microphone entitlement too.
           speech="$app/Contents/Resources/speech/rakazo-speech"
-          lipo "$speech" -verify_arch x86_64 arm64
+          lipo "$speech" -verify_arch x86_64
+          lipo "$speech" -verify_arch arm64
+          lipo "$app/Contents/Resources/point/rakazo-point" -verify_arch x86_64
+          lipo "$app/Contents/Resources/point/rakazo-point" -verify_arch arm64
           entitlements="$(mktemp)"
           codesign -d --entitlements :- "$speech" > "$entitlements" 2>/dev/null
           test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.device.audio-input" "$entitlements")" = true
           rm -f "$entitlements"
           "$speech" xx < /dev/null | grep -Fq '"language-not-supported"'
+          # The Mac apps helper reads Calendar and Contacts, which each need their entitlement.
+          mac_apps="$app/Contents/Resources/mac-apps/rakazo-mac-apps"
+          lipo "$mac_apps" -verify_arch x86_64
+          lipo "$mac_apps" -verify_arch arm64
+          entitlements="$(mktemp)"
+          codesign -d --entitlements :- "$mac_apps" > "$entitlements" 2>/dev/null
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.calendars" "$entitlements")" = true
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.addressbook" "$entitlements")" = true
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.location" "$entitlements")" = true
+          rm -f "$entitlements"
+          "$mac_apps" calendar unknown < /dev/null | grep -Fq '"unsupported"'
+          "$mac_apps" reminders unknown < /dev/null | grep -Fq '"unsupported"'
+          "$mac_apps" location unknown < /dev/null | grep -Fq '"unsupported"'
+          "$mac_apps" contacts unknown < /dev/null | grep -Fq '"unsupported"'
+          # Notes and Mail are scripted through Apple events, which the hardened runtime refuses without this.
+          entitlements="$(mktemp)"
+          codesign -d --entitlements :- "$app" > "$entitlements" 2>/dev/null
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.automation.apple-events" "$entitlements")" = true
+          rm -f "$entitlements"
+          /usr/libexec/PlistBuddy -c "Print :NSAppleEventsUsageDescription" "$app/Contents/Info.plist" > /dev/null
+          "$mac_apps" messages unknown < /dev/null | grep -Fq '"unsupported"'
           ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/Rakazo" -e '
             const { createRequire } = require("node:module");
             const appRequire = createRequire(`${process.argv[1]}/Contents/Resources/app.asar/package.json`);

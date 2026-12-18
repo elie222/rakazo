@@ -93,7 +93,10 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
     $queryRaw: vi.fn(async () => []),
     space: {
       findUnique: vi.fn(async () => null),
-      findFirst: vi.fn(async () => ({ organizationId: "org-1" })),
+      findFirst: vi.fn(async () => ({
+        organizationId: "org-1",
+        organization: { allowPersonalPlugins: true, members: [{ id: "member" }] },
+      })),
     },
     user: { findUnique: vi.fn(async () => null), findMany: users },
     spaceMember: {

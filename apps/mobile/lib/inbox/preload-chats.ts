@@ -14,22 +14,28 @@ import {
   writeSavedThread,
 } from "./saved-chats";
 
-/** How many chats from the top of the inbox, in any Space, open from a saved copy on their first tap. */
-export const PRELOADED_CHATS = 20;
-
-type ChatTarget = { spaceId?: string } & (
+type ChatTarget = { spaceId?: string; revision: string } & (
   | { botId: string; groupId?: undefined }
   | { groupId: string; botId?: undefined }
 );
 
-/** Chats already saved or fetched in this session, by Space and chat; each is fetched once. */
-const handled = new Set<string>();
+// Only skip an inbox revision after fetching it this session, never just because a file exists.
+const handled = new Map<string, string>();
+let latest = 0;
 let running: Promise<void> | null = null;
 
 /** The chats the inbox lists, in every Space, in the order it shows them. */
 export function inboxChats(items: readonly InboxItem[]): ChatTarget[] {
-  const bot = ({ id, spaceId }: { id: string; spaceId?: string }) => ({ botId: id, spaceId });
-  const group = ({ id, spaceId }: { id: string; spaceId?: string }) => ({ groupId: id, spaceId });
+  type Row = {
+    id: string;
+    spaceId?: string;
+    updatedAt: string;
+    preview: string;
+    threadId?: string;
+  };
+  const revision = (row: Row) => JSON.stringify([row.threadId, row.updatedAt, row.preview]);
+  const bot = (row: Row) => ({ botId: row.id, spaceId: row.spaceId, revision: revision(row) });
+  const group = (row: Row) => ({ groupId: row.id, spaceId: row.spaceId, revision: revision(row) });
   return items.flatMap((item): ChatTarget[] => {
     if (item.type === "pinned")
       return item.chats.map((chat) => (chat.kind === "bot" ? bot(chat.bot) : group(chat.group)));
@@ -38,35 +44,42 @@ export function inboxChats(items: readonly InboxItem[]): ChatTarget[] {
   });
 }
 
-/**
- * Saves a copy of the first chats the inbox lists that have none yet, one at a time, so opening
- * one shows its messages at once instead of waiting on the network. A chat with a saved copy is
- * left alone: opening it already shows that copy while it refreshes.
- */
+/** Refresh every listed chat, one request at a time. A newer inbox supersedes queued work. */
 export function preloadChats(chats: readonly ChatTarget[]): Promise<void> {
-  const targets = chats.slice(0, PRELOADED_CHATS);
+  const passId = ++latest;
   // These chats belong to the Space selected now; a pass that starts after a switch skips them.
   const selection = selectedSpaceId();
   const pass = async () => {
+    if (passId !== latest) return;
     // The inbox changes often; a Space this session already read needs no keychain reads.
     const scope = currentSavedChatsScope() ?? (await savedChatsScope());
-    if (scope && scope.selectionId === selection) await preloadInto(scope, targets);
+    if (scope && scope.selectionId === selection) await preloadInto(scope, chats, passId);
   };
   running = (running ?? Promise.resolve()).then(pass, pass);
   return running;
 }
 
-async function preloadInto(scope: SavedChatsScope, targets: readonly ChatTarget[]) {
+async function preloadInto(scope: SavedChatsScope, targets: readonly ChatTarget[], passId: number) {
+  let refusal: unknown;
+  // New activity in a warm chat should not wait behind the rest of a cold inbox.
+  const keyOf = (chat: ChatTarget) =>
+    JSON.stringify([scope.namespace, chat.spaceId ?? scope.spaceId, savedChatTarget(chat)]);
+  const changed: ChatTarget[] = [];
+  const cold: ChatTarget[] = [];
   for (const chat of targets) {
+    const revision = handled.get(keyOf(chat));
+    if (revision === undefined) cold.push(chat);
+    else if (revision !== chat.revision) changed.push(chat);
+  }
+  for (const chat of [...changed, ...cold]) {
     // After a Space switch these chats belong to another Space; the new one gets its own pass.
-    if (!isVerifiedScopeCurrent(scope)) return;
+    if (passId !== latest || !isVerifiedScopeCurrent(scope)) return;
     // A copy saved under the chat's own Space is the one opening it there reads.
     const chatScope = { ...scope, spaceId: chat.spaceId ?? scope.spaceId };
     const target = savedChatTarget(chat);
-    const key = JSON.stringify([scope.namespace, chatScope.spaceId, target]);
-    if (handled.has(key)) continue;
-    handled.add(key);
-    if (readSavedThread(chatScope, target)) continue;
+    const key = keyOf(chat);
+    if (handled.get(key) === chat.revision) continue;
+    const before = readSavedThread(chatScope, target);
     let cleared = false;
     const stopWatching = onConversationCleared((botId) => {
       if (botId === chat.botId) cleared = true;
@@ -79,17 +92,32 @@ async function preloadInto(scope: SavedChatsScope, targets: readonly ChatTarget[
         chat.groupId ? { groupId: chat.groupId } : { botId: chat.botId! },
       );
     } catch (error) {
-      // A refusal is the server's answer: reported once and not asked again this launch.
-      if (!isRetryableError(error)) throw error;
-      // Offline or busy: the chat loads as usual when opened, and a later pass asks again.
-      handled.delete(key);
-      return;
+      if (isRetryableError(error)) break;
+      // A denied chat must not prevent the rest of the inbox from warming.
+      handled.set(key, chat.revision);
+      refusal ??= error;
+      continue;
     } finally {
       stopWatching();
     }
-    // A chat cleared meanwhile, or opened meanwhile (its screen saved a fresher copy), keeps
-    // what it has.
-    if (!cleared && !readSavedThread(chatScope, target))
-      writeSavedThread(chatScope, target, snapshot);
+    if (!isVerifiedScopeCurrent(scope)) return;
+    if (cleared) continue;
+    // Don't overwrite a foreground save or roll back a newer event watermark.
+    const current = readSavedThread(chatScope, target);
+    if (
+      Boolean(current) !== Boolean(before) ||
+      current?.threadId !== before?.threadId ||
+      current?.cursor !== before?.cursor
+    )
+      continue;
+    if (
+      current &&
+      current.threadId === snapshot.threadId &&
+      (current.cursor ?? -1) > (snapshot.cursor ?? -1)
+    )
+      continue;
+    writeSavedThread(chatScope, target, snapshot);
+    handled.set(key, chat.revision);
   }
+  if (refusal) throw refusal;
 }

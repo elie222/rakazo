@@ -4,14 +4,18 @@ import { describe, expect, it, vi } from "vitest";
 import { installPageBrowserCommand } from "../../../browser/page-browser-install.js";
 import type { RemoteDesktopSdk } from "../../../computers/sandbox/remote-desktop-sandbox.js";
 import { RemoteDesktopSandboxProvider } from "../../../computers/sandbox/remote-desktop-sandbox.js";
-import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
+import {
+  isSandboxGoneError,
+  SandboxPausedError,
+} from "../../../computers/sandbox/sandbox-errors.js";
 import {
   assertSandboxWorkspaceContract,
   MachineRecords,
   settleMachineCleanup,
 } from "../../../computers/sandbox/sandbox-test-support.js";
 import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
-import { INSTABOX_COMPUTER_TEMPLATE } from "./instabox-sandbox.js";
+import type { InstaboxApi } from "./instabox-sandbox.js";
+import { INSTABOX_COMPUTER_TEMPLATE, instaboxSdk } from "./instabox-sandbox.js";
 import { emulatedInstabox, InstaboxEmulator } from "./instabox-sandbox.test-support.js";
 
 const ctx = {
@@ -49,6 +53,24 @@ async function run(
 }
 
 describe("instabox computer backend", () => {
+  it("retries instaboxSdk lazy loading after a transient load failure", async () => {
+    let attempts = 0;
+    const sdk = instaboxSdk("fake-key", undefined, async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("sdk load failed");
+      return {
+        connect: vi.fn(async () => ({
+          sandboxId: "box-1",
+          getInfo: vi.fn(async () => ({ state: "running" })),
+        })),
+      } as unknown as InstaboxApi;
+    });
+    const options = { apiKey: "fake-key", signal: new AbortController().signal };
+    await expect(sdk.isRunning!("box-1", options)).rejects.toThrow("sdk load failed");
+    await expect(sdk.isRunning!("box-1", options)).resolves.toBe(true);
+    expect(attempts).toBe(2);
+  });
+
   it("starts a desktop computer with its home linked and its gateway published", async () => {
     const { emulator, provider, computer } = await started();
     expect(provider.describe()).toMatchObject({
@@ -102,6 +124,22 @@ describe("instabox computer backend", () => {
     expect(emulator.computers.has(computer.id)).toBe(false);
     await expect(provider.destroy(computer, ctx)).resolves.toBeUndefined();
     await expect(provider.stop(computer, ctx)).resolves.toBeUndefined();
+  });
+
+  it("keeps an idle-paused disk until an explicit start resumes it", async () => {
+    const { emulator, computer } = await started();
+    emulator.computers.get(computer.id)!.state = "suspended";
+    const elsewhere = emulatedInstabox(emulator).provider();
+    await expect(elsewhere.connectScreen(computer, { view: "stream" }, ctx)).rejects.toBeInstanceOf(
+      SandboxPausedError,
+    );
+    expect(await elsewhere.isStopped(computer, ctx)).toBe(true);
+    const resumed = await elsewhere.provision(
+      { ...request, providerRef: computer.id, providerKind: "instabox" },
+      ctx,
+    );
+    expect(resumed).toMatchObject({ id: computer.id, fresh: false });
+    expect(await elsewhere.isStopped(computer, ctx)).toBe(false);
   });
 
   it("replaces a deleted computer, but not one missing a file", async () => {

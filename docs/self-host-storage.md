@@ -183,8 +183,16 @@ objects within the hour, along with any revision an interrupted save left behind
 **The cache.** `DATA_DIR/homes` holds a copy of homes in use. A copy whose revision matches the
 bucket is downloaded again whenever it is missing, so you can remove it. Docker computers work
 directly in their copy until their next save, so only remove the copy of a Docker computer that
-is stopped. Remote computers save straight from their files to the bucket; the worker removes
-their copies after an hour unread. Homes never saved to the bucket keep their only copy.
+is stopped. Remote computers save straight from their files to the bucket. Each API and worker
+cleans its local cache at startup and every ten minutes. The idle cutoff is an hour, or fifteen
+minutes when less than 25% of the disk is free. Homes never saved to the bucket keep their only copy.
+
+If a remote checkpoint wins a race with an import, the server keeps the conflicting import in
+version history before opening the checkpoint or clearing the idle copy. If saving fails, cleanup
+leaves the edit in place for a later attempt. If the rejected import is too large to save,
+the server sets its local copy aside in `DATA_DIR/homes/.recovery-*/<home key>` instead.
+An operator can recover files there until the next cleanup after the same idle cutoff.
+Import staging lives beside the homes so that scratch storage can use a separate volume.
 
 **Saving large homes.** A save streams files through `DATA_DIR/staging` on the data volume,
 so memory use does not grow with file or home size. A computer with more than 5 GiB (the
@@ -304,6 +312,25 @@ when they next open the app. Remove the archived token files after verifying the
 Restart API and worker processes after both commands finish. A schema-only rollback remains
 compatible with the previous release, but the old code does not read database registrations
 or object-backed artifacts.
+
+## Remote home disks
+
+Set `REMOTE_DISK_PROVIDER=archil` and `REMOTE_DISK_API_KEY` on the API and worker to back each bot computer's home with an Archil POSIX disk. Leave `REMOTE_DISK_PROVIDER` unset or `none` to keep local or object storage homes.
+
+```env
+REMOTE_DISK_PROVIDER=archil
+REMOTE_DISK_API_KEY=replace-me
+# Optional: defaults to aws-us-east-1.
+REMOTE_DISK_REGION=aws-us-east-1
+# Optional: unique prefix when multiple deployments share one remote-disk account.
+REMOTE_DISK_PREFIX=rakazo
+```
+
+On FUSE-capable Linux VM providers (`boat`, `daytona`, `e2b`, `novita`, `boxd`, `instabox`, `createos`), Rakazo mounts the computer's disk directly at the workspace root during startup using a per-session disk-scoped mount token, skips tar export and import on start and checkpoint, flushes and unmounts cleanly (`archil unmount`) before stopping, and revokes the session token. The `archil` CLI must be pre-installed in the sandbox image or template for in-guest mounts (images without `/dev/fuse` or `archil` fall back automatically to the direct object API); Rakazo never executes an unpinned remote installer at runtime. Switching a computer between supported providers or recovering a failed VM attaches the same disk without copying workspace archives.
+
+Non-FUSE providers (such as `docker`, `railway`, and `digitalocean`) and stopped-computer file reads access the same disk through its direct object API. Existing computers with a saved local or object-storage home copy their files into the new disk once when it is first attached; if a computer is already running with unsaved local files when remote disks are enabled, Rakazo waits until its next checkpoint to populate the disk instead of shadowing live work. Set `HOME_STORAGE=local` to keep homes on local disk even when `REMOTE_DISK_PROVIDER` is configured. Disabling `REMOTE_DISK_PROVIDER` does not copy files back from remote disks automatically; export or migrate homes before switching back.
+
+**Encryption.** Unlike object-storage home archives, files written through a live FUSE mount are stored as readable POSIX files on the remote disk (protected by the disk provider's transport and at-rest encryption, not Rakazo's `ENCRYPTION_KEY`). Only the API and worker hold `REMOTE_DISK_API_KEY`; sandboxes receive only a single-disk mount token revoked on stop. Custom `REMOTE_DISK_ENDPOINT` and `REMOTE_DISK_OBJECT_ENDPOINT` values require `https://` (`http://` is accepted only for loopback addresses).
 
 ## Upload size
 

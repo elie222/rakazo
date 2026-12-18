@@ -96,21 +96,50 @@ jobs:
           path: apps/desktop/e2e/screenshots
           if-no-files-found: ignore
 
-  # A deploy needs these jobs, so like Postgres journeys they check their own changed areas to reach
-  # their main locks in push order. Pull requests typecheck and test only the packages their files
+  # Pull requests typecheck and test only the packages their files
   # touch and the packages that depend on them, unless a change sits outside the package graph;
   # main always runs everything.
   static-checks:
     name: Lint and typecheck
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 25
-    concurrency:
-      group: ci-checks-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
           fetch-depth: 2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Fetch default branch policy for other targets
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$TARGET_BRANCH" == "$DEFAULT_BRANCH" ]]; then exit 0; fi
+          git -c credential.helper='!gh auth git-credential' fetch --no-tags --depth=1 origin "refs/heads/$DEFAULT_BRANCH"
+          revision=$(git rev-parse FETCH_HEAD)
+          echo "SIZE_POLICY_SHA=$revision" >> "$GITHUB_ENV"
+      - name: Check source sizes against the merge base
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          export BASE_SHA
+          BASE_SHA=$(git rev-parse HEAD^1)
+          policy=$(mktemp -d "$RUNNER_TEMP/size-policy-XXXXXX")
+          revision=${SIZE_POLICY_SHA:-$BASE_SHA}
+          # Bootstrap only against the exact pre-size checker that this change replaces.
+          checker=$(git rev-parse "$revision:scripts/checks/pr-metadata.mjs")
+          if [[ "$checker" == 3f618945d90b97e0dbf438b50872441b5d94b25d ]]; then
+            revision=HEAD
+          fi
+          git archive "$revision" scripts/checks | tar -x -C "$policy"
+          node "$policy/scripts/checks/pr-metadata.mjs" --size-only
       - id: areas
         if: github.event_name == 'pull_request'
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
@@ -164,6 +193,9 @@ jobs:
       - name: Mobile OTA base selection tests
         if: steps.areas.outputs.all_packages != 'false'
         run: python3 .github/scripts/ota-base.test.py
+      - name: Desktop Point and Ask Linux helper tests
+        if: steps.areas.outputs.all_packages != 'false'
+        run: python3 apps/desktop/native/point/point-linux.test.py
       - name: App Store review submission tests
         if: steps.areas.outputs.all_packages != 'false'
         run: node --test .github/scripts/app-store-review.test.mjs
@@ -182,8 +214,6 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     timeout-minutes: 20
-    concurrency:
-      group: ci-unit-${{ matrix.shard }}-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -247,8 +277,6 @@ jobs:
     name: Unit tests (processes)
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
-    concurrency:
-      group: ci-unit-processes-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -301,9 +329,7 @@ jobs:
           test "${{ needs.unit-tests-shard.result }}" = success &&
           test "${{ needs.unit-tests-processes.result }}" = success
 
-  # Main only: pull requests skip these, and every push to main runs them before the deploy, which
-  # needs this job. It needs nothing itself, so on main it reaches its lock in push order and an
-  # older revision cannot replace a newer waiting one.
+  # Main runs Postgres journeys before deployment.
   test-integration-shard:
     name: Postgres journeys (${{ matrix.shard }}/4)
     if: github.event_name != 'pull_request'
@@ -312,8 +338,6 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-    concurrency:
-      group: ci-postgres-${{ matrix.shard }}-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

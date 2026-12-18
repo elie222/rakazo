@@ -5,6 +5,7 @@ import {
   Field,
   FieldGroup,
   FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
   SectionHeading,
@@ -15,6 +16,7 @@ import { useId, useState } from "react";
 import { Notice } from "../../components/Notice";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
+import { ModelApiKeyAdvice } from "./ModelApiKeyAdvice";
 
 type Draft = { provider: string; modelId: string; apiKey: string };
 
@@ -120,6 +122,7 @@ export function DeploymentModelSettings() {
                   </FieldLabel>
                   <Input
                     id={keyId}
+                    aria-describedby={`${keyId}-advice`}
                     type="password"
                     autoComplete="off"
                     spellCheck={false}
@@ -127,6 +130,10 @@ export function DeploymentModelSettings() {
                     placeholder={keySaved ? t`Saved` : undefined}
                     required={!keySaved}
                     onChange={(event) => set({ apiKey: event.target.value })}
+                  />
+                  <ModelApiKeyAdvice
+                    id={`${keyId}-advice`}
+                    show={!keySaved || Boolean(draft.apiKey.trim())}
                   />
                 </Field>
                 <Field>
@@ -148,11 +155,11 @@ export function DeploymentModelSettings() {
             ) : null}
           </FieldGroup>
         </fieldset>
-        <div className="flex items-center gap-3">
+        <FormActions>
           <Button type="submit" size="sm" disabled={save.pending || (!edited && !setAside)}>
             <Trans>Save</Trans>
           </Button>
-        </div>
+        </FormActions>
       </form>
     </section>
   );

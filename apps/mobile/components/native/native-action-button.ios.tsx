@@ -5,6 +5,7 @@ import {
   accessibilityLabel as accessibilityName,
   accessibilityRemoveTraits,
   buttonStyle,
+  contentShape,
   controlSize,
   disabled as disable,
   font,
@@ -13,6 +14,7 @@ import {
   labelStyle,
   padding,
   progressViewStyle,
+  shapes,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { StyleSheet, View } from "react-native";
@@ -48,8 +50,15 @@ export function NativeActionButton({
   const role = prominence === "destructive" ? "destructive" : "default";
   // The prominent styles draw a white label, which disappears on the light dark-mode primary.
   const filled = !inactive && effectiveProminence === "primary";
-  const ownLabel = stretches || filled || variant !== undefined;
-  const measuredWidth = StyleSheet.flatten(style)?.width;
+  const flatStyle = StyleSheet.flatten(style);
+  const measuredWidth = flatStyle?.width;
+  const minWidth = typeof flatStyle?.minWidth === "number" ? flatStyle.minWidth : undefined;
+  const minHeight = typeof flatStyle?.minHeight === "number" ? flatStyle.minHeight : undefined;
+  // Intrinsic Host containers align smaller SwiftUI children to the top-left when Yoga enforces a
+  // larger minWidth/minHeight (e.g. a 44pt icon button). Mirror the min size into SwiftUI so the
+  // icon centers and the full area is tappable.
+  const hasMinSize = !stretches && (minWidth !== undefined || minHeight !== undefined);
+  const ownLabel = stretches || filled || variant !== undefined || hasMinSize;
   const labelModifiers = variant
     ? [
         font({ textStyle: "callout", weight: "medium" }),
@@ -67,6 +76,15 @@ export function NativeActionButton({
       ]
     : [
         ...(stretches ? [frame({ maxWidth: Infinity, ...(small ? { minHeight: 16 } : {}) })] : []),
+        ...(hasMinSize
+          ? [
+              frame({
+                ...(minWidth !== undefined ? { minWidth } : {}),
+                ...(minHeight !== undefined ? { minHeight } : {}),
+              }),
+              contentShape(shapes.rectangle()),
+            ]
+          : []),
         ...(filled ? [foregroundStyle(tokens.primaryForeground)] : []),
       ];
   // Destructive buttons use the prominent style, which fills with the tint under a white

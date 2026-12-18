@@ -1,5 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { modelImageLimitError } from "@rakazo/core";
+import type { ContextSelectionOptions } from "./context-selection.js";
+import { shortenToolResultText } from "./context-selection.js";
 import {
   SCREENSHOT_REMOVED_NOTE,
   STALE_PAGE_STATE_NOTE,
@@ -86,10 +88,7 @@ export function pruneComputerScreenshotContext(
   const imageLimit = normalizedImageLimit(maxImagesPerPrompt);
   let remaining = DEFAULT_COMPUTER_SCREENSHOTS_TO_KEEP;
   if (imageLimit !== undefined) {
-    const userImages = messages.reduce(
-      (count, message) => (isToolImageMessage(message) ? count : count + imagePartCount(message)),
-      0,
-    );
+    const userImages = userImageCount(messages);
     if (userImages > imageLimit) {
       throw new ModelImageLimitError(modelImageLimitError(imageLimit));
     }
@@ -145,6 +144,27 @@ export function imagePartCount(message: Message): number {
     .length;
 }
 
+export function unreadToolResults(messages: Message[]): ToolResultMessage[] {
+  const latestReply = messages.findLastIndex((message) => message.role === "assistant");
+  return messages.slice(latestReply + 1).filter((message) => message.role === "toolResult");
+}
+
+function userImageCount(messages: Message[]): number {
+  return messages.reduce(
+    (count, message) => (message.role === "toolResult" ? count : count + imagePartCount(message)),
+    0,
+  );
+}
+
+/** Keep the unread tool images the ordinary rebuild would retain in addition to user images. */
+export function requiredRebuildImageCount(messages: Message[]): number {
+  const unreadImages = unreadToolResults(pruneStalePageStateContext(messages)).reduce(
+    (count, message) => count + imagePartCount(message),
+    0,
+  );
+  return userImageCount(messages) + Math.min(unreadImages, DEFAULT_COMPUTER_SCREENSHOTS_TO_KEEP);
+}
+
 function isToolImageMessage(message: Message | undefined): message is ToolResultMessage {
   return message?.role === "toolResult" && message.content.some((part) => part.type === "image");
 }
@@ -157,4 +177,38 @@ function isComputerScreenshot(message: ToolResultMessage): boolean {
       "frameId" in details &&
       typeof (details as { frameId?: unknown }).frameId === "string",
   );
+}
+
+export function messageText(message: Message): string {
+  if (typeof message.content === "string") return message.content;
+  return message.content
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
+}
+
+export function shortenResult(
+  message: ToolResultMessage,
+  recoveryNotice: ContextSelectionOptions["toolResultRecoveryNotice"],
+): Message {
+  const source = messageText(message);
+  if (source.length <= 1024) return message;
+  // The model read this result on an earlier step, so mark it as shortened after use.
+  const shortened = shortenToolResultText(
+    source,
+    1024,
+    { name: message.toolName },
+    {
+      afterUse: true,
+      recoveryNotice: recoveryNotice?.(message.toolCallId, source),
+    },
+  );
+  if (shortened.length >= source.length) return message;
+  return {
+    ...message,
+    content: [
+      { type: "text" as const, text: shortened },
+      ...message.content.filter((part) => part.type === "image"),
+    ],
+  };
 }

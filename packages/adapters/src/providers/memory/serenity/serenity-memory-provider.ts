@@ -9,6 +9,7 @@ import type {
   SemanticMemoryResult,
   SemanticMemorySaveRequest,
 } from "@rakazo/adapter-kit";
+import { MAX_RECALLED_MEMORY_CHARS } from "../../../memory/recalled-memory.js";
 import { egressRefused } from "../../../network/network-address.js";
 import type { SerenityConnectionConfig, SerenityNetworkDependencies } from "./serenity-client.js";
 import {
@@ -216,7 +217,10 @@ function terms(text: string): Set<string> {
  */
 function rankByQuery(query: string, candidates: SemanticMemoryResult[]): SemanticMemoryResult[] {
   const queryTerms = terms(query);
-  const factTerms = candidates.map((candidate) => terms(candidate.memory));
+  // Ranked on the part a run is shown, so an oversized fact costs no more than a shown one.
+  const factTerms = candidates.map((candidate) =>
+    terms(candidate.memory.slice(0, MAX_RECALLED_MEMORY_CHARS)),
+  );
   const documentFrequency = new Map<string, number>();
   for (const words of factTerms) {
     for (const word of words) documentFrequency.set(word, (documentFrequency.get(word) ?? 0) + 1);

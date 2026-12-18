@@ -1,11 +1,11 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
 import {
-  ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
   isApprovalAskBlock,
   isConversationalRun,
+  QUEUE_HOLDING_RUN_STATUSES,
   STOPPED_HELPER_RESULT,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
@@ -31,10 +31,7 @@ import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { fleetPrepareDeps } from "../runs/turn/run-model.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
-import {
-  helperResultText,
-  MAX_PARALLEL_SUBAGENTS,
-} from "../runtime/pi/tools/pi-runtime-subagent.js";
+import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-runtime-subagent.js";
 import {
   backgroundHelperLimitNote,
   HELPER_MODEL_DECLINED,
@@ -45,6 +42,11 @@ import {
 } from "./background-helpers.prompt.js";
 
 const RESULT_LIMIT = 12_000;
+/**
+ * A helper works unattended through one long turn, so nothing else bounds it: no person ends it,
+ * and a model with a large window would carry every tool result whole until that window fills.
+ */
+export const HELPER_RUN_LIMITS = { contextBudgetTokens: 128_000, wrapUpAfterToolCalls: 60 };
 
 // Stop only settles a card, so it brings no job queue.
 type HelperDeps = Pick<ExecutorDeps, "prisma"> & {
@@ -56,6 +58,12 @@ type HelperBlock = Extract<MessageBlock, { kind: "subagent" }>;
 /** Delegation has one behavior in every conversation, without recursive result chains. */
 export function backgroundHelpersAllowed(turn: { trigger: string }): boolean {
   return turn.trigger !== HELPER_RESULT_TRIGGER && isConversationalRun(turn.trigger);
+}
+
+/** A run that cannot start helpers is not offered them, and only one that talks can stop them. */
+export function helperToolAllowed(tool: string, trigger: string): boolean {
+  if (tool === "run_subagent") return backgroundHelpersAllowed({ trigger });
+  return tool !== "stop_subagent" || isConversationalRun(trigger);
 }
 
 /** A catalog provider id, including the stored Azure alias. Display labels are not ids. */
@@ -129,7 +137,12 @@ export async function startBackgroundHelper(
     modelId = resolved.model;
   }
   const clientNonce = `background-helper:${input.effectKey}`;
-  const started = { ok: true as const, name: input.name, note: startedNote(input.name) };
+  const started = (id: string | null) => ({
+    ok: true as const,
+    ...(id ? { id } : {}),
+    name: input.name,
+    note: startedNote(input.name),
+  });
   const card: HelperBlock = {
     kind: "subagent",
     agentId: input.executionId,
@@ -143,20 +156,22 @@ export async function startBackgroundHelper(
     if (thread.groupId)
       await tx.$queryRaw`SELECT id FROM chat_groups WHERE id = ${thread.groupId} FOR NO KEY UPDATE`;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
-    // The cap belongs to the bot, including starts in different conversations.
+    // The cap belongs to the bot, including starts in different conversations. A helper waiting
+    // on a question does no work and may wait for days, so it takes no place.
     await tx.$queryRaw`SELECT id FROM bots WHERE id = ${bot.id} FOR UPDATE`;
-    if (
-      await tx.run.findFirst({ where: { spaceId: run.spaceId, clientNonce }, select: { id: true } })
-    )
-      return null;
+    const earlier = await tx.run.findFirst({
+      where: { spaceId: run.spaceId, clientNonce },
+      select: { sourceMessageId: true },
+    });
+    if (earlier) return { cardId: earlier.sourceMessageId, helperRunId: undefined };
     const running = await tx.run.count({
       where: {
         botId: bot.id,
         trigger: BACKGROUND_HELPER_TRIGGER,
-        status: { in: [...ACTIVE_RUN_STATUSES] },
+        status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
       },
     });
-    if (running >= MAX_PARALLEL_SUBAGENTS) return "full" as const;
+    if (running >= maxParallelSubagents()) return "full" as const;
     // Only this turn's live worker may start one, but the card is not part of the turn: a turn
     // ending settles its own helper cards as stopped, while this helper keeps working.
     await assertRunCanWriteHistory(tx, runId, { lease: runLeaseFor(deps, runId) });
@@ -219,12 +234,12 @@ export async function startBackgroundHelper(
       runId,
       sourceMessageId: run.sourceMessageId,
     });
-    const attachments = sources.flatMap((source) =>
-      storedMessageBlocks(source).filter(
+    // One message per source message, as they came, so the helper reads the newest one's pictures.
+    for (const source of sources) {
+      const attachments = storedMessageBlocks(source).filter(
         (block) => block.kind === "file" || block.kind === "image",
-      ),
-    );
-    if (attachments.length) {
+      );
+      if (!attachments.length) continue;
       const input = await createThreadMessageInTransaction(tx, {
         threadId: helperThread.id,
         role: "user",
@@ -243,17 +258,18 @@ export async function startBackgroundHelper(
         payload: { messageId: input.id, role: "user", blocks: attachments },
       });
     }
-    return { eventSeq: event.seq, helperRunId: helperRun.id };
+    return { cardId: message.id, eventSeq: event.seq, helperRunId: helperRun.id };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (committed === "full") {
     return {
-      error: backgroundHelperLimitNote(MAX_PARALLEL_SUBAGENTS),
+      error: backgroundHelperLimitNote(maxParallelSubagents()),
     };
   }
-  if (!committed) return started;
-  await deps.events.notify(thread.id, committed.eventSeq);
-  await wakeRun(deps.jobs, committed.helperRunId);
-  return started;
+  if (committed.helperRunId) {
+    await deps.events.notify(thread.id, committed.eventSeq);
+    await wakeRun(deps.jobs, committed.helperRunId);
+  }
+  return started(committed.cardId);
 }
 
 /**

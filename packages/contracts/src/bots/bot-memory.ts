@@ -56,7 +56,7 @@ export function omittedMemoryKilobytes(budget: MemoryPromptBudget): number {
 
 /** Every bot and Space keeps its MEMORY.md index; other memory documents can be deleted. */
 export const MEMORY_INDEX_PATH = "MEMORY.md";
-/** Where memory entries go once their end date passes; people read it, bots never see it. */
+/** Where memory entries go once their end date passes; kept out of the prompt and read via read_memory_archive. */
 export const MEMORY_ARCHIVE_PATH = "ARCHIVE.md";
 export function isDeletableMemoryDocument(path: string): boolean {
   return path !== MEMORY_INDEX_PATH;

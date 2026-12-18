@@ -41,6 +41,7 @@ export function ArchivedChats({
     avatar: ReactNode,
     restore: () => Promise<unknown>,
     remove: () => void,
+    canManage = true,
   ) => {
     const onRestore = async () => {
       try {
@@ -62,26 +63,30 @@ export function ArchivedChats({
           <span className="min-w-0 flex-1 truncate text-body text-foreground/75" dir="auto">
             {name}
           </span>
-          <Button
-            variant="ghost"
-            size="xs"
-            className="sr-only focus-visible:not-sr-only group-hover/shelf:not-sr-only"
-            aria-label={t`Restore ${name}`}
-            onClick={onRestore}
-          >
-            <Trans>Restore</Trans>
-          </Button>
+          {canManage ? (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="sr-only focus-visible:not-sr-only group-hover/shelf:not-sr-only"
+              aria-label={t`Restore ${name}`}
+              onClick={onRestore}
+            >
+              <Trans>Restore</Trans>
+            </Button>
+          ) : null}
         </ContextMenuTrigger>
-        <ContextMenuContent aria-label={t`Actions for ${name}`} className="w-[180px]">
-          <ContextMenuItem onClick={onRestore}>
-            <ArchiveRestore />
-            <Trans>Restore</Trans>
-          </ContextMenuItem>
-          <ContextMenuItem variant="destructive" onClick={remove}>
-            <Trash2 />
-            <Trans>Delete</Trans>
-          </ContextMenuItem>
-        </ContextMenuContent>
+        {canManage ? (
+          <ContextMenuContent aria-label={t`Actions for ${name}`} className="w-[180px]">
+            <ContextMenuItem onClick={onRestore}>
+              <ArchiveRestore />
+              <Trans>Restore</Trans>
+            </ContextMenuItem>
+            <ContextMenuItem variant="destructive" onClick={remove}>
+              <Trash2 />
+              <Trans>Delete</Trans>
+            </ContextMenuItem>
+          </ContextMenuContent>
+        ) : null}
       </ContextMenu>
     );
   };
@@ -103,6 +108,7 @@ export function ArchivedChats({
           />,
           () => rpc.bots.restore({ botId: bot.id }),
           () => setDeleteTarget(bot),
+          bot.canManageAccess ?? true,
         ),
       )}
       {archivedGroups.map((group) =>

@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type { AiRecipient, SettingsScope } from "@rakazo/contracts";
 import { ensureAiDataConsent } from "@rakazo/core";
 import { createSpaceRpc } from "../query/rpc";
@@ -39,7 +38,7 @@ export function promptDataConsent(
   signal?: AbortSignal,
 ): Promise<boolean> {
   signal?.throwIfAborted();
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const cancel = () => request.finish(false);
     const request: VoiceConsentRequest = {
       recipient,
@@ -48,7 +47,8 @@ export function promptDataConsent(
         if (!requests.includes(request)) return;
         requests = requests.filter((item) => item !== request);
         signal?.removeEventListener("abort", cancel);
-        resolve(allowed);
+        if (signal?.aborted) reject(signal.reason);
+        else resolve(allowed);
         emit();
       },
     };
@@ -63,29 +63,35 @@ export async function ensureVoiceConsent(
   spaceId: string | null,
   scope?: SettingsScope,
   signal?: AbortSignal,
+  expectedUserId?: string,
+  liveVoice = false,
 ) {
   signal?.throwIfAborted();
-  const key = JSON.stringify([spaceId, scope]);
+  const key = JSON.stringify([spaceId, scope, expectedUserId, liveVoice]);
   if ((allowedUntil.get(key) ?? 0) > Date.now()) return;
   const generation = consentGeneration;
-  const client = createSpaceRpc(spaceId);
+  const client = createSpaceRpc(spaceId, expectedUserId);
   await ensureAiDataConsent({
     uses: ["voice"],
     status: () =>
       client.aiConsent.status(
-        { uses: ["voice"], ...(scope ? { settingsScope: scope } : {}) },
+        {
+          uses: ["voice"],
+          ...(liveVoice ? { liveVoice } : {}),
+          ...(scope ? { settingsScope: scope } : {}),
+        },
         { signal },
       ),
-    prompt: async (recipient, privacyUrl) => {
-      if (!(await promptDataConsent(recipient, privacyUrl, signal)))
-        throw new Error(t`Voice data sharing was not allowed.`);
-      return true;
-    },
+    prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
     allow: (input) => {
       signal?.throwIfAborted();
       return client.aiConsent.allow({ ...input, ...(scope ? { settingsScope: scope } : {}) });
     },
-    coalesceKey: JSON.stringify([spaceId, scope, signal ? ++requestSerial : null]),
+    decline: (input) => {
+      signal?.throwIfAborted();
+      return client.aiConsent.decline(input, { signal });
+    },
+    coalesceKey: JSON.stringify([key, signal ? ++requestSerial : null]),
   });
   signal?.throwIfAborted();
   if (generation === consentGeneration) allowedUntil.set(key, Date.now() + CONSENT_CACHE_MS);
