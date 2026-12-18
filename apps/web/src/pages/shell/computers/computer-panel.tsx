@@ -95,7 +95,10 @@ function ComputerPreview({
   onComputerRestarted,
 }: Omit<ComputerPanelProps, "cleaningUpDisk" | "onCleanUpDisk" | "onDismissDiskWarning">) {
   const showRestartMenu =
-    Boolean(onComputerRestarted) && computer?.state === "running" && !computerOpen;
+    Boolean(onComputerRestarted) &&
+    !computerScreenError &&
+    computer?.state === "running" &&
+    !computerOpen;
   // A clickable preview invites a boot that costs money, so an idle computer only wakes from its button.
   const idle =
     !computerOpen &&

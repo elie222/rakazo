@@ -506,7 +506,7 @@ export function useComputerControls({
       ? computerError
       : (frameError ??
         (screenFailure
-          ? t`Could not connect to the computer screen`
+          ? t`Screen not connected`
           : !booting && computer?.state === "error"
             ? t`Computer failed to boot`
             : null));
@@ -541,68 +541,68 @@ export function useComputerControls({
   };
   const computerScreenError = computerFailure ? (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 text-center text-body">
-      {screenFailure ? (
-        <p>
-          <Trans>Screen not connected</Trans>
-        </p>
-      ) : null}
-      <p className="text-destructive">{computerFailure}</p>
-      {allowanceUsed ? (
-        <Button variant="outline" size="sm" onClick={onUpgrade}>
-          <Trans>Upgrade</Trans>
-        </Button>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            if (!computerBot) return;
-            setScreenLoadError(null);
-            setScreenUrlLoadedBotId(null);
-            // An explicit retry clears any error and starts the screen's reconnects over;
-            // background screen reads clear only their own error.
-            screenAwaitsRetry.current = false;
-            resetScreenReconnect();
-            // A paused guest with a mounted disk can still report running without a screen.
-            if (computer?.state === "running" && screenUrl) {
-              setComputerError(null);
-              setComputerErrorFromScreen(false);
-              void refreshComputerScreen(computerBot.id);
-            } else
-              void bootComputer({
-                botId: computerBot.id,
-                takeControl: false,
-                force: true,
-              }).catch(() => undefined);
-          }}
-        >
-          {computer?.state === "running" ? (
-            <Trans>Reconnect</Trans>
-          ) : (
-            <Trans>Restart computer</Trans>
-          )}
-        </Button>
-      )}
-      {computerBot &&
-      // A screen that will not load on a running computer offers Recover, never a Reset that
-      // wipes unsaved work; a failed computer offers whichever repair it has.
-      ((screenFailure && computer?.state === "running" && computer.canUpdate) ||
-        (computer?.state === "error" && !allowanceUsed)) ? (
-        <ComputerMaintenanceActions
-          botId={computerBot.id}
-          computer={computer}
-          onChanged={async () => {
-            await refreshComputerFor(computerBot.id);
-          }}
-        />
-      ) : null}
-      {computerBot && computer && !allowanceUsed ? (
-        <ComputerRestartButton
-          botId={computerBot.id}
-          computer={computer}
-          onChanged={afterComputerRestart}
-        />
-      ) : null}
+      <p className={screenFailure ? "text-muted-foreground" : "text-destructive"}>
+        {computerFailure}
+      </p>
+      <div className="flex items-center gap-1">
+        {allowanceUsed ? (
+          <Button variant="outline" size="sm" onClick={onUpgrade}>
+            <Trans>Upgrade</Trans>
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (!computerBot) return;
+              setScreenLoadError(null);
+              setScreenUrlLoadedBotId(null);
+              // An explicit retry clears any error and starts the screen's reconnects over;
+              // background screen reads clear only their own error.
+              screenAwaitsRetry.current = false;
+              resetScreenReconnect();
+              // A paused guest with a mounted disk can still report running without a screen.
+              if (computer?.state === "running" && screenUrl) {
+                setComputerError(null);
+                setComputerErrorFromScreen(false);
+                void refreshComputerScreen(computerBot.id);
+              } else
+                void bootComputer({
+                  botId: computerBot.id,
+                  takeControl: false,
+                  force: true,
+                }).catch(() => undefined);
+            }}
+          >
+            {computer?.state === "running" ? (
+              <Trans>Reconnect</Trans>
+            ) : (
+              <Trans>Restart computer</Trans>
+            )}
+          </Button>
+        )}
+        {computerBot &&
+        // A screen that will not load on a running computer offers Recover, never a Reset that
+        // wipes unsaved work; a failed computer offers whichever repair it has.
+        ((screenFailure && computer?.state === "running" && computer.canUpdate) ||
+          (computer?.state === "error" && !allowanceUsed)) ? (
+          <ComputerMaintenanceActions
+            onRestarted={afterComputerRestart}
+            botId={computerBot.id}
+            computer={computer}
+            onChanged={async () => {
+              await refreshComputerFor(computerBot.id);
+            }}
+          />
+        ) : computerBot && computer && !allowanceUsed ? (
+          <ComputerRestartButton
+            variant="menu"
+            botId={computerBot.id}
+            computer={computer}
+            onChanged={afterComputerRestart}
+          />
+        ) : null}
+      </div>
     </div>
   ) : busyBotName ? (
     <p role="status" className="px-6 text-center text-body text-muted-foreground">

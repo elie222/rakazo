@@ -178,7 +178,7 @@ export function ComputerOverlay({
               <SaveScreenshotButton key={`screenshot-${bot.id}`} botId={bot.id} />
             ) : null}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
-              {onComputerRestarted && computer?.state === "running" ? (
+              {onComputerRestarted && !computerScreenError && computer?.state === "running" ? (
                 <ComputerRestartButton
                   botId={bot.id}
                   computer={computer}

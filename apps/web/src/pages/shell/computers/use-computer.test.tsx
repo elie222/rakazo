@@ -15,9 +15,6 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   Spinner: () => null,
 }));
-vi.mock("../../../components/computers/ComputerMaintenanceActions", () => ({
-  ComputerMaintenanceActions: () => <button type="button">Restore last save</button>,
-}));
 
 import { ComposerReplyPreview } from "../chat/chat-context";
 
@@ -118,7 +115,7 @@ it("shows a single-use screen's failure and waits for Retry rather than spend an
   expect(code()).toBe("code-1");
   await report("connecting");
   await report("failed");
-  expect(state.screenLoadError).toBe("Could not connect to the computer screen");
+  expect(state.screenLoadError).toBe("Screen not connected");
   await act(async () => {
     await vi.advanceTimersByTimeAsync(60_000);
   });
@@ -164,7 +161,7 @@ it("shows a single-use screen's error only after its reloads stop connecting", a
     expect(state.screenLoadError).toBeNull();
     await report("failed");
   }
-  expect(state.screenLoadError).toBe("Could not connect to the computer screen");
+  expect(state.screenLoadError).toBe("Screen not connected");
 });
 
 it("never caches a single-use screen URL", async () => {
@@ -245,7 +242,7 @@ it("treats a screen as single-use on the server's word, whatever its URL looks l
     });
     await report("failed");
   }
-  expect(state.screenLoadError).toBe("Could not connect to the computer screen");
+  expect(state.screenLoadError).toBe("Screen not connected");
   await read();
   expect(state.screenUrl).toBeNull();
 });
@@ -302,7 +299,7 @@ it("shows a proxied screen's error only after its reloads stop connecting", asyn
     expect(state.screenLoadError).toBeNull();
     await report("failed");
   }
-  expect(state.screenLoadError).toBe("Could not connect to the computer screen");
+  expect(state.screenLoadError).toBe("Screen not connected");
   expect(container.querySelector("iframe")).toBeNull();
 });
 
@@ -479,14 +476,14 @@ it("shows the error when a reconnect read never settles", async () => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(SCREEN_FRAME_LOAD_TIMEOUT_MS);
   });
-  expect(state.screenLoadError).toBe("Could not connect to the computer screen");
+  expect(state.screenLoadError).toBe("Screen not connected");
   // An answer that arrives after the deadline does not commit: the screen keeps waiting
   // for Retry.
   await act(async () => {
     settle.resolve(screenAnswer());
   });
   expect(code()).toBeNull();
-  expect(state.screenLoadError).toBe("Could not connect to the computer screen");
+  expect(state.screenLoadError).toBe("Screen not connected");
 });
 
 it("leaves a reconnected screen showing when its hung read runs out of time", async () => {
@@ -1198,6 +1195,17 @@ function buttonNamed(label: string) {
 
 const clickButton = (label: string) => act(async () => buttonNamed(label).click());
 
+async function chooseRestart() {
+  const trigger = container.querySelector<HTMLButtonElement>('[aria-label="Computer actions"]');
+  if (!trigger) return clickButton("Force restart computer");
+  await act(async () => trigger.click());
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent === "Force restart computer",
+  );
+  if (!item) throw new Error("Missing force restart");
+  await act(async () => item.click());
+}
+
 function stubRestartResponse(answer: () => Promise<Response> | Response) {
   const requests: Array<{ procedure: string; input: unknown }> = [];
   vi.stubGlobal(
@@ -1242,7 +1250,7 @@ it("offers Recover and Force restart for a computer that failed to boot", async 
     } as never),
   );
   const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
-  expect(buttons).toEqual(["Restart computer", "Restore last save", "Force restart computer"]);
+  expect(buttons).toEqual(["Restart computer", ""]);
   await act(async () => buttonNamed("Restart computer").click());
   expect(boot).toHaveBeenCalledExactlyOnceWith({ botId: "bot-fixture" });
 });
@@ -1266,7 +1274,7 @@ it.each(["error", "booting"] as const)(
         canUpdate: false,
       } as never),
     );
-    await clickButton("Force restart computer");
+    await chooseRestart();
     await clickButton("Force restart");
     await act(async () => {
       await flush();
@@ -1315,7 +1323,7 @@ it("restarts the shown computer without stranding another bot's booting spinner"
       canUpdate: false,
     } as never);
   });
-  await clickButton("Force restart computer");
+  await chooseRestart();
   await clickButton("Force restart");
   await act(async () => {
     await flush();
@@ -1369,7 +1377,7 @@ it("retries a failed single-use screen after force-restarting a group desktop", 
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("Screen not connected");
 
   const requests = stubRestartResponse(() => Response.json({ json: running }));
-  await clickButton("Force restart computer");
+  await chooseRestart();
   await clickButton("Force restart");
   await act(async () => {
     await flush();
@@ -1419,7 +1427,7 @@ it("does not clear another bot's error or boot when a restart finishes after swi
   });
   const restarted = deferred<Response>();
   const requests = stubRestartResponse(() => restarted.promise);
-  await clickButton("Force restart computer");
+  await chooseRestart();
   await clickButton("Force restart");
   await act(async () => {
     await flush();

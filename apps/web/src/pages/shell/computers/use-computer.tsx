@@ -191,7 +191,7 @@ export function useComputerState({
     const url = embeddableScreenUrl(screenUrl);
     if (!isProxiedScreenUrl(url)) return;
     let cancelled = false;
-    void probeScreen(url, t`Could not connect to the computer screen`).then((error) => {
+    void probeScreen(url, t`Screen not connected`).then((error) => {
       if (!cancelled && error && !screenFrameReported.current) setScreenLoadError(error);
     });
     return () => {
@@ -202,8 +202,7 @@ export function useComputerState({
   const screenLoad = useMemo(() => ({}), [screenFrame, screenUrl]);
   useTimeout(
     () => {
-      if (!screenFrameReported.current)
-        setScreenLoadError(t`Could not connect to the computer screen`);
+      if (!screenFrameReported.current) setScreenLoadError(t`Screen not connected`);
     },
     screenFrame && isProxiedScreenUrl(embeddableScreenUrl(screenUrl))
       ? SCREEN_FRAME_LOAD_TIMEOUT_MS
@@ -212,7 +211,7 @@ export function useComputerState({
   );
   useEffect(() => {
     if (!screenFrame) return;
-    const fallback = t`Could not connect to the computer screen`;
+    const fallback = t`Screen not connected`;
     let reconnect: ReturnType<typeof setTimeout> | undefined;
     let readDeadline: ReturnType<typeof setTimeout> | undefined;
     // One reconnect at a time: while its screen read or page wait is still on its way,
@@ -490,7 +489,7 @@ export function useComputerState({
         // A cached single-use URL could only sign in with a spent code.
         cacheComputerFor(id, { screenUrl: answer.singleUseSignIn ? null : answer.url });
       },
-      fallbackError: t`Could not connect to the computer screen`,
+      fallbackError: t`Screen not connected`,
     });
   }
 

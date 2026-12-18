@@ -23,12 +23,14 @@ export function ComputerRestartButton({
   onChanged,
   variant = "button",
   className,
+  restore,
 }: {
   botId: string;
   computer: ComputerStatus | null;
   onChanged: () => Promise<void>;
   variant?: "button" | "menu";
   className?: string;
+  restore?: { disabled: boolean; onClick: () => void };
 }) {
   // The computer the user agreed to restart, captured when the dialog opens: a background
   // status refresh must not retarget the confirmation at a replacement computer.
@@ -68,7 +70,7 @@ export function ComputerRestartButton({
   });
   const pending = restart.pending;
 
-  if (!restartTarget) return null;
+  if (!restartTarget && !restore) return null;
 
   const openConfirmation = () => {
     setTarget(restartTarget);
@@ -80,8 +82,8 @@ export function ComputerRestartButton({
       title={<Trans>Force restart computer?</Trans>}
       description={
         <Trans>
-          The computer is stopped and started again. Unsaved work on it is lost, and anything it is
-          doing is interrupted.
+          Restarting interrupts work and loses unsaved changes. If the computer is gone, only the
+          last saved workspace can be restored.
         </Trans>
       }
       error={restart.error ? errorText(restart.error, t`Could not restart computer`) : null}
@@ -116,14 +118,21 @@ export function ComputerRestartButton({
               if (event.key === "Escape") event.stopPropagation();
             }}
           >
-            <DropdownMenuItem
-              onClick={(event) => {
-                event.stopPropagation();
-                openConfirmation();
-              }}
-            >
-              <Trans>Force restart computer</Trans>
-            </DropdownMenuItem>
+            {restartTarget ? (
+              <DropdownMenuItem
+                onClick={(event) => {
+                  event.stopPropagation();
+                  openConfirmation();
+                }}
+              >
+                <Trans>Force restart computer</Trans>
+              </DropdownMenuItem>
+            ) : null}
+            {restore ? (
+              <DropdownMenuItem disabled={restore.disabled} onClick={restore.onClick}>
+                <Trans>Restore last save</Trans>
+              </DropdownMenuItem>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
         {confirmation}

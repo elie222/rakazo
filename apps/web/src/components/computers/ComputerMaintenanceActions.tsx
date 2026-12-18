@@ -1,12 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerStatus } from "@rakazo/contracts";
 import { computerRepairAction, computerRepairBlocked } from "@rakazo/contracts";
-import { Button } from "@rakazo/ui-web";
 import { useState } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { ComputerRestartButton } from "./ComputerRestartButton";
 
 type Action = "recover" | "reset";
 
@@ -18,9 +18,11 @@ export function ComputerMaintenanceActions({
   botId,
   computer,
   onChanged,
+  onRestarted,
 }: {
   botId: string;
   computer: ComputerStatus | null;
+  onRestarted: () => Promise<void>;
   onChanged: () => Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -51,17 +53,19 @@ export function ComputerMaintenanceActions({
 
   return (
     <>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={busy || pending}
-        onClick={() => {
-          repair.reset();
-          setConfirming(true);
+      <ComputerRestartButton
+        botId={botId}
+        computer={computer}
+        onChanged={onRestarted}
+        variant="menu"
+        restore={{
+          disabled: busy || pending,
+          onClick: () => {
+            repair.reset();
+            setConfirming(true);
+          },
         }}
-      >
-        <Trans>Restore last save</Trans>
-      </Button>
+      />
       <ConfirmDialog
         open={confirming}
         onCancel={() => setConfirming(false)}
