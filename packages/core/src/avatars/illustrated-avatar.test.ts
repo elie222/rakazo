@@ -3,6 +3,16 @@ import { expect, it } from "vitest";
 import { botLookWithColor, newBotLookInput } from "../bots/bot-look.js";
 import { illustratedAvatar, restoredAvatarColor, wardrobeChoices } from "./illustrated-avatar.js";
 
+it("starts graphic and matte bots plain with none selected until customized", () => {
+  for (const set of ["matte", "graphic"] as const) {
+    expect(
+      wardrobeChoices(set, "#FF781C", "bot").flatMap((g) =>
+        g.items.filter((o) => o.selected).map((o) => o.item),
+      ),
+    ).toEqual(["none", "none"]);
+  }
+});
+
 it("keeps the bot's outfit and accessory across recoloring, creation and pack changes", () => {
   const id = "bot";
   const choose = (value: string, set: "graphic" | "birds", item: string) =>

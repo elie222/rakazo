@@ -26,7 +26,14 @@ vi.mock("react-native", () => ({
 vi.mock("../../lib/appearance/appearance", () => ({
   mobileTokens: () => ({ muted: "token-muted", mutedForeground: "token-muted-foreground" }),
 }));
-vi.mock("../../lib/artifacts/artifact-open", () => ({ imageArtifactPreview: vi.fn() }));
+vi.mock("../../lib/artifacts/artifact-open", () => ({
+  imageArtifactPreview: vi.fn(),
+  peekImageArtifactPreview: vi.fn(() => undefined),
+  subscribeImageArtifactPreview: vi.fn(() => () => undefined),
+}));
+vi.mock("../native/native-symbol", () => ({
+  NativeSymbol: () => createElement("span", { "data-icon": "" }),
+}));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -72,6 +79,7 @@ it.each(["failed", "ready"] as const)(
       expect(loading?.accessibilityLabel).toBeUndefined();
       expect(loading?.onPress).toBeUndefined();
       expect(container.querySelector('[aria-label="Loading image…"]')).not.toBeNull();
+      expect(container.textContent).not.toContain(name);
 
       await act(async () => {
         if (outcome === "failed") preview.reject(new Error("Preview unavailable"));
@@ -86,6 +94,7 @@ it.each(["failed", "ready"] as const)(
         onPress: onOpen,
       });
       expect(container.querySelector('[aria-label="Loading image…"]')).toBeNull();
+      expect(container.textContent).not.toContain(name);
       if (outcome === "failed") expect(container.textContent).toContain("Tap to open");
       else expect(container.querySelector("[data-preview]")).not.toBeNull();
     } finally {

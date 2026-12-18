@@ -132,6 +132,28 @@ describe("catalog gaps", () => {
     expect(findMismatches(good, sourceTranslations)).toEqual([]);
   });
 
+  it("given the English catalog, skips translations that break a placeholder", () => {
+    const {
+      po: filled,
+      filled: count,
+      rejected,
+    } = applyTranslations(
+      po,
+      {
+        "Open <0>{name}</0>": "{name} öffnen",
+        "verb\u0004Run": "Ausführen",
+      },
+      sourceTranslations,
+    );
+    expect([count, rejected]).toEqual([1, 1]);
+    expect(filled).toContain('msgid "Open <0>{name}</0>"\nmsgstr ""');
+  });
+
+  it("lists an explicit id's English text from the English catalog", () => {
+    const blank = explicitSource.replace("Trial ends {day}", "");
+    expect(listGaps(blank, translationsOf(explicitSource))[0]?.english).toBe("Trial ends {day}");
+  });
+
   it("checks an explicit id against the English source text", () => {
     const translated = explicitSource.replace("Trial ends {day}", "Testphase endet am {day}");
     expect(findMismatches(translated, translationsOf(explicitSource))).toEqual([]);

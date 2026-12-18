@@ -232,14 +232,14 @@ export function pageAskChat(page: {
  */
 export async function readPageSource(
   rpc: RpcClient,
-  page: { id: string; version: number },
+  page: { id: string; version: number; viewerSpaceId?: string },
   sourceId: string,
   signal?: AbortSignal,
 ): Promise<{ value: unknown; asOf: string } | { error: string }> {
   try {
     return await rpc.pages.readSource(
       { pageId: page.id, version: page.version, sourceId },
-      { signal },
+      { signal, context: { spaceId: page.viewerSpaceId } },
     );
   } catch (error) {
     return { error: pageSourceErrorOf(errorCode(error)) };
@@ -260,19 +260,24 @@ type SourceReading = Awaited<ReturnType<typeof readPageSource>>;
  */
 export function usePageSourceReader(
   rpc: RpcClient,
-  page: { id: string; version: number } | undefined,
+  page: { id: string; version: number; viewerSpaceId?: string } | undefined,
 ): ((id: string, push?: (reading: SourceReading) => void) => Promise<SourceReading>) | undefined {
   const pageId = page?.id;
   const version = page?.version;
+  const viewerSpaceId = page?.viewerSpaceId;
   const current = useRef<object | null>(null);
   const reader = useMemo(() => {
     if (pageId === undefined || version === undefined) return undefined;
     const mine = {};
     const follower = createPageSourceFollower({
-      read: (id) => readPageSource(rpc, { id: pageId, version }, id),
+      read: (id) => readPageSource(rpc, { id: pageId, version, viewerSpaceId }, id),
       follow: (id, onFrame, onEnded) =>
         followStream(
-          (signal) => rpc.pages.followSource({ pageId, version, sourceId: id }, { signal }),
+          (signal) =>
+            rpc.pages.followSource(
+              { pageId, version, sourceId: id },
+              { signal, context: { spaceId: viewerSpaceId } },
+            ),
           onFrame,
           onEnded,
         ),
@@ -280,7 +285,7 @@ export function usePageSourceReader(
       hidden: () => document.hidden,
     });
     return { mine, stop: follower.stop, read: follower.read };
-  }, [rpc, pageId, version]);
+  }, [rpc, pageId, version, viewerSpaceId]);
   useEffect(() => {
     current.current = reader?.mine ?? null;
     return () => {
@@ -304,17 +309,19 @@ export async function askPageBot(
   signal?: AbortSignal,
 ): Promise<string | null> {
   const chat = pageAskChat(page);
-  if (!chat) return null;
+  if (!chat || signal?.aborted) return null;
   const answer = await bestEffort(
     "page ask",
     (async () => {
       await ensureAiDataConsent({
         uses: ASK_USES,
-        status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }),
+        status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
         // A page that closes takes its unanswered prompt with it.
         prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
+        // An accepted grant can also be serving another open page.
         allow: (input) => rpc.aiConsent.allow(input),
       });
+      if (signal?.aborted) return null;
       const events = await rpc.pages.ask(
         { pageId: page.id, text, clientNonce: newClientId() },
         { signal },

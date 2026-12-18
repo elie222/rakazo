@@ -1,0 +1,57 @@
+name: Compare chat messages
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - apps/web/src/pages/shell/chat/**
+      - apps/web/src/components/messages/**
+      - packages/chat-ui/src/**
+      - "!**/*.test.*"
+
+# A fork controls both the fixture and the Vite configuration. Never run these
+# in the workflow with the screenshot agent's login or publication credentials.
+permissions:
+  contents: read
+concurrency:
+  group: replay-ui-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Resolve the exact merge base
+        id: refs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD_SHA?per_page=1" --jq '.merge_base_commit.sha')
+          [[ $base =~ ^[0-9a-f]{40}$ ]]
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          git fetch --no-tags --depth=1 origin "$base"
+          mkdir "$RUNNER_TEMP/before"
+          git archive "$base" | tar -x -C "$RUNNER_TEMP/before"
+      - uses: ./.github/actions/setup-workspace
+        with:
+          filter: "@rakazo/web..."
+          playwright: "true"
+      - name: Compare the same messages on both revisions
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/before" && pnpm install --frozen-lockfile --ignore-scripts --filter @rakazo/web...)
+          pnpm --filter @rakazo/web exec playwright install chromium
+          node .github/scripts/replay-ui.mjs "$RUNNER_TEMP/before" . "$RUNNER_TEMP/views"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: views-${{ steps.refs.outputs.base }}-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/views
+          if-no-files-found: ignore
+          retention-days: 3

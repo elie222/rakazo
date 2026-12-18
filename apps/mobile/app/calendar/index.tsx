@@ -1,7 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { CalendarEntry } from "@rakazo/contracts";
 import { hasLab } from "@rakazo/contracts";
-import { addDaysLocal, entryDayKeys, localDateKey, startOfDayLocal } from "@rakazo/core";
+import {
+  addDaysLocal,
+  entryDayKeys,
+  localDateKey,
+  localDateOfDay,
+  startOfDayLocal,
+} from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -23,7 +29,6 @@ import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { NewCalendarEventSheet } from "../../lib/calendar/new-event-sheet";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import { localDateOfDay } from "../../lib/native/calendar-day";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";

@@ -1,4 +1,5 @@
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
+import { localDateKey, localDayOfIso, parseLocalDate } from "@rakazo/core";
 
 export function collectionRecordTitle(
   fields: readonly CollectionField[],
@@ -41,11 +42,8 @@ export function formatFieldValue(
       .join(", ");
   }
   if (field.type === "date" && typeof value === "string") {
-    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-    const parsed = dateOnly
-      ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
-      : new Date(value);
-    if (!Number.isNaN(parsed.getTime())) {
+    const parsed = parseLocalDate(value);
+    if (parsed) {
       return parsed.toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
@@ -56,4 +54,12 @@ export function formatFieldValue(
   if (Array.isArray(value)) return value.map(String).join(", ");
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
+}
+
+/** The YYYY-MM-DD a date input shows for a stored date value, or null when it names no date. */
+export function fieldDateKey(value: string): string | null {
+  const day = localDayOfIso(value);
+  if (day) return day;
+  const date = parseLocalDate(value);
+  return date ? localDateKey(date) : null;
 }

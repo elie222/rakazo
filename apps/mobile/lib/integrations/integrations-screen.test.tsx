@@ -1216,6 +1216,27 @@ it("saves native MCP API key auth as a named encrypted header", async () => {
   );
 });
 
+it("opens the saved server for client setup when registration is restricted", async () => {
+  const fallback = state.rpc.getMockImplementation();
+  state.rpc.mockImplementation((proc: string, args: unknown) => {
+    if (proc === "mcp/servers/create") return Promise.resolve({ id: "restricted" });
+    if (proc === "mcp/oauth/begin")
+      return Promise.reject(
+        Object.assign(new Error("missing client"), { code: MCP_OAUTH_CLIENT_REQUIRED }),
+      );
+    return fallback?.(proc, args);
+  });
+  await openMcpSource();
+  await press("OAuth");
+  await press("Verify and add");
+  await settle();
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/mcp-server",
+    params: { id: "restricted" },
+  });
+  expect(state.authSession).not.toHaveBeenCalled();
+});
+
 it("registers an OAuth MCP server and starts the existing browser callback flow", async () => {
   const fallback = state.rpc.getMockImplementation();
   let signedIn = false;

@@ -50,3 +50,9 @@ describe("local calendar days", () => {
     expect(days.some((day) => day.getMonth() === 5 && day.getDate() === 1)).toBe(true);
   });
 });
+
+it("pads years before 1000 so date inputs accept the key", () => {
+  const date = new Date(2000, 5, 15);
+  date.setFullYear(999);
+  expect(localDateKey(date)).toBe("0999-06-15");
+});

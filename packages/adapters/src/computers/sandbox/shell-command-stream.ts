@@ -155,6 +155,7 @@ async function finishOrAbort(
     }),
   );
   if (!signal) return settled;
+  let onAbort: (() => void) | undefined;
   return Promise.race([
     settled,
     new Promise<undefined>((resolve) => {
@@ -162,9 +163,12 @@ async function finishOrAbort(
         resolve(undefined);
         return;
       }
-      signal.addEventListener("abort", () => resolve(undefined), { once: true });
+      onAbort = () => resolve(undefined);
+      signal.addEventListener("abort", onAbort, { once: true });
     }),
-  ]);
+  ]).finally(() => {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  });
 }
 
 function redactCommandWindows(

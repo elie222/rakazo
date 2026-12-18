@@ -70,7 +70,7 @@ export const QuoteSelectionButton = memo(function QuoteSelectionButton({
         className="px-3 shadow-md"
       >
         <TextQuote strokeWidth={2} />
-        {t`Reply`}
+        {t`Cite`}
         <span className="hidden text-label text-muted-foreground pointer-fine:inline">
           {quoteShortcutLabel({ desktop: Boolean(desktopBridge()), apple: isApplePlatform() })}
         </span>

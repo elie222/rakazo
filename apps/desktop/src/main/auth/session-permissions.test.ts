@@ -21,12 +21,23 @@ function policyFixture(url = appUrl) {
     getURL: vi.fn(() => url),
   } as unknown as WebContents;
   let app: { webContents: WebContents; url: string } | null = { webContents: contents, url };
-  installSessionPermissions(session, () => app);
+  const panel = { ...contents } as WebContents;
+  let shown = false;
+  installSessionPermissions(
+    session,
+    () => app,
+    undefined,
+    () => (shown ? { webContents: panel, url } : null),
+  );
   const requestHandler = setPermissionRequestHandler.mock.calls[0]?.[0] as RequestHandler;
   const checkHandler = setPermissionCheckHandler.mock.calls[0]?.[0] as CheckHandler;
   return {
     contents,
     session,
+    panel,
+    showPanel: () => {
+      shown = true;
+    },
     setApp: (next: typeof app) => {
       app = next;
     },
@@ -64,6 +75,22 @@ function policyFixture(url = appUrl) {
 }
 
 describe("desktop session permissions", () => {
+  it("lets only the shown Point and Ask panel use the microphone, and nothing else", () => {
+    const policy = policyFixture();
+    const { panel } = policy;
+    expect(policy.request("media", {}, panel)).toBe(false);
+    expect(policy.check("media", {}, panel)).toBe(false);
+    policy.showPanel();
+    expect(policy.request("media", {}, panel)).toBe(true);
+    expect(policy.check("media", {}, panel)).toBe(true);
+    expect(policy.request("media", { mediaTypes: ["audio", "video"] }, panel)).toBe(false);
+    expect(policy.check("media", { mediaType: "video" }, panel)).toBe(false);
+    expect(policy.request("media", { isMainFrame: false }, panel)).toBe(false);
+    expect(policy.request("notifications", {}, panel)).toBe(false);
+    expect(policy.check("clipboard-sanitized-write", {}, panel)).toBe(false);
+    expect(policy.request("media")).toBe(true);
+  });
+
   it.each([
     appUrl,
     "http://127.0.0.1:5173/chat",

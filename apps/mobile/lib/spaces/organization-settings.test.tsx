@@ -16,6 +16,7 @@ const work = {
   canManage: true,
   role: "owner" as const,
   memberCount: 1,
+  policy: { allowPersonalMcp: true },
 };
 const home = {
   id: "org-home",
@@ -77,6 +78,17 @@ vi.mock("react-native", () => ({
 vi.mock("../../components/ui/load-failure", () => ({ LoadFailure: () => null }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  SettingsSwitch: ({
+    value,
+    onChange,
+    disabled,
+  }: {
+    value: boolean;
+    onChange: (next: boolean) => void;
+    disabled?: boolean;
+  }) => (
+    <input type="checkbox" checked={value} disabled={disabled} onChange={() => onChange(!value)} />
+  ),
   SettingsInputRow: ({
     accessibilityLabel,
     value,
@@ -155,6 +167,25 @@ async function typeConfirmation() {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("lets a manager change a policy directly and waits for the saved settings", async () => {
+  const save = deferred<unknown>();
+  state.rpc.mockReturnValueOnce(save.promise);
+  const toggle = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  await act(async () => toggle.click());
+  expect(sent("organizations/setPolicy")).toEqual([
+    [
+      "organizations/setPolicy",
+      { organizationId: work.id, key: "allowPersonalMcp", allowed: false },
+      expect.anything(),
+    ],
+  ]);
+  expect(toggle.disabled).toBe(true);
+  await act(async () => save.resolve({}));
+  await act(flush);
+  expect(state.refreshOrganizations).toHaveBeenCalledOnce();
+  expect(toggle.disabled).toBe(false);
+});
 
 it("holds the name while it saves, then reads the organizations again", async () => {
   const renaming = deferred<unknown>();

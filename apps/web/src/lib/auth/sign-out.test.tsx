@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as CallSessionModule from "../calls/call-session";
-import { SIGNED_IN_USER_KEY } from "../calls/call-session";
+import { SIGNED_IN_USER_KEY } from "../calls/signed-in-user";
 import {
   composerDraftBindingsKey,
   hasUnsentComposerDraft,

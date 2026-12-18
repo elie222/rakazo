@@ -22,6 +22,7 @@ import type * as Api from "../api/api";
 import { rpc, setSelectedSpace } from "../api/api";
 import type * as ApiServer from "../api/api-server";
 import { recordSavedServer, removeSavedServer } from "../api/saved-servers";
+import { loadParkedAccounts } from "../api/server-sessions";
 import type * as Session from "../api/session";
 import { currentSessionGeneration } from "../api/session";
 import type * as ApiAuth from "../auth/api-auth";
@@ -67,15 +68,18 @@ const { element, account } = vi.hoisted(() => ({
       string,
       unknown
     >,
+    copy: vi.fn(async () => true),
     push: vi.fn(),
     dismissTo: vi.fn(),
     focused: true,
     saveApiBase: vi.fn(),
+    switchAccount: vi.fn(async (..._args: unknown[]) => ({ ok: true }) as const),
     approvals: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: true },
     rules: [] as { id: string }[],
     messaging: { enabled: true },
     plans: [] as unknown[],
     billing: {} as Record<string, unknown>,
+    usage: {} as Record<string, unknown>,
   },
 }));
 
@@ -90,6 +94,7 @@ vi.mock("../thread/send/thread-feedback", async (importOriginal) => ({
 vi.mock("../../components/composer/composer-keyboard", () => ({
   supportsComposerHardwareEnter: false,
 }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: account.copy }));
 vi.mock("expo-notifications", () => ({
   getPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
 }));
@@ -295,6 +300,8 @@ vi.mock("../api/api-server", async (importOriginal) => {
     ...original,
     saveApiBase: (...args: Parameters<typeof ApiServer.saveApiBase>) =>
       account.saveApiBase(...args),
+    switchAccount: (...args: Parameters<typeof ApiServer.switchAccount>) =>
+      account.switchAccount(...args),
   };
 });
 vi.mock("../api/api", async (importOriginal) => ({
@@ -315,7 +322,9 @@ vi.mock("../api/api", async (importOriginal) => ({
                 ? account.plans
                 : method === "billing/status"
                   ? account.billing
-                  : {},
+                  : method === "usage/summary"
+                    ? account.usage
+                    : {},
   ),
   captureApiRequestContext: async (spaceId: string | null = "space-1") => ({
     apiBase: "http://127.0.0.1:3100",
@@ -472,6 +481,7 @@ beforeEach(() => {
   account.messaging = { enabled: true };
   account.plans = [];
   account.billing = {};
+  account.usage = {};
   haptics.enabled = true;
   storeUpdate.available = false;
   storeReview.url = null;
@@ -488,6 +498,22 @@ afterEach(() => {
   container = undefined;
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("copies a standalone admin command only after the operator chooses Copy", async () => {
+  account.me.serverAdminSetup = {
+    role: "unconfigured",
+    standalone: true,
+    needsVerification: false,
+  };
+  const { press } = await renderAccount(General);
+  await press("No server admin configured");
+  expect(account.copy).not.toHaveBeenCalled();
+  const buttons = vi.mocked(Alert.alert).mock.lastCall?.[2];
+  await act(async () => buttons?.find((button) => button.text === "Copy command")?.onPress?.());
+  expect(account.copy).toHaveBeenCalledWith(
+    "sh /run/rakazo-secrets/start node dist/cli/admin.js server-admin grant 'tester@example.test'",
+  );
 });
 
 it("keeps bot style visible when the account has no saved style", async () => {
@@ -800,6 +826,33 @@ it("navigates to sign-in while a silent server still owes the sign-out delivery"
     expect(JSON.parse(store.get("rakazo.pending_sign_out") ?? "[]")).toHaveLength(1);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("switches to another signed-in account with one tap on its row", async () => {
+  const other = {
+    apiBase: "http://127.0.0.1:3100",
+    userId: "user-2",
+    email: "work@example.test",
+    headers: {},
+    leftAt: 1,
+  };
+  vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) =>
+    key === "rakazo.parked_accounts" ? JSON.stringify([other]) : null,
+  );
+  await loadParkedAccounts();
+  try {
+    const view = await renderAccount();
+    await view.press("work@example.test");
+    await act(flush);
+    expect(account.switchAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ apiBase: other.apiBase }),
+      "user-2",
+    );
+    expect(account.dismissTo).toHaveBeenCalledWith("/");
+  } finally {
+    vi.mocked(SecureStore.getItemAsync).mockReset();
+    await loadParkedAccounts();
   }
 });
 
@@ -1384,6 +1437,18 @@ it("shows subscription allowances and credits only for members who have them", a
   expect(titles).toContain("Allowance unavailable right now.");
   expect(view.button("Session")!.dataset.value).toBe("62% left");
   expect(view.button("Credits")!.dataset.value).toBe("$12.50 left");
+});
+
+it("marks a cost some calls did not report as a lower bound", async () => {
+  account.usage = { costUsd: 0.001 };
+  let view = await renderAccount();
+  expect(view.button("Usage")!.dataset.value).toBe("<$0.01");
+
+  act(() => root?.unmount());
+  container?.remove();
+  account.usage = { ...account.usage, partial: ["costUsd"] };
+  view = await renderAccount();
+  expect(view.button("Usage")!.dataset.value).toBe("$0.00+");
 });
 
 it("shows the Server row in Account only when another server is saved or active", async () => {

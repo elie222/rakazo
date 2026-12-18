@@ -8,7 +8,7 @@ export function mailRoutes(ctx: RouterContext) {
   const { deps, mailEnabled } = ctx;
   const provider: MailProvider = new BotMailProvider({
     prisma: deps.prisma,
-    email: deps.email,
+    email: deps.botEmail,
     inboundEmailDomain: deps.env?.inboundEmailDomain,
   });
 
