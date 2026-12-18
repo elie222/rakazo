@@ -52,13 +52,7 @@ import type {
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "./computers.js";
-import type {
-  ConnectorCall,
-  ConnectorCapabilities,
-  ConnectorCatalogItem,
-  ConnectorEvent,
-  ConnectorTool,
-} from "./connectors.js";
+import type { ConnectorCatalogItem, ConnectorProvider, ConnectorTool } from "./connectors.js";
 import type {
   MemoryCapabilities,
   MemoryCommitRequest,
@@ -320,20 +314,6 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   ): Promise<void>;
   /** Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent. */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
-}
-
-export interface ConnectorProvider {
-  describe(): AdapterDescriptor<ConnectorCapabilities>;
-  discoverTools(context: AdapterContext): Promise<ConnectorTool[]>;
-  /** Resolve a lazy catalog call to its authoritative authorized tool before approval. */
-  resolveCall?(
-    call: ConnectorCall,
-    context: AdapterContext,
-  ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined>;
-  execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent>;
-  /** Release run-scoped state (open sessions) of a run that ended for good on
-   * this worker. A run that ended elsewhere is bounded by the provider itself. */
-  endRun?(runId: string): void;
 }
 
 export interface ConnectionAuthProvider {
