@@ -585,18 +585,18 @@ describe("TeamChatBridge.receive", () => {
     expect(chat.continued()).toEqual([chat.rows()[0]?.runId]);
   });
 
-  it.each(["observed", "ignored"])(
-    "answers an %s ambient message once when an edit adds the bot's mention",
+  it.each(["observed", "ignored", "deferred"])(
+    "answers a pending ambient message (%s) once when an edit adds the bot's mention",
     async (status) => {
       const chat = setup();
       const { externalMessageId } = await chat.bridge.receive(
         inbound({ kind: "ambient", content: "Review the plan" }),
       );
       chat.change(externalMessageId, { status, judgedAt: new Date() });
-      const edited = inbound({ content: "@Helper review the plan" });
+      const edited = inbound({ edited: true, content: "@Helper review the plan" });
 
-      await chat.bridge.receive(edited);
-      await chat.bridge.receive(edited);
+      await Promise.all([chat.bridge.receive(edited), chat.bridge.receive(edited)]);
+      await chat.bridge.receive({ ...edited, content: "@Helper another request" });
 
       expect(chat.rows()).toEqual([
         expect.objectContaining({
@@ -620,10 +620,28 @@ describe("TeamChatBridge.receive", () => {
     const { externalMessageId } = await chat.bridge.receive(inbound({ kind: "ambient" }));
     chat.change(externalMessageId, settled);
 
-    await chat.bridge.receive(inbound({ content: "@Helper review the plan" }));
+    await chat.bridge.receive(inbound({ edited: true, content: "@Helper review the plan" }));
 
     expect(chat.row(externalMessageId)).toMatchObject({ kind: "ambient", ...settled });
     expect(chat.runSends()).toEqual([]);
+  });
+
+  it("uses only the edited files even when the original is still routing", async () => {
+    const chat = setup();
+    const original = inbound({ kind: "ambient", attachments: [pdf] });
+    const target = await chat.bridge.receive(original, { defer: true });
+    const edit = inbound({ edited: true, attachments: [{ ...pdf, name: "new.pdf" }] });
+    const updated = await chat.bridge.receive(edit, { defer: true });
+    expect(updated.files?.artifacts.map((file) => file.name)).toEqual(["new.pdf"]);
+    await chat.teamChat.routeToAgent(target.externalMessageId, "ambient");
+    await chat.teamChat.routeToAgent(target.externalMessageId, "mention");
+    await chat.bridge.receive(edit, { defer: true });
+    expect(chat.runSends().map((run) => run.blocks)).toEqual([
+      [
+        expect.objectContaining({ kind: "text" }),
+        expect.objectContaining({ name: "new.pdf", artifactId: "document-2" }),
+      ],
+    ]);
   });
 
   it("stores a mention's files before its run starts and hands them to the run", async () => {
@@ -798,6 +816,17 @@ describe("TeamChatBridge voice notes", () => {
       transcript: "Ship it Friday",
     },
   ];
+
+  it("leaves a removed voice note out of the edited mention and its backup", async () => {
+    const chat = setup({ transcribe: async () => "Ship it Friday" });
+    downloading(chat);
+    const target = await chat.bridge.receive(inbound({ kind: "ambient", attachments: [voice] }));
+    await chat.bridge.receive(inbound({ edited: true, content: "@Helper stop" }), { defer: true });
+    await chat.teamChat.engageJob(target.externalMessageId);
+    expect(chat.runSends().map((run) => run.blocks)).toEqual([
+      [{ kind: "text", text: "Slack message from Ada:\n\n@Helper stop" }],
+    ]);
+  });
 
   it("hands a live voice note's words to the run and to routine routing", async () => {
     const transcribe = vi.fn<InboundVoiceTranscriber>(async () => "Ship it Friday");

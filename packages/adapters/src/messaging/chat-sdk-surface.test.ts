@@ -264,6 +264,16 @@ describe("ChatSdkMessagingSurface inbound", () => {
           message: {
             ...message,
             text: after,
+            files: [
+              {
+                id: "FTEST",
+                name: "new.pdf",
+                mimetype: "application/pdf",
+                size: 42,
+                url_private: "https://files.slack.com/new.pdf",
+                url_private_download: "https://files.slack.com/new.pdf",
+              },
+            ],
             edited: { user: "USENDER", ts: "1700000100.000000" },
           },
           previous_message: { ...message, text: before },
@@ -294,6 +304,8 @@ describe("ChatSdkMessagingSurface inbound", () => {
         for (const event of events) {
           expect(event).toMatchObject({
             handle: message.ts,
+            workspaceId: "TTEST",
+            attachments: [{ name: "new.pdf", fetch: expect.any(Function) }],
             replyThreadId: message.thread_ts,
             edited: true,
           });

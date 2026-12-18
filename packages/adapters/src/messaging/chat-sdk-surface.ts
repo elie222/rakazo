@@ -232,7 +232,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
           message.isMention &&
           message.attachments.length > 0 &&
           inboundAttachments(message).length === 0 &&
-          (message.raw as { type?: unknown }).type === "app_mention"
+          (edited || (message.raw as { type?: unknown }).type === "app_mention")
         ) {
           try {
             const fetchMessage = platform.adapter.fetchMessage;
@@ -241,7 +241,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
             if (!fetched || inboundAttachments(fetched).length === 0) {
               throw new Error("Slack mention attachments are not available from message history");
             }
-            // Preserve app_mention-only routing metadata while replacing the
+            // Preserve the mention’s routing metadata while replacing the
             // incomplete file stubs with Slack's authenticated history objects.
             message.attachments = fetched.attachments;
           } catch {

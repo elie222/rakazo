@@ -148,6 +148,7 @@ export interface MessagingInboundAttachment {
 
 /** Provider-neutral inbound team/external room message for TeamChatBridge. */
 export interface TeamChatInboundMessage {
+  edited?: true;
   eventId: string;
   workspaceId: string;
   kind: TeamChatMessageKind;
