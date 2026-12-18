@@ -6,6 +6,7 @@ export const createosComputer: ComputerProviderDefinition = {
   capabilities: {
     terminal: false,
     inPlaceUpdate: true,
+    forceRestart: false,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,

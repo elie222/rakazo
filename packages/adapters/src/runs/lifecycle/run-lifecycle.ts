@@ -671,11 +671,35 @@ export async function finishRunAttempt(
         .releaseScreen?.(computerUse.screenRelease.computer, releaseContext)
         .catch(() => undefined);
     }
+    if (computerLease && computerUse.screenRelease && lease.valid) {
+      // Work started near the end of a long run gets the full background window.
+      await bestEffort(
+        "record foreground completion",
+        deps.prisma.computer.updateMany({
+          where: {
+            id: computerLease.computerId,
+            state: "running",
+            providerRef: computerUse.screenRelease.computer.providerRef,
+            executionLeases: {
+              some: { runId, botId: computerLease.botId, fence: computerLease.fence },
+            },
+          },
+          data: { lastForegroundAt: new Date() },
+        }),
+      );
+    }
     await bestEffort(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
     if (
+      computerLease &&
+      computerUse.screenRelease &&
+      lease.valid &&
+      isConversationalRun(run.trigger)
+    ) {
+      scheduleComputerSleep(deps.jobs, computerLease.computerId);
+    } else if (
       !isConversationalRun(run.trigger) &&
       computerLease &&
       computerUse.screenRelease?.computer.started

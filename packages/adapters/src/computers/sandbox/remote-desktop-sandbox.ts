@@ -36,6 +36,7 @@ import {
   workspaceRelativePath,
 } from "../screens/computer-support.js";
 import {
+  INSTALL_LINUX_BROWSER,
   LinuxDesktop,
   LinuxDesktopSandbox,
   onBotScreen,
@@ -255,6 +256,8 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
       template: string;
       fallbackTemplate?: string;
       isTimeoutError: (error: unknown) => boolean;
+      /** The provider's stock image has no browser, so setup installs one. */
+      installsBrowser?: boolean;
       /** Installs and serves the page tools; set only where they were verified on its computers. */
       pageBrowser?: boolean;
     },
@@ -455,7 +458,10 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
     if (computer.fresh)
       await this.use(computer, (desktop) => desktop.files.makeDir(REMOTE_WORKSPACE));
-    const result = await this.runSetupCommand(computer, PREPARE_LINUX_DESKTOP, context.signal);
+    const setup = this.config.installsBrowser
+      ? [PREPARE_LINUX_DESKTOP, INSTALL_LINUX_BROWSER].join("\n")
+      : PREPARE_LINUX_DESKTOP;
+    const result = await this.runSetupCommand(computer, setup, context.signal);
     if (result.exitCode !== 0)
       throw new Error(result.stderr || "could not prepare computer desktop tools");
     if (this.config.pageBrowser) await this.installPageBrowser(computer, context);

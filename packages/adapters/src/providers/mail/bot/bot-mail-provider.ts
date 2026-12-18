@@ -223,6 +223,8 @@ export async function sendBotEmailCore(
     cc?: string[];
     subject?: string;
     text: string;
+    /** An HTML alternative to text, already redacted by the caller. */
+    html?: string;
     inReplyToMessageId?: string;
     idempotencyKey?: string;
     secrets?: readonly string[];
@@ -396,6 +398,7 @@ export async function sendBotEmailCore(
       ...(cc.length ? { cc } : {}),
       subject,
       text: input.text,
+      ...(input.html ? { html: input.html } : {}),
       headers,
     });
   } catch (error) {

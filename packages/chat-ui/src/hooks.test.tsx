@@ -3,7 +3,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useNow, useTimeout, useVoiceChatDuration } from "./hooks";
+import { useNow, useRunElapsed, useTimeout, useVoiceChatDuration } from "./hooks";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -68,6 +68,23 @@ it("never fires after unmount", () => {
   act(() => vi.advanceTimersByTime(1_000));
   expect(callback).not.toHaveBeenCalled();
   root = createRoot(container);
+});
+
+it("counts from the run start across status changes and hides the first five seconds", () => {
+  function Clock({ start }: { start?: string }) {
+    return useRunElapsed(start);
+  }
+  const start = new Date().toISOString();
+  act(() => root.render(<Clock start={start} />));
+  act(() => vi.advanceTimersByTime(4000));
+  expect(container.textContent).toBe("");
+  act(() => vi.advanceTimersByTime(1000));
+  expect(container.textContent).toBe("5s");
+  act(() => root.render(<Clock />));
+  expect(vi.getTimerCount()).toBe(0);
+  act(() => vi.advanceTimersByTime(60000));
+  act(() => root.render(<Clock start={start} />));
+  expect(container.textContent).toBe("1m 05s");
 });
 
 function Now({ ms, seen }: { ms: number | null; seen: number[] }) {
