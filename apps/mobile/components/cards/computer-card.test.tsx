@@ -3,7 +3,7 @@ import { TAKEOVER_COMPUTER_DONE_STATE } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { act, useEffect } from "react";
+import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -29,11 +29,6 @@ vi.mock("../../lib/native/native", () => ({
   native: {},
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
-}));
-vi.mock("expo-router", () => ({
-  useFocusEffect: (callback: () => undefined | (() => void)) => {
-    useEffect(() => callback(), [callback]);
-  },
 }));
 vi.mock("@rakazo/chat-ui/native", () => ({ ChatMarkdown: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
@@ -95,7 +90,13 @@ const releases = () => mocks.rpc.mock.calls.filter(([path]) => path === "compute
 async function render() {
   await act(async () =>
     root.render(
-      <ComputerCard block={block} botId="bot-1" runId="run-1" onOpen={() => undefined} />,
+      <ComputerCard
+        block={block}
+        botId="bot-1"
+        runId="run-1"
+        canRelease
+        onOpen={() => undefined}
+      />,
     ),
   );
 }
@@ -115,6 +116,27 @@ it("shows the waiting screen and sends one answer for a double tap, staying busy
   expect(releases()).toHaveLength(1);
   expect(releases()[0]?.[1]).toEqual({ botId: "bot-1", runId: "run-1", reason: "skipped" });
   expect(button("Skip")?.dataset.busy).toBe("true");
+});
+
+it("leaves another member the screen and Open computer, not Skip or I'm done", async () => {
+  mocks.rpc.mockImplementation(async (path: string) =>
+    path === "computer/preview" ? { image: "data:image/png;base64,AAAA" } : { ok: true },
+  );
+  await act(async () =>
+    root.render(
+      <ComputerCard
+        block={block}
+        botId="bot-1"
+        runId="run-1"
+        canRelease={false}
+        onOpen={() => undefined}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(container.querySelector("img")).not.toBeNull());
+  expect(button("Skip")).toBeUndefined();
+  expect(button("I’m done")).toBeUndefined();
+  expect(button("Open computer")).toBeDefined();
 });
 
 it("says why an answer failed and offers it again", async () => {

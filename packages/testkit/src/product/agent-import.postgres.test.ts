@@ -1,12 +1,25 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { EncryptedSecretStore, InMemoryRealtimeFanout } from "@rakazo/adapters";
-import type { AgentImportPlan, Bot, MemoryDocument } from "@rakazo/contracts";
+import {
+  createAgentHomeStore,
+  EncryptedSecretStore,
+  InMemoryRealtimeFanout,
+  resolveBotWorkspacePath,
+} from "@rakazo/adapters";
+import type { AgentImportPlan, Bot, ExportManifest, MemoryDocument } from "@rakazo/contracts";
+import { RAKAZO_BOT_EXPORT_PATH } from "@rakazo/contracts";
+import {
+  agentImportSelection,
+  agentImportUncheckedByDefault,
+  readRakazoBotArchive,
+  readRakazoBotExport,
+} from "@rakazo/core";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { strFromU8, unzipSync } from "fflate";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 // The app's own logger module (the API resolves `@rakazo/logging` to this file).
 import { createLogger, createTestSink, installLogger } from "../../../logging/src/index.js";
 import { sessionCookieHeader } from "../index.js";
@@ -112,9 +125,10 @@ describeIntegration("agent import", () => {
   let db: PrismaClient;
   let stop: () => Promise<void>;
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-agent-import-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-agent-import-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -139,8 +153,11 @@ describeIntegration("agent import", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("previews, then creates the bot with only the chosen items and no overwrites", async () => {
@@ -953,6 +970,157 @@ describeIntegration("agent import", () => {
       select: { spaceId: true, userId: true },
     });
     expect(await db.agentImport.count({ where: owner })).toBe(2);
+  });
+
+  it("imports a Rakazo bot's export alone and in a retried batch, as the client sends it", async () => {
+    const cookie = await signup(app, `import-rakazo-${stamp}@rakazo.test`, "Rakazo User");
+    const instructions =
+      "\n# Persona\r\n\r\nWarm and brief.  \r\n\r\nCheck the forecast first.\n\n";
+    // Shaped as export.bot returns it; the client keeps neither files nor history.
+    const exported = (name: string) => ({
+      version: 1,
+      exportedAt: "2026-11-20T09:00:00.000Z",
+      bot: {
+        name,
+        description: "Keeps the garden on schedule",
+        instructions,
+        color: "#22C55E::shape_2",
+      },
+      memory: [{ path: "MEMORY.md", content: `# ${name}\n\nBed 3 gets afternoon shade.\n` }],
+      routines: [
+        {
+          name: "Morning watering",
+          prompt: "Plan today's watering.",
+          crons: ["0 7 * * *"],
+          timezone: "Europe/Lisbon",
+        },
+        { name: "Seed orders", prompt: "File each seed order.", crons: [], timezone: "UTC" },
+      ],
+      files: [{ path: "notes/sowing.md", content: "Sow tomatoes in March.\n" }],
+      history: [{ id: "message-1", role: "user", blocks: [] }],
+    });
+    const sent = (name: string) => [
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify(readRakazoBotExport(JSON.stringify(exported(name)))),
+      },
+    ];
+    const files = sent("Juniper");
+    expect(files[0]!.content).not.toContain("Sow tomatoes");
+
+    const plan = await rpc<AgentImportPlan>(app, cookie, "bots/importPreview", { files });
+    const bot = await rpc<Bot>(app, cookie, "bots/importCreate", {
+      files,
+      name: plan.suggestedName,
+      computerMode: "team",
+      selection: agentImportSelection(plan, {
+        unchecked: new Set(agentImportUncheckedByDefault(plan)),
+        destinations: {},
+        modelUsable: false,
+      }),
+    });
+    expect(bot.instructions).toBe(instructions);
+    const memory = await db.memoryDocument.findMany({ where: { botId: bot.id } });
+    expect(memory.map((doc) => [doc.scope, doc.path, doc.content])).toEqual([
+      ["bot", "MEMORY.md", "# Juniper\n\nBed 3 gets afternoon shade.\n"],
+    ]);
+    const routines = await db.routine.findMany({ where: { botId: bot.id } });
+    expect(routines.map((row) => [row.name, row.active, row.crons, row.timezone])).toEqual([
+      ["Morning watering", false, ["0 7 * * *"], "Europe/Lisbon"],
+    ]);
+    const chat = JSON.stringify(
+      await db.message.findMany({ where: { thread: { botId: bot.id } }, select: { blocks: true } }),
+    );
+    expect(chat).toContain("File each seed order.");
+
+    const batch = { agents: [{ importKey: `rakazo-batch-${stamp}`, files: sent("Otter") }] };
+    const [first] = await rpc<{ bot: Bot }[]>(app, cookie, "bots/importMany", batch);
+    const [retried] = await rpc<{ bot: Bot }[]>(app, cookie, "bots/importMany", batch);
+    expect(first!.bot.name).toBe("Otter");
+    expect(retried!.bot.id).toBe(first!.bot.id);
+  });
+
+  it("exports the chosen bots of the space as one .zip the import reads back", async () => {
+    const cookie = await signup(app, `export-zip-${stamp}@rakazo.test`, "Export User");
+    const otherCookie = await signup(app, `export-zip-other-${stamp}@rakazo.test`, "Other");
+    const juniper = await rpc<Bot>(app, cookie, "bots/create", {
+      name: "Juniper",
+      computerMode: "team",
+    });
+    const otter = await rpc<Bot>(app, cookie, "bots/create", {
+      name: "Otter",
+      computerMode: "team",
+    });
+    await rpc<Bot>(app, cookie, "bots/create", { name: "Fern" });
+    const heron = await rpc<Bot>(app, otherCookie, "bots/create", { name: "Heron" });
+    const workspaceFile = async (botId: string, name: string, content: string) => {
+      const owner = await db.bot.findUniqueOrThrow({
+        where: { id: botId },
+        select: { spaceId: true, userId: true, computer: { select: { homeKey: true } } },
+      });
+      await createAgentHomeStore(dataDir, db).writeFile(
+        owner.computer!.homeKey,
+        resolveBotWorkspacePath("team", botId, name),
+        content,
+        {
+          operationId: "test",
+          traceId: "test",
+          spaceId: owner.spaceId,
+          userId: owner.userId,
+          signal: new AbortController().signal,
+        },
+      );
+    };
+    // Deflated, a workspace file this repetitive would inflate past what the import accepts.
+    await workspaceFile(otter.id, "compost-log.md", "- Turned pile B.\n".repeat(200_000));
+    const exportZip = (botIds: string[]) =>
+      app.request("/api/bots/export", {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ botIds }),
+      });
+
+    expect((await exportZip([juniper.id, heron.id])).status).toBe(404);
+    const made = await exportZip([juniper.id, otter.id]);
+    expect(made.status).toBe(200);
+    const { token } = (await made.json()) as { token: string };
+    // Another server of the same deployment delivers it.
+    const { createApp } = await import("@rakazo/api/app");
+    const replica = await createApp({
+      databaseUrl: process.env.DATABASE_URL!,
+      dataDir,
+      sandboxProvider: "fake",
+      agentRuntime: "scripted",
+      wakeupDriver: "memory",
+    });
+    onTestFinished(() => replica.stop());
+    const download = () => replica.app.request(`/api/bots/export?token=${token}`);
+    const response = await download();
+    expect(response.headers.get("content-type")).toBe("application/zip");
+    const zipped = new Uint8Array(await response.arrayBuffer());
+    expect((await download()).status).toBe(410);
+    const files = unzipSync(zipped);
+    expect(Object.keys(files)).toEqual(["juniper-export.json", "otter-export.json"]);
+    expect(strFromU8(files["otter-export.json"]!)).toContain("compost-log.md");
+    for (const [path, bot] of [
+      ["juniper-export.json", juniper],
+      ["otter-export.json", otter],
+    ] as const) {
+      const text = strFromU8(files[path]!);
+      const single = await rpc<ExportManifest>(app, cookie, "export/bot", { botId: bot.id });
+      const exportedAt = (JSON.parse(text) as ExportManifest).exportedAt;
+      expect(text).toBe(JSON.stringify({ ...single, exportedAt }, null, 2));
+    }
+    const read = await readRakazoBotArchive(zipped, { bytes: zipped.length * 10 });
+    expect(read.map((entry) => "exported" in entry)).toEqual([true, true]);
+
+    // One workspace file larger than an export file refuses its bot rather than going missing.
+    await workspaceFile(juniper.id, "seed-catalog.txt", "x".repeat(17 * 1024 * 1024));
+    const refused = await exportZip([juniper.id, otter.id]);
+    expect([refused.status, await refused.json()]).toEqual([
+      422,
+      { error: "Too large to export", code: "not_exported", tooLarge: ["Juniper"] },
+    ]);
   });
 
   it("ignores disallowed fields a client sends anyway", async () => {

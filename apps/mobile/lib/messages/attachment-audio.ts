@@ -1,6 +1,8 @@
+import type { SpeechRate } from "@rakazo/core";
+import { DEFAULT_SPEECH_RATE } from "@rakazo/core";
 import type { AudioPlayer } from "expo-audio";
 import { createAudioPlayer } from "expo-audio";
-import { activateVoiceAudio } from "../voice/voice";
+import { enterReadAloudAudio } from "../voice/voice";
 
 export const INITIAL_ATTACHMENT_AUDIO_STATE = {
   loading: false,
@@ -22,6 +24,7 @@ export function createAttachmentAudioPlayer(
   let disposed = false;
   let busy = false;
   let ended = false;
+  let rate: SpeechRate = DEFAULT_SPEECH_RATE;
   function update(next: Partial<AttachmentAudioState>) {
     if (disposed) return;
     state = { ...state, ...next };
@@ -34,6 +37,10 @@ export function createAttachmentAudioPlayer(
     player = undefined;
   }
   return {
+    setPlaybackRate(next: SpeechRate) {
+      rate = next;
+      player?.setPlaybackRate(rate, "high");
+    },
     async toggle(): Promise<void> {
       if (disposed || busy) return;
       busy = true;
@@ -67,8 +74,9 @@ export function createAttachmentAudioPlayer(
           await player.seekTo(0);
           ended = false;
         }
-        await activateVoiceAudio();
+        await enterReadAloudAudio();
         if (disposed) return;
+        player.setPlaybackRate(rate, "high");
         player.play();
         update({ playing: true });
       } catch {

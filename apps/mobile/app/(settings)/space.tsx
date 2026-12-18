@@ -1,23 +1,26 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { SpaceSetting } from "@rakazo/contracts";
+import type { ComputerBrowser, SpaceSetting } from "@rakazo/contracts";
+import { computerBrowserPicker } from "@rakazo/i18n/computer-usage";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Alert, StyleSheet, Text } from "react-native";
+import { ComputerSizeRow, computerSizeRead } from "../../components/computers/computer-size-row";
 import { NativeSwitch } from "../../components/native/native-switch";
 import {
   ApprovalModeRow,
   ApprovalRulesRow,
 } from "../../components/settings/approval-settings-rows";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { SpacePolicyGroup } from "../../components/settings/space-policy-group";
 import { LoadFailure } from "../../components/ui/load-failure";
+import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { useThemedStyles } from "../../lib/native/native";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { settingsTarget } from "../../lib/query/settings-target";
 import { useApprovalSettings } from "../../lib/settings/approval-settings";
@@ -32,13 +35,30 @@ export default function SpaceSettings() {
   const target = useMemo(() => settingsTarget(spaceId), [spaceId]);
   const router = useRouter();
   const { t } = useLingui();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const isSpace = target.scope === "space";
   const space = isSpace ? target.spaceId : undefined;
   const overridesRead = rpcQuery("spaceSettings/overrides", undefined, space);
   const overridesQuery = useQuery({ ...overridesRead, enabled: isSpace }, queryClient);
   const overrides = overridesQuery.data ?? null;
+  const computerSizeQuery = useQuery(
+    { ...computerSizeRead(target), enabled: isSpace },
+    queryClient,
+  );
+  const computerSize = computerSizeQuery.data;
+  const browserRead = rpcQuery("spaceSettings/browser", undefined, space);
+  const {
+    data: browser,
+    error: browserError,
+    refetch: refetchBrowser,
+  } = useQuery({ ...browserRead, enabled: isSpace }, queryClient);
+  const changeBrowser = useSave({
+    target,
+    stale: [browserRead.queryKey],
+    save: (browser: ComputerBrowser | null, send) => send("spaceSettings/setBrowser", { browser }),
+    onFailed: () => Alert.alert(t`Could not change browser`),
+  });
+  const picker = browser && computerBrowserPicker(browser, changeBrowser);
   const loadError = overridesQuery.error
     ? errorText(overridesQuery.error, t`Something went wrong. Try again.`)
     : null;
@@ -65,10 +85,14 @@ export default function SpaceSettings() {
   const approvals = useApprovalSettings(target, overrides?.includes("confirmations") ?? false);
 
   const { refetch } = overridesQuery;
+  const { refetch: refetchComputerSize } = computerSizeQuery;
   useFocusEffect(
     useCallback(() => {
-      if (isSpace) void refetch();
-    }, [isSpace, refetch]),
+      if (!isSpace) return;
+      void refetch();
+      void refetchComputerSize();
+      void refetchBrowser();
+    }, [isSpace, refetch, refetchComputerSize, refetchBrowser]),
   );
 
   if (!isSpace) return null;
@@ -124,49 +148,76 @@ export default function SpaceSettings() {
   const shownError = error ?? (overrides ? loadError : null);
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
+    <SettingsScreen contentContainerStyle={styles.content}>
+      {failure && !overrides ? (
+        <LoadFailure
+          message={failure}
+          onRetry={() => {
+            if (change.error) change.reset();
+            void queryClient.resetQueries({ queryKey: overridesRead.queryKey });
+          }}
+        />
+      ) : shownError ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {shownError}
+        </Text>
+      ) : null}
+      <SettingsGroup
+        accessibilityLabel={t`Settings for this Space`}
+        label={t`Settings for this Space`}
       >
-        {failure && !overrides ? (
-          <LoadFailure
-            message={failure}
-            onRetry={() => {
-              if (change.error) change.reset();
-              void queryClient.resetQueries({ queryKey: overridesRead.queryKey });
-            }}
+        {row("models", t`Models`)}
+        {row("voice", t`Voice`)}
+        {row("confirmations", t`Approvals`)}
+        {row("credentials", t`Vault`)}
+        {computerSize ? (
+          <ComputerSizeRow target={target} setting={computerSize} />
+        ) : computerSizeQuery.error ? (
+          <SettingsRow
+            accessibilityRole="button"
+            title={t`Computer size`}
+            value={t`Retry`}
+            detail={errorText(computerSizeQuery.error, t`Could not load`)}
+            onPress={() => void refetchComputerSize()}
           />
-        ) : shownError ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {shownError}
-          </Text>
         ) : null}
-        <SettingsGroup
-          accessibilityLabel={t`Settings for this Space`}
-          label={t`Settings for this Space`}
-        >
-          {row("models", t`Models`)}
-          {row("voice", t`Voice`)}
-          {row("confirmations", t`Approvals`)}
-          {row("credentials", t`Vault`)}
+      </SettingsGroup>
+      {picker ? (
+        <SettingsGroup footer={picker.detail}>
+          <MenuPicker
+            label={picker.label}
+            choices={picker.choices}
+            value={picker.current}
+            disabled={changeBrowser.pending}
+            onChange={picker.onChange}
+          />
         </SettingsGroup>
-        {overrides?.includes("confirmations") ? (
-          <SettingsGroup>
-            <ApprovalModeRow key="approvals" approvals={approvals} disabled={pending} />
-            {approvals.ruleCount ? (
-              <ApprovalRulesRow
-                key="approval-rules"
-                count={approvals.ruleCount}
-                disabled={pending}
-                onPress={() => open("confirmations")}
-              />
-            ) : null}
-          </SettingsGroup>
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+      ) : browser === undefined && browserError ? (
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            title={t`Computer browser`}
+            value={t`Retry`}
+            detail={errorText(browserError, t`Could not load`)}
+            onPress={() => void refetchBrowser()}
+          />
+        </SettingsGroup>
+      ) : null}
+      {overrides?.includes("confirmations") ? (
+        <SettingsGroup>
+          <ApprovalModeRow key="approvals" approvals={approvals} disabled={pending} />
+          {approvals.ruleCount ? (
+            <ApprovalRulesRow
+              key="approval-rules"
+              count={approvals.ruleCount}
+              disabled={pending}
+              onPress={() => open("confirmations")}
+            />
+          ) : null}
+        </SettingsGroup>
+      ) : null}
+      {space ? <SpacePolicyGroup spaceId={space} target={target} /> : null}
+    </SettingsScreen>
   );
 }
 
@@ -181,7 +232,6 @@ const SETTING_SCREENS = {
 function createStyles() {
   const tokens = mobileTokens();
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { width: "100%", padding: 20, gap: 24, paddingBottom: 40 },
     error: { color: tokens.destructive, fontSize: 14 },
   });

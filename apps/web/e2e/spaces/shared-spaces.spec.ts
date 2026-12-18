@@ -1,6 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
+import { deferred } from "@rakazo/core/test-async";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  openUserSettings,
+  rpc,
+  signup,
+} from "../helpers/helpers";
 
 async function openBotInSpace(page: Page, spaceId: string, botId: string, name: string) {
   await page.evaluate((id) => localStorage.setItem("rakazo:space-id", id), spaceId);
@@ -41,9 +48,34 @@ test("an owner invites someone by link and both see the space's members", async 
   await ownerSettings.getByRole("button", { name: "Invite" }).click();
   await ownerPage.getByRole("menuitem", { name: "Copy invite link" }).click();
   await expect(ownerPage.getByText("Invite link copied")).toBeVisible();
-  const inviteUrl = await ownerPage.evaluate(() => navigator.clipboard.readText());
-  expect(inviteUrl).toMatch(/\/invite\//);
+  const readClipboard = () => ownerPage.evaluate(() => navigator.clipboard.readText());
+  const cancelledInviteUrl = await readClipboard();
   await captureScreenshot(ownerPage, testInfo, "space-members-owner");
+
+  const finishCancel = deferred();
+  const cancelInvites = "**/rpc/spaces/invites/cancel";
+  await ownerPage.route(
+    cancelInvites,
+    async (route) => {
+      await finishCancel.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const copyInvite = ownerPage.getByRole("menuitem", { name: "Copy invite link" });
+  try {
+    await ownerSettings.getByRole("button", { name: "More", exact: true }).click();
+    await ownerPage.getByRole("menuitem", { name: "Cancel open invites" }).click();
+    await ownerSettings.getByRole("button", { name: "Invite" }).click();
+    await expect(copyInvite).toBeDisabled();
+    await captureScreenshot(ownerPage, testInfo, "space-invite-cancellation-pending");
+  } finally {
+    finishCancel.resolve();
+  }
+  await copyInvite.click();
+  await expect.poll(readClipboard).not.toBe(cancelledInviteUrl);
+  const inviteUrl = await readClipboard();
+  expect(inviteUrl).toMatch(/\/invite\//);
 
   // A signed-out invitee signs in first and comes back to the invite.
   const invitePath = new URL(inviteUrl).pathname;
@@ -146,6 +178,12 @@ test("an owner invites someone by link and both see the space's members", async 
     inviteePage.getByRole("heading", { name: "This invite link is no longer valid." }),
   ).toBeVisible();
   await captureScreenshot(inviteePage, testInfo, "space-invite-invalid");
+
+  const organization = await openUserSettings(ownerPage, "organization");
+  await organization.getByRole("button", { name: /^Members/ }).click();
+  const guest = organization.getByRole("listitem").filter({ hasText: "Bob Invitee" });
+  await expect(guest.getByText("Guest", { exact: true })).toBeVisible();
+  await captureScreenshot(ownerPage, testInfo, "org-guest-list");
 
   await owner.close();
   await invitee.close();

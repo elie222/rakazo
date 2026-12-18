@@ -2,10 +2,14 @@ import { t } from "@lingui/core/macro";
 import type { AgentSkillCatalogEntry, RpcPath } from "@rakazo/contracts";
 import type { ComposerMention, resolveComposerSendPlan } from "@rakazo/core";
 import {
+  abortableDelay,
+  errorStatus,
   isImageInputConfirmation,
   isModelRequiredSendError,
   isServerUnreachable,
+  retryDelayMs,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { RpcOptions, rpc } from "../../api/api";
 import type { PickedAttachment } from "../../composer/pick-attachments";
@@ -13,11 +17,14 @@ import type { PickedAttachment } from "../../composer/pick-attachments";
 export type ComposerSnapshot = {
   promptText: string;
   mentions: ComposerMention[];
-  skill: AgentSkillCatalogEntry | null;
+  skills: AgentSkillCatalogEntry[];
   replyTargetId?: string;
-  replyQuote: string | null;
+  replyQuotes: ReplyQuoteInput[];
   attachmentIds: string[];
 };
+
+/** A picked passage as a send carries it. */
+export type ReplyQuoteInput = { messageId: string; text: string; comment?: string };
 
 export function settleComposer(submitted: ComposerSnapshot, current: ComposerSnapshot) {
   return {
@@ -36,9 +43,13 @@ export type SendPayload = {
   plan: ReturnType<typeof resolveComposerSendPlan>;
   attachments: PickedAttachment[];
   replyTargetId?: string;
-  replyQuote: string | null;
+  /** Only in sends saved by an earlier release, which quoted one passage. */
+  replyQuote?: string | null;
+  replyQuotes?: ReplyQuoteInput[];
   /** A reply to a page's card, sent from the page: it quotes nothing. */
   fromPage?: true;
+  /** The chat on screen: a bot that has since switched between shared and private chats refuses it. */
+  expectedThreadId?: string;
 };
 
 export type SendAttempt = {
@@ -56,20 +67,40 @@ export type SendAttempt = {
   /** The signed-in session the attempt began in; a failure after sign-out is dropped. */
   session: number;
   error?: string;
+  retry?: { count: number; outcome: "waiting" | "unreachable" | "failed" };
   imageConfirmation?: boolean;
   imageHandling?: "file";
 };
 
 const UPLOAD_TIMEOUT_MS = 60_000;
 
+type SeedUploadedImagePreview = (
+  target: { botId: string } | { groupId: string },
+  artifactId: string,
+  mimeType: string,
+  source: {
+    previewUri?: string;
+    contentBase64?: string;
+    size?: { width: number; height: number };
+    expectedScope?: {
+      apiBase: string;
+      userId: string;
+      cacheSession: string;
+    };
+  },
+) => Promise<void>;
+
 export async function deliverSend(
   payload: SendPayload,
   attempt: SendAttempt,
   request: typeof rpc,
   foregroundCalendarDeviceKey?: () => string | undefined,
+  seedImagePreview?: SeedUploadedImagePreview,
 ): Promise<number | undefined> {
   const { plan, groupTarget, botTarget, reroutedToGroup, attachments } = payload;
-  const target = groupTarget ? { groupId: groupTarget } : { botId: botTarget! };
+  const target = groupTarget
+    ? { groupId: groupTarget }
+    : { botId: botTarget!, expectedThreadId: payload.expectedThreadId };
   if (!plan.shouldSend) {
     if (plan.shouldRunRoutines)
       await request("threads/sendWithRoutines", {
@@ -79,6 +110,7 @@ export async function deliverSend(
       });
     return undefined;
   }
+  const artifactTarget = groupTarget ? { groupId: groupTarget } : { botId: botTarget! };
   const artifactIds: string[] = [];
   for (const [index, pending] of attachments.entries()) {
     let id = attempt.artifactIds.get(pending.id);
@@ -97,6 +129,28 @@ export async function deliverSend(
       id = artifact.id;
       attempt.artifactIds.set(pending.id, id);
     }
+    if (
+      seedImagePreview &&
+      pending.mimeType.startsWith("image/") &&
+      (pending.previewUri || pending.contentBase64)
+    ) {
+      void bestEffort(
+        "seed uploaded image preview",
+        seedImagePreview(artifactTarget, id, pending.mimeType, {
+          previewUri: pending.previewUri,
+          contentBase64: pending.contentBase64,
+          size:
+            pending.width && pending.height
+              ? { width: pending.width, height: pending.height }
+              : undefined,
+          expectedScope: {
+            apiBase: attempt.apiBase,
+            userId: attempt.userId,
+            cacheSession: attempt.cacheSession,
+          },
+        }),
+      );
+    }
     artifactIds.push(id);
   }
   const deviceKey = groupTarget ? undefined : foregroundCalendarDeviceKey?.();
@@ -109,6 +163,7 @@ export async function deliverSend(
     artifactIds: artifactIds.length ? artifactIds : undefined,
     replyToMessageId: reroutedToGroup ? undefined : payload.replyTargetId,
     replyQuote: reroutedToGroup ? undefined : (payload.replyQuote ?? undefined),
+    replyQuotes: reroutedToGroup ? undefined : payload.replyQuotes,
     fromPage: reroutedToGroup ? undefined : payload.fromPage,
     ...(deviceKey && { nativeCalendarDeviceKey: deviceKey }),
   } as const;
@@ -140,6 +195,7 @@ type Config = {
   ): Promise<unknown>;
   scope(): OutboxScope | null;
   foregroundCalendarDeviceKey?(): string | undefined;
+  seedImagePreview?: SeedUploadedImagePreview;
   serverReachable(): boolean;
   /** True while a password change may have revoked the session before replacing it. */
   passwordChanging(): boolean;
@@ -162,6 +218,22 @@ function isListed(attempt: SendAttempt) {
   return !memoryOnly.has(attempt) || writtenFiles.has(attempt);
 }
 let running: Promise<void> | undefined;
+let rateLimitWait: { controller: AbortController; force: boolean } | undefined;
+
+function pauseForRateLimit(error: unknown) {
+  const wait = { controller: new AbortController(), force: pendingForce === true };
+  rateLimitWait = wait;
+  pendingForce = null;
+  void bestEffort(
+    "resume rate-limited outbox",
+    abortableDelay(retryDelayMs(error, 1_000), wait.controller.signal).then(() => {
+      if (rateLimitWait !== wait) return;
+      rateLimitWait = undefined;
+      return sendWaitingMessages(wait.force);
+    }),
+  );
+}
+
 /** A retry that arrived while a drain was in progress, run once that drain stops. */
 let pendingForce: boolean | null = null;
 const watchers = new Set<() => void>();
@@ -339,6 +411,8 @@ export function clearUnsentSends() {
   removed.clear();
   echoes.clear();
   pendingForce = null;
+  rateLimitWait?.controller.abort();
+  rateLimitWait = undefined;
   diskReadable = true;
   clearPending = !tryDisk(() => {
     config?.disk.clear();
@@ -377,6 +451,10 @@ export function subscribeDelivered(listener: (attempt: SendAttempt) => void) {
   };
 }
 export function sendWaitingMessages(force = false): Promise<void> {
+  if (rateLimitWait) {
+    rateLimitWait.force ||= force;
+    return Promise.resolve();
+  }
   if (running) {
     pendingForce = pendingForce === true || force;
     return running;
@@ -405,6 +483,7 @@ export function sendWaitingMessages(force = false): Promise<void> {
             attempt,
             request,
             config.foregroundCalendarDeviceKey,
+            config.seedImagePreview,
           );
           // The retry under the new session gets the same seq back for the same nonce.
           if (stale()) {
@@ -426,30 +505,40 @@ export function sendWaitingMessages(force = false): Promise<void> {
             requeue(attempt);
             continue;
           }
-          const detail = error as { status?: number; cause?: { status?: number } } | null;
-          const status = detail?.status;
-          const sendStatus = status ?? detail?.cause?.status;
+          const status = errorStatus(error);
+          const responseError =
+            status === undefined && error && typeof error === "object" && "cause" in error
+              ? error.cause
+              : error;
+          const sendStatus = errorStatus(responseError);
+          if (sendStatus === 429) pauseForRateLimit(responseError);
           // A password change revokes the token before its replacement arrives; the send waits
           // for the new session. Any other 401 is refused as usual.
-          const offline =
-            isServerUnreachable(error) ||
-            sendStatus === 429 ||
-            (sendStatus === 401 && config.passwordChanging());
-          attempt.state = offline
-            ? "queued"
-            : !isModelRequiredSendError(error) &&
-                status &&
-                status >= 400 &&
-                status < 500 &&
-                // A 409 or 426 clears once teaching stops or the app updates, so it stays retryable.
-                ![408, 409, 425, 426, 429].includes(status)
-              ? "refused"
-              : "failed";
+          const unreachable = isServerUnreachable(error);
+          const waitingForRetry =
+            sendStatus === 429 || (sendStatus === 401 && config.passwordChanging());
+          attempt.state =
+            waitingForRetry || unreachable
+              ? "queued"
+              : !isModelRequiredSendError(error) &&
+                  status &&
+                  status >= 400 &&
+                  status < 500 &&
+                  // A 409 or 426 clears once teaching stops or the app updates, so it stays retryable.
+                  ![408, 409, 425, 426, 429].includes(status)
+                ? "refused"
+                : "failed";
           attempt.imageConfirmation = isImageInputConfirmation(error);
           attempt.error = config.errorText(error);
+          if (attempt.retry)
+            attempt.retry.outcome = waitingForRetry
+              ? "waiting"
+              : unreachable
+                ? "unreachable"
+                : "failed";
           changed();
-          if (offline) break;
-          config.notDelivered(attempt);
+          if (attempt.state === "queued") break;
+          if (!attempt.retry) config.notDelivered(attempt);
         } finally {
           if (!memoryOnly.has(attempt))
             for (const attachment of attempt.payload.attachments) attachment.contentBase64 = "";
@@ -476,11 +565,11 @@ export function useThreadFeedback(
   newNonce: () => string,
   echoed?: ReadonlySet<number>,
 ) {
-  const [error, setError] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{ text: string; fetch: boolean } | null>(null);
   const allSends = useSyncExternalStore(subscribe, getUnsentSends, getUnsentSends);
   const activeThread = useRef(threadKey);
   activeThread.current = threadKey;
-  useEffect(() => setError(null), [threadKey]);
+  useEffect(() => setErrorState(null), [threadKey]);
   useEffect(() => {
     if (!threadKey) return;
     screens.set(threadKey, (screens.get(threadKey) ?? 0) + 1);
@@ -502,12 +591,15 @@ export function useThreadFeedback(
     if (threadKey && echoed) confirmEchoes(threadKey, echoed);
   }, [threadKey, echoed]);
   return {
-    error,
-    setError(value: string | null) {
-      if (threadKey === activeThread.current) setError(value);
+    error: errorState?.text ?? null,
+    errorFromFetch: errorState?.fetch ?? false,
+    setError(value: string | null, options?: { fetch?: boolean }) {
+      if (threadKey === activeThread.current) {
+        setErrorState(value ? { text: value, fetch: Boolean(options?.fetch) } : null);
+      }
     },
     refreshed(key = threadKey) {
-      if (key === activeThread.current) setError(null);
+      if (key === activeThread.current) setErrorState(null);
     },
     unsentSends: allSends.filter(
       (a) =>
@@ -555,6 +647,9 @@ export function useThreadFeedback(
       if (!inScope(attempt) || attempt.state === "pending" || attempt.state === "refused")
         return false;
       if (!unsentSends.includes(attempt)) unsentSends.push(attempt);
+      else if (force) {
+        attempt.retry = { count: (attempt.retry?.count ?? 0) + 1, outcome: "waiting" };
+      }
       attempt.state = "queued";
       changed();
       await sendWaitingMessages(force);

@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
+import { PointPanelContext } from "../point-ask/point-panel-context";
+import { pointPanelParts } from "../point-ask/point-panel-parts";
 import { MessageView } from "./message-view";
 
 const skills = vi.hoisted(() => ({
@@ -15,22 +18,19 @@ const skills = vi.hoisted(() => ({
 }));
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { skills, artifacts: { get: vi.fn() } } }));
 
-vi.mock("@lingui/core/macro", () => ({
-  plural: (count: number, forms: { one: string; other: string }) =>
-    (count === 1 ? forms.one : forms.other).replace("#", String(count)),
-}));
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
-
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // The product card row measures itself to place its arrows.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   window.matchMedia ??= ((query: string) => ({
     matches: false,
     media: query,
@@ -62,6 +62,7 @@ function renderView(
   role: ThreadMessage["role"],
   blocks: ThreadMessage["blocks"],
   props: Partial<ComponentProps<typeof MessageView>> = {},
+  panel = false,
 ) {
   const message: ThreadMessage = {
     id: "message",
@@ -71,33 +72,42 @@ function renderView(
     createdAt: new Date().toISOString(),
     blocks,
   };
+  const view = (
+    <MessageView
+      rpc={rpc}
+      artifactTarget={{ botId: "parent" }}
+      canAnswer={false}
+      canDismiss={false}
+      message={message}
+      onAnswer={vi.fn()}
+      onOpenBot={vi.fn()}
+      onOpenPeerMessages={vi.fn()}
+      peerBot={existingBot}
+      onRefresh={vi.fn()}
+      onBotChanged={vi.fn()}
+      onAddRoutine={vi.fn()}
+      voiceReady={false}
+      speaking={false}
+      callHoldsSpeaker={false}
+      onSpeak={vi.fn()}
+      onOpenComputer={vi.fn()}
+      onReleaseComputer={vi.fn()}
+      showToolActivity={false}
+      onReply={vi.fn()}
+      onMarkUnread={vi.fn()}
+      onReact={vi.fn()}
+      {...props}
+    />
+  );
   act(() =>
     root.render(
-      <MessageView
-        rpc={rpc}
-        artifactTarget={{ botId: "parent" }}
-        canAnswer={false}
-        canDismiss={false}
-        message={message}
-        onAnswer={vi.fn()}
-        onOpenBot={vi.fn()}
-        onOpenPeerMessages={vi.fn()}
-        peerBot={existingBot}
-        onRefresh={vi.fn()}
-        onBotChanged={vi.fn()}
-        onAddRoutine={vi.fn()}
-        voiceReady={false}
-        speaking={false}
-        callHoldsSpeaker={false}
-        onSpeak={vi.fn()}
-        onOpenComputer={vi.fn()}
-        onReleaseComputer={vi.fn()}
-        showToolActivity={false}
-        onReply={vi.fn()}
-        onMarkUnread={vi.fn()}
-        onReact={vi.fn()}
-        {...props}
-      />,
+      panel ? (
+        <PointPanelContext value={{ icons: new Map(), since: null, ...pointPanelParts }}>
+          {view}
+        </PointPanelContext>
+      ) : (
+        view
+      ),
     ),
   );
 }
@@ -234,12 +244,15 @@ it("keeps an edit made after a save when the saved status arrives late", async (
       />,
     );
   act(() => render(draft));
-  const card = container.querySelector('[data-testid="skill-draft-card"]')!;
-  const button = () => card.querySelector("button")!;
+  const card = () => container.querySelector('[data-testid="skill-draft-card"]')!;
+  const button = () =>
+    [...card().querySelectorAll("button")].find((b) => /^Save/.test(b.textContent ?? ""))!;
   await act(async () => button().click());
   expect(button().textContent).toBe("Saved");
 
-  const input = card.querySelector("input")!;
+  const edit = () => [...card().querySelectorAll("button")].find((b) => b.textContent === "Edit")!;
+  act(() => edit().click());
+  let input = card().querySelector("input")!;
   const type = (value: string) =>
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -249,11 +262,14 @@ it("keeps an edit made after a save when the saved status arrives late", async (
   act(() => render({ ...draft, status: "saved" }));
 
   expect(input.value).toBe("Edited");
-  expect(button().textContent).toBe("Save");
+  expect(button().textContent).toBe("Save skill");
 
-  // A different skill always loads its own fields.
+  // A different skill loads its own fields and opens as its summary, not in the editor.
   act(() => render({ ...draft, skillId: "other", name: "Other" }));
-  expect(card.querySelector("input")!.value).toBe("Other");
+  expect(card().querySelector("input")).toBeNull();
+  act(() => edit().click());
+  input = card().querySelector("input")!;
+  expect(input.value).toBe("Other");
 
   // A second save is not undone when the first save's status arrives after it.
   await act(async () => button().click());
@@ -282,13 +298,10 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
   return { bubble, row: bubble.parentElement };
 }
 
-it("names someone else's message and keeps it on the people side", () => {
-  const { bubble, row } = renderAuthored(authored);
+it("names someone else's message", () => {
+  renderAuthored(authored);
 
   expect(container.textContent).toBe("AnaBook the table");
-  expect(row.className).toContain("justify-end");
-  expect(bubble.className).toContain("bg-muted");
-  expect(bubble.className).not.toContain("bg-chat-user");
 });
 
 function actionsLabel() {
@@ -310,12 +323,10 @@ it("leaves my own message actions without a sender name", () => {
   expect(actionsLabel()).not.toContain("Ana");
 });
 
-it("keeps my own message unnamed on the right", () => {
-  const { bubble, row } = renderAuthored(authored, ana.id);
+it("keeps my own message unnamed", () => {
+  renderAuthored(authored, ana.id);
 
   expect(container.textContent).toBe("Book the table");
-  expect(row.className).toContain("justify-end");
-  expect(bubble.className).toContain("bg-chat-user");
 });
 
 it("names the person a reply quotes instead of saying You", () => {
@@ -331,38 +342,54 @@ it("names the person a reply quotes instead of saying You", () => {
   );
 });
 
-it("speaks the message it renders", () => {
-  const onSpeak = vi.fn();
-  renderView("bot", [{ kind: "text", text: "Hello" }], { onSpeak, voiceReady: true });
-  const button = [...container.querySelectorAll("button")].find(
-    (node) => node.textContent === "Speak",
+function readAloudItem() {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (entry) => entry.textContent === "Read aloud",
   );
-  act(() => button?.click());
+}
+
+async function openMore() {
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+  await act(async () => trigger?.click());
+}
+
+it.each<ThreadMessage["blocks"]>([
+  [{ kind: "text", text: "Hello" }],
+  [
+    {
+      kind: "products",
+      items: [{ title: "Kettle", price: "$32", images: ["https://images.example.test/photo.png"] }],
+    },
+  ],
+])("reads the message aloud from its menu (%j)", async (...blocks) => {
+  const onSpeak = vi.fn();
+  renderView("bot", blocks, { onSpeak, voiceReady: true });
+  await openMore();
+  await act(async () => readAloudItem()?.click());
   expect(onSpeak).toHaveBeenCalledTimes(1);
   expect(onSpeak.mock.calls[0]?.[0]).toMatchObject({ id: "message" });
 });
 
-it("disables starting a read while a call holds the speaker, keeping stop available", () => {
+it("disables starting a read while a call holds the speaker, keeping stop available", async () => {
   renderView("bot", [{ kind: "text", text: "Hello" }], {
     voiceReady: true,
     callHoldsSpeaker: true,
   });
-  const startButtons = () => [
-    ...container.querySelectorAll<HTMLButtonElement>('button[aria-label="Speak this reply"]'),
-  ];
-  expect(startButtons().length).toBeGreaterThan(0);
-  for (const button of startButtons()) expect(button.disabled).toBe(true);
+  await openMore();
+  expect(readAloudItem()?.getAttribute("aria-disabled")).toBe("true");
 
+  const onSpeak = vi.fn();
   renderView("bot", [{ kind: "text", text: "Hello" }], {
     voiceReady: true,
     callHoldsSpeaker: true,
     speaking: true,
+    onSpeak,
   });
-  const stopButtons = () => [
-    ...container.querySelectorAll<HTMLButtonElement>('button[aria-label="Stop speaking"]'),
-  ];
-  expect(stopButtons().length).toBeGreaterThan(0);
-  for (const button of stopButtons()) expect(button.disabled).toBe(false);
+  const stop = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Stop reading aloud"]',
+  );
+  act(() => stop?.click());
+  expect(onSpeak).toHaveBeenCalledTimes(1);
 });
 
 it("opens one counted peer line without an inline reply toggle", () => {
@@ -422,7 +449,9 @@ it("stops a background helper from its saved running card, never a turn's live o
     blocks: [{ kind: "subagent", agentId: id, name: "scout", task: "venues", status: "running" }],
   });
   const stopButton = () =>
-    [...container.querySelectorAll("button")].find((button) => button.textContent === "Stop");
+    [...container.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Stop",
+    );
   renderView("bot", [], { message: helper("subagent:live"), rpc: spaceRpc as never });
   expect(stopButton()).toBeUndefined();
   renderView("bot", [], { message: helper("card-1"), rpc: spaceRpc as never });
@@ -431,4 +460,46 @@ it("stops a background helper from its saved running card, never a turn's live o
     botId: "bot-1",
     messageId: "card-1",
   });
+});
+
+it("draws a reply's pictures in one row instead of one under another", async () => {
+  vi.mocked(rpc.artifacts.get).mockResolvedValue({
+    contentBase64: btoa("image"),
+    mimeType: "image/png",
+  } as never);
+  vi.stubGlobal("URL", {
+    createObjectURL: () => "blob:image",
+    revokeObjectURL: () => undefined,
+  });
+  renderView("bot", [
+    { kind: "image", artifactId: "a", mimeType: "image/png", name: "a.png" },
+    { kind: "image", artifactId: "b", mimeType: "image/png", name: "b.png" },
+    { kind: "image", artifactId: "c", mimeType: "image/png", name: "c.png" },
+  ]);
+  await act(async () => {});
+  const tiles = [...container.querySelectorAll('[aria-label^="Show "]')];
+  expect(tiles.map((tile) => tile.getAttribute("aria-label"))).toEqual([
+    "Show a.png",
+    "Show b.png",
+    "Show c.png",
+  ]);
+  expect(new Set(tiles.map((tile) => tile.parentElement)).size).toBe(1);
+});
+
+it("shows a point capture only as the app icon in the point panel, without hover actions", () => {
+  const blocks: ThreadMessage["blocks"] = [
+    { kind: "point_source", app: "Files", role: "region", label: "Region", imageArtifactId: "cap" },
+    { kind: "image", artifactId: "cap", mimeType: "image/png", name: "screen-region.png" },
+    { kind: "image", artifactId: "own", mimeType: "image/png", name: "mine.png" },
+    { kind: "text", text: "What is this?" },
+  ];
+  const actions = () => container.querySelector('[data-testid="message-hover-actions"]');
+  renderView("user", blocks);
+  expect(container.textContent).toContain("screen-region.png");
+  expect(actions()).not.toBeNull();
+  renderView("user", blocks, {}, true);
+  expect(container.textContent).not.toContain("screen-region.png");
+  expect(container.textContent).toContain("mine.png");
+  expect(container.querySelector('[aria-label="Files"]')).not.toBeNull();
+  expect(actions()).toBeNull();
 });

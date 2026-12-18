@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   focusCount: 0,
   rules: [] as { id: string }[],
   selectedSpace: "space-selected",
+  browser: undefined as undefined | null | string,
+  computerSize: null as { savedSize: string | null } | null,
 }));
 type SwitchProps = {
   accessibilityLabel?: string;
@@ -45,6 +47,7 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -69,6 +72,10 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native", () => ({
   Alert: { alert: state.alert },
+  Platform: {
+    OS: "ios",
+    select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+  },
   ScrollView: element("div"),
   View: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles },
@@ -109,6 +116,7 @@ vi.mock("../../components/native/native-action-button", () => ({
     createElement("button", { type: "button", onClick: onPress }, label),
 }));
 vi.mock("../../components/native/native-switch", () => ({ NativeSwitch: toggle }));
+vi.mock("../../components/settings/space-policy-group", () => ({ SpacePolicyGroup: () => null }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: element("section"),
   SettingsRow: ({
@@ -130,6 +138,7 @@ vi.mock("../../components/settings/settings-group", () => ({
       onPress ? createElement("button", { type: "button", onClick: onPress }, title) : title,
       trailing,
     ),
+  useStackedSettings: () => false,
 }));
 
 const spaceContext = {
@@ -159,6 +168,8 @@ beforeEach(async () => {
   state.overrides = [];
   state.focusCount = 0;
   state.rules = [];
+  state.browser = undefined;
+  state.computerSize = null;
   state.selectedSpace = "space-selected";
   state.push.mockReset();
   state.alert.mockReset();
@@ -166,6 +177,17 @@ beforeEach(async () => {
   state.rpc
     .mockReset()
     .mockImplementation(async (proc: string, input?: Record<string, unknown>) => {
+      if (proc === "spaceSettings/browser")
+        return state.browser === undefined
+          ? null
+          : {
+              current: state.browser,
+              choices: [{ id: "camouwolf", name: "Camouwolf", experimental: true }],
+            };
+      if (proc === "spaceSettings/setBrowser") {
+        state.browser = input!.browser as string | null;
+        return { ok: true };
+      }
       if (proc === "spaceSettings/overrides") return state.overrides;
       if (proc === "spaceSettings/setOverride") {
         const setting = input!.setting as string;
@@ -177,6 +199,19 @@ beforeEach(async () => {
       if (proc === "autoReview/get")
         return { mode: "never", enabled: false, skipApprovals: true, checkerAvailable: false };
       if (proc === "approvalRules/list") return state.rules;
+      if (proc === "cloudComputers/size/get")
+        return (
+          state.computerSize && {
+            ...state.computerSize,
+            size: state.computerSize.savedSize,
+            available: ["standard", "large"],
+            canManage: true,
+          }
+        );
+      if (proc === "cloudComputers/size/set") {
+        state.computerSize = { savedSize: input!.size as string | null };
+        return { ok: true };
+      }
       throw new Error(`Unexpected RPC: ${proc}`);
     });
   container = document.createElement("div");
@@ -230,6 +265,82 @@ it("follows the account until a setting is customized, then opens the same scree
     spaceContext,
   );
   expect(control("Customize Models")?.checked).toBe(false);
+});
+
+it("recovers the browser picker after a failed initial read", async () => {
+  const base = state.rpc.getMockImplementation()!;
+  state.browser = "camouwolf";
+  state.rpc.mockImplementation(async (proc: string, input?: Record<string, unknown>) => {
+    if (proc === "spaceSettings/browser") throw new Error("offline");
+    return base(proc, input);
+  });
+  queryClient.clear();
+  await render();
+  const row = container.querySelector<HTMLButtonElement>(
+    '[data-row="Computer browser: Retry"] button',
+  );
+  expect(row).toBeTruthy();
+  state.rpc.mockImplementation(base);
+  await press(row!);
+  await act(flush);
+  expect(container.textContent).toContain("Camouwolf");
+});
+
+it("changes and resets the browser in the open Space even when another is selected", async () => {
+  state.browser = null;
+  queryClient.clear();
+  await render();
+  for (const [label, browser] of [
+    ["Camouwolf", "camouwolf"],
+    ["Default", null],
+  ] as const) {
+    const choice = [...container.querySelectorAll<HTMLButtonElement>("[data-menu]")].find(
+      (option) => option.textContent?.startsWith(label),
+    );
+    await press(choice!);
+    await act(flush);
+    expect(state.rpc).toHaveBeenCalledWith("spaceSettings/setBrowser", { browser }, spaceContext);
+  }
+  state.browser = undefined;
+  state.focusCount += 1;
+  await render();
+  expect(
+    [...container.querySelectorAll("[data-menu]")].some((option) =>
+      option.textContent?.startsWith("Camouwolf"),
+    ),
+  ).toBe(false);
+});
+
+it("sizes the Space's computers like the account's until a size is chosen for it", async () => {
+  state.computerSize = { savedSize: null };
+  queryClient.clear();
+  await render();
+  expect(container.querySelector('[data-row^="Computer size"]')?.getAttribute("data-row")).toBe(
+    "Computer size: Same as yours",
+  );
+
+  const choice = (title: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("[data-menu]")].find((option) =>
+      option.textContent?.startsWith(title),
+    )!;
+  await press(choice("Large"));
+  await act(flush);
+  expect(state.rpc).toHaveBeenCalledWith(
+    "cloudComputers/size/set",
+    { scope: "space", size: "large" },
+    spaceContext,
+  );
+  expect(container.querySelector('[data-row^="Computer size"]')?.getAttribute("data-row")).toBe(
+    "Computer size: Large (uses 2× hours)",
+  );
+
+  await press(choice("Same as yours"));
+  await act(flush);
+  expect(state.rpc).toHaveBeenCalledWith(
+    "cloudComputers/size/set",
+    { scope: "space", size: null },
+    spaceContext,
+  );
 });
 
 it("shows the Space's approval mode and rules right here once approvals are customized", async () => {

@@ -58,25 +58,29 @@ function escapeRegExp(value: string): string {
 
 const mentionParser = unified().use(remarkParse).use(remarkGfm);
 
+type MentionParser = Pick<typeof mentionParser, "parse">;
+
 type MentionTrees = Map<string, ReturnType<typeof mentionParser.parse> | null>;
 
-function rewriteOutsideCode(
+const literalNodes = new Set(["code", "inlineCode", "math", "inlineMath"]);
+
+function rewriteProse(
   text: string,
   rewrite: (part: string) => string,
   trees: MentionTrees,
+  parser: MentionParser,
   skipLinks = false,
 ) {
   if (trees.get(text) === null) return text;
   try {
-    const tree = trees.get(text) ?? mentionParser.parse(text);
+    const tree = trees.get(text) ?? parser.parse(text);
     trees.set(text, tree);
     let result = "";
     let offset = 0;
     function visit(node: typeof tree | (typeof tree.children)[number]) {
       if (
         node.type === "link" ||
-        node.type === "code" ||
-        node.type === "inlineCode" ||
+        literalNodes.has(node.type) ||
         (skipLinks &&
           ["link", "image", "linkReference", "imageReference", "definition"].includes(node.type))
       ) {
@@ -105,18 +109,19 @@ function rewriteOutsideCode(
   }
 }
 const MODEL_MENTION_LINK = /\[([^\]\n]*)\]\(\s*<?rakazo-mention:[^)\n]*\)/gi;
-const OPENS_WITH_BLOCK = /^\s*(#|>|\||```|~~~|[-*+]\s|\d+[.)]\s)/;
+const OPENS_WITH_BLOCK = /^\s*(#|>|\||```|~~~|[$]{2,}|\\\[|[-*+]\s|\d+[.)]\s)/;
 
 function linkFirstName(
   text: string,
   name: string,
   link: string,
   trees: MentionTrees,
+  parser: MentionParser,
 ): string | undefined {
   const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_])${escapeRegExp(name)}(?![\\p{L}\\p{N}_])`, "u");
   if (!pattern.test(text)) return undefined;
   let placed = false;
-  const result = rewriteOutsideCode(
+  const result = rewriteProse(
     text,
     (part) => {
       if (placed) return part;
@@ -126,6 +131,7 @@ function linkFirstName(
       });
     },
     trees,
+    parser,
     true,
   );
   return placed ? result : undefined;
@@ -138,11 +144,12 @@ function linkFirstName(
 export function withMentions(
   texts: readonly string[],
   mentions: readonly { id: string; name: string }[],
+  parser: MentionParser = mentionParser,
 ): string[] {
   const trees: MentionTrees = new Map();
   // Only links placed here draw as mentions; ones already in the text keep just their name.
   const result = texts.map((text) =>
-    rewriteOutsideCode(text, (part) => part.replace(MODEL_MENTION_LINK, "$1"), trees),
+    rewriteProse(text, (part) => part.replace(MODEL_MENTION_LINK, "$1"), trees, parser),
   );
   if (result.length === 0) return result;
   for (const mention of mentions) {
@@ -150,7 +157,7 @@ export function withMentions(
     if (!name) continue;
     const link = `[${name.replace(/[\\[\]*_`<>]/g, "\\$&")}](${MENTION_URL_PREFIX}${encodeURIComponent(mention.id)})`;
     const placed = result.some((text, index) => {
-      const linked = linkFirstName(text, name, link, trees);
+      const linked = linkFirstName(text, name, link, trees, parser);
       if (linked !== undefined) result[index] = linked;
       return linked !== undefined;
     });
@@ -170,6 +177,7 @@ export function withMentions(
 export function withBlockMentions(
   blocks: readonly MessageBlock[],
   mentions: readonly { id: string; name: string }[],
+  parser?: MentionParser,
 ): MessageBlock[] {
   const prose = blocks.flatMap((block, index) =>
     block.kind === "text" || (block.kind === "progress" && !block.activity) ? [index] : [],
@@ -177,6 +185,7 @@ export function withBlockMentions(
   const texts = withMentions(
     prose.map((index) => (blocks[index] as { text: string }).text),
     mentions,
+    parser,
   );
   return blocks.map((block, index) => {
     const prosePosition = prose.indexOf(index);

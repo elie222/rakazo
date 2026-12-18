@@ -1,4 +1,8 @@
-import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  containsMeetingTranscript,
+  HELPER_RESULT_TRIGGER,
+} from "@rakazo/core";
 import { sitesInText, urlSite } from "@rakazo/core/egress";
 
 /**
@@ -162,8 +166,13 @@ export function outsideTextOf(content: unknown): string {
  * as outside content, and only `loadOwnerWords` (a routine's instructions without the note) as
  * the owner's. The one rule for both sides of the target check.
  */
-export function taskPromptIsOutside(run: { trigger: string }, ownerStartedRun: boolean): boolean {
+export function taskPromptIsOutside(
+  run: { trigger: string },
+  ownerStartedRun: boolean,
+  prompt: string,
+): boolean {
   return (
+    containsMeetingTranscript(prompt) ||
     !ownerStartedRun ||
     run.trigger === "routine" ||
     run.trigger === BACKGROUND_HELPER_TRIGGER ||

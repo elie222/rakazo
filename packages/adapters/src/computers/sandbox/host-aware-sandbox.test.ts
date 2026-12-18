@@ -262,6 +262,9 @@ it("starts even when the saved computer settings cannot be read", async () => {
       load: async () => {
         throw new Error("secret store unavailable");
       },
+      put: async () => {
+        throw new Error("secret store unavailable");
+      },
       onChange: () => () => {},
     },
   });

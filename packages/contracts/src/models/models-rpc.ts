@@ -8,11 +8,7 @@ import {
 import { Id, ThinkingLevelSchema } from "../ids.js";
 import { SettingsScopeSchema, settingsScopeInput } from "../settings-scope.js";
 import { DeploymentModelSettingsSchema, DeploymentModelUpdateSchema } from "./deployment-model.js";
-import {
-  MediaModelChoiceSchema,
-  MediaModelRoleSchema,
-  MediaModelsViewSchema,
-} from "./media-models.js";
+import { MediaModelRoleSchema, MediaModelsViewSchema } from "./media-models.js";
 import {
   ModelApiProtocolSchema,
   ModelCatalogEntrySchema,
@@ -20,10 +16,12 @@ import {
   ModelConnectionLabelSchema,
   ModelConnectionTargetSchema,
   ModelCredentialSchema,
+  ModelDisconnectPreviewSchema,
   ModelOAuthBeginSchema,
   ModelSettingsSaveSchema,
   modelChoiceListSchema,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  OrganizationModelConnectInputSchema,
 } from "./model-connections.js";
 import { ModelHeadersSchema } from "./model-headers.js";
 import {
@@ -31,6 +29,7 @@ import {
   ModelRoleSchema,
   ModelRoleUpdateSchema,
   ModelRoleViewSchema,
+  ReplaceModelFallbackSchema,
 } from "./model-roles.js";
 import {
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
@@ -41,8 +40,34 @@ import {
   VoiceStatusSchema,
 } from "./voice.js";
 
+const OrganizationModelConnectionSchema = z.object({
+  id: Id,
+  provider: z.string(),
+  modelId: z.string(),
+  label: z.string(),
+});
+
 export const modelsRpc = {
   models: {
+    organizationConnections: {
+      available: oc.output(
+        z.object({
+          connections: z.array(
+            OrganizationModelConnectionSchema.extend({ supportsImages: z.boolean().optional() }),
+          ),
+          selectedId: Id.nullable(),
+          canManage: z.boolean(),
+        }),
+      ),
+      select: oc
+        .input(z.object({ id: Id.nullable(), expectedId: Id.optional() }))
+        .output(z.object({ ok: z.literal(true) })),
+      list: oc.input(z.object({})).output(z.array(OrganizationModelConnectionSchema)),
+      create: oc
+        .input(OrganizationModelConnectInputSchema)
+        .output(OrganizationModelConnectionSchema),
+      remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+    },
     forRole: oc
       .input(z.object({ role: ModelRoleSchema, expectedUserId: Id.optional() }))
       .output(z.array(ModelCatalogEntrySchema)),
@@ -61,19 +86,37 @@ export const modelsRpc = {
           role: ModelRoleSchema,
           expectedUserId: Id.optional(),
           scope: SettingsScopeSchema.optional(),
+          requireActiveOverride: z.literal(true).optional(),
         }),
       )
       .output(ModelRoleViewSchema),
+    replaceFallback: oc
+      .input(
+        ReplaceModelFallbackSchema.extend({
+          role: ModelRoleSchema,
+          expectedUserId: Id.optional(),
+          scope: SettingsScopeSchema.optional(),
+          requireActiveOverride: z.literal(true).optional(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     media: oc
       .input(z.object({ expectedUserId: Id.optional(), scope: SettingsScopeSchema.optional() }))
       .output(MediaModelsViewSchema),
     setMedia: oc
       .input(
-        MediaModelChoiceSchema.extend({
-          role: MediaModelRoleSchema,
-          expectedUserId: Id.optional(),
-          scope: SettingsScopeSchema.optional(),
-        }),
+        z
+          .object({
+            role: MediaModelRoleSchema,
+            credentialId: Id.nullable(),
+            modelId: z.string().min(1).max(200).nullable(),
+            expectedUserId: Id.optional(),
+            scope: SettingsScopeSchema.optional(),
+            requireActiveOverride: z.literal(true).optional(),
+          })
+          .refine((input) => (input.credentialId === null) === (input.modelId === null), {
+            message: "Provide both credentialId and modelId, or null for both.",
+          }),
       )
       .output(MediaModelsViewSchema),
     list: oc.output(z.array(ModelCatalogEntrySchema)),
@@ -111,6 +154,18 @@ export const modelsRpc = {
         }),
       )
       .output(z.object({ models: z.array(z.string()) })),
+    probeCli: oc.input(z.object({ provider: z.string().trim().min(1) })).output(
+      z.object({
+        models: z.array(
+          z.object({
+            id: z.string(),
+            label: z.string(),
+            thinkingLevels: z.array(ThinkingLevelSchema).optional(),
+          }),
+        ),
+        defaultModelId: z.string().optional(),
+      }),
+    ),
     beginOAuth: oc
       .input(
         z.object({
@@ -158,6 +213,10 @@ export const modelsRpc = {
       .input(z.object({ credentialId: Id, label: ModelConnectionLabelSchema }))
       .output(z.object({ ok: z.literal(true) })),
     saveModelSettings: oc.input(ModelSettingsSaveSchema).output(z.object({ ok: z.literal(true) })),
+    /** What disconnecting this connection takes with it, for the question that asks first. */
+    disconnectPreview: oc
+      .input(z.object({ provider: z.string().trim().min(1), credentialId: Id }))
+      .output(ModelDisconnectPreviewSchema),
     /** Removes one connection, or every connection of the provider when older apps omit it. */
     disconnect: oc
       .input(z.object({ provider: z.string().trim().min(1), credentialId: Id.optional() }))
@@ -182,6 +241,8 @@ export const modelsRpc = {
              * the account's model connection authenticates (the catalog's `modelConnection`).
              */
             apiKey: z.string().max(4096).default(""),
+            /** With no key, the account's model connection voice uses; omitted uses the preferred one. */
+            modelCredentialId: z.string().min(1).max(64).optional(),
             voiceId: z.string().max(120).optional(),
             speechModel: z.string().max(64).optional(),
             /** Self-hosted (OpenAI-compatible) server address and model ids. */
@@ -214,10 +275,12 @@ export const modelsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     setVoice: oc
       .input(
-        settingsScopeInput.extend({
-          voiceId: z.string().min(1).max(120),
-          provider: z.string().optional(),
-        }),
+        settingsScopeInput
+          .extend({
+            voiceId: z.string().min(1).max(120),
+            provider: z.string().optional(),
+          })
+          .or(z.object({ scope: z.literal("account"), useIncluded: z.literal(true) })),
       )
       .output(VoiceStatusSchema),
     setSpeechModel: oc
@@ -225,6 +288,15 @@ export const modelsRpc = {
         settingsScopeInput.extend({
           provider: z.string().min(1),
           speechModel: z.string().max(64),
+        }),
+      )
+      .output(VoiceCredentialSchema),
+    /** Picks one of the catalog's `realtimeModels` for calls in the app. */
+    setRealtimeModel: oc
+      .input(
+        settingsScopeInput.extend({
+          provider: z.string().min(1),
+          realtimeModel: z.string().min(1).max(64),
         }),
       )
       .output(VoiceCredentialSchema),
@@ -237,6 +309,14 @@ export const modelsRpc = {
         }),
       )
       .output(z.array(VoiceInfoSchema)),
+    lookupVoice: oc
+      .input(
+        settingsScopeInput.extend({
+          provider: z.string().min(1),
+          voiceId: z.string().trim().min(1).max(120),
+        }),
+      )
+      .output(VoiceInfoSchema),
     models: oc
       .input(settingsScopeInput.extend({ provider: z.string().min(1) }))
       .output(z.array(VoiceModelInfoSchema)),

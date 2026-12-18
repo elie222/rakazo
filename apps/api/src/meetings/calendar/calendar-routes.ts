@@ -5,6 +5,7 @@ import {
   DESKTOP_MEETING_CALENDAR_FAILED,
   DESKTOP_MEETING_CALENDAR_LAUNCH_PATH,
   DESKTOP_MEETING_CALENDAR_UNAVAILABLE,
+  EXACT_MEETING_CALENDAR_CALLBACK_URL,
   MEETING_CALENDAR_CALLBACK_PATH,
   MEETING_CALENDAR_RETURN_PARAM,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
@@ -61,13 +62,27 @@ export function meetingCalendarRoutes(ctx: RouterContext) {
             input.client,
             input.client === "desktop"
               ? { loopbackPort: input.loopbackPort, sessionId }
-              : { botId: input.botId },
+              : { botId: input.botId, sessionId },
           );
         },
       ),
       complete: authed.meetingCalendar.complete.handler(
         ({ context: { actor, sessionId }, input }) =>
           configured().authorization.complete(actor, input.state, input.code, sessionId),
+      ),
+      autoJoin: authed.meetingCalendar.autoJoin.handler(async ({ context: { actor }, input }) => {
+        if (input.enabled) await repos.getBot(actor, input.botId);
+        await configured().setAutoJoin(actor, input.botId, input.enabled);
+      }),
+      connectAccount: authed.meetingCalendar.connectAccount.handler(
+        async ({ context: { actor }, input }) => {
+          await repos.getBot(actor, input.botId);
+          await configured().authorization.connectAccount(actor, {
+            serverUrl: input.serverUrl,
+            username: input.username,
+            password: input.password,
+          });
+        },
       ),
       select: authed.meetingCalendar.select.handler(async ({ context: { actor }, input }) => {
         await repos.getBot(actor, input.botId);
@@ -122,12 +137,16 @@ export function mountMeetingCalendarHttp(
     if (!state || state.length > 128 || (code && code.length > 8192))
       return c.text("Invalid calendar authorization.", 400);
     const failure = error !== undefined || !code ? calendarOAuthError(error) : undefined;
-    if (state.startsWith("mobile-")) {
+    const exact = state.startsWith("exact-");
+    if (exact || state.startsWith("mobile-")) {
       const params = new URLSearchParams({
         state,
         ...(failure ? { error: failure } : { code: code! }),
       });
-      return c.redirect(`${MOBILE_MEETING_CALENDAR_CALLBACK_URL}?${params}`, 303);
+      const callback = exact
+        ? EXACT_MEETING_CALENDAR_CALLBACK_URL
+        : MOBILE_MEETING_CALENDAR_CALLBACK_URL;
+      return c.redirect(`${callback}?${params}`, 303);
     }
     if (state.startsWith("desktop-")) {
       const target = await service.authorization.desktopHandoff(state);

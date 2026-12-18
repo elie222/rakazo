@@ -1,0 +1,159 @@
+import type { ModelSettings } from "@rakazo/contracts";
+import { ModelSettingsSchema, modelOutputLeavesInputRoom } from "@rakazo/contracts";
+
+/** What a server's model list says one model can do. */
+export type ListedModelDetails = Pick<
+  ModelSettings,
+  "contextWindow" | "maxTokens" | "images" | "reasoning"
+>;
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function tokens(...values: unknown[]): number | undefined {
+  return values.find(
+    (value): value is number => typeof value === "number" && Number.isInteger(value) && value > 0,
+  );
+}
+
+function supported(value: unknown): boolean | undefined {
+  const flag = record(value)?.supported;
+  return typeof flag === "boolean" ? flag : undefined;
+}
+
+function listed(values: unknown, name: string): boolean | undefined {
+  return Array.isArray(values) ? values.includes(name) : undefined;
+}
+
+/**
+ * Reads the fields model lists commonly carry: the capabilities and token limits of the
+ * Anthropic-style list, and the modalities and parameters of the OpenRouter-style one. Limits
+ * out of range are left out, so the model falls back to its defaults for them.
+ */
+export function listedModelDetails(entry: unknown): ListedModelDetails {
+  const model = record(entry);
+  if (!model) return {};
+  const capabilities = record(model.capabilities);
+  const details: ListedModelDetails = {
+    contextWindow: tokens(model.max_input_tokens, model.context_length, model.context_window),
+    maxTokens: tokens(
+      model.max_tokens,
+      model.max_output_tokens,
+      record(model.top_provider)?.max_completion_tokens,
+    ),
+    images:
+      supported(capabilities?.image_input) ??
+      listed(record(model.architecture)?.input_modalities, "image"),
+    reasoning: supported(capabilities?.thinking) ?? listed(model.supported_parameters, "reasoning"),
+  };
+  // An output limit that leaves no room for input says nothing reliable; the window still does.
+  if (!modelOutputLeavesInputRoom(details.maxTokens, details.contextWindow))
+    details.maxTokens = undefined;
+  const parsed = ModelSettingsSchema.safeParse(details);
+  return listedDetails(
+    parsed.success ? parsed.data : { images: details.images, reasoning: details.reasoning },
+  );
+}
+
+/** Token prices in USD per 1M tokens, matching pi-ai's `Model["cost"]`. */
+export type ListedModelPricing = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+};
+
+function usdPerMillion(value: unknown): number | undefined {
+  const bucket = record(value);
+  const usd = record(bucket?.price)?.USD;
+  const units = bucket?.units;
+  if (
+    typeof usd !== "number" ||
+    !Number.isFinite(usd) ||
+    usd < 0 ||
+    typeof units !== "number" ||
+    !Number.isFinite(units) ||
+    units <= 0
+  )
+    return undefined;
+  return (usd / units) * 1_000_000;
+}
+
+function perTokenToPerMillion(value: unknown): number | undefined {
+  const num = typeof value === "string" ? Number(value) : value;
+  return typeof num === "number" && Number.isFinite(num) && num >= 0 ? num * 1_000_000 : undefined;
+}
+
+/**
+ * Reads per-1M-token USD pricing from standard `/v1/models` entries:
+ * - Concentrate-style `providers.<slug>.pricing[].tokens.{input,output,cache}`
+ * - OpenRouter-style `pricing.{prompt,completion,input_cache_read,input_cache_write}`
+ */
+export function listedModelPricing(
+  entry: unknown,
+  preferredProvider?: string,
+): ListedModelPricing | undefined {
+  const model = record(entry);
+  if (!model) return undefined;
+  const providers = record(model.providers);
+  if (providers) {
+    const candidates =
+      preferredProvider && preferredProvider in providers
+        ? [providers[preferredProvider]]
+        : Object.values(providers);
+    for (const provider of candidates) {
+      const tiers = Array.isArray(record(provider)?.pricing)
+        ? (record(provider)!.pricing as unknown[])
+        : [];
+      const tier = record(tiers.find((item) => !record(item)?.condition) ?? tiers[0]);
+      const tokens = record(tier?.tokens);
+      const input = usdPerMillion(tokens?.input);
+      const output = usdPerMillion(tokens?.output);
+      if (input !== undefined && input > 0 && output !== undefined) {
+        const cache = record(tokens?.cache);
+        const write = record(cache?.write);
+        return {
+          input,
+          output,
+          cacheRead: usdPerMillion(cache?.read) ?? 0,
+          cacheWrite:
+            usdPerMillion(write?.ephemeral_5m_input_tokens) ??
+            usdPerMillion(write?.ephemeral_1h_input_tokens) ??
+            usdPerMillion(cache?.write) ??
+            0,
+        };
+      }
+    }
+  }
+  const pricing = record(model.pricing);
+  if (pricing) {
+    const input = perTokenToPerMillion(pricing.prompt);
+    const output = perTokenToPerMillion(pricing.completion);
+    if (input !== undefined && input > 0 && output !== undefined) {
+      return {
+        input,
+        output,
+        cacheRead: perTokenToPerMillion(pricing.input_cache_read) ?? 0,
+        cacheWrite: perTokenToPerMillion(pricing.input_cache_write) ?? 0,
+      };
+    }
+  }
+  return undefined;
+}
+
+/** The fields a model list can describe, without the ones it left out. */
+export function listedDetails({
+  contextWindow,
+  maxTokens,
+  images,
+  reasoning,
+}: ModelSettings): ListedModelDetails {
+  return Object.fromEntries(
+    Object.entries({ contextWindow, maxTokens, images, reasoning }).filter(
+      ([, value]) => value !== undefined,
+    ),
+  );
+}

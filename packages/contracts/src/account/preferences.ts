@@ -13,6 +13,18 @@ export const ChatPreferencesPatchSchema = z.strictObject({
 });
 export type ChatPreferencesPatch = z.infer<typeof ChatPreferencesPatchSchema>;
 
+export const AccountChatPreferencesSchema = ChatPreferencesSchema.extend({
+  unifiedInbox: z.boolean().optional(),
+  // Older servers omit this field, so clients can hide the unsupported switch.
+  notificationSounds: z.boolean().optional(),
+});
+
+export const AccountChatPreferencesPatchSchema = ChatPreferencesPatchSchema.extend({
+  unifiedInbox: z.boolean().optional(),
+  notificationSounds: z.boolean().optional(),
+});
+export type AccountChatPreferencesPatch = z.infer<typeof AccountChatPreferencesPatchSchema>;
+
 /**
  * Deprecated account-level setting. Per-bot rendering uses avatarSet. Kept for older
  * app versions; the legacy settings endpoint still always reports "organic".
@@ -50,9 +62,14 @@ export const AppLocaleSchema = z.enum([
   "es",
   "ru",
   "fr",
+  "ar",
   "he",
+  "id",
+  "it",
   "nl",
   "ja",
   "pl",
   "th",
+  "uk",
+  "vi",
 ]);

@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { peerReceiptMarksUnread } from "@rakazo/contracts";
 import { clampBotMessage } from "../bots/bot-messages.js";
 import type { FoldedTranscript } from "../messages/message-visibility.js";
 
@@ -17,12 +18,13 @@ type Message = {
 };
 
 /** Content shown in the read-only peer conversation, not tools or activity. */
-export function isPeerReplyBlock(block: MessageBlock) {
+export function isPeerReplyBlock(block: { kind: unknown }) {
   return (
     block.kind === "text" ||
     block.kind === "file" ||
     block.kind === "image" ||
     block.kind === "chart" ||
+    block.kind === "products" ||
     block.kind === "page"
   );
 }
@@ -109,7 +111,11 @@ export function peerExchangeLines<T extends Message>(transcript: FoldedTranscrip
       message.blocks.filter(
         (b) => b.kind === "bot_message_sent" || b.kind === "bot_message_received",
       ).length + (unreturned.get(message.id)?.length ?? 0);
-    if (previous?.peerBotId === receipt.peerBotId && firstId) {
+    if (
+      previous?.peerBotId === receipt.peerBotId &&
+      firstId &&
+      !peerReceiptMarksUnread(message.blocks)
+    ) {
       previous.peerBotName = receipt.peerBotName;
       previous.count += count;
     } else {

@@ -8,6 +8,7 @@ import {
   GraphileJobPublisher,
   machineCleanupRecords,
   PostgresRealtimeFanout,
+  RemoteDiskAgentHomeStore,
   RunJobPublisher,
   RunStarter,
   SpaceMemoryProviderResolver,
@@ -54,7 +55,10 @@ export const accountDeleteCommand: AdminCommand = {
   },
 };
 
-async function deleteAccount({ env, pool, prisma, secrets }: AdminContext, userId: string) {
+async function deleteAccount(
+  { env, pool, prisma, secrets, useJobs }: AdminContext,
+  userId: string,
+) {
   if (env.wakeupDriver === "memory")
     throw new AdminCommandError("Account deletion from the CLI requires the database job runner");
   const provider = adminBillingProvider(env);
@@ -73,7 +77,12 @@ async function deleteAccount({ env, pool, prisma, secrets }: AdminContext, userI
   });
   const starter = new RunStarter(realtime);
   const jobs = new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), starter);
+  useJobs?.(jobs);
   try {
+    const home = createAgentHomeStore(env.dataDir, prisma, process.env, {
+      saveLimits: env.workspaceSaveLimits,
+      pool: pool,
+    });
     const sandbox = await createRunSandbox(env.sandboxProvider, {
       ...env.sandboxOptions,
       supervisorUrl: env.sandboxSupervisorUrl,
@@ -82,6 +91,7 @@ async function deleteAccount({ env, pool, prisma, secrets }: AdminContext, userI
       prisma,
       secrets,
       unreferencedMachines: machineCleanupRecords(jobs),
+      remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
     });
     const events = createThreadEvents(prisma, realtime);
     const { installations: messagingInstallations } = configuredMessaging({
@@ -97,7 +107,7 @@ async function deleteAccount({ env, pool, prisma, secrets }: AdminContext, userI
       prisma,
       jobs,
       events,
-      webOrigin: env.webOrigin,
+      env,
     });
     const { pushTokens, workActivities } = await createPushDelivery({
       prisma,
@@ -117,7 +127,7 @@ async function deleteAccount({ env, pool, prisma, secrets }: AdminContext, userI
         sandbox,
         jobs,
         dataDir: env.dataDir,
-        home: createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits),
+        home,
         artifacts: createArtifactStore(env.dataDir, prisma),
         memoryProviders: new SpaceMemoryProviderResolver(prisma, secrets),
         messagingInstallations,

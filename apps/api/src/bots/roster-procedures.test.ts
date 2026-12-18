@@ -68,7 +68,10 @@ describe("roster change signals", () => {
         update: async () => ({}),
       },
     };
-    const prisma = { $transaction: (run: (client: typeof tx) => unknown) => run(tx) };
+    const prisma = {
+      space: { findUnique: async () => null },
+      $transaction: (run: (client: typeof tx) => unknown) => run(tx),
+    };
     return createRouterClient(
       createRouter({ prisma, events: { publishRosterChange } } as unknown as RouterDeps),
       { context: { actor } },

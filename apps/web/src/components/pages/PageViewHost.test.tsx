@@ -11,14 +11,31 @@ import { createPageSession, PagesProvider } from "../../lib/pages/pages";
 import { PageNotice } from "./PageNotice";
 import { PageViewHost } from "./PageViewHost";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ i18n: { locale: "en" }, t: String.raw }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../../lib/query/query", () => ({
-  useSave: () => ({ pending: false, error: null }),
+  useSave: () => ({ pending: false, error: null, run: vi.fn() }),
   useSpaceQueries: () => ({
-    pageReviews: { grants: { key: () => ["grants"] } },
+    pins: {
+      list: { key: () => ["pins"] },
+    },
+    pageReviews: {
+      grants: { key: () => ["grants"] },
+      get: {
+        queryOptions: ({ input }: { input: { pageId: string } }) => ({
+          queryKey: ["page-review", input],
+          queryFn: async () => ({
+            id: input.pageId,
+            title: "Plan",
+            code: "",
+            images: {},
+            version: 1,
+            currentVersion: 1,
+            owner: true,
+            canComment: true,
+          }),
+        }),
+      },
+      state: { queryOptions: () => ({ queryKey: ["state"], queryFn: async () => ({}) }) },
+    },
     pages: {
       list: { key: () => ["pages"] },
       get: {
@@ -30,6 +47,9 @@ vi.mock("../../lib/query/query", () => ({
             id: "p1",
             title: "Plan",
             code: "",
+            version: 1,
+            pinned: false,
+            abilities: [],
             owner: { name: "" },
             visibility: "link",
             shareUrl: input.link === true ? "https://rakazo.example/p/1" : null,

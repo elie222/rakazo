@@ -174,8 +174,10 @@ export function voiceAccountIssue(
 ): VoiceAccountErrorCode | undefined {
   if (status === 402) return "VOICE_OUT_OF_CREDIT";
   if (status === 429) {
-    return openAiErrorCode(body) === "insufficient_quota" ||
-      BILLING_MESSAGE.test(voiceErrorDetail(body))
+    const code = openAiErrorCode(body);
+    // A rate limit passes with time, even when its message points to billing to raise it.
+    if (code === "rate_limit_exceeded") return undefined;
+    return code === "insufficient_quota" || BILLING_MESSAGE.test(voiceErrorDetail(body))
       ? "VOICE_OUT_OF_CREDIT"
       : undefined;
   }

@@ -31,7 +31,7 @@ import {
 } from "../../lib/auth/passkey";
 import { promptPasskeyName } from "../../lib/auth/passkey-name-prompt";
 import { continueWithSso } from "../../lib/auth/sso";
-import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
+import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { accountRpcQuery, queryClient } from "../../lib/query/query";
@@ -47,7 +47,7 @@ import {
 export default function Profile() {
   const sideInsets = useSideInsets();
   const { t } = useLingui();
-  const locale = useUiLocale();
+  const dateLocale = useDateLocale();
   const router = useRouter();
   const styles = useThemedStyles(createSettingsPageStyles);
   const stacked = useStackedSettings();
@@ -243,8 +243,15 @@ export default function Profile() {
                   key={passkey.id}
                   actions={[
                     // Alert.prompt, which renames, exists only on iOS.
-                    ...(Platform.OS === "ios" ? [{ id: "rename", title: t`Rename` }] : []),
-                    { id: "delete", title: t`Delete`, attributes: { destructive: true } },
+                    ...(Platform.OS === "ios"
+                      ? [{ id: "rename", title: t`Rename`, image: "pencil" as const }]
+                      : []),
+                    {
+                      id: "delete",
+                      title: t`Delete`,
+                      image: "trash",
+                      attributes: { destructive: true },
+                    },
                   ]}
                   colorScheme={colorScheme}
                   onPressAction={(event) =>
@@ -257,7 +264,7 @@ export default function Profile() {
                     accessibilityRole="button"
                     detail={
                       created && !Number.isNaN(created.getTime())
-                        ? created.toLocaleDateString(dateLocaleForUi(locale), {
+                        ? created.toLocaleDateString(dateLocale, {
                             dateStyle: "medium",
                           })
                         : undefined
@@ -300,7 +307,14 @@ export default function Profile() {
             {trustedSites.map((site) => (
               <MenuView
                 key={site}
-                actions={[{ id: "remove", title: t`Remove`, attributes: { destructive: true } }]}
+                actions={[
+                  {
+                    id: "remove",
+                    title: t`Remove`,
+                    image: "trash",
+                    attributes: { destructive: true },
+                  },
+                ]}
                 colorScheme={colorScheme}
                 onPressAction={() => removeTrustedSite(site)}
                 title={site}
@@ -311,6 +325,13 @@ export default function Profile() {
           </SettingsGroup>
         ) : null}
 
+        <SettingsGroup>
+          <SettingsRow
+            title={t`Meeting recordings`}
+            chevron="right"
+            onPress={() => router.push({ pathname: "/meetings", params: { record: "saved" } })}
+          />
+        </SettingsGroup>
         <SettingsGroup>
           <SettingsRow
             accessibilityRole="button"

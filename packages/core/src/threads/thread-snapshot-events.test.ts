@@ -6,8 +6,8 @@ import type {
 } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { answerableAskMessageIds, dismissableAskMessageIds } from "../asks/answerable-ask.js";
-import { withLiveStreamingProgress } from "../messages/events.js";
-import { prependThreadHistoryPage } from "../messages/message-pages.js";
+import { projectMessages, withLiveStreamingProgress } from "../messages/events.js";
+import { prependThreadHistoryPage, recordThreadImageSkips } from "../messages/message-pages.js";
 import type { LiveThreadMessage, LiveThreadSnapshot } from "./thread-snapshot-events.js";
 import {
   activeThreadRuns,
@@ -117,6 +117,54 @@ describe("thread event reduction", () => {
     });
     expect(answerableAskMessageIds(asked, "me")).toEqual(new Set(["question"]));
     expect(answerableAskMessageIds(asked, "someone-else")).toEqual(new Set());
+  });
+
+  it("makes a background helper tool question answerable and clears it when settled", () => {
+    const initial = snapshot([]);
+    const asked = reduceThreadSnapshot(initial, {
+      type: "thread.message.created",
+      threadId: initial.threadId,
+      runId: "helper-run",
+      payload: {
+        messageId: "helper-question",
+        role: "bot",
+        trigger: "helper",
+        userId: "me",
+        blocks: [
+          {
+            kind: "tool_question",
+            question: { source: "Gmail", message: "Read email?", fields: [] },
+            status: "pending",
+            expiresAt: "2026-11-18T00:04:00.000Z",
+            publicKey: "key",
+          },
+        ],
+      },
+    });
+    expect(asked?.run).toBeNull();
+    expect(answerableAskMessageIds(asked, "me")).toEqual(new Set(["helper-question"]));
+    expect(answerableAskMessageIds(asked, "someone-else")).toEqual(new Set());
+
+    const settled = reduceThreadSnapshot(asked, {
+      type: "thread.message.updated",
+      threadId: initial.threadId,
+      runId: "helper-run",
+      payload: {
+        messageId: "helper-question",
+        role: "bot",
+        blocks: [
+          {
+            kind: "tool_question",
+            question: { source: "Gmail", message: "Read email?", fields: [] },
+            status: "accepted",
+            expiresAt: "2026-11-18T00:04:00.000Z",
+            publicKey: "key",
+          },
+        ],
+      },
+    });
+    expect(settled?.activeRuns).toEqual([]);
+    expect(answerableAskMessageIds(settled, "me")).toEqual(new Set());
   });
 
   it("keeps a private card answerable through a new send receipt and run start", () => {
@@ -240,6 +288,30 @@ describe("thread event reduction", () => {
     expect(next?.olderCursor).toBeNull();
   });
 
+  it("applies a live image skip to an older page that read before the skip", () => {
+    const initial = snapshot([message("new", [], 3)], 3);
+    const image = {
+      kind: "image",
+      artifactId: "image-1",
+      mimeType: "image/png",
+      name: "one.png",
+    } as const;
+    const older: ThreadMessage = { ...message("old", [image], 2), role: "user" };
+    const skippedImage = { ...image, skipModel: true as const };
+    const updated = reduceThreadSnapshot(initial, {
+      type: "thread.message.updated",
+      seq: 4,
+      payload: { messageId: older.id, role: "user", blocks: [skippedImage] },
+    });
+    expect(updated?.messages).toEqual(initial.messages);
+    const paged = prependThreadHistoryPage(updated, {
+      threadId: initial.threadId,
+      messages: [older],
+      olderCursor: null,
+    });
+    expect(paged?.messages[0]).toEqual({ ...older, blocks: [skippedImage] });
+  });
+
   it("ignores a stale older page after the conversation was cleared", () => {
     const cleared = snapshot([], null);
     const next = prependThreadHistoryPage(cleared, {
@@ -248,6 +320,21 @@ describe("thread event reduction", () => {
       olderCursor: null,
     });
     expect(next).toBe(cleared);
+  });
+
+  it("keeps an acknowledged image skip when a snapshot read before the answer arrives", () => {
+    const image = {
+      kind: "image",
+      artifactId: "image-1",
+      mimeType: "image/png",
+      name: "one.png",
+    } as const;
+    const initial = snapshot([{ ...message("m-1", [image], 1), role: "user" }]);
+    const confirmed = recordThreadImageSkips(initial, "m-1", [image.artifactId]);
+
+    const refreshed = mergeThreadSnapshot(confirmed, initial, true);
+
+    expect(refreshed.messages[0]?.blocks).toEqual([{ ...image, skipModel: true }]);
   });
 
   it("merges a refreshed recent page with loaded history and drops stale live messages", () => {
@@ -281,6 +368,32 @@ describe("thread event reduction", () => {
 
     expect(mergeThreadSnapshot(live, stale)).toBe(live);
     expect(mergeThreadSnapshot(live, stale, true)).toBe(live);
+  });
+
+  it("drops an empty retry row so the other bot's activity stays visible", () => {
+    const other = {
+      ...message("progress:other", [{ kind: "progress", text: "Reading", activity: true }]),
+      runId: "other",
+    };
+    const retry = reduceThreadSnapshot(
+      snapshot([other]),
+      event({
+        type: "thread.progress",
+        seq: 4,
+        runId: "run-1",
+        payload: { activity: true, modelRetry: true, text: "Retrying" },
+      }),
+    );
+    const cleared = reduceThreadSnapshot(
+      retry,
+      event({
+        type: "thread.progress",
+        seq: 5,
+        runId: "run-1",
+        payload: { activity: true, text: "" },
+      }),
+    );
+    expect(cleared?.messages).toEqual([other]);
   });
 
   it("accumulates progress deltas and keeps only the active progress message", () => {
@@ -370,6 +483,46 @@ describe("thread event reduction", () => {
         blocks: [{ kind: "text", text: "Lisbon" }],
       }),
     ]);
+  });
+
+  it.each([
+    {
+      kind: "feedback_receipt",
+      reportKind: "bug",
+      reportId: "report-1",
+      description: "The preview stayed blank.",
+    } as const,
+    {
+      kind: "products",
+      items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+    } as const,
+  ])("keeps streamed text when $kind arrives mid-reply", (receipt) => {
+    const before = event({
+      type: "thread.progress",
+      seq: 4,
+      runId: "run-1",
+      payload: { text: "I filed ", streaming: true },
+    });
+    const submitted = event({
+      type: "thread.message.created",
+      seq: 5,
+      runId: "run-1",
+      payload: { messageId: "receipt", role: "bot", blocks: [receipt] },
+    });
+    const after = event({
+      type: "thread.progress",
+      seq: 6,
+      runId: "run-1",
+      payload: { delta: "the report.", streaming: true },
+    });
+    const received = reduceThreadSnapshot(reduceThreadSnapshot(snapshot([]), before), submitted);
+    expect(received?.messages.map((message) => message.id)).toEqual(["receipt", "progress:run-1"]);
+    const expected = [
+      { id: "receipt", blocks: [receipt] },
+      { id: "progress:run-1", blocks: [{ kind: "progress", text: "I filed the report." }] },
+    ];
+    expect(reduceThreadSnapshot(received, after)?.messages).toMatchObject(expected);
+    expect(projectMessages([before, submitted, after])).toMatchObject(expected);
   });
 
   it("resumes from retained tokens after streaming is turned back on mid-reply", () => {
@@ -846,6 +999,23 @@ describe("thread event reduction", () => {
     expect(waiting?.activeRuns?.map((run) => ({ id: run.id, status: run.status }))).toEqual([
       { id: "run-user", status: "running" },
       { id: "run-peer", status: "waiting_takeover" },
+    ]);
+  });
+
+  it("keeps who a peer takeover run waits on from its request", () => {
+    const initial: ThreadSnapshot = { ...snapshot([]), run: null, activeRuns: [] };
+    const waiting = reduceThreadSnapshot(
+      initial,
+      event({
+        type: "computer.takeover.requested",
+        seq: 12,
+        runId: "run-ticket",
+        botId: "bot-peer",
+        payload: { reason: "Sign in", takeoverRequested: true, userId: "user-2" },
+      }),
+    );
+    expect(waiting?.activeRuns).toEqual([
+      expect.objectContaining({ id: "run-ticket", status: "waiting_takeover", userId: "user-2" }),
     ]);
   });
 
@@ -1786,12 +1956,7 @@ describe("thread event reduction from sparse live events", () => {
     });
 
     expect(next?.cursor).toBe(9);
-    expect(next?.run).toMatchObject({
-      id: "peer-run",
-      botId: "bot-2",
-      status: "running",
-      error: null,
-    });
+    expect(next?.run).toEqual(initial.activeRuns?.[0]);
     expect(next?.activeRuns).toMatchObject([
       { id: "waiting-run", botId: "bot-1", status: "waiting_input" },
       { id: "peer-run", botId: "bot-2", status: "running", error: null },
@@ -2091,12 +2256,7 @@ describe("thread event reduction from sparse live events", () => {
       botId: "bot-1",
     });
     expect(restarted?.cursor).toBe(10);
-    expect(restarted?.run).toMatchObject({
-      id: "failed-run",
-      botId: "bot-1",
-      status: "running",
-      error: null,
-    });
+    expect(restarted?.run).toEqual(initial.activeRuns?.[0]);
     expect(restarted?.activeRuns).toMatchObject([
       { id: "waiting-run", botId: "bot-2", status: "waiting_input" },
       { id: "peer-run", botId: "bot-3", status: "running", error: null },
@@ -2213,14 +2373,14 @@ describe("thread event reduction from sparse live events", () => {
       runId: "run-waiting",
       payload: { userId: "owner" },
     });
-    expect(next?.run).toBe(initial.run);
+    expect(next?.run).toMatchObject({ id: "run-waiting", userId: "owner" });
     expect(next?.activeRuns).toEqual([
       initial.run,
       { id: "run-waiting", status: "waiting_input", userId: "owner" },
     ]);
   });
 
-  it("does not infer an owner from a legacy waiting event or takeover payload", () => {
+  it("does not infer an owner from a legacy waiting event or takeover request", () => {
     const legacy = reduceThreadSnapshot(liveSnapshot(), {
       type: "run.waiting_input",
       runId: "run-1",
@@ -2230,7 +2390,7 @@ describe("thread event reduction from sparse live events", () => {
     const takeover = reduceThreadSnapshot(liveSnapshot(), {
       type: "computer.takeover.requested",
       runId: "run-2",
-      payload: { userId: "owner" },
+      payload: { reason: "Sign in" },
     });
     expect(takeover?.run).toMatchObject({ id: "run-2", status: "waiting_takeover" });
     expect(takeover?.run?.userId).toBeUndefined();
@@ -2381,6 +2541,161 @@ describe("thread event reduction from sparse live events", () => {
     expect(next?.activeRuns).toEqual([runA]);
     expect(next?.run).toEqual({ id: runB.id, status: "failed", error: "member exploded" });
     expect(next?.messages).toEqual([]);
+  });
+
+  it.each(["run.completed", "run.cancelled"])(
+    "clears a group failure when a sibling ends with %s",
+    (type) => {
+      const activeRuns = [
+        { id: "a", status: "running" },
+        { id: "b", status: "running" },
+      ];
+      const group = { ...liveSnapshot(), groupId: "group", run: activeRuns[0]!, activeRuns };
+      const failed = reduceThreadSnapshot(group, {
+        type: "run.failed",
+        runId: "a",
+        payload: { error: "failed" },
+      });
+      expect(failed?.run.status).toBe("failed");
+      const next = reduceThreadSnapshot(failed, { type, runId: "b" });
+      expect(next?.run).toBeNull();
+      expect(next?.activeRuns).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["user", "2026-01-03", null],
+    ["user", "2026-01-01", "failed"],
+    ["tickets", "2026-01-03", "failed"],
+    ["bot_message", "2026-01-03", "failed"],
+  ])(
+    "orders an unseen %s cancellation ending on %s against a live failure",
+    (trigger, completedAt, expected) => {
+      const group = {
+        ...liveSnapshot(),
+        groupId: "group",
+        activeRuns: [{ id: "a", status: "running" }],
+      };
+      const failed = reduceThreadSnapshot(group, {
+        type: "run.failed",
+        runId: "a",
+        payload: {
+          error: "failed",
+          trigger: "user",
+          runCreatedAt: "2025-12-31",
+          completedAt: "2026-01-02",
+        },
+      });
+      const next = reduceThreadSnapshot(failed, {
+        type: "run.cancelled",
+        runId: "queued",
+        payload: { trigger, runCreatedAt: "2025-12-30", completedAt },
+      });
+      expect(next?.run?.status ?? null).toBe(expected);
+    },
+  );
+
+  it.each([
+    ["run.completed", "2026-01-02", "2026-01-04", "2026-01-03", "2026-01-03"],
+    ["run.cancelled", "2026-01-04", null, "2026-01-03", "2026-01-03"],
+    ["run.completed", "2026-01-02", "2026-01-04", "2026-01-01", "2026-01-04"],
+    ["run.completed", "2026-01-02", "2026-01-04", "2026-01-02", "2026-01-04"],
+  ] as const)(
+    "ignores a late failure ranked before %s (%s, %s, %s, %s)",
+    (type, createdAt, completedAt, failedAt, end) => {
+      const group: LiveSnapshot = { ...liveSnapshot(), groupId: "group", activeRuns: [] };
+      const finished = reduceThreadSnapshot(group, {
+        type,
+        runId: "b",
+        payload: { trigger: "user", runCreatedAt: createdAt, completedAt },
+      });
+      const next = reduceThreadSnapshot(finished, {
+        type: "run.failed",
+        runId: "a",
+        payload: { trigger: "user", runCreatedAt: failedAt, completedAt: end, error: "late" },
+      });
+      expect(next?.run).toBeNull();
+      expect(next?.latestTerminal?.id).toBe("b");
+    },
+  );
+
+  it.each(["run.started", "run.waiting_input", "computer.takeover.requested"])(
+    "ranks %s by creation time and ID, independent of delivery order",
+    (type) => {
+      let group: LiveSnapshot | null = { ...liveSnapshot(), groupId: "group", activeRuns: [] };
+      for (const [runId, runCreatedAt] of [
+        ["b", "2026-01-02"],
+        ["a", "2026-01-02"],
+        ["c", "2026-01-01"],
+      ] as const) {
+        group = reduceThreadSnapshot<LiveSnapshot>(group, {
+          type,
+          runId,
+          createdAt: "2026-01-04",
+          payload: { runCreatedAt, trigger: "user" },
+        });
+      }
+      expect(group?.run?.id).toBe("b");
+    },
+  );
+
+  it("ignores an unseen ticket failure in a private chat", () => {
+    const run = { id: "foreground", status: "running" };
+    const next = reduceThreadSnapshot(
+      { ...liveSnapshot(), run, activeRuns: [run] },
+      {
+        type: "run.failed",
+        runId: "ticket",
+        payload: { trigger: "tickets", error: "private work failed" },
+      },
+    );
+    expect(next?.run).toEqual(run);
+  });
+
+  it("keeps retry eligibility when the failure arrives live", () => {
+    const run = { id: "run-a", status: "running" };
+    const initial = { ...liveSnapshot([]), run };
+    const next = reduceThreadSnapshot(initial, {
+      type: "run.failed",
+      seq: 11,
+      runId: run.id,
+      payload: { error: "Model timed out", retryable: true },
+    });
+    expect(next?.run).toMatchObject({ id: run.id, status: "failed", retryable: true });
+  });
+
+  it("keeps retry eligibility when a peer update arrives without starting a run", () => {
+    const run = { id: "run-a", botId: "bot-a", status: "failed", retryable: true };
+    const next = reduceThreadSnapshot(
+      { ...liveSnapshot([]), run },
+      {
+        type: "thread.message.created",
+        seq: 11,
+        payload: {
+          messageId: "saved-update",
+          role: "user",
+          blocks: [
+            {
+              kind: "bot_message_received",
+              fromBotId: "bot-peer",
+              fromBotName: "Reviewer",
+              text: "I filed the review.",
+            },
+          ],
+        },
+      },
+    );
+    expect(next?.run?.retryable).toBe(true);
+  });
+
+  it.each([
+    ["a newer user message arrives", { type: "thread.message.created", payload: { role: "user" } }],
+    ["the same bot starts work", { type: "run.started", botId: "bot-a", runId: "run-b" }],
+  ])("keeps the group failure but removes retry when %s", (_, event) => {
+    const run = { id: "run-a", botId: "bot-a", status: "failed", retryable: true };
+    const initial = { ...liveSnapshot([]), groupId: "group-1", run };
+    const next = reduceThreadSnapshot(initial, { ...event, seq: 11 });
+    expect(next?.run).toEqual({ ...run, retryable: false });
   });
 
   it("updates a cloud agent card from thread.cloud_agent", () => {

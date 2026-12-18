@@ -37,7 +37,6 @@ vi.mock("react-native-reanimated", () => ({
   withTiming: (value: number) => value,
 }));
 
-vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../lib/api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("../../lib/artifacts/artifact-open", () => ({ openMobileArtifact: vi.fn() }));
@@ -72,6 +71,7 @@ vi.mock("../cards/ComputerCard", () => ({
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AskActions", () => ({ AskActions: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("../cards/PhoneCallCard", () => ({ PhoneCallCard: () => null }));
 vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
 vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => null }));
@@ -85,6 +85,7 @@ vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
 vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
 
 import { MessageBubble } from "./message-bubble";
+import { QuoteLines } from "./reply-line";
 
 type BubbleProps = ComponentProps<typeof MessageBubble>;
 
@@ -154,6 +155,34 @@ describe("bots named in a sent message", () => {
     return surfaces.find((props) => props.accessible) as SurfaceProps | undefined;
   }
   const action = (actionName: string) => ({ nativeEvent: { actionName } });
+
+  it("keeps message actions on each quote button without a separate caption", () => {
+    const root = createRoot(container);
+    const actions = [{ name: "reply", label: "Reply" }];
+    act(() =>
+      root.render(
+        <QuoteLines
+          quotes={[
+            { messageId: "first", quote: "When?" },
+            { messageId: "second", quote: "Where?" },
+          ]}
+          color="white"
+          hasBody={false}
+          onJump={vi.fn()}
+          actionProps={{ accessibilityActions: actions, onAccessibilityAction: forwarded }}
+        />,
+      ),
+    );
+    const buttons = surfaces.filter((props) => props.accessibilityRole === "button");
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons as SurfaceProps[]) {
+      expect(button.accessible).not.toBe(false);
+      expect(button.accessibilityActions).toEqual(actions);
+      button.onAccessibilityAction?.(action("reply"));
+    }
+    expect(forwarded).toHaveBeenCalledTimes(2);
+    act(() => root.unmount());
+  });
 
   it("offers each named bot as an action of the message, next to the message's own", () => {
     const props = surface("@Ada and @Ben, then @Ada again");

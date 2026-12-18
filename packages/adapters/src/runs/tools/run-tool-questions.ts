@@ -1,7 +1,7 @@
 import type { ToolAsk } from "@rakazo/adapter-kit";
 import type { ToolQuestion, ToolQuestionAnswer } from "@rakazo/contracts";
 import { checkToolQuestionValues } from "@rakazo/contracts";
-import { deadlineSignal, displayName } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, deadlineSignal, displayName, isAbortError } from "@rakazo/core";
 import { createSealedBoxKey } from "@rakazo/core/node/sealed-box";
 import { takeToolQuestionAnswer } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -17,20 +17,32 @@ import { notifyRun } from "../lifecycle/run-notifications.js";
 export const TOOL_QUESTION_WAIT_MS = 10 * 60_000;
 
 /**
- * Who a tool's server may ask mid-call: the person whose own message in the app started this
- * run. Routines, webhooks and email, other bots (a spawned bot's first run included: the person
- * is not in that chat waiting on it) and chat-app channels, which cannot show the card, have
- * nobody to ask, so their questions are declined.
+ * Who a tool's server may ask mid-call: the person whose own message or routine in the app
+ * started this run, including background helpers working for it. Webhooks, email, other bots
+ * and chat-app channels, which cannot show the card, have nobody to ask, so their questions
+ * are declined.
  */
 export function toolAskFor(ctx: RunContext): ToolAsk | undefined {
   if (
     !ctx.source?.ownerStartedRun ||
     ctx.source.messagingChannelRun ||
-    ctx.run.trigger === "routine" ||
     ctx.run.trigger === "messaging"
   )
     return undefined;
   return (question, signal) => askInRun(ctx, question, signal);
+}
+
+async function questionThreadIdFor(ctx: RunContext): Promise<string | undefined> {
+  const { deps, run } = ctx;
+  if (run.trigger !== BACKGROUND_HELPER_TRIGGER) return run.threadId;
+  if (deps.runLease?.runId === run.id && deps.runLease.requestThreadId)
+    return deps.runLease.requestThreadId;
+  if (!run.sourceMessageId) return undefined;
+  const card = await deps.prisma.message.findFirst({
+    where: { id: run.sourceMessageId, botId: run.botId, thread: { spaceId: run.spaceId } },
+    select: { threadId: true },
+  });
+  return card?.threadId;
 }
 
 async function askInRun(
@@ -39,11 +51,13 @@ async function askInRun(
   signal: AbortSignal,
 ): Promise<ToolQuestionAnswer> {
   const { deps, run } = ctx;
+  const threadId = await questionThreadIdFor(ctx);
+  if (!threadId) return { action: "decline" };
   // Events from here on: an answer that lands before the wait starts is still heard.
   const cursor =
     (
       await deps.prisma.event.findFirst({
-        where: { threadId: run.threadId },
+        where: { threadId },
         orderBy: { seq: "desc" },
         select: { seq: true },
       })
@@ -52,7 +66,7 @@ async function askInRun(
   // Only this call holds the private half: the answer is sealed to it on its way in, so no
   // reader of the chat sees what the person sent, and a restart leaves nothing readable behind.
   const key = createSealedBoxKey();
-  const message = await publishMessage(deps, run, "bot", [
+  const message = await publishMessage(deps, { ...run, threadId }, "bot", [
     { kind: "tool_question", question, status: "pending", expiresAt, publicKey: key.publicKey },
   ]);
   if (!message) return { action: "decline" };
@@ -65,7 +79,7 @@ async function askInRun(
       title: `${displayName(ctx.bot.name, "Bot")} needs an answer`,
       body: question.source,
       botId: run.botId,
-      threadId: run.threadId,
+      threadId,
     }),
   );
   const ref = { spaceId: run.spaceId, threadId: message.threadId, messageId: message.id };
@@ -100,7 +114,7 @@ async function askInRun(
       throw error;
     }
     // The wait ended; a failure that is not that ending still leaves a trace.
-    if (error !== wait.reason && !(error instanceof DOMException && error.name === "AbortError"))
+    if (error !== wait.reason && !(error instanceof DOMException && isAbortError(error)))
       getLogger().warn("tool_question.wait_failed", { "run.id": run.id, error });
   }
   // The wait ended, the server withdrew the question or the run stopped: the card closes as

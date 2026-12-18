@@ -28,8 +28,7 @@ test("a short reply thread shows one time separator and navigates to its parent"
     .first();
   await expect(parent).toBeVisible();
   await parent.hover();
-  await parent.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Reply", exact: true }).click();
+  await parent.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(page.getByTestId("reply-chip")).toContainText("Let's review the release notes.");
   await expect(composer).toBeFocused();
   await page.keyboard.press("Escape");

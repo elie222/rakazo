@@ -1,18 +1,36 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
-import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
+import { isMarkableImageMimeType } from "@rakazo/contracts";
+import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
+import { ChevronLeft, ChevronRight, Download, Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
-import { downloadStoredArtifact } from "../../../lib/pages/artifact-open";
-import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
+import { downloadArtifactUrl } from "../../../lib/pages/artifact-open";
+import type { ArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
+import { useArtifactImage, useArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { useNearViewport } from "../../../lib/use-near-viewport";
 import { isEditableTarget } from "../shell-shortcuts";
+import { ImageMarkup } from "./image-markup";
 
 export type GalleryImage = {
   artifactId: string;
   name: string;
+  /** Known where the picture is part of a chat that can be marked up. */
+  mimeType?: string;
   target: ArtifactTarget;
+  /** The chat and the message the picture is shown in, which a markup of it is sent back to. */
+  threadId?: string;
+  messageId?: string;
 };
 
 const ImageGalleryContext = createContext<((image: GalleryImage) => void) | null>(null);
@@ -28,6 +46,71 @@ export function galleryImageKey(image: GalleryImage) {
   return `${owner}:${image.artifactId}`;
 }
 
+/**
+ * The pictures one message carries, as one row. The first two stay whole and the third carries a
+ * count of the rest; every tile opens the chat's lightbox at its own picture.
+ */
+export function MessageImageRow({ images }: { images: GalleryImage[] }) {
+  const { t } = useLingui();
+  const openImage = useOpenImage();
+  const row = useRef<HTMLDivElement>(null);
+  const visible = useNearViewport(row);
+  const shown = images.slice(0, 3);
+  const rest = images.length - 2;
+  return (
+    <div
+      ref={row}
+      className={cn("flex max-w-full gap-2", shown.length > 2 ? "w-[32.5rem]" : "w-[21.5rem]")}
+    >
+      {shown.map((image, position) => {
+        const counts = images.length > 3 && position === shown.length - 1;
+        return (
+          <button
+            key={`${galleryImageKey(image)}-${position}`}
+            data-message-attachment
+            type="button"
+            aria-label={
+              counts
+                ? t`${plural(images.length, { one: "Show all # picture", other: "Show all # pictures" })}`
+                : t`Show ${image.name}`
+            }
+            onClick={() => openImage?.(image)}
+            className="relative aspect-[2/3] min-w-0 shrink basis-[10.5rem] overflow-hidden rounded-xl bg-muted"
+          >
+            <TileImage image={image} name={counts ? "" : image.name} visible={visible} />
+            {counts ? (
+              <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-heading1 font-medium text-white tabular-nums">
+                {`+${rest}`}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A tile shows its file name until its picture arrives, as a lone picture does. */
+function TileImage({
+  image,
+  name,
+  visible,
+}: {
+  image: GalleryImage;
+  name: string;
+  visible: boolean;
+}) {
+  const src = useArtifactImage(image.target, image.artifactId, visible);
+  if (!src) {
+    return (
+      <span className="flex size-full items-end bg-muted p-2 text-label break-words text-muted-foreground">
+        {name}
+      </span>
+    );
+  }
+  return <img src={src} alt={name} loading="lazy" className="size-full object-contain" />;
+}
+
 /** Holds the chat's images and the one lightbox they all open in, in message order. */
 export function ImageGalleryProvider({
   images,
@@ -37,7 +120,22 @@ export function ImageGalleryProvider({
   children: ReactNode;
 }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const open = useCallback((image: GalleryImage) => setSelectedKey(galleryImageKey(image)), []);
+  // The list holds a picture once, under the first message with it, so the tile it was opened
+  // from says which message a markup of it answers.
+  const [opened, setOpened] = useState<GalleryImage | null>(null);
+  const open = useCallback((image: GalleryImage) => {
+    setOpened(image);
+    setSelectedKey(galleryImageKey(image));
+  }, []);
+  const shown = useMemo(() => {
+    if (!opened?.messageId) return images;
+    const key = galleryImageKey(opened);
+    return images.map((image) =>
+      galleryImageKey(image) === key
+        ? { ...image, threadId: opened.threadId, messageId: opened.messageId }
+        : image,
+    );
+  }, [images, opened]);
   const selectedAt = selectedKey
     ? images.findIndex((image) => galleryImageKey(image) === selectedKey)
     : -1;
@@ -49,7 +147,7 @@ export function ImageGalleryProvider({
       {children}
       {selectedKey && selectedAt !== -1 ? (
         <ImageLightbox
-          images={images}
+          images={shown}
           selectedKey={selectedKey}
           onSelect={setSelectedKey}
           onClose={() => setSelectedKey(null)}
@@ -91,14 +189,55 @@ function GalleryThumb({
 }
 
 // Keyed by image, so switching never shows the previous picture under the new name.
-function LightboxPicture({ image }: { image: GalleryImage }) {
-  const src = useArtifactImage(image.target, image.artifactId);
+function LightboxPicture({
+  image,
+  keeper,
+  marking,
+  onMark,
+  onMarked,
+}: {
+  image: GalleryImage;
+  keeper: ArtifactImageKeeper;
+  marking: boolean;
+  onMark: () => void;
+  onMarked: (sent: boolean) => void;
+}) {
+  const { t } = useLingui();
+  const src = useArtifactImage(image.target, image.artifactId, true, keeper);
+  if (marking && src)
+    return (
+      <ImageMarkup
+        image={image}
+        src={src}
+        onCancel={() => onMarked(false)}
+        onSent={() => onMarked(true)}
+      />
+    );
   return src ? (
-    <img
-      src={src}
-      alt={image.name}
-      className="max-h-full max-w-[calc(100%-6rem)] cursor-zoom-out rounded-xl object-contain"
-    />
+    <>
+      <img
+        src={src}
+        alt={image.name}
+        className="max-h-full max-w-[calc(100%-6rem)] cursor-zoom-out rounded-xl object-contain"
+      />
+      <div className="absolute end-12 top-2 flex gap-2">
+        <Button
+          variant="floating"
+          size="icon-sm"
+          aria-label={t`Download ${image.name}`}
+          onClick={() => downloadArtifactUrl(image.name, src)}
+        >
+          <Download strokeWidth={1.8} />
+        </Button>
+        {image.mimeType &&
+        isMarkableImageMimeType(image.mimeType) &&
+        !image.messageId?.startsWith("progress:") ? (
+          <Button variant="floating" size="icon-sm" aria-label={t`Mark up`} onClick={onMark}>
+            <Pencil strokeWidth={1.8} />
+          </Button>
+        ) : null}
+      </div>
+    </>
   ) : (
     <div className="size-40 rounded-xl bg-muted" />
   );
@@ -123,6 +262,8 @@ export function ImageLightbox({
   const index = images.findIndex((image) => galleryImageKey(image) === selectedKey);
   const current = images[index];
   const close = useRef<HTMLButtonElement>(null);
+  const keeper = useArtifactImageKeeper(images);
+  const [marking, setMarking] = useState(false);
   const single = images.length < 2;
   const step = (delta: number) => {
     const next = images[(index + delta + images.length) % images.length];
@@ -134,7 +275,7 @@ export function ImageLightbox({
   }, []);
   // Capture: the dialog popup stops arrow keys from bubbling to the page.
   useEventListener(
-    single ? null : document,
+    single || marking ? null : document,
     "keydown",
     (event) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -149,28 +290,25 @@ export function ImageLightbox({
   if (!current) return null;
 
   return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
+    // While marking up, dismissing drops the marks and returns to the picture.
+    <Dialog open onOpenChange={(next) => !next && (marking ? setMarking(false) : onClose())}>
       <DialogContent
         showCloseButton={false}
         onClick={(event) => {
-          if (!(event.target as Element).closest("button")) onClose();
+          if (!marking && !(event.target as Element).closest("button")) onClose();
         }}
         className="flex h-[min(88vh,52rem)] w-[min(94vw,60rem)] max-w-none flex-col gap-0 bg-transparent p-0 shadow-none ring-0 sm:max-w-none"
       >
         <DialogTitle className="sr-only">{current.name}</DialogTitle>
         <div className="relative flex min-h-0 flex-1 items-center justify-center">
-          <LightboxPicture key={selectedKey} image={current} />
-          <Button
-            variant="floating"
-            size="icon-sm"
-            aria-label={t`Download ${current.name}`}
-            onClick={() =>
-              void downloadStoredArtifact(current.target, current.artifactId, current.name)
-            }
-            className="absolute end-12 top-2"
-          >
-            <Download strokeWidth={1.8} />
-          </Button>
+          <LightboxPicture
+            key={selectedKey}
+            image={current}
+            keeper={keeper}
+            marking={marking}
+            onMark={() => setMarking(true)}
+            onMarked={(sent) => (sent ? onClose() : setMarking(false))}
+          />
           <DialogClose
             ref={close}
             render={
@@ -184,7 +322,7 @@ export function ImageLightbox({
           >
             <X strokeWidth={1.8} />
           </DialogClose>
-          {single ? null : (
+          {single || marking ? null : (
             <>
               <Button
                 variant="floating"
@@ -207,7 +345,7 @@ export function ImageLightbox({
             </>
           )}
         </div>
-        {single ? null : (
+        {single || marking ? null : (
           <div className="mt-4 shrink-0 pb-1">
             <div className="relative h-24 overflow-hidden [perspective:900px]">
               {images.map((image, position) => {
@@ -216,7 +354,7 @@ export function ImageLightbox({
                 if (distance > 3) return null;
                 return (
                   <div
-                    key={galleryImageKey(image)}
+                    key={`${galleryImageKey(image)}-${position}`}
                     className="absolute left-1/2 top-1/2 transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none"
                     style={{
                       transform: `translate(-50%, -50%) translateX(${offset * 88}px) translateZ(${-distance * 28}px) scale(${1 - distance * 0.2})`,
@@ -235,8 +373,11 @@ export function ImageLightbox({
                 );
               })}
             </div>
-            <div className="mt-1 text-center text-label text-muted-foreground tabular-nums">
-              {index + 1} / {images.length}
+            <div className="mt-1 flex justify-center gap-2 text-label text-muted-foreground">
+              <span className="max-w-[60%] truncate">{current.name}</span>
+              <span className="tabular-nums">
+                {index + 1} / {images.length}
+              </span>
             </div>
           </div>
         )}

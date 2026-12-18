@@ -1,7 +1,13 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import type { BillingStatus, ComputerMode, ComputerSize } from "@rakazo/contracts";
-import { COMPUTER_SIZE_SPECS, SANDBOX_SIZE_HOURLY_COST_MICROS } from "@rakazo/contracts";
+import type {
+  BillingStatus,
+  ComputerBrowser,
+  ComputerMode,
+  ComputerSize,
+  RpcOutput,
+} from "@rakazo/contracts";
+import { COMPUTER_SIZE_SPECS, computerSizeUsageRate } from "@rakazo/contracts";
 
 export function tierComputerDescription(offer: NonNullable<BillingStatus["byokTiers"]>[number]) {
   const { vcpus, memoryGb } = COMPUTER_SIZE_SPECS[offer.computerSize];
@@ -21,7 +27,7 @@ export function tierComputerSummary(offer: NonNullable<BillingStatus["byokTiers"
 
 /** The size's name with how many times faster than Standard it uses computer hours. */
 export function computerSizeLabel(size: ComputerSize): string {
-  const rate = SANDBOX_SIZE_HOURLY_COST_MICROS[size] / SANDBOX_SIZE_HOURLY_COST_MICROS.standard;
+  const rate = computerSizeUsageRate(size);
   switch (size) {
     case "standard":
       return t`Standard`;
@@ -90,5 +96,35 @@ export function computerUsageDetails({ data, isError }: UsageRead, locale: strin
   return {
     rows,
     message: rows.length ? null : i18n._({ id: "AoKGLY", message: "No computer hours used yet" }),
+  };
+}
+
+/** A missing selection always means the browser shipped with the computer. */
+export function computerBrowserPicker(
+  setting: NonNullable<RpcOutput<"spaceSettings/browser">>,
+  change: {
+    pending: boolean;
+    input?: ComputerBrowser | null;
+    run: (browser: ComputerBrowser | null) => unknown;
+  },
+) {
+  const current = (change.pending ? change.input : setting.current) ?? "default";
+  const choices = [
+    { key: "default", label: t`Default` },
+    ...setting.choices.map(({ id, name, experimental }) => ({
+      key: id,
+      label: experimental ? t`${name} (experimental)` : name,
+    })),
+  ];
+  return {
+    current,
+    choices,
+    label: t`Computer browser`,
+    detail: t`Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins.`,
+    onChange(key: string) {
+      const next =
+        key === "default" ? null : setting.choices.find((choice) => choice.id === key)?.id;
+      if (!change.pending && next !== undefined && next !== setting.current) change.run(next);
+    },
   };
 }

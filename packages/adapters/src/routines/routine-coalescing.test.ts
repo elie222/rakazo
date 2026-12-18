@@ -29,6 +29,7 @@ function fixture(
   );
   const updateMany = vi.fn(async () => ({ count: 1 }));
   const tx = {
+    $queryRaw: vi.fn(async () => []),
     run: { findMany, updateMany },
     computerExecutionLease: { findMany: vi.fn(async () => []) },
   } as unknown as Prisma.TransactionClient;

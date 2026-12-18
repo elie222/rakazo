@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
 import {
   MODEL_CONTEXT_TOO_SMALL_ERROR,
@@ -98,12 +100,19 @@ vi.mock("./models/pi-openai-compatible-provider.js", () => ({
   OPENAI_COMPATIBLE_PROVIDER_ID: "openai-compatible",
   registerOpenAiCompatibleCatalog: (models: unknown) => models,
   registerOpenAiCompatibleRuntime: (models: unknown) => models,
+  createOpenAiCompatibleFetch: () => fetch,
 }));
 
 import { rejectedRequestsOf } from "../provider-request-shape.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
+import { sanitizeSensitiveText } from "./pi-runtime-errors.js";
 
-function consume(model = { provider: "openai-codex", id: "gpt-test" }) {
+function consume(
+  model: { provider: string; id: string; baseUrl?: string; allowPrivateEndpoint?: boolean } = {
+    provider: "openai-codex",
+    id: "gpt-test",
+  },
+) {
   const runtime = new PiAgentRuntime();
   return (async () => {
     for await (const _event of runtime.run(
@@ -195,6 +204,9 @@ describe("Pi runtime errors", () => {
     '500: {"message":"unexpected tokens remaining in message header: Some(\\"analysis\\")"}',
     'unexpected tokens remaining in message header: Some("credit limit, timeout, model not found")',
     '400 {"type":"error","error":{"type":"api_error","message":"Upstream request failed: [api_error] Upstream response was not valid JSON"}}',
+    "Model returned invalid JSON arguments for function: shell",
+    "OpenAI API error (400): Model returned invalid JSON arguments for function: shell",
+    '400: {"error":{"message":"Model returned invalid JSON arguments for function: shell"}}',
     MODEL_OUTPUT_LIMIT_ERROR,
     "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",
   ])("marks unusable model output as the model's failure: %s", async (message) => {
@@ -243,6 +255,52 @@ describe("Pi runtime errors", () => {
       await expect(failure).rejects.toThrow("This model is offline right now");
     },
   );
+
+  it("checks the user's own model server again when it could not be reached", async () => {
+    const server = createServer((_request, response) => response.writeHead(200).end());
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+    provider.errorMessage = `Request timed out.: Connect Timeout Error (attempted address: ${host}, timeout: 30000ms) (UND_ERR_CONNECT_TIMEOUT)`;
+    try {
+      const failure = consume({
+        provider: "openai-compatible",
+        id: "example-model",
+        baseUrl: `http://${host}/v1`,
+        allowPrivateEndpoint: true,
+      });
+      await expect(failure).rejects.toThrow(
+        `${provider.errorMessage}\nChecked again from inside Rakazo: the server answered with response code 200.`,
+      );
+      await expect(failure).rejects.toBeInstanceOf(TransientModelError);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("does not check the user's own model server again after it took the request", async () => {
+    const paths: string[] = [];
+    const server = createServer((request, response) => {
+      paths.push(request.url ?? "");
+      response.writeHead(200).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+    provider.errorMessage = `upstream: connect ECONNREFUSED ${host}`;
+    provider.rejectRequest = true;
+    provider.status = 200;
+    try {
+      const failure = consume({
+        provider: "openai-compatible",
+        id: "example-model",
+        baseUrl: `http://${host}/v1`,
+        allowPrivateEndpoint: true,
+      });
+      await expect(failure).rejects.toThrow(new RegExp(`^${provider.errorMessage}$`));
+      expect(paths).toEqual([]);
+    } finally {
+      server.close();
+    }
+  });
 
   it("keeps an unexplained failure from the user's own endpoint a server error when it never answered", async () => {
     provider.errorMessage = "This model is offline right now; try again or pick another";
@@ -377,5 +435,17 @@ describe("Pi runtime errors after every backup failed", () => {
     await expect(failure).rejects.not.toBeInstanceOf(TransientModelError);
     await expect(failure).rejects.not.toBeInstanceOf(ModelAccountError);
     await expect(failure).rejects.not.toBeInstanceOf(ModelOutputError);
+  });
+});
+
+describe("sensitive text", () => {
+  it("hides an sk- key but not a word that contains sk-", () => {
+    expect(sanitizeSensitiveText("key sk-proj-abc123DEF456 here")).toBe("key [redacted] here");
+    expect(sanitizeSensitiveText("OPENAI_KEY_sk-proj-abc123 token-sk-abc123DEF456")).toBe(
+      "OPENAI_KEY_[redacted] token-[redacted]",
+    );
+    expect(sanitizeSensitiveText("Keep the ask-first rule, and the desk-top note.")).toBe(
+      "Keep the ask-first rule, and the desk-top note.",
+    );
   });
 });

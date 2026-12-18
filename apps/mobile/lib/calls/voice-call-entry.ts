@@ -1,13 +1,19 @@
 import { displayName } from "@rakazo/core";
-export type VoiceCallStatus = { ready: boolean; transcribe: boolean };
+export type VoiceCallStatus = {
+  ready: boolean;
+  transcribe: boolean;
+  realtime?: boolean;
+  realtimeOnly?: boolean;
+};
 
 export type VoiceCallPlan =
-  | { kind: "device"; transcribe: false }
-  | { kind: "provider"; transcribe: boolean }
+  | { kind: "device"; transcribe: boolean }
+  | { kind: "provider"; transcribe: boolean; realtime?: boolean; realtimeOnly?: boolean }
   | { kind: "settings" }
   | { kind: "dictation" };
 
 export type VoiceCallPlanDeps = {
+  autoLanguage?: boolean;
   loadDeviceVoiceEnabled: () => Promise<boolean>;
   dictationAvailable: () => Promise<boolean>;
   loadVoiceStatus: () => Promise<VoiceCallStatus>;
@@ -29,24 +35,30 @@ export async function resolveVoiceCallPlan(
     deviceVoiceEnabled = true;
   }
 
-  const deviceDictationAvailable = deviceVoiceEnabled ? await deps.dictationAvailable() : false;
-  if (deviceVoiceEnabled && deviceDictationAvailable) {
+  const autoLanguage = purpose === "call" && deps.autoLanguage;
+  if (deviceVoiceEnabled && !autoLanguage && (await deps.dictationAvailable())) {
     return { kind: "device", transcribe: false };
   }
 
   const status = await deps.loadVoiceStatus();
-  if (!status.ready && !(purpose === "dictation" && status.transcribe)) {
-    return deviceVoiceEnabled ? { kind: "dictation" } : { kind: "settings" };
+  if (purpose === "dictation") {
+    if (status.transcribe) return { kind: "provider", transcribe: true };
+    return !deviceVoiceEnabled && (await deps.dictationAvailable())
+      ? { kind: "device", transcribe: false }
+      : { kind: "dictation" };
   }
-
-  if (!status.transcribe) {
-    const canDictate = deviceVoiceEnabled
-      ? deviceDictationAvailable
-      : await deps.dictationAvailable();
-    if (!canDictate) return { kind: "dictation" };
+  if (deviceVoiceEnabled) {
+    return status.transcribe ? { kind: "device", transcribe: true } : { kind: "dictation" };
   }
+  if (autoLanguage && !status.transcribe) return { kind: "dictation" };
+  if (!status.ready) return { kind: "settings" };
+  if (!status.transcribe && !(await deps.dictationAvailable())) return { kind: "dictation" };
 
-  return { kind: "provider", transcribe: status.transcribe };
+  return {
+    kind: "provider",
+    transcribe: status.transcribe,
+    ...(status.realtime ? { realtime: true, realtimeOnly: status.realtimeOnly } : {}),
+  };
 }
 
 /** True only when the provider is ready to transcribe. Any other outcome is false. */
@@ -54,8 +66,7 @@ export async function probeProviderTranscribe(
   loadVoiceStatus: () => Promise<VoiceCallStatus>,
 ): Promise<boolean> {
   try {
-    const status = await loadVoiceStatus();
-    return status.ready && status.transcribe;
+    return (await loadVoiceStatus()).transcribe;
   } catch {
     return false;
   }

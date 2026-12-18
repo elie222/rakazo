@@ -2,12 +2,21 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerUpdate } from "@rakazo/contracts";
 import { COMPUTER_UPDATE_STAGES } from "@rakazo/contracts";
 import { computerUpdateNeedsAttention, computerUpdateStages } from "@rakazo/core";
-import { Button, cn, Dialog, DialogContent, DialogTitle, Spinner } from "@rakazo/ui-web";
+import {
+  Button,
+  cn,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+  Spinner,
+} from "@rakazo/ui-web";
 import { CheckCircle2, Circle, CircleAlert } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import { errorText } from "../../lib/query/user-error";
 import { LoadingState } from "../ai/primitives";
+import { Notice } from "../Notice";
 
 export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => void }) {
   const { t } = useLingui();
@@ -144,18 +153,15 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
                 {labels[COMPUTER_UPDATE_STAGES.indexOf(selected.stage)]}
               </span>
             )}
-            <p
-              role="alert"
-              className={cn("px-6 text-body text-destructive", error?.id === selected.id && "pb-3")}
-            >
-              {error?.id === selected.id
-                ? errorText(error.cause, t`Could not complete action`)
-                : null}
-            </p>
-            <div className="flex justify-end gap-2 border-t border-border px-6 py-4">
+            {error?.id === selected.id ? (
+              <Notice tone="error" className="mx-6 mb-3">
+                {errorText(error.cause, t`Could not complete action`)}
+              </Notice>
+            ) : null}
+            <DialogFooter className="mx-0 mb-0 rounded-none bg-transparent">
               {selected.status === "failed" ? (
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   onClick={() =>
                     void computerUpdates
                       .dismiss(selected.id)
@@ -165,7 +171,7 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
                   <Trans>Dismiss</Trans>
                 </Button>
               ) : (
-                <Button variant="outline" onClick={() => computerUpdates.open(null)}>
+                <Button variant="secondary" onClick={() => computerUpdates.open(null)}>
                   <Trans>Continue in Background</Trans>
                 </Button>
               )}
@@ -181,10 +187,10 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
                       .finally(() => setRecovering(false));
                   }}
                 >
-                  <Trans>Recover computer</Trans>
+                  <Trans>Restore last save</Trans>
                 </Button>
               ) : null}
-            </div>
+            </DialogFooter>
           </DialogContent>
         ) : null}
       </Dialog>

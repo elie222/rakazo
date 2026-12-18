@@ -9,15 +9,20 @@ const AVATAR_SIZES = [96, 64, 40];
 /** The iOS notification circle is 40pt, drawn at up to 120 physical pixels on a 3x screen. */
 const LARGE_AVATAR_SIDE = 120;
 const MAX_CACHED_AVATARS = 1000;
-/**
- * Thumbnails by bot id, keyed on the avatar inputs so an edited avatar renders again. The render
- * is stored before it settles, so concurrent sends share it and a failed render is not retried.
- */
+type Page = "light" | "dark";
 type RenderedAvatar = { avatar: string | undefined; avatarLarge: string | undefined };
+/**
+ * Thumbnails by page and bot id, keyed on the avatar inputs so an edited avatar renders again. The
+ * render is stored before it settles, so concurrent sends share it and a failed render is not
+ * retried.
+ */
 const avatars = new Map<string, { key: string; avatar: Promise<RenderedAvatar | undefined> }>();
 
-async function renderAvatar(bot: { id: string; color: string; avatarSet?: string | null }) {
-  const source = notificationAvatarSource(bot);
+async function renderAvatar(
+  bot: { id: string; color: string; avatarSet?: string | null },
+  page: Page,
+) {
+  const source = notificationAvatarSource(bot, page);
   const comma = source.indexOf(",");
   const drawn = source.startsWith("data:image/svg+xml,");
   const bytes = drawn
@@ -25,17 +30,13 @@ async function renderAvatar(bot: { id: string; color: string; avatarSet?: string
     : Buffer.from(source.slice(comma + 1), "base64");
   const { default: sharp } = await import("sharp");
   const image = sharp(bytes, { limitInputPixels: 16_777_216 }).rotate();
-  // A drawn avatar is two-tone art, which JPEG quality 30 softens around every edge. A small
-  // palette PNG stays sharp within the same payload budget; saved photos keep JPEG.
+  // Palette PNG keeps drawn edges sharp and transparent within the push payload budget.
   const encode = (size: number) => {
-    const resized = image
-      .clone()
-      .resize(size, size, { fit: "cover" })
-      .flatten({ background: "white" });
+    const resized = image.clone().resize(size, size, { fit: "cover" });
     return (
       drawn
         ? resized.png({ palette: true, colours: 16, effort: 10 })
-        : resized.jpeg({ quality: 30, mozjpeg: true })
+        : resized.flatten({ background: "white" }).jpeg({ quality: 30, mozjpeg: true })
     ).toBuffer();
   };
   const fits = async (sizes: number[]) => {
@@ -54,28 +55,30 @@ async function renderAvatar(bot: { id: string; color: string; avatarSet?: string
   return { avatar, avatarLarge };
 }
 
-/** Small enough to travel inside a push without exposing an authenticated avatar URL. */
-export async function notificationIdentity(bot: {
-  id: string;
-  name: string;
-  color: string;
-  avatarSet?: string | null;
-}) {
+/**
+ * Small enough to travel inside a push without exposing an authenticated avatar URL. A push has no
+ * page of its own, so its avatar is drawn as on a light one.
+ */
+export async function notificationIdentity(
+  bot: { id: string; name: string; color: string; avatarSet?: string | null },
+  page: Page = "light",
+) {
+  const slot = `${page}:${bot.id}`;
   const key = createHash("sha256")
     .update(`${bot.avatarSet ?? ""}\n${bot.color}`)
     .digest("base64url");
-  let cached = avatars.get(bot.id);
+  let cached = avatars.get(slot);
   if (cached?.key !== key) {
     cached = {
       key,
-      avatar: renderAvatar(bot).catch((error: unknown) => {
+      avatar: renderAvatar(bot, page).catch((error: unknown) => {
         getLogger().error("notification avatar", error);
         return undefined;
       }),
     };
-    avatars.delete(bot.id);
+    avatars.delete(slot);
     if (avatars.size >= MAX_CACHED_AVATARS) avatars.delete(avatars.keys().next().value!);
-    avatars.set(bot.id, cached);
+    avatars.set(slot, cached);
   }
   const rendered = await cached.avatar;
   return {

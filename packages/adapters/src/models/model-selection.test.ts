@@ -7,6 +7,7 @@ import { listAvailablePiCatalog } from "../runtime/pi/models/pi-catalog-availabi
 import type { CodexLiveCatalog } from "../runtime/pi/models/pi-codex-catalog.js";
 import { liveCatalogEntry, providerCatalogCache } from "../runtime/pi/models/pi-live-catalog.js";
 import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
+import { credentialDigest } from "../secrets/credential-digest.js";
 import { selectConfiguredModel } from "./model-roles.js";
 import { serializeModelSecret } from "./model-secret.js";
 import {
@@ -256,7 +257,7 @@ describe("subscriptionSignInChoice", () => {
       thinkingLevel: "low",
     });
     expect(subscriptionSignInChoice("openai-codex", undefined, undefined)).toEqual({
-      modelId: "gpt-6.1-sol",
+      modelId: "gpt-6.2-sol",
       thinkingLevel: "low",
     });
   });
@@ -491,7 +492,7 @@ describe("space catalog auth", () => {
     expect(auth.byProvider["openai-codex"]).toBe("oauth");
     expect(credentialFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { userId: scope.userId },
+        where: expect.objectContaining({ userId: scope.userId }),
       }),
     );
     expect(listsSpark(auth)).toBe(false);
@@ -1531,6 +1532,40 @@ describe("bot model change validation", () => {
     ).resolves.toEqual({ ok: true, provider: "xai", model: "grok-4.6", thinkingLevel: "high" });
   });
 
+  it("validates inherited thinking against the main role connection", async () => {
+    const provider = "openai-compatible";
+    const modelId = "shared-model";
+    const main = { ...credential(provider, modelId), id: "main-connection" };
+    const deps = changeDeps({});
+    const prisma = {
+      ...deps.prisma,
+      userModelCredential: {
+        findFirst: async ({ where }: { where: { id?: string; userId: string } }) =>
+          where.id === main.id && where.userId === scope.userId
+            ? { ...main, userPreferences: [{ modelId, thinkingLevel: null }] }
+            : null,
+      },
+    } as unknown as PrismaClient;
+    const result = await validateBotModelChange(
+      {
+        ...deps,
+        prisma,
+        defaultModel: async () => ({ provider, model: modelId, credentialId: main.id }),
+        secretStore: {
+          load: async () =>
+            serializeModelSecret({
+              kind: "openai_compatible",
+              baseUrl: "https://fixture.example/v1",
+              enabledModelIds: [modelId],
+              reasoning: true,
+            }),
+        },
+      },
+      { ...scope, provider: null, model: null, thinkingLevel: "high" },
+    );
+    expect(result).toEqual({ ok: true, provider: null, model: null, thinkingLevel: "high" });
+  });
+
   it("uses canonical catalog thinking levels for a saved Azure provider alias", async () => {
     const entry = listPiCatalog().find(
       (item) => item.provider === "azure" && item.thinkingLevels?.length,
@@ -1696,6 +1731,29 @@ describe("connectionServesModel", () => {
     } as unknown as CodexLiveCatalog,
   };
 
+  it("excludes a saved key from subscription-only live models without opening it in pickers", async () => {
+    const ciphertext = "v2:sealed";
+    const row = {
+      id: "secret-key",
+      ciphertext,
+      modelDisplay: { kind: "api_key", hasKey: true, version: credentialDigest(ciphertext) },
+    };
+    const prisma = { secret: { findFirst: async () => row } } as unknown as PrismaClient;
+    const load = vi.fn(async () => signedIn("acct-pro"));
+    const serves = (mode: "display" | "runnable") =>
+      connectionServesModel(
+        { ...deps, prisma, secretStore: { load }, mode },
+        "user-1",
+        { secretId: row.id },
+        "openai-codex",
+        "gpt-5.3-codex-spark",
+      );
+    await expect(serves("display")).resolves.toBe(false);
+    expect(load).not.toHaveBeenCalled();
+    await expect(serves("runnable")).resolves.toBe(true);
+    expect(load).toHaveBeenCalledOnce();
+  });
+
   it("offers a model only on the account whose own catalog lists it", async () => {
     const serves = (secretId: string, modelId: string) =>
       connectionServesModel(deps, "user-1", { secretId }, "openai-codex", modelId);
@@ -1729,5 +1787,39 @@ describe("connectionServesModel", () => {
         );
     expect(findFirst).toHaveBeenCalledTimes(2);
     expect(deps.secretStore.load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a bot's preferred connection", () => {
+  const actor = { userId: "user-1", spaceId: "space-1" };
+  const row = (id: string) => ({
+    id,
+    userId: actor.userId,
+    provider: "anthropic",
+    label: id,
+    secretId: `secret-${id}`,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  });
+  const prisma = {
+    userModelPreference: { findMany: vi.fn(async () => []) },
+    userModelCredential: {
+      findMany: vi.fn(async () => [row("key")]),
+      findFirst: vi.fn(async ({ where }: { where: { id: string; userId: string } }) =>
+        where.id === "sub" && where.userId === actor.userId
+          ? { ...row("sub"), userPreferences: [] }
+          : null,
+      ),
+    },
+  } as unknown as PrismaClient;
+  const store = { load: async (value: string) => value };
+
+  it("runs on the member's own connection, and on their usual one when it is not theirs", async () => {
+    const find = (preferredCredentialId: string) =>
+      findConnectedModelCredential(prisma, store, actor, "anthropic", "claude-x", {
+        preferredCredentialId,
+      });
+    expect((await find("sub"))?.id).toBe("sub");
+    expect((await find("someone-elses"))?.id).toBe("key");
   });
 });

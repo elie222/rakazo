@@ -1,50 +1,67 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { mcpServerConnection } from "@rakazo/contracts";
-import type { McpServerAccess } from "@rakazo/core";
-import { mcpHeaderEditValid, sameMcpServerAccess } from "@rakazo/core";
+import type { McpServer } from "@rakazo/contracts";
+import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
+import type {
+  AppPermissionTool,
+  McpServerAccess,
+  McpToolDraft,
+  RemoteMcpServerEdit,
+} from "@rakazo/core";
+import {
+  mcpAdvancedInUse,
+  mcpHeaderEditValid,
+  mcpServerTakesAccounts,
+  mcpToolAccess,
+  remoteMcpServerChanged,
+  remoteMcpServerEdit,
+  remoteMcpServerUpdate,
+  sameMcpServerAccess,
+} from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
+import { McpHeaderGroup } from "../../components/integrations/mcp-header-group";
+import { McpOAuthClientGroup } from "../../components/integrations/mcp-oauth-client-group";
+import { McpServerAccountScreen } from "../../components/integrations/mcp-server-account-screen";
+import { ToolPermissions } from "../../components/integrations/tool-permissions";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
+  SettingsFooter,
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
   SettingsSwitch,
 } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { selectedSpaceId } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import type { RemoteMcpServerEdit } from "../../lib/integrations/mcp-server-edit";
-import {
-  mcpAdvancedInUse,
-  remoteMcpServerChanged,
-  remoteMcpServerEdit,
-  remoteMcpServerUpdate,
-} from "../../lib/integrations/mcp-server-edit";
-import { useSideInsets } from "../../lib/layout/side-insets";
+import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
 import { announceToScreenReader } from "../../lib/native/announce";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { formRead, rpcQuery, useSave } from "../../lib/query/query";
+import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 type Draft = RemoteMcpServerEdit & { access: McpServerAccess };
 
 /** One MCP server added to the account: its name, URL, token and which bots can use it. */
 export default function McpServerRoute() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, accountOf } = useLocalSearchParams<{ id?: string; accountOf?: string }>();
+  if (accountOf) return <McpServerAccountScreen id={accountOf} />;
   // Another server opened in the same screen starts from its own settings.
-  return <McpServerScreen key={id} id={id} />;
+  return <McpServerScreen key={id} id={id ?? ""} />;
 }
 
 function McpServerScreen({ id }: { id: string }) {
   const router = useRouter();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const serversRead = formRead(rpcQuery("mcp/servers/list"));
@@ -54,7 +71,12 @@ function McpServerScreen({ id }: { id: string }) {
   const servers = useScreenQuery(serversRead);
   const botsQuery = useScreenQuery(botsRead, { onForeground: false });
   const assignments = useScreenQuery(assignmentsRead, { onForeground: false });
+  const chosenSpaceId = selectedSpaceId();
+  const me = useScreenQuery(rpcQuery("me"), { enabled: !chosenSpaceId, onForeground: false });
+  const actingSpaceId = chosenSpaceId ?? me.data?.spaceId;
   const server = servers.data?.find((item) => item.id === id) ?? null;
+  // An older API leaves `manageable` out, and every server it lists is the member's own.
+  const manageable = server?.manageable !== false;
   const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
   const savedAccess: McpServerAccess = {
     allBots: server?.allBots ?? false,
@@ -66,6 +88,16 @@ function McpServerScreen({ id }: { id: string }) {
   };
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const autoOpenedAdvanced = useRef(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const probe = manageable && server?.health.status === "ok" && Boolean(server.health.toolCount);
+  const showTools = probe || (manageable && server?.organizationTools !== undefined);
+  // Listing can start a server. Use the server's probe deadline and fetch only on demand.
+  const toolsRead = rpcQuery("mcp/servers/tools", { id }, undefined, { timeoutMs: null });
+  const tools = useScreenQuery(
+    { ...toolsRead, queryKey: [...toolsRead.queryKey, server?.revision] },
+    { enabled: toolsOpen && probe, onFocus: false, onForeground: false },
+  );
   const saved = server ? remoteMcpServerEdit(server) : null;
   const draft: Draft = {
     name: "",
@@ -84,6 +116,9 @@ function McpServerScreen({ id }: { id: string }) {
     ...edits,
   };
   const remote = server ? server.transport !== "stdio" : false;
+  const accounts = (servers.data ?? []).filter((item) => item.accountOfId === id);
+  const accountOfName = servers.data?.find((item) => item.id === server?.accountOfId)?.name;
+  const takesAccounts = Boolean(server && mcpServerTakesAccounts(server, actingSpaceId));
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);
 
@@ -106,12 +141,16 @@ function McpServerScreen({ id }: { id: string }) {
     save: (_, send) => send("mcp/servers/test", { id }),
     stale: [serversRead.queryKey],
   });
+  const signIn = useSave({
+    save: (_: undefined, send) => signInToMcpServer(send, id),
+    stale: [serversRead.queryKey],
+  });
   const remove = useSave({
     save: (_, send) => send("mcp/servers/remove", { id }),
     onSaved: () => router.back(),
     closesScreen: true,
   });
-  const busy = save.pending || test.pending || remove.pending;
+  const busy = save.pending || test.pending || signIn.pending || remove.pending;
   // A server deleted elsewhere leaves nothing to show or edit. Only a list that was just read
   // says so: one still being read, or one whose new read failed, may be out of date.
   const gone = servers.isSuccess && !servers.isFetching && !server && !remove.pending;
@@ -123,11 +162,13 @@ function McpServerScreen({ id }: { id: string }) {
     ? saveFailure(save.error)
     : test.error
       ? errorText(test.error, t`Could not test MCP server`)
-      : remove.error
-        ? errorText(remove.error, t`Could not delete MCP server`)
-        : loadFailure
-          ? errorText(loadFailure, t`Could not load MCP servers`)
-          : null;
+      : signIn.error
+        ? errorText(signIn.error, t`Could not start MCP OAuth`)
+        : remove.error
+          ? errorText(remove.error, t`Could not delete MCP server`)
+          : loadFailure
+            ? errorText(loadFailure, t`Could not load MCP servers`)
+            : null;
   // Access is saved whole, so it waits for every bot and assignment to load.
   const ready = Boolean(server && botsQuery.data && assignments.data);
   const valid =
@@ -139,17 +180,20 @@ function McpServerScreen({ id }: { id: string }) {
 
   useScreenHeader({
     title: server?.name ?? "",
-    action: {
-      label: t`Save`,
-      disabled: !ready || !valid || !(configChanged || accessChanged),
-      busy,
-      onPress: () => save.run(draft),
-    },
+    action: manageable
+      ? {
+          label: t`Save`,
+          disabled: !ready || !valid || !(configChanged || accessChanged),
+          busy,
+          onPress: () => save.run(draft),
+        }
+      : null,
   });
 
   function edit(patch: Partial<Draft>) {
     save.reset();
     test.reset();
+    signIn.reset();
     remove.reset();
     setEdits((current) => ({ ...current, ...patch }));
   }
@@ -175,17 +219,22 @@ function McpServerScreen({ id }: { id: string }) {
   }
 
   const state = server ? mcpServerConnection(server) : null;
+  useEffect(() => {
+    if (state === "needs_client" && !autoOpenedAdvanced.current) {
+      autoOpenedAdvanced.current = true;
+      setAdvancedOpen(true);
+    }
+  }, [state]);
+
+  // Only the API knows the web origin its callback is served from; an older one leaves it out.
+
   return (
-    <ScrollView
-      style={[styles.screen, sideInsets]}
+    <SettingsScreen
       contentContainerStyle={styles.content}
-      contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
-      {!server && servers.isFetching ? (
-        <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-      ) : null}
+      {!server && servers.isFetching ? <LoadingIndicator accessibilityLabel={t`Loading…`} /> : null}
       {server && state ? (
         <>
           <SettingsGroup>
@@ -195,16 +244,70 @@ function McpServerScreen({ id }: { id: string }) {
               value={test.pending ? t`Checking…` : mcpServerStatusLabel(state)}
               detail={state === "not_working" ? (server.health.message ?? undefined) : undefined}
             />
-            <SettingsRow
-              key="test"
-              title={t`Test connection`}
-              tinted
-              // A test checks the saved settings, so it waits until edits to them are saved.
-              disabled={busy || configChanged || server.health.status === "installing"}
-              onPress={() => test.run()}
-            />
+            {showTools ? (
+              <SettingsRow
+                key="tools"
+                title={t`Tool permissions`}
+                chevron={toolsOpen ? "down" : "right"}
+                accessibilityState={{ expanded: toolsOpen }}
+                onPress={() => setToolsOpen((open) => !open)}
+              />
+            ) : null}
+            {/* Without a client ID sign-in is refused; its fields are under Advanced. */}
+            {manageable && remote && state !== "needs_client" && mcpServerNeedsSignIn(server) ? (
+              <SettingsRow
+                key="sign-in"
+                title={server.oauthStatus === "reconnect" ? t`Reconnect` : t`Connect`}
+                tinted
+                // Signing in uses the saved client, so it waits until edits to it are saved.
+                disabled={busy || configChanged}
+                onPress={() => signIn.run(undefined)}
+              />
+            ) : null}
+            {manageable ? (
+              <SettingsRow
+                key="test"
+                title={t`Test connection`}
+                tinted
+                // A test checks the saved settings, so it waits until edits to them are saved.
+                disabled={busy || configChanged || server.health.status === "installing"}
+                onPress={() => test.run()}
+              />
+            ) : null}
           </SettingsGroup>
-          {remote ? (
+          {showTools && toolsOpen ? (
+            <ServerTools
+              server={server}
+              tools={probe ? tools.data : []}
+              error={probe ? tools.error : null}
+            />
+          ) : null}
+          <SettingsGroup label={t`Accounts`}>
+            {accounts.map((account) => (
+              <SettingsRow
+                key={account.id}
+                title={account.name}
+                value={mcpServerStatusLabel(mcpServerConnection(account))}
+                chevron="right"
+                disabled={busy}
+                onPress={() => router.push({ pathname: "/mcp-server", params: { id: account.id } })}
+              />
+            ))}
+            {takesAccounts ? (
+              <SettingsRow
+                key="add-account"
+                title={t`Add account`}
+                tinted
+                disabled={busy}
+                onPress={() => router.push({ pathname: "/mcp-server", params: { accountOf: id } })}
+              />
+            ) : null}
+          </SettingsGroup>
+          {!manageable ? (
+            <SettingsGroup label={t`Server`}>
+              <SettingsRow key="address" title={server.endpoint ?? server.command ?? server.slug} />
+            </SettingsGroup>
+          ) : remote ? (
             <SettingsGroup label={t`Server`}>
               <SettingsInputRow
                 key="name"
@@ -215,17 +318,27 @@ function McpServerScreen({ id }: { id: string }) {
                 value={draft.name}
                 onChangeText={(name) => edit({ name })}
               />
-              <SettingsInputRow
-                key="endpoint"
-                accessibilityLabel={t`Server URL`}
-                placeholder="https://example.com/mcp"
-                editable={!busy}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                value={draft.endpoint}
-                onChangeText={(endpoint) => edit({ endpoint })}
-              />
+              {/* An account signs in at its server's address, which only the server edits. */}
+              {server.accountOfId ? (
+                <SettingsRow
+                  key="endpoint"
+                  accessibilityLabel={t`Server URL`}
+                  title={server.endpoint ?? ""}
+                  detail={accountOfName ? t`Set on ${accountOfName}.` : t`Set on its server.`}
+                />
+              ) : (
+                <SettingsInputRow
+                  key="endpoint"
+                  accessibilityLabel={t`Server URL`}
+                  placeholder="https://example.com/mcp"
+                  editable={!busy}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  value={draft.endpoint}
+                  onChangeText={(endpoint) => edit({ endpoint })}
+                />
+              )}
               <SettingsInputRow
                 key="token"
                 accessibilityLabel={t`Bearer token`}
@@ -243,7 +356,7 @@ function McpServerScreen({ id }: { id: string }) {
               <SettingsRow key="command" title={server.command ?? server.slug} />
             </SettingsGroup>
           )}
-          {remote ? (
+          {manageable && remote ? (
             <SettingsGroup>
               <SettingsRow
                 key="advanced"
@@ -255,94 +368,37 @@ function McpServerScreen({ id }: { id: string }) {
               />
             </SettingsGroup>
           ) : null}
-          {remote && advancedOpen ? (
+          {manageable && remote && advancedOpen ? (
             <>
-              <SettingsGroup label={t`Transport`}>
-                <View key="transport" style={styles.segment}>
-                  <NativeSegmentedControl
-                    accessibilityLabel={t`Transport`}
-                    disabled={busy}
-                    value={draft.transport}
-                    onChange={(transport) => edit({ transport })}
-                    options={[
-                      { value: "streamable_http", label: "HTTP" },
-                      { value: "sse", label: "SSE" },
-                    ]}
-                  />
-                </View>
-              </SettingsGroup>
-              <SettingsGroup label={t`Header`}>
-                <SettingsInputRow
-                  key="header-name"
-                  accessibilityLabel={t`Header name`}
-                  placeholder={t`Header name`}
-                  editable={!busy}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={draft.headerName}
-                  onChangeText={(headerName) => edit({ headerName })}
-                />
-                <SettingsInputRow
-                  key="header-value"
-                  accessibilityLabel={t`Header value`}
-                  placeholder={server.headerKeys.length ? t`New header value` : t`Header value`}
-                  editable={!busy}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  secureTextEntry
-                  value={draft.headerValue}
-                  onChangeText={(headerValue) => edit({ headerValue })}
-                />
-              </SettingsGroup>
-              <SettingsGroup label={t`OAuth client`}>
-                <SettingsInputRow
-                  key="client-id"
-                  accessibilityLabel={t`OAuth client ID (optional)`}
-                  placeholder={t`OAuth client ID (optional)`}
-                  editable={!busy}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={draft.oauthClientId}
-                  onChangeText={(oauthClientId) => edit({ oauthClientId })}
-                />
-                {draft.oauthClientId.trim() ? (
-                  <SettingsInputRow
-                    key="client-secret"
-                    accessibilityLabel={t`OAuth client secret (optional)`}
-                    placeholder={t`OAuth client secret (optional)`}
-                    editable={!busy}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    secureTextEntry
-                    value={draft.oauthClientSecret}
-                    onChangeText={(oauthClientSecret) => edit({ oauthClientSecret })}
-                  />
-                ) : null}
-                {draft.oauthClientId.trim() ? (
-                  <SettingsInputRow
-                    key="scope"
-                    accessibilityLabel={t`Scopes (optional)`}
-                    placeholder={t`Scopes (optional)`}
-                    editable={!busy}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    value={draft.oauthScope}
-                    onChangeText={(oauthScope) => edit({ oauthScope })}
-                  />
-                ) : null}
-                {draft.oauthClientId.trim() ? (
-                  <SettingsInputRow
-                    key="params"
-                    accessibilityLabel={t`Authorization parameters (optional)`}
-                    placeholder={t`Authorization parameters (optional)`}
-                    editable={!busy}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    value={draft.oauthParams}
-                    onChangeText={(oauthParams) => edit({ oauthParams })}
-                  />
-                ) : null}
-              </SettingsGroup>
+              {server.accountOfId ? null : (
+                <SettingsGroup label={t`Transport`}>
+                  <View key="transport" style={styles.segment}>
+                    <NativeSegmentedControl
+                      accessibilityLabel={t`Transport`}
+                      disabled={busy}
+                      value={draft.transport}
+                      onChange={(transport) => edit({ transport })}
+                      options={[
+                        { value: "streamable_http", label: "HTTP" },
+                        { value: "sse", label: "SSE" },
+                      ]}
+                    />
+                  </View>
+                </SettingsGroup>
+              )}
+              <McpHeaderGroup
+                draft={draft}
+                edit={edit}
+                busy={busy}
+                stored={server.headerKeys.length > 0}
+              />
+              <McpOAuthClientGroup
+                draft={draft}
+                edit={edit}
+                busy={busy}
+                redirectUri={server.oauthRedirectUri}
+                authorizationServer={server.oauthAuthorizationServer}
+              />
               <SettingsGroup>
                 <SettingsSwitch
                   key="verbatim"
@@ -354,7 +410,8 @@ function McpServerScreen({ id }: { id: string }) {
               </SettingsGroup>
             </>
           ) : null}
-          {ready ? (
+          {/* An organization's server reaches every agent, so who can use it is not a choice. */}
+          {ready && manageable && !server.organization ? (
             <SettingsGroup label={t`Bots`}>
               <View key="scope" style={styles.segment}>
                 <NativeSegmentedControl
@@ -400,24 +457,21 @@ function McpServerScreen({ id }: { id: string }) {
           ) : null}
         </>
       ) : null}
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
-      {loadFailure && !servers.isFetching ? (
-        <NativeActionButton
-          fill={false}
-          label={t`Retry`}
-          onPress={() => {
+      {loadFailure && !servers.isFetching && error ? (
+        <LoadFailure
+          message={error}
+          onRetry={() => {
             void servers.refetch();
             void botsQuery.refetch();
             void assignments.refetch();
           }}
-          prominence="secondary"
         />
+      ) : error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
       ) : null}
-      {server ? (
+      {server && manageable ? (
         <NativeActionButton
           disabled={busy}
           fill={false}
@@ -426,15 +480,112 @@ function McpServerScreen({ id }: { id: string }) {
           prominence="destructive"
         />
       ) : null}
-    </ScrollView>
+    </SettingsScreen>
   );
 }
 
 function createStyles() {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { padding: 16, gap: 20 },
     segment: { paddingHorizontal: 16, paddingVertical: 10 },
     error: { color: mobileTokens().destructive, fontSize: 13 },
   });
+}
+
+function ServerTools({
+  server,
+  tools,
+  error,
+}: {
+  server: McpServer;
+  tools: AppPermissionTool[] | undefined;
+  error: Error | null;
+}) {
+  const styles = useThemedStyles(createStyles);
+  const { t } = useLingui();
+  const [draft, setDraft] = useState<McpToolDraft>();
+  const access = mcpToolAccess(server, tools ?? [], draft);
+  const save = useSave({
+    save: (_: undefined, send) => send("mcp/servers/organizationTools", access.request),
+    stale: [rpcQuery("mcp/servers/list").queryKey],
+    onSaved: () => setDraft(undefined),
+    onFailed: () =>
+      queryClient.invalidateQueries({ queryKey: rpcQuery("mcp/servers/list").queryKey }),
+  });
+  if (draft !== undefined)
+    return (
+      <SettingsGroup
+        label={t`Organization access`}
+        footer={
+          access.stale && !save.pending
+            ? t`This server changed. Cancel to review the latest tool access.`
+            : save.error
+              ? errorText(save.error, t`Could not save tool access`)
+              : undefined
+        }
+      >
+        <SettingsSwitch
+          key="all"
+          label={t`Allow all current and future tools`}
+          value={draft.all}
+          disabled={save.pending || access.stale}
+          onChange={(all) => setDraft(access.setAll(all))}
+        />
+        {!draft.all
+          ? access.choices.map(({ name, label, checked }) => (
+              <SettingsSwitch
+                key={`tool-${name}`}
+                label={label}
+                value={checked}
+                disabled={save.pending || access.stale}
+                onChange={() => setDraft(access.toggle(name))}
+              />
+            ))
+          : null}
+        <SettingsRow
+          key="save"
+          title={t`Save organization access`}
+          tinted
+          disabled={save.pending || access.stale}
+          onPress={() => save.run(undefined)}
+        />
+        <SettingsRow
+          key="cancel"
+          title={t`Cancel`}
+          disabled={save.pending}
+          onPress={() => {
+            save.reset();
+            setDraft(undefined);
+          }}
+        />
+      </SettingsGroup>
+    );
+  return (
+    <>
+      {server.organizationTools !== undefined ? (
+        <SettingsGroup>
+          <SettingsRow
+            title={t`Edit organization access`}
+            tinted
+            onPress={() => setDraft(access.edit)}
+          />
+        </SettingsGroup>
+      ) : null}
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {errorText(error, t`Could not load permissions`)}
+        </Text>
+      ) : !tools ? (
+        <LoadingIndicator
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={t`Loading tool permissions…`}
+        />
+      ) : !tools.length && server.organizationTools === undefined ? (
+        <SettingsFooter>{t`No configurable tools.`}</SettingsFooter>
+      ) : access.personal.length ? (
+        <ToolPermissions tools={access.personal} slug={server.slug} compact />
+      ) : null}
+    </>
+  );
 }

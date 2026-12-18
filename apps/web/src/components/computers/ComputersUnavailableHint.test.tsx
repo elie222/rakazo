@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { deferred } from "@rakazo/core/test-async";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,10 +9,6 @@ import { ComputersUnavailableHint } from "./ComputersUnavailableHint";
 const { me } = vi.hoisted(() => ({ me: vi.fn() }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: { health: async () => ({ ok: true }), me },
-}));
-vi.mock("@lingui/react/macro", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  Trans: ({ children }: { children: ReactNode }) => children,
 }));
 
 let host: HTMLDivElement;

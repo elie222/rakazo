@@ -48,7 +48,12 @@ function BotProfileScreen() {
     computerRead.isFetchedAfterMount && !computerRead.isError ? computerRead.data : null;
   const name = displayName(bot?.name ?? nameParam, t`Bot`);
   const { routines } = useBotRoutines(botId);
-  const actions = useBotProfileActions(botId, name);
+  const me = useScreenQuery(rpcQuery("me")).data;
+  const actions = useBotProfileActions(botId, name, {
+    shareable: Boolean(me?.templateSharingEnabled && bot?.ownerId === me.userId),
+    canManageAccess: bot?.canManageAccess ?? true,
+    canClear: bot?.conversationMode === "private" || (bot?.canEdit ?? true),
+  });
   // The chat list's Silence notifications saves the same setting.
   const notify = useNotifyOnFinish(botId, bot?.notifyOnFinish ?? true, (error) =>
     Alert.alert(t`Could not update notifications`, errorText(error, t`Try again.`)),
@@ -91,18 +96,27 @@ function BotProfileScreen() {
         />
       </View>
       <SettingsGroup>
-        {bot?.meetingsEnabled ? (
-          <SettingsRow
-            key="meetings"
-            accessibilityRole="button"
-            chevron="right"
-            title={t`Meetings`}
-            leading={
-              <NativeSymbol ios="video" android="videocam-outline" color={tokens.mutedForeground} />
-            }
-            onPress={() => router.push({ pathname: "/meetings", params: { botId } })}
-          />
-        ) : null}
+        <SettingsRow
+          key="computer"
+          accessibilityRole="button"
+          chevron="right"
+          title={t`Computer`}
+          leading={
+            <NativeSymbol
+              ios="desktopcomputer"
+              android="desktop-outline"
+              color={tokens.mutedForeground}
+            />
+          }
+          value={
+            computer?.state === "running"
+              ? t`Running`
+              : computer?.state === "suspended"
+                ? t`Asleep`
+                : undefined
+          }
+          onPress={() => router.push({ pathname: "/computer", params: { botId, name } })}
+        />
         <SettingsRow
           key="routines"
           accessibilityRole="button"
@@ -143,27 +157,18 @@ function BotProfileScreen() {
           }
           onPress={() => router.push({ pathname: "/artifacts", params: { botId } })}
         />
-        <SettingsRow
-          key="computer"
-          accessibilityRole="button"
-          chevron="right"
-          title={t`Computer`}
-          leading={
-            <NativeSymbol
-              ios="desktopcomputer"
-              android="desktop-outline"
-              color={tokens.mutedForeground}
-            />
-          }
-          value={
-            computer?.state === "running"
-              ? t`Running`
-              : computer?.state === "suspended"
-                ? t`Asleep`
-                : undefined
-          }
-          onPress={() => router.push({ pathname: "/computer", params: { botId, name } })}
-        />
+        {bot ? (
+          <SettingsRow
+            key="meetings"
+            accessibilityRole="button"
+            chevron="right"
+            title={t`Meetings`}
+            leading={
+              <NativeSymbol ios="video" android="videocam-outline" color={tokens.mutedForeground} />
+            }
+            onPress={() => router.push({ pathname: "/meetings", params: { botId } })}
+          />
+        ) : null}
       </SettingsGroup>
       <BotEmailGroup botId={botId} botName={name} />
       {bot ? (

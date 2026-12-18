@@ -7,11 +7,12 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunDocker } from "./docker-cli.js";
 import { STACK_ENV_TEMPLATE, STACK_WEB_URL_FILE } from "./local-stack.js";
 import { DownloadError } from "./mac-runtime.js";
-import type { NativeStackDeps, SpawnProcess } from "./native-stack.js";
+import type { NativeStackDeps } from "./native-stack.js";
 import {
   choosePort,
   DATABASE_CONTAINER,
@@ -19,8 +20,9 @@ import {
   NativeStackController,
   POSTGRES_IMAGE,
   postgresAnswers,
-  restartDelay,
 } from "./native-stack.js";
+import type { SpawnProcess } from "./native-stack-processes.js";
+import { restartDelay, Service } from "./native-stack-processes.js";
 
 const TEMPLATE = `POSTGRES_USER=rakazo
 POSTGRES_PASSWORD=
@@ -227,6 +229,18 @@ describe("choosePort", () => {
 });
 
 describe("NativeStackController", () => {
+  it("offers a stop for a native stack reclaimed at a saved alias", async () => {
+    const { deps } = harness();
+    const stack = new NativeStackController({ ...deps, verifyAlias: async () => true });
+
+    expect(await stack.servesAddress("http://localhost:5173")).toBe(true);
+    expect(stack.managedStackRunning()).toBe(true);
+    const stopping = stack.stopBeforeQuit();
+    expect(stopping).not.toBeNull();
+    await stopping;
+    expect(stack.stopBeforeQuit()).toBeNull();
+  });
+
   it("fills in CLI locations missing from the inherited PATH for the API and worker", async () => {
     const { deps, byName } = harness({
       env: {
@@ -338,6 +352,7 @@ describe("NativeStackController", () => {
       ELECTRON_RUN_AS_NODE: "1",
       API_HOST: "127.0.0.1",
       API_PORT: "40001",
+      PHONE_CALLS_ENABLED: "true",
       SANDBOX_PROVIDER: "local-vm",
       LOCAL_VM_CLI: CLI,
       LOCAL_VM_COMPUTER_IMAGE: "ghcr.io/elie222/rakazo/computer:v1.0.0",
@@ -412,6 +427,81 @@ describe("NativeStackController", () => {
     expect((await controller.start()).phase).toBe("ready");
     expect(existsSync(path.join(runtimeDir, "container-1.6.0"))).toBe(true);
     expect(existsSync(path.join(runtimeDir, "server-0.9.0"))).toBe(false);
+    await controller.stop();
+  });
+
+  it("fetches a downloaded update's server bundle once ready and keeps it through pruning", async () => {
+    const release = "https://github.com/o/r/releases/download";
+    const next = { url: `${release}/v1.1.0/b.tar.xz`, sha256: "b".repeat(64), size: 9 };
+    const { deps } = harness();
+    const installed: string[] = [];
+    const controller = new NativeStackController({
+      ...deps,
+      serverBundle: {
+        version: "1.0.0",
+        download: { url: `${release}/v1.0.0/a.tar.xz`, sha256: "a".repeat(64), size: 9 },
+      },
+      fetch: async (url) =>
+        new Response(
+          url === `${release}/v1.1.0/server-bundle.json`
+            ? JSON.stringify({ ...next, version: "1.1.0" })
+            : "{}",
+        ),
+      installers: {
+        ...deps.installers,
+        server: async (runtimeDeps, bundle) => {
+          installed.push(bundle.download?.url ?? "");
+          return deps.installers!.server!(runtimeDeps, bundle);
+        },
+      },
+    });
+    controller.prefetchServerBundle("1.1.0");
+    await controller.start();
+    await vi.waitFor(() => expect(installed).toEqual([`${release}/v1.0.0/a.tar.xz`, next.url]));
+
+    const prefetched = path.join(stackDir, "runtime", "server-1.1.0");
+    await mkdir(prefetched);
+    await controller.stop();
+    await controller.start();
+    expect(existsSync(prefetched)).toBe(true);
+    await controller.stop();
+  });
+
+  it("fetches a newer update's server bundle once the older prefetch finishes", async () => {
+    const release = "https://github.com/o/r/releases/download";
+    const { deps } = harness();
+    const first = deferred();
+    const installed: string[] = [];
+    const controller = new NativeStackController({
+      ...deps,
+      serverBundle: {
+        version: "1.0.0",
+        download: { url: `${release}/v1.0.0/a.tar.xz`, sha256: "a".repeat(64), size: 9 },
+      },
+      fetch: async (url) => {
+        const version = /\/v([\d.]+)\/server-bundle\.json$/.exec(url)?.[1];
+        const download = {
+          url: `${release}/v${version}/b.tar.xz`,
+          sha256: "b".repeat(64),
+          size: 9,
+        };
+        return new Response(version ? JSON.stringify({ ...download, version }) : "{}");
+      },
+      installers: {
+        ...deps.installers,
+        server: async (runtimeDeps, bundle) => {
+          installed.push(bundle.version);
+          if (bundle.version === "1.1.0") await first.promise;
+          return deps.installers!.server!(runtimeDeps, bundle);
+        },
+      },
+    });
+    await controller.start();
+    controller.prefetchServerBundle("1.1.0");
+    await vi.waitFor(() => expect(installed).toContain("1.1.0"));
+    controller.prefetchServerBundle("1.2.0");
+    first.resolve();
+    await vi.waitFor(() => expect(installed).toEqual(["1.0.0", "1.1.0", "1.2.0"]));
     await controller.stop();
   });
 
@@ -833,5 +923,41 @@ describe("postgresAnswers", () => {
     const { server, port } = await listen((socket) => socket.resetAndDestroy());
     await expect(postgresAnswers(port, new AbortController().signal)).rejects.toThrow();
     server.close();
+  });
+});
+
+describe("Service.waitForLine", () => {
+  it("rejects immediately when the abort signal is already aborted", async () => {
+    const logDir = path.join(stackDir, "logs");
+    const runDir = path.join(stackDir, "run");
+    await mkdir(logDir, { recursive: true });
+    await mkdir(runDir, { recursive: true });
+    const child = new FakeChild(1234, [], {});
+    const service = new Service(
+      {
+        name: "postgres",
+        command: "postgres",
+        args: [],
+        cwd: stackDir,
+        env: {},
+        stopSignal: "SIGINT",
+      },
+      {
+        spawn: () => child as unknown as ChildProcess,
+        logDir,
+        runDir,
+        onCrash: () => false,
+      },
+    );
+    service.start();
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      await expect(service.waitForLine(() => true, 120_000, controller.signal)).rejects.toThrow(
+        "aborted",
+      );
+    } finally {
+      await service.stop();
+    }
   });
 });

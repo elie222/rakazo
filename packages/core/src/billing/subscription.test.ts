@@ -62,6 +62,7 @@ describe("ownKeySubscriptionCents", () => {
   });
 
   it("is null for credits, a free period or a lapsed plan", () => {
+    expect(ownKeySubscriptionCents(status({ storeManaged: true }))).toBeNull();
     expect(ownKeySubscriptionCents(status({ funding: "credits" }))).toBeNull();
     expect(ownKeySubscriptionCents(status({ monthlyAmountCents: 3000 }))).toBeNull();
     expect(ownKeySubscriptionCents(status({ byokFreeUntil: "2026-12-01T00:00:00Z" }))).toBeNull();

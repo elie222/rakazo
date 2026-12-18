@@ -35,6 +35,14 @@ export function agentImportErrorText(error: unknown): string | undefined {
       return t`An imported API key could not be checked. Try again.`;
     case "key_check_failed":
       return t`An imported API key could not be used. Untick it and try again.`;
+    case "name_required":
+      return t`This bot has no name. Review it to give it one.`;
+    case "workspace_file_blocked":
+      return t`A selected workspace file cannot be imported. Untick it and try again.`;
+    case "group_too_few_members":
+      return t`Needs at least 2 imported bots.`;
+    case "group_too_many_members":
+      return t`Groups can have at most 10 bots.`;
     default:
       return undefined;
   }
@@ -52,4 +60,15 @@ export function grokBotErrorText(code: GrokBotExportErrorCode): string {
     case "newer_version":
       return t`This export is newer than Rakazo can read. Update Rakazo and try again.`;
   }
+}
+
+export function rakazoExportErrorText(code: GrokBotExportErrorCode): string {
+  return code === "not_export" ? t`That isn't a bot export from Rakazo.` : grokBotErrorText(code);
+}
+
+/** A refused Rakazo bot import, in words that fit its one block of instructions. */
+export function rakazoImportErrorText(error: unknown): string | undefined {
+  return agentImportErrorReason(error) === "instructions_too_long"
+    ? t`Its instructions are longer than a bot can have.`
+    : agentImportErrorText(error);
 }

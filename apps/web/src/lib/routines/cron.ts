@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { CronFreq } from "@rakazo/core";
 
-/** A schedule frequency as the schedule menus name it. */
+/** `CRON_FREQ_LABELS` from core, translated. */
 export function cronFreqLabel(freq: CronFreq): string {
   switch (freq) {
     case "Every hour":
@@ -10,7 +10,6 @@ export function cronFreqLabel(freq: CronFreq): string {
       return t`Every day`;
     case "Weekdays":
       return t`Weekdays`;
-    // The day is fixed, so the label carries it.
     case "Every week":
       return t`Every Monday`;
     case "Every month":

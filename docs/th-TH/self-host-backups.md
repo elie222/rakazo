@@ -54,7 +54,7 @@ sudo systemctl enable --now rakazo-backup.timer
 sudo systemctl start rakazo-backup.service
 ```
 
-รันจากโฟลเดอร์ deploy โฟลเดอร์ deploy จะถูกเพิ่มลงใน `/etc/rakazo/backup.env` เป็นบรรทัดของตัวเอง โดยไม่แทนที่ค่าที่มีอยู่ คำสั่งสุดท้ายสำรองครั้งแรกทันที ถ้าตั้งค่าผิดจะเห็นใน `journalctl -u rakazo-backup.service` ทันที ขั้นตอนกู้คืนด้านล่างใช้ได้กับไฟล์ Compose และชื่อ volume ของคุณเอง backup ครั้งแรกนั้นยังเป็น plaintext จนกว่าจะตั้ง recipients ตาม[การสำรองแบบเข้ารหัสและนอกไซต์](#การสำรองแบบเข้ารหัสและนอกไซต์) และ drill อ่านได้เฉพาะ snapshot ที่เข้ารหัส สคริปต์ drill ไม่ได้มากับการติดตั้งนี้ ที่เครื่องที่เก็บ identity file ให้ดาวน์โหลดแล้วรันกับ snapshot เข้ารหัสที่คัดลอกมาไว้:
+รันจากโฟลเดอร์ deploy โฟลเดอร์ deploy จะถูกเพิ่มลงใน `/etc/rakazo/backup.env` เป็นบรรทัดของตัวเอง โดยไม่แทนที่ค่าที่มีอยู่ คำสั่งสุดท้ายสำรองครั้งแรกทันที ถ้าตั้งค่าผิดจะเห็นใน `journalctl -u rakazo-backup.service` ทันที [การกู้คืน](#กู้คืน-backup-ที่เข้ารหัส)บอกว่าต้องเปลี่ยนอะไรสำหรับการติดตั้งแบบนี้ backup ครั้งแรกนั้นยังเป็น plaintext จนกว่าจะตั้ง recipients ตาม[การสำรองแบบเข้ารหัสและนอกไซต์](#การสำรองแบบเข้ารหัสและนอกไซต์) และ drill อ่านได้เฉพาะ snapshot ที่เข้ารหัส สคริปต์ drill ไม่ได้มากับการติดตั้งนี้ ที่เครื่องที่เก็บ identity file ให้ดาวน์โหลดแล้วรันกับ snapshot เข้ารหัสที่คัดลอกมาไว้:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/elie222/rakazo/vX.Y.Z/infra/compose/backup-drill.sh
@@ -109,6 +109,8 @@ bash infra/compose/backup-drill.sh ./<stamp> rakazo-backup.key
 **อย่า extract appdata ทับ volume ที่กำลังใช้งาน** ไฟล์ที่สร้างหลัง snapshot จะยังอยู่และปนกับฐานข้อมูลที่กู้คืน ให้ extract ลงโฟลเดอร์สะอาดข้าง ๆ แล้วเก็บโฟลเดอร์เดิมไว้ก่อนแทนที่ หยุด deploy อัตโนมัติและ updater ระหว่างกู้คืน หยุด process อื่นที่เขียนลงฐานข้อมูลหรือ volume นี้ ถ้าขั้นใดล้มเหลว ให้แอปหยุดอยู่
 
 รันคำสั่งเหล่านี้ใน Bash session เดียวบนเครื่องที่มี identity file แก้ชื่อ snapshot และ volume ก่อน `VOLUME` ต้องเป็น volume ที่ API mount อยู่ที่ `/data` ในขณะนี้ ซึ่งอาจต่างไปถ้า stack ใช้ชื่อ project อื่น
+
+สำหรับ[การติดตั้งด้วย published images](#การติดตั้งด้วย-published-images) ให้รันขั้นตอนเดียวกันจากโฟลเดอร์ deploy ของการติดตั้งนั้นแทน `/srv/rakazo` โดยใช้ `COMPOSE="sudo docker compose --env-file .env -f docker-compose.images.yml"` (เพิ่ม `-f` สำหรับแต่ละ overlay ที่ซ้อนไว้) และ `VOLUME=rakazo_appdata` `supervisor` ของ stack นั้นก็เขียนลง volume ด้วย จึงต้องหยุดและเริ่ม `api worker web supervisor` ในทุกขั้นที่ระบุ `api worker web`
 
 ```bash
 set -euo pipefail

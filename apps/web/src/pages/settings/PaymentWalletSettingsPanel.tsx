@@ -2,12 +2,12 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { writeSaved } from "@rakazo/core/query";
 import { Button } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Unplug } from "lucide-react";
 import { useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { Notice } from "../../components/Notice";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
 
 /** How often an open sign-in asks whether the provider finished it. */
 export const PAYMENT_WALLET_POLL_MS = 3_000;
@@ -46,25 +46,17 @@ export function PaymentWalletSettingsPanel({
       setConfirming(false);
       if (next.status === "connecting") openVerification(next.verificationUrl);
     },
+    failed: t`Couldn't update your wallet`,
     onFailed: () => setConfirming(false),
   });
   const pending = change.pending;
-  const shownError = change.error
-    ? errorText(change.error, t`Couldn't update your wallet`)
-    : statusQuery.isError
-      ? t`Couldn't load your wallet`
-      : null;
 
   const connect = () => change.run("connect");
   const disconnect = () => change.run("disconnect");
 
   return (
     <div data-testid="payment-wallet-settings" className="space-y-3">
-      {shownError ? (
-        <p role="alert" className="text-body-sm text-destructive">
-          {shownError}
-        </p>
-      ) : null}
+      {statusQuery.isError ? <Notice tone="error">{t`Couldn't load your wallet`}</Notice> : null}
       {status ? (
         <SettingsGroup>
           <SettingsRow
@@ -90,7 +82,7 @@ export function PaymentWalletSettingsPanel({
                 <>
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="secondary"
                     disabled={pending}
                     onClick={() => openVerification(status.verificationUrl)}
                   >
@@ -104,11 +96,11 @@ export function PaymentWalletSettingsPanel({
               ) : (
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant="destructive-secondary"
                   disabled={pending}
-                  className="text-destructive hover:text-destructive"
                   onClick={() => setConfirming(true)}
                 >
+                  <Unplug data-icon="inline-start" />
                   <Trans>Disconnect</Trans>
                 </Button>
               )

@@ -1,23 +1,11 @@
 // @vitest-environment jsdom
 
 import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MessageHoverActions } from "./message-hover-actions";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce(
-        (text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`,
-        "",
-      ),
-  }),
-}));
 
 const message: ThreadMessage = {
   id: "m1",
@@ -95,6 +83,21 @@ it("reports a copied message separately and keeps the same More button usable", 
   await click(trigger);
   expect(trigger?.getAttribute("aria-expanded")).toBe("true");
   expect(menuItem("Copy")).toBeDefined();
+});
+
+it("copies the message id without showing it", async () => {
+  let copiedText = "";
+  stubExecCommand((active) => {
+    copiedText = active instanceof HTMLTextAreaElement ? active.value : "";
+    return true;
+  });
+  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+  await click(trigger);
+  await click(menuItem("Copy id"));
+
+  expect(copiedText).toBe("m1");
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("Copied");
+  expect(container.textContent).not.toContain("m1");
 });
 
 it("offers the message for manual copying when copying fails", async () => {

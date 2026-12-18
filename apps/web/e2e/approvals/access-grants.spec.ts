@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
-import type { AccessGrant } from "@rakazo/contracts";
+import type { AccessGrant, CreditCodeSummary } from "@rakazo/contracts";
 import { captureScreenshot, completeOnboarding, makeAdmin, signup } from "../helpers/helpers";
+
+test.afterEach(async ({ page }) => {
+  // A makeAdmin route.fetch can still be in flight when the test finishes.
+  await page.unrouteAll({ behavior: "wait" });
+});
 
 test("an admin grants free access to an email", async ({ page }, testInfo) => {
   const stamp = Date.now();
@@ -12,12 +17,22 @@ test("an admin grants free access to an email", async ({ page }, testInfo) => {
     {
       id: "grant-qa",
       email: "qa@example.test",
-      creditCents: 10_000,
-      freeMonths: 0,
+      creditCents: 0,
+      freeMonths: 6,
+      byokTier: "max",
       createdBy: admin,
       status: "applied",
       createdAt: "2026-10-01T09:00:00.000Z",
       appliedAt: "2026-10-01T10:00:00.000Z",
+    },
+  ];
+  const codes: CreditCodeSummary[] = [
+    {
+      code: "GIFT-7QK2M9XA",
+      url: "https://app.rakazo.test/redeem/GIFT-7QK2M9XA",
+      creditCents: 1000,
+      claims: 4,
+      maxClaims: 50,
     },
   ];
   const created: unknown[] = [];
@@ -25,6 +40,9 @@ test("an admin grants free access to an email", async ({ page }, testInfo) => {
   await page.route("**/rpc/bootstrap", (route) => makeAdmin(route, "bootstrap"));
   await page.route("**/rpc/accessGrants/list", (route) =>
     route.fulfill({ json: { json: grants } }),
+  );
+  await page.route("**/rpc/accessGrants/codes", (route) =>
+    route.fulfill({ json: { json: codes } }),
   );
   await page.route("**/rpc/accessGrants/create", async (route) => {
     const input = route.request().postDataJSON().json as Pick<
@@ -51,8 +69,16 @@ test("an admin grants free access to an email", async ({ page }, testInfo) => {
   });
 
   await page.goto("/admin/access");
+  const creditLinks = page.getByTestId("credit-codes");
+  await expect(creditLinks.getByRole("listitem", { name: "GIFT-7QK2M9XA" })).toContainText(
+    "https://app.rakazo.test/redeem/GIFT-7QK2M9XA",
+  );
+  await expect(creditLinks.getByRole("listitem", { name: "GIFT-7QK2M9XA" })).toContainText(
+    "4 / 50 claimed",
+  );
   const list = page.getByTestId("access-grants");
   await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.getByRole("listitem", { name: "qa@example.test" })).toContainText("Max");
   const grant = page.getByRole("button", { name: "Grant", exact: true });
   await page.getByLabel("Email").fill("friend@example.test");
   await expect(grant).toBeDisabled();

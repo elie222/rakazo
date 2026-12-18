@@ -1,5 +1,6 @@
 import type { BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
-import { BYOK_TIERS } from "@rakazo/contracts";
+import type { ByokTier, EXPERIMENTS } from "@rakazo/contracts";
+import { BYOK_TIERS, ByokTierSchema } from "@rakazo/contracts";
 import type { BillingAccount, PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
@@ -22,7 +23,10 @@ export function hasModelAccess(
 ): boolean {
   if (hasBillingAccess(subscriptionStatus)) return true;
   if (credits.mode === "byok")
-    return BYOK_TIERS.standard.monthlyPriceCents === null || byokFreeUntil(credits, now) !== null;
+    return (
+      BYOK_TIERS.standard.monthlyPriceCents === null ||
+      (!needsBillingPortal(subscriptionStatus) && byokFreeUntil(credits, now) !== null)
+    );
   if (credits.balanceMicros > 0n) return true;
   return BYOK_TIERS.standard.monthlyPriceCents === null && credits.mode === "credits";
 }
@@ -30,6 +34,37 @@ export function hasModelAccess(
 /** The free period's end while it is still running. */
 export function byokFreeUntil(credits: { byokFreeUntil: Date | null }, now = new Date()) {
   return credits.byokFreeUntil && credits.byokFreeUntil > now ? credits.byokFreeUntil : null;
+}
+
+export type FreeByokTiers = {
+  mode: string | null;
+  freeByokTiers: readonly { tier: string; expiresAt: Date }[];
+};
+
+export const FREE_BYOK_ACCOUNT_SELECT = {
+  mode: true,
+  freeByokTiers: { select: { tier: true, expiresAt: true } },
+} as const;
+
+/** The highest unexpired named grant applies in own-key mode without an ongoing subscription. */
+export function activeFreeByokTier(
+  account: FreeByokTiers | null | undefined,
+  subscriptionStatus: string | null,
+  now = new Date(),
+) {
+  if (
+    account?.mode !== "byok" ||
+    hasBillingAccess(subscriptionStatus) ||
+    needsBillingPortal(subscriptionStatus)
+  )
+    return null;
+  for (const tier of [...ByokTierSchema.options].reverse()) {
+    const grant = account.freeByokTiers?.find(
+      (grant) => grant.tier === tier && grant.expiresAt > now,
+    );
+    if (grant) return { tier, expiresAt: grant.expiresAt };
+  }
+  return null;
 }
 
 export const FREE_MONTH_DAYS = 30;
@@ -41,11 +76,28 @@ export async function extendByokFreePeriod(
   tx: Prisma.TransactionClient,
   organizationId: string,
   days: number,
+  tier?: ByokTier,
 ) {
-  await tx.$executeRaw`
-    UPDATE model_credit_accounts
-    SET "byokFreeUntil" = GREATEST(COALESCE("byokFreeUntil", now()), now()) + make_interval(days => ${days}::int)
-    WHERE "organizationId" = ${organizationId}`;
+  if (tier) {
+    // Keep the tier's own term and project the latest end for existing access checks.
+    await tx.$executeRaw`
+      WITH grant_expiry AS (
+        INSERT INTO free_byok_tiers ("organizationId", "tier", "expiresAt")
+        VALUES (${organizationId}, ${tier}, now() + make_interval(days => ${days}::int))
+        ON CONFLICT ("organizationId", "tier") DO UPDATE
+        SET "expiresAt" = GREATEST(free_byok_tiers."expiresAt", now()) + make_interval(days => ${days}::int)
+        RETURNING "expiresAt"
+      )
+      UPDATE model_credit_accounts
+      SET "byokFreeUntil" = GREATEST("byokFreeUntil", grant_expiry."expiresAt")
+      FROM grant_expiry
+      WHERE "organizationId" = ${organizationId}`;
+  } else {
+    await tx.$executeRaw`
+      UPDATE model_credit_accounts
+      SET "byokFreeUntil" = GREATEST(COALESCE("byokFreeUntil", now()), now()) + make_interval(days => ${days}::int)
+      WHERE "organizationId" = ${organizationId}`;
+  }
   // The free days are the owners' own-key trial, used even if the organization later goes away.
   await markOwnersByokTrialUsed(tx, { id: organizationId });
 }
@@ -306,55 +358,121 @@ export function needsBillingPortal(status: string | null): boolean {
 /**
  * Loads the customer's current subscription and overwrites the stored snapshot (`null` clears
  * it). The write only lands if no sync that started later has written first, so an older read
- * never replaces a newer one. Returns false when no account is stored for the customer.
+ * never replaces a newer one. Returns the row locked immediately before the write for change notifications.
  */
 export async function syncBillingSnapshot(
   prisma: PrismaClient,
   customerId: string,
   load: () => Promise<BillingSubscriptionSnapshot | null>,
-): Promise<boolean> {
+  store?: { accountId: string; token: string; replaces: string | null },
+  trialPicker?: (userId: string) => (typeof EXPERIMENTS)["trial-model-picker"][number],
+) {
   // The database clock, so API instances with skewed clocks still order correctly.
   const [{ startedAt }] = await prisma.$queryRaw<[{ startedAt: Date }]>(
     Prisma.sql`SELECT clock_timestamp() AS "startedAt"`,
   );
   const snapshot = await load();
-  const written = await prisma.billingAccount.updateMany({
-    where: { customerId, OR: [{ syncedAt: null }, { syncedAt: { lt: startedAt } }] },
-    data: {
-      creditAmountCents: snapshot?.creditAmountCents ?? null,
-      byokPriceCents: snapshot?.byokPriceCents ?? null,
-      byokInterval: snapshot?.byokInterval ?? null,
-      byokTier: snapshot?.byokTier ?? null,
-      subscriptionId: snapshot?.subscriptionId ?? null,
-      subscriptionItemId: snapshot?.subscriptionItemId ?? null,
-      priceId: snapshot?.priceId ?? null,
-      status: snapshot?.status ?? null,
-      seats: snapshot?.seats ?? null,
-      trialEndsAt: snapshot?.trialEndsAt ?? null,
-      currentPeriodStartsAt: snapshot?.currentPeriodStartsAt ?? null,
-      currentPeriodEndsAt: snapshot?.currentPeriodEndsAt ?? null,
-      cancelAtPeriodEnd: snapshot?.cancelAtPeriodEnd ?? false,
-      endedAt: snapshot?.endedAt ?? null,
-      cancellationReason: snapshot?.cancellationReason ?? null,
-      cancellationComment: snapshot?.cancellationComment ?? null,
-      syncedAt: startedAt,
-    },
-  });
-  if (snapshot) {
-    await prisma.billingAccount.updateMany({
-      where: { customerId, subscribedAt: null },
-      data: { subscribedAt: startedAt },
+  const result = await prisma.$transaction(async (tx) => {
+    const [previous] = await tx.$queryRaw<BillingAccount[]>`
+      SELECT * FROM billing_accounts WHERE "customerId" = ${customerId} FOR UPDATE
+    `;
+    if (!previous) return null;
+    // Webhook deliveries from a previous provider must never replace a newer subscription.
+    if (store) {
+      if (previous.storeAccountId !== store.accountId) return null;
+      if (previous.storePurchaseToken !== store.token) {
+        // A pending first payment reserves the workspace but cannot replace a live plan.
+        if (
+          !snapshot ||
+          !(
+            hasBillingAccess(snapshot.status) ||
+            (snapshot.status === "incomplete" && !previous.storePurchaseToken)
+          )
+        )
+          return null;
+        if (
+          previous.storePurchaseToken
+            ? previous.storePurchaseToken !== store.replaces
+            : hasBillingAccess(previous.status) || needsBillingPortal(previous.status)
+        )
+          return null;
+      }
+      // A pending token has not earned a trial yet. Only a repeat of an accepted trial
+      // can skip the owner check. Race other workspaces through the same hold as web checkout.
+      const continuingTrial =
+        previous.storePurchaseToken === store.token && previous.status === "trialing";
+      if (snapshot?.status === "trialing" && !continuingTrial) {
+        const { organizationId } = previous;
+        if (previous.subscribedAt || (await organizationOwnerHadTrial(tx, organizationId, "byok")))
+          return null;
+        const hold = await reserveByokTrialCheckout(tx, organizationId);
+        // The owner rows stay locked through the transaction, even for a partial claim.
+        await releaseByokTrialCheckouts(tx, organizationId);
+        if (!hold) return null;
+      }
+    } else if (previous.storePurchaseToken) return null;
+    const written = await tx.billingAccount.updateMany({
+      where: { customerId, OR: [{ syncedAt: null }, { syncedAt: { lt: startedAt } }] },
+      data: {
+        ...(store && {
+          storePurchaseToken: snapshot?.status === "canceled" ? null : store.token,
+          storeCheckoutUntil: null,
+        }),
+        creditAmountCents: snapshot?.creditAmountCents ?? null,
+        byokPriceCents: snapshot?.byokPriceCents ?? null,
+        byokInterval: snapshot?.byokInterval ?? null,
+        byokTier: snapshot?.byokTier ?? null,
+        subscriptionId: snapshot?.subscriptionId ?? null,
+        subscriptionItemId: snapshot?.subscriptionItemId ?? null,
+        priceId: snapshot?.priceId ?? null,
+        status: snapshot?.status ?? null,
+        seats: snapshot?.seats ?? null,
+        trialEndsAt: snapshot?.trialEndsAt ?? null,
+        currentPeriodStartsAt: snapshot?.currentPeriodStartsAt ?? null,
+        currentPeriodEndsAt: snapshot?.currentPeriodEndsAt ?? null,
+        cancelAtPeriodEnd: snapshot?.cancelAtPeriodEnd ?? false,
+        endedAt: snapshot?.endedAt ?? null,
+        cancellationReason: snapshot?.cancellationReason ?? null,
+        cancellationComment: snapshot?.cancellationComment ?? null,
+        syncedAt: startedAt,
+      },
     });
-    await markOwnersTrialUsed(prisma, { billing: { is: { customerId } } });
-  }
+    // Assign under the snapshot lock, before either client can see trial access. A later
+    // refresh of an existing trial must never change the owner's picker.
+    let enrolledOwner: string | undefined;
+    if (
+      trialPicker &&
+      written.count > 0 &&
+      snapshot?.status === "trialing" &&
+      (previous.subscriptionId !== snapshot.subscriptionId || previous.status === "incomplete")
+    ) {
+      const owner = await organizationOwnerId(tx, previous.organizationId);
+      if (owner) {
+        const enrolled = await tx.user.updateMany({
+          where: { id: owner, trialModelPicker: null },
+          data: { trialModelPicker: trialPicker(owner) },
+        });
+        if (enrolled.count) enrolledOwner = owner;
+      }
+    }
+    // Record use before releasing the owner locks. Pending and abandoned payments do not count.
+    if (snapshot && (!store || (written.count > 0 && hasBillingAccess(snapshot.status)))) {
+      await tx.billingAccount.updateMany({
+        where: { customerId, subscribedAt: null },
+        data: { subscribedAt: startedAt },
+      });
+      await markOwnersTrialUsed(tx, { id: previous.organizationId });
+    }
+    return { previous, snapshot, applied: written.count > 0, enrolledOwner };
+  });
+  if (!result) return null;
   if (snapshot?.paidAt) {
     await prisma.billingAccount.updateMany({
       where: { customerId, paidAt: null },
       data: { paidAt: snapshot.paidAt },
     });
   }
-  if (written.count > 0) return true;
-  return (await prisma.billingAccount.count({ where: { customerId } })) > 0;
+  return result;
 }
 
 /** Billable seats: every organization member but guests, never fewer than one. */
@@ -449,7 +567,7 @@ export async function keepOrganizationTrialUse(prisma: PrismaClient, organizatio
  * older accounts need no backfill.
  */
 export async function ownerHadTrial(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   userId: string,
   plan: "byok" | "managed",
   forOrganizationId?: string,
@@ -487,7 +605,7 @@ export async function ownerHadTrial(
 
 /** Whether the organization's owner has used their one trial, whichever member is asking. */
 export async function organizationOwnerHadTrial(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   organizationId: string,
   plan: "byok" | "managed",
 ): Promise<boolean> {
@@ -503,6 +621,19 @@ export async function organizationOwnerHadTrial(
       return true;
   }
   return false;
+}
+
+/** The organization's first owner, who its billing analytics are reported for. */
+export async function organizationOwnerId(
+  prisma: Pick<PrismaClient, "member">,
+  organizationId: string,
+): Promise<string | undefined> {
+  const members = await prisma.member.findMany({
+    where: { organizationId, role: { contains: "owner" } },
+    orderBy: { createdAt: "asc" },
+    select: { userId: true, role: true },
+  });
+  return members.find((member) => isOwnerRole(member.role))?.userId;
 }
 
 /** Better Auth stores roles as a comma-separated list. */

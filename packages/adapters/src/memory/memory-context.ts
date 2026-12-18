@@ -2,68 +2,109 @@ import type { AdapterContext, MemorySnapshot, MemoryStore } from "@rakazo/adapte
 import { MEMORY_ARCHIVE_PATH } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { MemoryPromptDocument } from "./memory-context.prompt.js";
-import { AGENT_MEMORY_MAX_BYTES, buildAgentMemoryPrompt } from "./memory-context.prompt.js";
+import { buildAgentMemoryPrompt } from "./memory-context.prompt.js";
 import { splitEndedEntries } from "./memory-expiry.js";
 import { appendMemoryFact } from "./memory-tools.js";
 
-/** Renders the bot's memory for a run, first moving entries whose end date has passed to the archive. */
+/**
+ * Reads the bot's and the Space's memory for a run's prompt, first moving entries whose end date has
+ * passed to each one's archive. In a member's private chat their private memory comes first.
+ */
+export async function loadAgentMemory(
+  memory: MemoryStore,
+  botId: string,
+  context: AdapterContext,
+  options: { today?: string; maxBytes?: number; memberUserId?: string | null } = {},
+): Promise<{ documents: MemoryPromptDocument[] }> {
+  const memberUserId = options.memberUserId ?? undefined;
+  const stored = await readStoredMemory(memory, botId, context, memberUserId);
+  const { today } = options;
+  if (today) {
+    await Promise.all([
+      ...(memberUserId
+        ? [
+            bestEffort(
+              "archive ended private memory entries",
+              archiveEndedEntries(
+                memory,
+                { scope: "member", botId, memberUserId },
+                stored.member,
+                today,
+                context,
+              ),
+            ),
+          ]
+        : []),
+      bestEffort(
+        "archive ended memory entries",
+        archiveEndedEntries(memory, { scope: "bot", botId }, stored.bot, today, context),
+      ),
+      bestEffort(
+        "archive ended shared memory entries",
+        archiveEndedEntries(memory, { scope: "user" }, stored.user, today, context),
+      ),
+    ]);
+  }
+  return { documents: promptDocuments(stored, options.today) };
+}
+
 export async function loadAgentMemoryContext(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
-  options: { today?: string; maxBytes?: number } = {},
+  options: { today?: string; maxBytes?: number; memberUserId?: string | null } = {},
 ): Promise<string | undefined> {
-  const stored = await readStoredMemory(memory, botId, context);
-  if (options.today) {
-    await bestEffort(
-      "archive ended memory entries",
-      archiveEndedEntries(memory, botId, stored.bot, options.today, context),
-    );
-  }
-  return buildAgentMemoryPrompt(
-    promptDocuments(stored, options.today),
-    options.maxBytes ?? AGENT_MEMORY_MAX_BYTES,
-  ).text;
+  const { documents } = await loadAgentMemory(memory, botId, context, options);
+  return buildAgentMemoryPrompt(documents, options.maxBytes).text;
 }
 
 /**
- * The bot's own memory plus the user's, in the shape the prompt builder reads. The archive is
- * never shown, and with `today` neither are entries that ended before it.
+ * The bot's own memory plus the Space's shared memory, in the shape the prompt builder reads.
+ * Archives are never shown, and with `today` neither are entries that ended before it.
  */
 export async function readAgentMemory(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
   today?: string,
+  memberUserId?: string,
 ): Promise<MemoryPromptDocument[]> {
-  return promptDocuments(await readStoredMemory(memory, botId, context), today);
+  return promptDocuments(await readStoredMemory(memory, botId, context, memberUserId), today);
 }
 
 type StoredDocument = MemorySnapshot["documents"][number];
-type StoredMemory = { bot: StoredDocument[]; user: StoredDocument[] };
+type StoredMemory = { member: StoredDocument[]; bot: StoredDocument[]; user: StoredDocument[] };
 
+/** Private memory is read only for the member a verified private chat belongs to. */
 async function readStoredMemory(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
+  memberUserId?: string,
 ): Promise<StoredMemory> {
-  const [bot, user] = await Promise.all([
+  const [member, bot, user] = await Promise.all([
+    memberUserId
+      ? memory.read({ scope: "member", botId, memberUserId }, context)
+      : { documents: [] },
     memory.read({ scope: "bot", botId }, context),
     memory.read({ scope: "user" }, context),
   ]);
-  return { bot: bot.documents, user: user.documents };
+  return { member: member.documents, bot: bot.documents, user: user.documents };
 }
 
 function promptDocuments(stored: StoredMemory, today?: string): MemoryPromptDocument[] {
-  return [
-    ...stored.bot
+  const shown = (documents: StoredDocument[], scope: MemoryPromptDocument["scope"]) =>
+    documents
       .filter((document) => document.path !== MEMORY_ARCHIVE_PATH)
       .map((document) => ({
         ...document,
-        scope: "bot" as const,
+        scope,
         content: today ? splitEndedEntries(document.content, today).current : document.content,
-      })),
-    ...stored.user.map((document) => ({ ...document, scope: "user" as const })),
+      }));
+  return [
+    ...shown(stored.member, "member"),
+    ...shown(stored.bot, "bot"),
+    ...shown(stored.user, "user"),
   ];
 }
 
@@ -73,7 +114,10 @@ function promptDocuments(stored: StoredMemory, today?: string): MemoryPromptDocu
  */
 async function archiveEndedEntries(
   memory: MemoryStore,
-  botId: string,
+  owner:
+    | { scope: "member"; botId: string; memberUserId: string }
+    | { scope: "bot"; botId: string }
+    | { scope: "user" },
   documents: StoredDocument[],
   today: string,
   context: AdapterContext,
@@ -86,8 +130,7 @@ async function archiveEndedEntries(
   const archive = documents.find((document) => document.path === MEMORY_ARCHIVE_PATH);
   await memory.commit(
     {
-      scope: "bot",
-      botId,
+      ...owner,
       path: MEMORY_ARCHIVE_PATH,
       content: moves.flatMap((move) => move.ended).reduce(appendMemoryFact, archive?.content ?? ""),
       expectedRevision: archive?.revision ?? 0,
@@ -97,8 +140,7 @@ async function archiveEndedEntries(
   for (const { document, current } of moves) {
     await memory.commit(
       {
-        scope: "bot",
-        botId,
+        ...owner,
         path: document.path,
         content: current,
         expectedRevision: document.revision,

@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import * as Plot from "@observablehq/plot";
-import { MAX_CHART_DATA_ROWS } from "@rakazo/contracts";
+import { MAX_CHART_DATA_ROWS } from "@rakazo/contracts/chart-limits";
 import { autoType, csvParseRows, tsvParseRows } from "d3-dsv";
 
 /**
@@ -44,6 +44,22 @@ export type PlotSpec = {
   projection?: unknown;
   marks: PlotMarkSpec[];
 };
+
+/** Make marks inspectable unless the chart author already chose a tooltip policy. */
+export function interactivePlotSpec(spec: Record<string, unknown>): PlotSpec {
+  const plot = spec as PlotSpec;
+  if (
+    !Array.isArray(plot.marks) ||
+    plot.marks.some((mark) => mark?.options && "tip" in mark.options)
+  )
+    return plot;
+  return {
+    ...plot,
+    marks: plot.marks.map((mark, index) =>
+      index === 0 && mark ? { ...mark, options: { ...mark.options, tip: true } } : mark,
+    ),
+  };
+}
 
 type MarkFactory = (data: unknown, options: Record<string, unknown>) => Plot.Markish;
 

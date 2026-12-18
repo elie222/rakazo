@@ -39,8 +39,8 @@ vi.mock("../../tasks/background-helpers.js", () => ({
   returnHelperOutcome: vi.fn(async () => undefined),
 }));
 
-function deps(next: { id: string } | null) {
-  const findFirst = vi.fn(async () => next);
+function deps(...found: Array<{ id: string } | null>) {
+  const findFirst = vi.fn(async () => found.shift() ?? null);
   const enqueue = vi.fn(async () => undefined);
   return {
     deps: { prisma: { run: { findFirst } }, jobs: { enqueue } } as unknown as ExecutorDeps,
@@ -50,29 +50,50 @@ function deps(next: { id: string } | null) {
 }
 
 describe("starting the next run waiting for a bot's computer", () => {
-  it("starts the oldest other due run of the bot, leaving failure backoff alone", async () => {
-    vi.useFakeTimers({ now: new Date("2026-10-28T12:00:00Z") });
+  const due = (now: Date) => ({
+    botId: "bot",
+    status: "queued",
+    id: { not: "finished" },
+    OR: [{ wakeAt: null }, { wakeAt: { lte: now } }],
+  });
+  const oldestFirst = [{ createdAt: "asc" }, { id: "asc" }];
+
+  it("starts the oldest due run a person is waiting on, leaving failure backoff alone", async () => {
+    const now = new Date("2026-10-28T12:00:00Z");
+    vi.useFakeTimers({ now });
     try {
-      const f = deps({ id: "waiting" });
+      const f = deps({ id: "person" });
       await startNextWaitingRun(f.deps, "bot", "finished");
-      expect(f.findFirst).toHaveBeenCalledWith({
-        where: {
-          botId: "bot",
-          status: "queued",
-          id: { not: "finished" },
-          OR: [{ wakeAt: null }, { wakeAt: { lte: new Date("2026-10-28T12:00:00Z") } }],
-        },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      expect(f.findFirst).toHaveBeenCalledExactlyOnceWith({
+        where: { ...due(now), trigger: { in: ["user", "follow_up", "reaction", "messaging"] } },
+        orderBy: oldestFirst,
         select: { id: true },
       });
-      expect(f.enqueue).toHaveBeenCalledExactlyOnceWith(runContinueJob("waiting"));
+      expect(f.enqueue).toHaveBeenCalledExactlyOnceWith(runContinueJob("person"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts the oldest other due run when no person is waiting", async () => {
+    const now = new Date("2026-10-28T12:00:00Z");
+    vi.useFakeTimers({ now });
+    try {
+      const f = deps(null, { id: "routine" });
+      await startNextWaitingRun(f.deps, "bot", "finished");
+      expect(f.findFirst).toHaveBeenLastCalledWith({
+        where: due(now),
+        orderBy: oldestFirst,
+        select: { id: true },
+      });
+      expect(f.enqueue).toHaveBeenCalledExactlyOnceWith(runContinueJob("routine"));
     } finally {
       vi.useRealTimers();
     }
   });
 
   it("does nothing when no run is waiting", async () => {
-    const f = deps(null);
+    const f = deps();
     await startNextWaitingRun(f.deps, "bot", "finished");
     expect(f.enqueue).not.toHaveBeenCalled();
   });
@@ -172,13 +193,19 @@ describe("retrying a run whose setup failed", () => {
 
   async function retry(
     setupError: unknown,
-    options: { leaseValid?: boolean; findBot?: () => Promise<{ name: string }> } = {},
+    options: {
+      leaseValid?: boolean;
+      findBot?: () => Promise<{ name: string }>;
+      run?: Partial<typeof run> & { routineId?: string };
+      findRoutine?: () => Promise<unknown>;
+    } = {},
   ) {
     const requeueRun = vi.fn(async (_: { data: { error: string | null } }) => ({ count: 1 }));
     const recordAttempt = vi.fn(async (_: { data: { status: string; error: string | null } }) => ({
       id: "attempt-1",
     }));
     const priorAttempts = vi.fn(async () => []);
+    const findRoutine = vi.fn(options.findRoutine ?? (async () => null));
     const finalizeRun = vi.fn(async (_: { outcome: string; error: string }) => ({
       continuationRunId: null,
     }));
@@ -187,13 +214,14 @@ describe("retrying a run whose setup failed", () => {
         run: { updateMany: requeueRun },
         attempt: { update: recordAttempt, findMany: priorAttempts },
         bot: { findUnique: vi.fn(options.findBot ?? (async () => ({ name: "Chief" }))) },
+        routine: { findUnique: findRoutine },
       },
       jobs: { enqueue: vi.fn(async () => undefined) },
       events: { finalizeRun },
     } as unknown as ExecutorDeps;
     await retryRunSetup(
       deps,
-      run,
+      { ...run, ...options.run },
       { id: "attempt-1", workerId: "worker", fence: 2 },
       {
         resumeCheckpoint: null,
@@ -210,6 +238,7 @@ describe("retrying a run whose setup failed", () => {
       failedWith: finalizeRun.mock.calls[0]?.[0].error,
       requeueRun,
       priorAttempts,
+      findRoutine,
       ended: finalizeRun.mock.calls[0]?.[0],
       logged: sink.events.filter((event) => event.message === "run.setup_failed"),
     };
@@ -302,6 +331,18 @@ describe("retrying a run whose setup failed", () => {
     expect(ended.ended).toMatchObject({ outcome: "failed", error: failure.message });
     expect(ended.runError).toBeUndefined();
     expect(ended.logged).toEqual([expect.objectContaining({ level: "warn" })]);
+    expect(ended.findRoutine).not.toHaveBeenCalled();
+  });
+
+  it("checks the routine failure streak when a routine run fails setup with an oversized disk", async () => {
+    const ended = await retry(new SandboxDiskTooLargeError(), {
+      run: { trigger: "routine", routineId: "routine-1" },
+    });
+
+    expect(ended.ended).toMatchObject({ outcome: "failed" });
+    expect(ended.findRoutine).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "routine-1" } }),
+    );
   });
 
   it("waits out a database outage while ending the run", async () => {

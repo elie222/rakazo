@@ -5,9 +5,6 @@ import type { SaveSend } from "../query/query";
 import { signInToMcpServer } from "./mcp-oauth";
 
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: vi.fn() }));
-vi.mock("@lingui/core/macro", () => ({
-  t: (parts: TemplateStringsArray) => parts.join(""),
-}));
 
 const SESSION = "mobile-session-1";
 const send = vi.fn();
@@ -49,6 +46,23 @@ it("finishes the sign-in in the app once the browser hands the code back", async
     state: SESSION,
     code: "code-1",
   });
+});
+
+it("ignores the browser callback after the account card closes", async () => {
+  const controller = new AbortController();
+  vi.mocked(openAuthSessionAsync).mockImplementationOnce(async () => {
+    controller.abort();
+    return { type: "success", url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?code=late&state=${SESSION}` };
+  });
+  await expect(
+    signInToMcpServer(
+      send as unknown as SaveSend,
+      "server-1",
+      "https://example.test/mcp",
+      controller.signal,
+    ),
+  ).resolves.toBe("cancelled");
+  expect(send).not.toHaveBeenCalledWith("mcp/oauth/complete", expect.anything());
 });
 
 it("reads a refusal at the provider as cancelled and reports its other errors", async () => {

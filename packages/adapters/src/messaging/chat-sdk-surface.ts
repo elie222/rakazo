@@ -3,10 +3,10 @@ import { createMemoryState } from "@chat-adapter/state-memory";
 import type {
   AdapterContext,
   AdapterDescriptor,
-  MessagingCapabilities,
   MessagingInboundAttachment,
   MessagingInboundEvent,
   MessagingInboundMessage,
+  MessagingOutbound,
   MessagingOutboundAttachment,
   MessagingOutboundStatus,
   MessagingPlatformDescriptor,
@@ -15,6 +15,7 @@ import type {
   MessagingSendResult,
   MessagingSurface,
 } from "@rakazo/adapter-kit";
+
 import { trimEndChars } from "@rakazo/contracts";
 import { deadlineSignal, MAX_RETRY_AFTER_MS, withAbort } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -70,19 +71,12 @@ export function boundInboundMarkdown(adapter: Adapter): void {
 /** Inbound webhook bodies larger than this are rejected before parsing. */
 export const MESSAGING_WEBHOOK_MAX_BODY_BYTES = 256 * 1024;
 
-/** Telegram Bot API limits: photos up to 10 MB, any upload up to 50 MB. */
-const TELEGRAM_PHOTO_MAX_BYTES = 10_000_000;
-const TELEGRAM_UPLOAD_MAX_BYTES = 50_000_000;
-const TELEGRAM_PHOTO_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-
 /**
  * One messaging platform mounted on the surface. The Chat SDK adapter owns
  * webhook verification, payload translation, and platform API calls; the
  * extra hooks cover the few per-platform facts the SDK does not surface.
  */
-export interface MessagingPlatform {
-  provider: string;
-  capabilities: MessagingCapabilities;
+export interface MessagingPlatform extends MessagingPlatformDescriptor {
   adapter: Adapter;
   /**
    * The adapter's own thread-id prefix when it differs from `provider`, so
@@ -91,8 +85,6 @@ export interface MessagingPlatform {
    * the adapter keeps its native ones. Defaults to `provider`.
    */
   adapterName?: string;
-  /** The line people message to reach this deployment (a phone number), when it has one. */
-  address?: string;
   /** Refresh an authenticated public destination without starting an inbound receiver. */
   resolveAddress?: (signal?: AbortSignal) => Promise<string | undefined>;
   /** Deterministic 1:1 thread id for platforms without openDM (sendblue). */
@@ -121,7 +113,27 @@ export interface MessagingPlatform {
     threadId: string,
     message: string | PostableMarkdown,
     idempotencyKey: string,
-  ) => Promise<{ id: string }>;
+  ) => Promise<{ id: string; transport?: string }>;
+  /**
+   * Posts a thread reply that also shows in the parent channel, for platforms with
+   * `broadcastReply`. `threadId` is the adapter's own.
+   */
+  postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
+  /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
+  getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
+  /**
+   * Send-time eligibility check for a direct recipient (re-run on retries, e.g. market or pilot
+   * allowlist checks). Returning false permanently suppresses the send.
+   */
+  isOutboundAllowed?: (target: {
+    address: string;
+    lastInboundAt: Date | null;
+  }) => boolean | Promise<boolean>;
+  /**
+   * Provider-reported timestamp of an inbound message when trustworthy; avoids letting a delayed
+   * webhook replay extend a customer reply window.
+   */
+  sentAt?: (raw: unknown) => Date | null;
   /** Group roster addresses from the raw inbound payload, excluding our line. */
   participants?: (raw: unknown) => string[];
   /**
@@ -137,6 +149,11 @@ export interface MessagingPlatform {
    */
   departures?: (raw: unknown) => { addresses: string[]; botLeft: boolean } | undefined;
   channelName?: (raw: unknown) => string | null;
+  /**
+   * Looks up a group conversation's name when its raw payload carries none (Slack events name
+   * only the channel id). `threadId` is the adapter's own.
+   */
+  fetchChannelName?: (threadId: string) => Promise<string | null>;
   /**
    * Group-shaped raw payloads this platform still refuses (Telegram broadcast
    * channel posts, which are not group conversations). Omitted by platforms
@@ -236,8 +253,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
           }
         }
         await fillAttachmentSizes(platform, message);
-        const event = this.toInbound(mounted, thread.id, thread.isDM, message);
-        if (!event) return;
+        const inbound = this.toInbound(mounted, thread.id, thread.isDM, message);
+        if (!inbound) return;
+        const event =
+          inbound.isDirect || inbound.channelName
+            ? inbound
+            : { ...inbound, channelName: await lookUpChannelName(platform, thread.id) };
         try {
           await this.sink?.(event);
         } catch (error) {
@@ -272,8 +293,21 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     return [...this.byProvider.values()].map(({ platform }) => ({
       provider: platform.provider,
       capabilities: platform.capabilities,
+      ...(platform.outbound ? { outbound: platform.outbound } : {}),
       address: platform.address,
     }));
+  }
+
+  describePlatform(provider: string): MessagingPlatformDescriptor | undefined {
+    const mounted = this.byProvider.get(provider);
+    if (!mounted) return undefined;
+    const { platform } = mounted;
+    return {
+      provider: platform.provider,
+      capabilities: platform.capabilities,
+      ...(platform.outbound ? { outbound: platform.outbound } : {}),
+      address: platform.address,
+    };
   }
 
   async resolveAddresses(signal?: AbortSignal): Promise<Record<string, string>> {
@@ -286,6 +320,14 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       }),
     );
     return messagingAddresses(platforms);
+  }
+
+  canSendDirect(
+    provider: string,
+    target: { address: string; lastInboundAt: Date | null },
+  ): Promise<boolean> | boolean {
+    const mounted = this.byProvider.get(provider);
+    return mounted?.platform.isOutboundAllowed?.(target) ?? true;
   }
 
   onInbound(sink: (event: MessagingInboundEvent) => Promise<void>): void {
@@ -309,44 +351,41 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const mounted = this.mountedForThread(request.threadId);
     await this.ensureInitialized();
     context.signal.throwIfAborted();
-    // Telegram converts Markdown and retries parse errors as plain text;
-    // WhatsApp renders it as its own formatting and Lark posts it as an md
-    // block; Slack posts it as markdown_text (parts stay under its 12,000
-    // limit, see splitOutboundBody); Photon's iMessage adapter renders it as
-    // native styled text. Sendblue's iMessage has no markup, so it keeps a
-    // plain payload.
-    const telegram = mounted.adapterName === "telegram";
-    const markdown =
-      telegram ||
-      mounted.adapterName === "whatsapp" ||
-      mounted.adapterName === "lark" ||
-      mounted.adapterName === "slack" ||
-      mounted.adapterName === "imessage";
+    const outbound = mounted.platform.outbound;
     const { attachment } = request;
-    if (telegram && attachment && attachment.data.byteLength > TELEGRAM_UPLOAD_MAX_BYTES) {
-      throw new MessagingSendError(new Error("File is larger than Telegram accepts"), {
+    if (
+      outbound?.attachmentLimitBytes !== undefined &&
+      attachment &&
+      attachment.data.byteLength > outbound.attachmentLimitBytes
+    ) {
+      throw new MessagingSendError(new Error("File is larger than the platform accepts"), {
         permanent: true,
         retryAfterMs: null,
       });
     }
-    const message = attachment
-      ? attachmentMessage(telegram, request.body, attachment)
-      : markdown
-        ? { markdown: request.body }
-        : request.body;
+    const { postBroadcast } = mounted.platform;
+    if (request.broadcastToChannel) {
+      if (attachment) throw permanentSendError("Broadcast replies do not support file attachments");
+      if (!mounted.platform.capabilities.broadcastReply || !postBroadcast)
+        throw permanentSendError("Platform does not support broadcasting thread replies");
+    }
+    const text = outbound?.markdown ? { markdown: request.body } : request.body;
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
       const postOnce = mounted.platform.postOnce;
-      const sent =
-        postOnce && request.idempotencyKey && !attachment
-          ? await postOnce(
-              threadId,
-              markdown ? { markdown: request.body } : request.body,
-              request.idempotencyKey,
-            )
-          : await mounted.chat.thread(threadId).post(message);
+      const sent = request.broadcastToChannel
+        ? await postBroadcast!(threadId, text)
+        : postOnce && request.idempotencyKey && !attachment
+          ? await postOnce(threadId, text, request.idempotencyKey)
+          : await mounted.chat
+              .thread(threadId)
+              .post(
+                attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
+              );
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
-      return { handle };
+      const transport =
+        "transport" in sent && typeof sent.transport === "string" ? sent.transport : undefined;
+      return { handle, ...(transport ? { transport } : {}) };
     } catch (error) {
       throw sendError(mounted.platform, error);
     }
@@ -386,6 +425,43 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     // The Chat SDK adapter API takes no abort signal, so the underlying
     // request cannot be cancelled — but the caller's wait is still bounded.
     await raceWithSignal(sends[receipt](), context.signal);
+  }
+
+  async getMessageLink(
+    threadId: string,
+    handle: string,
+    context: AdapterContext,
+  ): Promise<string | null> {
+    const mounted = this.byProvider.get(providerOfThreadId(threadId));
+    const getMessageLink = mounted?.platform.getMessageLink;
+    if (!mounted?.platform.capabilities.messageLinks || !getMessageLink) return null;
+    await this.ensureInitialized();
+    context.signal.throwIfAborted();
+    try {
+      return await raceWithSignal(
+        getMessageLink(toAdapterThreadId(mounted, threadId), handle),
+        context.signal,
+      );
+    } catch (error) {
+      throw sendError(mounted.platform, error);
+    }
+  }
+
+  async deleteMessage(threadId: string, handle: string, context: AdapterContext): Promise<boolean> {
+    const mounted = this.byProvider.get(providerOfThreadId(threadId));
+    if (!mounted?.platform.capabilities.deleteOwnMessage) return false;
+    const { adapter } = mounted.platform;
+    await this.ensureInitialized();
+    context.signal.throwIfAborted();
+    try {
+      await raceWithSignal(
+        adapter.deleteMessage(toAdapterThreadId(mounted, threadId), handle),
+        context.signal,
+      );
+    } catch (error) {
+      throw sendError(mounted.platform, error);
+    }
+    return true;
   }
 
   async fetchThreadHistory(
@@ -554,6 +630,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     if (!isDirect && platform.acceptsGroup?.(message.raw) === false) return null;
     const fromLabel = message.author.fullName || message.author.userName || null;
     const transport = platform.transport?.(message.raw) ?? null;
+    const sentAt = platform.sentAt?.(message.raw) ?? null;
     const attachments = inboundAttachments(message);
     const departures = isDirect ? undefined : platform.departures?.(message.raw);
     const rosterAt = isDirect ? undefined : (platform.rosterAt?.(message.raw) ?? undefined);
@@ -562,6 +639,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       provider: platform.provider,
       ...(transport ? { transport } : {}),
       handle: message.id,
+      ...(sentAt && !Number.isNaN(sentAt.getTime()) ? { sentAt } : {}),
       threadId: toProviderThreadId(
         mounted,
         platform.normalizeThreadId?.(threadId, message.raw) ?? threadId,
@@ -593,26 +671,41 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
 }
 
 /**
- * One file as its own message. Telegram shows common image formats under its
- * photo limit inline; everything else is uploaded as a document.
+ * One file as its own message. A platform that declares its photo limits shows a common image
+ * format under that size inline; everything else is uploaded as a document.
  */
 function attachmentMessage(
-  telegram: boolean,
+  photo: MessagingOutbound["photo"],
   body: string,
   file: MessagingOutboundAttachment,
 ): PostableMarkdown {
   const data = Buffer.from(file.data.buffer, file.data.byteOffset, file.data.byteLength);
-  if (
-    telegram &&
-    TELEGRAM_PHOTO_TYPES.has(file.mimeType) &&
-    data.byteLength <= TELEGRAM_PHOTO_MAX_BYTES
-  ) {
+  if (photo && data.byteLength <= photo.maxBytes && photo.types.has(file.mimeType)) {
     return {
       markdown: body,
       attachments: [{ type: "image", data, name: file.name, mimeType: file.mimeType }],
     };
   }
   return { markdown: body, files: [{ data, filename: file.name, mimeType: file.mimeType }] };
+}
+
+/** Time the platform has to name a group conversation, within its webhook. */
+const CHANNEL_NAME_LOOKUP_MS = 1_000;
+
+/** A group conversation's name from the platform, or null when it is slow, fails or has none. */
+async function lookUpChannelName(
+  platform: MessagingPlatform,
+  threadId: string,
+): Promise<string | null> {
+  const lookup = platform.fetchChannelName;
+  if (!lookup) return null;
+  const signal = deadlineSignal(CHANNEL_NAME_LOOKUP_MS);
+  // Async so a lookup that throws before returning still only leaves the name empty.
+  const name = await bestEffort(
+    "look up a group conversation's name",
+    withAbort((async () => lookup(threadId))(), signal),
+  );
+  return name ?? null;
 }
 
 /** Time the platform has to tell a message's file sizes, within its webhook. */
@@ -811,12 +904,22 @@ export class MessagingSendError extends Error {
   override readonly name = "MessagingSendError";
   readonly permanent: boolean;
   readonly retryAfterMs: number | null;
+  /** True when the provider connection is paused: hold pending sends until re-enabled. */
+  readonly paused: boolean;
 
-  constructor(cause: unknown, options: { permanent: boolean; retryAfterMs: number | null }) {
+  constructor(
+    cause: unknown,
+    options: { permanent: boolean; retryAfterMs: number | null; paused?: boolean },
+  ) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
     this.permanent = options.permanent;
     this.retryAfterMs = options.retryAfterMs;
+    this.paused = options.paused ?? false;
   }
+}
+
+function permanentSendError(message: string): MessagingSendError {
+  return new MessagingSendError(new Error(message), { permanent: true, retryAfterMs: null });
 }
 
 function sendError(platform: MessagingPlatform, error: unknown): MessagingSendError {

@@ -13,9 +13,6 @@ const { organizations, openOrganizationSpace } = vi.hoisted(() => ({
   openOrganizationSpace: vi.fn(),
 }));
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -52,7 +49,7 @@ import { CreateOrganizationDialog } from "./CreateOrganizationDialog";
 /** The settings page behind the dialog, which shows the list. */
 function Page({ dialog }: { dialog: boolean }) {
   useQuery(organizationsQuery("user-a"));
-  return dialog ? <CreateOrganizationDialog open onOpenChange={() => undefined} /> : null;
+  return dialog ? <CreateOrganizationDialog onClose={() => undefined} /> : null;
 }
 
 let container: HTMLDivElement;

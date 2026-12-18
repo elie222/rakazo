@@ -5,8 +5,6 @@ import type { MobileMe } from "../api/mobile-types";
 import { composerModelChip } from "./composer-model";
 
 // Only the label logic runs here; the reads and navigation are not exercised.
-vi.mock("expo-router", () => ({ useRouter: vi.fn() }));
-vi.mock("expo-secure-store", () => ({ getItemAsync: vi.fn(), setItemAsync: vi.fn() }));
 vi.mock("../query/query", () => ({ rpcQuery: vi.fn() }));
 vi.mock("../query/screen-query", () => ({ useScreenQuery: vi.fn() }));
 

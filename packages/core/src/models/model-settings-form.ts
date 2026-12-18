@@ -31,6 +31,8 @@ type SettingsCredential = Pick<
   | "reasoning"
   | "visionModelIds"
   | "maxImagesPerPrompt"
+  | "modelDefaults"
+  | "modelThinkingLevels"
 >;
 type SettingsEntry = Pick<ModelCatalogEntry, "live" | "contextWindow" | "maxTokens">;
 
@@ -90,6 +92,7 @@ type ListedCredential = Pick<
   ModelCredential,
   | "id"
   | "provider"
+  | "authKind"
   | "modelId"
   | "enabledModelIds"
   | "modelSettings"
@@ -101,9 +104,9 @@ type ListedEntry = Pick<
   "provider" | "id" | "label" | "placeholder" | "credentialIds" | "live"
 >;
 
-/** Every model a connection can run: a compatible connection's enabled ones, else its catalog's. */
+/** Every model a connection can run: a compatible or CLI connection's enabled ones, else its catalog's. */
 function servedModels(credential: ListedCredential, catalog: readonly ListedEntry[]) {
-  return credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+  return credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID || credential.authKind === "cli"
     ? (credential.enabledModelIds ?? (credential.modelId ? [credential.modelId] : [])).map(
         (id) => ({ id, label: id, entry: undefined }),
       )
@@ -168,24 +171,59 @@ export function connectionModels(
   ];
 }
 
-/** The values a model runs with when its fields are left empty. */
+/**
+ * The values a model runs with when its fields are left empty. `runs` is what the server says a
+ * compatible model runs with (`modelDefaults`).
+ */
 export function modelSettingsDefaults(
   provider: string,
   entry: SettingsEntry | undefined,
+  runs?: ModelSettings,
 ): { contextWindow?: number; maxTokens?: number } {
   if (provider === OPENAI_COMPATIBLE_PROVIDER_ID)
-    return { contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW, maxTokens: DEFAULT_MODEL_MAX_TOKENS };
+    return {
+      contextWindow: runs?.contextWindow ?? DEFAULT_MODEL_CONTEXT_WINDOW,
+      maxTokens: runs?.maxTokens ?? DEFAULT_MODEL_MAX_TOKENS,
+    };
   return { contextWindow: entry?.contextWindow, maxTokens: entry?.maxTokens };
+}
+
+function ownModelThinkingLevels(
+  credential: Pick<ModelCredential, "modelThinkingLevels"> | undefined,
+  modelId: string | null | undefined,
+): ThinkingLevel[] | undefined {
+  if (!credential?.modelThinkingLevels || !modelId) return undefined;
+  if (!Object.hasOwn(credential.modelThinkingLevels, modelId)) return undefined;
+  return credential.modelThinkingLevels[modelId];
 }
 
 /**
  * The settings a model on this connection runs with: its own, else the values that were saved
- * for the whole connection before models had their own.
+ * for the whole connection before models had their own. Image input and thinking fall back to
+ * what the model does by default; limits stay empty so a form saves only the ones someone set.
  */
 export function credentialModelSettings(
   credential: SettingsCredential,
   modelId: string,
 ): ModelSettings {
+  const saved = savedModelSettings(credential, modelId);
+  const runs = credential.modelDefaults?.[modelId];
+  const probedReasoning =
+    runs?.reasoning === undefined && (ownModelThinkingLevels(credential, modelId)?.length ?? 0) > 0
+      ? true
+      : undefined;
+  return {
+    ...(runs?.images !== undefined ? { images: runs.images } : {}),
+    ...(runs?.reasoning !== undefined
+      ? { reasoning: runs.reasoning }
+      : probedReasoning !== undefined
+        ? { reasoning: probedReasoning }
+        : {}),
+    ...saved,
+  };
+}
+
+function savedModelSettings(credential: SettingsCredential, modelId: string): ModelSettings {
   const own = credential.modelSettings?.[modelId];
   if (own) return own;
   const compatible = credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID;
@@ -214,6 +252,10 @@ export function modelThinkingLevels(
       credentialModelSettings(credential, modelId).reasoning ?? entry.defaultCapabilities.reasoning;
     return reasoning ? (entry.defaultCapabilities.thinkingLevels ?? []) : ["off"];
   }
+  const probedLevels = ownModelThinkingLevels(credential, modelId);
+  if (probedLevels?.length) {
+    return [...probedLevels];
+  }
   if (credential?.provider !== OPENAI_COMPATIBLE_PROVIDER_ID || !modelId)
     return entry?.thinkingLevels ?? [];
   return credentialModelSettings(credential, modelId).reasoning
@@ -223,16 +265,20 @@ export function modelThinkingLevels(
 
 /**
  * The levels a model's settings may pick for it to think at, "off" first: the ones a listed model
- * borrows from the catalog, else the ones its live entry offers, else its endpoint's.
+ * borrows from the catalog, else the ones its live entry or CLI offers, else its endpoint's.
  */
 export function modelSettingsThinkingLevels(
-  credential: Pick<ModelCredential, "apiProtocol">,
+  credential: Pick<ModelCredential, "apiProtocol" | "modelThinkingLevels">,
   entry: Pick<ModelCatalogEntry, "defaultCapabilities" | "thinkingLevels"> | undefined,
+  modelId?: string,
 ): ThinkingLevel[] {
+  const probed = ownModelThinkingLevels(credential, modelId);
   const levels =
     (entry?.defaultCapabilities
       ? entry.defaultCapabilities.thinkingLevels
-      : entry?.thinkingLevels) ?? compatibleThinkingLevels(credential.apiProtocol);
+      : entry?.thinkingLevels) ??
+    probed ??
+    compatibleThinkingLevels(credential.apiProtocol);
   return ["off", ...levels.filter((level) => level !== "off")];
 }
 
@@ -306,9 +352,11 @@ export function modelSettingsRequest(input: {
   fields: ModelSettingsFields;
   provider: string;
   entry: SettingsEntry | undefined;
+  /** What the server says a compatible model runs with. */
+  runs?: ModelSettings;
   followedThinkingLevel?: ThinkingLevel;
 }): ModelSettingsRequest {
-  const { fields, provider, entry, followedThinkingLevel } = input;
+  const { fields, provider, entry, runs, followedThinkingLevel } = input;
   const settings: ModelSettings = {};
   if (fields.contextWindow.trim()) {
     const contextWindow = parseModelContextWindow(fields.contextWindow.trim());
@@ -320,7 +368,7 @@ export function modelSettingsRequest(input: {
     if (maxTokens === undefined) return { status: "invalid", field: "maxTokens" };
     settings.maxTokens = maxTokens;
   }
-  const defaults = modelSettingsDefaults(provider, entry);
+  const defaults = modelSettingsDefaults(provider, entry, runs);
   if (
     (settings.maxTokens !== undefined || settings.contextWindow !== undefined) &&
     !modelOutputLeavesInputRoom(

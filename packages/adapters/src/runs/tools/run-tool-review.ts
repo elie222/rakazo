@@ -3,6 +3,7 @@ import type { connectorKindFromToolName, resolveActionApprovalForTools } from "@
 import {
   applyJudgeDecision,
   BACKGROUND_HELPER_TRIGGER,
+  containsMeetingTranscript,
   HELPER_RESULT_TRIGGER,
   lastingWriteKind,
   redactSecrets,
@@ -16,7 +17,7 @@ import { changedTextReviewArgs } from "../../approvals/changed-text-review-args.
 import type { RunContext, RunTrust } from "../assembly/run-context.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { autoReviewCheckerProvider, includedAutoReviewChecker } from "../turn/run-auto-review.js";
-import { currentRoutinePrompt, reviewOwnerContext } from "./run-review-context.js";
+import { reviewOwnerContext, routinePromptsForReview } from "./run-review-context.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { AppliedEffect } from "./run-tool-gate.js";
 
@@ -24,6 +25,7 @@ import type { AppliedEffect } from "./run-tool-gate.js";
 export type ToolReview = {
   name: string;
   args: Record<string, unknown>;
+  routinePrompt?: string;
   connectorKind: ReturnType<typeof connectorKindFromToolName>;
   /** A URL to a site the run was not given, judged on its own against the owner's words. */
   newSiteUrl: string | undefined;
@@ -66,9 +68,8 @@ export async function reviewToolCall(
     // Older helpers and deleted origins cannot establish authorization from their brief.
     if (delegated && !userTask.trim()) return { decision: "ask", reason: undefined };
     const botDescription = redactSecrets(`${bot.name}\n${bot.description}`, ctx.secrets);
-    // A webhook run's task prompt carries the delivery, which someone else wrote, so the checker
-    // gets only the owner's routine. With no routine to judge against, a person decides.
-    const outsideRun = run.trigger === "webhook";
+    // A webhook or meeting can carry someone else's instructions. Only the owner's words can authorize a call.
+    const outsideRun = run.trigger === "webhook" || containsMeetingTranscript(ctx.task.prompt);
     const ownerWords = outsideRun ? await ctx.trust.loadOwnerWords() : "";
     if (outsideRun && !ownerWords.trim()) return { reason: undefined, decision: "ask" };
     // A new site, a write that outlives the run (a memory or skill save, a routine, the bot's own
@@ -95,9 +96,13 @@ export async function reviewToolCall(
             review.pageUrl && redactSecrets(review.pageUrl, ctx.secrets),
           )
         : redacted;
+    const routine =
+      targetArgs === redacted
+        ? await routinePromptsForReview(ctx, name, args, review.routinePrompt)
+        : {};
     const reviewArgs =
       targetArgs === redacted
-        ? changedTextReviewArgs(name, redacted, await currentRoutinePrompt(ctx, name, args))
+        ? changedTextReviewArgs(name, redacted, routine.current, routine.edited)
         : targetArgs;
     const reviewRequest: AutoReviewRequest = {
       toolName: name,

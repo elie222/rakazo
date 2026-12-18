@@ -1,6 +1,7 @@
 import type { ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import {
-  ComputerSizeSchema,
+  DEV_SANDBOX_SIZE_HOURLY_COST_MICROS,
+  DevSandboxSizeSchema,
   SANDBOX_HOURLY_COST_MICROS,
   SANDBOX_SIZE_HOURLY_COST_MICROS,
 } from "@rakazo/contracts";
@@ -10,15 +11,15 @@ import { sandboxKindCapabilities } from "./sandbox-kind-capabilities.js";
 
 type AllowanceDeps = { prisma: PrismaClient; sandbox: SandboxProvider };
 
-/** Host computers run on the user's own machine and cost nothing. */
+/** Host computers and ones on the owner's own provider account cost the deployment nothing. */
 export function sandboxHourlyCostMicros(
   sandbox: SandboxProvider,
-  computer: Pick<ComputerRef, "kind"> & { size?: string | null },
+  computer: Pick<ComputerRef, "kind" | "ownConnection"> & { size?: string | null },
 ): number {
-  if (sandboxKindCapabilities(computer.kind).runsOnUserMachine) return 0;
+  if (computer.ownConnection || sandboxKindCapabilities(computer.kind).runsOnUserMachine) return 0;
   if (!sandbox.billsWhileRunning?.(computer)) return 0;
-  const size = ComputerSizeSchema.safeParse(computer.size).data;
-  return size ? SANDBOX_SIZE_HOURLY_COST_MICROS[size] : SANDBOX_HOURLY_COST_MICROS;
+  const size = DevSandboxSizeSchema.safeParse(computer.size).data;
+  return size ? DEV_SANDBOX_SIZE_HOURLY_COST_MICROS[size] : SANDBOX_HOURLY_COST_MICROS;
 }
 
 /** Standard-hour equivalents keep the allowance and its breakdown in the same units. */
@@ -60,9 +61,9 @@ export function sandboxHoursLeft(
 /** Whether a computer of this kind bills and its organization spent this period's allowance. */
 export async function sandboxAllowanceUsedUp(
   deps: AllowanceDeps,
-  computer: { spaceId: string; kind: string },
+  computer: { spaceId: string; kind: string; ownConnection?: boolean },
 ): Promise<boolean> {
-  if (sandboxHourlyCostMicros(deps.sandbox, { kind: computer.kind }) === 0) return false;
+  if (sandboxHourlyCostMicros(deps.sandbox, computer) === 0) return false;
   const space = await deps.prisma.space.findUnique({
     where: { id: computer.spaceId },
     select: { organizationId: true },

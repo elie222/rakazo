@@ -12,17 +12,40 @@ SIGNUP_ALLOWLIST=you@example.com,@company.com
 
 `SIGNUPS_ENABLED` and `SIGNUP_ALLOWLIST` come from the operator's environment on every start. An empty allowlist clears any old stored list; signup order never grants privileges.
 
-Server configuration belongs in the operator's environment. App accounts cannot change signup policy,
-server integration credentials, or deployment updates, and cannot read deployment security logs.
+Set `BLOCK_DISPOSABLE_EMAILS=true` and restart the API to reject new registrations on known disposable email domains. The default is off. Password, email code and social or OIDC signup use the same exact domain check, even when OIDC bypasses the allowlist. Existing users can still sign in. A blocked email code request returns the usual success response without sending mail.
 
-The first account to sign up gets no special rights. Two kinds of admin exist, and neither can
-change server configuration:
+The API checks a bundled snapshot offline. A domain must appear on at least two of [Disposable Email Domains](https://github.com/disposable-email-domains/disposable-email-domains) (CC0), [Disposable](https://github.com/disposable/disposable-email-domains) (MIT) and [FakeFilter](https://github.com/7c/fakefilter) (BSD-3-Clause). The [protected domains](../packages/core/src/account/email-domains.ts) for major mailbox providers and privacy relays are excluded during both refresh and signup. Other registration restrictions still apply. Every Monday, a workflow proposes changes in a pull request for review. Updates take effect when you deploy a version containing the new snapshot. To refresh it manually, run `node packages/core/scripts/update-disposable-domains.mjs` and review the changes for false positives before committing.
 
-- **Server admins** are the accounts named in `RAKAZO_ADMIN_EMAILS`, comma-separated, once their
-  email is verified. They review plugin submissions, add stdio MCP servers
+Only the server operator can change signup policy or grant server admin access. Organization roles and signup order never grant server privileges.
+
+## Server admin setup
+
+The first account gets no special rights. In **Settings → General**, look under **Account**.
+Choose **Set up admin** if the server has none, or **How to get access** if someone else
+already has access. The command is for the signed-in account. Only an operator with shell
+access to the API container can run it. Confirm the email belongs to the intended admin first.
+
+```sh
+node dist/cli/admin.js server-admin grant you@example.com
+node dist/cli/admin.js server-admin revoke you@example.com
+```
+
+Run only the command you need. The standalone Compose installation needs
+`sh /run/rakazo-secrets/start` before `node`, which the copy button includes automatically.
+Verify the account email before granting access. If email delivery is unavailable,
+see [Installations without email](#installations-without-email). Reload Settings after a change.
+
+The grant follows the account. An operator can also list verified email addresses in
+`RAKAZO_ADMIN_EMAILS`, separated by commas. Revoking a CLI grant leaves that list unchanged.
+To remove access granted both ways, revoke the grant and remove the address from the list,
+then recreate the API container with the updated environment.
+
+- **Server admins** can choose **Open admin** in General settings. They review plugin submissions, add stdio MCP servers
   ([integrations](self-host-integrations.md)), choose the model for everyone
   ([models](self-host-models.md#default-for-everyone)), and, on deployments that sell model
-  credits, give free access at `/admin/access`. Nothing else.
+  credits, give free access at `/admin/access`. They can also manage
+  [server chat apps](./self-host-integrations.md#messaging-apps). The operator can grant that
+  permission alone to a verified account through the admin CLI.
 - **Organization admins** manage the members of their own organization
   ([Set up a team](#set-up-a-team)). They have no rights over the server or other organizations.
 
@@ -42,8 +65,9 @@ they choose.
 2. **Give everyone a model.** Teammates without a model of their own use the
    [deployment model](./self-host-models.md#deployment-model), billed to the operator's key. Each
    person can still connect their own.
-3. **Invite them to the organization.** In **Settings → Organization → Members**, enter an email
-   and choose **Invite**. The invitee signs in with that address and chooses **Join**. Without
+3. **Invite them to the organization.** In **Settings → Organization → Members**, paste up to 50 email
+   addresses separated by commas or line breaks and choose **Invite**. Check any addresses left
+   in the field before retrying. Search by name or email and filter by role or **Invited**. The invitee signs in with that address and chooses **Join**. Without
    [email](#verification-and-password-recovery-email), nothing is sent: choose **Copy invite link**
    on the pending invitation and send it yourself. Invitations expire after 7 days.
 4. **Share spaces.** In a space's **Settings**, **Invite** lists organization members to add
@@ -52,9 +76,40 @@ they choose.
 The owner and admins invite people, change roles and remove members; the owner can't be removed. A
 removed member's spaces that nobody else uses pass to whoever removed them.
 
-SSO and SCIM create accounts but don't add anyone to an organization: invite them after their first
-sign-in. A self-hosted server has no seats or billing unless you
-[set it up](./self-host-billing.md).
+By default, SSO and SCIM create accounts and you invite people separately. A self-hosted
+server has no seats or billing unless you [set it up](./self-host-billing.md).
+
+### Enroll new accounts in one organization
+
+Only enable this if **everyone** admitted by your configured OIDC provider or SCIM directory
+should join the same team. Restrict access at the identity provider and set the organization's
+allowed domains before enabling it. With both sources configured, either can qualify.
+
+Find the existing team's ID with a read-only database query and check the name and slug.
+
+```sql
+SELECT id, name, slug FROM "organization" ORDER BY name;
+```
+
+Set `AUTH_ENROLLMENT_ORGANIZATION_ID` to that exact ID in the API environment and recreate the
+API container. Leave it empty to disable enrollment. This setting does not open registration.
+
+Enrollment runs once, when a person's first admitted session creates their personal workspace.
+It requires a verified email and either an OIDC sign-in or an active SCIM record matching that
+account and email. SCIM provisioning alone grants no membership. A missing or deleting team,
+an unverified address or a domain mismatch leaves the person out. Invite them manually later.
+
+A valid pending invitation takes precedence. The recipient accepts it to join with the invited role.
+Otherwise the person joins as a member with a private space and gets access to active spaces
+explicitly shared with the whole organization. The audit
+log records `organization.member.joined`. Existing accounts keep their roles. Subsequent
+sign-ins do not restore removed members. Disabling enrollment does not remove anyone.
+
+If an enrollment attempt skips a person, check the API log for `organization.enrollment.skipped`.
+The event records the sign-in source and reason without an email address or account ID.
+For `organization_unavailable`, check the configured team ID, whether deletion has started,
+and whether the account was deactivated during sign-in.
+For `directory_mismatch`, check that the active SCIM record matches the verified email.
 
 ## Email verification and sign-in codes
 
@@ -73,6 +128,40 @@ also removes its SSO links, passkeys and paired devices.
 Allowlisted signup requires mailbox verification and email delivery, including the first account.
 Without email delivery, use the server-side account bootstrap described below; public signup never marks an address verified or assigns server permissions.
 
+## First-account setup link
+
+For a fresh browser-accessible installation, configure its HTTPS address (or a local loopback
+address) and set these values before starting the stack:
+
+```dotenv
+SIGNUPS_ENABLED=false
+RAKAZO_FIRST_ACCOUNT_SETUP=true
+```
+
+Open the application's address to see the setup screen. On the server, run this command privately
+from the directory where you installed the published images:
+
+```sh
+bash install-images.sh --setup-link
+```
+
+Use the host console, such as the browser terminal in your hosting panel, to run the command.
+If you imported the standalone Docker Compose file, use the filename and project name of the
+running stack. For the default file and project name:
+
+```sh
+docker compose -f docker-compose.standalone.yml exec -T api sh /run/rakazo-secrets/start node dist/cli/first-account-link.js
+```
+
+If your hosting panel has a terminal for the `api` container, run
+`sh /run/rakazo-secrets/start node dist/cli/first-account-link.js` there.
+
+Open the link in your browser and set your email and password. The link grants permission to create
+the first account. Keep it private and out of shared logs. It expires after 15 minutes. Running the
+command again replaces the previous link. Setup closes permanently after the account is created.
+Public signups remain closed. The first account has its own workspace and no server privileges.
+Open setup in a browser, then use the same account to sign in on desktop or mobile.
+
 ## Installations without email
 
 For an installation without email, first set `SIGNUPS_ENABLED=false` in `.env` and start the stack.
@@ -88,6 +177,26 @@ unset OWNER_EMAIL OWNER_PASSWORD
 
 For a source checkout, use `-f infra/compose/docker-compose.yml` instead. This creates an ordinary verified account and a personal workspace, with no server privileges. For an existing unverified account, its password must match before it can be verified; an existing verified account is left unchanged.
 Keep an installation without email on a trusted local network.
+
+### Reset a password without email
+
+To reset any account's password from the server (including accounts that previously used only SSO or passkeys), run `admin.js account password-reset` in the `api` container with the account's email or user ID:
+
+```bash
+# Interactive hidden prompt
+docker compose --env-file .env -f docker-compose.images.yml exec api \
+  node dist/cli/admin.js account password-reset person@example.com
+
+# Generate a random password and print it once (add --json for scripts)
+docker compose --env-file .env -f docker-compose.images.yml exec api \
+  node dist/cli/admin.js account password-reset person@example.com --generate
+
+# Read the new password from stdin (no echo, nothing in argv or shell history)
+printf '%s\n' "$NEW_PASSWORD" | docker compose --env-file .env -f docker-compose.images.yml exec -T api \
+  node dist/cli/admin.js account password-reset person@example.com --stdin
+```
+
+Resetting a password revokes the account's active sessions, paired devices, and installed page apps, and records an `auth.password.changed` security and audit event with `by: operator`. On standalone or panel installations that use the secret wrapper, prefix the command with `sh /run/rakazo-secrets/start`.
 
 ## Verification and password recovery email
 
@@ -142,13 +251,13 @@ metadata, never reset tokens. The inbox route is not registered in test, staging
 
 Rakazo can also send product emails, each with an unsubscribe link: a welcome email after a new
 account first signs in, a referral email when billing referrals are on, and, with billing
-configured, reminders after a plan starts (connect a model, import an agent). This repository
-holds no wording for them, so each one goes out only when you supply its copy, and only with one
-of the providers above.
+configured, mails after a plan starts (a one-time model credit when no model is connected yet,
+import an agent). This repository holds no wording for them, so each one goes out only when you
+supply its copy, and only with one of the providers above.
 
 Copy is a folder with one `<email>.json` file per email (`welcome`, `referral`,
-`model-connection`, `agent-import`). Each file maps an app language (`en`, `de`, `pt-BR`, ...) to
-that email's strings by key:
+`model-connection`, `model-credit`, `agent-import`). Each file maps an app language (`en`, `de`,
+`pt-BR`, ...) to that email's strings by key:
 
 ```json
 {
@@ -188,6 +297,7 @@ keep password authentication alone. Configure all three credentials together on 
 
 ```env
 OIDC_ISSUER=https://identity.example.com
+OIDC_DISCOVERY_URL=
 OIDC_CLIENT_ID=replace-with-client-id
 OIDC_CLIENT_SECRET=replace-with-client-secret
 OIDC_NAME=SSO
@@ -205,6 +315,10 @@ may be space- or comma-separated; `openid email profile` are always requested. `
 is the button label, defaulting to “SSO”. Secrets remain on the API; Compose clears the worker's
 OIDC credentials. The capabilities endpoint exposes only the label, discovery availability,
 and enabled authentication methods.
+
+`OIDC_DISCOVERY_URL` overrides which discovery document Rakazo loads, for a provider that
+publishes client-scoped keys under a non-standard path. It must be HTTPS, and the document must
+still report `OIDC_ISSUER` as its issuer, so the ID token binding above is unchanged.
 
 Register this redirect URI at the provider (using your public `BETTER_AUTH_URL` origin):
 
@@ -300,6 +414,11 @@ email configured, **Send deletion code** sends a single-use code to the account 
 minutes. Enter it in account settings to confirm deletion. Email-code requests are rate-limited;
 invalid, expired or wrong-account codes fail. No password needs to be created for deletion.
 
+Once account teardown begins, signing in cannot recreate a workspace or enroll the same
+account again. If deletion stops after removing the last workspace, an operator can
+[resume account deletion](./self-host.md) with the admin CLI. The command requires the
+database job runner (`WAKEUP_DRIVER=graphile`).
+
 ## Google and Apple sign-in
 
 Google and Apple sign-in are off until you set their credentials on the API. With nothing set,
@@ -348,8 +467,11 @@ token. Native token submission is not supported: the browser flow binds authoriz
 server state and a nonce. The App Store requires an Apple option on a build that offers Google.
 
 Existing accounts connect Google, Apple, or generic OpenID Connect through authenticated
-linking in account settings. Matching provider and account emails never implicitly link them:
+linking in account settings. Matching provider and account emails do not implicitly link them:
 historical provider verification does not prove current control of a mailbox hosted elsewhere.
+The exception is a mailbox the provider hosts (Gmail or the signed-in Workspace domain for Google,
+Apple's own mailboxes and relay addresses for Apple): signing in there joins an existing account
+with the same address once that account's email is verified.
 
 Linking requires the provider's verified email to match the verified Rakazo email. A different
 provider address, including Apple's Hide My Email relay address, cannot be linked to that account.

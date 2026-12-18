@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, ThinkingLevel } from "@rakazo/contracts";
-import { botModelPick, botModelState, modelOptionKey } from "@rakazo/core";
+import { botModelKey, botModelPick, botModelState } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { Command, CommandGroup, CommandItem, CommandList, Kbd, toast } from "@rakazo/ui-web";
@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
+import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { ChatModelPicker } from "../chat/chat-model-picker";
 import { chordKeys, chordLabel, isApplePlatform } from "../shell-shortcuts";
 
@@ -27,6 +28,7 @@ export function ComposerModelPicker({
   disabled,
   onSaved,
   onConnect,
+  onConnectProvider,
   open,
   onOpenChange,
   onKeysChange,
@@ -36,6 +38,8 @@ export function ComposerModelPicker({
   onSaved: (bot: Bot) => void;
   /** Opens the model connections, offered when no provider is connected yet. */
   onConnect: () => void;
+  /** Opens setup directly for a local CLI provider offered by the server. */
+  onConnectProvider?: (provider: string) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   /**
@@ -49,6 +53,8 @@ export function ComposerModelPicker({
   const credentials = useQuery(queries.models.credentials.queryOptions()).data;
   const catalog = useQuery(queries.models.list.queryOptions()).data;
   const me = useQuery(queries.me.queryOptions()).data;
+  // A model the Space locks is not the chat's to change.
+  const locked = Boolean(useMemberLimits().model);
   const onFailed = (error: Error) => toast.error(errorText(error, t`Could not change the model`));
   const saveModel = useSave({
     save: (key: string, client) => client.bots.update({ botId: bot.id, ...botModelPick(key) }),
@@ -67,7 +73,7 @@ export function ComposerModelPicker({
   // The shell's key press calls the latest step, which reads this render's levels.
   const thinkingStep = useRef<(() => boolean) | null>(null);
   const saving = useRef(false);
-  const ready = Boolean(credentials && catalog && me) && !disabled;
+  const ready = Boolean(credentials && catalog && me) && !disabled && !locked;
   useEffect(() => {
     if (!ready) return;
     onKeysChange?.({
@@ -77,28 +83,29 @@ export function ComposerModelPicker({
     return () => onKeysChange?.(null);
   }, [onKeysChange, ready]);
 
-  if (!credentials || !catalog || !me) {
+  if (!credentials || !catalog || !me || locked) {
     thinkingStep.current = null;
     return null;
   }
-  const savedKey =
-    bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "";
+  const savedKey = botModelKey(bot);
   const pendingModel = saveModel.pending ? saveModel.input : undefined;
   const modelPending = pendingModel !== undefined;
   const {
-    selectedModelKey,
+    shownKey,
     selectedName,
     selectedMark,
     choices,
+    connectableCliProviders,
     thinkingLevels,
     defaultThinkingLevel,
+    pickedModelKey,
+    savedThinkingLevel,
     nothingConnected,
   } = botModelState({
     credentials,
     catalog: catalog.map(localizeModelEntry),
     me,
     modelKey: pendingModel ?? savedKey,
-    spaceDefaultLabel: t`Space default`,
   });
   // A new model starts on its default level, so the saved one shows only while the model stays.
   const thinking: ThinkingLevel | null = modelPending
@@ -106,10 +113,9 @@ export function ComposerModelPicker({
     : saveThinking.pending
       ? (saveThinking.input ?? null)
       : bot.thinkingLevel;
-  const shownThinking = thinkingLevels.length
-    ? thinkingLevelLabel(thinking ?? defaultThinkingLevel)
-    : undefined;
-  const defaultLabel = thinkingLevelLabel(defaultThinkingLevel);
+  // The level in use: the saved one, or the model's default while none is saved.
+  const level = thinking ?? defaultThinkingLevel;
+  const shownThinking = thinkingLevels.length ? thinkingLevelLabel(level) : undefined;
   const busy = disabled || saveModel.pending || saveThinking.pending;
   // A pick made mid-save would be dropped, so the key opens the list only when a click could.
   saving.current = busy;
@@ -118,12 +124,10 @@ export function ComposerModelPicker({
   thinkingStep.current =
     thinkingLevels.length && !busy
       ? () => {
-          const current = thinkingLevels.findIndex(
-            (level) => level === (thinking ?? defaultThinkingLevel),
-          );
+          const current = thinkingLevels.findIndex((option) => option === level);
           const next = thinkingLevels[(current + 1) % thinkingLevels.length];
           if (next === undefined) return false;
-          const value = next === defaultThinkingLevel ? null : next;
+          const value = savedThinkingLevel(next);
           // A model with one level has nowhere to step.
           if (value === thinking) return false;
           saveThinking.run(value);
@@ -137,9 +141,8 @@ export function ComposerModelPicker({
     <ChatModelPicker
       compact
       choices={choices}
-      value={selectedModelKey}
-      // The button names the model alone (the one behind the Space default when the bot follows
-      // it); the list keeps each row's full name.
+      value={shownKey}
+      // The button names the model alone; the list keeps each row's full name.
       selectedLabel={selectedName}
       mark={selectedMark}
       detail={shownThinking}
@@ -160,18 +163,20 @@ export function ComposerModelPicker({
         </>
       }
       onChange={(key) => {
-        if (key !== selectedModelKey) saveModel.run(key);
+        const saved = pickedModelKey(key);
+        if (saved !== undefined) saveModel.run(saved);
       }}
       // A model with thinking levels keeps the panel open, so its level can be set next.
       // With no provider connected there is nothing to switch to, so the list offers a connection.
       onConnect={nothingConnected ? onConnect : undefined}
+      connectProviders={connectableCliProviders}
+      onConnectProvider={onConnectProvider}
       staysOpen={(key) =>
         botModelState({
           credentials,
           catalog: catalog.map(localizeModelEntry),
           me,
           modelKey: key,
-          spaceDefaultLabel: "",
         }).thinkingLevels.length > 0
       }
       aside={
@@ -180,19 +185,20 @@ export function ComposerModelPicker({
               <Command className="h-auto rounded-none bg-popover">
                 <CommandList className="max-h-none">
                   <CommandGroup heading={t`Thinking`}>
-                    {[null, ...thinkingLevels].map((level) => (
+                    {thinkingLevels.map((option) => (
                       <CommandItem
-                        key={level ?? "default"}
-                        value={level ?? "default"}
-                        data-checked={level === thinking}
+                        key={option}
+                        value={option}
+                        data-checked={option === level}
                         // A model save resets thinking, so a level picked meanwhile would be lost.
                         disabled={saveModel.pending}
                         onSelect={() => {
-                          if (level !== thinking) saveThinking.run(level);
+                          const saved = savedThinkingLevel(option);
+                          if (saved !== thinking) saveThinking.run(saved);
                           close();
                         }}
                       >
-                        {level ? thinkingLevelLabel(level) : t`Default (${defaultLabel})`}
+                        {thinkingLevelLabel(option)}
                       </CommandItem>
                     ))}
                   </CommandGroup>

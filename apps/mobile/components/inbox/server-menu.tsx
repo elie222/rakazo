@@ -1,0 +1,80 @@
+import { useLingui } from "@lingui/react/macro";
+import { useNavigation } from "expo-router";
+import type { ReactNode } from "react";
+import { Alert } from "react-native";
+import { saveApiBase } from "../../lib/api/api-server";
+import { probeApiBase } from "../../lib/api/endpoint";
+import type { SavedServer } from "../../lib/api/saved-servers";
+import { savedServers } from "../../lib/api/saved-servers";
+import {
+  ADD_SERVER,
+  SERVER_ACTION_PREFIX,
+  serverMenuActions,
+  serverMenuEntries,
+  serverMenuTarget,
+} from "../../lib/api/server-menu";
+import { confirmUnsentSendLoss } from "../../lib/thread/send/unsent-send-warning";
+import { RowMenu } from "../ui/row-menu";
+import type { useAccountSwitching } from "./account-switching";
+
+type SwitchLock = Pick<ReturnType<typeof useAccountSwitching>, "run" | "canAct">;
+
+/** Wraps the Account screen's server row: switches saved servers or adds a custom server. */
+export function ServerRowMenu({
+  current,
+  servers,
+  switchLock,
+  disabled = false,
+  onAddServer,
+  onSwitched,
+  children,
+}: {
+  current: string;
+  servers: readonly SavedServer[];
+  switchLock: SwitchLock;
+  disabled?: boolean;
+  onAddServer: () => void;
+  onSwitched?: () => void;
+  children: ReactNode;
+}) {
+  const { t } = useLingui();
+  const navigation = useNavigation();
+
+  const switchTo = (target: SavedServer) =>
+    switchLock.run(async (stillCurrent) => {
+      const listed = () =>
+        stillCurrent() && serverMenuTarget(target.apiBase, savedServers()) === target;
+      const probed = await probeApiBase(target.apiBase, fetch, target.headers);
+      if (!listed()) return;
+      if (!probed.ok) {
+        Alert.alert(t`Could not switch servers`, probed.error);
+        return;
+      }
+      if (!(await confirmUnsentSendLoss("server-switch")) || !listed()) return;
+      const saved = await saveApiBase(probed.url, target.headers);
+      if (!navigation.isFocused()) return;
+      if (saved.ok) onSwitched?.();
+      else Alert.alert(t`Could not switch servers`, saved.error);
+    });
+
+  return (
+    <RowMenu
+      actions={serverMenuActions(current, serverMenuEntries(current, servers), {
+        addServer: t`Add server…`,
+      })}
+      onAction={(action) => {
+        if (disabled || !switchLock.canAct()) return;
+        if (action === ADD_SERVER) {
+          onAddServer();
+          return;
+        }
+        if (!action.startsWith(SERVER_ACTION_PREFIX)) return;
+        const apiBase = action.slice(SERVER_ACTION_PREFIX.length);
+        const target = serverMenuTarget(apiBase, savedServers());
+        if (target && apiBase !== current) void switchTo(target);
+      }}
+    >
+      {children}
+    </RowMenu>
+  );
+}

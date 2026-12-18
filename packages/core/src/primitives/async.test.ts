@@ -128,6 +128,28 @@ describe("requestDeadline", () => {
     expect((deadline.signal.reason as Error).message).toBe("Too slow.");
   });
 
+  it("avoids scheduling a timer when parent is already aborted and cleans up on abort/timeout", () => {
+    vi.useFakeTimers();
+    const already = new AbortController();
+    already.abort("done");
+    const preAborted = requestDeadline(5_000, "Too slow.", already.signal);
+    expect(preAborted.signal.reason).toBe("done");
+    expect(vi.getTimerCount()).toBe(0);
+
+    const parent = new AbortController();
+    const remove = vi.spyOn(parent.signal, "removeEventListener");
+    requestDeadline(1_000, "Too slow.", parent.signal);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(1_000);
+    expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+
+    const parent2 = new AbortController();
+    requestDeadline(5_000, "Too slow.", parent2.signal);
+    expect(vi.getTimerCount()).toBe(1);
+    parent2.abort("cancel");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("follows the parent's abort and stops both after dispose", () => {
     vi.useFakeTimers();
     const parent = new AbortController();

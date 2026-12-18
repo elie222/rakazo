@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
-import { act, createElement } from "react";
+import { act, createElement, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { PressableProps } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -26,7 +26,14 @@ vi.mock("react-native", () => ({
 vi.mock("../../lib/appearance/appearance", () => ({
   mobileTokens: () => ({ muted: "token-muted", mutedForeground: "token-muted-foreground" }),
 }));
-vi.mock("../../lib/artifacts/artifact-open", () => ({ imageArtifactPreview: vi.fn() }));
+vi.mock("../../lib/artifacts/artifact-open", () => ({
+  imageArtifactPreview: vi.fn(),
+  peekImageArtifactPreview: vi.fn(() => undefined),
+  subscribeImageArtifactPreview: vi.fn(() => () => undefined),
+}));
+vi.mock("../native/native-symbol", () => ({
+  NativeSymbol: () => createElement("span", { "data-icon": "" }),
+}));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -72,6 +79,7 @@ it.each(["failed", "ready"] as const)(
       expect(loading?.accessibilityLabel).toBeUndefined();
       expect(loading?.onPress).toBeUndefined();
       expect(container.querySelector('[aria-label="Loading image…"]')).not.toBeNull();
+      expect(container.textContent).not.toContain(name);
 
       await act(async () => {
         if (outcome === "failed") preview.reject(new Error("Preview unavailable"));
@@ -86,6 +94,7 @@ it.each(["failed", "ready"] as const)(
         onPress: onOpen,
       });
       expect(container.querySelector('[aria-label="Loading image…"]')).toBeNull();
+      expect(container.textContent).not.toContain(name);
       if (outcome === "failed") expect(container.textContent).toContain("Tap to open");
       else expect(container.querySelector("[data-preview]")).not.toBeNull();
     } finally {
@@ -93,3 +102,36 @@ it.each(["failed", "ready"] as const)(
     }
   },
 );
+
+it("hides a previous preview in the first commit for a different artifact", async () => {
+  const pending = deferred<Awaited<ReturnType<typeof imageArtifactPreview>>>();
+  vi.mocked(imageArtifactPreview)
+    .mockResolvedValueOnce({ uri: "file:///first.png", size: { width: 50, height: 40 } })
+    .mockReturnValueOnce(pending.promise);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const previewVisibleOnCommit = vi.fn();
+  function Attachment({ artifactId }: { artifactId: string }) {
+    useLayoutEffect(() => {
+      previewVisibleOnCommit(container.querySelector("[data-preview]") !== null);
+    }, [artifactId]);
+    return (
+      <InlineImageAttachment
+        threadTarget={{ botId: "bot-1" }}
+        artifactId={artifactId}
+        name={`${artifactId}.png`}
+        mimeType="image/png"
+        onOpen={() => undefined}
+        labelColor="token-foreground"
+      />
+    );
+  }
+  try {
+    await act(async () => root.render(<Attachment artifactId="first" />));
+    expect(container.querySelector("[data-preview]")).not.toBeNull();
+    await act(async () => root.render(<Attachment artifactId="second" />));
+    expect(previewVisibleOnCommit).toHaveBeenLastCalledWith(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

@@ -1,8 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
-import { catalogItemAccounts, catalogItemKey, connectCatalogItem } from "@rakazo/core";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import type { CatalogConnectionTarget } from "@rakazo/core";
+import {
+  catalogConnectionBegin,
+  catalogItemAccounts,
+  catalogItemKey,
+  connectCatalogItem,
+  errorCode,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useRef } from "react";
 import { Alert, Linking } from "react-native";
@@ -12,6 +21,8 @@ import { captureSessionScope } from "../../lib/api/verified-scope";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
 import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
 import { queryClient, useSave } from "../../lib/query/query";
+
+type ConnectInput = { item: ConnectionCatalogItem; target: CatalogConnectionTarget };
 
 type Read<T> = { queryKey: DataTag<QueryKey, T, Error> };
 
@@ -51,9 +62,7 @@ export function useConnectionActions({
   const connectionAttempt = useRef<AbortController | null>(null);
   // Another app tapped while a connection is still waiting on the browser starts once that one
   // stops, if the screen still shows the Space and session it was tapped in.
-  const nextConnect = useRef<{ item: ConnectionCatalogItem; isCurrent: () => boolean } | null>(
-    null,
-  );
+  const nextConnect = useRef<{ input: ConnectInput; isCurrent: () => boolean } | null>(null);
 
   /** Shows a changed account at once; a refresh sent before the change would answer without it. */
   async function updateAccount(row: Connection) {
@@ -83,7 +92,11 @@ export function useConnectionActions({
     );
   }
 
-  async function notifyAppConnected(item: ConnectionCatalogItem, focused: () => boolean) {
+  async function notifyAppConnected(
+    item: ConnectionCatalogItem,
+    focused: () => boolean,
+    organizationConnectionId?: string,
+  ) {
     const isCurrent = captureSessionScope();
     const botId = lastBotId || (await loadLastBotId());
     if (!botId || !isCurrent() || !focused()) return;
@@ -94,6 +107,7 @@ export function useConnectionActions({
         botId,
         provider: item.slug,
         connectorId: item.connectorId,
+        ...(organizationConnectionId && { organizationConnectionId }),
       }),
     );
   }
@@ -101,11 +115,11 @@ export function useConnectionActions({
   function startNextConnect() {
     const next = nextConnect.current;
     nextConnect.current = null;
-    if (next?.isCurrent()) connect.run(next.item);
+    if (next?.isCurrent()) connect.run(next.input);
   }
 
   const connect = useSave({
-    save: async (item: ConnectionCatalogItem, send) => {
+    save: async ({ item, target }: ConnectInput, send) => {
       // One attempt at a time: one started in another Space stops the earlier one.
       connectionAttempt.current?.abort();
       const focused = captureFocus();
@@ -113,7 +127,11 @@ export function useConnectionActions({
       connectionAttempt.current = controller;
       try {
         const result = await connectCatalogItem(item, connections, {
-          begin: (input) => send("connections/begin", input),
+          begin: catalogConnectionBegin(item, target, {
+            begin: (input) => send("connections/begin", input),
+            beginForOrganization: (input) => send("connections/beginForOrganization", input),
+            reconnectOrganization: (input) => send("connections/reconnectOrganization", input),
+          }),
           complete: (input) => send("connections/complete", input),
           openUrl: (url) => Linking.openURL(url),
           signal: controller.signal,
@@ -123,7 +141,9 @@ export function useConnectionActions({
         // reads nothing again, so a queued app starts at once.
         if (result.status === "aborted") throw new ConnectStopped();
         if (result.status === "connected" && result.row) await updateAccount(result.row);
-        return { status: result.status, focused };
+        const organizationConnectionId =
+          target !== "me" && result.status === "connected" ? result.connectionId : undefined;
+        return { status: result.status, focused, organizationConnectionId };
       } catch (reason) {
         if (controller.signal.aborted) throw new ConnectStopped();
         throw reason;
@@ -132,12 +152,14 @@ export function useConnectionActions({
       }
     },
     stale,
-    onSaved: ({ status, focused }, item) => {
-      if (status === "connected") void notifyAppConnected(item, focused);
+    onSaved: ({ status, focused, organizationConnectionId }, { item, target }) => {
+      if (status === "connected") void notifyAppConnected(item, focused, organizationConnectionId);
       if (status === "pending")
         Alert.alert(
           t`Connection pending`,
-          t`Finish connecting in the browser, then refresh this page.`,
+          target === "me"
+            ? t`Finish connecting in the browser, then refresh this page.`
+            : t`Finish connecting in the browser. If the connection stays pending, select Reconnect.`,
         );
       startNextConnect();
     },
@@ -168,7 +190,9 @@ export function useConnectionActions({
     // showing what the server holds without reading the lists again.
     save: async (item: ConnectionCatalogItem, send) => {
       const focused = captureFocus();
-      for (const row of catalogItemAccounts(connections, item)) {
+      for (const row of catalogItemAccounts(connections, item).filter(
+        (row) => row.manageable !== false,
+      )) {
         await send("connections/revoke", { connectionId: row.id });
         await updateAccount({ ...row, status: "revoked" });
       }
@@ -181,8 +205,21 @@ export function useConnectionActions({
     },
   });
 
+  const router = useRouter();
   const authorize = useSave({
-    save: (serverId: string, send) => signInToMcpServer(send, serverId),
+    save: async (serverId: string, send) => {
+      const focused = captureFocus();
+      try {
+        await signInToMcpServer(send, serverId);
+      } catch (error) {
+        if (errorCode(error) !== MCP_OAUTH_CLIENT_REQUIRED) throw error;
+        return { serverId, focused };
+      }
+    },
+    onSaved: (setup) => {
+      if (setup?.focused())
+        router.push({ pathname: "/mcp-server", params: { id: setup.serverId } });
+    },
     stale,
   });
 
@@ -193,7 +230,7 @@ export function useConnectionActions({
   }, []);
 
   const pending = connect.pending
-    ? connect.input && catalogItemKey(connect.input)
+    ? connect.input && catalogItemKey(connect.input.item)
     : revoke.pending
       ? revoke.input?.id
       : rename.pending
@@ -223,13 +260,14 @@ export function useConnectionActions({
   }
 
   return {
-    connect(item: ConnectionCatalogItem) {
+    connect(item: ConnectionCatalogItem, target: CatalogConnectionTarget = "me") {
+      const input = { item, target };
       if (!connect.pending) {
         resetFailures();
-        return connect.run(item);
+        return connect.run(input);
       }
-      if (connect.input && catalogItemKey(connect.input) === catalogItemKey(item)) return;
-      nextConnect.current = { item, isCurrent: captureSessionScope() };
+      if (connect.input && catalogItemKey(connect.input.item) === catalogItemKey(item)) return;
+      nextConnect.current = { input, isCurrent: captureSessionScope() };
       connectionAttempt.current?.abort();
     },
     revokeAccount(row: Connection) {

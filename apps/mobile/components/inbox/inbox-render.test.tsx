@@ -8,6 +8,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MobileBot } from "../../lib/api/mobile-types";
+import { resetI18nForTests, setDeviceDateFormatForTests } from "../../lib/i18n/i18n";
 import { askForModelBeforeFirstBot, createInboxBot } from "../../lib/inbox/create-inbox-bot";
 import { formatThreadTime } from "../../lib/inbox/inbox";
 import { onInboxChanged } from "../../lib/inbox/inbox-changes";
@@ -16,9 +17,10 @@ import type { InboxItem, InboxSpace } from "../../lib/inbox/inbox-spaces";
 import { inboxItemKey, spaceInboxItems } from "../../lib/inbox/inbox-spaces";
 import { useCollapsedSections } from "../../lib/inbox/sections/use-collapsed-sections";
 import { useInboxDay } from "../../lib/inbox/use-inbox-day";
+import { useInboxView } from "../../lib/inbox/use-inbox-view";
 import { scheduleFocusPrompt } from "../../lib/notifications/focus-prompt";
 import type { SaveSend } from "../../lib/query/query";
-import { usePublishSearchInbox } from "../../lib/search/use-publish-search-inbox";
+import { searchSheetRows } from "../../lib/search/search-sheet";
 import type { NativeRowMenu } from "../native/native-row";
 import { useInboxRenderItem } from "./inbox-render-item";
 import { BotRow } from "./inbox-rows";
@@ -57,6 +59,7 @@ vi.mock("react-native", () => {
   const flatten = (style: unknown): CSSProperties =>
     Object.assign({}, ...[style].flat(Number.POSITIVE_INFINITY).filter(Boolean));
   return {
+    I18nManager: { isRTL: false },
     Alert: { alert: ui.alert },
     AppState: {
       addEventListener: (_event: string, listener: (state: string) => void) => {
@@ -389,7 +392,8 @@ it.each(["midnight", "focus", "foreground"])(
     try {
       render(<DayList items={items} />);
       const weekday = formatThreadTime(sixDaysAgo, new Date(2026, 9, 10));
-      expect(rowLabels()).toEqual(labels("12:30", weekday));
+      const todayTime = formatThreadTime(today, new Date(2026, 9, 10));
+      expect(rowLabels()).toEqual(labels(todayTime, weekday));
       if (trigger === "focus") {
         ui.focused = false;
         render(<DayList items={items} />);
@@ -410,7 +414,7 @@ it.each(["midnight", "focus", "foreground"])(
         });
       }
       expect(rowLabels()).toEqual(labels(formatThreadTime(today), formatThreadTime(sixDaysAgo)));
-      expect(formatThreadTime(today)).not.toBe("12:30");
+      expect(formatThreadTime(today)).not.toBe(todayTime);
       expect(formatThreadTime(sixDaysAgo)).not.toBe(weekday);
       expect(vi.getTimerCount()).toBe(1);
       act(() => root.unmount());
@@ -422,6 +426,25 @@ it.each(["midnight", "focus", "foreground"])(
     }
   },
 );
+
+it("updates a mounted inbox row when the phone clock changes", () => {
+  const date = new Date(2026, 9, 10, 14, 30);
+  const bot = {
+    id: "helper",
+    name: "Helper",
+    preview: "",
+    updatedAt: date.toISOString(),
+  } as MobileBot;
+  try {
+    setDeviceDateFormatForTests({ region: "US", hourCycle: "h12" });
+    render(<List items={[{ type: "bot", bot }]} day={date.getTime()} />);
+    expect(rowLabels()).toEqual(["Helper, 2:30 PM, No messages yet"]);
+    act(() => setDeviceDateFormatForTests({ region: "US", hourCycle: "h23" }));
+    expect(rowLabels()).toEqual(["Helper, 14:30, No messages yet"]);
+  } finally {
+    act(() => resetI18nForTests());
+  }
+});
 
 it("renders saved bot rows without a notification setting", () => {
   // Inboxes saved before notification settings were kept have bots without them.
@@ -528,6 +551,12 @@ it("ties the pinned tiles' avatars to the pinned row, so they freeze when it scr
   const bot = { id: "bot-p", name: "Pinned", preview: "", pinned: true } as MobileBot;
   render(<List items={[{ type: "pinned", chats: [{ kind: "bot", bot }] }]} />);
   expect(container.querySelector('[data-row="pinned"] b[data-identity="bot-p"]')).not.toBeNull();
+});
+
+it("names an unread pinned tile as unread", () => {
+  const bot = { id: "bot-p", name: "Pinned", preview: "", pinned: true, unread: true } as MobileBot;
+  render(<List items={[{ type: "pinned", chats: [{ kind: "bot", bot }] }]} />);
+  expect(rowLabels()).toEqual(["Pinned, unread"]);
 });
 
 it("collapses a section from its heading and keeps the choice for the account", async () => {
@@ -644,7 +673,7 @@ it("collapses a section from its heading and keeps the choice for the account", 
 it("waits for a saved or live inbox before publishing a remounted session's search roster", () => {
   const publish = ui.setSearchInbox.mockReset();
   function PublishRoster({ me, inboxSpaces }: { me: object | null; inboxSpaces: InboxSpace[] }) {
-    usePublishSearchInbox(inboxSpaces, me !== null);
+    useInboxView(inboxSpaces, me !== null, null);
     return null;
   }
   const me = { spaceId: "space-a" };
@@ -665,6 +694,32 @@ it("waits for a saved or live inbox before publishing a remounted session's sear
   // A loaded inbox may legitimately become empty; only the initial placeholder is skipped.
   render(<PublishRoster key="session-2" me={me} inboxSpaces={[]} />);
   expect(publish).toHaveBeenLastCalledWith([]);
+});
+
+it("keeps blank and typed search results across organizations while the inbox is filtered", () => {
+  const roster = ["active", "other"].map((id) => ({
+    id,
+    name: id,
+    inboxOrganization: { id, name: id },
+    isDefault: true,
+    hasContent: true,
+    bots: [{ id, spaceId: id, name: `Helper ${id}`, preview: "" } as MobileBot],
+    groups: [],
+    botSections: [],
+  }));
+  function FilteredInbox() {
+    const view = useInboxView(roster, true, "other");
+    return <span>{view.spaces.map((space) => space.id).join()}</span>;
+  }
+  render(<FilteredInbox />);
+  expect(container.textContent).toBe("other");
+  const published = ui.setSearchInbox.mock.lastCall![0];
+  for (const query of ["", "Helper"]) {
+    expect(searchSheetRows(published, query, []).map((row) => row.spaceId)).toEqual([
+      "active",
+      "other",
+    ]);
+  }
 });
 
 it("opens bots in each space in share mode without swipe actions or long-press menus", () => {
@@ -1216,6 +1271,65 @@ it("lets screen readers reach a heading's long-press menu through the heading", 
   expect(deleteSection).toHaveBeenCalledWith({ id: "s1", name: "Ideas" });
   act(() => ui.a11yActions.get("Work")!({ nativeEvent: { actionName: "delete" } }));
   expect(confirmDeleteSpace).toHaveBeenCalledWith(expect.objectContaining({ id: "space-work" }));
+});
+
+it("folds a Space from the chevron while its name still selects it", () => {
+  const chooseInboxSpace = vi.fn();
+  const toggleCollapsed = vi.fn();
+  const heading = (collapsed?: boolean) =>
+    ({
+      type: "heading",
+      key: "space-work",
+      title: "Work",
+      ...(collapsed === undefined ? {} : { collapsed, count: 3 }),
+      space: {
+        id: "space-work",
+        name: "Work",
+        isDefault: false,
+        canDelete: true,
+        bots: [],
+        groups: [],
+        botSections: [],
+      },
+    }) as unknown as InboxItem;
+  render(
+    <List
+      items={[heading(undefined)]}
+      spaceId="space-home"
+      options={{ chooseInboxSpace, toggleCollapsed }}
+    />,
+  );
+  // A Space with no rows beneath its heading renders no fold chevron.
+  expect(rowLabels()).toEqual(["Work"]);
+  render(
+    <List
+      items={[heading(false)]}
+      spaceId="space-home"
+      options={{ chooseInboxSpace, toggleCollapsed }}
+    />,
+  );
+  expect(rowLabels()).toEqual(["Work", "Collapse Work"]);
+  act(() => container.querySelector<HTMLElement>('button[aria-label="Work"]')!.click());
+  expect(chooseInboxSpace).toHaveBeenCalledExactlyOnceWith("space-work");
+  const fold = () => container.querySelector<HTMLElement>('button[aria-label$=" Work"]')!;
+  expect(fold().dataset.minHeight).toBe("44");
+  // The iOS menu's hold covers both controls; lifting after it neither selects nor folds.
+  for (const control of container.querySelectorAll<HTMLElement>("button"))
+    expect(control.dataset.longPress).toBe("true");
+  act(() => fold().click());
+  expect(toggleCollapsed).toHaveBeenCalledExactlyOnceWith("space:space-work");
+  expect(chooseInboxSpace).toHaveBeenCalledOnce();
+
+  render(
+    <List
+      items={[heading(true)]}
+      spaceId="space-home"
+      options={{ chooseInboxSpace, toggleCollapsed }}
+    />,
+  );
+  expect(fold().getAttribute("aria-label")).toBe("Expand Work");
+  expect(fold().getAttribute("aria-expanded")).toBe("false");
+  expect(fold().textContent).toBe("3");
 });
 
 it("reads a Space with guests as shared with guests", () => {

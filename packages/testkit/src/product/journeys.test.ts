@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runJobKey } from "@rakazo/adapter-kit";
@@ -64,7 +64,7 @@ describeJourneys("required product journeys", () => {
   let jobs: Awaited<ReturnType<typeof createApp>>["jobs"];
   let sandbox: Awaited<ReturnType<typeof createApp>>["sandbox"];
   const stamp = Date.now();
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-journey-"));
+  let dataDir = "";
 
   /** Runs every action without a card, for journeys about something other than approvals. */
   async function runWithoutAsking(cookie: string) {
@@ -150,6 +150,7 @@ describeJourneys("required product journeys", () => {
   }
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-journey-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       modelConnectionFetch: createModelConnectionFixtureFetch(listPiCatalog()),
@@ -171,7 +172,11 @@ describeJourneys("required product journeys", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("computer updates preserve the workspace and reserve the shared computer until completion", async () => {
@@ -3226,10 +3231,19 @@ describeJourneys("required product journeys", () => {
 
     await sendGroupAndWait(app, ada, group.id, "@BotA hand this to Writer for the draft", botA.id);
     const handoffSnap = await rpc<Snap>(app, ada, "threads/get", { groupId: group.id });
+    const handoffAt = handoffSnap.messages.findIndex((message) =>
+      (message.blocks as Array<{ kind?: string }>).some((block) => block.kind === "handoff"),
+    );
+    expect(handoffAt).toBeGreaterThan(-1);
+    // What the bot wrote before handing off is its stage's result, posted ahead of the handoff.
     expect(
-      handoffSnap.messages.some((message) =>
-        (message.blocks as Array<{ kind?: string }>).some((block) => block.kind === "handoff"),
-      ),
+      handoffSnap.messages
+        .slice(0, handoffAt)
+        .some((message) =>
+          (message.blocks as Array<{ kind?: string; text?: string }>).some(
+            (block) => block.text === "handing this off in the group thread.",
+          ),
+        ),
     ).toBe(true);
 
     const groupAsk = await rpc<{ runId: string }>(app, ada, "threads/send", {

@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Button, Input } from "@rakazo/ui-web";
+import { Button, FormActions, Input, toast } from "@rakazo/ui-web";
 import { Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authClient } from "../../lib/auth/auth";
@@ -12,6 +12,7 @@ import {
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { useSave } from "../../lib/query/query";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { Notice } from "../Notice";
 import { SettingsRow } from "../settings/SettingsRows";
 
 type PasskeyRow = {
@@ -67,6 +68,10 @@ function PasskeyList({ onRetry }: { onRetry: () => void }) {
       // Sent even after this list is gone: it remounts the list fresh and closes an open offer.
       passkeysChanged();
     },
+    // A removal says why in its confirmation, which stays open.
+    onFailed: ({ message }) => {
+      if (message && !deleting) toast.error(message);
+    },
   });
   const pending = change.pending;
   const error = change.error?.message || null;
@@ -101,17 +106,12 @@ function PasskeyList({ onRetry }: { onRetry: () => void }) {
         }
       >
         {loadFailed ? (
-          <div role="alert" className="mt-2 flex items-center gap-2 text-body text-destructive">
+          <Notice tone="error" className="mt-2">
             <Trans>Could not load</Trans>
-            <Button variant="outline" size="xs" onClick={onRetry}>
+            <Button variant="secondary" size="xs" className="ms-2" onClick={onRetry}>
               <Trans>Retry</Trans>
             </Button>
-          </div>
-        ) : null}
-        {error && !deleting ? (
-          <p role="alert" className="mt-2 text-body-sm text-destructive">
-            {error}
-          </p>
+          </Notice>
         ) : null}
       </SettingsRow>
       {passkeys.length > 0 ? (
@@ -141,12 +141,19 @@ function PasskeyList({ onRetry }: { onRetry: () => void }) {
                     }}
                     className="flex-1"
                   />
-                  <Button type="submit" size="sm" disabled={pending || !renaming.name.trim()}>
-                    <Trans>Save</Trans>
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setRenaming(null)}>
-                    <Trans>Cancel</Trans>
-                  </Button>
+                  <FormActions className="shrink-0">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setRenaming(null)}
+                    >
+                      <Trans>Cancel</Trans>
+                    </Button>
+                    <Button type="submit" size="sm" disabled={pending || !renaming.name.trim()}>
+                      <Trans>Save</Trans>
+                    </Button>
+                  </FormActions>
                 </form>
               ) : (
                 <>
@@ -158,7 +165,7 @@ function PasskeyList({ onRetry }: { onRetry: () => void }) {
                   </p>
                   <Button
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     aria-label={t`Rename`}
                     disabled={pending}
                     onClick={() => setRenaming({ id: passkey.id, name: passkey.name ?? "" })}
@@ -166,11 +173,10 @@ function PasskeyList({ onRetry }: { onRetry: () => void }) {
                     <Pencil />
                   </Button>
                   <Button
-                    variant="ghost"
-                    size="icon-sm"
+                    variant="destructive-ghost"
+                    size="icon"
                     aria-label={t`Delete`}
                     disabled={pending}
-                    className="text-destructive hover:text-destructive"
                     onClick={() => setDeleting(passkey)}
                   >
                     <Trash2 />

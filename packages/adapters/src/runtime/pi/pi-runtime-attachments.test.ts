@@ -139,6 +139,7 @@ describe("Pi runtime attachments", () => {
         role: "user",
         content: [
           { type: "text", text: "[image: ticket.png]" },
+          { type: "text", text: "[image from this earlier message:]" },
           {
             type: "image",
             data: Buffer.from([1, 2, 3]).toString("base64"),

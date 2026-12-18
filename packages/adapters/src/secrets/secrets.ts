@@ -19,6 +19,11 @@ import { getLogger } from "@rakazo/logging";
 import { SecretChanges } from "./secret-changes.js";
 
 const VERSION_PREFIX = "v2:";
+
+export function isSealedSecret(value: string): boolean {
+  return value.startsWith(VERSION_PREFIX);
+}
+
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
@@ -146,7 +151,7 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
       }
       throw new SecretStoreUnavailableError(undefined, message);
     }
-    if (!ciphertext.startsWith(VERSION_PREFIX)) return this.loadLegacy(ciphertext);
+    if (!isSealedSecret(ciphertext)) return this.loadLegacy(ciphertext);
     const sealed = parseSealed(ciphertext);
     const key = await this.derivedKey(sealed.salt);
     if (typeof context !== "string") context.signal?.throwIfAborted();
@@ -186,7 +191,7 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
 
   redact(value: string): string {
     return value
-      .replace(/sk-[a-zA-Z0-9-_]{8,}/g, "[redacted]")
+      .replace(/(?<![A-Za-z0-9])sk-[a-zA-Z0-9_-]{8,}/g, "[redacted]")
       .replace(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/g, "[redacted]");
   }
 }

@@ -1,9 +1,12 @@
 import type {
   ModelCatalogEntry,
+  ModelRole,
   ModelRoleChoice,
   ModelRoleSettings,
   ModelRoleView,
+  RpcOutput,
   SettingsScope,
+  ThinkingLevel,
 } from "@rakazo/contracts";
 import { modelRoleChoiceKey } from "@rakazo/contracts";
 
@@ -126,9 +129,43 @@ export function createModelRoleSettings(
       queue.tail = write;
       pendingWrites.set(scopeKey, queue);
       await write;
-      if (queue.tail === write) pendingWrites.delete(scopeKey);
+      if (queue.tail === write) {
+        pendingWrites.delete(scopeKey);
+        if (current === generation && failures === queue.failures && confirmed)
+          publish({ settings: confirmed });
+      }
     },
   };
+}
+
+type MoreModelSectionRole = "computer" | "image" | "video";
+
+/**
+ * Decides whether Computer-use stays inside "More models" (when the main model can already
+ * see images) or promotes up front, and which specialized roles appear in "More models".
+ */
+export function moreModelsSectionState({
+  mainRole,
+  hasImageModels,
+  hasVideoModels,
+}: {
+  mainRole: Pick<ModelRoleView, "primary" | "deploymentPrimary" | "seesImages"> | null | undefined;
+  hasImageModels: boolean;
+  hasVideoModels: boolean;
+}): {
+  mainSeesImages: boolean;
+  roles: MoreModelSectionRole[];
+  hasMoreModels: boolean;
+} {
+  const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
+  // The server answers as runs do. A model it could not check may not see, so computer-use shows up front.
+  const mainSeesImages = !mainChoice || mainRole?.seesImages === true;
+  const roles: MoreModelSectionRole[] = [
+    ...(mainSeesImages ? (["computer"] as const) : []),
+    ...(hasImageModels ? (["image"] as const) : []),
+    ...(hasVideoModels ? (["video"] as const) : []),
+  ];
+  return { mainSeesImages, roles, hasMoreModels: roles.length > 0 };
 }
 
 /**
@@ -145,3 +182,47 @@ export function modelRoleListPatch(
     ? { backups: list.slice(1) }
     : { primary, backups: list.slice(1) };
 }
+
+/**
+ * The save for one row's thinking effort, in that row's place. The primary is sent only
+ * when it is the row, so a fallback's effort never rewrites the main model.
+ */
+export function modelRoleThinkingPatch(
+  current: ModelRoleSettings,
+  target: ModelRoleChoice,
+  level: ThinkingLevel | null,
+): Partial<ModelRoleSettings> {
+  const withLevel = (item: ModelRoleChoice): ModelRoleChoice =>
+    sameModelRoleChoice(item, target) ? { ...item, thinkingLevel: level } : item;
+  return current.primary && sameModelRoleChoice(current.primary, target)
+    ? { primary: withLevel(current.primary) }
+    : { backups: current.backups.map(withLevel) };
+}
+
+/** Shared models are offered in the main list this Space actually runs. */
+export function organizationModelRoleState(
+  role: ModelRole,
+  scope: SettingsScope,
+  overrides: RpcOutput<"spaceSettings/overrides"> | undefined,
+  available: RpcOutput<"models/organizationConnections/available"> | undefined,
+) {
+  const applies =
+    role === "main" && (scope === "space" || (overrides && !overrides.includes("models")));
+  const connections = (applies ? available?.connections : undefined) ?? [];
+  const selectedId = (applies ? available?.selectedId : undefined) ?? null;
+  return {
+    connections,
+    selectedId,
+    selected: connections.find((connection) => connection.id === selectedId),
+    loading: role === "main" && (!available || (scope === "account" && !overrides)),
+  };
+}
+
+const ORGANIZATION_CHOICE = "organization:";
+
+export const organizationChoiceKey = (connectionId: string) =>
+  `${ORGANIZATION_CHOICE}${connectionId}`;
+
+/** The organization connection a choice key names, or null for any other model. */
+export const organizationChoiceId = (key: string | undefined) =>
+  key?.startsWith(ORGANIZATION_CHOICE) ? key.slice(ORGANIZATION_CHOICE.length) : null;

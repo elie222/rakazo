@@ -22,6 +22,9 @@ describe("auth policy", () => {
       "/organization/list",
       "/organization/create-team",
       "/organization/some-future-route",
+      "/api-key/create",
+      "/api-key/list",
+      "/api-key/delete",
     ]) {
       expect(isBlockedAuthPath(path), path).toBe(true);
     }
@@ -117,6 +120,10 @@ describe("authRateLimitOptions", () => {
         "/passkey/verify-authentication": { window: 15 * 60, max: 10 },
         "/passkey/verify-registration": { window: 15 * 60, max: 10 },
         "/passkey/generate-authenticate-options": { window: 60, max: 30 },
+        "/mobile-passkey/start": { window: 60, max: 30 },
+        "/mobile-passkey/exchange": { window: 15 * 60, max: 10 },
+        "/phone-pairing/create": { window: 600, max: 10 },
+        "/phone-pairing/exchange": { window: 15 * 60, max: 10 },
       },
     });
   });

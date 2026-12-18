@@ -66,7 +66,9 @@
       "models",
       "integrations",
       "mcp-server",
+      "tool-source",
       "voice",
+      "agent-import",
       "ai-data-sharing",
       "labs",
       "routine",
@@ -75,6 +77,7 @@
       "group-settings",
       "computer",
       "language",
+      "app-icon",
       "artifacts"
     ]
   },
@@ -162,8 +165,11 @@
       "new-organization",
       "paywall",
       "index",
-      "organization",
-      "organization-members"
+      "organization/index",
+      "organization/activity",
+      "organization/members",
+      "organization/models",
+      "organization/integrations"
     ]
   }
 ]

@@ -76,8 +76,17 @@ export const TableCard = memo(function TableCard({
   renderedHeaders?: ReactNode[];
   renderedRows?: ReactNode[][];
 }) {
-  const { columns, aligns, rows, schemaKey, dataSignature, numericColumns, minWidths, rowKeys } =
-    table;
+  const {
+    columns,
+    aligns,
+    rows,
+    schemaKey,
+    dataSignature,
+    numericColumns,
+    minWidths,
+    rowKeys,
+    direction,
+  } = table;
   const copy = useMarkdownCopy();
   const [copiedNow, copyText, copyFailed, resetCopy, copyFailedText] = useCopyText();
   const [sort, setSort] = useState<SortState>(null);
@@ -98,8 +107,8 @@ export const TableCard = memo(function TableCard({
     [renderedRows, rows],
   );
   const sortedRows = useMemo(
-    () => (sort ? sortRows(rows, sort.column, sort.direction) : rows),
-    [rows, sort],
+    () => (sort ? sortRows(rows, sort.column, sort.direction, copy.locale) : rows),
+    [copy.locale, rows, sort],
   );
 
   const pageCount = Math.max(1, Math.ceil(sortedRows.length / TABLE_PAGE_SIZE));
@@ -170,6 +179,7 @@ export const TableCard = memo(function TableCard({
       renderedHeaders={renderedHeaders}
       renderedRows={renderedRowsBySource}
       rowKeys={rowKeys}
+      direction={direction}
       expanded={mode === "dialog"}
       sort={sort}
       onToggleSort={toggleSort}
@@ -359,6 +369,7 @@ function TableView({
   renderedHeaders,
   renderedRows,
   rowKeys,
+  direction,
   expanded,
   sort,
   onToggleSort,
@@ -372,21 +383,27 @@ function TableView({
   renderedHeaders?: ReactNode[];
   renderedRows: Map<string[], ReactNode[] | undefined>;
   rowKeys: Map<string[], string>;
+  direction: "rtl" | "ltr";
   expanded: boolean;
   sort: SortState;
   onToggleSort: (column: number) => void;
 }) {
   const copy = useMarkdownCopy();
   // Numeric columns right-align unless the author declared an alignment.
+  // Unspecified non-numeric columns inherit text-align: start (left in LTR, right in RTL).
   const alignClass = (index: number) => {
-    const align = aligns[index] ?? (numericColumns.has(index) ? "right" : "left");
-    return align && align !== "left" ? `rk-align-${align}` : undefined;
+    const align = aligns[index] ?? (numericColumns.has(index) ? "right" : null);
+    return align ? `rk-align-${align}` : undefined;
   };
   // Sort labels need disambiguation: empty headers and duplicate names would
   // otherwise produce identical or blank "Sort by" announcements.
   const sortLabel = (index: number) => columnSortLabel(columns, index, copy);
   return (
-    <table className="rk-table" aria-label={copy.markdownTable}>
+    <table
+      className="rk-table"
+      dir={direction === "rtl" ? "rtl" : undefined}
+      aria-label={copy.markdownTable}
+    >
       <thead>
         <tr>
           <th className="rk-table-gutter" scope="col" aria-label={copy.row} />

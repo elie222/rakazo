@@ -2,8 +2,10 @@ import type { MediaGenerationProvider } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
+  avatarDesignerRefusal,
   hostedMediaPrice,
   hostedMediaWithinAllowance,
+  imageGenerationAvailable,
   priceMediaGeneration,
 } from "./media-usage.js";
 
@@ -17,6 +19,7 @@ function prisma(input: {
   pendingCharged?: boolean;
 }) {
   return {
+    userModelCredential: { findMany: vi.fn().mockResolvedValue([]) },
     externalEffect: {
       findMany: vi.fn().mockResolvedValue(
         input.pendingMicros
@@ -65,14 +68,42 @@ describe("hosted media pricing", () => {
     ).toEqual({ charge: { organizationId: "org", micros: 40_000 } });
   });
 
+  it("prices an edit above a plain image, so pictures sent in cannot overrun the balance", async () => {
+    const nearlySpent = prisma({ billing: true, status: "active", chargedMicros: 960_000 });
+    expect(await priceMediaGeneration(nearlySpent, provider, "space", "image")).toEqual({
+      charge: { organizationId: "org", micros: 40_000 },
+    });
+    expect(
+      await priceMediaGeneration(nearlySpent, provider, "space", "image", undefined, 3),
+    ).toHaveProperty("error");
+  });
+
   it("refuses once the media balance cannot cover the price", async () => {
     const spent = prisma({ billing: true, status: "active", chargedMicros: 980_000 });
     expect(await priceMediaGeneration(spent, provider, "space", "image")).toHaveProperty("error");
   });
 
+  it("lets a generation through once its own hold is what uses up the balance", async () => {
+    const full = prisma({ billing: true, status: "active", chargedMicros: 1_000_000 });
+    const heldBy = { id: "job", createdAt: new Date() };
+    expect(await priceMediaGeneration(full, provider, "space", "image", heldBy)).toEqual({
+      charge: { organizationId: "org", micros: 40_000 },
+    });
+  });
+
   it("counts videos still running against the balance", async () => {
     const busy = prisma({ billing: true, status: "active", pendingMicros: 980_000 });
     expect(await priceMediaGeneration(busy, provider, "space", "image")).toHaveProperty("error");
+    const mediaGeneration = {
+      ...provider,
+      capabilities: { images: true, video: false, offline: false },
+    };
+    expect(
+      await imageGenerationAvailable(
+        { prisma: busy, mediaGeneration, secretStore: { load: vi.fn() } },
+        { userId: "member", spaceId: "space" },
+      ),
+    ).toBe(true);
   });
 
   it("counts a running video once its charge is written", async () => {
@@ -97,6 +128,31 @@ describe("hosted media pricing", () => {
     expect(await priceMediaGeneration(none, provider, "space", "image")).toHaveProperty("error");
   });
 
+  it.each([
+    ["active", 0, true],
+    ["trialing", 0, false],
+    ["active", 100_000_000, false],
+    [undefined, 0, false],
+  ] as const)(
+    "checks hosted image availability for %s with %s micros used",
+    async (status, chargedMicros, expected) => {
+      const mediaGeneration = {
+        ...provider,
+        capabilities: { images: true, video: false, offline: false },
+      };
+      expect(
+        (await avatarDesignerRefusal(
+          {
+            prisma: prisma({ billing: true, status, chargedMicros }),
+            mediaGeneration,
+            secretStore: { load: vi.fn() },
+          },
+          { userId: "member", spaceId: "space" },
+        )) === undefined,
+      ).toBe(expected);
+    },
+  );
+
   it("never refuses what the provider gives away", async () => {
     const trial = prisma({ billing: true, status: "trialing" });
     expect(await priceMediaGeneration(trial, provider, "space", "video")).toEqual({
@@ -105,7 +161,10 @@ describe("hosted media pricing", () => {
   });
 
   it("never prices media made with the owner's own connection", () => {
-    const own = { record: { kind: "connection", connectionId: "c" } as const, provider };
+    const own = {
+      record: { kind: "connection", connectionId: "c", model: "m" } as const,
+      provider,
+    };
     expect(hostedMediaPrice(prisma({ billing: true }), own, "space")).toBeUndefined();
   });
   it("stops offering hosted media one generation of which costs more than the monthly balance", async () => {

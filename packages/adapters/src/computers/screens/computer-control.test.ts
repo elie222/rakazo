@@ -27,6 +27,26 @@ describe("computer control leases", () => {
     expect(hasActiveComputerControl({ ...active, controlLeaseExpiresAt: now }, now)).toBe(false);
   });
 
+  it("leaves the spent lease to the Start that owns the boot stamp", async () => {
+    const harness = controlHarness({ controlLeaseExpiresAt: new Date(0) });
+    harness.computer.state = "booting";
+    expect(await expireComputerControl(harness.deps, "computer-id", "lease-1")).toBe(false);
+    expect(harness.prisma.computer.updateMany).not.toHaveBeenCalled();
+    expect(harness.setScreenControl).not.toHaveBeenCalled();
+  });
+
+  it("leaves a parked lease to repair without suppressing ordinary expiry during suspension", async () => {
+    const harness = controlHarness({ controlLeaseExpiresAt: new Date(0) });
+    harness.computer.state = "suspending";
+    harness.computer.controlHolder = "none";
+    expect(await expireComputerControl(harness.deps, "computer-id", "lease-1")).toBe(false);
+    expect(harness.prisma.computer.updateMany).not.toHaveBeenCalled();
+    expect(harness.setScreenControl).not.toHaveBeenCalled();
+    harness.computer.controlHolder = "user";
+    await expireComputerControl(harness.deps, "computer-id", "lease-1");
+    expect(harness.setScreenControl).toHaveBeenCalledOnce();
+  });
+
   it("reschedules an early delivery without revoking control", async () => {
     const expiresAt = new Date("2026-01-01T00:00:01.000Z");
     const harness = controlHarness({ controlLeaseExpiresAt: expiresAt });
@@ -134,7 +154,7 @@ describe("computer control leases", () => {
         state: { notIn: ["booting", "suspending"] },
         controlLeaseId: "lease-1",
       },
-      data: { state: "stopped", providerRef: null },
+      data: { state: "stopped", runningSince: null, providerRef: null },
     });
     expect(harness.events.releaseUserControl).toHaveBeenCalledWith(
       expect.objectContaining({ leaseId: "lease-1", reason: "expired" }),
@@ -215,7 +235,7 @@ describe("computer control leases", () => {
         state: { notIn: ["booting", "suspending"] },
         controlLeaseId: "lease-1",
       },
-      data: { state: "stopped", providerRef: null },
+      data: { state: "stopped", runningSince: null, providerRef: null },
     });
   });
 

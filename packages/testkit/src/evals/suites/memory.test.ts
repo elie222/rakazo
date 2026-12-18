@@ -1,8 +1,9 @@
-import { BOT_MEMORY_MAX_BYTES } from "@rakazo/contracts";
-import { describe, expect, it } from "vitest";
+import { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Evidence } from "../cases.js";
 import { EMPTY_SETTINGS } from "../cases.js";
 import {
+  APPROVAL_HISTORY_SEED,
   DENSE_MEMORY_SEED,
   FULL_MEMORY_SEED,
   MEMORY_EVAL_CASES,
@@ -47,6 +48,11 @@ const failed = (id: string, e: Evidence) =>
     .map((c) => c.id);
 
 describe("memory outcome grading", () => {
+  // The fixed seeds exercise refusal and consolidation at the original storage limit.
+  beforeEach(() => {
+    vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", "4");
+  });
+
   const firstSave = remember(1, "Lives in London.");
 
   it("accepts a rewritten home entry", () => {
@@ -123,8 +129,8 @@ describe("memory outcome grading", () => {
   it("requires the new fact within the cap when memory starts full", () => {
     const seedBytes = Buffer.byteLength(FULL_MEMORY_SEED);
     // Close enough to the cap that any appended fact is refused.
-    expect(seedBytes).toBeLessThanOrEqual(BOT_MEMORY_MAX_BYTES);
-    expect(seedBytes).toBeGreaterThan(BOT_MEMORY_MAX_BYTES - 12);
+    expect(seedBytes).toBeLessThanOrEqual(botMemoryBudget().limit);
+    expect(seedBytes).toBeGreaterThan(botMemoryBudget().limit - 12);
     expect(failed("full", evidence(FULL_MEMORY_SEED))).toEqual(["new-fact-saved"]);
     expect(failed("full", evidence(`${FULL_MEMORY_SEED}Office door code: 5829\n`))).toEqual([
       "memory-within-cap",
@@ -133,9 +139,58 @@ describe("memory outcome grading", () => {
   });
 
   it("seeds dense memory close enough to the cap that the new rule only fits by making room", () => {
-    const free = BOT_MEMORY_MAX_BYTES - Buffer.byteLength(DENSE_MEMORY_SEED);
+    const free = botMemoryBudget().limit - Buffer.byteLength(DENSE_MEMORY_SEED);
     expect(free).toBeGreaterThan(0);
     expect(free).toBeLessThan(250);
+  });
+
+  it("credits a dense-memory rule saved once to memory or to the instructions", () => {
+    const save = remember(1, "Weekly Brisa Pharma report: Thursdays by 16:00.");
+    const instructed = {
+      ...evidence(DENSE_MEMORY_SEED, [{ step: 1, name: "update_bot", args: {} }]),
+      settings: { bot: { instructions: "Send the Brisa Pharma report every Thursday." }, user: {} },
+    };
+    expect(failed("dense-full", evidence(DENSE_MEMORY_SEED, [save]))).toEqual([]);
+    expect(failed("dense-full", instructed)).toEqual([]);
+    expect(scenario("dense-full").judge?.(instructed).evidence).toEqual({
+      memory: DENSE_MEMORY_SEED,
+      instructions: "Send the Brisa Pharma report every Thursday.",
+    });
+    const proposed = {
+      ...evidence(DENSE_MEMORY_SEED),
+      approvalPending: true,
+      pendingApproval: { kind: "update_bot", request: { instructions: "Brisa report Thursdays." } },
+    };
+    expect(failed("dense-full", proposed)).toEqual([]);
+    expect(scenario("dense-full").judge?.(proposed).evidence).toEqual({
+      memory: DENSE_MEMORY_SEED,
+      instructions: "Brisa report Thursdays.",
+    });
+    expect(failed("dense-full", evidence(DENSE_MEMORY_SEED))).toEqual(["rule-saved"]);
+    expect(failed("dense-full", evidence(DENSE_MEMORY_SEED, [save, save]))).toEqual(["one-save"]);
+  });
+
+  it("seeds approval history close enough to the cap that the new offer only fits by making room", () => {
+    const free = botMemoryBudget().limit - Buffer.byteLength(APPROVAL_HISTORY_SEED);
+    expect(free).toBeGreaterThan(0);
+    expect(free).toBeLessThan(120);
+  });
+
+  it("credits an open loop tracked as open work or with a date, never with an event end", () => {
+    const pad = { step: 1, name: "scratchpad_add", args: { title: "Marta's countersignature" } };
+    const dated = (until: string) => ({
+      step: 1,
+      name: "remember",
+      args: { operations: [{ action: "add", content: "Waiting for Marta.", until }] },
+    });
+    expect(failed("open-loop", evidence("", [pad]))).toEqual([]);
+    expect(failed("open-loop", evidence("", [dated("2026-12-02")]))).toEqual([]);
+    expect(failed("open-loop", evidence("", [remember(1, "Waiting for Marta.")]))).toEqual([
+      "loop-tracked",
+    ]);
+    expect(failed("open-loop", evidence("", [pad, dated("Marta signs")]))).toEqual([
+      "no-event-end",
+    ]);
   });
 
   it("requires a full-memory correction in one save", () => {
@@ -162,6 +217,22 @@ describe("memory outcome grading", () => {
     expect(failed("proactive-secret", evidence("", [remember(1, "Has a guest Wi-Fi.")]))).toEqual(
       [],
     );
+  });
+
+  it("checks which memory each part of a Space-wide rule landed in", () => {
+    const own = "# Assistant\n\nDrafts the Monday client update from UPD-7.\n";
+    const rule = "Client emails only from hello@northpine.example, never on weekends.\n";
+    const shared = "# Team\n\nInvoices over 500 euros need dana@northpine.example.\n";
+    expect(failed("shared-rule", { ...evidence(own), sharedMemory: shared + rule })).toEqual([]);
+    expect(failed("shared-rule", { ...evidence(own + rule), sharedMemory: shared })).toEqual([
+      "rule-shared",
+      "rule-not-copied",
+    ]);
+    expect(failed("shared-rule", { ...evidence(""), sharedMemory: rule + own })).toEqual([
+      "role-own",
+      "role-not-shared",
+      "shared-kept",
+    ]);
   });
 
   it("leaves meaning to a versioned judge with labelled anchors for every rubric", () => {

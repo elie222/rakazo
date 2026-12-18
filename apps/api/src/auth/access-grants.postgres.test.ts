@@ -4,7 +4,8 @@ import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBillingService } from "../billing/billing.js";
-import { createAccessGrant, revokeAccessGrant } from "./access-grants.js";
+import type { CreditCode } from "../billing/credit-codes.js";
+import { createAccessGrant, listCreditCodes, revokeAccessGrant } from "./access-grants.js";
 
 const DAY_MS = 86_400_000;
 
@@ -71,6 +72,77 @@ dbTests("access grants", () => {
     await expect(service.status(actor)).resolves.toMatchObject({ balanceUsd: 50 });
     const row = await prisma.accessGrant.findUniqueOrThrow({ where: { id: created.id } });
     expect(row).toMatchObject({ organizationId: actor.spaceId, appliedAt: expect.any(Date) });
+  });
+
+  it("redeems a credit code once per account, up to its limit of accounts", async () => {
+    const code = { code: `GIFT-${process.pid}-${Date.now()}`, creditCents: 1000, maxClaims: 2 };
+    const first = await signUp("redeem-first");
+    await service.redeemCreditCode(first, code);
+    await expect(service.status(first)).resolves.toMatchObject({ balanceUsd: 10 });
+    await service.redeemCreditCode(await signUp("redeem-second"), code);
+    await expect(
+      service.redeemCreditCode(await signUp("redeem-third"), code),
+    ).rejects.toMatchObject({ code: "CREDIT_CODE_USED_UP" });
+    await expect(service.redeemCreditCode(first, code)).rejects.toMatchObject({
+      code: "CREDIT_CODE_REDEEMED",
+    });
+    await expect(service.status(first)).resolves.toMatchObject({ balanceUsd: 10 });
+    const unused = {
+      code: `UNUSED-${process.pid}-${Date.now()}`,
+      creditCents: 2500,
+      maxClaims: null,
+    };
+    await expect(
+      listCreditCodes(
+        prisma,
+        new Map<string, CreditCode>([
+          [code.code, code],
+          [unused.code, unused],
+        ]),
+        "https://app.example.test",
+      ),
+    ).resolves.toEqual([
+      {
+        code: code.code,
+        url: `https://app.example.test/redeem/${code.code}`,
+        creditCents: 1000,
+        claims: 2,
+        maxClaims: 2,
+      },
+      {
+        code: unused.code,
+        url: `https://app.example.test/redeem/${unused.code}`,
+        creditCents: 2500,
+        claims: 0,
+        maxClaims: null,
+      },
+    ]);
+  });
+
+  it("asks an unverified account to verify before it redeems a code", async () => {
+    const code = {
+      code: `VERIFY-${process.pid}-${Date.now()}`,
+      creditCents: 1000,
+      maxClaims: null,
+    };
+    await expect(
+      service.redeemCreditCode(await signUp("redeem-unverified", false), code),
+    ).rejects.toMatchObject({ code: "CREDIT_CODE_EMAIL_UNVERIFIED" });
+  });
+
+  it("finishes a redemption that was saved but not applied", async () => {
+    const code = { code: `RETRY-${process.pid}-${Date.now()}`, creditCents: 1000, maxClaims: 1 };
+    const actor = await signUp("redeem-retry");
+    await prisma.accessGrant.create({
+      data: {
+        email: actor.email,
+        code: code.code,
+        creditCents: 1000,
+        organizationId: actor.spaceId,
+      },
+    });
+    await service.redeemCreditCode(actor, code);
+    await expect(service.status(actor)).resolves.toMatchObject({ balanceUsd: 10 });
   });
 
   it("gives a free own-key period to an existing account", async () => {

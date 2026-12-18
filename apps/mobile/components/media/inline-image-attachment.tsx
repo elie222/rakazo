@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useState } from "react";
 import type { PressableProps } from "react-native";
 import {
   ActivityIndicator,
@@ -12,9 +11,9 @@ import {
 } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { imageArtifactPreview } from "../../lib/artifacts/artifact-open";
-import type { ImageSize } from "../../lib/messages/inline-image";
 import { fitImageSize } from "../../lib/messages/inline-image";
+import { NativeSymbol } from "../native/native-symbol";
+import { useImagePreview } from "./use-image-preview";
 
 const MAX_INLINE_HEIGHT = 360;
 
@@ -30,7 +29,6 @@ export function InlineImageAttachment({
   mimeType,
   onOpen,
   pressableProps,
-  labelColor,
 }: {
   threadTarget: MobileArtifactTarget;
   artifactId: string;
@@ -38,34 +36,13 @@ export function InlineImageAttachment({
   mimeType: string;
   onOpen: () => void;
   pressableProps?: Omit<PressableProps, "onPress" | "children" | "style">;
-  labelColor: string;
+  labelColor?: string;
 }) {
   const { t } = useLingui();
   const tokens = mobileTokens();
   const { width: windowWidth } = useWindowDimensions();
   const maxWidth = Math.min(Math.round(windowWidth * 0.68), 400);
-  const [state, setState] = useState<
-    { status: "loading" } | { status: "ready"; uri: string; size: ImageSize } | { status: "error" }
-  >({ status: "loading" });
-  const targetBotId = "botId" in threadTarget ? threadTarget.botId : undefined;
-  const targetGroupId = "groupId" in threadTarget ? threadTarget.groupId : undefined;
-
-  useEffect(() => {
-    let cancelled = false;
-    setState({ status: "loading" });
-    const target: MobileArtifactTarget =
-      targetBotId !== undefined ? { botId: targetBotId } : { groupId: targetGroupId! };
-    imageArtifactPreview(target, artifactId, mimeType)
-      .then((loaded) => {
-        if (!cancelled) setState({ status: "ready", ...loaded });
-      })
-      .catch(() => {
-        if (!cancelled) setState({ status: "error" });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [targetBotId, targetGroupId, artifactId, mimeType]);
+  const { preview: state } = useImagePreview(threadTarget, artifactId, mimeType);
 
   const canOpen = state.status !== "loading";
   const openLabel = canOpen ? t`Open image ${name}` : undefined;
@@ -95,14 +72,21 @@ export function InlineImageAttachment({
       onPress={canOpen ? onOpen : undefined}
     >
       <View style={[styles.placeholder, { backgroundColor: tokens.muted }]}>
-        <Text style={[styles.label, { color: labelColor }]}>🖼 {name}</Text>
         {state.status === "loading" ? (
           <ActivityIndicator
             color={tokens.mutedForeground}
             accessibilityLabel={t`Loading image…`}
           />
         ) : (
-          <Text style={[styles.hint, { color: tokens.mutedForeground }]}>{t`Tap to open`}</Text>
+          <View style={styles.fallback}>
+            <NativeSymbol
+              ios="photo"
+              android="image-outline"
+              size={20}
+              color={tokens.mutedForeground}
+            />
+            <Text style={[styles.hint, { color: tokens.mutedForeground }]}>{t`Tap to open`}</Text>
+          </View>
         )}
       </View>
     </Pressable>
@@ -112,12 +96,17 @@ export function InlineImageAttachment({
 const styles = StyleSheet.create({
   image: { borderRadius: 12, overflow: "hidden" },
   placeholder: {
-    minHeight: 44,
+    minWidth: 140,
+    minHeight: 100,
+    alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
-  label: { fontSize: 15 },
-  hint: { fontSize: 13, marginTop: 2 },
+  fallback: {
+    alignItems: "center",
+    gap: 6,
+  },
+  hint: { fontSize: 13 },
 });

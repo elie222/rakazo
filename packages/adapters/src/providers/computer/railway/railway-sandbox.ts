@@ -40,6 +40,7 @@ import {
   shellQuote,
   workspaceCwd,
   workspacePath,
+  workspaceRelativePath,
 } from "../../../computers/screens/computer-support.js";
 import {
   INSTALL_LINUX_BROWSER,
@@ -301,7 +302,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
     context: AdapterContext,
   ): Promise<ComputerFileEntry[]> {
     const sandbox = await this.connect(computer, context);
-    const relative = normalizeWorkspacePath(directory);
+    const relative = workspaceRelativePath(WORKSPACE, directory);
     const entries = await sandbox.files.list(workspacePath(WORKSPACE, relative));
     return entries.map((entry) => ({
       path: normalizeWorkspacePath(path.posix.join(relative, entry.name)),
@@ -572,13 +573,7 @@ function railwayIdleTimeoutMinutes() {
   return minutes <= MAX_IDLE_TIMEOUT_MINUTES ? minutes : 0;
 }
 
-let railwayModule: Promise<typeof Railway> | undefined;
-
-/** Deferred so deployments that never select this provider do not load the SDK at boot. */
-function loadRailway(): Promise<typeof Railway> {
-  railwayModule ??= import("railway");
-  return railwayModule;
-}
+const loadRailway = () => import("railway");
 
 async function connectSandbox(railway: typeof Railway, id: string, options: ConnectOptions) {
   try {

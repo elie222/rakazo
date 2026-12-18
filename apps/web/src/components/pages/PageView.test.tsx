@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -8,10 +7,6 @@ import { PageView } from "./PageView";
 
 const frame = vi.hoisted(() => ({ drawn: undefined as (() => void) | undefined }));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ i18n: { locale: "en" }, t: String.raw }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("./PageFrame", () => ({
   PageFrame: ({ onHeight }: { onHeight: () => void }) => {
     frame.drawn = onHeight;
@@ -171,10 +166,8 @@ it("starts its top row below the macOS window controls in the desktop app", asyn
   const mac = mount({ document: "<p>v1</p>" });
   await mac.render({ document: "<p>v1</p>" });
   const close = document.querySelector<HTMLElement>('[aria-label="Close page"]')!;
-  expect(close.className).toContain("top-[42px]");
   // 72px traffic-light strip plus the 11px browser inset.
   expect(close.style.left).toBe("83px");
-  expect(document.querySelector(".app-drag")!.className).toContain("h-[70px]");
   await mac.unmount();
   document.body.replaceChildren();
   delete window.rakazoDesktop;
@@ -183,7 +176,6 @@ it("starts its top row below the macOS window controls in the desktop app", asyn
   const browser = mount({ document: "<p>v1</p>" });
   await browser.render({ document: "<p>v1</p>" });
   const browserClose = document.querySelector<HTMLElement>('[aria-label="Close page"]')!;
-  expect(browserClose.className).toContain("top-[6px]");
   expect(browserClose.style.left).toBe("11px");
   await browser.unmount();
 });

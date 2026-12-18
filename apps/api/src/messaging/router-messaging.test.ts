@@ -4,6 +4,9 @@ import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { isAdmin } from "../auth/admins.js";
+import type { AdminContext } from "../cli/admin/admin-command.js";
+import { parseAdminArgs } from "../cli/admin/commands.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 
@@ -30,6 +33,14 @@ function messagingDeps(
     memberships?: Array<Record<string, unknown>>;
     connection?: Record<string, unknown> | null;
     connections?: Array<Record<string, unknown>>;
+    providers?: string[];
+    channelBot?: { botId: string; carries: (provider: string) => boolean };
+    /** The caller's bots answering channels in the current Space. */
+    rooms?: Array<{ botId: string; provider: string; workspaceId?: string; externalKey?: string }>;
+    /** Workspace installations still connected in the current Space. */
+    installations?: Array<{ id: string; workspaceId: string }>;
+    /** The chat app workspace installations connect, when they are configured. */
+    workspaceProvider?: string;
   } = {},
 ) {
   const resolvedIdentity = overrides.identity === undefined ? identity : overrides.identity;
@@ -75,6 +86,7 @@ function messagingDeps(
   const defaultChannel = { id: "ch-1", provider: "sendblue", name: "Family", members: [] };
   const connectionState = connection ? { ...connection } : null;
   const prisma = {
+    space: { findUnique: vi.fn(async () => null) },
     spaceMember: { count: vi.fn(async () => 1) },
     messagingIdentity: {
       findFirst: vi.fn(async () => resolvedIdentity),
@@ -88,8 +100,8 @@ function messagingDeps(
       deleteMany: vi.fn(async ({ where }: { where: { id: string } }) => ({
         count: resolvedIdentity && where.id === "mi-1" ? 1 : 0,
       })),
-      findUnique: vi.fn(async ({ where }: { where: { botId?: string } }) =>
-        where.botId === "bot-9"
+      findUnique: vi.fn(async ({ where }: { where: { botId_userId?: { botId: string } } }) =>
+        where.botId_userId?.botId === "bot-9"
           ? {
               id: "mi-9",
               provider: "sendblue",
@@ -131,13 +143,16 @@ function messagingDeps(
         findMembership(where),
       ),
     },
-    $queryRaw: vi.fn(async () =>
-      ["bot-1", "bot-9"].map((id) => ({
-        id,
-        spaceId: id,
-        crossSpaceCommunication: true,
-        archivedAt: null,
-      })),
+    $queryRaw: vi.fn(async (query: TemplateStringsArray | object) =>
+      // A bot locked for linking is the caller's own.
+      Array.isArray(query) && query.join("").includes('"conversationMode"')
+        ? [{ userId: "user-1", conversationMode: "shared" }]
+        : ["bot-1", "bot-9"].map((id) => ({
+            id,
+            spaceId: id,
+            crossSpaceCommunication: true,
+            archivedAt: null,
+          })),
     ),
     agentConnection: {
       findMany: vi.fn(async () => overrides.connections ?? (connection ? [connection] : [])),
@@ -194,10 +209,41 @@ function messagingDeps(
       ),
       findUniqueOrThrow: vi.fn(async () => connectionState),
     },
+    externalConversation: {
+      groupBy: vi.fn(async ({ where }: { where: { OR?: Array<Record<string, unknown>> } }) =>
+        (overrides.rooms ?? [])
+          .filter(
+            (room) =>
+              !where.OR ||
+              where.OR.some((match) =>
+                typeof match.provider === "object"
+                  ? room.provider !== (match.provider as { not: string }).not
+                  : room.provider === match.provider &&
+                    room.workspaceId === match.workspaceId &&
+                    Boolean(
+                      room.externalKey?.startsWith(
+                        (match.externalKey as { startsWith: string }).startsWith,
+                      ),
+                    ),
+              ),
+          )
+          .map(({ botId, provider }) => ({ botId, provider })),
+      ),
+    },
+    messagingInstallation: {
+      findMany: vi.fn(async () => overrides.installations ?? []),
+    },
     bot: {
+      findMany: vi.fn(async () => [
+        { id: "bot-1", name: "Research", spaceId: "space-1", space: { name: "Personal" } },
+        { id: "bot-2", name: "Planning", spaceId: "space-2", space: { name: "Work" } },
+      ]),
+      // Shared bots, each owned by the user its fixture number names (bot-9 by user-9).
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
         id: where.id,
         name: where.id === "bot-9" ? "Helper" : "Assistant",
+        userId: where.id.replace(/^bot-/, "user-"),
+        conversationMode: "shared",
       })),
       findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
         where.id.startsWith("bot-") ? { id: where.id } : null,
@@ -296,12 +342,16 @@ function messagingDeps(
     },
     messaging: {
       enabled: overrides.enabled ?? true,
-      providers: ["sendblue"],
+      providers: overrides.providers ?? ["sendblue"],
       addresses: { sendblue: "+15550001111" },
       resolveAddresses: overrides.resolveAddresses,
       openSignup: false,
+      channelBot: overrides.channelBot,
     },
     dataDir: "/tmp/rakazo-router-test",
+    ...(overrides.workspaceProvider && {
+      messagingInstallations: { provider: { provider: overrides.workspaceProvider } },
+    }),
   } as unknown as RouterDeps;
   const actor = {
     spaceId: "ws-1",
@@ -340,6 +390,68 @@ async function call(
 }
 
 describe("messaging.status", () => {
+  it("shows missing apps and limits server setup to verified grants and admins", async () => {
+    const { deps, actor, handler, prisma } = messagingDeps({ providers: [], identities: [] });
+    const account = {
+      id: actor.userId,
+      email: actor.email,
+      emailVerified: false,
+      canManageMessaging: false,
+    };
+    Object.assign(prisma.user, {
+      findUnique: async () => account,
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: Partial<typeof account>;
+        data: Partial<typeof account>;
+      }) => {
+        if (where.emailVerified && !account.emailVerified) return { count: 0 };
+        Object.assign(account, data);
+        return { count: 1 };
+      },
+    });
+    Object.assign(deps, {
+      personalLinq: {},
+      deploymentMessagingSettings: {
+        providers: () => ["slack", "teams", "telegram", "linq", "whatsapp"],
+        loadAll: async () => new Map(),
+      },
+    });
+    deps.env.adminEmails = [];
+    const context = { prisma, env: deps.env } as unknown as AdminContext;
+    const access = (action: string) =>
+      parseAdminArgs(["messaging", "access", action, actor.userId])!.run(context);
+    const status = async () => (await (await call(handler, actor, "messaging/status")).json()).json;
+    const list = () => call(handler, actor, "messaging/deployment/list");
+    expect((await status()).setupApps).toEqual(["Slack", "Microsoft Teams", "Telegram"]);
+    await expect(access("grant")).rejects.toThrow(/unverified/);
+    account.emailVerified = true;
+    expect((await list()).status).toBe(403);
+    await access("grant");
+    expect(await isAdmin(deps, actor.userId)).toBe(false);
+    expect((await status()).canManageDeployment).toBe(true);
+    expect((await (await list()).json()).json.providers).toContainEqual(
+      expect.objectContaining({ provider: "teams", configured: false }),
+    );
+    account.emailVerified = false;
+    expect((await list()).status).toBe(403);
+    await access("revoke");
+    account.emailVerified = true;
+    expect((await status()).canManageDeployment).toBeUndefined();
+    for (const action of ["save", "remove", "setEnabled"]) {
+      const response = await call(handler, actor, `messaging/deployment/${action}`, {
+        provider: "teams",
+        config: {},
+        enabled: false,
+      });
+      expect(response.status).toBe(403);
+    }
+    deps.env.adminEmails = [actor.email];
+    expect((await list()).status).toBe(200);
+  });
+
   it("reports enablement, providers, line addresses, and the caller's linked identities", async () => {
     const { handler, actor } = messagingDeps({ enabled: true });
     const response = await call(handler, actor, "messaging/status");
@@ -383,6 +495,133 @@ describe("messaging.status", () => {
         identities: [],
       },
     });
+  });
+
+  it("names the caller's channel bot once per chat app whose channels it answers", async () => {
+    const { handler, actor, prisma } = messagingDeps({
+      providers: ["sendblue", "teamchat"],
+      channelBot: { botId: "bot-3", carries: (provider) => provider === "teamchat" },
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.channelBots).toEqual([
+      { botId: "bot-3", provider: "teamchat" },
+    ]);
+    expect(prisma.bot.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "bot-3", userId: actor.userId, archivedAt: null } }),
+    );
+  });
+
+  it("names no server-wide channel bot for a chat app workspace installations now connect", async () => {
+    const { handler, actor } = messagingDeps({
+      providers: ["sendblue", "teamchat"],
+      channelBot: { botId: "bot-3", carries: (provider) => provider === "teamchat" },
+      workspaceProvider: "teamchat",
+    });
+    const { json } = await (await call(handler, actor, "messaging/status")).json();
+    expect(json.channelBots).toBeUndefined();
+    expect(json.workspaceProviders).toEqual(["teamchat"]);
+  });
+
+  it("names the caller's bots that answer channels in this Space, on chat apps still received", async () => {
+    const { handler, actor, prisma } = messagingDeps({
+      providers: ["sendblue", "teamchat"],
+      rooms: [
+        { botId: "bot-4", provider: "teamchat" },
+        { botId: "bot-5", provider: "gone" },
+      ],
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.channelBots).toEqual([
+      { botId: "bot-4", provider: "teamchat" },
+    ]);
+    expect(prisma.externalConversation.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        by: ["botId", "provider"],
+        where: { spaceId: actor.spaceId, bot: { userId: actor.userId, archivedAt: null } },
+      }),
+    );
+  });
+
+  it("keeps a static channel bot's room in a connected workspace of the installed chat app", async () => {
+    const { handler, actor } = messagingDeps({
+      providers: ["sendblue", "teamchat"],
+      channelBot: { botId: "bot-3", carries: (provider) => provider === "teamchat" },
+      workspaceProvider: "teamchat",
+      rooms: [
+        { botId: "bot-3", provider: "teamchat", workspaceId: "T1", externalKey: "inst-1:C1" },
+      ],
+      installations: [{ id: "inst-1", workspaceId: "T1" }],
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.channelBots).toEqual([
+      { botId: "bot-3", provider: "teamchat" },
+    ]);
+  });
+
+  it("drops rooms of a disconnected workspace", async () => {
+    const { handler, actor, prisma } = messagingDeps({
+      providers: ["sendblue", "teamchat"],
+      workspaceProvider: "teamchat",
+      rooms: [
+        { botId: "bot-4", provider: "teamchat", workspaceId: "T-gone", externalKey: "inst-0:C1" },
+        { botId: "bot-5", provider: "teamchat", workspaceId: "T1", externalKey: "inst-1:C1" },
+      ],
+      installations: [{ id: "inst-1", workspaceId: "T1" }],
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.channelBots).toEqual([
+      { botId: "bot-5", provider: "teamchat" },
+    ]);
+    expect(prisma.messagingInstallation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { spaceId: actor.spaceId, provider: "teamchat" } }),
+    );
+  });
+
+  it("drops rooms a reinstalled workspace's earlier installation started", async () => {
+    const { handler, actor } = messagingDeps({
+      providers: ["sendblue", "teamchat"],
+      workspaceProvider: "teamchat",
+      rooms: [
+        { botId: "bot-4", provider: "teamchat", workspaceId: "T1", externalKey: "inst-old:C1" },
+        { botId: "bot-5", provider: "teamchat", workspaceId: "T1", externalKey: "inst-new:C2" },
+      ],
+      installations: [{ id: "inst-new", workspaceId: "T1" }],
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.channelBots).toEqual([
+      { botId: "bot-5", provider: "teamchat" },
+    ]);
+  });
+
+  it("offers only the caller's unlinked bots and private bots in Spaces they belong to", async () => {
+    const { handler, actor, prisma } = messagingDeps({ enabled: true });
+    const response = await call(handler, actor, "messaging/status", { includeLinkableBots: true });
+    expect((await response.json()).json.linkableBots).toEqual([
+      { id: "bot-2", name: "Planning", spaceId: "space-2", spaceName: "Work" },
+    ]);
+    expect(prisma.bot.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          archivedAt: null,
+          space: { memberships: { some: { userId: actor.userId } } },
+          OR: [
+            { userId: actor.userId },
+            {
+              conversationMode: "private",
+              OR: [
+                { access: "space" },
+                { members: { some: { userId: actor.userId } } },
+                {
+                  space: {
+                    memberships: { some: { userId: actor.userId, role: { contains: "owner" } } },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
   });
 });
 
@@ -1018,6 +1257,7 @@ describe("messaging.connections.respond confirmation atomicity", () => {
             })),
           ),
           agentConnection: prisma.agentConnection,
+          bot: prisma.bot,
           messagingIdentity: prisma.messagingIdentity,
           messagingOutbound: {
             createMany: txCreateMany,

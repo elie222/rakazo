@@ -1,0 +1,186 @@
+---
+import { getCollection } from "astro:content";
+import ChangelogRelease from "../components/ChangelogRelease.astro";
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import { githubStarsLabel } from "../github";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { CHANGELOG_PATH, GITHUB_RELEASES_URL } from "../site";
+
+const [entry] = await getCollection("changelog");
+const releases = entry?.data.releases ?? [];
+const INITIAL_RELEASES = 10;
+const recentReleases = releases.slice(0, INITIAL_RELEASES);
+const olderReleases = releases.slice(INITIAL_RELEASES);
+const starsLabel = await githubStarsLabel();
+const COPY_ICONS =
+  '<svg class="docs-icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="docs-icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>';
+---
+
+<BaseLayout
+  title="Changelog | Rakazo"
+  description="Notable product changes in Rakazo across web, desktop, mobile, and self-hosting."
+  markdownAlternate="/changelog.md"
+>
+  <div class="docs-topbar changelog-topbar">
+    <div class="docs-shell">
+      <Header starsLabel={starsLabel} section={{ label: "Changelog", href: CHANGELOG_PATH }} />
+    </div>
+  </div>
+
+  <div class="docs-shell changelog">
+    <main id="main" class="docs-main changelog-main" data-pagefind-body>
+      <header class="changelog-header">
+        <div class="changelog-header__row">
+          <h1>Changelog</h1>
+          <button class="docs-copy-page" type="button" data-markdown="/changelog.md">
+            <Fragment set:html={COPY_ICONS} />
+            <span>Copy Markdown</span>
+          </button>
+          <span class="sr-only" role="status" aria-live="polite" data-copy-status></span>
+        </div>
+        <p>
+          Notable product changes across web, desktop, mobile, and self-hosting. Web updates
+          continuously; tagged versions below match desktop and server releases.
+        </p>
+      </header>
+
+      <div class="changelog-list">
+        {recentReleases.map((release) => <ChangelogRelease release={release} />)}
+      </div>
+
+      {
+        olderReleases.length > 0 && (
+          <details class="changelog-more" id="older-releases">
+            <summary class="changelog-more__button">
+              <span>Show earlier releases ({olderReleases.length})</span>
+              <svg class="changelog-more__chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m7 10 5 5 5-5" />
+              </svg>
+            </summary>
+            <div class="changelog-list">
+              {olderReleases.map((release) => (
+                <ChangelogRelease release={release} />
+              ))}
+            </div>
+          </details>
+        )
+      }
+    </main>
+
+    <aside class="docs-toc changelog-toc" aria-label="Releases">
+      <p>Releases</p>
+      <ul>
+        {
+          releases.map((release) => (
+            <li>
+              <a href={`#${release.anchor}`}>
+                <span>{release.anchor === "unreleased" ? release.version : `v${release.version}`}</span>
+                {release.date && <span class="changelog-toc__date">{release.date}</span>}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <div class="docs-toc__links">
+        <a href="/changelog.md">View as Markdown</a>
+        <a href={GITHUB_RELEASES_URL} target="_blank" rel="noopener">
+          GitHub Releases
+        </a>
+      </div>
+    </aside>
+  </div>
+
+  <div class="container">
+    <Footer />
+  </div>
+</BaseLayout>
+
+<script>
+  function decodeHash(hash: string): string {
+    const raw = hash.slice(1);
+    if (!raw) return "";
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+
+  const copyPage = document.querySelector<HTMLButtonElement>(".docs-copy-page");
+  const copyStatus = document.querySelector<HTMLElement>("[data-copy-status]");
+  let copyTimer: number | undefined;
+  copyPage?.addEventListener("click", async () => {
+    const markdownUrl = copyPage.dataset.markdown ?? "/changelog.md";
+    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+      window.location.assign(markdownUrl);
+      return;
+    }
+    try {
+      const blob = fetch(markdownUrl).then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return new Blob([await response.text()], { type: "text/plain" });
+      });
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+      copyPage.dataset.copied = "";
+      if (copyStatus) copyStatus.textContent = "Copied Markdown";
+      window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => {
+        delete copyPage.dataset.copied;
+        if (copyStatus) copyStatus.textContent = "";
+      }, 1500);
+    } catch {
+      window.location.assign(markdownUrl);
+    }
+  });
+
+  const olderDetails = document.querySelector<HTMLDetailsElement>("#older-releases");
+
+  function revealTarget(id: string): HTMLElement | null {
+    if (!id) return null;
+    const target = document.getElementById(id);
+    if (target && olderDetails?.contains(target)) {
+      olderDetails.open = true;
+    }
+    return target;
+  }
+
+  function revealTargetFromHash() {
+    const target = revealTarget(decodeHash(window.location.hash));
+    if (target && olderDetails?.contains(target)) {
+      target.scrollIntoView();
+    }
+  }
+
+  revealTargetFromHash();
+  window.addEventListener("hashchange", revealTargetFromHash);
+
+  const tocLinks = [...document.querySelectorAll<HTMLAnchorElement>(".changelog-toc li a")];
+  for (const link of tocLinks) {
+    link.addEventListener("click", () => {
+      revealTarget(decodeHash(link.hash));
+    });
+  }
+
+  const sections = tocLinks
+    .map((link) => document.getElementById(decodeHash(link.hash)))
+    .filter((section): section is HTMLElement => section !== null);
+
+  function highlightSection() {
+    const visible = sections.filter((section) => !section.closest("details:not([open])"));
+    const offset = 120;
+    const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 2;
+    const current = atBottom
+      ? visible.at(-1)
+      : (visible.findLast((section) => section.getBoundingClientRect().top <= offset) ?? visible[0]);
+    for (const link of tocLinks) {
+      link.toggleAttribute("data-active", link.hash === `#${current?.id}`);
+    }
+  }
+
+  if (sections.length > 0) {
+    highlightSection();
+    window.addEventListener("scroll", highlightSection, { passive: true });
+    olderDetails?.addEventListener("toggle", highlightSection);
+  }
+</script>

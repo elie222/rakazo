@@ -226,7 +226,7 @@ it("keeps an answered question without repeating the user's reply or leaving ans
   expect(container.querySelector("button")).toBeNull();
 });
 
-it("caps a secret card's title at two lines and leaves question titles whole", async () => {
+it("shows the full login request and site on the card", async () => {
   const login = await render({
     input: "secret",
     purpose: "password",
@@ -237,14 +237,25 @@ it("caps a secret card's title at two lines and leaves question titles whole", a
     },
   });
   expect(login.textContent).toBe(longTitle);
-  expect(login.dataset.lines).toBe("2");
-  expect(container.textContent).toContain("login.example.test");
+  expect(login.dataset.lines).toBeUndefined();
+  expect(state("login.example.test")?.dataset).toBeDefined();
+  expect(state("login.example.test")?.dataset.lines).toBeUndefined();
   expect(container.textContent).not.toContain("https://");
   expect(container.querySelector("input")).toBeNull();
   expect(container.querySelector("button")?.textContent).toBe("Continue");
+});
 
-  expect((await render({ input: "secret", purpose: "otp" })).dataset.lines).toBe("2");
-  expect((await render({})).dataset.lines).toBeUndefined();
+it("shows the full request on an inline credential card", async () => {
+  const text =
+    "Repository access token for example/project (needs permission to read issues, edit files, and open pull requests)";
+  const title = await render({
+    text,
+    input: "secret",
+    purpose: "api_key",
+    credential: { name: "repo-token", origin: "", auth: { type: "command" } },
+  });
+  expect(title.textContent).toBe(text);
+  expect(title.dataset.lines).toBeUndefined();
 });
 
 const loginAsk = {
@@ -423,9 +434,7 @@ it("dismisses an inline secret card without sending a value", async () => {
   const onAnswer = vi.fn(async () => undefined);
   const onDismiss = vi.fn(async () => undefined);
   await render({ input: "secret", purpose: "otp" }, onAnswer, onDismiss);
-  expect(buttons()).toEqual(["Save", "Dismiss"]);
-  expect(button("Save").dataset.prominence).toBe("primary");
-  expect(button("Dismiss").dataset.prominence).toBe("secondary");
+  expect(buttons()).toEqual(["Dismiss", "Save"]);
 
   await act(async () => button("Dismiss").click());
 
@@ -478,7 +487,6 @@ it("keeps Dismiss out of a login card and offers it in the sheet", async () => {
   const onDismiss = vi.fn(async () => undefined);
   await render(loginAsk, onAnswer, onDismiss);
   expect(buttons()).toEqual(["Continue"]);
-  expect(button("Continue").dataset.prominence).toBe("secondary");
   await act(async () => button("Continue").click());
   await act(async () => sheet.onDismiss!());
   expect(onDismiss).toHaveBeenCalledTimes(1);
@@ -532,24 +540,16 @@ for (const input of ["secret", "login"]) {
       return;
     }
     expect(labels.includes("Dismiss")).toBe(canDismiss);
-    const primary = button("Save");
-    expect(primary.style.flex).toBe("1 1 0%");
-    expect(primary.dataset.fill).toBe("true");
-    if (canDismiss) expect(button("Dismiss").style.flex).toBe(primary.style.flex);
     expect(labels.includes("Save")).toBe(true);
   });
 }
 
-it("stretches secret inputs and equal actions, enabling Save only with input", async () => {
+it("stretches the secret field and enables Save only with input", async () => {
   await render({ input: "secret", purpose: "otp" });
   expect(container.firstElementChild?.getAttribute("style")).toContain("width: 100%");
   const input = container.querySelector("input")!;
   expect(input.style.alignSelf).toBe("stretch");
   expect(button("Save").disabled).toBe(true);
-  for (const label of ["Save", "Dismiss"]) {
-    expect(button(label).style.flex).toBe("1 1 0%");
-    expect(button(label).dataset.fill).toBe("true");
-  }
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
       input,
@@ -558,7 +558,6 @@ it("stretches secret inputs and equal actions, enabling Save only with input", a
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   expect(button("Save").disabled).toBe(false);
-  expect(button("Save").dataset.prominence).toBe("primary");
 });
 
 it("fills the message column only for secret asks, including answered and login asks", async () => {
@@ -632,22 +631,49 @@ it("uses the full column for wide asks and reserves only the visible avatar gutt
     expect(card.menuMaxWidth).toBe(324);
     expect(card.menuFullWidth).toBe(true);
   }
-  const allow = [
-    { id: "allow", label: "Allow" },
-    { id: "deny", label: "Deny" },
-  ];
-  for (const ask of [
-    { approvalEffectId: "approval-1" },
-    { instructionUpdate: { botId: "bot-1", before: "", after: "Be brief", reason: "" } },
-  ]) {
-    const layout = messageRowLayout(
-      [{ kind: "ask", text: "Allow?", status: "pending", actions: allow, ...ask }],
-      { inGroup: false, columnWidth: 400 },
-    );
-    expect(layout.menuFullWidth).toBe(false);
-    expect(layout.width).toBeUndefined();
-  }
 });
+
+it("keeps inline instruction edits sized to their content", () => {
+  const layout = messageRowLayout(
+    [
+      {
+        kind: "ask",
+        text: "Update instructions?",
+        status: "pending",
+        approvalEffectId: "approval-1",
+        actions: [
+          { id: "allow", label: "Apply" },
+          { id: "deny", label: "Dismiss" },
+        ],
+        instructionUpdate: { botId: "bot-1", before: "", after: "Be brief", reason: "" },
+      },
+    ],
+    { inGroup: false, columnWidth: 400 },
+  );
+  expect(layout.menuFullWidth).toBe(false);
+  expect(layout.width).toBeUndefined();
+});
+
+it.each([false, true])(
+  "sizes pending approvals for stacked actions (always option: %s)",
+  (always) => {
+    const actions = [
+      { id: "allow", label: "Allow" },
+      ...(always ? [{ id: "always", label: "Always allow this tool" }] : []),
+      { id: "deny", label: "Deny" },
+    ];
+    const ask = { kind: "ask" as const, text: "Allow?", approvalEffectId: "approval-1", actions };
+    const column = { inGroup: false, columnWidth: 400 };
+    expect(messageRowLayout([{ ...ask, status: "pending" }], column)).toMatchObject({
+      width: "90%",
+      menuFullWidth: true,
+      menuMaxWidth: 324,
+    });
+    expect(
+      messageRowLayout([{ ...ask, status: "answered", answer: "deny" }], column).menuFullWidth,
+    ).toBe(false);
+  },
+);
 
 it.each([
   [
@@ -685,7 +711,7 @@ it.each([
   },
 );
 
-it("stacks option rows in a non-wrapping full-width column and keeps approvals in a wrapping row", async () => {
+it("stacks option rows and approvals in a non-wrapping full-width column", async () => {
   const actions = [
     { id: "choice-1", label: "Plan a trip" },
     { id: "choice-2", label: "Write something" },
@@ -698,17 +724,16 @@ it("stacks option rows in a non-wrapping full-width column and keeps approvals i
     );
     const buttons = [...container.querySelectorAll("button")];
     const row = buttons[0]!.parentElement!;
-    // Question options are full-width rows; approvals stay native buttons sized to their label.
     expect(buttons.map((b) => b.getAttribute(approval ? "data-fill" : "data-row"))).toEqual(
-      approval ? ["false", "false"] : ["true", "true"],
+      approval ? ["true", "true"] : ["true", "true", "true"],
     );
-    expect(row.style.flexDirection).toBe(approval ? "row" : "column");
-    expect(row.style.flexWrap).toBe(approval ? "wrap" : "nowrap");
+    expect(row.style.flexDirection).toBe("column");
+    expect(row.style.flexWrap).toBe("nowrap");
   }
 });
 
 it.each([undefined, "pending", "answered"] as const)(
-  "only widens option questions while their buttons are displayed (status: %s)",
+  "widens option questions, answered ones included (status: %s)",
   (status) => {
     const layout = messageRowLayout(
       [
@@ -721,12 +746,13 @@ it.each([undefined, "pending", "answered"] as const)(
       ],
       { inGroup: false, columnWidth: 400 },
     );
-    expect(layout.width).toBe(status === "answered" ? undefined : "90%");
-    expect(layout.menuFullWidth).toBe(status !== "answered");
+    expect(layout.width).toBe("90%");
+    expect(layout.menuFullWidth).toBe(true);
   },
 );
 
-it("keeps pending approvals primary without adding a selection state", async () => {
+it("submits each approval choice with Allow once as the only primary action", async () => {
+  const onAnswer = vi.fn(async (_answer: string) => undefined);
   await act(async () =>
     root.render(
       <AskActions
@@ -736,20 +762,22 @@ it("keeps pending approvals primary without adding a selection state", async () 
           { id: "always", label: "Always allow" },
           { id: "deny", label: "Deny" },
         ]}
-        onAnswer={async () => undefined}
+        onAnswer={onAnswer}
       />,
     ),
   );
   const actions = [...container.querySelectorAll("button")];
+  for (const action of actions) await act(async () => action.click());
+  expect(onAnswer.mock.calls).toEqual([["allow"], ["always"], ["deny"]]);
   expect(actions.map((button) => button.getAttribute("data-prominence"))).toEqual([
     "primary",
-    "primary",
+    "secondary",
     "secondary",
   ]);
   expect(actions.map((button) => button.getAttribute("data-selected"))).toEqual([null, null, null]);
 });
 
-it("only marks question options selected after an answer exists", async () => {
+it("only marks question options selected after an answer exists, and keeps just the chosen one", async () => {
   const actions = [
     { id: "first", label: "First" },
     { id: "second", label: "Second" },
@@ -769,6 +797,6 @@ it("only marks question options selected after an answer exists", async () => {
       [...container.querySelectorAll("button")].map((button) =>
         button.getAttribute("data-selected"),
       ),
-    ).toEqual(selectedAnswer ? ["true", "false"] : [null, null]);
+    ).toEqual(selectedAnswer ? ["true"] : [null, null, null]);
   }
 });
