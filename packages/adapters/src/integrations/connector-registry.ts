@@ -78,6 +78,7 @@ export class ConnectorRegistry implements ConnectorProvider {
         used.add(name);
         discovered.push({
           ...tool,
+          ...(name !== tool.name ? { providerName: tool.name } : {}),
           name,
           route: tool.route ?? { connectorId, toolName: tool.name },
         });
@@ -110,7 +111,6 @@ export class ConnectorRegistry implements ConnectorProvider {
             (connection) =>
               connection.id === connectionId && connection.connectorId === connectorId,
           ),
-          connectedProviders: undefined,
         }
       : context;
     yield* provider.execute(

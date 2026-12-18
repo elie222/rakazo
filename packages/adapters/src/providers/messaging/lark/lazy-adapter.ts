@@ -64,7 +64,10 @@ export class LazyLarkAdapter extends LarkAdapterBase implements Adapter {
       const { createLarkAdapter } = await import("./lark-adapter.js");
       this.implementation = await createLarkAdapter(this.config);
       return this.implementation;
-    })();
+    })().catch((error: unknown) => {
+      this.loaded = undefined;
+      throw error;
+    });
     return this.loaded;
   }
   async initialize(chat: ChatInstance) {

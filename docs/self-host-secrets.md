@@ -87,6 +87,7 @@ From `.env.images.example` (images installer). Leave blank if unused:
 | `TYPESAFE_API_KEY`                                                        | Optional TypeSafe Jev Auto Review verifier (`RAKAZO_AUTO_REVIEW_PROVIDER=jev`)                      |
 | `COMPOSIO_API_KEY`                                                        | Composio managed catalog                                                                            |
 | `DIGITALOCEAN_ACTION_GATEWAY_TOKEN`                                       | DigitalOcean Action Gateway managed catalog                                                         |
+| `MCP_OAUTH_DEFAULT_CLIENTS`                                               | Fallback for the MCP OAuth clients set in Admin → Server defaults (holds secrets)                   |
 | `E2B_API_KEY` / `DAYTONA_API_KEY` / `BOAT_API_KEY` / `DIGITALOCEAN_TOKEN` | Remote computers when `SANDBOX_PROVIDER` is not `docker`                                            |
 | `EMAIL_PROVIDER` / `EMAIL_API_KEY` / `SMTP_URL` / `EMAIL_FROM`            | Optional account email via Resend API or SMTP                                                       |
 | `BOT_EMAIL_SMTP_URL`                                                      | Separate TLS SMTP connection for bot sending; see [bot email](./self-host-inbound-email.md#sending) |
@@ -95,6 +96,7 @@ From `.env.images.example` (images installer). Leave blank if unused:
 
 Optional `APNS_VOIP_KEY_ID`, `APNS_VOIP_TEAM_ID`, and `APNS_VOIP_PRIVATE_KEY` enable
 [iOS VoIP ringing](./self-host-clients.md#mobile-incoming-calls). Keep the `.p8` contents in the secret manager.
+The same key also signs [desktop notifications while the app is closed](./self-host-clients.md#desktop-notifications-while-the-app-is-closed).
 
 Blank optional keys are normal for a minimal published-images boot. Pipedream
 Connect keys appear only in source/Compose `.env.example`, not the images

@@ -7,10 +7,12 @@ import type {
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
 import { WebProviderBusyError } from "@rakazo/adapter-kit";
+import { withAbort } from "@rakazo/core";
 import { z } from "zod";
 import { combineSignals } from "../../../integrations/connector-safety.js";
 import type { RemoteTransportDependencies } from "../../../mcp/remote-mcp.js";
 import { callRemoteMcpTool } from "../../../mcp/remote-mcp.js";
+import { publishedDay } from "../../../web/json-web-search.js";
 import { rethrowWebProviderBusy } from "../../../web/web-fetch-fallback.js";
 import {
   clampMaxChars,
@@ -18,7 +20,7 @@ import {
   clampOffset,
   pageWindow,
 } from "../../../web/web-limits.js";
-import { assertSafeWebUrl, withAbort } from "../../../web/web-ssrf.js";
+import { assertSafeWebUrl } from "../../../web/web-ssrf.js";
 
 const ENDPOINT = "https://api.keenable.ai/mcp";
 const USER_AGENT = "Rakazo/0.1 (+https://github.com/elie222/rakazo; web tools)";
@@ -32,6 +34,7 @@ const searchSchema = z.object({
       title: z.string().nullable().optional(),
       snippet: z.string().nullable().optional(),
       description: z.string().nullable().optional(),
+      published_at: z.unknown().optional(),
     }),
   ),
 });
@@ -40,6 +43,9 @@ const pageSchema = z.object({
   title: z.string().nullable().optional(),
   content: z.string(),
 });
+// Keenable appends this hint as its own text block after the JSON result.
+const SESSION_HINT = /^session_id: \S+ \(send this as session_id/;
+
 const envelopeSchema = z.object({
   isError: z.boolean().optional(),
   content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
@@ -85,10 +91,12 @@ export class KeenableWebProvider implements WebProvider {
       .slice(0, maxResults)
       .map((page) => {
         const url = publicPageUrl(page.url)!;
+        const published = publishedDay(page.published_at);
         return {
           url,
           title: page.title?.trim().slice(0, 1_000) || url,
           snippet: (page.snippet || page.description || "").slice(0, MAX_SNIPPET_CHARS),
+          ...(published && { published }),
         };
       });
   }
@@ -154,7 +162,7 @@ export class KeenableWebProvider implements WebProvider {
     const envelope = envelopeSchema.safeParse(raw);
     if (!envelope.success) throw new Error("Invalid Keenable MCP response");
     const text = envelope.data.content
-      .filter((item) => item.type === "text")
+      .filter((item) => item.type === "text" && !SESSION_HINT.test(item.text ?? ""))
       .map((item) => item.text ?? "")
       .join("\n");
     if (envelope.data.isError) {

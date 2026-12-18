@@ -3,6 +3,8 @@ import { useLingui } from "@lingui/react/macro";
 import type { Routine } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import {
+  botChatApps,
+  chatConnections,
   cronFromPreset,
   defaultCronPreset,
   defaultRoutineEndDay,
@@ -14,6 +16,7 @@ import {
   routineCopy,
   wallClock,
 } from "@rakazo/core";
+import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, View } from "react-native";
@@ -39,7 +42,8 @@ import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
-import { useSave } from "../lib/query/query";
+import { rpcQuery, useSave } from "../lib/query/query";
+import { useScreenQuery } from "../lib/query/screen-query";
 import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
@@ -376,12 +380,23 @@ function RoutineEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const busy = useRef(false);
   const email = useBotEmail(botId);
+  // Messages in a chat app connected to this bot, directly or through a workspace, can start it.
+  const messaging = useScreenQuery(rpcQuery("messaging/status")).data;
+  const installations = useScreenQuery(rpcQuery("messaging/installations/list")).data;
+  const chatApps = botChatApps(
+    botId,
+    chatConnections(messaging, installations?.installations),
+    messaging?.providers ?? [],
+  );
   const dirty = routineDraftChanged(draft, base);
   const locked = routineScheduleLocked(base);
   // Triggers set up on web stay listed here so the person sees them and can remove them.
   const source = base ?? template;
   const kept = draftWebTriggers(source, draft);
   const webTriggers = routineWebTriggers(kept);
+  const sources = useScreenQuery(rpcQuery("bots/list"), {
+    enabled: Boolean(kept.spaceEvents?.length),
+  }).data;
   const draftCrons = draft.schedules.map(cronFromPreset);
   const repeats =
     !locked &&
@@ -469,21 +484,52 @@ function RoutineEditor({
   // A newly added email trigger needs the bot's address first; the server refuses it without one.
   const awaitingAddress =
     Boolean(draft.emailSenders) && !base?.emailSenders && !email.address?.address;
-  const canSave = dirty && !saving && !awaitingAddress;
+  const hasTrigger =
+    locked || draftCrons.length > 0 || Boolean(draft.emailSenders) || webTriggers.length > 0;
+  const canSave = dirty && !saving && !awaitingAddress && hasTrigger;
   const addChoices = [
     // A change trigger checks on its own interval, so it never shares a schedule.
     ...(kept.watch ? [] : [{ key: "schedule", label: t`On a schedule` }]),
     ...(email.address && !draft.emailSenders
       ? [{ key: "email", label: t({ message: "Email", context: "routine trigger" }) }]
       : []),
+    ...(!kept.messageProvider
+      ? chatApps.map((provider) => ({
+          key: `chat:${provider}`,
+          label: routineMessageTriggerLabel(provider),
+        }))
+      : []),
     ...(kept.webhookEnabled ? [] : [{ key: "webhook", label: t`Webhook` }]),
   ];
+  function removeWebTrigger(trigger: (typeof webTriggers)[number]) {
+    const remove = () =>
+      update(
+        trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
+          ? { [trigger.key]: false }
+          : trigger.key === "spaceEvents"
+            ? { spaceEvents: kept.spaceEvents?.filter((event) => event !== trigger.event) }
+            : { [trigger.key]: null },
+      );
+    // The server drops a chat filter with its chat app, so say so before the trigger widens.
+    if (trigger.key !== "messageProvider" || !source?.eventFilters.chat) return remove();
+    Alert.alert(
+      t`Remove ${ph({ name: trigger.label })}?`,
+      t`This also removes its message filter.`,
+      [
+        { text: t`Cancel`, style: "cancel" },
+        { text: t`Remove`, style: "destructive", onPress: remove },
+      ],
+    );
+  }
   function addTrigger(key: string) {
     if (key === "schedule") update({ schedules: [...draft.schedules, defaultCronPreset()] });
     // A bot that outside events start never gets the owner's computer.
     // Turned off, not left unset, so the save revokes the approval as web does.
     if (key === "email") update({ emailSenders: "owner", useComputer: false });
     if (key === "webhook") update({ webhookEnabled: true, useComputer: false });
+    if (key.startsWith("chat:")) {
+      update({ messageProvider: key.slice("chat:".length), useComputer: false });
+    }
   }
   return (
     <>
@@ -586,34 +632,44 @@ function RoutineEditor({
               ))}
           {webTriggers.length ? (
             <SettingsGroup>
-              {webTriggers.map((trigger) => (
-                <MenuPickerMenu
-                  key={trigger.key}
-                  label={trigger.label}
-                  value=""
-                  choices={[
-                    {
-                      key: "remove",
-                      label: t`Remove ${ph({ name: trigger.label })}`,
-                      destructive: true,
-                    },
-                  ]}
-                  onChange={() =>
-                    update(
-                      trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
-                        ? { [trigger.key]: false }
-                        : { [trigger.key]: null },
-                    )
-                  }
-                >
-                  <SettingsRow
-                    title={trigger.label}
-                    accessible
-                    accessibilityRole="button"
-                    accessibilityLabel={trigger.label}
-                  />
-                </MenuPickerMenu>
-              ))}
+              {webTriggers.map((trigger) => {
+                const event = trigger.key === "spaceEvents" ? trigger.event : undefined;
+                const detail = event
+                  ? [
+                      sources?.find((bot) => bot.id === event.botId)?.name,
+                      event.topic,
+                      ...Object.entries(event.where ?? {}).map(
+                        ([field, values]) => `${field} = ${values.join(", ")}`,
+                      ),
+                    ]
+                      .filter(Boolean)
+                      .join(" ")
+                  : undefined;
+                const label = detail ? `${trigger.label} ${detail}` : trigger.label;
+                return (
+                  <MenuPickerMenu
+                    key={event ? `${event.botId} ${event.topic}` : trigger.key}
+                    label={label}
+                    value=""
+                    choices={[
+                      {
+                        key: "remove",
+                        label: t`Remove ${ph({ name: label })}`,
+                        destructive: true,
+                      },
+                    ]}
+                    onChange={() => removeWebTrigger(trigger)}
+                  >
+                    <SettingsRow
+                      title={trigger.label}
+                      detail={detail}
+                      accessible
+                      accessibilityRole="button"
+                      accessibilityLabel={label}
+                    />
+                  </MenuPickerMenu>
+                );
+              })}
             </SettingsGroup>
           ) : null}
           {repeats ? (
@@ -654,6 +710,16 @@ function RoutineEditor({
           onChange={(emailSenders) => update({ emailSenders })}
           onRemove={() => update({ emailSenders: null })}
         />
+      ) : null}
+      {!(draft.useComputer ?? base?.useComputer) ? (
+        <SettingsGroup>
+          <SettingsSwitch
+            key="remember-items"
+            label={t`Remember reported and skipped items`}
+            value={Boolean(draft.rememberItems)}
+            onChange={(rememberItems) => update({ rememberItems })}
+          />
+        </SettingsGroup>
       ) : null}
       {/* Only the owner, with a computer paired, sees it; a watch's runs never get the computer. */}
       {base?.useComputer !== undefined &&

@@ -34,9 +34,12 @@ function nodeFetchUsesEnvProxy(): boolean {
 
 /** Sends where Node's own fetch would, with the per-address connect wait above. */
 export function createNodeFetchDispatcher(
-  responseTimeouts?: Pick<Agent.Options, "headersTimeout" | "bodyTimeout">,
+  responseTimeouts?: Pick<Agent.Options, "headersTimeout" | "bodyTimeout" | "allowH2">,
 ): Dispatcher {
   const options = {
+    // undici 8 enables HTTP/2 by default (`allowH2: true`); long-lived pooled SSE model streams
+    // fail with ERR_HTTP2_INVALID_SESSION when an upstream gateway closes an idle H2 session.
+    allowH2: false,
     ...responseTimeouts,
     connect: { autoSelectFamilyAttemptTimeout: ADDRESS_ATTEMPT_TIMEOUT_MS },
   };
@@ -74,7 +77,7 @@ export function createCheckedProxyDispatcher(
   resolve: ResolveHostname,
   validate: (addresses: ResolvedAddress[], hostname: string) => void,
   connectTimeout?: number,
-  responseTimeouts?: Pick<Agent.Options, "headersTimeout" | "bodyTimeout">,
+  responseTimeouts?: Pick<Agent.Options, "headersTimeout" | "bodyTimeout" | "allowH2">,
   pooled?: PooledProxyOptions,
 ): Dispatcher {
   const {

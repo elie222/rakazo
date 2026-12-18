@@ -136,6 +136,7 @@ async function readSnapshot(
     previous,
     { ...next, ...group, spaceId: next.spaceId ?? space ?? previous?.spaceId },
     true,
+    thread.newerCursor,
   );
   if (thread.snapshot !== previous) thread.snapshotResponse = request;
   thread.stale = false;
@@ -249,10 +250,25 @@ export const threadSources: Pick<
 > = {
   // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
   // patch the cached snapshot in place.
-  thread: async ([kind, id, utcOffset, botName, showToolActivity, revealedToolMessage], store) => {
+  thread: async (
+    [kind, id, utcOffset, botName, showToolActivity, revealedToolMessage, rosterSpace, roster],
+    store,
+  ) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
-    return threadView(thread, utcOffset, viewer(), botName, showToolActivity, revealedToolMessage);
+    const memberLooks =
+      rosterSpace === thread.snapshot?.spaceId
+        ? new Map(roster.map((bot) => [bot.id, bot]))
+        : undefined;
+    return threadView(
+      thread,
+      utcOffset,
+      viewer(),
+      botName,
+      showToolActivity,
+      revealedToolMessage,
+      memberLooks,
+    );
   },
 
   replyTarget: ([kind, id, messageId, botName]) => ({

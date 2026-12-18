@@ -66,6 +66,7 @@ export function useThreadSend({
   showLatest,
   markCaughtUp,
   openBotChat,
+  shownThreadIdRef,
 }: {
   botId?: string;
   groupId?: string;
@@ -84,12 +85,19 @@ export function useThreadSend({
   /** Clears the "New" divider: the user has caught up. */
   markCaughtUp: () => void;
   openBotChat: (target: MobileBot, ring: boolean) => void;
+  /** The bot's chat on screen before its snapshot loads. */
+  shownThreadIdRef: RefObject<string | undefined>;
 }) {
   const { t } = useLingui();
   const router = useRouter();
   const navigation = useNavigation();
-  const { pendingAttachments, setPendingAttachments, setAttachmentNotice, importingShare } =
-    attachments;
+  const {
+    attachmentKey,
+    pendingAttachments,
+    setPendingAttachments,
+    setAttachmentNotice,
+    importingShare,
+  } = attachments;
   const { setError } = feedback;
   const composerRef = useRef<ThreadComposerHandle>(null);
   const [replyTarget, setReplyTarget] = useState<MobileMessage | null>(null);
@@ -98,15 +106,16 @@ export function useThreadSend({
   const replyPage = useRef<{ id: string; title: string } | null>(null);
   const preparingSend = useRef(false);
 
+  // attachmentKey tells a bot's shared and private chats apart, so a quote never crosses them.
   useEffect(() => {
-    setPendingAttachments((current) => attachmentsForThread(current, threadKey));
+    setPendingAttachments((current) => attachmentsForThread(current, attachmentKey));
     setReplyTarget(null);
     setReplyQuotes(NO_QUOTES);
     setQuoteTarget(null);
     replyPage.current = null;
     setAttachmentNotice(null);
     setError(null);
-  }, [threadKey]);
+  }, [threadKey, attachmentKey]);
 
   /** A reply tapped on one of this chat's pages lands in the composer unsent, about that page. */
   const receivePageReply = useCallback(() => {
@@ -130,14 +139,20 @@ export function useThreadSend({
     setReplyTarget(message);
     setReplyQuotes(NO_QUOTES);
   }
-  function addQuote(message: MobileMessage, text: string) {
+  function addQuote(message: MobileMessage, text: string, comment = "") {
     const quotes = replyTarget ? replyQuotes : NO_QUOTES;
-    if (quotes.some((quote) => quote.message.id === message.id && quote.text === text)) return;
+    const existing = quotes.findIndex(
+      (quote) => quote.message.id === message.id && quote.text === text,
+    );
+    if (existing !== -1) {
+      setQuoteComment(existing, comment);
+      return;
+    }
     if (quotes.length >= MAX_REPLY_QUOTES) {
       setError(t`A reply can quote up to ${MAX_REPLY_QUOTES} passages.`);
       return;
     }
-    armQuotes([...quotes, { message, text }]);
+    armQuotes([...quotes, { message, text, comment: comment || undefined }]);
   }
   function removeQuote(index: number) {
     armQuotes(replyQuotes.filter((_, place) => place !== index));
@@ -190,7 +205,17 @@ export function useThreadSend({
     const originThreadKey = initialGroupTarget ?? initialBotTarget;
     const submitted = composerRef.current?.snapshot();
     if (!submitted) return;
-    const attachments = attachmentsForThread(pendingAttachments, originThreadKey);
+    // The chat on screen when the person pressed send; a switch between shared and private
+    // chats while the send is prepared stops it rather than sending into the other chat.
+    const shownThreadId = () =>
+      initialBotTarget && history.snapRef.current?.botId === initialBotTarget
+        ? history.snapRef.current.threadId
+        : initialBotTarget
+          ? shownThreadIdRef.current
+          : undefined;
+    const initialThreadId = shownThreadId();
+    // The chat the attachments were picked for, never another chat of the same bot.
+    const attachments = attachmentsForThread(pendingAttachments, attachmentKey);
     const plan = resolveComposerSendPlan({
       text: submitted.promptText,
       mentions: submitted.mentions,
@@ -218,6 +243,7 @@ export function useThreadSend({
     }
     if (
       !isCurrentTarget(initialBotTarget, initialGroupTarget) ||
+      shownThreadId() !== initialThreadId ||
       JSON.stringify(submitted) !== JSON.stringify(composerRef.current?.snapshot())
     )
       return;
@@ -276,6 +302,7 @@ export function useThreadSend({
         replyTargetId: pageCard?.id ?? (sentQuotes.length ? undefined : replyTarget?.id),
         ...(sentQuotes.length ? { replyQuotes: sentQuotes } : {}),
         fromPage: pageCard ? true : undefined,
+        expectedThreadId: botTarget ? initialThreadId : undefined,
       });
     } catch (error) {
       Alert.alert(t`Failed to send message`, errorText(error));

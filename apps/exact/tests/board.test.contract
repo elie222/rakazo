@@ -46,6 +46,40 @@ test "Board opens from Account settings, shows every column on a window, and swi
   expect tree has "ticket-screen"
   expect text "ticket-ref" == "RAK-1"
 
+test "Reopening a Mac chat reads the draft edited in the other window" on macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "First draft."
+  clock data
+  tap "open-settings"
+  session settings
+  clock data
+  clock settle
+  tap "account-board"
+  clock data
+  tap "board-card-k1"
+  clock data
+  tap "ticket-chat"
+  clock data
+  clock settle
+  expect text "composer" == "First draft."
+  type "home" "/chat/bot/b2"
+  clock data
+  session main
+  type "composer" "Edited in the main window."
+  clock data
+  expect sent keepDraft.2 == "Edited in the main window."
+  session settings
+  type "home" "/chat/bot/b1"
+  clock data
+  clock settle
+  expect text "composer" == "Edited in the main window."
+
 test "Account settings leave out the board until Labs turns it on" on web
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "labs": []}}
   type "server" "rakazo.test"

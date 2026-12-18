@@ -11,6 +11,8 @@ export const ConnectionSchema = z.object({
   createdAt: z.string(),
   organization: z.boolean().optional(),
   manageable: z.boolean().optional(),
+  /** Also a chat app people can use on this deployment, even when its catalog is unavailable. */
+  chatApp: z.boolean().optional(),
 });
 export type Connection = z.infer<typeof ConnectionSchema>;
 

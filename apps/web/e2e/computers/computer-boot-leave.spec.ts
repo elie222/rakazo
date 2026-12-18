@@ -48,7 +48,7 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   const preview = page.getByTestId("computer-preview");
   await expect(preview).toContainText("Computer failed to boot");
   await expect(page.getByText("error", { exact: true })).toHaveCount(0);
-  await preview.getByRole("button", { name: "Retry screen" }).click();
+  await preview.getByRole("button", { name: "Restart computer" }).click();
   await expect(preview).toContainText("Booting live desktop…");
   await preview.hover();
   await preview.getByTestId("computer-preview-open").click();
@@ -170,7 +170,7 @@ test("opening a computer the server reports as booting does not start a second b
   await page.unrouteAll({ behavior: "wait" });
 });
 
-test("Retry screen clears a failed takeover on a running computer", async ({ page }) => {
+test("Reconnect clears a failed takeover on a running computer", async ({ page }) => {
   await signup(page, `boot-takeover-${Date.now()}@rakazo.test`, "password12", "Boot Takeover");
   await completeOnboarding(page);
   const botId = activeBotId(page);
@@ -209,7 +209,7 @@ test("Retry screen clears a failed takeover on a running computer", async ({ pag
   await expect(alert).toContainText("Takeover failed");
   await expect(screen).toHaveCount(0);
 
-  await alert.getByRole("button", { name: "Retry screen" }).click();
+  await alert.getByRole("button", { name: "Reconnect" }).click();
   await expect(screen).toHaveAttribute("src", screenUrl);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });

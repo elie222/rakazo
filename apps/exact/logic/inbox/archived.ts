@@ -31,7 +31,7 @@ export const archivedSources: Pick<Sources, "archivedChats" | "restoreChat"> = {
           id: bot.id,
           kind: "bot",
           name: bot.name,
-          avatar: botAvatar(bot.id, bot.color),
+          avatar: botAvatar(bot.id, bot.color, bot.avatarSet),
           bubble: "",
           initial: initial(bot.name),
           at: Date.parse(bot.updatedAt),

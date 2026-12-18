@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import type { KeyProvider, KeyWrapContext, WrappedDataKey } from "@rakazo/adapter-kit";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
@@ -125,6 +126,7 @@ export class LocalKeyProvider implements KeyProvider {
 export function withLocalMasterKeys(external: KeyProvider, local: LocalKeyProvider): KeyProvider {
   const owner = (masterKeyId: string) => (local.has(masterKeyId) ? local : external);
   return {
+    wrapTimeoutMs: external.wrapTimeoutMs,
     describe: () => external.describe(),
     activeKeyId: () => external.activeKeyId(),
     wrap: (dataKey, context) => external.wrap(dataKey, context),
@@ -133,10 +135,11 @@ export function withLocalMasterKeys(external: KeyProvider, local: LocalKeyProvid
 }
 
 /** Defers reading master keys until content is first encrypted or decrypted. */
-export function lazyKeyProvider(create: () => KeyProvider): KeyProvider {
+export function lazyKeyProvider(create: () => KeyProvider, wrapTimeoutMs?: number): KeyProvider {
   let provider: KeyProvider | undefined;
   const get = () => (provider ??= create());
   return {
+    wrapTimeoutMs,
     describe: () => get().describe(),
     activeKeyId: () => get().activeKeyId(),
     wrap: (dataKey, context) => get().wrap(dataKey, context),
@@ -152,6 +155,11 @@ export interface SpaceKeyRecord {
   wrappedKey: string;
 }
 
+// Provider thread ids are not Rakazo threads. Receipts can also outlive their identity.
+export const OUTBOUND_KEY_SCOPE = "system:messaging_outbound";
+export const OUTBOUND_OWNER_COLUMNS = ["idempotencyKey", "kind", "identityId", "threadId"] as const;
+export const OUTBOUND_OWNER_SQL = `array_to_json(ARRAY[${OUTBOUND_OWNER_COLUMNS.map((column) => `"${column}"`).join(", ")}])::text`;
+
 /** Tables whose rows the ring can resolve to a space and an owner. */
 export type SpaceSource =
   | "threads"
@@ -159,11 +167,20 @@ export type SpaceSource =
   | "events"
   | "memory_documents"
   | "memory_revisions"
+  | "member_memory_documents"
+  | "member_memory_revisions"
+  | "memory_suggestions"
   | "bot_email_messages"
   | "meeting_sessions"
+  | "phone_calls"
   | "native_calendar_requests"
+  | "routine_items"
   | "page_reader_states"
-  | "tasks";
+  | "collection_records"
+  | "messaging_outbound"
+  | "tasks"
+  | "external_conversations"
+  | "external_messages";
 
 export interface SpaceKeyStore {
   forSpace(spaceId: string): Promise<SpaceKeyRecord[]>;
@@ -192,11 +209,20 @@ export const ROW_OWNER: Record<SpaceSource, string> = {
   events: "threadId",
   memory_documents: "userId",
   memory_revisions: "documentId",
+  member_memory_documents: "botId",
+  member_memory_revisions: "documentId",
+  memory_suggestions: "botId",
   bot_email_messages: "botId",
   meeting_sessions: "userId",
+  phone_calls: "userId",
   native_calendar_requests: "userId",
+  routine_items: "routineId",
   page_reader_states: "userId",
+  collection_records: "collectionId",
+  messaging_outbound: "idempotencyKey",
   tasks: "threadId",
+  external_conversations: "botId",
+  external_messages: "externalConversationId",
 };
 
 export interface Queryable {
@@ -218,11 +244,20 @@ const ROW_CONTEXT: Record<SpaceSource, string> = {
   memory_documents: `SELECT "spaceId", "userId" AS owner FROM memory_documents WHERE id = $1`,
   messages: `SELECT t."spaceId", m."threadId" AS owner FROM messages m JOIN threads t ON t.id = m."threadId" WHERE m.id = $1`,
   memory_revisions: `SELECT d."spaceId", r."documentId" AS owner FROM memory_revisions r JOIN memory_documents d ON d.id = r."documentId" WHERE r.id = $1`,
+  member_memory_documents: `SELECT "spaceId", "botId" AS owner FROM member_memory_documents WHERE id = $1`,
+  member_memory_revisions: `SELECT d."spaceId", r."documentId" AS owner FROM member_memory_revisions r JOIN member_memory_documents d ON d.id = r."documentId" WHERE r.id = $1`,
+  memory_suggestions: `SELECT "spaceId", "botId" AS owner FROM memory_suggestions WHERE id = $1`,
   native_calendar_requests: `SELECT "spaceId", "userId" AS owner FROM native_calendar_requests WHERE id = $1`,
+  routine_items: `SELECT "spaceId", "routineId" AS owner FROM routine_items WHERE id = $1`,
   meeting_sessions: `SELECT "spaceId", "userId" AS owner FROM meeting_sessions WHERE id = $1`,
+  phone_calls: `SELECT "spaceId", "userId" AS owner FROM phone_calls WHERE id = $1`,
   bot_email_messages: `SELECT "spaceId", "botId" AS owner FROM bot_email_messages WHERE id = $1`,
   page_reader_states: `SELECT "spaceId", "userId" AS owner FROM page_reader_states WHERE id = $1`,
+  collection_records: `SELECT "spaceId", "collectionId" AS owner FROM collection_records WHERE id = $1`,
+  messaging_outbound: `SELECT '${OUTBOUND_KEY_SCOPE}' AS "spaceId", ${OUTBOUND_OWNER_SQL} AS owner FROM messaging_outbound WHERE id = $1`,
   tasks: `SELECT "spaceId", "threadId" AS owner FROM tasks WHERE id = $1`,
+  external_conversations: `SELECT "spaceId", "botId" AS owner FROM external_conversations WHERE id = $1`,
+  external_messages: `SELECT c."spaceId", m."externalConversationId" AS owner FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId" WHERE m.id = $1`,
 };
 
 /**
@@ -342,6 +377,7 @@ export interface ContentKeyRingOptions {
  * deleted space's key leaves process memory within the TTL.
  */
 export class ContentKeyRing {
+  private readonly initialKey = new AsyncLocalStorage<DataKey>();
   private readonly keys: TtlCache<DataKey>;
   private readonly versions: TtlCache<DataKey[]>;
   private readonly rows = new TtlCache<RowContext>(60 * 60_000, 50_000);
@@ -416,6 +452,8 @@ export class ContentKeyRing {
    * storing a key afterwards.
    */
   async current(spaceId: string, signal?: AbortSignal): Promise<DataKey> {
+    const initial = this.initialKey.getStore();
+    if (initial?.spaceId === spaceId) return initial;
     const existing = (await this.all(spaceId)).at(-1);
     return existing ?? this.create(spaceId, 1, signal);
   }
@@ -427,12 +465,31 @@ export class ContentKeyRing {
     return this.create(spaceId, (latest?.version ?? 0) + 1, signal);
   }
 
+  private async generate(spaceId: string, version: number) {
+    const key = randomBytes(32);
+    const wrapped = await this.provider.wrap(key, { spaceId, version });
+    const context = { id: createRowId(), spaceId, version };
+    return { record: { ...context, ...wrapped }, dataKey: { ...context, key } };
+  }
+
+  // A new Space can still roll back. Insert its initial key through the same transaction
+  // and expose it only to the seed write, without caching an uncommitted key.
+  async withInitialKey<T>(
+    spaceId: string,
+    insert: (record: SpaceKeyRecord) => Promise<{ count: number }>,
+    write: () => Promise<T>,
+  ): Promise<T> {
+    const { record, dataKey } = await this.generate(spaceId, 1);
+    // Non-transactional provisioning can race another writer. Use the winning key.
+    if (!(await insert(record)).count) return write();
+    return this.initialKey.run(dataKey, async () => write());
+  }
+
   private create(spaceId: string, version: number, signal?: AbortSignal): Promise<DataKey> {
     return this.once(`create:${spaceId}:${version}`, async () => {
-      const dataKey = randomBytes(32);
-      const wrapped = await this.provider.wrap(dataKey, { spaceId, version });
+      const { record } = await this.generate(spaceId, version);
       signal?.throwIfAborted();
-      const stored = await this.store.insert({ id: createRowId(), spaceId, version, ...wrapped });
+      const stored = await this.store.insert(record);
       this.versions.deleteWhere((_, key) => key === spaceId);
       const key = await this.unwrap(stored);
       await this.all(spaceId);

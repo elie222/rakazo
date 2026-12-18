@@ -2,7 +2,14 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { deferred } from "../primitives/async.test-support.js";
 import type { CallThread } from "./call-session.js";
-import { callTurn, createCallSendTracker, pendingCallSecretAsk } from "./call-session.js";
+import {
+  CALL_FAREWELL_TIMEOUT_MS,
+  CALL_HANG_UP_WAIT_MS,
+  callTurn,
+  createCallEnding,
+  createCallSendTracker,
+  pendingCallSecretAsk,
+} from "./call-session.js";
 
 describe("call send tracker", () => {
   it("closes at once when nothing is in flight", () => {
@@ -44,6 +51,35 @@ describe("call send tracker", () => {
     const close = vi.fn(() => Promise.reject(new Error("gone")));
     await expect(sends.closeAfterSends("call-1", close)).resolves.toBeUndefined();
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for pending closes, at most the hang-up window", async () => {
+    vi.useFakeTimers();
+    try {
+      const sends = createCallSendTracker();
+      const landed = deferred();
+      const stuck = deferred();
+      sends.closeAfterSends("call-1", () => landed.promise);
+      let settled = false;
+      void sends.closesSettled().then(() => {
+        settled = true;
+      });
+      landed.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+
+      sends.closeAfterSends("call-2", () => stuck.promise);
+      settled = false;
+      void sends.closesSettled().then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(CALL_HANG_UP_WAIT_MS - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -123,5 +159,25 @@ describe("call turn", () => {
     expect(
       callTurn({ ...thread, messages: [{ ...thread.messages[1]!, runId: "run-0" }] }, "yes"),
     ).toEqual({ kind: "send" });
+  });
+});
+
+describe("call ending state machine", () => {
+  it("disarms the farewell fallback timer on switching and never arms it while switching", () => {
+    vi.useFakeTimers();
+    try {
+      const hangUp = vi.fn();
+      const ending = createCallEnding(hangUp);
+      ending.callerSaidGoodbye(true);
+      ending.switching();
+      vi.advanceTimersByTime(CALL_FAREWELL_TIMEOUT_MS);
+      expect(hangUp).not.toHaveBeenCalled();
+
+      ending.callerSaidGoodbye(true);
+      vi.advanceTimersByTime(CALL_FAREWELL_TIMEOUT_MS);
+      expect(hangUp).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

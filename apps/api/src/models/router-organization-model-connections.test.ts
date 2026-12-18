@@ -21,10 +21,15 @@ function setup(role = "owner") {
   });
   const member = { findFirst: vi.fn().mockResolvedValue(role === "guest" ? null : { role }) };
   const deleteMany = vi.fn().mockResolvedValue({ count: 0 });
+  const updateMany = vi.fn().mockResolvedValue({ count: 0 });
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([]),
-    space: { findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-one" }) },
+    space: {
+      findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: false } }),
+      findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-one" }),
+    },
     member,
+    spaceMember: { updateMany },
     organizationModelConnection: { create, deleteMany },
   };
   const modelConnectionFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
@@ -45,10 +50,19 @@ function setup(role = "owner") {
       }),
       { prefix: "/rpc", context: { actor: owner } },
     );
-  return { request, create, deleteMany, member, lock: tx.$queryRaw, secrets, modelConnectionFetch };
+  return {
+    request,
+    create,
+    deleteMany,
+    updateMany,
+    member,
+    lock: tx.$queryRaw,
+    secrets,
+    modelConnectionFetch,
+  };
 }
 
-it("seals an organization's model key and returns only its connection metadata", async () => {
+it("seals an organization key and returns only metadata when personal models are disabled", async () => {
   const { request, create, secrets } = setup("admin");
   const response = await request("create", input);
   expect(response.status).toBe(200);
@@ -93,4 +107,22 @@ it("rechecks management permission before saving a verified key", async () => {
 
   expect((await request("create", input)).status).toBe(403);
   expect(create).not.toHaveBeenCalled();
+});
+
+it("leaves a newer shared model selected when the member tries to clear an older one", async () => {
+  const { request, updateMany } = setup();
+  const response = await request("select", { id: null, expectedId: "old-connection" });
+  expect(response.status).toBe(409);
+  expect(updateMany).toHaveBeenCalledWith({
+    where: {
+      spaceId: owner.spaceId,
+      userId: owner.userId,
+      organizationModelConnectionId: "old-connection",
+    },
+    data: {
+      organizationModelConnectionId: null,
+      organizationModelProvider: null,
+      organizationModelId: null,
+    },
+  });
 });

@@ -1,5 +1,10 @@
-import { ConnectionSetupError, MODEL_KEY_FORMAT_ERROR } from "@rakazo/contracts";
+import {
+  ConnectionSetupError,
+  DEFAULT_MODEL_CONTEXT_WINDOW,
+  MODEL_KEY_FORMAT_ERROR,
+} from "@rakazo/contracts";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { modelSettingsRequest } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COMPATIBLE_ENDPOINT_PRESETS } from "../../../models/endpoints/openai-compatible-url.js";
@@ -126,6 +131,24 @@ describe("catalog provider authentication", () => {
     ).rejects.toThrow("API key was rejected by the provider.");
   });
 
+  it("rejects on Google's 401 when the error details stall", async () => {
+    vi.useFakeTimers();
+    try {
+      const cancel = vi.fn();
+      const response = new Response(new ReadableStream({ cancel }), { status: 401 });
+      const check = verifyCatalogProviderApiKey(
+        { provider: "google", apiKey: "AQ.fixture-key" },
+        async () => response,
+      );
+      const rejected = expect(check).rejects.toThrow("API key was rejected by the provider.");
+      await vi.advanceTimersByTimeAsync(1_000);
+      await rejected;
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     "invalid JSON",
     JSON.stringify({ error: { details: [{ reason: "OTHER_REASON" }] } }),
@@ -139,33 +162,36 @@ describe("catalog provider authentication", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("finishes a Google check safely when cancellation interrupts a partial error body", async () => {
-    const controller = new AbortController();
-    const bodyStarted = deferred();
-    const result = verifyCatalogProviderApiKey(
-      { provider: "google", apiKey: "fixture-key" },
-      async (_url, init) =>
-        new Response(
-          new ReadableStream({
-            start(body) {
-              body.enqueue(new TextEncoder().encode('{"error":'));
-              init?.signal?.addEventListener(
-                "abort",
-                () => body.error(new Error("private fixture-key details")),
-                { once: true },
-              );
-              bodyStarted.resolve();
-            },
-          }),
-          { status: 400 },
-        ),
-      controller.signal,
-    );
-    const assertion = expect(result).rejects.toThrow("Could not verify the API key. Try again.");
-    await bodyStarted.promise;
-    controller.abort();
-    await assertion;
-  });
+  it.each([400, 401])(
+    "reports cancellation while reading a partial Google %i body",
+    async (status) => {
+      const controller = new AbortController();
+      const bodyStarted = deferred();
+      const result = verifyCatalogProviderApiKey(
+        { provider: "google", apiKey: "fixture-key" },
+        async (_url, init) =>
+          new Response(
+            new ReadableStream({
+              start(body) {
+                body.enqueue(new TextEncoder().encode('{"error":'));
+                init?.signal?.addEventListener(
+                  "abort",
+                  () => body.error(new Error("private fixture-key details")),
+                  { once: true },
+                );
+                bodyStarted.resolve();
+              },
+            }),
+            { status },
+          ),
+        controller.signal,
+      );
+      const assertion = expect(result).rejects.toThrow("Could not verify the API key. Try again.");
+      await bodyStarted.promise;
+      controller.abort();
+      await assertion;
+    },
+  );
 
   it("cancels an oversized Google error without waiting for the stream to finish", async () => {
     const cancel = vi.fn();
@@ -243,7 +269,7 @@ describe("Pi model catalog", () => {
         .map(({ provider, id }) => ({ provider, id })),
     ).toEqual(
       expect.arrayContaining([
-        { provider: "openai-codex", id: "gpt-6.1-sol" },
+        { provider: "openai-codex", id: "gpt-6.2-sol" },
         { provider: "openai", id: "gpt-6-luna" },
         { provider: "openrouter", id: "anthropic/claude-haiku-5.5" },
         { provider: "anthropic", id: "claude-haiku-5-5" },
@@ -480,11 +506,44 @@ describe("Pi model catalog", () => {
     vi.resetModules();
 
     const { listPiCatalog: listConfiguredCatalog } = await import("./pi-models.js");
-    expect(listConfiguredCatalog()[0]).toMatchObject({
+    const entry = listConfiguredCatalog()[0];
+    expect(entry).toMatchObject({
       provider: "openrouter",
       id: "rakazo-test/unknown-future-model",
       label: "rakazo-test/unknown-future-model",
+      contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
+      live: true,
     });
+    expect(entry?.maxTokens).toBeUndefined();
+    expect(entry?.catalogProbe).toBeUndefined();
+    // Leaving maxTokens unset lets a configured preset save a smaller context-only limit
+    // while still rejecting explicit output limits that fill the window.
+    expect(
+      modelSettingsRequest({
+        fields: {
+          contextWindow: "16384",
+          maxTokens: "",
+          images: false,
+          maxImagesPerPrompt: "",
+          thinkingLevel: "medium",
+        },
+        provider: "openrouter",
+        entry,
+      }),
+    ).toMatchObject({ status: "ready", settings: { contextWindow: 16_384 } });
+    expect(
+      modelSettingsRequest({
+        fields: {
+          contextWindow: "16384",
+          maxTokens: "16384",
+          images: false,
+          maxImagesPerPrompt: "",
+          thinkingLevel: "medium",
+        },
+        provider: "openrouter",
+        entry,
+      }),
+    ).toEqual({ status: "invalid", field: "outputRoom" });
   });
 
   it("normalizes a PI_DEFAULT_MODEL id that ends in -latest", async () => {
@@ -522,6 +581,20 @@ describe("Pi model catalog", () => {
     expect(label("claude-haiku-4-5")).toBe("Claude Haiku 4.5 (auto-updates)");
     expect(label("claude-haiku-4-5-20251001")).toBe("Claude Haiku 4.5");
   });
+
+  it("drops stale snapshot dates from undated rolling ids while keeping pinned and sibling dates", () => {
+    const catalog = listPiCatalog();
+    const label = (provider: string, id: string) =>
+      catalog.find((entry) => entry.provider === provider && entry.id === id)?.label;
+    expect(label("opencode-go", "deepseek-v4.1-flash")).toBe("DeepSeek V4.1 Flash");
+    expect(label("opencode", "deepseek-v4.1-flash")).toBe("DeepSeek V4.1 Flash");
+    expect(label("openrouter", "deepseek/deepseek-v4.1-flash-1017")).toBe(
+      "DeepSeek: DeepSeek V4.1 Flash 1017",
+    );
+    expect(label("openrouter", "deepseek/deepseek-v4-flash")).toBe(
+      "DeepSeek: DeepSeek V4 Flash 0423",
+    );
+  });
 });
 
 describe("catalogModelLabel", () => {
@@ -532,6 +605,10 @@ describe("catalogModelLabel", () => {
     "mistral-medium-2508",
     "mistral-small",
     "mistral-small-260401",
+    "deepseek-v4-pro",
+    "deepseek-v4.1-flash",
+    "deepseek/deepseek-v4-flash",
+    "deepseek/deepseek-v4-flash-0731",
     "foo",
     "foo-preview",
   ];
@@ -548,10 +625,25 @@ describe("catalogModelLabel", () => {
     // Pinned: `-preview` is its own model and a dated id is already a snapshot, so promise nothing.
     ["foo", "Foo Latest", "Foo"],
     ["claude-opus-4-5-20251101", "Claude Opus 4.5 (latest)", "Claude Opus 4.5"],
-    // Untouched: no marker, no name, or nothing left once the marker goes.
+    // Rolling undated id with no dated sibling: strip trailing snapshot date from bundled name.
+    ["deepseek-v4.1-flash", "DeepSeek V4.1 Flash 1017", "DeepSeek V4.1 Flash"],
+    // Pinned snapshot ids and undated ids beside a dated sibling keep their trailing snapshot date.
+    ["deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash 1017", "DeepSeek V4.1 Flash 1017"],
+    [
+      "qwen.qwen3-235b-a22b-2507-v1:0",
+      "Qwen3 235B-A22B Instruct 2507",
+      "Qwen3 235B-A22B Instruct 2507",
+    ],
+    [
+      "deepseek/deepseek-v4-flash",
+      "DeepSeek: DeepSeek V4 Flash 0423",
+      "DeepSeek: DeepSeek V4 Flash 0423",
+    ],
+    // Untouched: no marker, no name, bare date, or nothing left once the marker goes.
     ["claude-opus-5", "Claude Opus 5", "Claude Opus 5"],
     ["some-model", undefined, "some-model"],
     ["latest", "latest", "latest"],
+    ["1017", "1017", "1017"],
     ["foo-latest", "Foo ( - latest )", "Foo (auto-updates)"],
     ["foo-latest", "latest Foo latest", "latest Foo (auto-updates)"],
   ])("labels %s / %s as %s", (id, name, expected) => {
@@ -561,6 +653,12 @@ describe("catalogModelLabel", () => {
   it("stays fast on a long run of spacing", () => {
     expectLinearTime(() =>
       catalogModelLabel("foo", `a${"\t".repeat(200_000)}latest)${"\t".repeat(200_000)}x`),
+    );
+    expectLinearTime(() =>
+      catalogModelLabel(
+        "deepseek-v4.1-flash",
+        `a${"\t".repeat(200_000)}1017${"\t".repeat(200_000)}`,
+      ),
     );
   });
 });

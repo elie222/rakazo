@@ -74,7 +74,6 @@ export type ThreadComposerHandle = {
 };
 
 const DRAFT_SAVE_DELAY_MS = 500;
-const MENTION_PICKER_MAX_ROWS = 5;
 
 function samePickerQuery(first: ComposerMentionQuery | null, second: ComposerMentionQuery | null) {
   return (
@@ -144,7 +143,8 @@ export function ThreadComposer({
   const inputRef = useRef<TextInputInstance>(null);
   const [saved] = useState(() => readComposerDraft(draftScope));
   const [draft, setDraft] = useState(saved.text);
-  const [emptyRowHeight, setEmptyRowHeight] = useState<number>();
+  const [emptyRow, setEmptyRow] = useState<{ scale: number; height: number }>();
+  const emptyRowHeight = emptyRow?.scale === textScale ? emptyRow.height : undefined;
   // Text past one line moves the model, dictation and send to a row under it until the box empties.
   const [wrapped, setWrapped] = useState(false);
   const draftRef = useRef(saved.text);
@@ -167,7 +167,7 @@ export function ThreadComposer({
     bindingsRef.current = next;
     setMentionBindings(next);
   }
-  const [selectedSkill, setSelectedSkill] = useState<AgentSkillCatalogEntry | null>(null);
+  const [selectedSkills, setSelectedSkills] = useState<AgentSkillCatalogEntry[]>([]);
   // Dictated words follow the text that was there when the mic opened. Once someone edits the
   // box meanwhile, later words are dropped instead of overwriting the edit.
   const dictatedBase = useRef<string | null>(null);
@@ -184,6 +184,7 @@ export function ThreadComposer({
     dictated.current = next;
     draftRef.current = next;
     setDraft(next);
+    if (!next) setWrapped(false);
     const end = next.length;
     pendingNativeEdit.current = null;
     nativeSelection.current = { start: end, end };
@@ -242,9 +243,9 @@ export function ThreadComposer({
   }, []);
   useImperativeHandle(ref, () => ({
     snapshot: () => ({
-      promptText: serializeComposerPrompt(draft, selectedSkill),
-      mentions: composerMentionsForPrompt(draft, selectedSkill, mentionBindings),
-      skill: selectedSkill,
+      promptText: serializeComposerPrompt(draft, selectedSkills),
+      mentions: composerMentionsForPrompt(draft, selectedSkills, mentionBindings),
+      skills: selectedSkills,
       replyTargetId,
       replyQuotes,
       attachmentIds,
@@ -262,7 +263,7 @@ export function ThreadComposer({
       setSelection({ start: 0, end: 0 });
       setMentionQuery(null);
       setSlashQuery(null);
-      setSelectedSkill(null);
+      setSelectedSkills([]);
       updateBindings([]);
       selectMention(null);
       selectionHistory.current = [];
@@ -294,10 +295,7 @@ export function ThreadComposer({
   }));
   const mentionOptions = useMemo(() => {
     if (mentionQuery === null || composerMentionTargets.length === 0) return [];
-    return filterComposerMentionTargets(composerMentionTargets, mentionQuery.query).slice(
-      0,
-      MENTION_PICKER_MAX_ROWS,
-    );
+    return filterComposerMentionTargets(composerMentionTargets, mentionQuery.query);
   }, [composerMentionTargets, mentionQuery]);
   function slashActionLabel(id: SlashActionId) {
     switch (id) {
@@ -311,7 +309,12 @@ export function ThreadComposer({
   }
   const { skills: slashSkillOptions, actions: slashActionOptions } =
     slashQuery !== null && mentionQuery === null
-      ? composerSlashOptions(slashQuery, agentSkills, (action) => slashActionLabel(action.id))
+      ? composerSlashOptions(
+          slashQuery,
+          agentSkills,
+          (action) => slashActionLabel(action.id),
+          selectedSkills,
+        )
       : { skills: [], actions: [] };
   const pickerScroll = useRef<ScrollViewInstance>(null);
   const pickerRowOffsets = useRef<number[]>([]);
@@ -321,10 +324,7 @@ export function ThreadComposer({
     pickerIndex === null ? null : clampMentionHighlightIndex(pickerIndex, optionCount);
 
   function updatePickerQueries(value: string, start: number, end = start) {
-    // One skill per message: a chosen skill keeps the slash menu closed.
-    const nextSlash = selectedSkill
-      ? null
-      : composerSlashQuery(value, start, end, bindingsRef.current);
+    const nextSlash = composerSlashQuery(value, start, end, bindingsRef.current);
     // A mention selected by a backspace is waiting to be deleted, not re-picked.
     const nextMention =
       selectedMentionRef.current !== null
@@ -427,6 +427,7 @@ export function ThreadComposer({
     const next = removeComposerSlashQuery(draftRef.current, slashQuery, bindingsRef.current);
     draftRef.current = next.text;
     setDraft(next.text);
+    if (!next.text) setWrapped(false);
     nativeSelection.current = { start: next.caret, end: next.caret };
     completedSelection.current = null;
     setSelection(nativeSelection.current);
@@ -439,7 +440,11 @@ export function ThreadComposer({
   }
 
   function insertSkill(skill: AgentSkillCatalogEntry) {
-    if (removeSlashQuery()) setSelectedSkill(skill);
+    if (removeSlashQuery()) setSelectedSkills((skills) => [...skills, skill]);
+  }
+
+  function removeSkill(skill: AgentSkillCatalogEntry) {
+    setSelectedSkills((skills) => skills.filter((selected) => selected.id !== skill.id));
   }
 
   function runSlashAction(action: SlashActionId) {
@@ -459,15 +464,17 @@ export function ThreadComposer({
   // One line of text with its padding, as measured while the box is empty. The pills and attach
   // button centre on it: the bar can grow past 44 (font scale, Android text metrics), and a fixed
   // bottom margin would leave them high.
-  const lineHeight = Math.max(44, emptyRowHeight ?? 22 + 22 * textScale);
+  const singleLineHeight = 22 * textScale;
+  const multiLineThreshold = singleLineHeight * 1.5;
+  const lineHeight = Math.max(44, emptyRowHeight ?? 22 + singleLineHeight);
   // While dictating, the recording controls take a row under the text.
-  const stacked = recording || (Boolean(model) && wrapped);
+  const stacked = recording || (Boolean(model) && Boolean(draft) && wrapped);
   // Lines the controls up with a single line of text; under the text they center on each other.
   const pillInset = stacked ? 0 : (lineHeight - composerPillStyle.height) / 2;
 
   const canSend =
     Boolean(draft.trim()) ||
-    selectedSkill !== null ||
+    selectedSkills.length > 0 ||
     attachmentIds.length > 0 ||
     replyQuotes.length > 0;
   useEffect(() => {
@@ -702,8 +709,9 @@ export function ThreadComposer({
               gap: 6,
             }}
           >
-            {selectedSkill ? (
+            {selectedSkills.map((selectedSkill) => (
               <View
+                key={selectedSkill.id}
                 testID="skill-chip"
                 style={{
                   flexDirection: "row",
@@ -732,17 +740,7 @@ export function ThreadComposer({
                   accessibilityRole="button"
                   accessibilityLabel={t`Remove skill ${ph({ name: selectedSkill.name })}`}
                   hitSlop={8}
-                  onPress={() => {
-                    setSelectedSkill(null);
-                    setSlashQuery(
-                      composerSlashQuery(
-                        draftRef.current,
-                        nativeSelection.current.start,
-                        nativeSelection.current.end,
-                        bindingsRef.current,
-                      ),
-                    );
-                  }}
+                  onPress={() => removeSkill(selectedSkill)}
                 >
                   <NativeSymbol
                     ios="xmark"
@@ -752,11 +750,16 @@ export function ThreadComposer({
                   />
                 </Pressable>
               </View>
-            ) : null}
+            ))}
             <Pressable
               accessible={false}
               onLayout={(event) => {
-                if (!draftRef.current) setEmptyRowHeight(event.nativeEvent.layout.height);
+                const measured = event.nativeEvent.layout.height;
+                // Only accept a true single-line measurement: right after reset() the native
+                // field can still report its previous multi-line height for one layout pass.
+                if (!draftRef.current && measured < 22 + multiLineThreshold) {
+                  setEmptyRow({ scale: textScale, height: measured });
+                }
               }}
               onPress={() => inputRef.current?.focus()}
               style={{
@@ -768,7 +771,7 @@ export function ThreadComposer({
                 paddingVertical: 11,
               }}
             >
-              {!draft && !selectedSkill ? (
+              {!draft && selectedSkills.length === 0 ? (
                 <Text
                   numberOfLines={1}
                   importantForAccessibility="no"
@@ -847,12 +850,9 @@ export function ThreadComposer({
                 }}
                 accessibilityLabel={composerPrompt}
                 onKeyPress={(event) => {
-                  if (
-                    event.nativeEvent.key === "Backspace" &&
-                    draft.length === 0 &&
-                    selectedSkill !== null
-                  ) {
-                    setSelectedSkill(null);
+                  const lastSkill = selectedSkills.at(-1);
+                  if (event.nativeEvent.key === "Backspace" && draft.length === 0 && lastSkill) {
+                    removeSkill(lastSkill);
                   }
                 }}
                 keyboardAppearance={colorScheme}
@@ -860,8 +860,10 @@ export function ThreadComposer({
                 onContentSizeChange={(event) => {
                   // The stacked layout gives the text more width, so it stays until the box
                   // empties; going back as soon as the text fits would flip between the two.
-                  if (event.nativeEvent.contentSize.height > 22 * textScale * 1.5) setWrapped(true);
-                  else if (!draftRef.current) setWrapped(false);
+                  if (!draftRef.current) setWrapped(false);
+                  else if (event.nativeEvent.contentSize.height > multiLineThreshold) {
+                    setWrapped(true);
+                  }
                 }}
                 multiline
                 scrollEnabled
@@ -873,8 +875,16 @@ export function ThreadComposer({
                   lineHeight: 22,
                   padding: 0,
                   // Native text and lineHeight scale with Dynamic Type; the viewport must too.
-                  minHeight: 22 * textScale,
-                  maxHeight: 110 * textScale,
+                  // Clamp to one line while empty: a cleared multiline Fabric TextInput can
+                  // otherwise keep its previous multi-line height until the next keystroke.
+                  // Before the first empty measurement, allow up to multiLineThreshold so taller
+                  // native single-line font metrics (Android) are measured without clipping.
+                  minHeight: singleLineHeight,
+                  maxHeight: draft
+                    ? 110 * textScale
+                    : emptyRowHeight !== undefined
+                      ? Math.max(singleLineHeight, emptyRowHeight - 22)
+                      : multiLineThreshold,
                   writingDirection: "auto",
                 }}
               >

@@ -17,6 +17,7 @@ import {
   Field,
   FieldError,
   FieldLabel,
+  FormActions,
   Input,
   Label,
   Switch,
@@ -193,6 +194,7 @@ export function ProviderSettingsForm({
   busy,
   advancedSettings,
   onSubmit,
+  onCancel,
 }: {
   fields: readonly ProviderSettingsField[];
   saved?: Record<string, string>;
@@ -200,6 +202,7 @@ export function ProviderSettingsForm({
   /** Shown first in the advanced section, ahead of the provider's own advanced fields. */
   advancedSettings: ReactNode;
   onSubmit: (draft: ProviderSettingsDraft) => void;
+  onCancel?: () => void;
 }) {
   const text = useFieldText();
   const editing = saved !== undefined;
@@ -293,25 +296,26 @@ export function ProviderSettingsForm({
         </Collapsible>
       ) : null}
 
-      <Button
-        type="button"
-        variant="secondary"
-        className="mt-5"
-        disabled={busy || !ready}
-        onClick={submit}
-      >
-        {editing ? (
-          busy ? (
-            <Trans>Saving…</Trans>
+      <FormActions className="mt-5">
+        {onCancel ? (
+          <Button variant="ghost" type="button" disabled={busy} onClick={onCancel}>
+            <Trans>Cancel</Trans>
+          </Button>
+        ) : null}
+        <Button type="button" variant="secondary" disabled={busy || !ready} onClick={submit}>
+          {editing ? (
+            busy ? (
+              <Trans>Saving…</Trans>
+            ) : (
+              <Trans>Save</Trans>
+            )
+          ) : busy ? (
+            <Trans>Connecting…</Trans>
           ) : (
-            <Trans>Save</Trans>
-          )
-        ) : busy ? (
-          <Trans>Connecting…</Trans>
-        ) : (
-          <Trans>Connect</Trans>
-        )}
-      </Button>
+            <Trans>Connect</Trans>
+          )}
+        </Button>
+      </FormActions>
     </>
   );
 }

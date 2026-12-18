@@ -34,6 +34,10 @@ export interface MessagingMountOptions {
   sendblueTransport?: Pick<SendblueClientOptions, "baseURL" | "fetch">;
   /** Test seam: replace only the official Lark SDK HTTP boundary. */
   larkTransport?: HttpInstance;
+  /** Test seam: point the Linq SDK at an emulator or fake fetch. */
+  linqTransport?: { baseURL?: string; fetch?: typeof globalThis.fetch };
+  /** Test seam: point the Linq WhatsApp Beta client at an emulator or fake fetch. */
+  linqWhatsappTransport?: { baseURL?: string; fetch?: typeof globalThis.fetch };
 }
 
 export interface MessagingMountContext extends MessagingMountOptions {

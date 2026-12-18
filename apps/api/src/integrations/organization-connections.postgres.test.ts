@@ -3,6 +3,7 @@ import { createRouterClient } from "@orpc/server";
 import type { ManagedConnectorProvider } from "@rakazo/adapter-kit";
 import { ConnectorRegistry, retryConnectionCleanup } from "@rakazo/adapters";
 import { ORGANIZATION_CONNECTION_NAME_TAKEN } from "@rakazo/contracts";
+import { catalogWithOrganizationConnections } from "@rakazo/core/app-catalog";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb, releaseOrganizationDeletionClaim, runAsSystem, runAsTenant } from "@rakazo/db";
@@ -62,17 +63,23 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
   };
   const publishSpaceChange = vi.fn(async () => {});
   const enqueueIn = vi.fn();
-  const client = (role: (typeof people)[number], spaceId = main) =>
+  const router = (
+    role: (typeof people)[number],
+    spaceId = main,
+    messaging?: RouterDeps["messaging"],
+  ) =>
     createRouterClient(
       createRouter({
         prisma,
         connectors: new ConnectorRegistry([connector]),
         jobs: { enqueueIn, cancelIn: vi.fn() },
         events: { publishSpaceChange },
+        messaging,
         env: { webOrigin: "https://rakazo.example.test" },
       } as unknown as RouterDeps),
       { context: { actor: identity(role, spaceId) } },
-    ).connections;
+    );
+  const client = (...args: Parameters<typeof router>) => router(...args).connections;
   const request = { connectorId: "fixture", provider: "mail", displayName: "Shared inbox" };
   let sharedId: string;
 
@@ -134,6 +141,161 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
       await db.pool.end();
     }),
   );
+
+  it("opens inventory through a live Space when the default is paused and refuses a deleting Space", async () => {
+    await runAsSystem("change inventory Space availability", async () => {
+      const membership = await prisma.spaceMember.create({
+        data: {
+          id: randomUUID(),
+          spaceId: second,
+          organizationId: team,
+          userId: user("admin"),
+          createdAt: new Date(),
+        },
+      });
+      try {
+        await prisma.space.update({ where: { id: main }, data: { pausedAt: new Date() } });
+        const { organizations } = router("admin", second);
+        const paused = router("admin", main).organizations;
+        await expect(paused.integrations()).rejects.toMatchObject({ code: "SPACE_PAUSED" });
+        const list = await paused.list();
+        expect(list.organizations.find((org) => org.id === team)?.defaultSpaceId).toBe(second);
+        await expect(organizations.integrations()).resolves.toEqual([]);
+        await prisma.space.update({ where: { id: second }, data: { deletingAt: new Date() } });
+        await expect(organizations.integrations()).rejects.toMatchObject({ code: "FORBIDDEN" });
+      } finally {
+        await prisma.space.update({ where: { id: main }, data: { pausedAt: null } });
+        await prisma.space.update({ where: { id: second }, data: { deletingAt: null } });
+        await prisma.spaceMember.delete({ where: { id: membership.id } });
+      }
+    });
+  });
+
+  it("counts unique members per inventory row for managers without disclosing private or foreign accounts", async () => {
+    const app = {
+      connectorId: "fixture",
+      provider: "slack",
+      displayName: "private@example.test",
+      status: "connected",
+      providerRef: "private-reference",
+      metadata: { account: "private" },
+    };
+    const server = {
+      name: "Private server",
+      slug: "personal",
+      transport: "http",
+      endpoint: "https://example.test/private",
+    };
+    await runAsSystem("seed integration inventory", async () => {
+      await prisma.spaceMember.createMany({
+        skipDuplicates: true,
+        data: [main, second].map((spaceId) => ({
+          id: `${spaceId}-member`,
+          spaceId,
+          organizationId: team,
+          userId: user("member"),
+          createdAt: new Date(),
+        })),
+      });
+      await prisma.connection.createMany({
+        data: [
+          { ...app, spaceId: main, userId: user("member") },
+          { ...app, spaceId: second, userId: user("member"), provider: "SlackBot" },
+          { ...app, spaceId: main, userId: user("guest") },
+          { ...app, spaceId: main, userId: user("member"), provider: "private@example.test" },
+          { ...app, spaceId: second, userId: user("member"), provider: "another-private-app" },
+          { ...app, organizationId: team },
+          { ...app, organizationId: team, provider: "google-docs", displayName: "Documents" },
+          { ...app, spaceId: main, userId: user("member"), provider: "googledocs" },
+          { ...app, organizationId: team, displayName: "Revoked", status: "revoked" },
+          { ...app, organizationId: other, provider: "gmail" },
+        ],
+      });
+      const source = {
+        kind: "mcp",
+        source: "https://example.test",
+        name: "Private source",
+        allSpaces: true,
+      };
+      await prisma.capabilityInstall.createMany({
+        data: [
+          { ...source, spaceId: main, userId: user("admin") },
+          { ...source, spaceId: main, userId: user("member") },
+          { ...source, spaceId: main, userId: user("guest") },
+          { ...source, spaceId: main, userId: user("owner"), kind: "api" },
+        ],
+      });
+      // Moving a server's home cannot expose its owner in the destination inventory.
+      const moved = await prisma.mcpServer.create({
+        data: { ...server, spaceId: outside, userId: user("owner"), slug: "moved" },
+      });
+      await prisma.mcpServer.update({ where: { id: moved.id }, data: { spaceId: main } });
+      await prisma.mcpServer.createMany({
+        data: [
+          { ...server, spaceId: second, userId: user("member") },
+          { ...server, organizationId: other },
+          { ...server, organizationId: team, enabled: false },
+        ],
+      });
+    });
+    try {
+      for (const role of ["member", "guest", "outsider"] as const)
+        await expect(router(role).organizations.integrations()).rejects.toMatchObject({
+          code: "FORBIDDEN",
+        });
+      for (const role of ["owner", "admin"] as const)
+        expect(await router(role).organizations.integrations()).toEqual([
+          { name: null, kind: "mcp", connectedMembers: 2, shared: 0 },
+          { name: "Google Docs", kind: "app", connectedMembers: 1, shared: 1 },
+          { name: "Slack", kind: "app", connectedMembers: 1, shared: 1 },
+          { name: null, kind: "app", connectedMembers: 1, shared: 0 },
+        ]);
+      expect(connector.listConnectedRefs).not.toHaveBeenCalled();
+    } finally {
+      await runAsSystem("remove integration inventory", async () => {
+        await prisma.capabilityInstall.deleteMany({ where: { spaceId: main } });
+        await prisma.connection.deleteMany({
+          where: {
+            OR: [{ organizationId: { in: [team, other] } }, { spaceId: { in: [main, second] } }],
+          },
+        });
+        await prisma.mcpServer.deleteMany({
+          where: {
+            OR: [{ organizationId: { in: [team, other] } }, { spaceId: { in: [main, second] } }],
+          },
+        });
+      });
+    }
+  });
+
+  it("keeps a shared messaging app recognizable when the connector catalog is unavailable", async () => {
+    const row = await runAsSystem("create shared messaging app fixture", () =>
+      prisma.connection.create({
+        data: {
+          organizationId: team,
+          connectorId: "fixture",
+          provider: "slack",
+          displayName: "Team chat",
+          status: "connected",
+        },
+      }),
+    );
+    try {
+      const member = client("member", main, {
+        enabled: true,
+        providers: ["slack"],
+        addresses: {},
+        openSignup: false,
+      });
+      const catalog = await member.catalog({ connectorId: "fixture" });
+      const items = catalogWithOrganizationConnections(catalog, await member.list());
+      expect(items).toMatchObject([{ name: "Team chat", slug: "slack", chatApp: true }]);
+    } finally {
+      await runAsSystem("remove shared messaging app fixture", () =>
+        prisma.connection.delete({ where: { id: row.id } }),
+      );
+    }
+  });
 
   it("starts one authorization and finishes it as an admin in another Space", async () => {
     const started = await client("owner").beginForOrganization(request);

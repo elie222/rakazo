@@ -659,6 +659,12 @@ export function cardSummary(card: CardSecretValue): CardSummary {
   };
 }
 
+/** Whether a card is past its expiry: it is good through the last day of its month (UTC). */
+export function cardExpired(card: Pick<CardSummary, "expMonth" | "expYear">, now: Date): boolean {
+  const year = now.getUTCFullYear();
+  return card.expYear < year || (card.expYear === year && card.expMonth < now.getUTCMonth() + 1);
+}
+
 /** MM/YY, as checkouts and card faces show an expiry. */
 export function cardExpiry(card: Pick<CardSummary, "expMonth" | "expYear">): string {
   return `${String(card.expMonth).padStart(2, "0")}/${String(card.expYear % 100).padStart(2, "0")}`;
@@ -755,7 +761,6 @@ export const VaultBotSchema = z.object({
   spaceName: z.string(),
   archived: z.boolean(),
 });
-export type VaultBot = z.infer<typeof VaultBotSchema>;
 
 /**
  * A saved value shown to its owner after they confirm it's them: a login's fields, a card, or the
@@ -852,6 +857,11 @@ export const SecretHttpRequest = z
     contentType: z
       .enum(["application/json", "application/x-www-form-urlencoded", "text/plain"])
       .default("application/json"),
+    /** Characters of the response text to skip, to read on after a cut response. */
+    offset: z.number().int().min(0).max(5_000_000).default(0),
+    maxChars: z.number().int().min(100).max(10_000).default(8_000),
+    /** A file on the bot's computer to write the whole redacted body to, instead of returning it. */
+    saveTo: z.string().min(1).max(1024).optional(),
   })
   .refine(
     (request) => request.body === undefined || !["GET", "HEAD"].includes(request.method),

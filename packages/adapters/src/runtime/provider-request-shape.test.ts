@@ -93,7 +93,7 @@ describe("summarizeProviderRequest", () => {
           "user:input_text",
           "user:input_image",
           "function_call",
-          "function_call_output",
+          "function_call_output:text",
           "assistant:output_text",
         ],
       },
@@ -258,6 +258,27 @@ describe("request size", () => {
     expect(summarizeProviderRequest({ messages: [{ role: "user", content: "é" }] })?.bytes).toBe(
       Buffer.byteLength(JSON.stringify({ messages: [{ role: "user", content: "é" }] })),
     );
+  });
+
+  it("shows which parts carry a large body's bytes, including images inside tool output", () => {
+    const image = { type: "input_image", image_url: `data:image/png;base64,${"A".repeat(5000)}` };
+    const reasoning = { type: "reasoning", encrypted_content: "B".repeat(3000) };
+    const output = {
+      type: "function_call_output",
+      call_id: "c1",
+      output: [{ type: "input_text", text: "TOOL-RESULT-secret" }, image],
+    };
+    const messages = summarizeProviderRequest({ input: [reasoning, output] })?.messages;
+    expect(messages).toEqual({
+      count: 2,
+      items: ["reasoning", "function_call_output:input_text+input_image"],
+      sizes: {
+        reasoning: { count: 1, bytes: Buffer.byteLength(JSON.stringify(reasoning)) },
+        input_text: { count: 1, bytes: expect.any(Number) },
+        input_image: { count: 1, bytes: Buffer.byteLength(JSON.stringify(image)) },
+      },
+      largestBytes: Buffer.byteLength(JSON.stringify(output)),
+    });
   });
 });
 

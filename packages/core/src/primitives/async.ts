@@ -34,6 +34,22 @@ export function anySignal(signals: AbortSignal[]): AbortSignal {
   return controller.signal;
 }
 
+/** A cancellation, whichever realm or class threw it. */
+export function isAbortError(error: unknown): boolean {
+  return errorName(error) === "AbortError";
+}
+
+/** A deadline that ran out, such as an `AbortSignal.timeout` firing. */
+export function isTimeoutError(error: unknown): boolean {
+  return errorName(error) === "TimeoutError";
+}
+
+function errorName(error: unknown): unknown {
+  return typeof error === "object" && error !== null
+    ? (error as { name?: unknown }).name
+    : undefined;
+}
+
 /**
  * A signal that aborts with a `TimeoutError` after `ms`, or with `parent`'s reason when that aborts
  * first. Nothing to dispose; {@link requestDeadline} is the one with its own message.
@@ -49,9 +65,10 @@ export function deadlineSignal(ms: number, parent?: AbortSignal): AbortSignal {
  */
 export function withAbort<T>(
   promise: Promise<T>,
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
   abortedMessage = "Request aborted.",
 ): Promise<T> {
+  if (!signal) return promise;
   const reason = () => signal.reason ?? new Error(abortedMessage);
   if (signal.aborted) {
     promise.catch(() => undefined);
@@ -83,17 +100,24 @@ export function requestDeadline(
   parent?: AbortSignal,
 ): { signal: AbortSignal; dispose: () => void } {
   const controller = new AbortController();
-  const abortFromParent = () => controller.abort(parent?.reason);
-  if (parent?.aborted) abortFromParent();
-  else parent?.addEventListener("abort", abortFromParent, { once: true });
-  const timer = setTimeout(() => controller.abort(new Error(message)), timeoutMs);
-  return {
-    signal: controller.signal,
-    dispose() {
-      clearTimeout(timer);
-      parent?.removeEventListener("abort", abortFromParent);
-    },
+  if (parent?.aborted) {
+    controller.abort(parent.reason);
+    return { signal: controller.signal, dispose() {} };
+  }
+  const dispose = () => {
+    clearTimeout(timer);
+    parent?.removeEventListener("abort", abortFromParent);
   };
+  const abortFromParent = () => {
+    dispose();
+    controller.abort(parent?.reason);
+  };
+  parent?.addEventListener("abort", abortFromParent, { once: true });
+  const timer = setTimeout(() => {
+    dispose();
+    controller.abort(new Error(message));
+  }, timeoutMs);
+  return { signal: controller.signal, dispose };
 }
 
 /**
@@ -124,4 +148,24 @@ export async function mapConcurrent<T, R>(
   const workers = Math.max(1, Math.min(Math.floor(limit), items.length));
   await Promise.all(Array.from({ length: workers }, worker));
   return results;
+}
+
+export function settleWithTimeout(
+  task: Promise<unknown> | undefined,
+  timeoutMs: number,
+): Promise<"done" | "timeout"> {
+  if (!task) return Promise.resolve("done");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    task.then(
+      () => "done" as const,
+      () => "done" as const,
+    ),
+    new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), timeoutMs);
+      timer.unref?.();
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }

@@ -1,12 +1,14 @@
 import { SettingsScopeSchema } from "@rakazo/contracts";
 import { nextAutoSpeakAction } from "@rakazo/core/call-client";
 import { toUtterances } from "@rakazo/core/speech-text";
+import { isNoveltyVoice, pickUnusedVoice } from "@rakazo/core/voice-assignment";
 import {
   readVoiceAudio,
   readVoiceError,
   VOICE_RESPONSE_TIMEOUT_MS,
 } from "@rakazo/core/voice-response";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { z } from "zod";
 import type { Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rpc, serverBase, serverRequest } from "../api/client.ts";
 import { keepMadeBytes } from "./attachments.ts";
@@ -35,9 +37,73 @@ function samePlayback(playback: Playback, store: Store): boolean {
   );
 }
 
+const DeviceBotVoicesSchema = z.array(
+  z.object({
+    server: z.string(),
+    account: z.string(),
+    botId: z.string(),
+    voiceId: z.string(),
+    automatic: z.boolean().optional(),
+  }),
+);
+
+function deviceBotVoices(store: Store) {
+  try {
+    const raw = JSON.parse(store.get(KEPT.deviceBotVoices) ?? "[]");
+    const result = DeviceBotVoicesSchema.safeParse(raw);
+    return result.success ? result.data : [];
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return [];
+  }
+}
+
+function resolveDeviceVoice(
+  store: Store,
+  server: string,
+  account: string,
+  botId: string,
+  deviceVoice: string,
+  useDeviceVoice: boolean,
+  voices: readonly { id: string; label: string; language: string }[],
+): string {
+  if (!botId || !account || !store.get(KEPT.token) || serverBase(store) !== server)
+    return deviceVoice;
+  const assignments = deviceBotVoices(store);
+  const scoped = assignments.filter(
+    (entry) => entry.account === account && entry.server === server,
+  );
+  const current = scoped.find((entry) => entry.botId === botId);
+  if (current && !current.automatic)
+    return voices.some(({ id }) => id === current.voiceId) ? current.voiceId : deviceVoice;
+  if (useDeviceVoice) return deviceVoice;
+
+  const language = voices.find(({ id }) => id === deviceVoice)?.language;
+  const candidates = voices
+    .flatMap(({ id, label, language: tag }) =>
+      tag === language && !isNoveltyVoice({ identifier: id, name: label }) ? [id] : [],
+    )
+    .sort();
+  if (!candidates.length) return deviceVoice;
+  if (current && candidates.includes(current.voiceId)) return current.voiceId;
+
+  const taken = new Set(scoped.filter((entry) => entry !== current).map((entry) => entry.voiceId));
+  const voiceId = pickUnusedVoice(candidates, taken, botId);
+  store.set(
+    KEPT.deviceBotVoices,
+    JSON.stringify([
+      ...assignments.filter((entry) => entry !== current),
+      { server, account, botId, voiceId, automatic: true },
+    ]),
+  );
+  return voiceId;
+}
+
 export const readAloudSources: Pick<
   Sources,
   | "botAutomaticReading"
+  | "deviceBotVoiceAssignments"
+  | "saveDeviceBotVoice"
   | "automaticReply"
   | "prepareReadAloud"
   | "prepareDeviceVoice"
@@ -45,6 +111,28 @@ export const readAloudSources: Pick<
   | "cancelReadAloud"
   | "removeReadAloud"
 > = {
+  deviceBotVoiceAssignments: ([account, signedIn], store) => {
+    const server = serverBase(store);
+    const voices =
+      signedIn && account && store.get(KEPT.token)
+        ? deviceBotVoices(store).filter(
+            (entry) => entry.server === server && entry.account === account && !entry.automatic,
+          )
+        : [];
+    return { account, server, voices: voices.map(({ botId, voiceId }) => ({ botId, voiceId })) };
+  },
+  saveDeviceBotVoice: async ([server, account, botId, voiceId], store) => {
+    const { error } = await reply(async () => {
+      if (!store.get(KEPT.token) || serverBase(store) !== server)
+        throw new Refusal("The account changed. Open the bot’s settings again.");
+      const voices = deviceBotVoices(store).filter(
+        (entry) => entry.server !== server || entry.account !== account || entry.botId !== botId,
+      );
+      if (voiceId) voices.push({ server, account, botId, voiceId });
+      store.set(KEPT.deviceBotVoices, JSON.stringify(voices));
+    });
+    return { account, server, botId, error };
+  },
   botAutomaticReading: async ([botId], store) =>
     botId !== "" && (await rpc(store, "bots/get", { botId })).autoSpeak === true,
 
@@ -78,11 +166,17 @@ export const readAloudSources: Pick<
     };
   },
 
-  prepareDeviceVoice: ([text, version, available]) => ({
+  prepareDeviceVoice: (
+    [text, version, server, account, botId, deviceVoice, useDeviceVoice, voices],
+    store,
+  ) => ({
     version,
-    utterances: available ? toUtterances(text) : [],
-    error: available ? "" : "On-device voice is unavailable.",
-    settings: available ? "" : "voice",
+    utterances: deviceVoice ? toUtterances(text) : [],
+    error: deviceVoice ? "" : "On-device voice is unavailable.",
+    settings: deviceVoice ? "" : "voice",
+    voice: deviceVoice
+      ? resolveDeviceVoice(store, server, account, botId, deviceVoice, useDeviceVoice, voices)
+      : "",
   }),
 
   prepareReadAloud: async ([spaceId, botId, text, version, requestedScope], store) => {
@@ -138,7 +232,7 @@ export const readAloudSources: Pick<
         throw reason;
       }
     });
-    return { utterances, error, settings, version };
+    return { utterances, error, settings, version, voice: "" };
   },
   renderReadAloud: async ([spaceId, botId, text, version, requestedScope], store, storage) => {
     let path = "";

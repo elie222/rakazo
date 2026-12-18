@@ -27,7 +27,9 @@ import {
   routineDraftDirty,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
+  withoutMessageTrigger,
 } from "../../lib/routines/routine-draft";
+import { PanelHeader } from "../shell/panel-header";
 import { RoutineRunHistory } from "./RoutineRunHistory";
 import { RoutineSchedule } from "./RoutineSchedule";
 import { RoutineOwnerNote } from "./routine-editor/access-note";
@@ -107,6 +109,10 @@ export function RoutineEditor({
   // Closing the confirmation is a choice, and other failures show as the editor's error.
   const revealWebhook = () => void withIdentityConfirmation(onRevealWebhook).catch(() => undefined);
   const queries = useSpaceQueries();
+  const sources = useQuery({
+    ...queries.bots.list.queryOptions(),
+    enabled: Boolean(draft.spaceEvents?.length),
+  }).data;
   const scheduleStatus = useQuery({
     ...queries.routines.list.queryOptions({ input: { botId: editing?.botId ?? "" } }),
     enabled: editing !== null && draft.active,
@@ -126,6 +132,7 @@ export function RoutineEditor({
     draft.githubEnabled ||
     Boolean(draft.messageProvider) ||
     Boolean(draft.emailSenders) ||
+    Boolean(draft.spaceEvents?.length) ||
     Boolean(draft.watch);
   const condition = (trigger: RoutineEventTrigger) => {
     const where = draft.eventWhere[trigger] ?? draft.savedEventFilters[trigger]?.where ?? {};
@@ -171,10 +178,10 @@ export function RoutineEditor({
 
   return (
     <div>
-      <div className="mb-5 flex items-center justify-between">
+      <PanelHeader>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           onClick={() => leave(onBack)}
           className="text-muted-foreground"
           aria-label={t`Back`}
@@ -186,22 +193,19 @@ export function RoutineEditor({
         </div>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           onClick={() => leave(onClose)}
           className="text-muted-foreground"
           aria-label={t`Close`}
         >
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
-      </div>
+      </PanelHeader>
 
       <RoutineOwnerNote routine={editing} />
 
       <div className="mb-5 flex items-center justify-between gap-3">
-        <label
-          htmlFor={`${fieldId}-active`}
-          className="flex items-center gap-2.5 text-body text-foreground/75"
-        >
+        <Field orientation="horizontal" className="w-fit">
           <Switch
             id={`${fieldId}-active`}
             checked={draft.active}
@@ -211,8 +215,10 @@ export function RoutineEditor({
               readOnly ? onSetActive(active) : onChange({ ...draft, active })
             }
           />
-          <Trans>Active</Trans>
-        </label>
+          <FieldLabel htmlFor={`${fieldId}-active`} className="font-normal text-foreground/75">
+            <Trans>Active</Trans>
+          </FieldLabel>
+        </Field>
         <div className="flex items-center gap-2">
           {/* A draft is discarded by going back; only a saved routine can be deleted. */}
           {editing ? (
@@ -233,29 +239,34 @@ export function RoutineEditor({
       ) : null}
 
       <fieldset disabled={readOnly} className="min-w-0">
-        <label htmlFor={`${fieldId}-name`} className="block text-body text-muted-foreground">
-          <Trans>Name</Trans>
+        <Field>
+          <FieldLabel htmlFor={`${fieldId}-name`} className="font-normal text-muted-foreground">
+            <Trans>Name</Trans>
+          </FieldLabel>
           <Input
             id={`${fieldId}-name`}
             value={draft.name}
             maxLength={ROUTINE_NAME_MAX_LENGTH}
             placeholder={t`Name this routine`}
             onChange={(e) => onChange({ ...draft, name: e.target.value })}
-            className="mt-2"
           />
-        </label>
+        </Field>
 
-        <label htmlFor={`${fieldId}-prompt`} className="mt-5 block text-body text-muted-foreground">
-          <Trans>Instruction</Trans>
+        <Field className="mt-5">
+          <FieldLabel htmlFor={`${fieldId}-prompt`} className="font-normal text-muted-foreground">
+            <Trans>Instruction</Trans>
+          </FieldLabel>
           <Textarea
             id={`${fieldId}-prompt`}
             value={draft.prompt}
             placeholder={t`What should this routine do each time it runs?`}
             onChange={(e) => onChange({ ...draft, prompt: e.target.value })}
+            // Focus reveals a textarea's caret line, not its box, which would leave the top border
+            // under the panel header.
+            onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
             rows={4}
-            className="mt-2"
           />
-        </label>
+        </Field>
 
         <div className="mt-5 text-body text-muted-foreground">
           <div className="flex items-center gap-2">
@@ -335,12 +346,41 @@ export function RoutineEditor({
             {draft.messageProvider ? (
               <MessageTriggerCard
                 provider={draft.messageProvider}
-                onRemove={() => onChange({ ...draft, messageProvider: null })}
+                onRemove={() => onChange(withoutMessageTrigger(draft))}
               >
                 {condition("chat")}
               </MessageTriggerCard>
             ) : null}
 
+            {draft.spaceEvents?.map((event, index) => (
+              <div
+                key={event.botId + event.topic}
+                className="flex items-center gap-2 rounded-xl border border-border p-3"
+              >
+                <span className="min-w-0 flex-1 break-words text-body">
+                  {sources?.find((source) => source.id === event.botId)?.name ?? t`Bot event`}
+                  <span className="block text-muted-foreground">{event.topic}</span>
+                  {Object.entries(event.where ?? {}).map(([field, values]) => (
+                    <span key={field} className="block text-muted-foreground">
+                      {field} = {values.join(", ")}
+                    </span>
+                  ))}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t`Remove bot event`}
+                  onClick={() =>
+                    onChange({
+                      ...draft,
+                      spaceEvents: draft.spaceEvents?.filter((_, i) => i !== index),
+                    })
+                  }
+                >
+                  <X />
+                </Button>
+              </div>
+            ))}
             {/* Shown without email too, so a server that stopped receiving mail still lets it go. */}
             {draft.emailSenders ? (
               <EmailTriggerCard
@@ -385,20 +425,21 @@ export function RoutineEditor({
             ) : null}
 
             {needsOneShotArm ? (
-              <label
-                htmlFor={`${fieldId}-run-at`}
-                className="block text-body text-muted-foreground"
-              >
-                <Trans>Run at</Trans>
+              <Field>
+                <FieldLabel
+                  htmlFor={`${fieldId}-run-at`}
+                  className="font-normal text-muted-foreground"
+                >
+                  <Trans>Run at</Trans>
+                </FieldLabel>
                 <Input
                   id={`${fieldId}-run-at`}
                   type="datetime-local"
                   value={draft.runAtLocal}
                   onChange={(e) => onChange({ ...draft, runAtLocal: e.target.value })}
                   aria-label={t`Run at`}
-                  className="mt-2"
                 />
-              </label>
+              </Field>
             ) : null}
           </div>
 

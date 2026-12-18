@@ -3,6 +3,7 @@ import type {
   RpcOutput,
   UsageBreakdown,
   UsageBreakdownBot,
+  UsageFigure,
 } from "@rakazo/contracts";
 import { canonicalPiProviderId } from "@rakazo/contracts/model-provider";
 
@@ -27,6 +28,26 @@ export function usageModelCatalog(
   ];
 }
 
+export function usageHistoryBars<Point extends { totalTokens: number | null }>(
+  points: readonly Point[],
+) {
+  const maximum = points.reduce((max, point) => Math.max(max, point.totalTokens ?? 0), 1);
+  return points.map((point) => {
+    const tokens = point.totalTokens;
+    return {
+      ...point,
+      unknownTokens: tokens == null,
+      barHeight:
+        tokens == null ? 100 : tokens === 0 ? 0 : Math.max(4, Math.round((tokens / maximum) * 100)),
+    };
+  });
+}
+
+export function formatUsageCost(usd: Intl.NumberFormat, value: number, partial = false) {
+  if (partial) return `${usd.format(value)}+`;
+  return value > 0 && value < 0.01 ? `<${usd.format(0.01)}` : usd.format(value);
+}
+
 export function usageFormatters(locale: string, overTimeUnit: UsageBreakdown["overTimeUnit"]) {
   const counts = new Intl.NumberFormat(locale);
   const usd = new Intl.NumberFormat(locale, { style: "currency", currency: "USD" });
@@ -36,10 +57,20 @@ export function usageFormatters(locale: string, overTimeUnit: UsageBreakdown["ov
       ? { month: "short", year: "numeric", timeZone: "UTC" }
       : { month: "short", day: "numeric", timeZone: "UTC" },
   );
+  const count = (value: number | null | undefined) => (value == null ? "—" : counts.format(value));
   return {
-    count: (value: number | null | undefined) => (value == null ? "—" : counts.format(value)),
-    cost: (value: number | null | undefined) =>
-      value == null ? "—" : value > 0 && value < 0.01 ? `<${usd.format(0.01)}` : usd.format(value),
+    count,
+    /** One figure of a usage row, with a `+` when some of its calls did not report it. */
+    figure: (
+      row: ({ partial?: UsageFigure[] } & Partial<Record<UsageFigure, number | null>>) | undefined,
+      key: UsageFigure,
+    ) => {
+      const value = row?.[key];
+      if (value == null) return "—";
+      const partial = row?.partial?.includes(key);
+      if (key === "costUsd") return formatUsageCost(usd, value, partial);
+      return partial ? `${count(value)}+` : count(value);
+    },
     date: (value: string) => dates.format(new Date(`${value}T00:00:00Z`)),
   };
 }

@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
-vi.mock("../../api/session", () => ({ currentSessionGeneration: () => 0 }));
+vi.mock("../../api/session", () => ({
+  currentSessionGeneration: () => 0,
+  currentSessionAccountGeneration: () => 0,
+}));
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -15,7 +18,6 @@ import { useBotProfileActions } from "../../../components/bots/bot-profile-menu"
 import { InboxListFooter } from "../../../components/inbox/inbox-render-item";
 import { ArchivedChatsRow, CompactRowsContext } from "../../../components/inbox/inbox-rows";
 import { createInboxStyles } from "../../../components/inbox/inbox-styles";
-import type { loadAllArchivedChats } from "./archived-chats";
 import { notifyArchivedChatsChanged, onArchivedChatsChanged } from "./archived-chats";
 import { useArchivedCount } from "./use-archived-count";
 
@@ -25,7 +27,6 @@ const mocks = vi.hoisted(() => ({
   alert: vi.fn(),
   removeFromSearchInbox: vi.fn(),
   addToSearchInbox: vi.fn(),
-  loadArchived: vi.fn(),
   getCurrentRoute: vi.fn(),
   isFocused: vi.fn(),
   router: {
@@ -122,10 +123,6 @@ vi.mock("../../search/search-inbox", () => ({
 }));
 vi.mock("../../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../../thread/scroll/thread-edges", () => ({ threadEdgeOptions: () => ({}) }));
-vi.mock("./archived-chats", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  loadAllArchivedChats: mocks.loadArchived,
-}));
 vi.mock("../../bots/avatar-life", () => ({ AvatarRow: () => null }));
 vi.mock("../../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../../../components/bots/group-avatar", () => ({ GroupAvatar: () => null }));
@@ -143,8 +140,18 @@ vi.mock("../../../components/thread/header/thread-header-right", () => ({
 vi.mock("../../../components/bots/bot-member-picker", () => ({ BotMemberPicker: () => null }));
 vi.mock("../../../components/native/glass-title", () => ({ glassHeaderOptions: () => ({}) }));
 vi.mock("../../../components/native/native-action-button", () => ({
-  NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
-    <button type="button" onClick={onPress}>
+  NativeActionButton: ({
+    label,
+    onPress,
+    fill,
+    style,
+  }: {
+    label: string;
+    onPress: () => void;
+    fill?: boolean;
+    style?: CSSProperties;
+  }) => (
+    <button type="button" onClick={onPress} data-fill={fill ? "true" : "false"} style={style}>
       {label}
     </button>
   ),
@@ -252,6 +259,25 @@ describe("archived chats row", () => {
     expect(onNewBot).toHaveBeenCalledOnce();
     act(() => archived!.click());
     expect(mocks.router.push).toHaveBeenCalledWith("/archived-bots");
+    act(() => root.render(<InboxListFooter organizationId="work" archivedCount={2} />));
+    act(() => container.querySelector("button")!.click());
+    expect(mocks.router.push).toHaveBeenLastCalledWith({
+      pathname: "/archived-bots",
+      params: { organizationId: "work" },
+    });
+  });
+
+  it("stretches New bot to a minimum height instead of leaving it to its content", () => {
+    act(() => root.render(<InboxListFooter onNewBot={vi.fn()} archivedCount={0} />));
+    const button = container.querySelector("button")!;
+    // A row of the native list measures its content through the row: a button left to its own
+    // size collapses to a tall, icon-only pill on iOS.
+    // It spans the row and keeps a minimum height, rather than being measured through the row.
+    // A minimum, not a fixed height, so a large Dynamic Type label can still grow.
+    expect(button.dataset.fill).toBe("true");
+    expect(button.style.minHeight).toBe("48px");
+    expect(button.style.height).toBe("");
+    expect(button.textContent).toBe("New bot");
   });
 
   it("offers no New bot once a Space has a chat", () => {
@@ -261,79 +287,92 @@ describe("archived chats row", () => {
 });
 
 describe("archived count", () => {
-  const load = mocks.loadArchived as ReturnType<typeof vi.fn<typeof loadAllArchivedChats>>;
-
-  function Counter({ spaceId }: { spaceId: string | null }) {
-    return <span>{useArchivedCount(spaceId ?? undefined, spaceId !== null)}</span>;
+  function Counter({
+    spaceId,
+    spaces,
+    filter,
+  }: {
+    spaceId: string | null;
+    spaces?: { id: string }[];
+    filter?: string;
+  }) {
+    return <span>{useArchivedCount(spaceId ?? undefined, spaceId !== null, spaces, filter)}</span>;
   }
   const show = (spaceId: string | null) =>
     act(async () => root.render(<Counter spaceId={spaceId} />));
 
-  const lists = (bots: number, groups: number) => ({
-    bots: Array.from({ length: bots }, () => ({}) as never),
-    groups: Array.from({ length: groups }, () => ({}) as never),
-    error: undefined,
-  });
+  function archive(counts: Record<string, [number | null, number]>) {
+    mocks.rpc.mockImplementation(async (procedure, _input, options) => {
+      if (procedure === "spaces/list")
+        return { spaces: Object.keys(counts).map((id) => ({ id, inboxOrganizationId: id })) };
+      const spaceId = options.requestContext.headers["x-rakazo-space-id"];
+      const [bots, groups] = counts[spaceId]!;
+      const count = procedure === "bots/listArchived" ? bots : groups;
+      if (count === null) throw new Error("offline");
+      return Array.from({ length: count }, (_, i) => ({ id: String(i) }));
+    });
+  }
 
-  beforeEach(() => load.mockReset());
-
-  it("counts archived bots and groups when the inbox is shown, and waits for a session", async () => {
-    load.mockResolvedValue(lists(2, 1));
-    await show(null);
-    expect(load).not.toHaveBeenCalled();
+  it("retains only the failed Space's previous bots when other archived lists change", async () => {
+    archive({ "space-a": [2, 1], "space-b": [1, 0] });
     await show("space-a");
-    expect(load).toHaveBeenCalledOnce();
+    archive({ "space-a": [null, 0], "space-b": [3, 1] });
+    await act(async () => notifyArchivedChatsChanged());
+    expect(container.textContent).toBe("6");
+    archive({ "space-b": [null, 0] });
+    await show("space-b");
     expect(container.textContent).toBe("3");
   });
 
-  it("recounts when a chat is archived or restored, without polling", async () => {
-    load.mockResolvedValueOnce(lists(0, 0));
+  it("keeps a failed archive count across organization filters without counting hidden Spaces", async () => {
+    const filter = (id: string) =>
+      act(async () => root.render(<Counter spaceId="a" filter={id} />));
+    archive({ a: [2, 0], b: [3, 0] });
+    await filter("a");
+    await filter("b");
+    expect(container.textContent).toBe("3");
+    archive({ a: [null, 0], b: [3, 0] });
+    await filter("a");
+    expect(container.textContent).toBe("2");
+  });
+
+  it("recounts when another organization enters the inbox without changing the current Space", async () => {
+    archive({ "space-a": [0, 0] });
     await show("space-a");
-    expect(container.textContent).toBe("0");
-    load.mockResolvedValueOnce(lists(1, 0));
-    await act(async () => notifyArchivedChatsChanged());
+    archive({ "space-a": [0, 0], "space-b": [1, 0] });
+    await act(async () =>
+      root.render(<Counter spaceId="space-a" spaces={[{ id: "space-a" }, { id: "space-b" }]} />),
+    );
     expect(container.textContent).toBe("1");
-    load.mockResolvedValueOnce(lists(0, 0));
+  });
+
+  it("loads on sign-in and listens for archive changes only while mounted", async () => {
+    archive({ "space-a": [2, 1] });
+    await show(null);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    await show("space-a");
+    expect(container.textContent).toBe("3");
+    archive({ "space-a": [0, 0] });
     await act(async () => notifyArchivedChatsChanged());
     expect(container.textContent).toBe("0");
-    expect(load).toHaveBeenCalledTimes(3);
     act(() => root.unmount());
     root = createRoot(container);
-    // An unmounted inbox stops listening.
+    mocks.rpc.mockClear();
     await act(async () => notifyArchivedChatsChanged());
-    expect(load).toHaveBeenCalledTimes(3);
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it("keeps a list's last count when it fails, but not across spaces", async () => {
-    load.mockResolvedValueOnce(lists(2, 1));
-    await show("space-a");
-    load.mockResolvedValueOnce({ ...lists(0, 0), bots: null, error: new Error("offline") });
-    await act(async () => notifyArchivedChatsChanged());
-    expect(container.textContent).toBe("2");
-    load.mockResolvedValueOnce({ ...lists(0, 0), bots: null, error: new Error("offline") });
-    await show("space-b");
-    expect(container.textContent).toBe("0");
-  });
-
-  it("never shows another space's count while the new space's count is loading", async () => {
-    load.mockResolvedValueOnce(lists(2, 1));
+  it("hides the old count during a Space change and ignores superseded loads", async () => {
+    archive({ "space-a": [2, 1] });
     await show("space-a");
     expect(container.textContent).toBe("3");
-    const finish = deferred<ReturnType<typeof lists>>();
-    load.mockReturnValueOnce(finish.promise);
+    const finish = deferred<{ spaces: { id: string }[] }>();
+    mocks.rpc.mockReturnValueOnce(finish.promise);
     await show("space-b");
     expect(container.textContent).toBe("0");
-    await act(async () => finish.resolve(lists(1, 0)));
-    expect(container.textContent).toBe("1");
-  });
-
-  it("shows only the newest count when loads overlap", async () => {
-    const finishOld = deferred<ReturnType<typeof lists>>();
-    load.mockReturnValueOnce(finishOld.promise);
-    await show("space-a");
-    load.mockResolvedValueOnce(lists(1, 0));
+    archive({ "space-b": [1, 0] });
     await act(async () => notifyArchivedChatsChanged());
-    await act(async () => finishOld.resolve(lists(5, 5)));
+    await act(async () => finish.resolve({ spaces: [] }));
     expect(container.textContent).toBe("1");
   });
 });
@@ -445,7 +484,7 @@ describe("bot profile menu actions", () => {
             finish = () => (fails ? reject(new Error("offline")) : resolve([]));
           }),
       );
-      action("Delete…").onPress();
+      action("Delete").onPress();
       await act(async () => root.render(null));
       finish();
       await flush();
@@ -460,17 +499,17 @@ describe("bot profile menu actions", () => {
       finish = deferred<unknown[]>();
       return finish.promise;
     });
-    action("Delete…").onPress();
-    action("Delete…").onPress();
+    action("Delete").onPress();
+    action("Delete").onPress();
     await flush();
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
     finish.resolve([]);
     await flush();
-    action("Delete…").onPress();
+    action("Delete").onPress();
     expect(mocks.alert).toHaveBeenCalledTimes(1);
     alertButton(0, "Cancel").onPress!();
     mocks.rpc.mockResolvedValueOnce([]);
-    action("Delete…").onPress();
+    action("Delete").onPress();
     await flush();
     expect(mocks.alert).toHaveBeenCalledTimes(2);
   });
@@ -497,7 +536,7 @@ describe("bot profile menu actions", () => {
               finish = () => resolve({ ok: true, removedGroupIds: ["removed-group"] });
             }),
         );
-      action("Delete…").onPress();
+      action("Delete").onPress();
       await flush();
       alertButton(0, "Keep memories").onPress!();
       expect(mocks.rpc).toHaveBeenLastCalledWith(
@@ -525,7 +564,7 @@ describe("bot profile menu actions", () => {
     const { listener, stop } = listenForArchiveChanges();
     const action = renderActions();
     mocks.rpc.mockResolvedValueOnce([]).mockResolvedValueOnce({});
-    action("Delete…").onPress();
+    action("Delete").onPress();
     await flush();
     expect(listener).not.toHaveBeenCalled();
     alertButton(0, "Keep memories").onPress!();

@@ -1,40 +1,23 @@
 import type { JobPublisher, SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { InboundSource } from "@rakazo/adapters";
+import type { InboundEvents } from "@rakazo/adapters";
 import {
-  inboundDeliveryClientNonce,
-  inboundRoutineModelPin,
+  deliverInboundEvent,
+  inboundRoutineOwnerWhere,
   isPermanentDecryptFailure,
-  wakeRun,
+  ownerChatThreadId,
 } from "@rakazo/adapters";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { RoutineEmailSenders } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
-import { inboundRoutineBlock, jsonEventField } from "@rakazo/core";
-import type { PrismaClient, SendUserMessageInput } from "@rakazo/db";
-import { accountDeactivated, SpaceDeletionInProgressError } from "@rakazo/db";
+import { jsonEventField } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { accountDeactivated, isPrivateBot, SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Context } from "hono";
 
 export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
 export const WEBHOOK_SECRET_KIND = "webhook";
 
-export type WebhookEvents = {
-  sendUserMessage(input: {
-    spaceId: string;
-    threadId: string;
-    botId: string;
-    userId: string;
-    blocks: MessageBlock[];
-    prompt: string;
-    trigger: "webhook";
-    clientNonce?: string;
-    allowParallelRun?: boolean;
-    modelPin?: {
-      modelProvider: string;
-      modelId: string;
-      thinkingLevel: string | null;
-    };
-  }): Promise<{ messageId: string; runId: string | null; seq: number }>;
-};
+export type WebhookEvents = InboundEvents;
 
 export type WebhookDeps = {
   prisma: PrismaClient;
@@ -51,12 +34,14 @@ export type WebhookTarget = {
     webhookSecretId: string;
   };
   threadId: string;
+  memberUserId: string | null;
   expected: string;
 };
 
-export type InboundTarget = {
+type InboundTarget = {
   bot: Pick<WebhookTarget["bot"], "id" | "spaceId" | "userId">;
   threadId: string;
+  memberUserId?: string | null;
 };
 
 export function parseWebhookPayload(
@@ -222,6 +207,7 @@ export async function loadWebhookTarget(
       spaceId: true,
       userId: true,
       webhookSecretId: true,
+      conversationMode: true,
       thread: { select: { id: true } },
     },
   });
@@ -260,6 +246,8 @@ export async function loadWebhookTarget(
     return null;
   }
 
+  // On a bot that gives each member a private chat, the owner's events reach their own one.
+  const threadId = await ownerChatThreadId(deps.prisma, { ...bot, thread: bot.thread });
   return {
     bot: {
       id: bot.id,
@@ -267,7 +255,8 @@ export async function loadWebhookTarget(
       userId: bot.userId,
       webhookSecretId: bot.webhookSecretId,
     },
-    threadId: bot.thread.id,
+    threadId,
+    memberUserId: isPrivateBot(bot) ? bot.userId : null,
     expected,
   };
 }
@@ -278,7 +267,7 @@ export async function loadWebhookTarget(
  */
 export async function webhookDeliveryResponse(
   c: Context,
-  delivery: ReturnType<typeof deliverWebhookEvent>,
+  delivery: ReturnType<typeof deliverInboundEvent>,
 ): Promise<Response> {
   try {
     return c.json(await delivery);
@@ -289,77 +278,36 @@ export async function webhookDeliveryResponse(
   }
 }
 
-export async function deliverWebhookEvent(
-  deps: Pick<WebhookDeps, "events" | "jobs">,
-  target: InboundTarget,
-  input: {
-    prompt: string;
-    attachmentBlocks?: Extract<MessageBlock, { kind: "file" | "image" }>[];
-    routines: Array<{
-      name: string;
-      prompt: string;
-      modelProvider: string | null;
-      modelId: string | null;
-      thinkingLevel: string | null;
-    }>;
-    source: InboundSource;
-    idempotencyKey?: string;
-    /** Messaging wakes share the live chat thread; keep a separate webhook run. */
-    allowParallelRun?: boolean;
-    /** Claims what the wake answers in the transaction that starts its run. */
-    claim?: SendUserMessageInput["claim"];
-  },
+/** A delivery acts as the target user, so only their routines may run with it. */
+export function findInboundRoutines(
+  prisma: Pick<PrismaClient, "routine">,
+  { bot, threadId }: InboundTarget,
+  source:
+    | { webhookEnabled: true }
+    | { githubEnabled: true }
+    | { emailSenders: { in: RoutineEmailSenders[] } }
+    | { messageProvider: string },
 ) {
-  const promptText =
-    input.routines.length > 0
-      ? [
-          ...input.routines.map(inboundRoutineBlock),
-          "",
-          input.source === "github"
-            ? "Inbound GitHub event metadata:"
-            : input.source === "messaging"
-              ? "Inbound messaging event:"
-              : input.source === "email"
-                ? "Inbound email:"
-                : "Inbound webhook payload:",
-          input.prompt,
-        ].join("\n")
-      : input.prompt;
-
-  const clientNonce = input.idempotencyKey
-    ? inboundDeliveryClientNonce(input.source, target.bot.id, input.idempotencyKey)
-    : undefined;
-  const pin = inboundRoutineModelPin(input.routines);
-
-  const sent = await deps.events.sendUserMessage({
-    spaceId: target.bot.spaceId,
-    threadId: target.threadId,
-    botId: target.bot.id,
-    userId: target.bot.userId,
-    blocks: [
-      { kind: "delivery" },
-      { kind: "text", text: promptText },
-      ...(input.attachmentBlocks ?? []),
-    ],
-    prompt: promptText,
-    trigger: "webhook",
-    clientNonce,
-    ...(input.allowParallelRun ? { allowParallelRun: true } : {}),
-    ...(input.claim ? { claim: input.claim } : {}),
-    ...(pin.modelProvider && pin.modelId
-      ? {
-          modelPin: {
-            modelProvider: pin.modelProvider,
-            modelId: pin.modelId,
-            thinkingLevel: pin.thinkingLevel ?? null,
-          },
-        }
-      : {}),
+  return prisma.routine.findMany({
+    where: {
+      ...source,
+      botId: bot.id,
+      spaceId: bot.spaceId,
+      ...inboundRoutineOwnerWhere(bot.userId, threadId),
+      active: true,
+    },
+    select: {
+      id: true,
+      name: true,
+      prompt: true,
+      modelProvider: true,
+      modelId: true,
+      thinkingLevel: true,
+      eventFilters: true,
+      memberUserId: true,
+    },
+    orderBy: { updatedAt: "desc" },
   });
-
-  if (sent.runId) {
-    await wakeRun(deps.jobs, sent.runId);
-  }
-
-  return { ok: true as const, messageId: sent.messageId, runId: sent.runId, seq: sent.seq };
 }
+
+export { deliverInboundEvent as deliverWebhookEvent, inboundRoutineOwnerWhere };

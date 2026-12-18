@@ -1,4 +1,5 @@
 import type { SpaceNavigation } from "@rakazo/contracts";
+import { affectsAvatarGeneration } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX } from "@rakazo/contracts/groups";
 import { chatUserBubbleColors, groupAvatarLayout } from "@rakazo/core/avatar-art";
 import { callIsRinging } from "@rakazo/core/call-client";
@@ -8,6 +9,7 @@ import { isRunWorking, previewSnippet } from "@rakazo/core/thread-cards";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { isUnauthorized, KEPT, reply, rpc, rpcStream } from "../api/client.ts";
 import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
+import { inboxAvatarUrls } from "../bots/avatar-photo.ts";
 import { initial } from "../common/initial.ts";
 import { chatGroups } from "./organize.ts";
 
@@ -55,6 +57,7 @@ const QUIET = {
   meetings: 0,
   meetingCalendar: 0,
   organizations: 0,
+  avatarGeneration: 0,
   preferences: 0,
   memory: 0,
   pages: 0,
@@ -110,7 +113,7 @@ export function groupFaces(
   const { scale, shown, more } = groupAvatarLayout(members);
   return {
     faces: shown.map(({ member, slot }) => ({
-      avatar: botAvatar(member.botId, member.color),
+      avatar: botAvatar(member.botId, member.color, member.avatarSet),
       x: OFFSET[slot.x] * (1 - scale),
       y: OFFSET[slot.y] * (1 - scale),
       scale,
@@ -148,7 +151,7 @@ function chats(space: Space, now: number): Chat[] {
       preview: previewSnippet(bot.preview, PREVIEW_WORDS),
       unread: bot.unread,
       working: isRunWorking(status) || status === "working",
-      avatar: botAvatar(bot.id, bot.color),
+      avatar: botAvatar(bot.id, bot.color, bot.avatarSet),
       bubble: chatUserBubbleColors(bot.color, bot.id)?.background ?? "",
       initial: initial(bot.name),
       at: Date.parse(bot.updatedAt),
@@ -232,9 +235,11 @@ async function readNavigation(store: Store, space: string | null): Promise<Space
 }
 
 export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace" | "keepChat"> = {
-  inbox: async ([signedIn], store) => {
+  inbox: async ([signedIn, avatarEpoch], store) => {
     if (!signedIn)
       return {
+        avatarEpoch,
+        avatarUrls: [],
         requestedSpace: "",
         spaceId: "",
         spaceName: "",
@@ -254,7 +259,12 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const navigation = await readNavigation(store, requestedSpace);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
-    const bots = (current?.bots ?? []).map(({ id, name }) => ({ id, name }));
+    const bots = (current?.bots ?? []).map(({ id, name, color, avatarSet }) => ({
+      id,
+      name,
+      color,
+      avatarSet: avatarSet ?? "",
+    }));
     const incomingCalls = (navigation.current.bots ?? []).flatMap((bot) => {
       const call = bot.incomingCall;
       if (bot.parentBotId || !call || !callIsRinging(call)) return [];
@@ -263,7 +273,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
           id: call.callId,
           botId: bot.id,
           botName: bot.name,
-          avatar: botAvatar(bot.id, bot.color),
+          avatar: botAvatar(bot.id, bot.color, bot.avatarSet),
           reason: call.reason,
           expiresAt: call.expiresAt,
           deadline: Date.parse(call.expiresAt),
@@ -276,6 +286,8 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const grouped = chatGroups(listed, sections);
     const other = elsewhere(navigation, Date.now());
     return {
+      avatarEpoch,
+      avatarUrls: inboxAvatarUrls({ bots, chats: listed, incomingCalls }),
       requestedSpace: requestedSpace ?? "",
       spaceId: navigation.current.id,
       spaceName: navigation.current.name,
@@ -333,8 +345,10 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
             seq: signals.seq + 1,
             roster: signals.roster + 1,
             integrations: signals.integrations + Number(opening),
+            organizations: signals.organizations + Number(opening),
             routines: signals.routines + Number(opening),
             runs: signals.runs + Number(opening),
+            avatarGeneration: signals.avatarGeneration + Number(opening),
             preferences: signals.preferences + Number(opening),
             memory: signals.memory + Number(opening),
             messagePins: signals.messagePins + Number(opening),
@@ -351,8 +365,12 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
               alerts: alert.seq,
               recent: [...signals.recent.filter((prior) => alert.at - prior.at < 60_000), alert],
             };
-        } else if (isSpaceChange(event.type))
-          signals = { ...signals, [event.type]: signals[event.type] + 1 };
+        } else {
+          if (affectsAvatarGeneration(event.type))
+            signals = { ...signals, avatarGeneration: signals.avatarGeneration + 1 };
+          if (isSpaceChange(event.type))
+            signals = { ...signals, [event.type]: signals[event.type] + 1 };
+        }
       },
       onEnd: (end) => {
         status ||= end.status;

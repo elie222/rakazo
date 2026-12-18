@@ -56,6 +56,47 @@ describe("loadEnv", () => {
     );
   });
 
+  it("defaults API key count and request rate and accepts configured positive integers", () => {
+    expect(loadEnv(base)).toMatchObject({
+      maxApiKeysPerAccount: 50,
+      apiKeyRequestsPerMinute: 60,
+    });
+    expect(
+      loadEnv({
+        ...base,
+        MAX_API_KEYS_PER_ACCOUNT: "   ",
+        API_KEY_REQUESTS_PER_MINUTE: "",
+      }),
+    ).toMatchObject({
+      maxApiKeysPerAccount: 50,
+      apiKeyRequestsPerMinute: 60,
+    });
+    for (const value of [1, 10, 240, 2_147_483_647]) {
+      expect(
+        loadEnv({
+          ...base,
+          MAX_API_KEYS_PER_ACCOUNT: ` ${value} `,
+          API_KEY_REQUESTS_PER_MINUTE: ` ${value} `,
+        }),
+      ).toMatchObject({
+        maxApiKeysPerAccount: value,
+        apiKeyRequestsPerMinute: value,
+      });
+    }
+  });
+
+  it.each(["0", "-5", "1.5", "1e2", "abc", "2147483648"])(
+    "rejects invalid API key limits %s",
+    (value) => {
+      expect(() => loadEnv({ ...base, MAX_API_KEYS_PER_ACCOUNT: value })).toThrow(
+        "MAX_API_KEYS_PER_ACCOUNT",
+      );
+      expect(() => loadEnv({ ...base, API_KEY_REQUESTS_PER_MINUTE: value })).toThrow(
+        "API_KEY_REQUESTS_PER_MINUTE",
+      );
+    },
+  );
+
   it("reads credit codes case-insensitively, with an optional account limit", () => {
     expect(
       loadEnv({ ...base, CREDIT_CODES: "gift-code:10, LAUNCH2027:2.50:100" }).creditCodes,
@@ -83,9 +124,9 @@ describe("loadEnv", () => {
     expect(loadEnv(source).inboundEmail).toEqual({ domain: "bots.example.xn--p1ai", secret });
   });
 
-  it("keeps calls off unless explicitly enabled", () => {
-    expect(loadEnv(base).phoneCallsEnabled).toBe(false);
-    for (const value of ["false", "1", ""]) {
+  it("enables calls by default and honors explicit opt-out", () => {
+    expect(loadEnv(base).phoneCallsEnabled).toBe(true);
+    for (const value of ["false", "FALSE", "0", "off", "no"]) {
       expect(loadEnv({ ...base, PHONE_CALLS_ENABLED: value }).phoneCallsEnabled).toBe(false);
     }
     expect(loadEnv({ ...base, PHONE_CALLS_ENABLED: "true" }).phoneCallsEnabled).toBe(true);
@@ -393,6 +434,46 @@ describe("loadEnv", () => {
   });
 });
 
+describe("MCP_OAUTH_DEFAULT_CLIENTS", () => {
+  const client = {
+    client_id: "fake-client",
+    client_secret: "fake-secret",
+    scope: "read",
+    servers: ["https://mcp.example.test"],
+  };
+
+  it("is off unless set", () => {
+    expect(loadEnv(base).mcpOAuthDefaultClients).toEqual({});
+    expect(loadEnv({ ...base, MCP_OAUTH_DEFAULT_CLIENTS: " " }).mcpOAuthDefaultClients).toEqual({});
+  });
+
+  it("reads a client per issuer, normalizing the issuer", () => {
+    const env = loadEnv({
+      ...base,
+      MCP_OAUTH_DEFAULT_CLIENTS: JSON.stringify({ "https://issuer.example": client }),
+    });
+
+    expect(env.mcpOAuthDefaultClients).toEqual({ "https://issuer.example/": client });
+  });
+
+  it.each([
+    ["malformed JSON", "{oops"],
+    ["an http issuer", JSON.stringify({ "http://issuer.example/": client })],
+    [
+      "a client with no servers",
+      JSON.stringify({ "https://issuer.example/": { client_id: "fake-client" } }),
+    ],
+    [
+      "a missing client_id",
+      JSON.stringify({ "https://issuer.example/": { servers: client.servers } }),
+    ],
+  ])("refuses %s at startup", (_name, value) => {
+    expect(() => loadEnv({ ...base, MCP_OAUTH_DEFAULT_CLIENTS: value })).toThrow(
+      /^MCP_OAUTH_DEFAULT_CLIENTS /,
+    );
+  });
+});
+
 describe("OIDC environment", () => {
   const oidc = {
     OIDC_ISSUER: "https://identity.example.test",
@@ -435,6 +516,29 @@ describe("OIDC environment", () => {
     expect(() =>
       loadEnv({ ...base, ...oidc, OIDC_AUTHORIZATION_PARAMS: "prompt=select_account&prompt=none" }),
     ).toThrow("OIDC_AUTHORIZATION_PARAMS sets prompt twice");
+  });
+  it("reads a discovery document outside the issuer's standard path", () => {
+    const discoveryUrl = "https://identity.example.test/client/.well-known/openid-configuration";
+    expect(loadEnv({ ...base, ...oidc, OIDC_DISCOVERY_URL: discoveryUrl }).oidc?.discoveryUrl).toBe(
+      discoveryUrl,
+    );
+    expect(loadEnv({ ...base, ...oidc }).oidc?.discoveryUrl).toBeUndefined();
+  });
+  it.each(["http://identity.example.test/discovery", "identity.example.test/discovery"])(
+    "reports invalid discovery %s as a configuration error",
+    (discoveryUrl) => {
+      expect(() => loadEnv({ ...base, ...oidc, OIDC_DISCOVERY_URL: discoveryUrl })).toThrow(
+        "OIDC_DISCOVERY_URL must be an HTTPS URL",
+      );
+    },
+  );
+  it("refuses a discovery document without OIDC credentials", () => {
+    expect(() =>
+      loadEnv({
+        ...base,
+        OIDC_DISCOVERY_URL: "https://identity.example.test/.well-known/openid-configuration",
+      }),
+    ).toThrow("OIDC_DISCOVERY_URL requires OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET");
   });
   it("guards password-only lockout without contacting discovery", () => {
     expect(() => loadEnv({ ...base, AUTH_PASSWORD_ENABLED: "false" })).toThrow(/requires OIDC/);
@@ -648,6 +752,19 @@ describe("web origin", () => {
 });
 
 describe("directory provisioning environment", () => {
+  it("requires a single explicit enrollment target and a configured identity source", () => {
+    const config = { ...base, SCIM_BEARER_TOKEN: "a".repeat(32) };
+    expect(loadEnv(config).enrollmentOrganizationId).toBeUndefined();
+    expect(
+      loadEnv({ ...config, AUTH_ENROLLMENT_ORGANIZATION_ID: " org-1 " }).enrollmentOrganizationId,
+    ).toBe("org-1");
+    expect(() => loadEnv({ ...base, AUTH_ENROLLMENT_ORGANIZATION_ID: "org-1" })).toThrow(
+      "AUTH_ENROLLMENT_ORGANIZATION_ID",
+    );
+    expect(() => loadEnv({ ...config, AUTH_ENROLLMENT_ORGANIZATION_ID: "one,two" })).toThrow(
+      "AUTH_ENROLLMENT_ORGANIZATION_ID",
+    );
+  });
   it("stays off without a token and keeps a long one", () => {
     expect(loadEnv(base).scimBearerToken).toBeUndefined();
     expect(loadEnv({ ...base, SCIM_BEARER_TOKEN: " " }).scimBearerToken).toBeUndefined();

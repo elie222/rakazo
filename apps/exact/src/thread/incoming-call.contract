@@ -9,7 +9,7 @@ shape CallDeclined
   settled: bool
   error: string
 
-fn noIncomingCall(): IncomingCall = IncomingCall(id="", botId="", botName="", avatar=BotAvatar(path="", color="", eye="page", tilt=0), reason="", expiresAt="", deadline=0)
+fn noIncomingCall(): IncomingCall = IncomingCall(id="", botId="", botName="", avatar=BotAvatar(frame="", eyes=[], path="", color="", eye="page", tilt=0, offset=0, photo="", photoUrl=""), reason="", expiresAt="", deadline=0)
 
 members App
   mutation acceptedCall as shape CallStarted then useIncomingCall

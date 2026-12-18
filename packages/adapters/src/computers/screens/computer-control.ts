@@ -1,6 +1,6 @@
 import type { AdapterContext, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
 import { computerControlExpireJob, computerControlExpireJobKey } from "@rakazo/adapter-kit";
-import { COMPUTER_CONTROL_LEASE_MS } from "@rakazo/core";
+import { COMPUTER_CONTROL_LEASE_MS, RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { recordComputerRunEnd } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -48,13 +48,7 @@ export async function clearInactiveUserComputerControl(
 ): Promise<boolean> {
   const cleared = await prisma.computer.updateMany({
     where: { id: computerId, controlHolder: "user", controlLeaseId: null },
-    data: {
-      controlHolder: "none",
-      controlLeaseId: null,
-      controlUserId: null,
-      controlLeaseExpiresAt: null,
-      controlBotId: null,
-    },
+    data: RELEASED_CONTROL,
   });
   return cleared.count === 1;
 }
@@ -90,7 +84,7 @@ export async function revokeScreenControl(
         state: { notIn: ["booting", "suspending"] },
         ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
       },
-      data: { state: "stopped", providerRef: null },
+      data: stoppedComputer({ machine: "gone", control: "keep" }),
     });
     if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
   }
@@ -140,6 +134,35 @@ export async function endTeachingWithLease(
   await deps.events.draftRecordingsOfLease({ spaceId, leaseId });
 }
 
+export function controlExpiryContext(computer: {
+  spaceId: string;
+  userId: string;
+  controlBotId: string | null;
+}): AdapterContext {
+  return {
+    operationId: "computer.control-expire",
+    traceId: "computer.control-expire",
+    spaceId: computer.spaceId,
+    userId: computer.userId,
+    ...(computer.controlBotId ? { botId: computer.controlBotId } : {}),
+    signal: new AbortController().signal,
+  };
+}
+
+/** Start owns the spent lease until the guest can revoke it, including during boot reclaim. */
+export function revokeOnResume(computer: {
+  state: string;
+  controlHolder: string;
+  controlLeaseExpiresAt: Date | null;
+}): boolean {
+  return (
+    computer.controlLeaseExpiresAt?.getTime() === 0 &&
+    (computer.state === "booting" ||
+      (computer.controlHolder === "none" &&
+        (computer.state === "stopped" || computer.state === "suspended")))
+  );
+}
+
 /** Ends a lease its page stopped renewing; a renewed one is checked again when it would lapse. */
 export async function expireComputerControl(
   deps: ControlDeps,
@@ -149,6 +172,15 @@ export async function expireComputerControl(
 ): Promise<boolean> {
   const computer = await deps.prisma.computer.findUnique({ where: { id: computerId } });
   if (!computer || computer.controlLeaseId !== leaseId) return false;
+  // A repair carries the parked lease through destruction. Even a no-op expiry
+  // would advance updatedAt and invalidate the repair or Start claim.
+  if (
+    revokeOnResume(computer) ||
+    (computer.state === "suspending" &&
+      computer.controlHolder === "none" &&
+      computer.controlLeaseExpiresAt?.getTime() === 0)
+  )
+    return false;
   if (computer.controlLeaseExpiresAt && computer.controlLeaseExpiresAt.getTime() > now.getTime()) {
     await scheduleComputerControlExpiry(
       deps.jobs,
@@ -165,13 +197,18 @@ export async function expireComputerControl(
     where: {
       id: computer.id,
       controlLeaseId: leaseId,
+      state: computer.state,
       OR: [{ controlLeaseExpiresAt: null }, { controlLeaseExpiresAt: { lte: now } }],
     },
     data: { controlLeaseExpiresAt: new Date(0) },
   });
   if (claimed.count !== 1) {
     const renewed = await deps.prisma.computer.findUnique({ where: { id: computer.id } });
-    if (renewed?.controlLeaseId === leaseId && renewed.controlLeaseExpiresAt) {
+    if (
+      renewed?.controlLeaseId === leaseId &&
+      renewed.controlLeaseExpiresAt &&
+      renewed.controlLeaseExpiresAt > now
+    ) {
       await scheduleComputerControlExpiry(
         deps.jobs,
         computer.id,
@@ -181,20 +218,12 @@ export async function expireComputerControl(
     }
     return false;
   }
-  const context: AdapterContext = {
-    operationId: "computer.control-expire",
-    traceId: "computer.control-expire",
-    spaceId: computer.spaceId,
-    userId: computer.userId,
-    ...(computer.controlBotId ? { botId: computer.controlBotId } : {}),
-    signal: new AbortController().signal,
-  };
   return releaseComputerControlLease(
     deps,
     computer,
     computer.controlBotId,
     leaseId,
-    context,
+    controlExpiryContext(computer),
     "expired",
   );
 }

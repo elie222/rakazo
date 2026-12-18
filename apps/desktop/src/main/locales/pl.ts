@@ -6,12 +6,15 @@ export const PL_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Cofnij dostęp do lokalnego komputera",
   "Change Rakazo Server…": "Zmień serwer Rakazo…",
   "Switch Server": "Przełącz serwer",
+  "Open Server in New Window": "Otwórz serwer w nowym oknie",
   "Add Server…": "Dodaj serwer…",
   "Hide {name}": "Ukryj {name}",
   "Hide Others": "Ukryj pozostałe",
   "Show All": "Pokaż wszystkie",
   "Quick Ask": "Szybkie pytanie",
   "Open Rakazo": "Otwórz Rakazo",
+  "Recent Bots": "Ostatnie boty",
+  "{name}, unread": "{name}, nieprzeczytane",
   "1 unread chat": "1 nieprzeczytany czat",
   "{count} unread chats": "Nieprzeczytane czaty: {count}",
   "Quit {name}": "Zakończ {name}",
@@ -73,14 +76,22 @@ export const PL_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Nie udało się połączyć z serwerem aktualizacji.",
 
   // Computer access
+  "Let your voice provider read and control {app} while you talk?":
+    "Czy zezwolić dostawcy usług głosowych na odczyt treści i sterowanie aplikacją {app} podczas rozmowy?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Dostawca otrzyma dźwięk z mikrofonu i tekst z okna. Może też zobaczyć obrazy całego okna aplikacji.",
+  "Start live control": "Rozpocznij sterowanie na żywo",
   "Allow local computer access?": "Zezwolić na dostęp do lokalnego komputera?",
   "Allow bots to use this computer?": "Zezwolić botom na korzystanie z tego komputera?",
+  "Let a bot browse through this computer?":
+    "Zezwolić botowi na przeglądanie internetu przez ten komputer?",
+  "Approved sites": "Zatwierdzone witryny",
   Cancel: "Anuluj",
   Allow: "Zezwól",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Boty na {host} mogą wykonywać polecenia, odczytywać i zmieniać pliki oraz uruchamiać aplikacje z uprawnieniami Twojego konta. Możesz cofnąć dostęp w Ustawieniach.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Boty w tej lokalnej instancji mogą wykonywać polecenia, odczytywać i zmieniać pliki oraz uruchamiać aplikacje z uprawnieniami Twojego konta. Możesz cofnąć dostęp w menu aplikacji.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Boty w tej lokalnej instancji mogą wykonywać polecenia, odczytywać i zmieniać pliki oraz uruchamiać aplikacje z uprawnieniami Twojego konta. Możesz to wyłączyć w Ustawieniach.",
   "Local computer access requires an app-managed local instance.":
     "Dostęp do lokalnego komputera wymaga lokalnej instancji zarządzanej przez aplikację.",
   "Local server is unavailable": "Serwer lokalny jest niedostępny",
@@ -151,8 +162,6 @@ export const PL_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Nie udało się połączyć z tym adresem.",
   "A connection attempt is already running.": "Próba połączenia już trwa.",
   "Could not open that server. {detail}": "Nie udało się otworzyć tego serwera. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Nie udało się ponownie połączyć z zapisanym serwerem. {detail}",
   "The server page did not become ready.": "Strona serwera nie jest gotowa.",
   "Page failed to load.": "Nie udało się wczytać strony.",
   "Renderer stopped ({reason}).": "Proces renderowania zatrzymał się ({reason}).",
@@ -197,6 +206,8 @@ export const PL_MESSAGES: Record<string, string> = {
     "Usługi Rakazo nie uruchomiły się. Sprawdź poniższe komunikaty i spróbuj ponownie.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Usługi uruchomiły się, ale aplikacja webowa nie odpowiedziała. Spróbuj ponownie i sprawdź poniższe komunikaty.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Sprawdź, czy plik .env lokalnych usług aplikacji komputerowej można odczytać i czy jego rozmiar nie przekracza 4 MiB. Następnie spróbuj ponownie.",
   "Could not prepare the local stack. Retry.":
     "Nie udało się przygotować lokalnych usług. Spróbuj ponownie.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -269,4 +280,63 @@ export const PL_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Pozwolić {name} wyświetlać powiadomienia?",
   "{name} was removed.": "{name} zostało usunięte.",
   "Move to Trash": "Przenieś do kosza",
+  "Share calendar names?": "Udostępnić nazwy kalendarzy?",
+  "Share reminder list names?": "Udostępnić nazwy list przypomnień?",
+  "Read calendar events?": "Odczytać wydarzenia z kalendarza?",
+  "Add calendar event?": "Dodać wydarzenie do kalendarza?",
+  Add: "Dodaj",
+  "All day": "Cały dzień",
+  "Repeats every {interval} day(s)": "Powtarza się co {interval} dn.",
+  "Repeats every {interval} week(s)": "Powtarza się co {interval} tydz.",
+  "{count} occurrences": "Liczba wystąpień: {count}",
+  "Read reminders?": "Odczytać przypomnienia?",
+  "Add reminder?": "Dodać przypomnienie?",
+  "Complete reminder?": "Oznaczyć przypomnienie jako ukończone?",
+  Complete: "Ukończ",
+  "Search notes?": "Przeszukać notatki?",
+  "Read note?": "Odczytać notatkę?",
+  "Add note?": "Dodać notatkę?",
+  "Read your messages?": "Odczytać Twoje wiadomości?",
+  "All conversations": "Wszystkie rozmowy",
+  "Send this message?": "Wysłać tę wiadomość?",
+  Send: "Wyślij",
+  "Search contacts?": "Przeszukać kontakty?",
+  "Search Mail?": "Przeszukać Mail?",
+  Inbox: "Odebrane",
+  Sent: "Wysłane",
+  "Read email?": "Przeczytać e-mail?",
+  "To: {addresses}": "Do: {addresses}",
+  "Cc: {addresses}": "DW: {addresses}",
+  "Create email draft?": "Utworzyć szkic e-maila?",
+  Create: "Utwórz",
+  "Share your location?": "Udostępnić Twoją lokalizację?",
+  Share: "Udostępnij",
+  "Can't read this part of the screen.": "Nie można odczytać tej części ekranu.",
+  "Click something to ask about it, or drag to select an area.":
+    "Kliknij element, aby o niego zapytać, lub przeciągnij, aby zaznaczyć obszar.",
+  "Drag the app into the list and turn it on.": "Przeciągnij aplikację na listę i włącz ją.",
+  "Return to Rakazo": "Wróć do Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "„Wskaż i zapytaj” działa w innych aplikacjach. Przesuń okno Rakazo na bok.",
+  "Can't tell which window is on top here.": "Nie można ustalić, które okno jest tu na wierzchu.",
+  "Password fields can't be picked.": "Pól haseł nie można wybrać.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Wybieranie nie jest dostępne na tym pulpicie. Naciśnij Enter, aby zapytać bez wybierania.",
+  "Point and Ask": "Wskaż i zapytaj",
+  "Region of {app}": "Obszar: {app}",
+  Screen: "Ekran",
+  "Screen region": "Obszar ekranu",
+  "This looks like a password or key, so it can't be picked.":
+    "To wygląda na hasło lub klucz, więc nie można tego wybrać.",
+  "This window is private, so it can't be picked.":
+    "To okno jest prywatne, więc nie można go wybrać.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Aby wybrać obszar, zezwól Rakazo w Ustawienia systemowe > Prywatność i ochrona > Nagrywanie ekranu.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Aby wybierać, zezwól Rakazo w Ustawienia systemowe > Prywatność i ochrona > Dostępność.",
+  "Turn on accessibility support to pick.": "Włącz obsługę dostępności, aby wybierać.",
+  "Can’t reach Rakazo Cloud": "Nie można połączyć z Rakazo Cloud",
+  "Can’t reach {host}": "Nie można połączyć z {host}",
+  "Reconnecting…": "Ponowne łączenie…",
+  "Switch server": "Zmień serwer",
 };

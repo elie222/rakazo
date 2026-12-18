@@ -24,14 +24,16 @@ import {
   unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@rakazo/core";
+import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { Button, cn, Spinner } from "@rakazo/ui-web";
-import { ArrowDown } from "lucide-react";
+import { Button, Spinner } from "@rakazo/ui-web";
+import { ArrowDown, Reply } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
   Fragment,
   memo,
   startTransition,
+  use,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -49,6 +51,7 @@ import {
 import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
+  firstReplyRow,
   replyStartScrollTop,
   transcriptIsNearEnd,
   transcriptMovedDown,
@@ -58,13 +61,16 @@ import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
+import { PointPanelContext } from "../point-ask/point-panel-context";
 import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
+import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { useReplyAnnouncement } from "./use-reply-announcement";
+import { useReplySwipe } from "./use-reply-swipe";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
@@ -97,6 +103,8 @@ export const Transcript = memo(function Transcript({
   userBubble,
   onCallBack,
   onLoadOlder,
+  onLoadNewer,
+  onShowLatest,
   onOpenBot,
   onAnswer,
   onReply,
@@ -120,6 +128,7 @@ export const Transcript = memo(function Transcript({
   onReleaseComputer,
   onOpenImportSetup,
   onOpenAgentImport,
+  onOpenApprovalSettings,
   rpc,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -144,6 +153,8 @@ export const Transcript = memo(function Transcript({
   userBubble?: { background: string; foreground: string };
   /** Calls the bot back from a missed call in the transcript. */
   onCallBack?: () => void;
+  onLoadNewer?: () => Promise<void>;
+  onShowLatest?: () => readonly ThreadMessage[] | undefined;
   onLoadOlder: () => void | Promise<void>;
   onOpenBot: (botId: string) => void;
   onAnswer: (
@@ -180,10 +191,13 @@ export const Transcript = memo(function Transcript({
   ) => Promise<void>;
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   onOpenAgentImport?: () => void;
+  onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
 }) {
   const { t } = useLingui();
-  const [atEnd, setAtEnd] = useState(true);
+  const replySwipe = useReplySwipe(scrollRef, onReply);
+  const [nearLatest, setAtEnd] = useState(true);
+  const atEnd = nearLatest && !onLoadNewer;
   const following = useRef(true);
   // The messages loaded when the reader last sent: following stops at the first reply row after them.
   const messagesBeforeReply = useRef<ReadonlySet<string> | null>(null);
@@ -191,6 +205,7 @@ export const Transcript = memo(function Transcript({
   const heldAt = useRef<number | null>(null);
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
+  const touchScrollTop = useRef<number | null>(null);
   const lastScrollTop = useRef<number | null>(null);
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
@@ -230,7 +245,14 @@ export const Transcript = memo(function Transcript({
     for (const message of messages) {
       for (const block of message.blocks) {
         if (block.kind !== "image") continue;
-        const image = { artifactId: block.artifactId, name: block.name, target: artifactTarget };
+        const image = {
+          artifactId: block.artifactId,
+          name: block.name,
+          mimeType: block.mimeType,
+          target: artifactTarget,
+          threadId: message.threadId,
+          messageId: message.id,
+        };
         const key = galleryImageKey(image);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -287,33 +309,60 @@ export const Transcript = memo(function Transcript({
     [onJumpToMessage],
   );
   const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
-  const separateAnswers = useMemo(
-    () => separateAskAnswers(reactionView.visibleMessages),
-    [reactionView.visibleMessages],
-  );
-  // A reply made only of quotes has no blocks of its own to show.
-  const shown = (message: ThreadMessage) =>
-    messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
-  const visibleReceipts = reactionView.visibleMessages.filter(shown);
+  const committedSeparateAnswers = useRef<ReturnType<typeof separateAskAnswers>>(new Map());
+  const separateAnswers = useMemo(() => {
+    const next = separateAskAnswers(reactionView.visibleMessages);
+    const prev = committedSeparateAnswers.current;
+    for (const [id, blocks] of next) {
+      const prior = prev.get(id);
+      if (prior && prior.size === blocks.size && [...blocks].every((b) => prior.has(b))) {
+        next.set(id, prior);
+      }
+    }
+    return next;
+  }, [reactionView.visibleMessages]);
+  useLayoutEffect(() => {
+    committedSeparateAnswers.current = separateAnswers;
+  }, [separateAnswers]);
+  const { visibleReceipts, items } = useMemo(() => {
+    // A reply made only of quotes has no blocks of its own to show.
+    const shown = (message: ThreadMessage) =>
+      messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
+    const visibleReceipts = reactionView.visibleMessages.filter(shown);
+    const items = groupVoiceChats(reactionView.visibleMessages).filter(
+      (item) => item.kind === "voiceChat" || shown(item.message),
+    );
+    return { visibleReceipts, items };
+  }, [reactionView.visibleMessages, showToolActivity]);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
   );
-  const separatorIds = timeSeparatorIds(shownMessages);
-  const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
+  const pointPanel = use(PointPanelContext);
+  const separatorIds = pointPanel ? new Set<string>() : timeSeparatorIds(shownMessages);
+  const unreadDividerId = pointPanel
+    ? null
+    : unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
   // A jump needs older rows, and must keep them after it clears its request.
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
-  const items = groupVoiceChats(reactionView.visibleMessages).filter(
-    (item) => item.kind === "voiceChat" || shown(item.message),
-  );
-  const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
+  const exchangeItems = pointPanel
+    ? items.filter((item) =>
+        (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
+          pointPanel.inExchange(message, pointPanel.since),
+        ),
+      )
+    : items;
+  const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
+  const activity = liveActivityLine(messages);
+  const retrying = activity?.modelRetry;
+  const activityLine = retrying ? modelRetryLabel() : activity?.text.trim() || undefined;
   const workingLabel =
-    liveActivityLine(messages) ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
+    activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
   const [quoteDraft, setQuoteDraft] = useState<{
     message: ThreadMessage;
     text: string;
@@ -413,13 +462,14 @@ export const Transcript = memo(function Transcript({
     const element = scrollRef.current;
     if (
       element &&
+      !onLoadNewer &&
       !jumpScrolling.current &&
       !isHeld(element, heldAt.current) &&
       transcriptIsNearEnd(element)
     ) {
       following.current = true;
     }
-  }, [scrollRef]);
+  }, [scrollRef, onLoadNewer]);
 
   // Keyboard and assistive-tech selections never reach a mouseup, so the pill
   // lifecycle listens on selectionchange; the mouse flag keeps it hidden while
@@ -470,6 +520,7 @@ export const Transcript = memo(function Transcript({
   const jumpToLatest = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
+    onShowLatest?.();
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     previewWheelTop.current = null;
     following.current = true;
@@ -483,7 +534,7 @@ export const Transcript = memo(function Transcript({
     });
     // Fallback only: onScroll clears autoScrolling once near-end is reached.
     setAutoScrollFallback({ ms: reducedMotion ? 0 : 2_000 });
-  }, [scrollRef]);
+  }, [scrollRef, onShowLatest]);
   useTimeout(
     () => {
       autoScrolling.current = false;
@@ -535,29 +586,54 @@ export const Transcript = memo(function Transcript({
     onScrollRequestHandled();
   }, [messages, scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
 
+  const pageNearEnd = useCallback(() => {
+    const element = scrollRef.current;
+    if (!element || !onLoadNewer || jumpScrolling.current || scrollRequest) return;
+    if (element.scrollHeight - element.scrollTop < 2 * element.clientHeight) {
+      following.current = false;
+      void onLoadNewer();
+    }
+  }, [scrollRef, onLoadNewer, scrollRequest]);
+  useEffect(() => {
+    if (jumpScroll === null) pageNearEnd();
+  }, [jumpScroll, pageNearEnd]);
+
   const followedRequest = useRef(followRequest);
   useLayoutEffect(() => {
     if (followedRequest.current === followRequest) return;
     followedRequest.current = followRequest;
-    messagesBeforeReply.current = new Set(messages.map((message) => message.id));
+    const before = onShowLatest?.() ?? messages;
+    messagesBeforeReply.current = new Set(before.map((message) => message.id));
     heldAt.current = null;
     snapToEnd();
-  }, [followRequest, messages, snapToEnd]);
+  }, [followRequest, messages, snapToEnd, onShowLatest]);
 
+  const scrollPaddingTopRef = useRef<{
+    element: HTMLDivElement;
+    width: number;
+    value: number;
+  } | null>(null);
   useLayoutEffect(() => {
     const element = scrollRef.current;
     const replyRow =
       element && following.current
         ? firstReplyRow(element, messages, messagesBeforeReply.current)
         : null;
+    let scrollPaddingTop = 0;
+    if (element && replyRow) {
+      const width = element.clientWidth;
+      if (
+        scrollPaddingTopRef.current?.element === element &&
+        scrollPaddingTopRef.current.width === width
+      ) {
+        scrollPaddingTop = scrollPaddingTopRef.current.value;
+      } else {
+        scrollPaddingTop = Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0;
+        scrollPaddingTopRef.current = { element, width, value: scrollPaddingTop };
+      }
+    }
     const replyTop =
-      element && replyRow
-        ? replyStartScrollTop(
-            element,
-            replyRow,
-            Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0,
-          )
-        : null;
+      element && replyRow ? replyStartScrollTop(element, replyRow, scrollPaddingTop) : null;
     if (element && replyTop !== null) {
       // The reply no longer fits: hold its first line at the top and let the reader scroll on.
       following.current = false;
@@ -622,7 +698,18 @@ export const Transcript = memo(function Transcript({
               return;
             pauseFollowing(event.currentTarget.scrollTop);
           }}
-          onTouchStart={(event) => pauseFollowing(event.currentTarget.scrollTop)}
+          onTouchStart={(event) => {
+            touchScrollTop.current = event.currentTarget.scrollTop;
+            pauseFollowing(event.currentTarget.scrollTop);
+          }}
+          onTouchEnd={(event) => {
+            // Reply swipes have no scrollend. Leave scrolling to the element that consumed it.
+            if (
+              event.touches.length === 0 &&
+              touchScrollTop.current === event.currentTarget.scrollTop
+            )
+              followIfNearEnd();
+          }}
           onScrollEnd={() => {
             previewWheelTop.current = null;
             followIfNearEnd();
@@ -641,6 +728,7 @@ export const Transcript = memo(function Transcript({
             pauseFollowing(top);
           }}
           onScrollCapture={(event) => {
+            touchScrollTop.current = null;
             const wheelTop = previewWheelTop.current;
             if (
               wheelTop !== null &&
@@ -667,6 +755,10 @@ export const Transcript = memo(function Transcript({
             // A jump scroll owns the viewport until its animation settles; its
             // own near-end crossings must not re-arm tail-following.
             if (jumpScrolling.current || held) return;
+            if (onLoadNewer) {
+              pageNearEnd();
+              return;
+            }
             if (nearEnd) {
               if (scrolledDown) following.current = true;
               if (autoScrolling.current) {
@@ -687,7 +779,7 @@ export const Transcript = memo(function Transcript({
               : undefined
           }
         >
-          {olderCursor != null && !showTail ? (
+          {!pointPanel && olderCursor != null && !showTail ? (
             <Button
               variant="ghost"
               size="sm"
@@ -727,6 +819,7 @@ export const Transcript = memo(function Transcript({
             }
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
+            const swipe = peerReceipt ? undefined : replySwipe(message);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
               <Fragment key={message.id}>
@@ -748,6 +841,7 @@ export const Transcript = memo(function Transcript({
                     }
                   >
                     <div
+                      {...swipe}
                       data-testid={peerReceipt ? undefined : "message-bubble-frame"}
                       className={
                         peerReceipt
@@ -769,6 +863,7 @@ export const Transcript = memo(function Transcript({
                                       block.kind === "app_connect" ||
                                       block.kind === "page" ||
                                       block.kind === "computer" ||
+                                      block.kind === "phone_call" ||
                                       block.kind === "routine_event",
                                   ) || pageView.pages.has(message.id)
                                     ? "w-full"
@@ -776,6 +871,13 @@ export const Transcript = memo(function Transcript({
                                 } min-w-0 ${bubbleFrameWidth(message.role)}`
                       }
                     >
+                      {swipe ? (
+                        <Reply
+                          aria-hidden
+                          size={18}
+                          className="pointer-events-none absolute -left-8 top-2.5 hidden text-muted-foreground [[data-reply-ready]>&]:block"
+                        />
+                      ) : null}
                       <MessageView
                         artifactTarget={artifactTarget}
                         message={message}
@@ -818,6 +920,7 @@ export const Transcript = memo(function Transcript({
                         onReleaseComputer={onReleaseComputer}
                         onOpenImportSetup={onOpenImportSetup}
                         onOpenAgentImport={onOpenAgentImport}
+                        onOpenApprovalSettings={onOpenApprovalSettings}
                         rpc={rpc}
                         showToolActivity={showToolActivity}
                         onReply={onReply}
@@ -826,34 +929,32 @@ export const Transcript = memo(function Transcript({
                       />
                     </div>
                   </div>
-                  {!peerReceipt && messageReactions ? (
-                    <div
-                      data-testid="message-reactions"
-                      className={cn(
-                        "mt-1 flex flex-wrap gap-1",
-                        message.role === "user" && "justify-end",
-                      )}
-                    >
-                      {[...messageReactions].map(([emoji, count]) => (
-                        <span
-                          key={emoji}
-                          className="rounded-full border border-border bg-muted px-2 py-0.5 text-label"
-                        >
-                          {emoji}
-                          {count > 1 ? ` ${count}` : ""}
-                        </span>
-                      ))}
-                    </div>
+                  {!peerReceipt ? (
+                    <MessageReactionChips
+                      reactions={messageReactions}
+                      align={message.role === "user" ? "end" : "start"}
+                    />
                   ) : null}
                 </div>
               </Fragment>
             );
           })}
           {running &&
-          !messages.some(
-            (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-          ) ? (
-            <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+          (retrying ||
+            !messages.some(
+              (message) =>
+                message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
+            )) ? (
+            pointPanel ? (
+              <pointPanel.Working
+                bots={workingBots}
+                activity={activityLine}
+                retrying={retrying}
+                messages={messages}
+              />
+            ) : (
+              <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+            )
           ) : null}
         </div>
       </ImageGalleryProvider>
@@ -878,22 +979,6 @@ export const Transcript = memo(function Transcript({
     </div>
   );
 });
-
-/** The first reply row shown after the last of the messages in `before`; older history never counts. */
-function firstReplyRow(
-  element: HTMLElement,
-  messages: ThreadMessage[],
-  before: ReadonlySet<string> | null,
-): HTMLElement | null {
-  if (!before) return null;
-  const start = messages.findLastIndex((message) => before.has(message.id)) + 1;
-  for (const message of messages.slice(start)) {
-    if (message.role === "user") continue;
-    const row = element.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.id)}"]`);
-    if (row) return row;
-  }
-  return null;
-}
 
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {
   return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;

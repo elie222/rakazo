@@ -10,7 +10,11 @@ import {
   routineCopy,
   routineDraftEndsAt,
   routineEndUpdate,
+  routineItemTrackingUpdate,
+  zonedDateTime,
 } from "@rakazo/core";
+import type { BotChatConnection } from "@rakazo/core/messaging-providers";
+import { botChatApps } from "@rakazo/core/messaging-providers";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { REVEAL_MS } from "../../components/vault/VaultItemDetail";
@@ -42,7 +46,8 @@ export function useRoutineEditor({
   refreshThread,
   openGroup,
   setPanel,
-  messageProviders,
+  chatConnections,
+  messagingProviders,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   active: Bot | undefined;
@@ -50,7 +55,10 @@ export function useRoutineEditor({
   timezone: string | null | undefined;
   /** The deployment's published inbound origin; unset means the app's own. */
   inboundOrigin?: string;
-  messageProviders: string[];
+  /** The person's chat apps and the bots each reaches. */
+  chatConnections: BotChatConnection[];
+  /** The chat apps this server receives now. */
+  messagingProviders: string[];
   setBots: Dispatch<SetStateAction<Bot[]>>;
   refreshThread: (botId: string) => Promise<ThreadSnapshot>;
   openGroup: (groupId: string) => void;
@@ -188,7 +196,7 @@ export function useRoutineEditor({
           configured: active.webhookConfigured || Boolean(routineWebhookSecret),
         },
         githubPath: appBotInboundUrl(inboundOrigin, active.id, "github"),
-        messageProviders,
+        messageProviders: botChatApps(active.id, chatConnections, messagingProviders),
         saving: savingRoutine,
         running: runningRoutine,
         error: routineError,
@@ -235,6 +243,7 @@ export function useRoutineEditor({
             !routineDraft.githubEnabled &&
             !routineDraft.messageProvider &&
             !routineDraft.emailSenders &&
+            !routineDraft.spaceEvents?.length &&
             !routineDraft.watch
           ) {
             setRoutineError(t`Add a trigger to run this routine.`);
@@ -288,8 +297,8 @@ export function useRoutineEditor({
                   setRoutineError(t`Add a run time for this one-shot.`);
                   return;
                 }
-                const parsed = new Date(routineDraft.runAtLocal);
-                if (!Number.isFinite(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+                const parsed = zonedDateTime(routineDraft.runAtLocal, targetRoutine.timezone);
+                if (!parsed || parsed.getTime() <= Date.now()) {
                   setRoutineError(t`Run time must be in the future.`);
                   return;
                 }
@@ -311,9 +320,14 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                ...(JSON.stringify(routineDraft.spaceEvents) !==
+                JSON.stringify(targetRoutine.spaceEvents)
+                  ? { spaceEvents: routineDraft.spaceEvents }
+                  : {}),
                 // Sent only when edited: the server drops a removed trigger's condition itself.
                 ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
                 watch,
+                ...routineItemTrackingUpdate(routineDraft, targetRoutine),
                 ...(routineDraft.inChat !== targetRoutine.inChat
                   ? { inChat: routineDraft.inChat }
                   : {}),
@@ -346,9 +360,11 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                spaceEvents: routineDraft.spaceEvents,
                 eventFilters: conditions.filters,
                 watch,
                 inChat: routineDraft.inChat,
+                rememberItems: routineDraft.rememberItems,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
                 ...routineModel,
               });

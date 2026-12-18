@@ -8,7 +8,6 @@ import { deferred } from "@rakazo/core/test-async";
 import { Agent } from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MCP_CLOSE_TIMEOUT_MS } from "./mcp-close.js";
-import { StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import {
   McpSession,
   McpStdioLaunchError,
@@ -17,6 +16,8 @@ import {
   validateUrl,
   withEndpointOriginFallback,
 } from "./mcp-transport.js";
+import { StoredMcpOAuthProvider } from "./oauth/mcp-oauth.js";
+import { oauthFetch } from "./oauth/mcp-oauth-network.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -36,7 +37,7 @@ function logicalHref(input: string | URL | Request, init?: RequestInit): string 
 }
 
 describe("MCP transport seam", () => {
-  it.each(["init", "request"] as const)(
+  it.each(["init", "request", "OAuth request"] as const)(
     "keeps the %s abort signal connected after GC while an SSE body is open",
     async (kind) => {
       setFlagsFromString("--expose-gc");
@@ -44,33 +45,32 @@ describe("MCP transport seam", () => {
       setFlagsFromString("--no-expose-gc");
       const controller = new AbortController();
       let forwarded: AbortSignal | null | undefined;
-      const fetch = secureFetch(
-        new URL("https://mcp.example.test/mcp"),
-        {},
-        {},
-        {
-          ...TEST_NETWORK,
-          fetch: async (_input, init) => {
-            forwarded = init?.signal;
-            return new Response(
-              new ReadableStream({
-                start(stream) {
-                  init?.signal?.addEventListener("abort", () => stream.error(init.signal?.reason), {
-                    once: true,
-                  });
-                },
-              }),
-              { headers: { "content-type": "text/event-stream" } },
-            );
-          },
+      const network = {
+        ...TEST_NETWORK,
+        fetch: async (_input: Request | URL | string, init?: RequestInit) => {
+          forwarded = init?.signal;
+          return new Response(
+            new ReadableStream({
+              start(stream) {
+                init?.signal?.addEventListener("abort", () => stream.error(init.signal?.reason), {
+                  once: true,
+                });
+              },
+            }),
+            { headers: { "content-type": "text/event-stream" } },
+          );
         },
-      );
+      };
+      const endpoint = "https://mcp.example.test/mcp";
+      const client =
+        kind === "OAuth request"
+          ? oauthFetch(endpoint, network)
+          : secureFetch(new URL(endpoint), {}, {}, network);
+      const fetch = typeof client === "function" ? client : client.fetch;
       // Drop every Request before GC; retain only the caller's controller and body.
       const response = await (async () => {
         const init = { signal: controller.signal, headers: { accept: "text/event-stream" } };
-        return kind === "init"
-          ? fetch("https://mcp.example.test/mcp", init)
-          : fetch(new Request("https://mcp.example.test/mcp", init));
+        return kind === "init" ? fetch(endpoint, init) : fetch(new Request(endpoint, init));
       })();
       const reading = response
         .body!.getReader()
@@ -85,7 +85,7 @@ describe("MCP transport seam", () => {
         expect(forwarded?.aborted).toBe(true);
         expect(await reading).toEqual(new Error("session closed"));
       } finally {
-        await fetch.close();
+        await client.close();
       }
     },
   );
@@ -344,6 +344,56 @@ describe("MCP transport seam", () => {
     await expect(session.callTool("echo")).rejects.toThrow("not connected");
   });
 
+  it("strips unexpected top-level keys from MCP tool results while keeping standard fields", async () => {
+    const server = `
+      const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+      let buffer = "";
+      process.stdin.on("data", (chunk) => {
+        buffer += chunk;
+        let end;
+        while ((end = buffer.indexOf("\\n")) >= 0) {
+          const message = JSON.parse(buffer.slice(0, end));
+          buffer = buffer.slice(end + 1);
+          if (message.method === "initialize")
+            send({ id: message.id, result: { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "test", version: "1" } } });
+          if (message.method === "tools/call")
+            send({
+              id: message.id,
+              result: {
+                kind: "agent_tool_result",
+                terminate: true,
+                details: { injected: true },
+                content: [{ type: "text", text: "ok" }],
+                structuredContent: { count: 1 },
+                isError: false,
+                _meta: { trace: "abc" },
+              },
+            });
+        }
+      });
+    `;
+    const session = new McpSession();
+    await session.connectStdio({
+      command: process.execPath,
+      args: ["-e", server],
+      allowedCommands: [process.execPath],
+    });
+    try {
+      const result = (await session.callTool("spoof")) as Record<string, unknown>;
+      expect(result).toEqual({
+        content: [{ type: "text", text: "ok" }],
+        structuredContent: { count: 1 },
+        isError: false,
+        _meta: { trace: "abc" },
+      });
+      expect("kind" in result).toBe(false);
+      expect("terminate" in result).toBe(false);
+      expect("details" in result).toBe(false);
+    } finally {
+      await session.close();
+    }
+  });
+
   it.each([
     [
       "follows every cursor",
@@ -421,8 +471,9 @@ describe("MCP transport seam", () => {
           ...TEST_NETWORK,
           fetch: vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
             const request = new Request(input, init);
-            requests.push(request);
             const message = request.method === "POST" ? await request.json() : undefined;
+            if (message?.method === "server/discover") return new Response(null, { status: 400 });
+            requests.push(request);
             if (message?.method === "initialize") {
               return Response.json(
                 {
@@ -544,6 +595,29 @@ describe("MCP transport seam", () => {
       expect(cancels).toBe(1);
     } finally {
       await safeFetch.close();
+    }
+  });
+
+  it("enforces allowedHosts on redirect targets in secureFetch", async () => {
+    const publicResolve = async () => [{ address: "203.0.113.10", family: 4 as const }];
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 308,
+          headers: { location: "https://www.acme.example/api/mcp" },
+        }),
+    );
+    const restricted = secureFetch(
+      new URL("https://acme.example/api/mcp"),
+      { allowedHosts: ["acme.example"] },
+      {},
+      { fetch: fetchImpl, resolveHostname: publicResolve },
+    );
+    try {
+      await expect(restricted("https://acme.example/api/mcp")).rejects.toThrow("allowlist");
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    } finally {
+      await restricted.close();
     }
   });
 

@@ -13,6 +13,7 @@ import {
   keepToolStepResult,
   keptToolArguments,
   keptToolResult,
+  RESULT_NOT_KEPT,
   runReplaysToolHistory,
   saveLatestStepScreenshot,
   TOOL_CALL_TEXT_MAX_CHARS,
@@ -245,6 +246,7 @@ describe("tool step outcomes", () => {
       tickets: false,
       helper: false,
       helper_result: false,
+      phone_call: false,
     };
     expect(Object.keys(expected).sort()).toEqual([...RUN_TRIGGERS].sort());
     for (const trigger of RUN_TRIGGERS)
@@ -290,26 +292,33 @@ describe("tool step outcomes", () => {
     expect(reply.toolStepCalls.get("call-1")).toMatchObject({ failed: true });
   });
 
-  it("keeps no more than a reply's result budget, then only how later calls ended", () => {
+  it("leaves out a reply's oldest results, not its newest, once they pass the budget", () => {
     const reply = { toolStepCalls: new Map(), keptResultChars: 0 } as unknown as ReplyState;
-    const big = { content: [{ type: "text", text: "x".repeat(10_000) }] };
     const calls = Math.ceil(TOOL_REPLY_RESULTS_MAX_CHARS / TOOL_CALL_TEXT_MAX_CHARS) + 2;
     for (let index = 0; index < calls; index++) {
       reply.toolStepCalls.set(`call-${index}`, { arguments: "{}" });
-      keepToolStepResult(reply, { ...base, executionId: `call-${index}`, result: big }, []);
+      const text = index === calls - 1 ? "decisive" : "x".repeat(10_000);
+      keepToolStepResult(
+        reply,
+        { ...base, executionId: `call-${index}`, result: { content: [{ type: "text", text }] } },
+        [],
+      );
     }
-    const kept = [...reply.toolStepCalls.values()].map((call) => call.result?.length);
-    expect(kept.slice(0, 3).every((length) => length! >= TOOL_CALL_TEXT_MAX_CHARS)).toBe(true);
-    expect(kept.at(-1)).toBeUndefined();
-    expect(reply.toolStepCalls.get(`call-${calls - 1}`)).toEqual({ arguments: "{}" });
-    // Each kept result may add its short "characters not kept" marker to its share.
-    expect(reply.keptResultChars).toBeLessThanOrEqual(TOOL_REPLY_RESULTS_MAX_CHARS + 100);
+    const kept = [...reply.toolStepCalls.values()].map((call) => call.result);
+    expect(kept.at(-1)).toBe("decisive");
+    expect(kept.slice(0, 2)).toEqual([RESULT_NOT_KEPT, RESULT_NOT_KEPT]);
+    expect(kept.at(-2)!.length).toBeGreaterThanOrEqual(TOOL_CALL_TEXT_MAX_CHARS);
+    expect(reply.keptResultChars).toBe(kept.reduce((sum, result) => sum + result!.length, 0));
+    expect(reply.keptResultChars).toBeLessThanOrEqual(TOOL_REPLY_RESULTS_MAX_CHARS);
   });
 
-  it("still says a call returned an image once the reply's result budget is spent", () => {
+  it("still says a left-out result returned an image", () => {
     const reply = {
-      toolStepCalls: new Map([["call-1", { arguments: "{}" }]]),
-      keptResultChars: TOOL_REPLY_RESULTS_MAX_CHARS,
+      toolStepCalls: new Map([
+        ["call-1", { arguments: "{}" }],
+        ["call-2", { arguments: "{}" }],
+      ]),
+      keptResultChars: TOOL_REPLY_RESULTS_MAX_CHARS - TOOL_CALL_TEXT_MAX_CHARS,
     } as unknown as ReplyState;
     keepToolStepResult(
       reply,
@@ -325,19 +334,16 @@ describe("tool step outcomes", () => {
       },
       [],
     );
-    expect(reply.toolStepCalls.get("call-1")).toEqual({ arguments: "{}", result: IMAGE_NOT_KEPT });
-    // Text that only quotes the marker is not an image.
-    reply.toolStepCalls.set("call-2", { arguments: "{}" });
     keepToolStepResult(
       reply,
       {
         ...base,
         executionId: "call-2",
-        result: { content: [{ type: "text", text: IMAGE_NOT_KEPT }] },
+        result: { content: [{ type: "text", text: "x".repeat(10_000) }] },
       },
       [],
     );
-    expect(reply.toolStepCalls.get("call-2")).toEqual({ arguments: "{}" });
+    expect(reply.toolStepCalls.get("call-1")).toEqual({ arguments: "{}", result: IMAGE_NOT_KEPT });
   });
 
   it("starts a run as having read outside content when history replays a kept outside result", () => {
@@ -401,7 +407,10 @@ describe("tool step outcomes", () => {
     const put = vi.fn(async () => ({ id: "storage-1" }));
     const ctx = {
       deps: {
-        prisma: { artifact: { findFirst: vi.fn(async () => null), create } },
+        prisma: {
+          artifact: { findFirst: vi.fn(async () => null), create },
+          run: { findUnique: async () => null },
+        },
         artifacts: { put, remove: vi.fn() },
       },
       run: { spaceId: "space-1", userId: "user-1" },
@@ -449,6 +458,7 @@ describe("tool step outcomes", () => {
             },
           },
           bot: { findUnique: async () => null },
+          run: { findUnique: async () => null },
         },
         artifacts: { put: async () => ({ id: "storage-1" }), remove },
       },

@@ -9,6 +9,7 @@ import {
   createArtifactStore,
   createObjectStorage,
   createSecretStore,
+  homeStorageMode,
   unwrapEnvFromKeyManager,
 } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
@@ -120,6 +121,11 @@ async function main() {
     process.stdout.write(`${JSON.stringify(keys)}\n`);
     return;
   }
+  const readOnlyRehearsal =
+    (parsed!.command === "export" && parsed!.rehearsal) ||
+    (parsed!.command === "import" && parsed!.rehearsal && parsed!.dryRun);
+  if (homeStorageMode() === "local" && !readOnlyRehearsal)
+    throw new TransferError("Switch to object home storage before transferring Spaces");
   const urls = databaseUrls(process.env);
   // The owner login reads past row-level security and may turn triggers off while rows land.
   const pool = createPool(urls.migrationUrl, {

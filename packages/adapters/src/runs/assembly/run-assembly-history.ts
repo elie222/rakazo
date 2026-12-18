@@ -1,22 +1,26 @@
+import type { SemanticMemoryResult } from "@rakazo/adapter-kit";
 import { isModelImageBlock } from "@rakazo/contracts";
-import { botMessageAllowsSilence, sliceWellFormed, userTurnMessageForRun } from "@rakazo/core";
+import {
+  botMessageAllowsSilence,
+  expandSkillReferencesInPrompt,
+  sliceWellFormed,
+  userTurnMessageForRun,
+} from "@rakazo/core";
 import {
   isPartialReplyClientNonce,
   loadCurrentRunImageMessages,
   storedMessageBlocks,
 } from "@rakazo/db";
-import { loadAgentMemoryContext } from "../../memory/memory-context.js";
+import { loadAgentMemory } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
+import { runRecallQuery } from "../../memory/recall-query.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
 import {
   historyWindowSize,
   selectCompactedHistory,
 } from "../../runtime/context/history-compaction.js";
-import {
-  formatRecalledMemory,
-  MAX_RECALLED_MEMORIES,
-} from "../../runtime/context/history-compaction.prompt.js";
+import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import {
   historySpeaker,
   loadSpacePeople,
@@ -183,6 +187,7 @@ export async function loadTurnContext(
     nonOwnerChatRun,
     ownerComputerRoutine,
     peerMessage,
+    routineInstructions,
     task,
     thread,
     ticketBoardEnabled,
@@ -190,6 +195,13 @@ export async function loadTurnContext(
   // Memory, the scratchpad and tickets hold text other runs and members wrote, which a routine
   // with its owner's computer never reads.
   const savedContextHidden = nonOwnerChatRun || ownerComputerRoutine;
+  // Expand only the saved instructions. A watch's event data cannot select skills.
+  const routinePrompt = task.routinePromptSnapshot
+    ? task.prompt
+    : routineInstructions !== undefined && !savedContextHidden
+      ? expandSkillReferencesInPrompt(routineInstructions, parts.records.agentSkills) +
+        task.prompt.slice(routineInstructions.length)
+      : undefined;
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
   const { compactedHistory, threadContext } = parts.thread;
   let history = compactedHistory.history.map(
@@ -271,7 +283,11 @@ export async function loadTurnContext(
     (compacted || recallsEachRun)
       ? semanticMemory.recall(
           {
-            query: task.prompt,
+            query: runRecallQuery({
+              trigger: run.trigger,
+              taskPrompt: task.prompt,
+              peerMessageText: peerMessage?.text,
+            }),
             includeExternal: false,
             scope: memoryScope,
             botId: bot.id,
@@ -281,31 +297,33 @@ export async function loadTurnContext(
           context,
         )
       : Promise.resolve(null);
-  const [discovered, currentTurnImages, memoryContext, scratchpadContext, ticketContext, recalled] =
+  const [discovered, currentTurnImages, memoryResult, scratchpadContext, ticketContext, recalled] =
     await Promise.all([
       discoveredPromise,
       loadCurrentTurnImages(deps, turnBlocks, context),
       savedContextHidden
-        ? Promise.resolve("")
-        : loadAgentMemoryContext(deps.memory, bot.id, context, {
+        ? Promise.resolve({ documents: [] })
+        : loadAgentMemory(deps.memory, bot.id, context, {
             today: latestEndedDate(deps.now?.() ?? new Date()),
+            memberUserId: parts.records.privateMemberUserId,
           }),
       savedContextHidden
         ? Promise.resolve("")
         : loadAgentScratchpadContext(deps, {
             spaceId: run.spaceId,
             botId: bot.id,
+            memberUserId: parts.records.privateMemberUserId,
           }),
       savedContextHidden || !ticketBoardEnabled
         ? Promise.resolve(undefined)
         : loadAgentTicketContext(deps, {
             spaceId: run.spaceId,
-            text: task.prompt,
+            text: routinePrompt ?? task.prompt,
           }),
       recallPromise,
     ]);
   const semanticMemoryEnabled = Boolean(semanticMemory) && !savedContextHidden;
-  let recalledMemory = "";
+  let recalledMemories: SemanticMemoryResult[] = [];
   let recallSucceeded = false;
   if (recalled) {
     if (recalled.ok) {
@@ -313,7 +331,7 @@ export async function loadTurnContext(
       recallSucceeded = stored.length > 0;
       // Provider extraction and recall return derived knowledge, even when the original
       // conversation was this bot's own. Storage cannot promote it to owner authority.
-      recalledMemory = stored.length ? formatRecalledMemory(stored) : "";
+      recalledMemories = stored;
     } else {
       reportRecallFailure(recalled);
     }
@@ -338,14 +356,13 @@ export async function loadTurnContext(
     emptyResponseText,
     discovered,
     currentTurnImages,
-    memoryContext,
+    memoryDocuments: memoryResult.documents,
+    nativeMemoryEnabled: !savedContextHidden,
     scratchpadContext,
     ticketContext,
+    routinePrompt,
     semanticMemoryEnabled,
-    recalledMemory,
-    loadsSavedContext: Boolean(
-      memoryContext || scratchpadContext || ticketContext || recalledMemory,
-    ),
+    recalledMemories,
   };
 }
 

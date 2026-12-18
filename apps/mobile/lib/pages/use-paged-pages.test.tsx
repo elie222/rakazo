@@ -9,10 +9,6 @@ import { usePagedPages } from "./use-paged-pages";
 
 vi.mock("../api/api", () => ({ rpc: vi.fn() }));
 vi.mock("../api/session", () => ({ registerSessionDiskCache: () => undefined }));
-vi.mock("expo-router", async () => {
-  const { useEffect } = await import("react");
-  return { useFocusEffect: (effect: () => void) => useEffect(effect, [effect]) };
-});
 
 const page = (id: string) => ({ id, title: id, pinned: false });
 let hook: ReturnType<typeof usePagedPages>;

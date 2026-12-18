@@ -1,12 +1,20 @@
-import type { IncomingBotCall, PageAskEvent } from "@rakazo/contracts";
-import { IncomingBotCallSchema, PageAskEventSchema, SpaceChangeKind } from "@rakazo/contracts";
+import type { IncomingBotCall, PageAskEvent, PageSourceTick } from "@rakazo/contracts";
+import {
+  IncomingBotCallSchema,
+  PageAskEventSchema,
+  PageSourceTickSchema,
+  SpaceChangeKind,
+} from "@rakazo/contracts";
 import {
   cancelResponseBody,
   displayIdentityEvent,
   IDLE_TIMEOUT_MS,
   isServerUnreachable,
   isUnreachableStatus,
+  MAX_RPC_RESPONSE_BYTES,
   newClientId,
+  readBoundedJsonResponse,
+  requestDeadline,
 } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import {
@@ -15,13 +23,7 @@ import {
   syncMobileAvatarSession,
 } from "../bots/logo-avatar-activity";
 import type { ApiRequestContext } from "./api";
-import {
-  captureApiRequestContext,
-  currentApiBase,
-  httpError,
-  MAX_MOBILE_RPC_RESPONSE_BYTES,
-  noteServerReachable,
-} from "./api";
+import { captureApiRequestContext, currentApiBase, httpError, noteServerReachable } from "./api";
 import { fetchServer } from "./server-headers";
 import { currentSessionGeneration } from "./session";
 
@@ -30,6 +32,7 @@ type ThreadEvent = {
   createdAt?: string;
   botId?: string;
   type: string;
+  chatOnly?: boolean;
   seq?: number;
   runId?: string;
   threadId?: string;
@@ -89,7 +92,7 @@ export async function subscribeIncomingCallEvents(
  * kind once when the stream opens, then once per change. Kinds this build does not know are skipped.
  */
 export async function subscribeRosterSignals(
-  onSignal: () => void,
+  onSignal: (chatOnly: boolean) => void,
   signal: AbortSignal,
   onSpaceChange: (kind: SpaceChangeKind) => void = () => {},
   onOrganizationsChange: () => void = () => {},
@@ -99,7 +102,7 @@ export async function subscribeRosterSignals(
     "notifications/subscribe",
     {},
     (event) => {
-      if (event.type === "roster") onSignal();
+      if (event.type === "roster") onSignal(event.chatOnly === true);
       if (event.type === "organizations") onOrganizationsChange();
       const kind = SpaceChangeKind.safeParse(event.type);
       if (kind.success) onSpaceChange(kind.data);
@@ -128,6 +131,50 @@ export async function askPage(
     (json) => PageAskEventSchema.safeParse(json).data ?? null,
   );
   return answer;
+}
+/**
+ * The server's signals for one live source of a page, as this viewer: a content-free tick at the
+ * interval the page declares, and heartbeats between. Ends when the stream does; a refusal throws.
+ */
+export async function* pageSourceTicks(
+  page: { id: string; version: number; viewerSpaceId?: string },
+  sourceId: string,
+  signal: AbortSignal,
+): AsyncGenerator<PageSourceTick> {
+  const context = await captureApiRequestContext(page.viewerSpaceId);
+  const queue: PageSourceTick[] = [];
+  let wake: (() => void) | undefined;
+  let ended = false;
+  let failure: unknown;
+  void subscribeRpcEvents<PageSourceTick>(
+    "pages/followSource",
+    { pageId: page.id, version: page.version, sourceId },
+    (tick) => {
+      queue.push(tick);
+      wake?.();
+    },
+    signal,
+    context,
+    undefined,
+    (json) => PageSourceTickSchema.safeParse(json).data ?? null,
+  )
+    .catch((error: unknown) => {
+      failure = error;
+    })
+    .finally(() => {
+      ended = true;
+      wake?.();
+    });
+  for (;;) {
+    const tick = queue.shift();
+    if (tick) yield tick;
+    else if (ended) break;
+    else
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+  }
+  if (failure !== undefined) throw failure;
 }
 // Heartbeats prove liveness only; forwarding one would advance the caller's cursor.
 const threadEventFrame = (json: ThreadEvent) =>
@@ -173,8 +220,25 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
   if (current()) noteServerReachable(!isUnreachableStatus(res.status));
   if (!res.ok || !res.body) {
     onClose();
-    cancelResponseBody(res);
-    throw httpError(`rpc ${procedure} failed (${res.status})`, res);
+    const refusal = (code?: string) =>
+      httpError(`rpc ${procedure} failed (${res.status})`, res, code);
+    if (res.status === 403 && res.body) {
+      const deadline = requestDeadline(IDLE_TIMEOUT_MS, "Subscription response timed out", signal);
+      try {
+        const body = await readBoundedJsonResponse<{ json?: { code?: unknown } }>(
+          res,
+          MAX_RPC_RESPONSE_BYTES,
+          deadline.signal,
+        ).catch((error: unknown) => {
+          if (deadline.signal.aborted) throw error;
+          throw refusal();
+        });
+        if (body?.json?.code === "SPACE_PAUSED") throw refusal(body.json.code);
+      } finally {
+        deadline.dispose();
+      }
+    } else cancelResponseBody(res);
+    throw refusal();
   }
   const reader = res.body.getReader();
   let finished = false;
@@ -187,7 +251,7 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
       const required = used + bytes.byteLength;
       if (!scratch || scratch.byteLength < required) {
         const capacity = Math.min(
-          MAX_MOBILE_RPC_RESPONSE_BYTES,
+          MAX_RPC_RESPONSE_BYTES,
           Math.max(required, scratch ? scratch.byteLength * 2 : 1024),
         );
         const grown = new Uint8Array(capacity);
@@ -247,8 +311,8 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
       }
       let start = 0;
       for (let index = 0; index < value.byteLength; index += 1) {
-        if (used + index - start >= MAX_MOBILE_RPC_RESPONSE_BYTES) {
-          throw new RangeError(`Thread SSE frame exceeds ${MAX_MOBILE_RPC_RESPONSE_BYTES} bytes`);
+        if (used + index - start >= MAX_RPC_RESPONSE_BYTES) {
+          throw new RangeError(`Thread SSE frame exceeds ${MAX_RPC_RESPONSE_BYTES} bytes`);
         }
         const isLf = value[index] === 10;
         if (previousLf && isLf) {
@@ -261,7 +325,8 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
           used = 0;
           previousLf = false;
           start = index + 1;
-        } else {
+        } else if (value[index] !== 13) {
+          // Skip CR so \r\n\r\n ends a frame like \n\n.
           previousLf = isLf;
         }
       }

@@ -103,11 +103,13 @@ export function appToolApprovalKey(route?: {
 export function connectorToolApprovalIdentity(
   name: string,
   route?: Parameters<typeof appToolApprovalKey>[0],
+  previousName?: string,
 ) {
   const approvalName = route?.connectionId ? route.toolName : name;
   const aliases = approvalName === name ? [] : [name];
   const appKey = appToolApprovalKey(route);
   if (appKey) aliases.push(appKey);
+  if (previousName) aliases.push(previousName);
   return { name: approvalName, aliases };
 }
 

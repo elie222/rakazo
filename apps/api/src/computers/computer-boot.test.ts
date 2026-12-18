@@ -1,20 +1,23 @@
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { SandboxDamagedError } from "@rakazo/adapter-kit";
+import { SandboxDamagedError, SandboxRateLimitError } from "@rakazo/adapter-kit";
 import type * as Adapters from "@rakazo/adapters";
 import {
   ComputerBusyError,
   ComputerRecoveryRequiredError,
+  RemoteDiskAgentHomeStore,
+  SandboxPausedError,
   screenLeaseIdForRun,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import { PRIVATE_CHAT_COMPUTER_OFF, Prisma } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
+import { recordUnavailableSandbox } from "./computer-control.js";
 
 const lifecycle = vi.hoisted(() => ({
   realAcquire: undefined as typeof Adapters.acquireComputerExecutionLease | undefined,
@@ -47,7 +50,7 @@ function routerDeps(prisma: PrismaClient, publishSpaceChange: PublishSpaceChange
   return {
     // The same client the test asserts on, reading its Space as not paused.
     prisma: Object.assign(prisma, { space: { findUnique: vi.fn(async () => null) } }),
-    jobs: { enqueue: vi.fn() },
+    jobs: { enqueue: vi.fn(async () => undefined) },
     events: { publishSpaceChange },
     env: {
       defaultProvider: "fake",
@@ -60,10 +63,17 @@ function routerDeps(prisma: PrismaClient, publishSpaceChange: PublishSpaceChange
   } as unknown as RouterDeps;
 }
 
-async function boot(prisma: PrismaClient, publishSpaceChange?: PublishSpaceChange) {
-  const handler = new RPCHandler(createRouter(routerDeps(prisma, publishSpaceChange)), {
-    clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
-  });
+async function boot(
+  prisma: PrismaClient,
+  publishSpaceChange?: PublishSpaceChange,
+  sandbox?: RouterDeps["sandbox"],
+) {
+  const handler = new RPCHandler(
+    createRouter({ ...routerDeps(prisma, publishSpaceChange), ...(sandbox && { sandbox }) }),
+    {
+      clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
+    },
+  );
   const { response } = await handler.handle(
     new Request("https://api.example.test/rpc/computer/boot", {
       method: "POST",
@@ -88,6 +98,209 @@ beforeEach(() => {
 });
 
 describe("computer boot", () => {
+  it.each([
+    { scenario: "paused", starts: 1 },
+    { scenario: "probe limited", starts: 0 },
+    { scenario: "probe timeout", starts: 0 },
+    { scenario: "resumed elsewhere", starts: 0 },
+    { scenario: "heartbeat while paused", starts: 1 },
+  ])(
+    "starts a dedicated computer only on a confirmed pause ($scenario)",
+    async ({ scenario, starts }) => {
+      lifecycle.provisionComputer.mockRejectedValue(new Error("stop after the lease"));
+      const computer = {
+        ...stoppedBot.computer,
+        state: "running",
+        scope: "dedicated",
+        kind: "instabox",
+        providerRef: "box",
+        controlHolder: "none",
+        homeRevision: "empty",
+        homeKey: "home",
+        updatedAt: new Date(),
+      };
+      const changed = scenario === "resumed elsewhere" || scenario === "heartbeat while paused";
+      const probe = vi
+        .fn()
+        .mockResolvedValueOnce(true)
+        .mockResolvedValue(scenario !== "resumed elsewhere");
+      if (scenario === "probe limited")
+        probe.mockReset().mockRejectedValue(new SandboxRateLimitError());
+      const prisma = {
+        spaceMember: { count: vi.fn(async () => 1) },
+        bot: { findFirst: vi.fn().mockResolvedValue({ ...stoppedBot, computer }) },
+        run: { findFirst: vi.fn(async () => null) },
+        computerExecutionLease: { findUnique: vi.fn(async () => null) },
+        computer: {
+          findFirst: vi.fn(async () => null),
+          findUnique: vi.fn(async () => null),
+          updateMany: vi
+            .fn()
+            .mockResolvedValueOnce({ count: changed ? 0 : 1 })
+            .mockResolvedValue({ count: 1 }),
+        },
+        $executeRaw: vi.fn(),
+      } as unknown as PrismaClient;
+      const deadline = new AbortController();
+      const original = AbortSignal.timeout.bind(AbortSignal);
+      const timeout = vi.spyOn(AbortSignal, "timeout");
+      if (scenario === "probe timeout") {
+        timeout.mockImplementation((ms) => (ms === 15_000 ? deadline.signal : original(ms)));
+        probe.mockReset().mockImplementation(() => {
+          deadline.abort();
+          return deferred<boolean>().promise;
+        });
+      }
+      const response = await boot(prisma, undefined, {
+        isStopped: probe,
+      } as unknown as RouterDeps["sandbox"]).finally(() => timeout.mockRestore());
+      if (!starts) expect(response?.status).toBe(200);
+      expect(probe).toHaveBeenCalledTimes(changed ? 2 : 1);
+      expect(lifecycle.provisionComputer).toHaveBeenCalledTimes(starts);
+      if (!starts && !changed) expect(prisma.computer.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preserves the paused machine and control lease and ignores a stale screen failure", async () => {
+    const updateMany = vi
+      .fn()
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    const prisma = { computer: { updateMany }, $executeRaw: vi.fn() };
+    const deps = routerDeps(prisma as unknown as PrismaClient);
+    const computer = {
+      id: "computer-1",
+      homeKey: "home",
+      providerRef: "box",
+      runningSince: new Date(),
+      spaceId: actor.spaceId,
+      controlLeaseId: null,
+      updatedAt: new Date(),
+    };
+    const error = new SandboxPausedError("paused");
+    await recordUnavailableSandbox(deps, computer, error);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: computer.id,
+        state: "running",
+        providerRef: "box",
+        homeDiskMountTokenId: null,
+        updatedAt: computer.updatedAt,
+      }),
+      data: expect.objectContaining({
+        state: "suspended",
+        runningSince: null,
+        controlHolder: "none",
+        controlLeaseId: null,
+      }),
+    });
+    await recordUnavailableSandbox(deps, computer, error);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends screen access on a mounted pause and keeps the lease for resume", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const end = vi.fn();
+    const deps = routerDeps({
+      computer: { updateMany },
+      $executeRaw: end,
+    } as unknown as PrismaClient);
+    const home = new RemoteDiskAgentHomeStore(
+      "/tmp/rakazo-router-test",
+      { describe: () => ({ id: "test" }) } as never,
+      { load: async () => ({ provider: "test", mountTokenId: "active" }) } as never,
+    );
+    const draftRecordingsOfLease = vi.fn();
+    Object.assign(deps.events, { draftRecordingsOfLease });
+    for (const runningSince of [new Date(), null])
+      await recordUnavailableSandbox(
+        { ...deps, home },
+        {
+          id: "computer-1",
+          homeKey: "home",
+          providerRef: "box",
+          updatedAt: new Date(),
+          runningSince,
+          spaceId: actor.spaceId,
+          controlLeaseId: "lease",
+        },
+        new SandboxPausedError("paused"),
+      );
+    expect(updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ homeDiskMountTokenId: "active", controlLeaseId: "lease" }),
+      data: {
+        state: "suspended",
+        runningSince: null,
+        controlHolder: "none",
+        controlLeaseExpiresAt: new Date(0),
+      },
+    });
+    expect(draftRecordingsOfLease).toHaveBeenCalledWith({
+      spaceId: actor.spaceId,
+      leaseId: "lease",
+    });
+    expect(end).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a private chat's computer routes when the bot's computer is on someone's own machine", async () => {
+    const thread = { id: "member-chat", memberBotId: stoppedBot.id };
+    const prisma = {
+      bot: {
+        findFirst: vi.fn().mockResolvedValue({
+          ...stoppedBot,
+          conversationMode: "private",
+          computer: { ...stoppedBot.computer, kind: "desktop" },
+        }),
+      },
+      thread: {
+        findMany: vi.fn().mockResolvedValue([thread]),
+        findUniqueOrThrow: vi.fn().mockResolvedValue(thread),
+      },
+    } as unknown as PrismaClient;
+    const handler = new RPCHandler(createRouter(routerDeps(prisma)), {
+      clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
+    });
+    for (const route of [
+      "boot",
+      "stop",
+      "recover",
+      "reset",
+      "update",
+      "restoreHomeVersion",
+      "files",
+      "readFile",
+      "downloadFile",
+      "uploadFile",
+      "commands",
+      "terminalUrl",
+      "screenUrl",
+      "preview",
+      "input",
+      "heartbeat",
+    ]) {
+      const { response } = await handler.handle(
+        new Request(`https://api.example.test/rpc/computer/${route}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            json: {
+              botId: stoppedBot.id,
+              versionId: "version",
+              path: "/file",
+              contentBase64: "",
+              kind: "key",
+              payload: {},
+            },
+          }),
+        }),
+        { prefix: "/rpc", context: { actor } },
+      );
+      expect(await response?.json(), route).toMatchObject({
+        json: { code: "BAD_REQUEST", message: PRIVATE_CHAT_COMPUTER_OFF },
+      });
+    }
+  });
+
   it.each([false, true])("uses claimless lease acquisition when busy=%s", async (busy) => {
     lifecycle.acquireComputerExecutionLease.mockImplementation(lifecycle.realAcquire!);
     lifecycle.provisionComputer.mockRejectedValue(new Error("stop after the lease"));
@@ -291,7 +504,7 @@ describe("computer boot", () => {
 });
 
 describe("computer stop", () => {
-  async function stopDamaged(stop: ReturnType<typeof vi.fn>) {
+  async function stopGuest(stop: ReturnType<typeof vi.fn>, paused = false) {
     const computer = {
       id: "computer-1",
       state: "running",
@@ -299,9 +512,11 @@ describe("computer stop", () => {
       kind: "boat",
       homeKey: "home-1",
       scope: "dedicated",
-      controlLeaseId: null,
+      controlLeaseId: paused ? "lease" : null,
+      controlBotId: paused ? "bot-1" : null,
     };
     const prisma = {
+      $executeRaw: vi.fn(),
       spaceMember: { count: vi.fn(async () => 1) },
       bot: { findFirst: vi.fn().mockResolvedValue({ ...stoppedBot, computer }) },
       computer: {
@@ -322,12 +537,14 @@ describe("computer stop", () => {
     const sandbox = {
       // biome-ignore lint/correctness/useYield: the damaged computer fails before its first file
       exportWorkspace: async function* () {
+        if (paused) throw new SandboxPausedError("paused");
         throw new SandboxDamagedError();
       },
       stop,
     };
     const deps = {
       ...routerDeps(prisma),
+      events: { draftRecordingsOfLease: vi.fn() },
       sandbox,
       home: {},
       jobs: { enqueue: vi.fn(), cancel: vi.fn() },
@@ -343,9 +560,22 @@ describe("computer stop", () => {
     return { response, prisma };
   }
 
+  it("ends access but retains the paused guest's lease for teardown on resume", async () => {
+    const { response, prisma } = await stopGuest(vi.fn(), true);
+    expect(response?.status).toBe(200);
+    const data = vi.mocked(prisma.computer.updateMany).mock.calls.at(-1)?.[0].data;
+    expect(data).toMatchObject({
+      state: "stopped",
+      controlHolder: "none",
+      controlLeaseExpiresAt: new Date(0),
+    });
+    expect(data).not.toHaveProperty("controlLeaseId");
+    expect(data).not.toHaveProperty("controlBotId");
+  });
+
   it("stops a damaged computer and records it stopped", async () => {
     const stop = vi.fn().mockResolvedValue(undefined);
-    const { response, prisma } = await stopDamaged(stop);
+    const { response, prisma } = await stopGuest(stop);
 
     expect(response?.status).toBe(200);
     expect(stop).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
@@ -367,7 +597,7 @@ describe("computer stop", () => {
 
   it("marks a damaged computer whose stop fails as errored", async () => {
     const stop = vi.fn().mockRejectedValue(new Error("Boat refused the stop"));
-    const { response, prisma } = await stopDamaged(stop);
+    const { response, prisma } = await stopGuest(stop);
 
     expect(response?.status).toBe(500);
     expect(stop).toHaveBeenCalledOnce();

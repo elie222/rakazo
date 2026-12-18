@@ -30,13 +30,9 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({ voice }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { Disclosure, Label, OptionSelect, Switch, useCopyText } =
+  const { Disclosure, FormActions, Label, OptionSelect, Switch, useCopyText } =
     await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -60,6 +56,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     Switch,
     Label,
     Disclosure,
+    FormActions,
     useCopyText,
   };
 });
@@ -177,7 +174,7 @@ describe("a save that succeeded stays a success when the read after it fails", (
       });
       await vi.waitFor(() => expect(voice.credentials).toHaveBeenCalledTimes(2));
       // The test catalog leaves the provider name out of "Connected {name}".
-      await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Connected "));
+      await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Connected Self-hosted"));
       expect(errorShown(container)).not.toBe("Could not connect this voice provider");
     } finally {
       await close();

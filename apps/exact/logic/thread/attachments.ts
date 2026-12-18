@@ -14,7 +14,7 @@ const PICTURES = "app:/cache/artifacts";
  */
 const FILES = "app:/cache/files";
 const COMPOSER_FILE = /^app:\/cache\/files\/(composer-[a-f0-9-]+)\/[^/]+$/;
-const UPLOAD_BODY = /^upload-[a-f0-9-]{36}\.json$/;
+const UPLOAD_BODY = /^upload-[a-f0-9-]{36}\.(?:json|zip)$/;
 /**
  * A native inline request holds 4 MiB. Larger bodies travel from a local file.
  */
@@ -352,9 +352,6 @@ async function writeUploadBody(
   bytes: Uint8Array,
 ): Promise<void> {
   const encoder = new TextEncoder();
-  await storage.fs.mkdir(FILES);
-  uploadCacheReady ??= bestEffort("clean Exact upload cache", removeAbandonedUploads(storage));
-  await uploadCacheReady;
   await storage.fs.writeFile(
     path,
     encoder.encode(`{"json":${JSON.stringify(input).slice(0, -1)},"contentBase64":"`),
@@ -366,32 +363,51 @@ async function writeUploadBody(
   await storage.fs.appendFile(path, encoder.encode('"}}'));
 }
 
-async function uploadFromStorage(
-  store: Store,
+export async function withUploadFile<Value>(
   storage: Storage,
-  input: UploadMetadata,
-  bytes: Uint8Array,
-  scope: SendScope,
-): Promise<string> {
-  const path = `${FILES}/upload-${crypto.randomUUID()}.json`;
+  extension: "json" | "zip",
+  stage: (path: string) => Promise<void>,
+  upload: (path: string) => Promise<Value>,
+): Promise<Value> {
+  await storage.fs.mkdir(FILES);
+  uploadCacheReady ??= bestEffort("clean Exact upload cache", removeAbandonedUploads(storage));
+  await uploadCacheReady;
+  const path = `${FILES}/upload-${crypto.randomUUID()}.${extension}`;
   try {
-    const write = writeUploadBody(storage, path, input, bytes);
+    const write = stage(path);
     writes.add(write);
     try {
       await write;
     } finally {
       writes.delete(write);
     }
-    scope.requireSignedIn();
-    return (
-      await rpcFromFile(store, "artifacts/create", path, {
-        ...scope,
-        timeout: uploadTimeout(bytes.length),
-      })
-    ).id;
+    return await upload(path);
   } finally {
     await bestEffort("remove Exact upload request", storage.fs.rm(path));
   }
+}
+
+function uploadFromStorage(
+  store: Store,
+  storage: Storage,
+  input: UploadMetadata,
+  bytes: Uint8Array,
+  scope: SendScope,
+): Promise<string> {
+  return withUploadFile(
+    storage,
+    "json",
+    (path) => writeUploadBody(storage, path, input, bytes),
+    async (path) => {
+      scope.requireSignedIn();
+      return (
+        await rpcFromFile(store, "artifacts/create", path, {
+          ...scope,
+          timeout: uploadTimeout(bytes.length),
+        })
+      ).id;
+    },
+  );
 }
 
 /** Saves a picked file as an artifact of the chat and answers its id, to send with a message. */

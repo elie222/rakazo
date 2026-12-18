@@ -3,7 +3,6 @@ import { i18n } from "@lingui/core";
 import type { MediaModelsView } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -14,13 +13,6 @@ vi.mock("../../lib/query/rpc", () => {
   const rpc = { models };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => "s" };
 });
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: string[]) =>
-      parts.reduce((text, part, i) => text + part + (values[i] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children?: ReactNode }) => children,
-}));
 
 const images: MediaModelsView = {
   image: {
@@ -98,5 +90,36 @@ it("offers only the media a connection makes, and saves the chosen model", async
   await act(flush);
   expect(models.setMedia).toHaveBeenCalledWith(
     expect.objectContaining({ role: "image", credentialId: "key", modelId: "lab/sketch" }),
+  );
+});
+
+it("clears the selected image model back to Same as main model when removed", async () => {
+  models.media.mockResolvedValue({
+    ...images,
+    image: { ...images.image, usesMainModel: true },
+  });
+  models.setMedia.mockResolvedValue({
+    ...images,
+    image: { ...images.image, selected: null, usesMainModel: true },
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <MediaModelSettings userId="u" spaceId="s" scope="account" connectionIds={["key"]} />
+      </QueryClientProvider>,
+    );
+  });
+  await act(flush);
+  const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Change Image model"]')!;
+  await act(async () => trigger.click());
+  const sameAsMain = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+    option.textContent?.includes("Same as main model"),
+  );
+  expect(sameAsMain).toBeTruthy();
+  await act(async () => sameAsMain!.click());
+  await act(flush);
+  expect(models.setMedia).toHaveBeenCalledWith(
+    expect.objectContaining({ role: "image", credentialId: null, modelId: null }),
   );
 });

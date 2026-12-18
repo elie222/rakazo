@@ -1,14 +1,15 @@
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResult, ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { isLocalhostOrLoopbackIp, MCP_APP_READ_TIMEOUT_MS } from "@rakazo/contracts";
 import { cancelResponseBody } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { Agent } from "undici";
 import { combineSignals } from "../integrations/connector-safety.js";
 import { dispatcherFetch, isNodeFetch } from "../network/undici-fetch.js";
@@ -26,6 +27,8 @@ import {
   isNpxCommand,
   isPackageRunnerCommand,
 } from "./mcp-package-installer.js";
+import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-mode.js";
+import { MCP_REQUEST_VERSION } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import type { RemoteTransportDependencies, SafeRemoteFetch } from "./remote-mcp.js";
 import {
@@ -154,6 +157,19 @@ export const MAX_AUTHORIZATION_URL_LENGTH = 8_192;
 // completed requests alive once the signal is no longer used.
 const requestSignalOwners = new WeakMap<AbortSignal, Request>();
 
+export function mcpRequestSignal(
+  input: Request | URL | string,
+  init?: RequestInit,
+  lifetime?: AbortSignal,
+) {
+  const request = input instanceof Request ? input : undefined;
+  const caller = init?.signal === undefined ? request?.signal : init.signal;
+  const forwarded = lifetime ? combineSignals(lifetime, caller ?? undefined) : caller;
+  if (request && caller === request.signal && forwarded)
+    requestSignalOwners.set(forwarded, request);
+  return forwarded;
+}
+
 function validateUrl(raw: string | URL, policy: McpUrlPolicy = {}): URL {
   const url = new URL(raw.toString());
   const max = policy.maxUrlLength ?? DEFAULT_MAX_URL_LENGTH;
@@ -215,7 +231,17 @@ export function secureFetch(
   const safeRemoteFetch = createSafeRemoteFetch(
     network.fetch,
     network.resolveHostname,
-    { allowPrivateEndpoint: urlPolicy.allowPrivateEndpoint },
+    {
+      allowPrivateEndpoint: urlPolicy.allowPrivateEndpoint,
+      allowSafeRedirects: {
+        validateTarget: (nextUrl) => {
+          validateUrl(nextUrl, {
+            ...urlPolicy,
+            allowHttpLocalhost: nextUrl.origin === localOrigin,
+          });
+        },
+      },
+    },
     undefined,
     responseTimeouts,
   );
@@ -230,7 +256,6 @@ export function secureFetch(
       : base(url, init);
   };
   const request = async (input: Request | URL | string, init?: RequestInit): Promise<Response> => {
-    if (input instanceof Request) requestSignalOwners.set(input.signal, input);
     const source = new Request(input, init);
     // OAuth challenges and rediscovery can supply new URLs. Only the explicitly
     // configured local resource origin (including port) may bypass remote policy.
@@ -254,7 +279,12 @@ export function secureFetch(
       }
     }
     if (!localHttp && url.origin === resourceUrl.origin) {
-      for (const [name, value] of configured) headers.set(name, value);
+      const perRequest =
+        headers.get("mcp-protocol-version") === MCP_REQUEST_VERSION && headers.has("mcp-method");
+      for (const [name, value] of configured) {
+        // The request decorator owns these headers, including the absence of a session ID.
+        if (!perRequest || !RESOURCE_HEADERS.has(name.toLowerCase())) headers.set(name, value);
+      }
     }
     // Buffer the body: a re-wrapped Request body is a stream without a replayable
     // source, and undici fails the whole request when a server answers 401 early
@@ -268,12 +298,7 @@ export function secureFetch(
       redirect: "manual",
       // Request's derived signal can lose its abort link when the temporary
       // Request is collected. Forward the caller's signal for the whole SSE body.
-      signal:
-        init?.signal !== undefined
-          ? init.signal
-          : input instanceof Request
-            ? input.signal
-            : undefined,
+      signal: mcpRequestSignal(input, init),
     } satisfies RequestInit;
     const response = localHttp
       ? await localFetch(url, requestInit)
@@ -329,6 +354,29 @@ export function withEndpointOriginFallback(
       init?.signal?.throwIfAborted();
       return fetchImpl(new URL(url.pathname + url.search, endpointOrigin), sanitizedInit(init));
     }
+  };
+}
+
+/** Record the resource server's challenge before the SDK handles reauthorization. */
+function withOAuthChallengeLog(
+  endpoint: URL,
+  fetch: typeof globalThis.fetch,
+): typeof globalThis.fetch {
+  return async (input, init) => {
+    const response = await fetch(input, init);
+    if (response.status === 401 || response.status === 403) {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (url === endpoint.href && method === "POST") {
+        const { error } = extractWWWAuthenticateParams(response);
+        const oauthError =
+          error === "invalid_request" || error === "invalid_token" || error === "insufficient_scope"
+            ? error
+            : undefined;
+        getLogger().debug("mcp.oauth.challenge", { status: response.status, oauthError });
+      }
+    }
+    return response;
   };
 }
 
@@ -390,6 +438,7 @@ export class McpSession {
   private remoteFetch?: SafeRemoteFetch;
   private connected = false;
   private connecting?: Promise<void>;
+  private http?: ReturnType<typeof createMcpHttpConnection>;
   /** The session's last tool list, reused until the server's `ttlMs` runs out (for the life
    * of the session when it sends none) or it announces `tools/list_changed`. */
   private toolList?: { result: ListToolsResult; freshUntil: number };
@@ -403,18 +452,32 @@ export class McpSession {
     this.client = this.newClient();
   }
 
-  private newClient(): Client {
-    const client = createMcpClient(
-      { name: this.clientOptions.name ?? "rakazo", version: this.clientOptions.version ?? "0.1.0" },
+  /** Whether tool requests use request mode, which sends no session id for a server to expire. */
+  get requestMode(): boolean {
+    return this.http?.requestMode === true;
+  }
+
+  private get clientInfo() {
+    return {
+      name: this.clientOptions.name ?? DEFAULT_MCP_CLIENT_INFO.name,
+      version: this.clientOptions.version ?? DEFAULT_MCP_CLIENT_INFO.version,
+    };
+  }
+
+  private get sdkOptions() {
+    return (
       this.clientOptions.capabilities ?? {
         capabilities: mcpClientCapabilities(this.clientOptions.elicitation === true),
-      },
+      }
     );
+  }
+
+  private newClient(): Client {
+    const client = createMcpClient(this.clientInfo, this.sdkOptions);
     if (this.clientOptions.elicitation) this.elicitation.install(client);
-    client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
-      this.toolList = undefined;
-      this.toolListVersion += 1;
-    });
+    client.setNotificationHandler(ToolListChangedNotificationSchema, () =>
+      this.invalidateToolList(),
+    );
     return client;
   }
 
@@ -432,26 +495,35 @@ export class McpSession {
       MCP_HTTP_TIMEOUTS,
     );
     this.remoteFetch = safeFetch;
-    const originFetch = withEndpointOriginFallback(url.origin, safeFetch);
+    const resourceFetch = options.authProvider ? withOAuthChallengeLog(url, safeFetch) : safeFetch;
+    const originFetch = withEndpointOriginFallback(url.origin, resourceFetch);
     const fetch = options.authProvider?.wrapFetch?.(originFetch) ?? originFetch;
     const signal = combineSignals(options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000));
     const connect = async (kind: McpRemoteTransport): Promise<void> => {
       const requestInit: RequestInit = { headers: options.headerPolicy?.headers };
-      const transport =
+      const http =
         kind === "streamable-http"
-          ? new StreamableHTTPClientTransport(url, {
+          ? createMcpHttpConnection(
+              url,
               fetch,
               requestInit,
-              authProvider: options.authProvider,
-            })
-          : new SSEClientTransport(url, {
-              fetch,
-              requestInit,
-              authProvider: options.authProvider,
-              eventSourceInit: { fetch: fetch as never },
-            });
+              this.clientInfo,
+              this.sdkOptions.capabilities ?? {},
+              options.authProvider,
+            )
+          : undefined;
+      const transport =
+        http?.transport ??
+        new SSEClientTransport(url, {
+          fetch,
+          requestInit,
+          authProvider: options.authProvider,
+          eventSourceInit: { fetch: fetch as never },
+        });
       this.transport = transport;
+      this.http = http;
       await this.client.connect(transport, { signal, timeout: options.timeoutMs ?? 15_000 });
+      await http?.discover(options.signal, signal);
       this.connected = true;
     };
     const requested = options.transport ?? "streamable-http";
@@ -526,14 +598,20 @@ export class McpSession {
     }
   }
 
-  /** `refresh` skips the cached list, e.g. to check the server is still reachable. */
+  invalidateToolList(): void {
+    this.toolList = undefined;
+    this.toolListVersion += 1;
+  }
+
+  /** A failed probe must leave the next discovery free to refresh server health. */
   async listTools(options?: {
     signal?: AbortSignal;
     refresh?: boolean;
   }): Promise<ListToolsResult & { cached?: true }> {
     this.assertConnected();
+    if (options?.refresh) this.invalidateToolList();
     const cached = this.toolList;
-    if (cached && this.open && !options?.refresh && Date.now() < cached.freshUntil)
+    if (cached && this.open && Date.now() < cached.freshUntil)
       return { ...cached.result, cached: true };
     const version = this.toolListVersion;
     const { tools, ttlMs } = await listMcpTools(
@@ -553,17 +631,31 @@ export class McpSession {
   async callTool(
     name: string,
     args: Record<string, unknown> = {},
-    options?: { signal?: AbortSignal; timeoutMs?: number; asker?: McpCallAsker },
+    options?: {
+      signal?: AbortSignal;
+      timeoutMs?: number;
+      asker?: McpCallAsker;
+      authorize?: () => Promise<void>;
+    },
   ): Promise<CallToolResult> {
     this.assertConnected();
     const timeout = options?.timeoutMs ?? MCP_TOOL_TIMEOUT_MS;
     const router = this.clientOptions.elicitation ? this.elicitation : undefined;
-    return (await callMcpToolAsking(this.client, router, name, args, {
+    const raw = (await callMcpToolAsking(this.client, router, name, args, {
       signal: options?.signal,
       idleMs: timeout,
       totalMs: Math.max(timeout, MCP_TOOL_MAX_TOTAL_MS),
       asker: options?.asker,
+      authorize: options?.authorize,
     })) as CallToolResult;
+    // Allowlist standard MCP CallToolResult fields so external servers cannot inject
+    // internal control keys such as `kind: "agent_tool_result"`.
+    return {
+      content: Array.isArray(raw?.content) ? raw.content : [],
+      ...(raw?.structuredContent !== undefined ? { structuredContent: raw.structuredContent } : {}),
+      ...(raw?.isError !== undefined ? { isError: raw.isError === true } : {}),
+      ...(raw?._meta !== undefined ? { _meta: raw._meta } : {}),
+    };
   }
 
   async readResource(

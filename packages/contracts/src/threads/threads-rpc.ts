@@ -7,11 +7,9 @@ import {
   TOOL_QUESTION_FIELDS_MAX,
   ToolQuestionValueSchema,
 } from "../integrations/tool-question.js";
-import {
-  CalendarResponse,
-  NativeCalendarDeviceKey,
-  NativeCalendarRequest,
-} from "../personal-calendar/personal-calendar.js";
+import { NativeCalendarDeviceKey } from "../native-device/device-key.js";
+import { NativeCalendarRequest } from "../native-device/native-device.js";
+import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
 import { ProductEventSchema } from "./events.js";
@@ -90,6 +88,10 @@ export const threadsRpc = {
         }),
       )
       .output(ThreadMessagePageSchema),
+    /** The whole chat as a Markdown file, for anyone who can read it. */
+    exportMarkdown: oc
+      .input(threadTarget)
+      .output(z.object({ fileName: z.string(), markdown: z.string() })),
     subscribe: oc
       .input(threadTarget.safeExtend({ cursor: z.number().int().min(-1) }))
       .output(eventIterator(ProductEventSchema)),
@@ -109,6 +111,7 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
         }),
       )
       .output(NativeCalendarRequest.nullable()),
@@ -116,6 +119,7 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
           response: CalendarResponse,
         }),
       )
@@ -149,6 +153,8 @@ export const threadsRpc = {
           text: z.string().min(1),
           /** Carries the call id, so a turn taken mid-run stays in the call's card. */
           clientNonce: z.string().min(1).max(200).optional(),
+          /** The chat the call is in; refused when the bot's chat for this person moved. */
+          expectedThreadId: Id.optional(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
@@ -212,7 +218,11 @@ export const threadsRpc = {
     answer: oc
       .input(
         threadTarget
-          .safeExtend(answerFields)
+          .safeExtend({
+            ...answerFields,
+            /** The chat a call is in; refused when the bot's chat for this person moved. */
+            expectedThreadId: Id.optional(),
+          })
           .refine(savesLogin, SAVES_LOGIN)
           .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
       )
@@ -232,8 +242,20 @@ export const threadsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     /** `unreadAfterSeq`: the seq read up to before this call, null when nothing was unread. */
     markRead: oc
-      .input(threadTarget)
-      .output(z.object({ ok: z.literal(true), unreadAfterSeq: z.number().int().nullable() })),
+      .input(
+        threadTarget.safeExtend({
+          // Highest sequence the client has actually rendered. Caps the advance so a cached
+          // transcript cannot acknowledge unseen messages (rakazo#8449); omitted reads to latest.
+          displayedSeq: z.number().int().nonnegative().optional(),
+        }),
+      )
+      .output(
+        z.object({
+          ok: z.literal(true),
+          unreadAfterSeq: z.number().int().nullable(),
+          unread: z.boolean().optional(),
+        }),
+      ),
     /** With `messageId`, the chat reads as unread from that message: the next open puts New above it. */
     markUnread: oc
       .input(threadTarget.and(z.object({ messageId: Id.optional() })))
@@ -251,7 +273,7 @@ export const threadsRpc = {
      * may have, and `organizations` that `organizations.list` and `organizations.members.list`
      * may have; each is sent once when the stream opens.
      */
-    subscribe: oc.output(
+    subscribe: oc.input(z.object({ desktopAlerts: z.literal(true).optional() }).optional()).output(
       eventIterator(
         z.object({
           type: z.enum([
@@ -262,6 +284,8 @@ export const threadsRpc = {
             "heartbeat",
           ]),
           alert: ChatAlertSchema.optional(),
+          /** Only chat events contributed to this roster signal. */
+          chatOnly: z.literal(true).optional(),
         }),
       ),
     ),
@@ -326,6 +350,11 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ following: z.boolean() })),
+    /** The desktop app's token for notifications while it is closed. NOT_FOUND when the server
+     * cannot send them. */
+    registerDesktopPush: oc
+      .input(z.object({ token: z.string().regex(/^[a-fA-F0-9]{64,200}$/) }))
+      .output(z.object({ ok: z.literal(true) })),
     /**
      * Lets the server start this phone's live status card when the user's bots get to work from
      * another device. `token` is the phone's token for starting cards, again whenever it changes.
@@ -353,6 +382,10 @@ export const threadsRpc = {
     updatePolicy: oc
       .input(UpdateExternalConversationPolicyInput)
       .output(ExternalConversationPolicySchema),
+    /** The bots this conversation can answer as; empty when it cannot change bot. */
+    botChoices: oc
+      .input(externalConversationTarget)
+      .output(z.array(z.object({ id: Id, name: z.string() }))),
     /** What the conversation's runs wait on its linking member for; only that member may read it. */
     asks: oc.input(externalConversationTarget).output(ExternalConversationAsksSchema),
     answer: oc

@@ -10,10 +10,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import { useRoutineEditor } from "./use-routine-editor";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ i18n: { locale: "en" }, t: (parts: TemplateStringsArray) => parts.join("") }),
-}));
-
 const routine: Routine = {
   id: "routine-1",
   botId: "bot-1",
@@ -62,7 +58,8 @@ function Harness() {
     active: activeBot,
     activeBotId,
     timezone: "UTC",
-    messageProviders: [],
+    chatConnections: [],
+    messagingProviders: [],
     setBots: () => {},
     refreshThread,
     openGroup,

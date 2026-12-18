@@ -3,25 +3,19 @@
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
 import { SCREEN_RECONNECT_STABLE_MS } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SCREEN_FRAME_LOAD_TIMEOUT_MS, screenFrames } from "../../../lib/computers/computer-screen";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values),
-  }),
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   Spinner: () => null,
 }));
 vi.mock("../../../components/computers/ComputerMaintenanceActions", () => ({
-  ComputerMaintenanceActions: () => <button type="button">Recover computer</button>,
+  ComputerMaintenanceActions: () => <button type="button">Restore last save</button>,
 }));
 
 import { ComposerReplyPreview } from "../chat/chat-context";
@@ -1151,17 +1145,19 @@ it("names the bot using the computer when a boot is refused as busy", async () =
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
-it("offers Recover for a computer that failed to boot", async () => {
+async function renderRetryControls() {
+  const boot = vi.fn();
+  const rpc = { computer: { boot } } as never;
   const bot = { id: "bot-fixture", name: "Fixture" } as never;
   function Controls() {
     state = useComputerState({
-      rpc: {} as never,
+      rpc,
       panel: null,
       activeId: "bot-fixture",
       activeBotId: { current: "bot-fixture" },
     });
     const controls = useComputerControls({
-      rpc: {} as never,
+      rpc,
       state,
       panel: null,
       active: bot,
@@ -1179,7 +1175,23 @@ it("offers Recover for a computer that failed to boot", async () => {
     return <>{controls.computerScreenError}</>;
   }
   await act(async () => root.render(<Controls />));
+  return boot;
+}
+
+it("starts a running computer with no screen only on explicit Reconnect", async () => {
+  const boot = await renderRetryControls();
+  await act(async () => {
+    state.commitComputer({ botId: "bot-fixture", state: "running", kind: "browser" } as never);
+    state.setScreenUrlLoadedBotId("bot-fixture");
+  });
+  expect(boot).not.toHaveBeenCalled();
+  await act(async () => container.querySelector("button")!.click());
+  expect(boot).toHaveBeenCalledExactlyOnceWith({ botId: "bot-fixture" });
+});
+
+it("offers Recover for a computer that failed to boot", async () => {
+  await renderRetryControls();
   await act(async () => state.commitComputer({ state: "error", kind: "browser" } as never));
   const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
-  expect(buttons).toEqual(["Retry screen", "Recover computer"]);
+  expect(buttons).toEqual(["Restart computer", "Restore last save"]);
 });

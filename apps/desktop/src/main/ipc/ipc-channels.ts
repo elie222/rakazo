@@ -1,13 +1,27 @@
 import type { RakazoDesktop, RakazoSetup } from "@rakazo/contracts";
 import type { PageAppShell } from "../page-apps/app/page-app-shell.js";
+import type { PointOverlayBridge } from "../point-ask/point-overlays.js";
+import type { OfflineRecoveryBridge } from "../windows/offline-recovery.js";
 
 /**
  * The window whose own page may call a channel. Its main frame only, and for an app window
- * only while that frame shows the server the window was opened for. `appOrReplaced` also
+ * only while that frame shows the server the window was opened for. `appOrBackground`
+ * accepts any committed server window for per-window data and ongoing operations. `appOrReplaced` also
  * takes the window a server switch is replacing: only for a channel whose handler acts on
  * the window that sent the call and on nothing else.
  */
-export type IpcWindow = "app" | "appOrReplaced" | "setup" | "pageApp";
+export type IpcWindow =
+  | "app"
+  | "appOrBackground"
+  | "appOrReplaced"
+  | "setup"
+  | "pageApp"
+  | "pointAsk"
+  | "appOrPoint"
+  | "backgroundOrPoint"
+  | "pointPermission"
+  | "pointOverlay"
+  | "offline";
 
 type BridgeMethod = (...args: never[]) => unknown;
 
@@ -47,6 +61,12 @@ const appPage = <Method extends BridgeMethod>(refused: Refused<Method>): IpcChan
   from: "app",
   refused,
 });
+const backgroundPage = <Method extends BridgeMethod>(
+  refused: Refused<Method>,
+): IpcChannel<Method> => ({
+  from: "appOrBackground",
+  refused,
+});
 const appPageLive = <Method extends BridgeMethod>(): IpcChannel<Method> & {
   refused: typeof LIVE;
 } => ({ from: "app", refused: LIVE });
@@ -66,6 +86,21 @@ const setupPage = <Method extends BridgeMethod>(refused: Refused<Method>): IpcCh
 const pageAppShell = <Method extends BridgeMethod>(
   refused: Refused<Method>,
 ): IpcChannel<Method> => ({ from: "pageApp", refused });
+const pointPage = <Method extends BridgeMethod>(refused: Refused<Method>): IpcChannel<Method> => ({
+  from: "pointAsk",
+  refused,
+});
+const orPointPage = <Method extends BridgeMethod>(
+  from: "appOrPoint" | "backgroundOrPoint",
+  refused: Refused<Method>,
+): IpcChannel<Method> => ({ from, refused });
+const overlayPage = <Method extends BridgeMethod>(): IpcChannel<Method> => ({
+  from: "pointOverlay",
+  refused: undefined,
+});
+const offlinePage = <Method extends BridgeMethod>(
+  refused: Refused<Method>,
+): IpcChannel<Method> => ({ from: "offline", refused });
 /** `sendSync` cannot reject, so a refused caller reads null and the preload supplies English. */
 const setupPageSync = <Method extends BridgeMethod>(): IpcChannel<Method> & { sync: true } => ({
   from: "setup",
@@ -76,6 +111,7 @@ const setupPageSync = <Method extends BridgeMethod>(): IpcChannel<Method> & { sy
 const SETUP_NOT_ACTIVE = { ok: false, error: "Setup is not active." };
 
 type Desktop = { [Key in keyof RakazoDesktop]-?: NonNullable<RakazoDesktop[Key]> };
+type PointAsk = Desktop["pointAsk"];
 
 /**
  * Every channel a page can call, and who may call it. Types come from the bridge contracts the
@@ -86,14 +122,24 @@ type Desktop = { [Key in keyof RakazoDesktop]-?: NonNullable<RakazoDesktop[Key]>
 export const ipcChannels = {
   "desktop.appIcon.get": appPageLive<Desktop["appIcon"]["get"]>(),
   "desktop.appIcon.set": appPage<Desktop["appIcon"]["set"]>(false),
-  "desktop.badge.set": appPage<Desktop["badge"]["set"]>(false),
+  "desktop.appearance.set": appPage<Desktop["appearance"]["set"]>(undefined),
+  "desktop.badge.set": backgroundPage<Desktop["badge"]["set"]>(false),
+  "desktop.bots.quitAndStop": appPage<Desktop["bots"]["quitAndStop"]>(undefined),
+  "desktop.bots.quitAndStopAvailable": appPage<Desktop["bots"]["quitAndStopAvailable"]>(false),
   "desktop.clipboard.write": appPage<Desktop["clipboard"]["writeText"]>(false),
   "desktop.computer.requestAccess": appPage<Desktop["computer"]["requestAccess"]>(REJECTS),
   "desktop.computer.revokeAccess": appPage<Desktop["computer"]["revokeAccess"]>(undefined),
   "desktop.device.setAllowed": appPage<Desktop["device"]["setAllowed"]>(null),
+  "desktop.device.setBrowserEgress":
+    appPage<NonNullable<Desktop["device"]["setBrowserEgress"]>>(null),
   "desktop.device.state": appPage<Desktop["device"]["state"]>(null),
   "desktop.locale.set": appPage<Desktop["locale"]["set"]>(undefined),
+  "desktop.mcpBrowser.cancel": appPage<NonNullable<Desktop["mcpBrowser"]["cancel"]>>(undefined),
+  "desktop.macApps.cancel": appPage<Desktop["macApps"]["cancel"]>(undefined),
+  "desktop.macApps.perform": appPage<Desktop["macApps"]["perform"]>({ status: "unavailable" }),
+  "desktop.macApps.prepare": appPage<Desktop["macApps"]["prepare"]>({ status: "unavailable" }),
   "desktop.mcpBrowser.clear": appPage<Desktop["mcpBrowser"]["clear"]>(REJECTS),
+  "desktop.mcpBrowser.open": appPage<NonNullable<Desktop["mcpBrowser"]["open"]>>(REJECTS),
   "desktop.monitoring.enabled": appPage<Desktop["monitoring"]["enabled"]>(false),
   "desktop.oauth.cancel": appPage<NonNullable<Desktop["oauth"]["cancel"]>>(undefined),
   "desktop.oauth.open": appPage<NonNullable<Desktop["oauth"]["open"]>>(REJECTS),
@@ -102,10 +148,21 @@ export const ipcChannels = {
   "desktop.pageApps.open": appPage<Desktop["pageApps"]["open"]>(false),
   "desktop.pageApps.uninstall": appPage<Desktop["pageApps"]["uninstall"]>(false),
   "desktop.passkeys.rpIds": appPage<Desktop["passkeys"]["rpIds"]>([]),
+  "desktop.phoneAccess.state": appPage<Desktop["phoneAccess"]["state"]>(null),
+  "desktop.phoneAccess.update": appPage<Desktop["phoneAccess"]["update"]>(null),
+  "desktop.push.takeOpened": appPage<Desktop["push"]["takeOpened"]>(null),
+  "desktop.push.token": backgroundPage<Desktop["push"]["token"]>(null),
   "desktop.server.change": appPage<Desktop["server"]["change"]>(undefined),
-  "desktop.speech.abort": appPage<Desktop["speech"]["abort"]>(undefined),
-  "desktop.speech.start": appPage<Desktop["speech"]["start"]>(false),
-  "desktop.speech.stop": appPage<Desktop["speech"]["stop"]>(undefined),
+  "desktop.server.saved": appPage<NonNullable<Desktop["server"]["saved"]>>([]),
+  "desktop.server.openWindow": appPage<NonNullable<Desktop["server"]["openWindow"]>>(undefined),
+  "desktop.server.switch": appPage<NonNullable<Desktop["server"]["switch"]>>(undefined),
+  "desktop.sso.cancel": backgroundPage<Desktop["sso"]["cancel"]>(undefined),
+  "desktop.sso.open": backgroundPage<Desktop["sso"]["open"]>(REJECTS),
+  "desktop.sso.prepare": appPage<Desktop["sso"]["prepare"]>(REJECTS),
+  "desktop.speech.abort": orPointPage<Desktop["speech"]["abort"]>("backgroundOrPoint", undefined),
+  "desktop.speech.start": orPointPage<Desktop["speech"]["start"]>("appOrPoint", false),
+  "desktop.speech.stop": orPointPage<Desktop["speech"]["stop"]>("backgroundOrPoint", undefined),
+  "desktop.tray.setRecentBots": backgroundPage<Desktop["tray"]["setRecentBots"]>(undefined),
   "desktop.update.check": appPageLive<Desktop["update"]["check"]>(),
   "desktop.update.download": appPageLive<Desktop["update"]["download"]>(),
   "desktop.update.install": appPageLive<Desktop["update"]["install"]>(),
@@ -118,8 +175,29 @@ export const ipcChannels = {
     fullScreen: false,
   }),
   "desktop.window.toggleMaximize": ownWindow<Desktop["window"]["toggleMaximize"]>(undefined),
+  "desktop.pointAskSettings.setup":
+    appPage<NonNullable<Desktop["pointAskSettings"]["setup"]>>(null),
+  "desktop.pointAskSettings.get": appPageLive<Desktop["pointAskSettings"]["get"]>(),
+  "desktop.pointAskSettings.set": appPage<Desktop["pointAskSettings"]["set"]>(null),
+  "desktop.pointAsk.close": pointPage<PointAsk["close"]>(undefined),
+  "desktop.pointAsk.shareWindow": pointPage<NonNullable<PointAsk["shareWindow"]>>(undefined),
+  "desktop.pointAsk.highlight": pointPage<NonNullable<PointAsk["highlight"]>>(undefined),
+  "desktop.pointAsk.layout": pointPage<PointAsk["layout"]>(undefined),
+  "desktop.pointAsk.openInApp": pointPage<PointAsk["openInApp"]>(undefined),
+  "desktop.pointAsk.sent": pointPage<PointAsk["sent"]>(undefined),
+  "desktop.pointAsk.setBots": pointPage<PointAsk["setBots"]>(undefined),
+  "desktop.pointAsk.state": pointPage<PointAsk["state"]>(null),
+  "desktop.pointPermission.drag": { from: "pointPermission", refused: undefined } as IpcChannel<
+    () => Promise<void>
+  >,
+  "desktop.pointOverlay.key": overlayPage<PointOverlayBridge["key"]>(),
+  "desktop.pointOverlay.pointer": overlayPage<PointOverlayBridge["pointer"]>(),
+  "desktop.pointOverlay.region": overlayPage<PointOverlayBridge["region"]>(),
   "desktop.pageApp.message": pageAppShell<PageAppShell["message"]>(null),
   "desktop.pageApp.ready": pageAppShell<PageAppShell["ready"]>(null),
+  "desktop.offline.state": offlinePage<OfflineRecoveryBridge["state"]>(null),
+  "desktop.offline.retry": offlinePage<OfflineRecoveryBridge["retry"]>(undefined),
+  "desktop.offline.changeServer": offlinePage<OfflineRecoveryBridge["changeServer"]>(undefined),
   "desktop.setup.locale": setupPageSync<() => RakazoSetup["locale"]>(),
   "desktop.setup.openLink": setupPage<RakazoSetup["openLink"]>(undefined),
   "desktop.setup.quit": setupPage<RakazoSetup["quit"]>(undefined),

@@ -16,7 +16,8 @@ On mobile, tap the bot's name at the top of its chat to open its profile, then t
 ## Take control
 
 Choose **Take control** to use the screen yourself, for example to sign in to a site. The header
-shows **You have control** until you choose **Release control** (**Release** on mobile).
+shows **You have control** until you choose **Release control** (**Release** on mobile). You can
+copy and paste text to and from the remote desktop directly in the built-in viewer.
 
 When the bot hits something only you can do, such as a CAPTCHA or a code texted to your phone, it
 asks you to take over. The header shows **Needs you**. Do the step, then choose **I’m done**, or
@@ -36,6 +37,14 @@ In the bot's settings under **Advanced**, **Computer** is **Team** or **Private*
 - **Private**: the bot gets a computer of its own. Use it when files or sign-ins must not be shared
   with other bots.
 
+## Disposable dev sandboxes
+
+A bot can have a working Team Computer even when it cannot create a disposable Linux sandbox.
+Boat supports disposable sandboxes. The default self-hosted Docker provider does not.
+Ask the bot to look up the exact tool name `sandbox` in your own chat. If the server has no
+compatible connection, see [Computer providers](./self-host-sandbox-providers.md).
+Pairing your Mac does not enable dev sandboxes.
+
 ## Run computers on your own Boat account
 
 If you have a [Boat](https://boat.dev) account, your Team Computers can run there instead of on the
@@ -43,18 +52,19 @@ machines Rakazo provides. Boat bills you for the time they run, and that time do
 your Rakazo computer allowance.
 
 1. Open **Settings → Computers**.
-2. Under **New computers run on**, choose **Boat**, then **Sign in to Boat**.
+2. Under **Cloud computer → Provider**, choose **Boat**, then **Sign in to Boat** if offered.
 3. On Boat, check what Rakazo asks for and choose **Allow**.
 
 Each Team Computer moves to your Boat account the next time it starts, with its files. Private
 Computers stay on Rakazo's machines. The computers appear in your Boat account like any other
 sandbox. Rakazo can delete only the ones it created.
 
-To stop, choose **Default** under **New computers run on**. Rakazo signs out of Boat straight away,
+To stop, choose **Disconnect** under **Cloud computer**. Rakazo signs out of Boat straight away,
 and your computers run on Rakazo's machines again the next time they start. If Boat ends the
 sign-in, Settings shows **Sign in to Boat again**.
 
-On a self-hosted server, the operator turns this on first. See
+On a self-hosted server, the operator must enable provider settings and configure sign-in first.
+If you only see controls for your own device, the server may manage the provider centrally. See
 [Computer providers](./self-host-sandbox-providers.md#signing-in-instead-of-pasting-keys).
 
 ## Files
@@ -74,14 +84,15 @@ To have a bot react to files changing, use a [routine](./routines.md) that watch
 
 ## Fix a computer
 
-On web and desktop, open the bot's computer. If the screen cannot connect, try **Retry screen**.
+On web and desktop, open the bot's computer. If the screen cannot connect, try **Reconnect**. If the computer failed to start, try
+**Restart computer**.
 If a repair is available, its button appears with the error.
 
 On mobile, open the bot's profile and choose **Edit**, then **Advanced**. A repair action appears
 when the computer is in an error state.
 
-- **Recover computer** rebuilds the computer and restores the last saved workspace. Unsaved work may be lost.
-- **Reset computer** restores the last saved workspace. Unsaved work is lost.
+**Restore last save** puts the computer back to its last saved workspace, rebuilding its system
+where it can. Unsaved work is lost.
 
 ## Use your own computer
 
@@ -91,6 +102,8 @@ app is installed on. Turn on **Let bots use this computer** in **Settings → Co
 loopback server.
 Using apps on screen works on Mac and Windows; on a Mac, allow Rakazo under **Accessibility** and
 **Screen Recording** in System Settings.
+Bots can use the Mac's Calendar without this; see
+[Use your Mac's calendar](./integrations.md#use-your-macs-calendar).
 
 In every [approval mode](./approvals.md), a bot asks before it first uses each app in a space, and
 on a connected server before its first command there too, unless a Block rule refuses it. **Allow

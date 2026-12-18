@@ -5,7 +5,7 @@ import {
   meetingMediaSignature,
 } from "@rakazo/adapters/meeting-media";
 import type { Actor } from "@rakazo/contracts";
-import { pollUntil, requestDeadline } from "@rakazo/core";
+import { isAbortError, isTimeoutError, pollUntil, requestDeadline } from "@rakazo/core";
 import { timingSafeStringEqual } from "@rakazo/core/node/secrets-guard";
 import { getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
@@ -87,7 +87,7 @@ export function createMeetingMediaBridge(deps: {
         c.html(meetingPage, 200, {
           ...NO_STORE,
           "content-security-policy":
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'",
           "permissions-policy": "microphone=(self), camera=()",
           "referrer-policy": "no-referrer",
         }),
@@ -210,9 +210,7 @@ export function createMeetingMediaBridge(deps: {
         } catch (error) {
           if (
             signal.aborted &&
-            (error === signal.reason ||
-              (error instanceof Error &&
-                (error.name === "AbortError" || error.name === "TimeoutError")))
+            (error === signal.reason || isAbortError(error) || isTimeoutError(error))
           ) {
             return c.body(null, 204, NO_STORE);
           }

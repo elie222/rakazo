@@ -11,7 +11,7 @@ import { PersonSchema } from "./person.js";
  * Bots are included so clients can keep every space visible without granting
  * those bots access to the currently active space.
  */
-export const SpaceBotSchema = ListedBotSchema.pick({
+const SpaceBotSchema = ListedBotSchema.pick({
   id: true,
   spaceId: true,
   name: true,
@@ -29,6 +29,10 @@ export const SpaceBotSchema = ListedBotSchema.pick({
   threadStatus: true,
   runErrorId: true,
   updatedAt: true,
+  conversationMode: true,
+  access: true,
+  canEdit: true,
+  canManageAccess: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
@@ -47,8 +51,12 @@ export const SpaceGroupSchema = GroupSchema.pick({
 export type SpaceGroup = z.infer<typeof SpaceGroupSchema>;
 
 export const SpaceSchema = z.object({
+  paused: z.boolean().optional(),
   id: Id,
   name: z.string(),
+  /** Member organization for an inbox Space, even without display labels. Omitted for guests. */
+  inboxOrganizationId: Id.optional(),
+  inboxOrganization: z.object({ id: Id, name: z.string() }).optional(),
   isDefault: z.boolean(),
   /** True when the space has any bot or group, including archived. */
   hasContent: z.boolean(),
@@ -60,6 +68,8 @@ export const SpaceSchema = z.object({
   shared: z.boolean().optional(),
   /** True when someone from outside the Space's organization belongs to it. */
   hasGuests: z.boolean().optional(),
+  /** A guest Space can appear in this inbox but switch to another inbox when selected. */
+  inHomeOrganization: z.boolean().optional(),
   /** Every bot deleting the space removes, archived and other members' included. */
   botCount: z.number().int().nonnegative().optional(),
   bots: z.array(SpaceBotSchema),
@@ -89,6 +99,8 @@ export const SpaceMembersSchema = z.object({
   addable: z.array(PersonSchema).optional(),
   /** For the owner: the Space's organization, which anyone invited from outside does not join. */
   organizationName: z.string().optional(),
+  /** A non-default Space owner can stop enrollment. Starting it also requires organization management. */
+  enrollOrganizationMembers: z.boolean().optional(),
 });
 export type SpaceMembers = z.infer<typeof SpaceMembersSchema>;
 
@@ -110,6 +122,7 @@ export type SpaceInvitePreview = z.infer<typeof SpaceInvitePreviewSchema>;
 
 export const SpaceNavigationSchema = z.object({
   current: z.object({
+    paused: z.boolean().optional(),
     id: Id,
     name: z.string(),
     bots: z.array(ListedBotSchema),
@@ -141,8 +154,10 @@ export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 /** What a Space change signal tells apps to read again; each is a `notifications.subscribe` frame. */
 export const SpaceChangeKind = z.enum([
   "computerUpdates",
+  "browserRouting",
   "capabilities",
   "deploymentModel",
+  "botTemplates",
   "runs",
   "routines",
   "meetings",
@@ -150,11 +165,15 @@ export const SpaceChangeKind = z.enum([
   "board",
   "meetingCalendar",
   "pages",
+  "pins",
+  "collections",
+  "mail",
   "nativeCalendar",
   "preferences",
   "memory",
   "messagePins",
   "integrations",
+  "integrationInventory",
   "vault",
   /** Work is waiting for one of the user's paired phones. */
   "deviceWork",
@@ -167,4 +186,5 @@ export const CAPABILITY_READ_PATHS = [
   "agentSkills/list",
   "agentSkills/get",
   "mcp/servers/list",
+  "spacePolicy/get",
 ] as const;

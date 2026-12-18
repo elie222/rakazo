@@ -12,7 +12,8 @@ type BotSettingKey =
   | "dailyCheckIns"
   | "crossSpaceCommunication"
   | "fleetManagement"
-  | "replyMode";
+  | "replyMode"
+  | "conversationMode";
 
 /**
  * The bot's reads in the Space a save was started in, its settings form's among them. A save
@@ -29,7 +30,13 @@ export function botReadsIn(botId: string, spaceId = selectedSpaceId() ?? undefin
       );
     },
     /** Reads them again. */
-    refresh: () => queryClient.invalidateQueries({ queryKey }),
+    refresh: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({
+          queryKey: rpcQuery("bots/getAccess", { botId }, spaceId).queryKey,
+        }),
+      ]),
   };
 }
 

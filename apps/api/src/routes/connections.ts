@@ -1,4 +1,4 @@
-import type { ConnectorCatalogItem } from "@rakazo/adapter-kit";
+import type { AdapterContext, ConnectorCatalogItem } from "@rakazo/adapter-kit";
 import {
   connectedContext,
   isLazyCatalogControlRoute,
@@ -7,6 +7,7 @@ import {
   sanitizeIntegrationError,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { spaceToolKey } from "@rakazo/contracts";
 import type { AppPermissionTool } from "@rakazo/core";
 import {
   appToolApprovalKey,
@@ -17,11 +18,13 @@ import {
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  allowConnectedTool,
   connectionIn,
   connectionListIn,
   IsolationError,
   managedOrganizationId,
   recordSecurityEvent,
+  ToolNotAllowedError,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
@@ -46,7 +49,7 @@ import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "./context.js";
 
 async function reconcileConnections(
-  { prisma, analytics }: Pick<RouterDeps, "prisma" | "analytics">,
+  { prisma, analytics, events }: Pick<RouterDeps, "prisma" | "analytics" | "events">,
   owner: Pick<Actor, "spaceId" | "userId">,
   connectorId: string,
   connectedProviders: string[],
@@ -92,18 +95,30 @@ async function reconcileConnections(
   }
   // One update per row so the credential event goes only to rows this call actually connected.
   const connectedIds: string[] = [];
+  let changed = false;
   const updates = [
     ...sync.connectIds.map((id) => async (tx: Prisma.TransactionClient) => {
+      const row = rows.find((candidate) => candidate.id === id);
+      try {
+        if (row) await allowConnectedTool(tx, owner, [spaceToolKey("app", row.provider)]);
+      } catch (error) {
+        // A blocked app stays pending; completing the sign-in ends it and removes the account.
+        if (error instanceof ToolNotAllowedError) return;
+        throw error;
+      }
       const updated = await tx.connection.updateMany({
         where: { id, spaceId: owner.spaceId, userId: owner.userId, status: "pending" },
         data: { status: "connected" },
       });
-      if (updated.count > 0) connectedIds.push(id);
+      if (updated.count > 0) {
+        connectedIds.push(id);
+        changed = true;
+      }
     }),
     ...(sync.revokeIds.length > 0
       ? [
-          (tx: Prisma.TransactionClient) =>
-            tx.connection.updateMany({
+          async (tx: Prisma.TransactionClient) => {
+            const updated = await tx.connection.updateMany({
               where: {
                 id: { in: sync.revokeIds },
                 spaceId: owner.spaceId,
@@ -111,14 +126,16 @@ async function reconcileConnections(
                 status: "pending",
               },
               data: { status: "revoked" },
-            }),
+            });
+            if (updated.count > 0) changed = true;
+          },
         ]
       : []),
     // The provider reports these accounts dead, so the app offers to connect them again.
     ...(reconnectRefs.length > 0
       ? [
-          (tx: Prisma.TransactionClient) =>
-            tx.connection.updateMany({
+          async (tx: Prisma.TransactionClient) => {
+            const updated = await tx.connection.updateMany({
               where: {
                 spaceId: owner.spaceId,
                 userId: owner.userId,
@@ -127,13 +144,18 @@ async function reconcileConnections(
                 providerRef: { in: reconnectRefs },
               },
               data: { status: "error" },
-            }),
+            });
+            if (updated.count > 0) changed = true;
+          },
         ]
       : []),
   ];
   // Interactive rather than a batch: a batch cannot carry the request's database context.
   if (updates.length > 0)
     await prisma.$transaction(async (tx) => {
+      // Every row before the Space policy, in the order a sign-in's begin takes them.
+      if (sync.connectIds.length > 0)
+        await tx.$queryRaw`SELECT id FROM connections WHERE id = ANY(${sync.connectIds}::text[]) ORDER BY id FOR UPDATE`;
       for (const update of updates) await update(tx);
     });
   for (const id of connectedIds) {
@@ -141,12 +163,21 @@ async function reconcileConnections(
     const row = rows.find((candidate) => candidate.id === id);
     if (row) recordToolConnected(analytics, owner.userId, row);
   }
+  if (changed && events?.publishSpaceChange) {
+    void bestEffort(
+      "publish reconciled connection change",
+      events.publishSpaceChange(owner.spaceId, "integrations"),
+    );
+  }
 }
 
 /** Serialize begin/revoke for one user+provider so slug-wide remote deletes cannot race a new connect. */
 
 export function connectionsRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
+  const chatApps = deps.messaging?.enabled
+    ? availableChatApps(deps.messaging.providers, Boolean(deps.messagingInstallations))
+    : [];
   const healthChecks = new Map<
     string,
     {
@@ -203,28 +234,35 @@ export function connectionsRoutes(ctx: RouterContext) {
               (provider): provider is NonNullable<typeof provider> => Boolean(provider),
             )
           : deps.connectors.managedProviders();
+        const isSearch = Boolean(input.query?.trim());
         const catalogs = await Promise.all(
           providers.map(async (provider): Promise<ConnectorCatalogItem[]> => {
             try {
               const [items, reconnectRefs] = await Promise.all([
                 provider.catalog(adapterContext, input.query),
-                provider.listReconnectRefs?.(adapterContext).catch(() => []) ?? [],
+                isSearch
+                  ? []
+                  : (provider.listReconnectRefs?.(adapterContext).catch(() => []) ?? []),
               ]);
-              const nowConnected = items.filter((item) => item.connected).map((item) => item.slug);
-              if (nowConnected.length > 0 || reconnectRefs.length > 0) {
-                await reconcileConnections(
-                  deps,
-                  context.actor,
-                  provider.describe().id,
-                  nowConnected,
-                  reconnectRefs,
-                  async () => provider.listConnectedRefs?.(adapterContext),
-                ).catch((error) => {
-                  getLogger().error(
-                    `${provider.describe().id} connection reconciliation failed`,
-                    error,
-                  );
-                });
+              if (!isSearch) {
+                const nowConnected = items
+                  .filter((item) => item.connected)
+                  .map((item) => item.slug);
+                if (nowConnected.length > 0 || reconnectRefs.length > 0) {
+                  await reconcileConnections(
+                    deps,
+                    context.actor,
+                    provider.describe().id,
+                    nowConnected,
+                    reconnectRefs,
+                    async () => provider.listConnectedRefs?.(adapterContext),
+                  ).catch((error) => {
+                    getLogger().error(
+                      `${provider.describe().id} connection reconciliation failed`,
+                      error,
+                    );
+                  });
+                }
               }
               return items;
             } catch (error) {
@@ -235,9 +273,6 @@ export function connectionsRoutes(ctx: RouterContext) {
             }
           }),
         );
-        const chatApps = deps.messaging?.enabled
-          ? availableChatApps(deps.messaging.providers, Boolean(deps.messagingInstallations))
-          : [];
         return catalogs
           .flat()
           .map((item) => (isAvailableChatApp(item, chatApps) ? { ...item, chatApp: true } : item));
@@ -275,13 +310,18 @@ export function connectionsRoutes(ctx: RouterContext) {
           }),
         );
         return rows.map((row) => {
-          if (
+          const needsReconnect =
             row.organizationId &&
             row.status === "connected" &&
-            reconnect.get(row.connectorId)?.(row)
-          )
-            return connectionDto({ ...row, status: "error" }, managed);
-          return connectionDto(row, managed);
+            reconnect.get(row.connectorId)?.(row);
+          const connection = connectionDto(
+            needsReconnect ? { ...row, status: "error" } : row,
+            managed,
+          );
+          const chatApp =
+            row.organizationId &&
+            isAvailableChatApp({ slug: row.provider, name: row.provider }, chatApps);
+          return chatApp ? { ...connection, chatApp: true } : connection;
         });
       }),
       begin: authed.connections.begin.handler(({ context, input }) =>
@@ -331,10 +371,9 @@ export function connectionsRoutes(ctx: RouterContext) {
         });
         if (rows.length === 0) return [];
         try {
-          const adapterContext = {
+          const adapterContext: AdapterContext = {
             ...connectionContext(context.actor, "connections.tools", context.signal),
             ...connectedContext(rows),
-            connectedProviders: [input.provider],
           };
           adapterContext.signal.throwIfAborted();
           const tools = connector.listAppTools

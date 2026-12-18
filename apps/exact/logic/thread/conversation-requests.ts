@@ -1,6 +1,5 @@
 import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID, BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
-import { receiptItems } from "@rakazo/core/action-approval";
 import { isQuestionAskBlock, isSecretAskBlock } from "@rakazo/core/thread-cards";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
@@ -28,22 +27,6 @@ function waitingRequests(messages: ThreadMessage[]) {
       ? [{ id: blockRowId(message.id, index), messageId: message.id, runId: message.runId, block }]
       : [];
   });
-}
-
-function receiptDetail(receipt: NonNullable<AskBlock["receipt"]>): string {
-  return [
-    ...receiptItems(receipt.items, ["Total", "On the button"]).map(
-      ({ name, amount }) => `${name} · ${amount}`,
-    ),
-    receipt.more ? `${receipt.more.count}${receipt.more.atLeast ? "+" : ""} more` : "",
-    receipt.total ? `Total · ${receipt.total}` : "",
-    receipt.amount
-      ? `${receipt.amountSource === "button" ? "On the button" : "Total"} · ${receipt.amount}`
-      : "",
-    receipt.button ? `Button “${receipt.button}” · Unverified page text` : "Unverified page text",
-  ]
-    .filter(Boolean)
-    .join("\n");
 }
 
 function requestCard(id: string, block: AskBlock): Request {
@@ -77,10 +60,8 @@ function requestCard(id: string, block: AskBlock): Request {
     card: {
       ...blankRow(id, "ask", 0),
       ...display,
-      detail: block.receipt
-        ? receiptDetail(block.receipt)
-        : [display.detail, instructions].filter(Boolean).join("\n\n"),
-      code: block.receipt || block.instructionUpdate ? false : display.code,
+      detail: [display.detail, instructions].filter(Boolean).join("\n\n"),
+      code: block.instructionUpdate ? false : display.code,
       options: canEdit
         ? [{ id: EDIT, label: "Edit", letter: "", chosen: false }, ...options]
         : canReply

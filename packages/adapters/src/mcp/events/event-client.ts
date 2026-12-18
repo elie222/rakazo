@@ -6,32 +6,33 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { McpRoutineEvent } from "@rakazo/contracts";
+import type { McpRoutineEvent, RoutineWatch } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   isLocalhostOrLoopbackIp,
   McpEventArgumentFieldSchema,
+  McpRoutineEventTypeSchema,
 } from "@rakazo/contracts";
 import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
+import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import type { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { isEgressRefused } from "../../network/network-address.js";
 import { isPermanentDecryptFailure } from "../../secrets/secrets.js";
 import { closeMcpResource } from "../mcp-close.js";
-import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
+import { mcpArgumentHeaders, mcpHeaderParams } from "../mcp-param-headers.js";
+import { McpResponseTooLargeError } from "../mcp-response-limit.js";
+import { secureFetch } from "../mcp-transport.js";
+import type { McpOAuthBroker, OAuthMaterial } from "../oauth/mcp-oauth.js";
 import {
   McpOAuthServerMismatchError,
   McpOAuthStoreError,
   McpReauthorizationRequiredError,
-  oauthMaterialSecrets,
-} from "../mcp-oauth.js";
-import { McpResponseTooLargeError } from "../mcp-response-limit.js";
-import { secureFetch } from "../mcp-transport.js";
+} from "../oauth/mcp-oauth-errors.js";
+import { mcpBearerHeader, oauthMaterialSecrets } from "../oauth/mcp-oauth-secrets.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
 import { ConnectorRedirectError, RemoteRequestSentError } from "../remote-mcp.js";
-import { eventArgumentHeaders, eventHeaderParams } from "./event-headers.js";
 import {
   EventProtocol,
   eventList,
@@ -43,20 +44,25 @@ import {
 export { McpEventRequestError } from "./event-protocol.js";
 
 type Scope = { spaceId: string; userId: string; botId: string };
-type ServerDb = Pick<Prisma.TransactionClient, "bot" | "mcpServer">;
+type ServerDb = Pick<Prisma.TransactionClient, "bot" | "mcpServer" | "spacePolicy">;
 type EventType = z.infer<typeof eventList>["events"][number];
 type EventState = { revision: number; cursor: string | null };
 const TIMEOUT_MS = 20_000;
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_REPLAY_AGE_MS = 2 * DAY_MS;
 
-function availableServers(scope: Scope): Prisma.McpServerWhereInput {
+async function availableServers(
+  db: ServerDb,
+  scope: Scope,
+  checkPolicy = true,
+): Promise<Prisma.McpServerWhereInput> {
   const assignment = { botId: scope.botId, spaceId: scope.spaceId, userId: scope.userId };
   return {
-    enabled: true,
     transport: "streamable_http",
     AND: [
-      personalOrOrganizationItemIn(scope),
+      checkPolicy
+        ? await usableMcpServerIn(db, scope)
+        : { enabled: true, ...personalOrOrganizationItemIn(scope) },
       { OR: [{ allBots: true }, { assignments: { some: assignment } }] },
     ],
   };
@@ -84,7 +90,7 @@ async function pollTypes(client: EventProtocol): Promise<EventType[]> {
     if (!result.success)
       throw new McpEventRequestError("The MCP server returned an invalid event list.");
     for (const type of result.data.events) {
-      if (type.delivery.includes("poll") && eventHeaderParams(type.inputSchema)) {
+      if (type.delivery.includes("poll") && mcpHeaderParams(type.inputSchema)) {
         types.set(type.name, type);
       }
     }
@@ -123,6 +129,17 @@ function argumentFields(properties: EventType["inputSchema"]["properties"]) {
     });
 }
 
+export async function validateMcpRoutineEvent(
+  deps: { mcpEvents?: Pick<McpEventClient, "validate"> },
+  scope: Scope,
+  watch: RoutineWatch,
+): Promise<void> {
+  if (!watch.mcpEvent || !deps.mcpEvents) {
+    throw new McpEventRequestError("MCP events are unavailable.");
+  }
+  return deps.mcpEvents.validate(scope, watch.mcpEvent);
+}
+
 export class McpEventClient {
   constructor(
     private readonly prisma: PrismaClient,
@@ -135,7 +152,7 @@ export class McpEventClient {
   async servers(scope: Scope) {
     if (!(await botInScope(this.prisma, scope))) return [];
     return this.prisma.mcpServer.findMany({
-      where: availableServers(scope),
+      where: await availableServers(this.prisma, scope),
       select: { id: true, name: true },
       orderBy: [{ name: "asc" }, { id: "asc" }],
     });
@@ -143,9 +160,9 @@ export class McpEventClient {
 
   async types(scope: Scope, serverId: string) {
     const server = await this.requireServer(scope, serverId);
-    return this.withProtocol(server, scope, async (client) => {
+    return this.withProtocol(server, scope, async (client, secrets) => {
       const types = await pollTypes(client);
-      return types.map(({ name, title, inputSchema }) => {
+      const catalog = types.map(({ name, title, inputSchema }) => {
         const argumentNames = Object.keys(inputSchema.properties ?? {});
         return {
           name,
@@ -157,6 +174,21 @@ export class McpEventClient {
             Boolean(inputSchema.required?.length) || acceptsArguments(inputSchema, argumentNames),
         };
       });
+      const redacted = McpRoutineEventTypeSchema.array().safeParse(
+        redactConnectorPayload(catalog, secrets()),
+      );
+      if (!redacted.success)
+        throw new McpEventRequestError("The MCP event catalog could not be read.");
+      return redacted.data;
+    });
+  }
+
+  async schema(scope: Scope, serverId: string, name: string) {
+    const server = await this.requireServer(scope, serverId);
+    return this.withProtocol(server, scope, async (client, secrets) => {
+      const type = (await pollTypes(client)).find((event) => event.name === name);
+      if (!type) throw new McpEventRequestError("This MCP event does not support polling.");
+      return redactConnectorPayload(type.inputSchema, secrets());
     });
   }
 
@@ -237,20 +269,33 @@ export class McpEventClient {
     if (!(await botInScope(tx, scope))) return false;
     return Boolean(
       await tx.mcpServer.findFirst({
-        where: { ...availableServers(scope), id: serverId, revision },
+        where: { ...(await availableServers(tx, scope)), id: serverId, revision },
         select: { id: true },
       }),
     );
   }
 
   private async requireServer(scope: Scope, serverId: string) {
-    const server =
-      (await botInScope(this.prisma, scope)) &&
-      (await this.prisma.mcpServer.findFirst({
-        where: { ...availableServers(scope), id: serverId },
-      }));
-    if (!server?.endpoint)
+    if (!(await botInScope(this.prisma, scope)))
       throw new McpEventRequestError("This MCP server is unavailable to the bot.");
+    const server = await this.prisma.mcpServer.findFirst({
+      where: { ...(await availableServers(this.prisma, scope)), id: serverId },
+    });
+    if (!server?.endpoint) {
+      // A policy change pauses polling without discarding the watch or contacting the server.
+      const blocked = await this.prisma.mcpServer.findFirst({
+        where: {
+          ...(await availableServers(this.prisma, scope, false)),
+          id: serverId,
+          endpoint: { not: null },
+        },
+        select: { id: true },
+      });
+      throw new McpEventRequestError(
+        "This MCP server is unavailable to the bot.",
+        Boolean(blocked),
+      );
+    }
     return { ...server, endpoint: server.endpoint };
   }
 
@@ -261,7 +306,7 @@ export class McpEventClient {
     if (type.inputSchema.required?.some((name) => !Object.hasOwn(args, name))) {
       throw new McpEventRequestError("Fill in the required MCP event arguments.");
     }
-    const headers = eventArgumentHeaders(eventHeaderParams(type.inputSchema) ?? [], args);
+    const headers = mcpArgumentHeaders(mcpHeaderParams(type.inputSchema) ?? [], args);
     if (!headers) throw new McpEventRequestError("Check the MCP event arguments.");
     return headers;
   }
@@ -295,22 +340,24 @@ export class McpEventClient {
         throw error;
       }
     }
-    const oauth = !localHttp
-      ? await this.oauth.providerFor(server, scope, { material, secretId: secret?.id })
-      : undefined;
+    const oauth =
+      !localHttp || this.allowPrivateEndpoint === true
+        ? await this.oauth.providerFor(server, scope, { material, secretId: secret?.id })
+        : undefined;
     const configured = new Headers(material.headers);
     const reserved = ["accept", "content-type", "mcp-protocol-version", "mcp-method", "mcp-name"];
     for (const name of [...configured.keys()]) {
       if (reserved.includes(name) || name.startsWith("mcp-param-")) configured.delete(name);
     }
     if (material.secret) {
-      configured.set(
-        "authorization",
-        material.secret.startsWith("Bearer ") ? material.secret : `Bearer ${material.secret}`,
-      );
+      configured.set("authorization", mcpBearerHeader(material.secret));
     }
     const sentTokens = new Set<string>();
-    const secretValues = () => [...oauthMaterialSecrets(material), ...sentTokens];
+    const secretValues = () => [
+      ...oauthMaterialSecrets(material),
+      ...this.oauth.defaultClientSecrets(),
+      ...sentTokens,
+    ];
     const fetch = secureFetch(
       endpoint,
       {
@@ -381,4 +428,10 @@ export function isMcpEventRetryable(error: unknown) {
     (error instanceof McpOAuthStoreError && error.cause instanceof SecretStoreUnavailableError) ||
     (error instanceof McpEventRequestError && error.retryable)
   );
+}
+
+export function mcpEventToolError(error: unknown): string {
+  if (isMcpEventRetryable(error)) return "Could not read MCP events. Try again.";
+  if (error instanceof McpEventRequestError) return error.message;
+  throw error;
 }

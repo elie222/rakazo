@@ -6,16 +6,20 @@ import type { ProtectedBrowserLauncher } from "@rakazo/adapters";
 import { EncryptedSecretStore, ProtectedBrowserError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   acceptOrganizationInvitation,
+  addOrganizationMember,
   asSystem,
   assertNoOwnedOrganizationWithMembers,
+  claimSpacesLeavingWithAccount,
   createDb,
   createThreadEvents,
   installAuditEventStore,
   leaveOrganizationSpaces,
+  lockOrganizationJoin,
   lockOrganizationMembers,
+  MAX_SPACES_PER_MEMBER,
   OrganizationAdminRequiredError,
   OwnedOrganizationHasMembersError,
   publishOrganizationChange,
@@ -61,7 +65,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     successHeading: "Account",
   };
 
-  const syncSeats = vi.fn(async (_organizationId: string) => undefined);
+  const syncSeats = vi.fn(async (_organizationId: string): Promise<void> => undefined);
   const publishRosterChange = vi.fn(async (_change: unknown) => undefined);
   /** The topics organization signals went to, as the fanout received them. */
   const organizationSignals: string[] = [];
@@ -82,9 +86,12 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
 
   type Person = { id: string; email: string; organizationId: string; actor: Actor };
 
-  async function person(name: string, { verified = true } = {}): Promise<Person> {
+  async function person(
+    name: string,
+    { verified = true, domain = "example.test" } = {},
+  ): Promise<Person> {
     const id = `org-${name.replaceAll(" ", "-").toLowerCase()}-${randomUUID()}`;
-    const address = `${id}@example.test`;
+    const address = `${id}@${domain}`;
     users.push(id);
     organizations.push(id);
     const createdAt = new Date();
@@ -137,6 +144,38 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     return new URL(created.json.url as string).pathname.split("/").at(-1)!;
   }
 
+  it("backs up an invited seat when checkout commits while acceptance waits", async () => {
+    const owner = await person("checkout");
+    const invited = await person("invited");
+    const { organizationId } = owner;
+    const invitationId = await invite(owner, organizationId, invited.email);
+    const ready = deferred<void>();
+    const checkout = system.$transaction(async (tx) => {
+      await tx.billingAccount.create({ data: { organizationId, customerId: randomUUID() } });
+      ready.resolve();
+      await vi.waitFor(async () => {
+        const [row] = await tx.$queryRaw<{ blocked: boolean }[]>`
+          SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+            WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS blocked
+        `;
+        expect(row?.blocked).toBe(true);
+      });
+    });
+    await Promise.race([ready.promise, checkout]);
+    await Promise.all([
+      checkout,
+      acceptOrganizationInvitation(system, {
+        invitationId,
+        userId: invited.id,
+        requireVerifiedEmail: true,
+      }),
+    ]);
+    const jobs = await system.$queryRaw`
+      SELECT id FROM graphile_worker.jobs WHERE key = ${`billing.sync-seats:${organizationId}`}
+    `;
+    expect(jobs).toHaveLength(1);
+  });
+
   /** Invites and accepts, returning the new member's actor in their own new Space. */
   async function join(inviter: Person, invitee: Person): Promise<Actor> {
     const invitationId = await invite(inviter, inviter.organizationId, invitee.email);
@@ -182,7 +221,11 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       organizationLoginBrowser: { launch, encryption },
       billing: { syncSeats },
       email,
-      jobs: { cancel: vi.fn(async () => undefined), enqueue: vi.fn(async () => undefined) },
+      jobs: {
+        cancel: vi.fn(async () => undefined),
+        enqueue: vi.fn(async () => undefined),
+        enqueueManyIn: vi.fn(async () => undefined),
+      },
       events: {
         ...createThreadEvents(prisma),
         notify: vi.fn(async () => undefined),
@@ -626,6 +669,26 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     expect(await replace([])).toMatchObject({ status: 200, json: { botIds: [] } });
   });
 
+  it("preserves a newer grant when someone submits an older access list", async () => {
+    const owner = await person("stale-grant-owner");
+    const bot = await system.bot.create({
+      data: { spaceId: owner.actor.spaceId, userId: owner.id, name: "Test", color: "blue" },
+    });
+    const created = await call(owner.actor, "organizations/vault/create", {
+      name: "Example account",
+      origin: "https://example.test",
+      botIds: [],
+    });
+    expect(created.status).toBe(200);
+    const loginId = created.json.id as string;
+    const change = (botIds: string[]) =>
+      call(owner.actor, "organizations/vault/setAgents", { loginId, botIds, expectedBotIds: [] });
+    expect(await change([bot.id])).toMatchObject({ status: 200, json: { botIds: [bot.id] } });
+    expect((await change([])).status).toBe(409);
+    const saved = await call(owner.actor, "organizations/vault/list", undefined);
+    expect(saved.json).toEqual([expect.objectContaining({ id: loginId, botIds: [bot.id] })]);
+  });
+
   it("emails an invitation the invited address alone can accept, once", async () => {
     const owner = await person("owner");
     const invitee = await person("invitee");
@@ -700,23 +763,28 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     }
     expect(sent.filter((message) => message.to === other)).toHaveLength(3);
 
-    // Someone else holding the link learns nothing and cannot join.
-    for (const path of ["preview", "accept"]) {
-      const refused = await call(stranger.actor, `organizations/invitations/${path}`, {
-        invitationId: latest,
-      });
-      expect(refused.status).toBe(403);
-      expect(JSON.stringify(refused.json)).not.toContain(invitee.email);
-    }
+    // A nonrecipient must be refused even while a membership change holds the lock.
+    await system.$transaction(async (tx) => {
+      await lockOrganizationMembers(tx, organizationId);
+      for (const path of ["preview", "accept"]) {
+        const refused = await call(stranger.actor, `organizations/invitations/${path}`, {
+          invitationId: latest,
+        });
+        expect(refused.status).toBe(403);
+        expect(JSON.stringify(refused.json)).not.toContain(invitee.email);
+      }
+    });
 
     const preview = await call(invitee.actor, "organizations/invitations/preview", {
       invitationId: latest,
     });
     expect(preview.json).toEqual({ organizationName: "Personal", inviterName: "owner" });
 
+    const billing = deferred<void>();
+    syncSeats.mockImplementationOnce(() => billing.promise);
     const accepted = await call(invitee.actor, "organizations/invitations/accept", {
       invitationId: latest,
-    });
+    }).finally(() => billing.resolve());
     expect(accepted.status).toBe(200);
     const ownSpaceId = accepted.json.spaceId as string;
     expect(syncSeats).toHaveBeenCalledWith(organizationId);
@@ -959,6 +1027,294 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     await expect(assertNoOwnedOrganizationWithMembers(system, member.id)).resolves.toBeUndefined();
   });
 
+  it.each([false, true])(
+    "lands an upgraded guest in an available Space at capacity (paused: %s)",
+    async (paused) => {
+      const owner = await person("owner");
+      const guest = await person("guest");
+      const { organizationId } = owner;
+      const existing = await sharedSpace(owner, "Existing");
+      const link = await call(owner.actor, "spaces/invites/create", { spaceId: existing });
+      const token = new URL(link.json.url as string).pathname.split("/").at(-1)!;
+      expect((await call(guest.actor, "spaces/invites/accept", { token })).status).toBe(200);
+      await system.space.createMany({
+        data: Array.from({ length: MAX_SPACES_PER_MEMBER - 1 }, () => ({
+          id: randomUUID(),
+          organizationId,
+          name: "Shared",
+          createdByUserId: owner.id,
+          enrollOrganizationMembers: true,
+        })),
+      });
+      // The guest's existing Space is also shared and must only count once.
+      await system.space.update({
+        where: { id: existing },
+        data: { enrollOrganizationMembers: true, pausedAt: paused ? new Date() : null },
+      });
+      const landing = (await join(owner, guest)).spaceId;
+      if (paused) {
+        expect(await system.space.findUnique({ where: { id: landing } })).toMatchObject({
+          organizationId,
+          pausedAt: null,
+          enrollOrganizationMembers: true,
+        });
+      } else expect(landing).toBe(existing);
+      expect(await system.spaceMember.count({ where: { organizationId, userId: guest.id } })).toBe(
+        MAX_SPACES_PER_MEMBER,
+      );
+    },
+  );
+
+  it("refuses a pending join if deactivation commits while acceptance waits", async () => {
+    const owner = await person("owner");
+    const invited = await person("invited");
+    const { organizationId } = owner;
+    const spaceId = await sharedSpace(owner, "Shared");
+    await system.space.update({
+      where: { id: spaceId },
+      data: { enrollOrganizationMembers: true },
+    });
+    const invitationId = await invite(owner, organizationId, invited.email);
+    const result = await changeWhileWaiting(
+      organizationId,
+      (tx) => tx.user.update({ where: { id: invited.id }, data: { deactivatedAt: new Date() } }),
+      () => call(invited.actor, "organizations/invitations/accept", { invitationId }),
+    );
+    expect(result).toMatchObject({ status: 404 });
+    expect(await role(organizationId, invited.id)).toBeNull();
+    expect(await system.invitation.findUnique({ where: { id: invitationId } })).toMatchObject({
+      status: "pending",
+    });
+  });
+
+  it("checks the last Space slot after a pending enrollment commits", async () => {
+    const owner = await person("owner");
+    const member = await person("member");
+    const actor = await join(owner, member);
+    const { organizationId } = owner;
+    const spaceId = await sharedSpace(owner, "Shared");
+    for (let i = 1; i < MAX_SPACES_PER_MEMBER - 1; i++)
+      await sharedSpace({ ...member, organizationId }, `Space ${i}`);
+    const invite = await call(owner.actor, "spaces/invites/create", {
+      spaceId: await sharedSpace(owner, "Invited"),
+    });
+    const token = new URL(invite.json.url as string).pathname.split("/").at(-1)!;
+    const result = await changeWhileWaiting(
+      organizationId,
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "member" WHERE "organizationId" = ${organizationId}
+          AND "userId" = ${member.id} FOR UPDATE`;
+        await tx.spaceMember.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            spaceId,
+            userId: member.id,
+            role: "member",
+            createdAt: new Date(),
+          },
+        });
+      },
+      () =>
+        Promise.all([
+          call(actor, "spaces/create", { name: "Simultaneous" }),
+          call(actor, "spaces/invites/accept", { token }),
+        ]),
+    );
+    expect(result).toMatchObject([{ status: 400 }, { status: 400 }]);
+    expect(await system.spaceMember.count({ where: { organizationId, userId: member.id } })).toBe(
+      MAX_SPACES_PER_MEMBER,
+    );
+  });
+
+  it("lets a Space owner stop sharing after losing their organization admin role", async () => {
+    const owner = await person("owner");
+    const admin = await person("admin");
+    const actor = await join(owner, admin);
+    const { organizationId } = owner;
+    const spaceId = await sharedSpace({ ...admin, organizationId }, "Shared");
+    const setRole = (role: string) =>
+      call(owner.actor, "organizations/members/setRole", {
+        organizationId,
+        userId: admin.id,
+        role,
+      });
+    const set = (enabled: boolean) =>
+      call(actor, "spaces/members/setEnrollment", { spaceId, spaceName: "Shared", enabled });
+    const status = async () =>
+      (await call(actor, "spaces/members/list", { spaceId })).json.enrollOrganizationMembers;
+    expect((await setRole("admin")).status).toBe(200);
+    expect((await set(true)).status).toBe(200);
+    expect((await setRole("member")).status).toBe(200);
+    expect(await status()).toBe(true);
+    expect((await set(false)).status).toBe(200);
+    expect(await status()).toBeUndefined();
+    expect((await set(true)).status).toBe(403);
+  });
+
+  it("reserves a private Space for future joiners even when existing members have room", async () => {
+    const owner = await person("rollout-owner");
+    const spaceId = await sharedSpace(owner, "Team");
+    await system.space.createMany({
+      data: Array.from({ length: MAX_SPACES_PER_MEMBER - 1 }, (_, index) => ({
+        id: randomUUID(),
+        organizationId: owner.organizationId,
+        name: "Shared",
+        pausedAt: index === 0 ? new Date() : null,
+        enrollOrganizationMembers: true,
+      })),
+    });
+    const result = await call(owner.actor, "spaces/members/setEnrollment", {
+      spaceId,
+      spaceName: "Team",
+      enabled: true,
+    });
+    expect(result.status).toBe(400);
+    expect(
+      (await system.space.findUniqueOrThrow({ where: { id: spaceId } })).enrollOrganizationMembers,
+    ).toBe(false);
+  });
+
+  it("rolls back enrollment when a colleague has no room for the Space", async () => {
+    const owner = await person("owner");
+    const member = await person("member");
+    await join(owner, member);
+    await join(owner, await person("other"));
+    const spaceId = await sharedSpace(owner, "Team");
+    for (let i = 1; i < MAX_SPACES_PER_MEMBER; i++)
+      await sharedSpace({ ...member, organizationId: owner.organizationId }, `Space ${i}`);
+    const result = await call(owner.actor, "spaces/members/setEnrollment", {
+      spaceId,
+      spaceName: "Team",
+      enabled: true,
+    });
+    expect(result.status).toBe(400);
+    expect(
+      await system.auditEvent.count({
+        where: { spaceId, action: "space.enrollment.enabled" },
+      }),
+    ).toBe(0);
+    expect(await system.spaceMember.count({ where: { spaceId } })).toBe(1);
+    expect(
+      (await call(owner.actor, "spaces/members/list", { spaceId })).json.enrollOrganizationMembers,
+    ).toBe(false);
+  });
+
+  it("enrolls only full members in the chosen Space and respects departures and opt-out", async () => {
+    const owner = await person("owner");
+    const member = await person("member");
+    const guest = await person("guest");
+    const memberActor = await join(owner, member);
+    const spaceId = await sharedSpace(owner, "Team");
+    const other = await sharedSpace(owner, "Other");
+    const inactive = await person("inactive");
+    await join(owner, inactive);
+    await system.user.update({ where: { id: inactive.id }, data: { deactivatedAt: new Date() } });
+    const actor = { ...owner.actor, spaceId };
+    const link = await call(owner.actor, "spaces/invites/create", { spaceId: other });
+    const token = new URL(link.json.url as string).pathname.split("/").at(-1)!;
+    expect((await call(guest.actor, "spaces/invites/accept", { token })).status).toBe(200);
+
+    const path = "spaces/members/setEnrollment";
+    const input = { spaceId, spaceName: "Team", enabled: true };
+    const roster = () =>
+      system.spaceMember.findMany({
+        where: { spaceId },
+        select: { userId: true, role: true },
+      });
+    expect(
+      (
+        await call(owner.actor, path, {
+          ...input,
+          spaceId: owner.actor.spaceId,
+          spaceName: "Personal",
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await call(memberActor, path, {
+          ...input,
+          spaceId: memberActor.spaceId,
+          spaceName: "Personal",
+        })
+      ).status,
+    ).toBe(403);
+    expect((await call(actor, path, { ...input, spaceName: "Old name" })).status).toBe(409);
+    expect((await call(actor, path, input)).status).toBe(200);
+    // The new grant and its audit entry must commit in the same transaction.
+    const grants = await system.$queryRaw<Array<{ audited: boolean }>>`
+      SELECT m.xmin = a.xmin AS audited FROM space_members m
+      JOIN audit_events a ON a."spaceId" = m."spaceId" AND a.action = 'space.enrollment.enabled'
+      WHERE m."spaceId" = ${spaceId} AND m."userId" = ${member.id}
+    `;
+    expect(grants).toEqual([{ audited: true }]);
+    await system.user.update({ where: { id: inactive.id }, data: { deactivatedAt: null } });
+    expect(await system.spaceMember.count({ where: { spaceId, userId: inactive.id } })).toBe(0);
+    expect(publishRosterChange).toHaveBeenCalledWith({ spaceIds: [spaceId], userIds: [member.id] });
+    expect(await roster()).toEqual(
+      expect.arrayContaining([
+        { userId: owner.id, role: "owner" },
+        { userId: member.id, role: "member" },
+      ]),
+    );
+    expect(await roster()).toHaveLength(2);
+    expect(
+      (await call(actor, "spaces/members/list", { spaceId })).json.enrollOrganizationMembers,
+    ).toBe(true);
+    await call(owner.actor, "organizations/members/setRole", {
+      organizationId: owner.organizationId,
+      userId: member.id,
+      role: "admin",
+    });
+    expect(
+      (await call({ ...memberActor, spaceId }, path, { ...input, enabled: false })).status,
+    ).toBe(403);
+
+    expect(
+      (await call(actor, "spaces/members/remove", { spaceId, userId: member.id })).status,
+    ).toBe(200);
+    expect((await call(actor, path, input)).status).toBe(200);
+    await system.space.update({ where: { id: spaceId }, data: { pausedAt: new Date() } });
+    expect((await call(owner.actor, "spaces/members/list", { spaceId })).status).toBe(403);
+    expect((await call(owner.actor, path, { ...input, enabled: false })).status).toBe(403);
+    await join(owner, await person("while-paused"));
+    expect(await roster()).toHaveLength(1);
+    await system.space.update({ where: { id: spaceId }, data: { pausedAt: null } });
+    await join(owner, guest);
+    const next = await person("next");
+    const personal = await join(owner, next);
+    expect(personal.spaceId).not.toBe(spaceId);
+    expect(await system.spaceMember.count({ where: { userId: next.id, spaceId: other } })).toBe(0);
+    expect(await roster()).toHaveLength(3);
+    expect(await roster()).toContainEqual({ userId: guest.id, role: "member" });
+    expect(await roster()).toContainEqual({ userId: next.id, role: "member" });
+    expect(
+      (
+        await call(owner.actor, "organizations/members/remove", {
+          organizationId: owner.organizationId,
+          userId: next.id,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await call(actor, path, { ...input, enabled: false })).status).toBe(200);
+    await join(owner, await person("late"));
+    expect(await roster()).toHaveLength(2);
+    expect(await roster()).toContainEqual({ userId: guest.id, role: "member" });
+    const events = await system.auditEvent.findMany({
+      where: {
+        organizationId: owner.organizationId,
+        targetId: spaceId,
+        action: { startsWith: "space.enrollment." },
+      },
+      select: { action: true },
+    });
+    expect(events.map((event) => event.action).sort()).toEqual([
+      "space.enrollment.disabled",
+      "space.enrollment.enabled",
+    ]);
+  });
+
   it("adds members to a Space from the organization and hands a removed member's Spaces on", async () => {
     const owner = await person("owner");
     const member = await person("Alex Member");
@@ -994,18 +1350,26 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       data: { spaceId: ownSpaceId, userId: member.id, name: "Notes", color: "test" },
     });
 
-    expect(
-      (
-        await call(owner.actor, "organizations/members/remove", {
-          organizationId,
-          userId: member.id,
-        })
-      ).status,
-    ).toBe(200);
-    await expect(role(organizationId, member.id)).resolves.toBeNull();
-    await expect(
-      system.spaceMember.count({ where: { organizationId, userId: member.id } }),
-    ).resolves.toBe(0);
+    const billing = deferred<void>();
+    syncSeats.mockImplementationOnce(async () => {
+      await billing.promise;
+      return undefined;
+    });
+    try {
+      const removal = call(owner.actor, "organizations/members/remove", {
+        organizationId,
+        userId: member.id,
+      });
+      await vi.waitFor(async () => {
+        expect(
+          await system.spaceMember.count({ where: { organizationId, userId: member.id } }),
+        ).toBe(0);
+      });
+      expect((await removal).status).toBe(200);
+      await expect(role(organizationId, member.id)).resolves.toBeNull();
+    } finally {
+      billing.resolve();
+    }
     // Their own Space stays with the organization, named after them, for whoever removed them.
     await expect(
       system.space.findUniqueOrThrow({ where: { id: ownSpaceId }, select: { name: true } }),
@@ -1122,7 +1486,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     for (const emailed of [true, true, true, false]) {
       const again = await call(ownerIn, "spaces/invites/create", {
         spaceId: clients,
-        email: "later@example.test",
+        email: `later-${owner.id}@example.test`,
       });
       expect(again).toMatchObject({ status: 200, json: { emailed } });
     }
@@ -1152,7 +1516,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     });
     await expect(
       leaveOrganizationSpaces(
-        prisma,
+        { prisma, jobs: { enqueueManyIn: async () => undefined } },
         { organizationId, userId: member.id, removedBy: admin.id },
         async () => undefined,
       ),
@@ -1181,6 +1545,46 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
         select: { userId: true, role: true },
       }),
     ).resolves.toEqual([{ userId: owner.id, role: "owner" }]);
+  });
+
+  it("preserves both Spaces when a guest upgrade races removal cleanup", async () => {
+    const owner = await person("rejoin-owner");
+    const member = await person("rejoin-member");
+    const { organizationId } = owner;
+    await join(owner, member);
+    const spaceId = await sharedSpace(owner, "Shared");
+    expect(
+      (
+        await call({ ...owner.actor, spaceId }, "spaces/members/add", {
+          spaceId,
+          userId: member.id,
+        })
+      ).status,
+    ).toBe(200);
+    await revokeOrganizationMember(system, {
+      organizationId,
+      userId: owner.id,
+      memberUserId: member.id,
+    });
+
+    const departures = await changeWhileWaiting(
+      organizationId,
+      (tx) =>
+        tx.member.update({
+          where: { organizationId_userId: { organizationId, userId: member.id } },
+          data: { role: "member" },
+        }),
+      () =>
+        leaveOrganizationSpaces(
+          { prisma: system, jobs: { enqueueManyIn: async () => undefined } },
+          { organizationId, userId: member.id, removedBy: owner.id },
+          async () => undefined,
+        ),
+    );
+    expect(departures).toEqual([]);
+    expect(await system.spaceMember.count({ where: { organizationId, userId: member.id } })).toBe(
+      2,
+    );
   });
 
   it("revokes a member before their Spaces change hands, so they cannot outrun the removal", async () => {
@@ -1243,7 +1647,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     });
     await expect(
       leaveOrganizationSpaces(
-        system,
+        { prisma: system, jobs: { enqueueManyIn: async () => undefined } },
         { organizationId, userId: member.id, removedBy: owner.id },
         async () => undefined,
       ),
@@ -1270,6 +1674,540 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     await expect(
       system.spaceMember.count({ where: { organizationId, userId: member.id } }),
     ).resolves.toBe(0);
+  });
+
+  it("lets only the owner and admins limit new members to allowed domains", async () => {
+    const owner = await person("domains-owner");
+    const admin = await person("domains-admin");
+    const member = await person("domains-member");
+    const outsider = await person("domains-outsider");
+    const organizationId = owner.organizationId;
+    await join(owner, admin);
+    await call(owner.actor, "organizations/members/setRole", {
+      organizationId,
+      userId: admin.id,
+      role: "admin",
+    });
+    const memberActor = await join(owner, member);
+    const add = (actor: Actor, domain: string) =>
+      call(actor, "organizations/members/addAllowedDomain", { organizationId, domain });
+    const remove = (actor: Actor, domain: string) =>
+      call(actor, "organizations/members/removeAllowedDomain", { organizationId, domain });
+
+    expect((await add(memberActor, "acme.test")).status).toBe(403);
+    expect((await remove(memberActor, "acme.test")).status).toBe(403);
+    expect((await add(outsider.actor, "acme.test")).status).toBe(404);
+    for (const invalid of ["*.acme.test", "https://acme.test", "acme", " "])
+      expect(await add(owner.actor, invalid)).toMatchObject({
+        status: 400,
+        json: { message: "Enter a domain such as example.com" },
+      });
+
+    const kept = await invite(owner, organizationId, "kept@acme.test");
+    const dropped = await invite(owner, organizationId, "dropped@other.test");
+    expect(await add(admin.actor, " @ACME.test ")).toMatchObject({
+      status: 200,
+      json: { allowedDomains: ["acme.test"] },
+    });
+    const statuses = await system.invitation.findMany({
+      where: { id: { in: [kept, dropped] } },
+      select: { id: true, status: true },
+    });
+    expect(Object.fromEntries(statuses.map((row) => [row.id, row.status]))).toEqual({
+      [kept]: "pending",
+      [dropped]: "pending",
+    });
+    // Everyone who already belongs stays, whatever their address.
+    await expect(role(organizationId, member.id)).resolves.toEqual({ role: "member" });
+    await expect(
+      call(memberActor, "organizations/members/list", { organizationId }),
+    ).resolves.toMatchObject({ status: 200, json: { allowedDomains: ["acme.test"] } });
+    // A duplicate add is a no-op and records no second audit row.
+    expect(await add(admin.actor, "acme.test")).toMatchObject({
+      status: 200,
+      json: { allowedDomains: ["acme.test"] },
+    });
+    const addAudits = await system.auditEvent.findMany({
+      where: { organizationId, action: "organization.allowed_domains.updated" },
+      select: { metadata: true },
+    });
+    expect(addAudits).toEqual([
+      {
+        metadata: { operation: "add", domain: "acme.test", domains: 1 },
+      },
+    ]);
+
+    expect(await remove(owner.actor, "ACME.test")).toMatchObject({
+      status: 200,
+      json: { allowedDomains: [] },
+    });
+    // Removing a domain that is already absent records no audit row either.
+    expect(await remove(owner.actor, "acme.test")).toMatchObject({
+      status: 200,
+      json: { allowedDomains: [] },
+    });
+    const allAudits = await system.auditEvent.findMany({
+      where: { organizationId, action: "organization.allowed_domains.updated" },
+      orderBy: { createdAt: "asc" },
+      select: { metadata: true },
+    });
+    expect(allAudits).toEqual([
+      {
+        metadata: { operation: "add", domain: "acme.test", domains: 1 },
+      },
+      {
+        metadata: { operation: "remove", domain: "acme.test", domains: 0 },
+      },
+    ]);
+    expect(
+      (
+        await call(owner.actor, "organizations/invitations/create", {
+          organizationId,
+          email: "anyone@other.test",
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("applies two managers' domain edits each to the list as it is, never to a stale copy", async () => {
+    const owner = await person("domain-edits-owner");
+    const admin = await person("domain-edits-admin");
+    const organizationId = owner.organizationId;
+    const adminActor = await join(owner, admin);
+    await system.member.update({
+      where: { organizationId_userId: { organizationId, userId: admin.id } },
+      data: { role: "admin" },
+    });
+    const edit = (actor: Actor, path: string, domain: string) =>
+      call(actor, `organizations/members/${path}`, { organizationId, domain });
+    await edit(owner.actor, "addAllowedDomain", "a.test");
+
+    // Both saw ["a.test"]: one adds a domain while the other removes the one they saw.
+    await Promise.all([
+      edit(owner.actor, "addAllowedDomain", "b.test"),
+      edit(adminActor, "removeAllowedDomain", "a.test"),
+    ]);
+    await expect(
+      system.organization.findUniqueOrThrow({
+        where: { id: organizationId },
+        select: { allowedDomains: true },
+      }),
+    ).resolves.toEqual({ allowedDomains: ["b.test"] });
+    expect(
+      (
+        await call(owner.actor, "organizations/invitations/create", {
+          organizationId,
+          email: "someone@other.test",
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  it("counts a domain once toward the limit, however it is written", async () => {
+    const owner = await person("domain-limit-owner");
+    const organizationId = owner.organizationId;
+    const add = (domain: string) =>
+      call(owner.actor, "organizations/members/addAllowedDomain", { organizationId, domain });
+    for (let index = 1; index < 20; index += 1) await add(`d${index}.test`);
+    expect(await add("acme.test")).toMatchObject({ status: 200 });
+    expect(await add("@ACME.test")).toMatchObject({ status: 200 });
+    const listed = await call(owner.actor, "organizations/members/list", { organizationId });
+    expect(listed.json.allowedDomains).toHaveLength(20);
+    expect(await add("d21.test")).toMatchObject({
+      status: 400,
+      json: { message: "Add at most 20 allowed domains" },
+    });
+  });
+
+  it("blocks new guests even on old links but preserves existing access until a manager removes it", async () => {
+    const owner = await person("owner");
+    const colleague = await person("member");
+    const admin = await person("admin");
+    const guest = await person("guest");
+    const outsider = await person("outsider");
+    const organizationId = owner.organizationId;
+    const memberActor = await join(owner, colleague);
+    const adminActor = await join(owner, admin);
+    await system.member.update({
+      where: { organizationId_userId: { organizationId, userId: admin.id } },
+      data: { role: "admin" },
+    });
+    const spaceId = await sharedSpace(owner, "Client work");
+    const actor = { ...owner.actor, spaceId };
+    const link = async () => {
+      const created = await call(actor, "spaces/invites/create", { spaceId });
+      return new URL(created.json.url as string).pathname.split("/").at(-1)!;
+    };
+    const used = await link();
+    expect((await call(guest.actor, "spaces/invites/accept", { token: used })).status).toBe(200);
+    const another = await sharedSpace(owner, "Other work");
+    const second = await call({ ...owner.actor, spaceId: another }, "spaces/invites/create", {
+      spaceId: another,
+    });
+    expect(
+      (
+        await call(guest.actor, "spaces/invites/accept", {
+          token: new URL(second.json.url as string).pathname.split("/").at(-1)!,
+        })
+      ).status,
+    ).toBe(200);
+    const token = await link();
+    const policy = { organizationId, key: "allowGuests", allowed: false };
+    expect((await call(memberActor, "organizations/setPolicy", policy)).status).toBe(403);
+    expect((await call(adminActor, "organizations/setPolicy", policy)).status).toBe(200);
+    await expect(
+      system.auditEvent.findMany({
+        where: { organizationId, action: "organization.policy.changed" },
+        select: { metadata: true },
+      }),
+    ).resolves.toEqual([{ metadata: { key: "allowGuests", allowed: false } }]);
+
+    expect(
+      (await call(actor, "spaces/invites/create", { spaceId, email: outsider.email })).status,
+    ).toBe(403);
+    for (const path of ["spaces/invites/preview", "spaces/invites/accept"]) {
+      expect((await call(outsider.actor, path, { token })).status).toBe(403);
+      expect(await call(guest.actor, path, { token: used })).toMatchObject({ status: 200 });
+    }
+    expect((await call(memberActor, "spaces/invites/accept", { token })).status).toBe(200);
+    const listed = await call(adminActor, "organizations/members/list", { organizationId });
+    expect(listed.json.members).toContainEqual(
+      expect.objectContaining({
+        userId: guest.id,
+        guest: true,
+        manageable: true,
+        roleChangeable: false,
+      }),
+    );
+    const regular = await call(memberActor, "organizations/members/list", { organizationId });
+    expect(regular.json.members).not.toContainEqual(expect.objectContaining({ userId: guest.id }));
+    expect(
+      (await call(adminActor, "organizations/members/remove", { organizationId, userId: guest.id }))
+        .status,
+    ).toBe(200);
+    await expect(role(organizationId, guest.id)).resolves.toBeNull();
+    await expect(
+      system.spaceMember.count({ where: { organizationId, userId: guest.id } }),
+    ).resolves.toBe(0);
+  });
+
+  it("invites and admits only addresses on an organization's allowed domains", async () => {
+    const owner = await person("allowlist-owner");
+    const insider = await person("allowlist-insider", { domain: "acme.test" });
+    const outsider = await person("allowlist-outsider");
+    const organizationId = owner.organizationId;
+    // Invited before the limit, and the limit set without cancelling it, as a change racing
+    // the invitation would leave it.
+    const invitationId = await invite(owner, organizationId, outsider.email);
+    await system.organization.update({
+      where: { id: organizationId },
+      data: { allowedDomains: ["acme.test"] },
+    });
+    for (const path of ["organizations/invitations/preview", "organizations/invitations/accept"]) {
+      const refused = await call(outsider.actor, path, { invitationId });
+      expect(refused).toMatchObject({
+        status: 403,
+        json: { message: "Your email domain is not allowed to join this organization" },
+      });
+      expect(JSON.stringify(refused.json)).not.toContain("acme");
+    }
+    await expect(role(organizationId, outsider.id)).resolves.toBeNull();
+    await expect(
+      system.invitation.findUnique({ where: { id: invitationId }, select: { status: true } }),
+    ).resolves.toEqual({ status: "pending" });
+
+    // Refused before the daily limits, so no email goes and none is counted.
+    const sentBefore = sent.length;
+    const countSent = () =>
+      system.securityEvent.count({
+        where: { type: "organization.invitation.sent", userId: owner.id },
+      });
+    const recordedBefore = await countSent();
+    expect(
+      await call(owner.actor, "organizations/invitations/create", {
+        organizationId,
+        email: "someone@other.test",
+      }),
+    ).toMatchObject({
+      status: 403,
+      json: {
+        message: "Only email addresses on this organization's allowed domains can be invited",
+      },
+    });
+    expect(sent.length).toBe(sentBefore);
+    await expect(countSent()).resolves.toBe(recordedBefore);
+    await expect(
+      system.invitation.count({ where: { organizationId, email: "someone@other.test" } }),
+    ).resolves.toBe(0);
+
+    await join(owner, insider);
+    await expect(role(organizationId, insider.id)).resolves.toEqual({ role: "member" });
+  });
+
+  it("keeps a Space link for those the allowed domains admit, without using it up", async () => {
+    const owner = await person("link-owner");
+    const colleague = await person("link-colleague");
+    const outsider = await person("link-outsider");
+    const unverified = await person("link-unverified", { domain: "acme.test", verified: false });
+    const insider = await person("link-insider", { domain: "acme.test" });
+    const organizationId = owner.organizationId;
+    await join(owner, colleague);
+    await call(owner.actor, "organizations/members/addAllowedDomain", {
+      organizationId,
+      domain: "acme.test",
+    });
+    const clients = await sharedSpace(owner, "Clients");
+    const ownerIn = { ...owner.actor, spaceId: clients };
+    const links = () => system.spaceInvite.count({ where: { spaceId: clients } });
+
+    const sentBefore = sent.length;
+    expect(
+      (await call(ownerIn, "spaces/invites/create", { spaceId: clients, email: outsider.email }))
+        .status,
+    ).toBe(403);
+    expect(sent.length).toBe(sentBefore);
+    await expect(links()).resolves.toBe(0);
+    // Someone already in the organization may be emailed a link to one more of its Spaces.
+    expect(
+      (await call(ownerIn, "spaces/invites/create", { spaceId: clients, email: colleague.email }))
+        .status,
+    ).toBe(200);
+
+    const link = async () => {
+      const created = await call(ownerIn, "spaces/invites/create", { spaceId: clients });
+      return new URL(created.json.url as string).pathname.split("/").at(-1)!;
+    };
+    const token = await link();
+    const unused = () =>
+      system.spaceInvite.count({ where: { spaceId: clients, acceptedAt: null } });
+    const open = await unused();
+    for (const [someone, message] of [
+      [outsider, "Your email domain is not allowed to join this organization"],
+      [unverified, "Verify your email address to accept this invitation"],
+    ] as const)
+      for (const path of ["spaces/invites/preview", "spaces/invites/accept"])
+        expect(await call(someone.actor, path, { token })).toMatchObject({
+          status: 403,
+          json: { message },
+        });
+    await expect(unused()).resolves.toBe(open);
+    await expect(role(organizationId, outsider.id)).resolves.toBeNull();
+
+    // The organization's own members and verified addresses on its domains may join.
+    expect((await call(colleague.actor, "spaces/invites/preview", { token })).status).toBe(200);
+    expect((await call(colleague.actor, "spaces/invites/accept", { token })).status).toBe(200);
+    const next = await link();
+    expect((await call(insider.actor, "spaces/invites/accept", { token: next })).status).toBe(200);
+    await expect(role(organizationId, insider.id)).resolves.toEqual({ role: "guest" });
+    // Someone already in the Space reopens their link whatever its domain rules.
+    expect(await call(colleague.actor, "spaces/invites/preview", { token })).toMatchObject({
+      status: 200,
+      json: { alreadyMember: true },
+    });
+  });
+
+  async function changeWhileWaiting(
+    organizationId: string,
+    update: (tx: Prisma.TransactionClient) => Promise<unknown>,
+    request: () => Promise<unknown>,
+  ) {
+    const held = deferred<number>();
+    const release = deferred<void>();
+    const change = system.$transaction(async (tx) => {
+      await lockOrganizationMembers(tx, organizationId);
+      await update(tx);
+      const [backend] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      held.resolve(backend!.pid);
+      await release.promise;
+    });
+    const pid = await Promise.race([held.promise, change.then(() => 0)]);
+    const pending = request();
+    try {
+      await vi.waitFor(async () => {
+        const [row] = await system.$queryRaw<{ waiting: boolean }[]>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity
+            WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))
+          ) AS waiting
+        `;
+        expect(row?.waiting).toBe(true);
+      });
+    } finally {
+      release.resolve();
+      await change;
+    }
+    return pending;
+  }
+
+  it("keeps a guest from becoming a full member during Space teardown", async () => {
+    const owner = await person("owner");
+    const guest = await person("guest");
+    const spaceId = await sharedSpace(owner, "Existing");
+    const link = await call(owner.actor, "spaces/invites/create", { spaceId });
+    const token = new URL(link.json.url as string).pathname.split("/").at(-1)!;
+    expect((await call(guest.actor, "spaces/invites/accept", { token })).status).toBe(200);
+    const invitationId = await invite(owner, owner.organizationId, guest.email);
+    await system.space.update({ where: { id: spaceId }, data: { deletingAt: new Date() } });
+    const result = await call(guest.actor, "organizations/invitations/accept", { invitationId });
+    expect(result.status).toBe(409);
+    expect(await role(owner.organizationId, guest.id)).toEqual({ role: "guest" });
+  });
+
+  it("does not claim a Space for account deletion while another member joins it", async () => {
+    const owner = await person("owner");
+    const leaver = await person("leaver");
+    const newcomer = await person("newcomer");
+    const { organizationId } = owner;
+    await join(owner, leaver);
+    const spaceId = await sharedSpace({ ...leaver, organizationId }, "Team");
+    await system.space.update({
+      where: { id: spaceId },
+      data: { enrollOrganizationMembers: true },
+    });
+
+    const result = await changeWhileWaiting(
+      organizationId,
+      async (tx) => {
+        await lockOrganizationJoin(tx, organizationId, { userId: newcomer.id });
+        await addOrganizationMember(tx, organizationId, { userId: newcomer.id }, "member");
+      },
+      () => claimSpacesLeavingWithAccount(system, leaver.id),
+    );
+    expect(result).toMatchObject({ spaceIds: expect.not.arrayContaining([spaceId]) });
+    expect(
+      (await system.space.findUniqueOrThrow({ where: { id: spaceId } })).deletingAt,
+    ).toBeNull();
+  });
+
+  it("uses the current sharing choices after waiting to join and signals the invitee", async () => {
+    const owner = await person("sharing-owner");
+    const invited = await person("sharing-invited");
+    const { organizationId } = owner;
+    const before = await sharedSpace(owner, "Before");
+    const after = await sharedSpace(owner, "After");
+    await system.space.update({ where: { id: before }, data: { enrollOrganizationMembers: true } });
+    const invitationId = await invite(owner, organizationId, invited.email);
+    const billing = deferred<undefined>();
+    syncSeats.mockImplementationOnce(() => billing.promise);
+    const accepting = changeWhileWaiting(
+      organizationId,
+      async (tx) => {
+        await tx.space.update({
+          where: { id: before },
+          data: { enrollOrganizationMembers: false },
+        });
+        await tx.space.update({ where: { id: after }, data: { enrollOrganizationMembers: true } });
+      },
+      () => call(invited.actor, "organizations/invitations/accept", { invitationId }),
+    );
+    try {
+      await vi.waitFor(() =>
+        expect(publishRosterChange).toHaveBeenCalledWith({
+          spaceIds: [after],
+          userIds: [invited.id],
+        }),
+      );
+    } finally {
+      billing.resolve(undefined);
+    }
+    const result = await accepting;
+    expect(result).toMatchObject({ status: 200 });
+    expect(
+      await system.spaceMember.findMany({
+        where: { userId: invited.id, spaceId: { in: [before, after] } },
+        select: { spaceId: true },
+      }),
+    ).toEqual([{ spaceId: after }]);
+  });
+
+  function limitWhileWaiting(organizationId: string, request: () => Promise<unknown>) {
+    return changeWhileWaiting(
+      organizationId,
+      (tx) =>
+        tx.organization.update({
+          where: { id: organizationId },
+          data: { allowedDomains: ["acme.test"] },
+        }),
+      request,
+    );
+  }
+
+  it("refuses a join when the allowed domains change while it waits", async () => {
+    const owner = await person("racing-owner");
+    const invited = await person("racing-invited");
+    const linked = await person("racing-linked");
+    const organizationId = owner.organizationId;
+    const invitationId = await invite(owner, organizationId, invited.email);
+    expect(
+      await limitWhileWaiting(organizationId, () =>
+        call(invited.actor, "organizations/invitations/accept", { invitationId }),
+      ),
+    ).toMatchObject({ status: 403 });
+    await expect(role(organizationId, invited.id)).resolves.toBeNull();
+
+    await system.organization.update({
+      where: { id: organizationId },
+      data: { allowedDomains: [] },
+    });
+    const clients = await sharedSpace(owner, "Clients");
+    const created = await call({ ...owner.actor, spaceId: clients }, "spaces/invites/create", {
+      spaceId: clients,
+    });
+    const token = new URL(created.json.url as string).pathname.split("/").at(-1)!;
+    expect(
+      await limitWhileWaiting(organizationId, () =>
+        call(linked.actor, "spaces/invites/accept", { token }),
+      ),
+    ).toMatchObject({ status: 403 });
+    await expect(
+      system.spaceInvite.count({ where: { spaceId: clients, acceptedAt: null } }),
+    ).resolves.toBe(1);
+  });
+
+  it("signals managers and the departed guests, not other members, when cleanup deletes guests", async () => {
+    const owner = await person("owner");
+    const admin = await person("admin");
+    const member = await person("member");
+    const guest = await person("guest");
+    const another = await person("another");
+    const organizationId = owner.organizationId;
+    const rows = [
+      [admin, "member, admin"],
+      [member, "member"],
+      [guest, "guest"],
+      [another, "guest"],
+    ] as const;
+    await system.member.createMany({
+      data: rows.map(([user, role]) => ({
+        id: randomUUID(),
+        organizationId,
+        userId: user.id,
+        role,
+        createdAt: new Date(),
+      })),
+    });
+    const listener = await db.pool.connect();
+    const topic = (who: Person) => `organization-changes:${who.id}`;
+    const topics = [owner, admin, member, guest, another].map(topic);
+    const received: { topic: string; payload: string }[] = [];
+    listener.on("notification", ({ payload }) => {
+      if (!payload) return;
+      const signal = JSON.parse(payload);
+      if (topics.includes(signal.topic)) received.push(signal);
+    });
+    try {
+      await listener.query("LISTEN rakazo_events");
+      await system.member.deleteMany({ where: { organizationId, role: "guest" } });
+      await listener.query("SELECT 1");
+      expect(received.sort((a, b) => a.topic.localeCompare(b.topic))).toEqual(
+        [owner, admin, guest, another]
+          .map(topic)
+          .sort()
+          .map((topic) => ({ topic, payload: "" })),
+      );
+    } finally {
+      listener.release(true);
+    }
   });
 
   it("signals each member, and only them, after every change to the members", async () => {

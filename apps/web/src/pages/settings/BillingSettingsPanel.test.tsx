@@ -7,17 +7,6 @@ import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 
-vi.mock("@lingui/react/macro", () => {
-  const t = (strings: TemplateStringsArray, ...values: unknown[]) =>
-    strings.flatMap((part, index) => [part, values[index] ?? ""]).join("");
-  return {
-    useLingui: () => ({ t, i18n: { locale: "en" } }),
-    Trans: ({ children }: { children?: ReactNode }) => children,
-    Plural: ({ value, one, other }: { value: number; one: string; other: string }) => (
-      <>{value === 1 ? one : other}</>
-    ),
-  };
-});
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => {
   const Button = ({
@@ -51,6 +40,24 @@ vi.mock("@rakazo/ui-web", () => {
     DialogDescription: Container,
     DialogHeader: Container,
     DialogTitle: Container,
+    Disclosure: ({
+      summary,
+      open,
+      onOpenChange,
+      children,
+    }: {
+      summary?: ReactNode;
+      open?: boolean;
+      onOpenChange?: (next: boolean) => void;
+      children?: ReactNode;
+    }) => (
+      <div>
+        <button type="button" onClick={() => onOpenChange?.(!open)}>
+          {summary}
+        </button>
+        {open ? children : null}
+      </div>
+    ),
     Select: Container,
     SelectContent: Container,
     SelectGroup: Container,

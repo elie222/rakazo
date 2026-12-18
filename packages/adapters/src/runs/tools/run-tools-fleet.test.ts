@@ -134,3 +134,50 @@ describe("archive_bot", () => {
     expect(state.selfArchived).toBeUndefined();
   });
 });
+
+describe("update_bot", () => {
+  function update(options: { userId: string; role: string; conversationMode: string }) {
+    const ctx = {
+      deps: { prisma: { spaceMember: { findUnique: async () => ({ role: options.role }) } } },
+      run: { id: "run-1", userId: options.userId, spaceId: "space-1", botId: "bot-1" },
+      bot: {
+        id: "bot-1",
+        name: "Scout",
+        userId: "creator-1",
+        conversationMode: options.conversationMode,
+      },
+      thread: { id: "thread-1" },
+      fleetRun: { spaceId: "space-1", userId: options.userId, botId: "bot-1" },
+      privateMemberUserId: null,
+      context: {},
+      state: {},
+    };
+    return fleetTools.update_bot!(
+      ctx as never,
+      {
+        name: "update_bot",
+        args: { bot_id: "peer-1", instructions: "Be brief." },
+        executionId: "call-1",
+        finish: async (value: unknown) => value,
+      } as never,
+    );
+  }
+
+  it("refuses a member who is neither creator nor Space owner of the private bot it runs as", async () => {
+    await expect(
+      update({ userId: "member-1", role: "member", conversationMode: "private" }),
+    ).resolves.toEqual({
+      error: "Only this bot's creator or a Space owner can change this bot's settings.",
+    });
+  });
+
+  it.each([
+    ["its creator", "creator-1", "member", "private"],
+    ["a Space owner", "owner-1", "owner", "private"],
+    ["any member, for a shared bot", "member-1", "member", "shared"],
+  ])("lets %s through to the target bot's own check", async (_, userId, role, conversationMode) => {
+    await expect(update({ userId, role, conversationMode })).resolves.toEqual({
+      error: "Change another bot's instructions with set_child_instructions.",
+    });
+  });
+});

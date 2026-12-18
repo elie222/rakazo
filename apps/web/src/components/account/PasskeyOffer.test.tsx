@@ -10,10 +10,6 @@ import type * as Passkeys from "../../lib/auth/passkeys";
 import { passkeysChanged, usePasskeysSupported } from "../../lib/auth/passkeys";
 import { PasskeyOffer } from "./PasskeyOffer";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
   toast: { error: toastError },

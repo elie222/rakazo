@@ -60,37 +60,19 @@ export function ComputerMaintenanceActions({
           setConfirming(true);
         }}
       >
-        {action === "recover" ? <Trans>Recover computer</Trans> : <Trans>Reset computer</Trans>}
+        <Trans>Restore last save</Trans>
       </Button>
       <ConfirmDialog
         open={confirming}
         onCancel={() => setConfirming(false)}
-        title={
-          action === "recover" ? <Trans>Recover computer?</Trans> : <Trans>Reset computer?</Trans>
-        }
+        title={<Trans>Restore last save?</Trans>}
         description={
-          action === "recover" ? (
-            <Trans>Recovery restores the last saved workspace. Unsaved work may be lost.</Trans>
-          ) : (
-            <Trans>Restore the last saved workspace. Unsaved work on the computer is lost.</Trans>
-          )
+          <Trans>The computer goes back to its last saved workspace. Unsaved work is lost.</Trans>
         }
         error={repair.error ? errorText(repair.error, t`Could not update computer`) : null}
         confirmDisabled={pending}
         onConfirm={() => repair.run(action)}
-        confirmLabel={
-          action === "recover" ? (
-            pending ? (
-              <Trans>Recovering…</Trans>
-            ) : (
-              <Trans>Recover computer</Trans>
-            )
-          ) : pending ? (
-            <Trans>Resetting…</Trans>
-          ) : (
-            <Trans>Reset</Trans>
-          )
-        }
+        confirmLabel={pending ? <Trans>Restoring…</Trans> : <Trans>Restore</Trans>}
       />
     </>
   );

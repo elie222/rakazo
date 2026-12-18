@@ -1,6 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunModel } from "@rakazo/adapter-kit";
+import { containsSecret, redactSecrets } from "@rakazo/core";
+import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { TRANSCRIPT_RESULT_OMITTED } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import {
@@ -9,11 +11,13 @@ import {
 } from "../../runtime/context/tool-result-recovery.prompt.js";
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
 import { withoutThinkingFrom } from "../../runtime/thinking-signatures.js";
+import { isAnsweredOnResumeCall } from "./answered-on-resume.js";
 
-export interface ComputerModeSelection {
+export interface TurnModelSelection {
   provider: string;
   id: string;
   connectionId?: string;
+  fixedPersonalConnection?: true;
   auth: "oauth" | "api-key";
   thinkingLevel?: AgentRunModel["thinkingLevel"];
 }
@@ -21,15 +25,31 @@ export interface ComputerModeSelection {
 export interface ComputerModeCheckpoint {
   version: 1;
   mode: "main" | "computer";
-  main: ComputerModeSelection;
-  computer: ComputerModeSelection;
+  main: TurnModelSelection;
+  computer: TurnModelSelection;
 }
+
+const replyMetadata = new Set([
+  "version",
+  "keptResultChars",
+  "progressBudgetStart",
+  "steeringResets",
+  "lastSteeringResetAt",
+  "turnStartedAtMs",
+  "count",
+  "durationMs",
+  "succeeded",
+  "failed",
+  "stopped",
+]);
 
 /** Internal, versioned transcript; never a client event payload. */
 export interface TurnCheckpoint {
   version: 1;
   /** Credential-free role state; absent on legacy checkpoints. */
   computerMode?: ComputerModeCheckpoint;
+  /** Active backup account for a turn saved outside computer mode. */
+  backupModel?: TurnModelSelection;
   provider: string;
   model: string;
   systemPrompt: string;
@@ -40,24 +60,59 @@ export interface TurnCheckpoint {
   foundConnectorTools?: [id: string, connectorId: string][];
   /** The instructions the saved system prompt was built from; own writes resume guarding on it. */
   ownInstructionsBaseline?: string;
-  /** The origins each call's results came from (see RunState.resultOrigins). */
-  resultOrigins?: [executionId: string, origins: string[]][];
-  /** See RunState.markedOutsideContent; absent on checkpoints that predate it. */
-  markedOutsideContent?: boolean;
   /** Executor-assigned occurrences include canonical arguments and the paused call. */
   effectOccurrences?: Array<{ executionId: string; fingerprint: string; occurrence: number }>;
   /** Tool calls the turn made before it was saved; the resumed turn counts on from here. */
   toolCallCount?: number;
   /** The reply so far, saved only when the turn was handed back between steps. */
   reply?: unknown;
+  routineItemsEnabled?: true;
+  routineItemNotes?: unknown;
   /** Only explicit sequential checkpoints guarantee an unstarted tail. */
   executionMode?: "parallel" | "sequential";
 }
 
-export function serializeTurnCheckpoint(checkpoint: TurnCheckpoint): string {
-  return JSON.stringify({
-    ...checkpoint,
-    messages: checkpoint.messages.map(withoutSavedToolEvidence),
+export function serializeTurnCheckpoint(
+  checkpoint: TurnCheckpoint,
+  coordinates?: string[],
+): string {
+  const sanitized = checkpoint.messages.map(withoutSavedToolEvidence);
+  if (!coordinates?.length) return JSON.stringify({ ...checkpoint, messages: sanitized });
+
+  // Redaction can change both a signed block and the conversation prefix it authenticates.
+  const messages = withoutThinkingFrom(sanitized, 0);
+
+  // A redacted argument is evidence of a past call, never input to execute on resume.
+  for (const call of unresolvedTurnCheckpointCalls(messages)) {
+    if (call.id === checkpoint.pendingToolCallId && isAnsweredOnResumeCall(call)) continue;
+    if (!containsSecret(call.arguments, coordinates)) continue;
+    messages.push({
+      role: "toolResult",
+      toolCallId: call.id,
+      toolName: call.name,
+      content: [{ type: "text", text: TOOL_RESULT_UNAVAILABLE }],
+      isError: true,
+      timestamp: Date.now(),
+    });
+  }
+  // Preserve the original instruction baseline, identifiers and counters for exact replay.
+  return JSON.stringify({ ...checkpoint, messages }, (key, value) => {
+    if (key === "reply" && value === checkpoint.reply && value && typeof value === "object") {
+      // Step counts and timing are trusted replay metadata even when they equal a coordinate.
+      return JSON.parse(
+        JSON.stringify(value, (field, item) => {
+          if (typeof item === "string") return redactSecrets(item, coordinates);
+          if (typeof item === "number" && !replyMetadata.has(field))
+            return redactConnectorPayload(item, coordinates);
+          return item;
+        }),
+      );
+    }
+    if (key === "arguments" || key === "details" || key === "reply" || key === "routineItemNotes")
+      return value === undefined ? value : redactConnectorPayload(value, coordinates);
+    if (typeof value === "string" && (key === "text" || key === "thinking" || key === "content"))
+      return redactSecrets(value, coordinates);
+    return value;
   });
 }
 
@@ -67,7 +122,7 @@ export function withoutSavedToolEvidence<T extends AgentMessage>(message: T): T 
   const note =
     message.toolName === READ_MEETING_TRANSCRIPT
       ? TRANSCRIPT_RESULT_OMITTED
-      : message.toolName === READ_TOOL_RESULT
+      : message.toolName === READ_TOOL_RESULT || message.toolName === "get_current_location"
         ? TOOL_RESULT_UNAVAILABLE
         : undefined;
   if (!note) {

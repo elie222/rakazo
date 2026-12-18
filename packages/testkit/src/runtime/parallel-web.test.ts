@@ -46,6 +46,7 @@ function executorFixture(
       >(async () => null),
     },
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
+    spacePolicy: { findUnique: async () => null },
     run: {
       findUnique: async () => run,
       findUniqueOrThrow: async () => run,

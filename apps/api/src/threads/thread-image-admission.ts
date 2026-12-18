@@ -13,6 +13,7 @@ import {
   modelProviderAllowlist,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
   parseModelSecret,
+  readModelCredential,
   resolveMemberMainModel,
   runModelChoice,
   runtimeModelAcceptsImages,
@@ -177,7 +178,9 @@ async function readModelSecret(
   row: { ciphertext: string; secretId: string },
 ) {
   try {
-    return parseModelSecret(await secrets.load(row.ciphertext, row.secretId));
+    return parseModelSecret(
+      await readModelCredential(secrets, row.ciphertext, row.secretId, "media"),
+    );
   } catch {
     return undefined;
   }

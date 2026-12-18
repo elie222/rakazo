@@ -48,7 +48,9 @@ describe("desktop preload bridge", () => {
   );
 
   it("exposes the scoped desktop bridges", async () => {
-    const { invoke, exposeInMainWorld } = runPreload("preload.cjs");
+    const { invoke, exposeInMainWorld } = runPreload("preload.cjs", {}, "linux", [
+      "--rakazo-sso-browser",
+    ]);
 
     expect(exposeInMainWorld).toHaveBeenCalledTimes(1);
     const [globalName, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
@@ -56,7 +58,9 @@ describe("desktop preload bridge", () => {
     expect(bridge.platform).toBe("linux");
     expect(Object.keys(bridge).sort()).toEqual([
       "appIcon",
+      "appearance",
       "badge",
+      "bots",
       "clipboard",
       "computer",
       "device",
@@ -67,9 +71,12 @@ describe("desktop preload bridge", () => {
       "nativeWindowFrame",
       "oauth",
       "passkeys",
+      "phoneAccess",
       "platform",
+      "pointAskSettings",
       "server",
       "settings",
+      "sso",
       "update",
       "window",
     ]);
@@ -84,6 +91,8 @@ describe("desktop preload bridge", () => {
     await bridge.appIcon!.get();
     await bridge.appIcon!.set("cap");
     expect(invoke).toHaveBeenCalledWith("desktop.appIcon.set", "cap");
+    await bridge.appearance!.set("dark");
+    expect(invoke).toHaveBeenCalledWith("desktop.appearance.set", "dark");
 
     expect(Object.keys(bridge.badge!)).toEqual(["set"]);
     await bridge.badge!.set(7);
@@ -96,10 +105,17 @@ describe("desktop preload bridge", () => {
     await bridge.device?.state();
     await bridge.device?.setAllowed(true);
     expect(invoke).toHaveBeenCalledWith("desktop.device.setAllowed", true);
+    await bridge.device?.setBrowserEgress?.("bot-example", ["www.example.com"]);
+    expect(invoke).toHaveBeenCalledWith("desktop.device.setBrowserEgress", "bot-example", [
+      "www.example.com",
+    ]);
     await bridge.locale?.set("es-CL");
     expect(invoke).toHaveBeenCalledWith("desktop.locale.set", "es-CL");
     await bridge.oauth.open?.("https://provider.example.com/authorize");
     await bridge.oauth.cancel?.("https://provider.example.com/authorize");
+    await bridge.sso?.prepare();
+    await bridge.sso?.open("https://provider.example.com/authorize", "nonce_1");
+    await bridge.sso?.cancel("nonce_1");
     await bridge.monitoring?.enabled();
     await bridge.passkeys?.rpIds();
     await bridge.window.close();
@@ -114,13 +130,18 @@ describe("desktop preload bridge", () => {
     expect(invoke.mock.calls.map(([channel]) => channel)).toEqual([
       "desktop.appIcon.get",
       "desktop.appIcon.set",
+      "desktop.appearance.set",
       "desktop.badge.set",
       "desktop.clipboard.write",
       "desktop.device.state",
       "desktop.device.setAllowed",
+      "desktop.device.setBrowserEgress",
       "desktop.locale.set",
       "desktop.oauth.open",
       "desktop.oauth.cancel",
+      "desktop.sso.prepare",
+      "desktop.sso.open",
+      "desktop.sso.cancel",
       "desktop.monitoring.enabled",
       "desktop.passkeys.rpIds",
       "desktop.window.close",
@@ -136,9 +157,9 @@ describe("desktop preload bridge", () => {
   });
 
   it("forwards captured MCP codes without leaking the IPC event to the renderer", async () => {
-    const listeners: Array<(event: unknown, callback: unknown) => void> = [];
-    const on = vi.fn((_channel: string, handler: (event: unknown, callback: unknown) => void) => {
-      listeners.push(handler);
+    const listeners = new Map<string, (event: unknown, callback: unknown) => void>();
+    const on = vi.fn((channel: string, handler: (event: unknown, callback: unknown) => void) => {
+      listeners.set(channel, handler);
     });
     const off = vi.fn();
     const { invoke, exposeInMainWorld } = runPreload("preload.cjs", { on, off });
@@ -151,7 +172,10 @@ describe("desktop preload bridge", () => {
     const received: unknown[] = [];
     const unsubscribe = browser.onOAuthCallback((callback) => received.push(callback));
     expect(on).toHaveBeenCalledWith("desktop.mcpBrowser.callback", expect.any(Function));
-    listeners[0]?.({ sender: "ipc-event" }, { serverId: "clx123abc", code: "mcp_123", state: "s" });
+    listeners.get("desktop.mcpBrowser.callback")?.(
+      { sender: "ipc-event" },
+      { serverId: "clx123abc", code: "mcp_123", state: "s" },
+    );
     expect(received).toEqual([{ serverId: "clx123abc", code: "mcp_123", state: "s" }]);
 
     unsubscribe();
@@ -159,9 +183,9 @@ describe("desktop preload bridge", () => {
   });
 
   it("forwards captured codes without leaking the IPC event to the renderer", () => {
-    const listeners: Array<(event: unknown, callback: unknown) => void> = [];
-    const on = vi.fn((_channel: string, handler: (event: unknown, callback: unknown) => void) => {
-      listeners.push(handler);
+    const listeners = new Map<string, (event: unknown, callback: unknown) => void>();
+    const on = vi.fn((channel: string, handler: (event: unknown, callback: unknown) => void) => {
+      listeners.set(channel, handler);
     });
     const off = vi.fn();
     const { exposeInMainWorld } = runPreload("preload.cjs", { on, off });
@@ -171,37 +195,38 @@ describe("desktop preload bridge", () => {
     const unsubscribe = bridge.oauth.onCallback((callback) => received.push(callback));
 
     expect(on).toHaveBeenCalledWith("desktop.oauth.callback", expect.any(Function));
-    listeners[0]?.({ sender: "ipc-event" }, { code: "ac_123", state: "verifier_456" });
+    listeners.get("desktop.oauth.callback")?.(
+      { sender: "ipc-event" },
+      { code: "ac_123", state: "verifier_456" },
+    );
     expect(received).toEqual([{ code: "ac_123", state: "verifier_456" }]);
 
     unsubscribe();
     expect(off).toHaveBeenCalledWith("desktop.oauth.callback", expect.any(Function));
   });
 
-  it("opens settings from the menu signal without leaking the IPC event", () => {
-    const listeners: Array<() => void> = [];
-    const on = vi.fn((_channel: string, handler: () => void) => {
-      listeners.push(handler);
-    });
-    const off = vi.fn();
-    const { exposeInMainWorld } = runPreload("preload.cjs", { on, off });
+  it("delivers Settings signals before and after the page subscribes without passing the IPC event", () => {
+    const on = vi.fn<(channel: string, handler: (event: unknown) => void) => void>();
+    const { exposeInMainWorld } = runPreload("preload.cjs", { on });
     const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    const signal = on.mock.calls.find(([channel]) => channel === "desktop.settings.open")![1];
 
-    const opened: string[] = [];
-    const unsubscribe = bridge.settings!.onOpen(() => opened.push("settings"));
+    signal({ sender: "ipc-event" });
+    const opened = vi.fn();
+    const unsubscribe = bridge.settings!.onOpen(opened);
+    expect(opened.mock.calls).toEqual([[]]);
 
-    expect(on).toHaveBeenCalledWith("desktop.settings.open", expect.any(Function));
-    listeners[0]?.();
-    expect(opened).toEqual(["settings"]);
-
+    signal({ sender: "ipc-event" });
+    expect(opened.mock.calls).toEqual([[], []]);
     unsubscribe();
-    expect(off).toHaveBeenCalledWith("desktop.settings.open", expect.any(Function));
+    signal({ sender: "ipc-event" });
+    expect(opened).toHaveBeenCalledTimes(2);
   });
 
   it("forwards menu commands without leaking the IPC event", () => {
-    const listeners: Array<(event: unknown, command: unknown) => void> = [];
-    const on = vi.fn((_channel: string, handler: (event: unknown, command: unknown) => void) => {
-      listeners.push(handler);
+    const listeners = new Map<string, (event: unknown, command: unknown) => void>();
+    const on = vi.fn((channel: string, handler: (event: unknown, command: unknown) => void) => {
+      listeners.set(channel, handler);
     });
     const off = vi.fn();
     const { exposeInMainWorld } = runPreload("preload.cjs", { on, off });
@@ -211,11 +236,22 @@ describe("desktop preload bridge", () => {
     const unsubscribe = bridge.menu!.onCommand((command) => received.push(command));
 
     expect(on).toHaveBeenCalledWith("desktop.menu.command", expect.any(Function));
-    listeners[0]?.({ sender: "ipc" }, "search");
+    listeners.get("desktop.menu.command")?.({ sender: "ipc" }, "search");
     expect(received).toEqual(["search"]);
 
     unsubscribe();
     expect(off).toHaveBeenCalledWith("desktop.menu.command", expect.any(Function));
+  });
+
+  it.each([
+    ["darwin", [], false],
+    ["darwin", ["--rakazo-desktop-push"], true],
+    ["win32", ["--rakazo-desktop-push"], false],
+    ["linux", ["--rakazo-desktop-push"], false],
+  ] as const)("offers push only on opted-in macOS builds (%s, %j)", (platform, args, enabled) => {
+    const { exposeInMainWorld } = runPreload("preload.cjs", {}, platform, [...args]);
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    expect(Boolean(bridge.push)).toBe(enabled);
   });
 
   it.each(["win32", "linux"])("offers system speech only on macOS (%s)", (platform) => {
@@ -237,10 +273,27 @@ describe("desktop preload bridge", () => {
     expect(invoke).toHaveBeenCalledWith("desktop.pageApps.open", "app-1");
   });
 
+  it("offers browser single sign-on only to a window main started where rakazo:// returns reach it", async () => {
+    const plain = runPreload("preload.cjs");
+    expect((plain.exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop])[1].sso).toBe(
+      undefined,
+    );
+    const { invoke, exposeInMainWorld } = runPreload("preload.cjs", {}, "linux", [
+      "--rakazo-sso-browser",
+    ]);
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    await bridge.sso!.prepare();
+    await bridge.sso!.open("https://provider.example.com/authorize", "nonce_1");
+    expect(invoke.mock.calls).toEqual([
+      ["desktop.sso.prepare"],
+      ["desktop.sso.open", "https://provider.example.com/authorize", "nonce_1"],
+    ]);
+  });
+
   it("bridges macOS system speech without leaking the IPC event", async () => {
-    const listeners: Array<(event: unknown, payload: unknown) => void> = [];
-    const on = vi.fn((_channel: string, handler: (event: unknown, payload: unknown) => void) => {
-      listeners.push(handler);
+    const listeners = new Map<string, (event: unknown, payload: unknown) => void>();
+    const on = vi.fn((channel: string, handler: (event: unknown, payload: unknown) => void) => {
+      listeners.set(channel, handler);
     });
     const off = vi.fn();
     const { invoke, exposeInMainWorld } = runPreload("preload.cjs", { on, off }, "darwin");
@@ -259,7 +312,7 @@ describe("desktop preload bridge", () => {
     const received: unknown[] = [];
     const unsubscribe = speech.onEvent((event) => received.push(event));
     expect(on).toHaveBeenCalledWith("desktop.speech.event", expect.any(Function));
-    listeners[0]?.({ sender: "ipc-event" }, { session: 3, type: "end" });
+    listeners.get("desktop.speech.event")?.({ sender: "ipc-event" }, { session: 3, type: "end" });
     expect(received).toEqual([{ session: 3, type: "end" }]);
     unsubscribe();
     expect(off).toHaveBeenCalledWith("desktop.speech.event", expect.any(Function));

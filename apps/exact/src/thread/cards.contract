@@ -1,5 +1,6 @@
 // The cards a transcript holds between its bubbles: a question or approval, and the tools a bot used.
 use Row from "./shapes.contract"
+use PaymentApprovalReceipt from "./payment-receipt.contract"
 use TextField, FieldLabel from "../ui/fields.contract"
 use SmallButton from "../ui/buttons.contract"
 use Switch from "../ui/switch.contract"
@@ -58,6 +59,10 @@ component AskCard
             border-radius="radius.full" display="flex" align-items="center" justify-content="center"
             background-color="transparent" color="muted-foreground" aria-label=o.label testId=`close-${row.id}`
             image "symbol:close" font="-exact-caption1"
+      match row.receipt
+        case some(receipt)
+          PaymentApprovalReceipt(receipt=receipt, rowId=row.id)
+        case none
       if row.detail != ""
         if row.code
           column padding="8px 10px" border-radius="radius.inset" background-color="background"

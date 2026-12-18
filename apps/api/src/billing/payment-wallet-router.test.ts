@@ -107,6 +107,22 @@ describe("paymentWallet routes", () => {
     expect((await call("disconnect")).body.json).toEqual({ status: "disconnected" });
   });
 
+  it("refuses the provider's unsafe verification URL before storing a sign-in", async () => {
+    const wallet = await createPaymentWalletProvider({ PAYMENT_WALLET_PROVIDER: "emulator" });
+    const start = wallet!.beginConnect.bind(wallet);
+    vi.spyOn(wallet!, "beginConnect").mockImplementation(async (input, context) => ({
+      ...(await start(input, context)),
+      verificationUrl: "https://demo:fixture@wallet.example.test/verify",
+    }));
+    const { call, rows, values } = walletDeps(wallet);
+    expect(await call("connect")).toMatchObject({
+      status: 400,
+      body: { json: { message: "Could not open wallet sign-in." } },
+    });
+    expect(rows).toHaveLength(0);
+    expect(values.size).toBe(0);
+  });
+
   it("connects, finishes the sign-in on a later status read, and disconnects", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {

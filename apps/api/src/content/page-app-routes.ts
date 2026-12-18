@@ -4,17 +4,21 @@ import {
   PAGE_APP_API_PATH,
   PAGE_STATE_MAX_BYTES,
   PageAppAbilitiesBodySchema,
+  PageAppSourceBodySchema,
   PageAppStateBodySchema,
   PageAskInputSchema,
+  pageSourceErrorOf,
 } from "@rakazo/contracts";
 import { abortableDelay, ClientError } from "@rakazo/core";
 import { assertSpaceNotPaused, IsolationError, pageChangesScope, runAsTenant } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { widgetValues } from "@rakazo/page-kit/compile";
 import type { Context, Hono } from "hono";
 import { clientErrorStatus } from "../client-error-status.js";
 import { readBoundedBody } from "../http/http-body.js";
 import { throttleKey, windowCounter } from "../http/window-counter.js";
 import type { RouterDeps } from "../router.js";
+import { HEARTBEAT, withHeartbeats } from "../routes/shared.js";
 import type { PageAppAccess } from "./page-apps.js";
 import {
   pageAppFromToken,
@@ -24,8 +28,14 @@ import {
 } from "./page-apps.js";
 import { askFromPage } from "./page-ask.js";
 import { getPageImage, savePageReaderState } from "./page-collaboration.js";
+import {
+  followPageSource,
+  pageSourceReader,
+  pageSourceTickSeconds,
+  storedPageBinding,
+} from "./page-source.js";
 import { mountPageWebApp, PAGE_APP_HEADERS } from "./page-web-app.js";
-import { getPage } from "./pages.js";
+import { getPage, getPageSummary, storedWidget } from "./pages.js";
 
 const MINUTE_MS = 60_000;
 const REQUESTS_PER_APP_PER_MINUTE = 600;
@@ -117,6 +127,38 @@ export function mountPageAppRoutes(
     }),
   );
 
+  app.get(`${PAGE_APP_API_PATH}/widget`, (c) =>
+    withApp(c, async (access, stillAuthorized) => {
+      const { actor, pageId } = access;
+      const page = await getPageSummary(deps.prisma, actor, pageId);
+      const version = page.currentVersion;
+      const stored =
+        page.visibility === "private" &&
+        (await deps.prisma.pageVersion.findUnique({
+          where: { pageId_version: { pageId, version } },
+          select: { source: true },
+        }));
+      const widget = stored && storedWidget(stored.source);
+      if (!widget || widget.binding !== c.req.query("binding"))
+        return c.json({ error: "Update widget in Rakazo" }, 409, PAGE_APP_HEADERS);
+      const reading = widget.live
+        ? await pageSourceReader(deps)(actor, { pageId, version, sourceId: widget.id })
+        : { value: widget.snapshot, asOf: page.updatedAt };
+      if (!(await stillAuthorized()))
+        return c.json({ error: "Unauthorized" }, 401, PAGE_APP_HEADERS);
+      return c.json(
+        {
+          title: page.title,
+          layout: widget.layout,
+          items: widgetValues(widget, reading.value),
+          asOf: reading.asOf,
+        },
+        200,
+        PAGE_APP_HEADERS,
+      );
+    }),
+  );
+
   app.get(`${PAGE_APP_API_PATH}/images/:imageId`, (c) =>
     withApp(c, async (access) => {
       const requested = Number(c.req.query("version"));
@@ -150,6 +192,64 @@ export function mountPageAppRoutes(
         200,
         PAGE_APP_HEADERS,
       );
+    }),
+  );
+
+  app.post(`${PAGE_APP_API_PATH}/source`, (c) =>
+    withApp(c, async (access) => {
+      const body = PageAppSourceBodySchema.safeParse(await jsonBody(c, SMALL_BODY_BYTES));
+      if (!body.success) return c.json({ error: "Invalid source" }, 400, PAGE_APP_HEADERS);
+      try {
+        // The app's owner is the viewer: their apps, their rules, only this app's page.
+        const reading = await pageSourceReader(deps)(access.actor, {
+          ...body.data,
+          pageId: access.pageId,
+        });
+        return c.json(reading, 200, PAGE_APP_HEADERS);
+      } catch (error) {
+        // A reading that could not be had is an answer, with a code and no detail.
+        if (error instanceof ClientError)
+          return c.json({ error: pageSourceErrorOf(error.code) }, 200, PAGE_APP_HEADERS);
+        throw error;
+      }
+    }),
+  );
+
+  /**
+   * The signals of one live source of the app's page, for the app's owner alone: a content-free
+   * tick at the interval the page declares, and a heartbeat in between. The app reads the source
+   * again through `/source` on each tick. A source that is not live is refused before the stream.
+   */
+  app.post(`${PAGE_APP_API_PATH}/source/follow`, (c) =>
+    withApp(c, async (access, stillAuthorized) => {
+      const body = PageAppSourceBodySchema.safeParse(await jsonBody(c, SMALL_BODY_BYTES));
+      if (!body.success) return c.json({ error: "Invalid source" }, 400, PAGE_APP_HEADERS);
+      const input = { ...body.data, pageId: access.pageId };
+      const binding = storedPageBinding(deps.prisma);
+      await pageSourceTickSeconds(binding, access.actor, input);
+      const frames = withHeartbeats({ signal: c.req.raw.signal, stillAuthorized }, (signal) =>
+        followPageSource(binding, access.actor, input, signal),
+      );
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          // Each step reads as the app's owner, like the first.
+          const next = await runAsTenant(access.actor, () => frames.next());
+          if (next.done) return controller.close();
+          const frame = next.value === HEARTBEAT ? { type: "heartbeat" } : next.value;
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+        },
+        async cancel() {
+          await frames.return(undefined);
+        },
+      });
+      return new Response(stream, {
+        headers: {
+          ...PAGE_APP_HEADERS,
+          "content-type": "text/event-stream; charset=utf-8",
+          connection: "keep-alive",
+        },
+      });
     }),
   );
 
@@ -212,9 +312,11 @@ export function mountPageAppRoutes(
     withApp(c, async (access, stillAuthorized) => {
       const follow = deps.events.followSpaceChanges;
       if (!follow) return c.json({ error: "Not found" }, 404, PAGE_APP_HEADERS);
-      const stop = new AbortController();
       const ended = c.req.raw.signal;
-      ended.addEventListener("abort", () => stop.abort(), { once: true });
+      if (ended.aborted) return new Response(null, { status: 499, headers: PAGE_APP_HEADERS });
+      const stop = new AbortController();
+      const onEnded = () => stop.abort();
+      ended.addEventListener("abort", onEnded, { once: true });
       const encoder = new TextEncoder();
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -222,6 +324,7 @@ export function mountPageAppRoutes(
             if (!stop.signal.aborted) controller.enqueue(encoder.encode(text));
           };
           const close = () => {
+            ended.removeEventListener("abort", onEnded);
             if (stop.signal.aborted) return;
             stop.abort();
             controller.close();
@@ -265,6 +368,7 @@ export function mountPageAppRoutes(
           );
         },
         cancel() {
+          ended.removeEventListener("abort", onEnded);
           stop.abort();
         },
       });

@@ -10,7 +10,7 @@ const COMPUTER_DIR = path.join("infra", "sandboxes", "computer");
 
 let computerDir: string | undefined;
 
-function computerFile(name: string): string {
+export function computerFile(name: string): string {
   if (!computerDir) {
     // Source, tests and the bundled server all sit somewhere below the repository root.
     for (let dir = path.dirname(fileURLToPath(import.meta.url)); ; dir = path.dirname(dir)) {
@@ -69,7 +69,7 @@ export function installPageBrowserFilesCommand(): string {
     "set -eu",
     `if [ "$(cat /usr/local/lib/rakazo/page-browser.version 2>/dev/null)" = ${version} ]; then exit 0; fi`,
     asRoot,
-    `printf '%s' ${shellQuote(archive)} | base64 -d | $root python3 -c ${shellQuote(unpack)}`,
+    `printf '%s' ${shellQuote(archive)} | base64 -d | $root python3 -I -c ${shellQuote(unpack)}`,
   ].join("\n");
 }
 

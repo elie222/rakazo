@@ -30,8 +30,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { GroupAvatar } from "../components/bots/group-avatar";
 import { GlassIconButton } from "../components/native/glass-icon-button";
-import { NativeActionButton } from "../components/native/native-action-button";
 import { NativeSymbol } from "../components/native/native-symbol";
+import { EmptyState } from "../components/ui/empty-state";
+import { LoadFailure } from "../components/ui/load-failure";
 import { currentApiBase, selectedSpaceId, spaceSelectionSeq } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
 import { currentSessionGeneration } from "../lib/api/session";
@@ -45,6 +46,7 @@ import { getSearchInbox, subscribeSearchInbox } from "../lib/search/search-inbox
 import type { SearchSheetRow } from "../lib/search/search-sheet";
 import { searchSheetRows } from "../lib/search/search-sheet";
 import { useSearch } from "../lib/search/use-search";
+import { selectSpaceAcrossOrganizations } from "../lib/spaces/organizations";
 
 const kindIcons = {
   conversation: { ios: "bubble.left.and.bubble.right", android: "chatbubbles-outline" },
@@ -125,7 +127,8 @@ export default function SearchSheet() {
     opening.current = true;
     const currentAttempt = ++attempt.current;
     const isCurrent = () => focused.current && attempt.current === currentAttempt;
-    const previousSpaceId = selectedSpaceId();
+    let previousSpaceId = selectedSpaceId();
+    const initialSeq = spaceSelectionSeq();
     const generation = currentSessionGeneration();
     const apiBase = currentApiBase();
     let selected = false;
@@ -133,11 +136,17 @@ export default function SearchSheet() {
     let navigated = false;
     try {
       if (row.spaceId) {
-        const selection = selectSpace(row.spaceId);
-        selectionSeq = spaceSelectionSeq();
-        selected = await selection;
+        selected = await selectSpaceAcrossOrganizations(row.spaceId, async (spaceId) => {
+          if (!isCurrent() || initialSeq !== spaceSelectionSeq()) return false;
+          previousSpaceId = selectedSpaceId();
+          const selection = selectSpace(spaceId);
+          selectionSeq = spaceSelectionSeq();
+          return selection;
+        });
         if (
           !isCurrent() ||
+          generation !== currentSessionGeneration() ||
+          apiBase !== currentApiBase() ||
           selectionSeq !== spaceSelectionSeq() ||
           (selected && selectedSpaceId() !== row.spaceId)
         )
@@ -150,6 +159,8 @@ export default function SearchSheet() {
       await KeyboardController.dismiss();
       if (
         !isCurrent() ||
+        generation !== currentSessionGeneration() ||
+        apiBase !== currentApiBase() ||
         (selectionSeq !== undefined &&
           (selectionSeq !== spaceSelectionSeq() || selectedSpaceId() !== row.spaceId))
       )
@@ -253,23 +264,17 @@ export default function SearchSheet() {
           paddingBottom: contentBottomInset + 16,
         }}
         ListEmptyComponent={
-          error ? undefined : (
-            <Text style={styles.empty}>{loading ? t`Searching…` : t`No results`}</Text>
-          )
+          error ? undefined : <EmptyState message={loading ? t`Searching…` : t`No results`} />
         }
         ListFooterComponent={
           error ? (
-            <View style={styles.failure}>
-              <Text accessibilityRole="alert" style={styles.error}>
-                {error}
-              </Text>
-              <NativeActionButton
-                label={t`Try again`}
-                prominence="secondary"
-                size="compact"
-                onPress={retry}
-              />
-            </View>
+            <LoadFailure
+              message={error}
+              actionLabel={t`Try again`}
+              centered
+              style={styles.failure}
+              onRetry={retry}
+            />
           ) : undefined
         }
         renderItem={({ item }) => (

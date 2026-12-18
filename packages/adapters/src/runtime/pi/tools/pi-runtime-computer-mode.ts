@@ -3,7 +3,7 @@ import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
 import { DEFAULT_THINKING_LEVEL } from "@rakazo/contracts";
 import type {
   ComputerModeCheckpoint,
-  ComputerModeSelection,
+  TurnModelSelection,
 } from "../../../runs/turn/turn-checkpoint.js";
 import { computerModeToolDefinition } from "../../../tools/builtin.tool-definition.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
@@ -28,17 +28,18 @@ export const COMPUTER_MODE_TOOLS = new Set([
   "user_computer_act",
 ]);
 
-export function computerSelection(config: AgentRunModel): ComputerModeSelection {
+export function turnModelSelection(config: AgentRunModel): TurnModelSelection {
   return {
     provider: config.provider,
     id: config.id,
     connectionId: config.connectionId,
+    ...(config.fixedPersonalConnection && { fixedPersonalConnection: true }),
     auth: config.oauth ? "oauth" : "api-key",
     thinkingLevel: config.thinkingLevel,
   };
 }
 
-function validSelection(value: ComputerModeSelection): boolean {
+function validSelection(value: TurnModelSelection): boolean {
   return Boolean(
     value &&
       typeof value.provider === "string" &&
@@ -46,6 +47,8 @@ function validSelection(value: ComputerModeSelection): boolean {
       typeof value.id === "string" &&
       value.id &&
       (value.connectionId === undefined || typeof value.connectionId === "string") &&
+      (value.fixedPersonalConnection === undefined ||
+        (value.fixedPersonalConnection === true && value.connectionId)) &&
       (value.auth === "oauth" || value.auth === "api-key") &&
       (value.thinkingLevel == null ||
         ["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(value.thinkingLevel)),
@@ -64,24 +67,38 @@ export async function restoreComputerModels(
     !validSelection(state.computer)
   )
     throw new Error("Unsupported computer mode checkpoint");
-  const resolve = async (selection: ComputerModeSelection) => {
-    const config = request.resolveFallbackModel
-      ? await request.resolveFallbackModel(selection.provider, selection.id, selection.connectionId)
-      : !selection.connectionId && request.resolveModel
-        ? await request.resolveModel(selection.provider, selection.id)
-        : undefined;
-    if (
-      !config ||
-      !sameModelTarget(config, selection) ||
-      computerSelection(config).auth !== selection.auth
-    )
-      throw new Error("Pinned computer mode model is unavailable");
-    return { ...config, thinkingLevel: selection.thinkingLevel };
-  };
-  return { main: await resolve(state.main), computer: await resolve(state.computer) };
+  const main = await restoreTurnModel(request, state.main);
+  const computer = await restoreTurnModel(request, state.computer);
+  return { main, computer };
 }
 
-export function computerTarget(config: AgentRunModel): RuntimeModelTarget {
+export async function restoreTurnModel(
+  request: Pick<AgentRunRequest, "resolveFallbackModel" | "resolveModel">,
+  selection: TurnModelSelection,
+): Promise<AgentRunModel> {
+  if (!validSelection(selection)) throw new Error("Unsupported turn checkpoint model");
+  const config = request.resolveFallbackModel
+    ? await request.resolveFallbackModel(selection.provider, selection.id, selection.connectionId)
+    : !selection.connectionId && request.resolveModel
+      ? await request.resolveModel(selection.provider, selection.id)
+      : undefined;
+  if (
+    !config ||
+    !sameModelTarget(config, selection) ||
+    turnModelSelection(config).auth !== selection.auth
+  )
+    throw new Error("Pinned turn model is unavailable");
+  return {
+    ...config,
+    fixedPersonalConnection: selection.fixedPersonalConnection,
+    thinkingLevel: selection.thinkingLevel,
+  };
+}
+
+export function computerTarget(
+  config: AgentRunModel,
+  contextBudgetTokens?: number,
+): RuntimeModelTarget {
   // Explicit configuration only: never borrow the main role's or environment credentials.
   if (!config.oauth && !config.apiKey && config.provider !== "openai-compatible")
     throw new Error("Computer model requires an explicitly authenticated configuration");
@@ -92,8 +109,8 @@ export function computerTarget(config: AgentRunModel): RuntimeModelTarget {
   return {
     config: { ...config, thinkingLevel: config.thinkingLevel ?? DEFAULT_THINKING_LEVEL },
     models: selected.models,
-    model: modelForCompletion(selected.model, config.maxTokens),
-    cardMaxTokens: cardOutputCeiling(selected.model),
+    model: modelForCompletion(selected.model, config.maxTokens, contextBudgetTokens),
+    cardMaxTokens: cardOutputCeiling(selected.model, selected.hasCardCeiling),
     apiKey: selected.apiKey,
     credentials: selected.credentials,
   };

@@ -38,7 +38,13 @@ import {
   sleepComputerIfIdle,
 } from "../../computers/computer-idle.js";
 import { performComputerUpdate } from "../../computers/computer-update.js";
+import {
+  cleanupDevSandbox,
+  deleteDevSandboxMachine,
+  deleteDevSandboxTemplateSnapshot,
+} from "../../computers/dev-sandboxes/dev-sandbox-cleanup.js";
 import { retryMachineCleanup } from "../../computers/machine-cleanup.js";
+import { deleteRetiredMemberComputer } from "../../computers/member-computers.js";
 import {
   expireComputerControl,
   scheduleComputerControlExpiry,
@@ -62,6 +68,7 @@ import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { TeamChat } from "../../messaging/team-chat/team-chat.js";
 import type { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { pollPurchase } from "../../payments/purchase-poll.js";
+import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
 import { compactHistory } from "../../runtime/context/history-compaction.js";
 import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
@@ -109,6 +116,7 @@ export function createBackgroundJobHandlers(deps: {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
+  dataDir?: string;
   artifacts: ArtifactStore;
   jobs: JobPublisher & JobQueueOrder;
   events: ThreadEvents;
@@ -126,6 +134,8 @@ export function createBackgroundJobHandlers(deps: {
   paymentWallet?: PaymentWalletProvider | null;
   notifications?: ExpoPushProvider;
   mediaGeneration?: MediaGenerationProvider;
+  /** Absent where telephony is not configured; a call's recovery job is then dropped. */
+  phoneCalls?: PhoneCallService;
   maxUploadSizeBytes?: number;
   /** Sends a lifecycle mail; absent where account mail is not configured, and the job is dropped. */
   meetingCalendarSync?: (job: BackgroundJobPayloads["meeting.calendar-sync"]) => Promise<void>;
@@ -197,6 +207,11 @@ export function createBackgroundJobHandlers(deps: {
         select: { computer: { select: OWNER } },
       })
     )?.computer ?? null;
+
+  const phoneCalls = () => {
+    if (!deps.phoneCalls) throw new Error("Phone calls are not configured in this process");
+    return deps.phoneCalls;
+  };
 
   return {
     "page.revise": async ({ requestId }, _execution, attempt) => {
@@ -304,6 +319,28 @@ export function createBackgroundJobHandlers(deps: {
     "computer.machine-cleanup": async (machine, _execution, attempt) => {
       await retryMachineCleanup(deps, machine, attempt);
     },
+    "dev-sandbox.cleanup": async ({ sandboxId }) => {
+      await cleanupDevSandbox(deps, sandboxId);
+    },
+    "dev-sandbox.machine-delete": async (payload) => {
+      await deleteDevSandboxMachine(deps, payload);
+    },
+    "dev-sandbox.template-delete": async (payload) => {
+      await deleteDevSandboxTemplateSnapshot(deps, payload);
+    },
+    // As the computer's member, who may have left its Space.
+    "computer.member-cleanup": asOwner(
+      async (payload: BackgroundJobPayloads["computer.member-cleanup"]) => payload,
+      async ({ spaceId, userId, computerId }) => {
+        await deleteRetiredMemberComputer(deps, computerId, {
+          operationId: `member-computer-cleanup:${computerId}`,
+          traceId: `member-computer-cleanup:${computerId}`,
+          spaceId,
+          userId,
+          signal: new AbortController().signal,
+        });
+      },
+    ),
     // The previous release's jobs, drained by this one. Jobs under this name can stay queued
     // across releases, so it goes only once none are left.
     "messaging.credential-cleanup": async ({ installationId, ref }) => {
@@ -341,7 +378,10 @@ export function createBackgroundJobHandlers(deps: {
       );
       await deps.teamChat?.ambientJob(conversationId);
     },
-    "routine.wakeup": spaceWork(routine, async (payload, _execution, { spaceId }) => {
+    "routine.wakeup": asOwner(routine, async (payload, _execution, { spaceId }) => {
+      // nextRunAt stays due. Reconciliation republishes it on resume, without a pause
+      // delay that could be mistaken for backoff from an earlier failed attempt.
+      if (await spacePaused(deps.prisma, spaceId)) return;
       try {
         await deps.executor.wakeRoutine(payload.routineId, payload.scheduledFor);
       } finally {
@@ -367,7 +407,7 @@ export function createBackgroundJobHandlers(deps: {
         taskId,
       );
     }),
-    "computer.sleep": spaceWork(computer, async (payload) => {
+    "computer.sleep": asOwner(computer, async (payload) => {
       await sleepComputerIfIdle(deps, payload.computerId);
     }),
     "computer.control-expire": asOwner(computer, async ({ computerId, leaseId }) => {
@@ -412,6 +452,12 @@ export function createBackgroundJobHandlers(deps: {
         await expireDeviceInvocation(deps, invocationId, { cancelBackup: false });
       },
     ),
+    // A paused Space still settles a call already on the line.
+    "phone_call.wake": async ({ callId, threadId }) => {
+      await phoneCalls().wakeAfterMedia(callId, threadId);
+    },
+    "phone_call.recover": async ({ callId }) => phoneCalls().recover(callId, "recover"),
+    "phone_call.hangup": async ({ callId }) => phoneCalls().recover(callId, "hangup"),
     "call.expire": asOwner(
       thread,
       async (payload: BackgroundJobPayloads["call.expire"], _execution, tenant) => {
@@ -442,7 +488,7 @@ export function createBackgroundJobHandlers(deps: {
           select: { spaceId: true },
         }),
       );
-      if (!deps.meetingCalendarSync) throw new RetryJobLaterError(60_000);
+      if (!deps.meetingCalendarSync) throw new RetryJobLaterError(60_000, { held: true });
       await deps.meetingCalendarSync(payload);
     },
     "meeting.work": async (payload) => {

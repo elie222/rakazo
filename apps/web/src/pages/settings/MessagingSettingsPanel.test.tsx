@@ -13,10 +13,27 @@ const messaging = vi.hoisted(() => ({
     list: vi.fn(async () => ({ available: false, installations: [] })),
     start: vi.fn(),
     remove: vi.fn(),
+    setBot: vi.fn(),
   },
   channels: { list: vi.fn(async () => []), respond: vi.fn(), leave: vi.fn() },
   connections: { list: vi.fn(async () => []), respond: vi.fn(), revoke: vi.fn() },
   identities: { unlink: vi.fn(), setBot: vi.fn() },
+  personal: {
+    list: vi.fn(async () => ({ available: false, connections: [] })),
+    prepare: vi.fn(async () => ({
+      id: "0123456789abcdef0123456789abcdef",
+      webhookUrl:
+        "https://api.example.test/api/v1/messaging/webhook/linq-whatsapp/0123456789abcdef0123456789abcdef",
+    })),
+    save: vi.fn(),
+    remove: vi.fn(),
+  },
+  deployment: {
+    list: vi.fn(async (): Promise<unknown> => ({ available: false, providers: [] })),
+    save: vi.fn(),
+    setEnabled: vi.fn(),
+    remove: vi.fn(),
+  },
   link: {
     start: vi.fn(async () => ({
       code: "ABCD-2345",
@@ -47,17 +64,6 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 vi.mock("./ExternalConversationSettings", () => ({ ExternalConversationSettings: () => null }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce(
-      (text, part, index) => `${text}${index > 0 ? String(values[index - 1]) : ""}${part}`,
-      "",
-    );
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children?: ReactNode }) => children,
-  };
-});
 vi.mock("@rakazo/ui-web", () => {
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -70,10 +76,39 @@ vi.mock("@rakazo/ui-web", () => {
         {children}
       </button>
     ),
-    Dialog: Pass,
+    buttonVariants: () => "",
+    Dialog: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
+      open === false ? null : <div>{children}</div>,
     DialogClose: Pass,
     DialogContent: Pass,
+    DialogDescription: Pass,
+    DialogFooter: Pass,
+    DialogHeader: Pass,
     DialogTitle: Pass,
+    Field: Pass,
+    FieldDescription: Pass,
+    FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+    Input: (props: ComponentProps<"input">) => <input {...props} />,
+    OptionSelect: ({
+      value,
+      options,
+      onValueChange,
+    }: {
+      value: string | null;
+      options: readonly { value: string; label: string }[];
+      onValueChange: (v: string) => void;
+    }) => (
+      <select value={value ?? ""} onChange={(e) => onValueChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    ),
+    useCopyText: () => [false, vi.fn(), false, vi.fn(), ""] as const,
     DropdownMenu: Pass,
     DropdownMenuContent: Pass,
     DropdownMenuGroup: Pass,
@@ -83,7 +118,7 @@ vi.mock("@rakazo/ui-web", () => {
     DropdownMenuSubContent: Pass,
     SectionHeading: Pass,
     cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
-    toast: { error: vi.fn() },
+    toast: { error: vi.fn(), success: vi.fn() },
     DropdownMenuTrigger: ({
       children,
       disabled,
@@ -181,6 +216,36 @@ function rowButton(app: string, label: string, detail = "") {
   if (!button) throw new Error(`no ${label} on ${app}`);
   return button;
 }
+
+it("opens the server setup form without any active chat apps", async () => {
+  messaging.status.mockResolvedValue({
+    ...statusWith([]),
+    providers: [],
+    canManageDeployment: true,
+  });
+  messaging.deployment.list.mockResolvedValueOnce({
+    available: true,
+    providers: [
+      {
+        provider: "telegram",
+        label: "Telegram",
+        configured: false,
+        enabled: false,
+        source: "none",
+        webhookUrl: "https://api.example.test/api/v1/messaging/webhook/telegram",
+        fields: [{ key: "botToken", label: "Bot token", required: true, secret: true }],
+      },
+    ],
+  });
+  await renderOverlay();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  const setup = container.querySelector<HTMLButtonElement>(
+    '[data-testid="deployment-messaging-settings"] button',
+  );
+  expect(setup).not.toBeNull();
+  await act(async () => setup!.click());
+  expect(container.querySelector('input[type="password"]')).not.toBeNull();
+});
 
 function telegramItem() {
   return rowButton("Telegram", "Connect");
@@ -323,9 +388,13 @@ it("ignores a pending response after expiry", async () => {
   expect(messaging.status).toHaveBeenCalledTimes(calls);
 });
 
-it("connects Slack to the default bot through workspace authorization", async () => {
+it("connects Slack to the user's only bot through workspace authorization", async () => {
   messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
-  messaging.installations.list.mockResolvedValue({ available: true, installations: [] });
+  messaging.installations.list.mockResolvedValue({
+    available: true,
+    installations: [],
+    bots: [{ id: "bot-1", name: "Chief" }],
+  } as never);
   const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
   const open = vi.spyOn(window, "open").mockReturnValue(popup as never);
   messaging.installations.start.mockResolvedValue({ url: "https://slack.example.test/authorize" });
@@ -334,7 +403,7 @@ it("connects Slack to the default bot through workspace authorization", async ()
     const buttons = [...container.querySelectorAll("button")];
     expect(buttons.map((button) => button.textContent)).toEqual(["Connect"]);
     await act(async () => rowButton("Slack", "Connect").click());
-    expect(messaging.installations.start).toHaveBeenCalledWith({});
+    expect(messaging.installations.start).toHaveBeenCalledWith({ botId: "bot-1" });
     expect(messaging.link.start).not.toHaveBeenCalled();
     expect(popup.opener).toBeNull();
     expect(popup.location.href).toBe("https://slack.example.test/authorize");
@@ -369,6 +438,28 @@ it("asks which bot a chat app links to when there are several", async () => {
   await act(async () => rowButton("Telegram", "Team").click());
   expect(messaging.link.start).toHaveBeenCalledWith({ botId: "bot-2" });
   expect(appRow("Telegram").textContent).toContain("ABCD-2345");
+});
+
+it("connects Slack to the bot the user picks, named with its Space", async () => {
+  messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
+  messaging.installations.list.mockResolvedValue({
+    available: true,
+    installations: [],
+    bots: [
+      { id: "bot-1", name: "Chief", spaceName: "Home" },
+      { id: "bot-2", name: "Scout", spaceName: "Work" },
+    ],
+  } as never);
+  const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
+  const open = vi.spyOn(window, "open").mockReturnValue(popup as never);
+  messaging.installations.start.mockResolvedValue({ url: "https://slack.example.test/authorize" });
+  try {
+    await renderOverlay();
+    await act(async () => rowButton("Slack", "ScoutWork").click());
+    expect(messaging.installations.start).toHaveBeenCalledWith({ botId: "bot-2" });
+  } finally {
+    open.mockRestore();
+  }
 });
 
 it("offers the bots of every Space, each named with its Space", async () => {
@@ -521,17 +612,31 @@ it("keeps a removed Slack workspace gone when an older read lands after it", asy
   expect(container.textContent).not.toContain("Acme HQ");
 });
 
-it("says which line to send the code to when the app has one", async () => {
+it("says which line to send the code to and shows a one-tap link and QR code", async () => {
   messaging.status.mockResolvedValue({
     ...statusWith([]),
-    providers: ["sendblue"],
-    addresses: { sendblue: "+15550001111" },
+    providers: ["linq", "linq-whatsapp"],
+    addresses: { linq: "+15550001111", "linq-whatsapp": "+33155500001" },
   });
   await renderOverlay();
   await act(async () => rowButton("iMessage", "Connect").click());
   expect(container.querySelector('[data-testid="messaging-link-code"]')?.textContent).toContain(
     "+15550001111",
   );
+  const smsLink = container.querySelector('a[href="sms:+15550001111?&body=ABCD-2345"]');
+  expect(smsLink?.textContent).toBe("Open iMessage");
+  expect(smsLink?.getAttribute("target")).toBeNull();
+  expect(
+    container.querySelector('svg[role="img"][aria-label="QR code to open iMessage"]'),
+  ).not.toBeNull();
+
+  await act(async () => rowButton("WhatsApp", "Connect").click());
+  const waLink = container.querySelector('a[href="https://wa.me/33155500001?text=ABCD-2345"]');
+  expect(waLink?.textContent).toBe("Open WhatsApp");
+  expect(waLink?.getAttribute("target")).toBe("_blank");
+  expect(
+    container.querySelector('svg[role="img"][aria-label="QR code to open WhatsApp"]'),
+  ).not.toBeNull();
 });
 
 it("keeps DM linking available for each connected workspace", async () => {
@@ -707,6 +812,29 @@ it("moves a linked app to another bot with a code instead of unlinking it", asyn
   expect(appRow("Telegram").textContent).toContain("ABCD-2345");
 });
 
+it("moves a connected workspace to another of the user's bots in its space", async () => {
+  messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
+  messaging.installations.list.mockResolvedValue({
+    available: true,
+    installations: [
+      {
+        id: "install-1",
+        provider: "slack",
+        workspaceName: "Acme",
+        botId: "bot-1",
+        bots: [
+          { id: "bot-1", name: "Chief" },
+          { id: "bot-2", name: "Team" },
+        ],
+      },
+    ],
+  } as never);
+  await renderOverlay();
+  expect(rowButton("Slack", "Change bot", "Acme")).toBeDefined();
+  await act(async () => rowButton("Slack", "Team", "Acme").click());
+  expect(messaging.installations.setBot).toHaveBeenCalledWith({ id: "install-1", botId: "bot-2" });
+});
+
 it("shows bots already linked elsewhere as unavailable", async () => {
   messaging.status.mockResolvedValue({
     ...statusWith([identity]),
@@ -715,7 +843,7 @@ it("shows bots already linked elsewhere as unavailable", async () => {
   await renderOverlay();
   // The only bot answers Telegram: Connect still opens the menu, which says why.
   expect(rowButton("WhatsApp", "Connect").disabled).toBe(false);
-  expect(rowButton("WhatsApp", "Chief").disabled).toBe(true);
+  expect(rowButton("WhatsApp", "ChiefLinked to Telegram").disabled).toBe(true);
 });
 
 it("links a free bot when another is already linked elsewhere", async () => {
@@ -777,4 +905,20 @@ it("says what each request asks and answers it by its own id", async () => {
     connectionId: "ac-1",
     accept: false,
   });
+});
+
+it("opens Slack installation in a fresh tab instead of reusing a named cross-origin window", async () => {
+  messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
+  messaging.installations.list.mockResolvedValue({ available: true, installations: [] });
+  messaging.installations.start.mockResolvedValue({ url: "https://slack.example/oauth" });
+  const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
+  const open = vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+  await renderOverlay();
+
+  await act(async () => rowButton("Slack", "Connect").click());
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+
+  expect(open).toHaveBeenCalledWith("about:blank", "_blank");
+  expect(popup.opener).toBeNull();
+  expect(popup.location.href).toBe("https://slack.example/oauth");
 });

@@ -3,6 +3,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpSourcePreset } from "@rakazo/contracts";
 import type { ConnectionOwnerChoice } from "@rakazo/core";
+import { BUILD_A_PLUGIN_DOCS_URL } from "@rakazo/core";
 import { Text, TextInput, View } from "react-native";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import type { ScreenHeaderMenuProps } from "../../lib/navigation/screen-header";
@@ -11,7 +12,8 @@ import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { MenuPicker } from "../ui/menu-picker";
 import { ConnectionOwnerPicker } from "./connection-owner-picker";
-import { createIntegrationsStyles } from "./integrations-styles";
+import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
+import { PluginIcon } from "./plugin-icon";
 
 export type SourceAuth = "none" | "bearer" | "header" | "oauth";
 export type SourceKind = "mcp" | "api" | "graphql";
@@ -117,6 +119,15 @@ export function AddCustomForm({
             maxLength={2048}
             style={styles.input}
           />
+          <Text style={styles.explanation}>
+            {t`Public GitHub repository or subfolder with a plugin.json (Agent Plugins, Claude, or Cursor) or SKILL.md files.`}
+          </Text>
+          <NativeActionButton
+            fill={false}
+            label={t`Plugin format`}
+            prominence="secondary"
+            onPress={() => void openExternalUrl(BUILD_A_PLUGIN_DOCS_URL)}
+          />
           <NativeActionButton
             disabled={!gitUrl.trim()}
             label={t`Preview`}
@@ -128,15 +139,37 @@ export function AddCustomForm({
       {sourceError ? <Text style={styles.error}>{sourceError}</Text> : null}
       {adding === "source" && sourceKind ? (
         <View style={styles.card}>
-          <Text style={styles.title}>
-            {sourcePreset
-              ? t`Connect ${ph({ name: sourcePreset.name })}`
-              : sourceKind === "mcp"
+          {sourcePreset ? (
+            <>
+              <View style={styles.rowLink}>
+                <PluginIcon
+                  name={sourcePreset.name}
+                  logo={sourcePreset.logo}
+                  site={sourcePreset.site}
+                  size={LOGO_SIZE}
+                />
+                <View style={styles.grow}>
+                  <Text style={styles.title}>{t`Connect ${ph({ name: sourcePreset.name })}`}</Text>
+                  {sourcePreset.url ? (
+                    <Text numberOfLines={1} style={styles.secondary}>
+                      {sourcePreset.url}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+              {sourcePreset.description ? (
+                <Text style={styles.explanation}>{sourcePreset.description}</Text>
+              ) : null}
+            </>
+          ) : (
+            <Text style={styles.title}>
+              {sourceKind === "mcp"
                 ? t`Remote MCP server`
                 : sourceKind === "graphql"
                   ? t`GraphQL endpoint`
                   : t`OpenAPI JSON`}
-          </Text>
+            </Text>
+          )}
           {!sourcePreset?.featured ? (
             <TextInput
               value={name}
@@ -147,22 +180,27 @@ export function AddCustomForm({
             />
           ) : null}
           {!sourcePreset?.url ? (
-            <TextInput
-              value={url}
-              onChangeText={setUrl}
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder={
-                sourcePreset?.urlPlaceholder ??
-                (sourceKind === "mcp"
-                  ? t`https://example.com/mcp`
-                  : sourceKind === "graphql"
-                    ? t`https://example.com/graphql`
-                    : t`https://example.com/openapi.json`)
-              }
-              placeholderTextColor={native.tertiaryLabel}
-              style={styles.input}
-            />
+            <>
+              <TextInput
+                value={url}
+                onChangeText={setUrl}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder={
+                  sourcePreset?.urlPlaceholder ??
+                  (sourceKind === "mcp"
+                    ? t`https://example.com/mcp`
+                    : sourceKind === "graphql"
+                      ? t`https://example.com/graphql`
+                      : t`https://example.com/openapi.json`)
+                }
+                placeholderTextColor={native.tertiaryLabel}
+                style={styles.input}
+              />
+              {sourcePreset?.connectHint ? (
+                <Text style={styles.secondary}>{sourcePreset.connectHint}</Text>
+              ) : null}
+            </>
           ) : null}
           {organizationName ? (
             <ConnectionOwnerPicker

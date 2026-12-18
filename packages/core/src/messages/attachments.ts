@@ -6,6 +6,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
+  ARTIFACT_NAME_MAX_LENGTH,
   ATTACHMENT_COUNT_CEILING,
   ATTACHMENT_MAX_BYTES,
   attachmentSizeLabel,
@@ -14,9 +15,11 @@ import {
   isModelImageBlock,
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
+import { positiveIntFromEnv } from "../deployment/env-flag.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { skippedImageMarker } from "./attachments.prompt.js";
+import { pointSourceNote } from "./point-sources.prompt.js";
 import { productTextLines } from "./product-text.js";
 
 export class AttachmentValidationError extends Error {
@@ -43,20 +46,12 @@ function isWellFormedBase64(value: string): boolean {
 const DEFAULT_SERVER_ATTACHMENT_COUNT = 10;
 
 export function attachmentCountFromEnv(source: { MAX_ATTACHMENTS_PER_MESSAGE?: string }): number {
-  const value = source.MAX_ATTACHMENTS_PER_MESSAGE?.trim();
-  if (!value) return DEFAULT_SERVER_ATTACHMENT_COUNT;
-  const count = Number(value);
-  if (
-    !/^\d+$/.test(value) ||
-    !Number.isInteger(count) ||
-    count < 1 ||
-    count > ATTACHMENT_COUNT_CEILING
-  ) {
-    throw new Error(
-      `MAX_ATTACHMENTS_PER_MESSAGE must be an integer from 1 to ${ATTACHMENT_COUNT_CEILING}`,
-    );
-  }
-  return count;
+  return positiveIntFromEnv(
+    "MAX_ATTACHMENTS_PER_MESSAGE",
+    source.MAX_ATTACHMENTS_PER_MESSAGE,
+    DEFAULT_SERVER_ATTACHMENT_COUNT,
+    ATTACHMENT_COUNT_CEILING,
+  );
 }
 
 export function uploadSizeFromEnv(source: { MAX_UPLOAD_SIZE_MB?: string }): number {
@@ -280,6 +275,7 @@ function blockHistoryText(block: MessageBlock): string {
   // without them a later turn cannot tell what it already did.
   if (block.kind === "steps") return toolStepsHistoryText(block.steps);
   if (block.kind === "chart") return `[chart: ${block.name}]`;
+  if (block.kind === "point_source") return pointSourceNote(block);
   if (block.kind === "products") return `[products: ${productTextLines(block).join("; ")}]`;
   if (block.kind === "app") return `[app: ${block.server} showed ${block.tool}]`;
   if (block.kind === "image") {
@@ -297,9 +293,9 @@ function blockHistoryText(block: MessageBlock): string {
   if (block.kind === "bot_message_received") return `[from ${block.fromBotName}] ${block.text}`;
   if (block.kind === "bot_message_sent") return `[to ${block.toBotName}] ${block.text}`;
   if (block.kind === "channel_message") return `[from ${block.fromLabel}] ${block.text}`;
-  if (block.kind === "handoff") {
-    return `[handoff ${block.fromBotId} -> ${block.toBotId}] ${block.text}`;
-  }
+  // The speaker label names who handed off and the text names who takes over. A marker here
+  // would sit in the sender's own past replies, where it learns to write one.
+  if (block.kind === "handoff") return block.text;
   // Without the answer a later turn sees the question as still open and asks it again.
   if (block.kind === "ask") {
     // A question card keeps its draft in the detail, and a later turn still needs
@@ -336,6 +332,13 @@ function blockHistoryText(block: MessageBlock): string {
       missed: "the user did not answer",
     }[block.status];
     return `[you called the user about: ${block.reason}; ${outcome}]${block.status === "answered" ? `\n${block.opening}` : ""}`;
+  }
+  // What the call reached stays out of history: its outcome and transcript are the far end's
+  // words, read on demand through read_phone_call so they taint the run that reads them.
+  if (block.kind === "phone_call") {
+    const state =
+      block.status === "ended" ? `ended (${block.endReason ?? "completed"})` : block.status;
+    return `[you phoned ${block.toLabel} about: ${block.goal}; call ${block.callId} ${state}]`;
   }
   // Whether the person answered a tool's question, never what was asked or sent: the question
   // is the server's own text and the answer went to the server.
@@ -474,7 +477,7 @@ export function matchesArtifactDateFilter(
 }
 
 // Runtimes without locale week data still need the week start of each app language.
-const MONDAY_FIRST_LOCALES = new Set(["de", "es", "fr", "nl", "pl", "ru", "tr", "zh-CN"]);
+const MONDAY_FIRST_LOCALES = new Set(["de", "es", "fr", "nl", "pl", "ru", "tr", "uk", "zh-CN"]);
 
 /** The day a locale's week starts on, 0 for Sunday. */
 export function firstDayOfWeek(locale: string): number {
@@ -553,7 +556,8 @@ export function attachmentStoredName(name: string, mimeType: string): string {
   if (name.toLowerCase().endsWith(extension)) return name;
   const dot = name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name;
-  return `${stem}${extension}`;
+  const maxStem = Math.max(1, ARTIFACT_NAME_MAX_LENGTH - extension.length);
+  return `${sliceWellFormed(stem, maxStem)}${extension}`;
 }
 
 /** Where a run copies an attached file in the bot's workspace; history tools report the same path. */

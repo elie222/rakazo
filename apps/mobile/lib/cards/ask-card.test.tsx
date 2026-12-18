@@ -631,22 +631,49 @@ it("uses the full column for wide asks and reserves only the visible avatar gutt
     expect(card.menuMaxWidth).toBe(324);
     expect(card.menuFullWidth).toBe(true);
   }
-  const allow = [
-    { id: "allow", label: "Allow" },
-    { id: "deny", label: "Deny" },
-  ];
-  for (const ask of [
-    { approvalEffectId: "approval-1" },
-    { instructionUpdate: { botId: "bot-1", before: "", after: "Be brief", reason: "" } },
-  ]) {
-    const layout = messageRowLayout(
-      [{ kind: "ask", text: "Allow?", status: "pending", actions: allow, ...ask }],
-      { inGroup: false, columnWidth: 400 },
-    );
-    expect(layout.menuFullWidth).toBe(false);
-    expect(layout.width).toBeUndefined();
-  }
 });
+
+it("keeps inline instruction edits sized to their content", () => {
+  const layout = messageRowLayout(
+    [
+      {
+        kind: "ask",
+        text: "Update instructions?",
+        status: "pending",
+        approvalEffectId: "approval-1",
+        actions: [
+          { id: "allow", label: "Apply" },
+          { id: "deny", label: "Dismiss" },
+        ],
+        instructionUpdate: { botId: "bot-1", before: "", after: "Be brief", reason: "" },
+      },
+    ],
+    { inGroup: false, columnWidth: 400 },
+  );
+  expect(layout.menuFullWidth).toBe(false);
+  expect(layout.width).toBeUndefined();
+});
+
+it.each([false, true])(
+  "sizes pending approvals for stacked actions (always option: %s)",
+  (always) => {
+    const actions = [
+      { id: "allow", label: "Allow" },
+      ...(always ? [{ id: "always", label: "Always allow this tool" }] : []),
+      { id: "deny", label: "Deny" },
+    ];
+    const ask = { kind: "ask" as const, text: "Allow?", approvalEffectId: "approval-1", actions };
+    const column = { inGroup: false, columnWidth: 400 };
+    expect(messageRowLayout([{ ...ask, status: "pending" }], column)).toMatchObject({
+      width: "90%",
+      menuFullWidth: true,
+      menuMaxWidth: 324,
+    });
+    expect(
+      messageRowLayout([{ ...ask, status: "answered", answer: "deny" }], column).menuFullWidth,
+    ).toBe(false);
+  },
+);
 
 it.each([
   [
@@ -684,7 +711,7 @@ it.each([
   },
 );
 
-it("stacks option rows in a non-wrapping full-width column and keeps approvals in a wrapping row", async () => {
+it("stacks option rows and approvals in a non-wrapping full-width column", async () => {
   const actions = [
     { id: "choice-1", label: "Plan a trip" },
     { id: "choice-2", label: "Write something" },
@@ -697,17 +724,16 @@ it("stacks option rows in a non-wrapping full-width column and keeps approvals i
     );
     const buttons = [...container.querySelectorAll("button")];
     const row = buttons[0]!.parentElement!;
-    // Question options are full-width rows; approvals stay native buttons sized to their label.
     expect(buttons.map((b) => b.getAttribute(approval ? "data-fill" : "data-row"))).toEqual(
-      approval ? ["false", "false"] : ["true", "true"],
+      approval ? ["true", "true"] : ["true", "true", "true"],
     );
-    expect(row.style.flexDirection).toBe(approval ? "row" : "column");
-    expect(row.style.flexWrap).toBe(approval ? "wrap" : "nowrap");
+    expect(row.style.flexDirection).toBe("column");
+    expect(row.style.flexWrap).toBe("nowrap");
   }
 });
 
 it.each([undefined, "pending", "answered"] as const)(
-  "only widens option questions while their buttons are displayed (status: %s)",
+  "widens option questions, answered ones included (status: %s)",
   (status) => {
     const layout = messageRowLayout(
       [
@@ -720,12 +746,13 @@ it.each([undefined, "pending", "answered"] as const)(
       ],
       { inGroup: false, columnWidth: 400 },
     );
-    expect(layout.width).toBe(status === "answered" ? undefined : "90%");
-    expect(layout.menuFullWidth).toBe(status !== "answered");
+    expect(layout.width).toBe("90%");
+    expect(layout.menuFullWidth).toBe(true);
   },
 );
 
-it("keeps pending approvals primary without adding a selection state", async () => {
+it("submits each approval choice with Allow once as the only primary action", async () => {
+  const onAnswer = vi.fn(async (_answer: string) => undefined);
   await act(async () =>
     root.render(
       <AskActions
@@ -735,20 +762,22 @@ it("keeps pending approvals primary without adding a selection state", async () 
           { id: "always", label: "Always allow" },
           { id: "deny", label: "Deny" },
         ]}
-        onAnswer={async () => undefined}
+        onAnswer={onAnswer}
       />,
     ),
   );
   const actions = [...container.querySelectorAll("button")];
+  for (const action of actions) await act(async () => action.click());
+  expect(onAnswer.mock.calls).toEqual([["allow"], ["always"], ["deny"]]);
   expect(actions.map((button) => button.getAttribute("data-prominence"))).toEqual([
     "primary",
-    "primary",
+    "secondary",
     "secondary",
   ]);
   expect(actions.map((button) => button.getAttribute("data-selected"))).toEqual([null, null, null]);
 });
 
-it("only marks question options selected after an answer exists", async () => {
+it("only marks question options selected after an answer exists, and keeps just the chosen one", async () => {
   const actions = [
     { id: "first", label: "First" },
     { id: "second", label: "Second" },
@@ -768,6 +797,6 @@ it("only marks question options selected after an answer exists", async () => {
       [...container.querySelectorAll("button")].map((button) =>
         button.getAttribute("data-selected"),
       ),
-    ).toEqual(selectedAnswer ? ["true", "false"] : [null, null]);
+    ).toEqual(selectedAnswer ? ["true"] : [null, null, null]);
   }
 });

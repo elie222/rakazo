@@ -6,17 +6,20 @@ import {
   runContinueJob,
   TransientModelError,
 } from "@rakazo/adapter-kit";
-import { ROUTINE_WATCH_DEFAULT_MINUTES } from "@rakazo/contracts";
+import { providerRateLimitResetAt, ROUTINE_WATCH_DEFAULT_MINUTES } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   displayName,
-  expandSkillReferencesInPrompt,
   isOneShotRoutineCrons,
   nextRoutineRunDateAcross,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   accountDeactivated,
+  assertBotChatOpen,
+  canViewBot,
+  expireStuckRun,
+  isPrivateBot,
   isUniqueViolation,
   SpaceDeletionInProgressError,
   spaceTakesWork,
@@ -32,15 +35,15 @@ import {
   endRoutinePastItsEnd,
   runBeforeEnd,
 } from "../../routines/routine-end.js";
-import { routineGroupThreadId } from "../../routines/routine-thread.js";
+import { routineHomeThreadId } from "../../routines/routine-thread.js";
 import {
   nextRoutineWatchAt,
   parseRoutineWatch,
   tickRoutineWatch,
 } from "../../routines/routine-watch.js";
-import { listAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
+import { enqueueCurrentRoutineWake } from "../wakeups/routine-wakeup.js";
 import { wakeRun } from "../wakeups/wake-run.js";
 
 /** A routine run stopped by a transient model error gets one more try this much later. */
@@ -88,7 +91,11 @@ export async function scheduleRoutineRetry(
     return false;
   }
   try {
-    const retryAt = Date.now() + ROUTINE_RETRY_DELAY_MS;
+    const now = Date.now();
+    const retryAt = Math.max(
+      now + ROUTINE_RETRY_DELAY_MS,
+      providerRateLimitResetAt(error.message, now) ?? now,
+    );
     const [routine, toolCalls, botMessages] = await Promise.all([
       deps.prisma.routine.findUnique({
         where: { id: run.routineId },
@@ -142,6 +149,14 @@ function nextScheduledRunAt(
     : nextRoutineRunDateAcross(routine.crons, scheduledAt, new Date(Date.now()), routine.timezone);
 }
 
+async function isMemberChat(deps: ExecutorDeps, threadId: string): Promise<boolean> {
+  const thread = await deps.prisma.thread.findUnique({
+    where: { id: threadId },
+    select: { memberUserId: true },
+  });
+  return Boolean(thread?.memberUserId);
+}
+
 export async function wakeRoutine(deps: ExecutorDeps, routineId: string, scheduledFor: string) {
   const scheduledAt = new Date(scheduledFor);
   if (!Number.isFinite(scheduledAt.getTime())) return;
@@ -163,11 +178,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     await endRoutinePastItsEnd(deps, routine, scheduledAt);
     return;
   }
-  if (await accountDeactivated(deps.prisma, routine.userId)) {
-    // A deactivated owner's routine skips this occurrence without running. A recurring or
-    // watching one keeps its schedule, so it runs again once the owner is back; a one-time
-    // one is spent. A watch that no longer parses keeps the default interval, so the normal
-    // path reports it once the owner is back.
+  const skipOccurrence = async () => {
     const nextRunAt =
       routine.watch == null
         ? nextScheduledRunAt(routine, scheduledAt)
@@ -181,8 +192,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     });
     if (skipped.count && nextRunAt)
       await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
-    return;
-  }
+  };
+  if (await accountDeactivated(deps.prisma, routine.userId)) return skipOccurrence();
   const bot = await deps.prisma.bot.findUnique({
     where: { id: routine.botId },
     include: { thread: true },
@@ -196,8 +207,13 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     return;
   }
   if (!bot?.thread) return;
-  const targetThreadId = await routineGroupThreadId(deps.prisma, routine, bot.id);
-  const thread = targetThreadId ? { id: targetThreadId } : bot.thread;
+  if (
+    !(await canViewBot(deps.prisma, { spaceId: routine.spaceId, userId: routine.userId }, bot.id))
+  )
+    return skipOccurrence();
+  const homeThreadId = await routineHomeThreadId(deps.prisma, routine, bot);
+  if (!homeThreadId) return skipOccurrence();
+  const thread = { id: homeThreadId };
   const mcpEvent = parseRoutineWatch(routine.watch)?.mcpEvent;
   // A change trigger checks first, without a model; only news becomes a run.
   const watchTick =
@@ -206,7 +222,15 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       : await tickRoutineWatch(
           { ...deps, commandRefusal: protectedComputerLifecycleRefusal },
           routine,
-          { threadId: thread.id, botId: bot.id },
+          {
+            threadId: thread.id,
+            botId: bot.id,
+            // A private bot's shared computer is off for every chat, its groups' included; a
+            // member's own routine checks their own computer instead.
+            sharedComputerOff: isPrivateBot(bot)
+              ? !routine.memberUserId
+              : await isMemberChat(deps, thread.id),
+          },
           scheduledAt,
         );
   if (watchTick && !watchTick.run) return;
@@ -220,10 +244,6 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   );
   const lastRunBeforeEnd =
     routine.endsAt !== null && nextRunAt === null && !isOneShotRoutineCrons(routine.crons);
-  const skillRecords = await listAgentSkillRecords(deps.prisma, {
-    spaceId: routine.spaceId,
-    userId: routine.userId,
-  });
   const timerTick = routine.watch == null && !isOneShotRoutineCrons(routine.crons);
   const timerNonce = timerTick ? routineTimerNonce(routine.id, scheduledFor) : undefined;
   const claim = async (tx: Prisma.TransactionClient) => {
@@ -262,16 +282,15 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     }
     // The claim locks the row, so the prompt and the model are the versions
     // committed when it fired; a prompt edit that lands while the tick gathers
-    // its context must not pair with the newer model. Skill expansion runs on
-    // the already-loaded list.
+    // its context must not pair with the newer model. Resolve skills only during
+    // run assembly, so a queued task cannot retain a revoked plugin’s instructions.
     const current = await tx.routine.findUnique({
       where: { id: routine.id },
       select: { prompt: true, modelProvider: true, modelId: true, thinkingLevel: true },
     });
     if (!current) return null;
-    const routinePrompt =
-      expandSkillReferencesInPrompt(current.prompt, skillRecords) +
-      (watchTick?.run ? watchTick.note : "");
+    const routinePrompt = current.prompt + (watchTick?.run ? watchTick.note : "");
+    let superseded: Awaited<ReturnType<typeof expireStuckRun>> = null;
     if (timerNonce) {
       const pending = await findPendingRoutineTick(tx, {
         routineId: routine.id,
@@ -284,24 +303,40 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       });
       if (pending) return { ...pending, coalesced: true };
       // Check after coalescing: a queued tick can be claimed while the lookup tries to reuse it.
-      // It still owns this timer's work until it finishes or its question is answered and resumed.
-      const activeTick = await tx.run.findFirst({
+      // It still owns this timer's work until it finishes. A question nobody answered by the next
+      // occurrence would otherwise hold the timer forever, so that occurrence ends it and runs.
+      const [activeTick, sibling] = await tx.run.findMany({
+        take: 2,
         where: {
           routineId: routine.id,
           userId: routine.userId,
+          // A tick waiting in a chat a mode switch hid can't be answered, so it holds no timer.
+          threadId: thread.id,
           trigger: "routine",
           status: { in: [...ACTIVE_RUN_STATUSES] },
           clientNonce: { startsWith: routineTimerNonce(routine.id, "") },
         },
-        select: { id: true },
+        select: { id: true, status: true, updatedAt: true },
       });
-      if (activeTick) return "skipped" as const;
+      // Only a lone wait can be replaced. Another attempted tick still owns the timer.
+      if (sibling) return "skipped" as const;
       // An edit racing an earlier tick can rewind the schedule onto an occurrence that already ran.
       const fired = await tx.run.findUnique({
         where: { spaceId_clientNonce: { spaceId: routine.spaceId, clientNonce: timerNonce } },
         select: { id: true },
       });
       if (fired) return "skipped" as const;
+      // A question asked after this occurrence was due (a late wake) is not yet unanswered.
+      if (activeTick?.status === "waiting_input" && activeTick.updatedAt <= scheduledAt) {
+        superseded = await expireStuckRun(tx, {
+          runId: activeTick.id,
+          threadId: thread.id,
+          status: "waiting_input",
+          updatedAt: activeTick.updatedAt,
+          now: new Date(),
+        });
+        if (!superseded) return "skipped" as const;
+      } else if (activeTick) return "skipped" as const;
     }
     const task = await tx.task.create({
       data: {
@@ -310,9 +345,13 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         threadId: thread.id,
         userId: routine.userId,
         prompt: routinePrompt,
+        routinePromptPluginFree: true,
+        routinePromptLength: current.prompt.length,
         status: "queued",
       },
     });
+    // The bot may have switched chats since its home chat was read; the retried wakeup reads it again.
+    await assertBotChatOpen(tx, thread.id);
     const run = await tx.run.create({
       data: {
         spaceId: routine.spaceId,
@@ -327,7 +366,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         ...routineRunModelPin(current),
       },
     });
-    return { ...run, coalesced: false };
+    return { ...run, coalesced: false, superseded };
   };
   const claimed = await deps.prisma.$transaction(
     claim,
@@ -352,6 +391,19 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   }
   // Enqueue continuation first so a thread-signal failure cannot strand the run.
   await wakeRun(deps.jobs, claimed.id, { keepExisting: claimed.coalesced });
+  if ("superseded" in claimed && claimed.superseded) {
+    if (claimed.superseded.continuationRunId) {
+      await wakeRun(deps.jobs, claimed.superseded.continuationRunId);
+    }
+    // The in-memory publisher runs immediately, so publish only after the claim commits.
+    if (nextRunAt) {
+      await deps.prisma.$transaction((tx) =>
+        enqueueCurrentRoutineWake(tx, deps.jobs, routine.id, nextRunAt),
+      );
+    }
+    await deps.events.notify(thread.id, claimed.superseded.seq);
+    await deps.events.publishSpaceChange?.(routine.spaceId, "runs");
+  }
   if (claimed.coalesced) {
     getLogger().info("routine.coalesced", {
       "routine.id": routine.id,
@@ -370,6 +422,9 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       });
   } catch {
     // Best effort: the run is already queued.
+  }
+  if ("superseded" in claimed && claimed.superseded) {
+    return;
   }
   if (nextRunAt) {
     await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
@@ -455,7 +510,12 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
   }
   const task = await deps.prisma.task.findUnique({
     where: { id: failed.taskId },
-    select: { prompt: true },
+    select: {
+      prompt: true,
+      routinePromptLength: true,
+      routinePromptPluginFree: true,
+      routinePromptSnapshot: true,
+    },
   });
   if (!task) {
     await notifyAbandonedRetry();
@@ -507,6 +567,9 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           threadId: failed.threadId,
           userId: failed.userId,
           prompt: task.prompt,
+          routinePromptLength: task.routinePromptLength,
+          routinePromptPluginFree: task.routinePromptPluginFree,
+          routinePromptSnapshot: task.routinePromptSnapshot,
           status: "queued",
         },
       });

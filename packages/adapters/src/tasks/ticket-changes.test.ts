@@ -62,10 +62,7 @@ describe("ticket changes", () => {
       expect(s.enqueue).toHaveBeenCalledWith(
         expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),
       );
-      expect(s.notify).toHaveBeenCalledWith("space-1", {
-        boardId: "board-1",
-        ticketId: "ticket-1",
-      });
+      expect(s.notify).toHaveBeenCalledWith("space-1");
     },
   );
   it.each(["done", "closed", "cancelled"])(

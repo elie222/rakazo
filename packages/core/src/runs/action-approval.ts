@@ -1,8 +1,14 @@
 import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
-import { parseConnectionToolRuleValue } from "@rakazo/contracts";
+import {
+  ALLOW_ANY_SITE_ANSWER,
+  ANY_SITE_RULE_VALUE,
+  NATIVE_DEVICE_WRITES,
+  parseConnectionToolRuleValue,
+} from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
+import { urlSite } from "../primitives/egress.js";
 import { isRecord } from "../primitives/records.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 import { HTTP_LINK, productLinks } from "./show-products-links.js";
@@ -17,19 +23,24 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "user_computer_list",
   "read_file",
   "read_history",
+  "read_memory_archive",
   "search_history",
   "write_file",
   "shell",
+  "sandbox",
   "open_path",
   "launch_app",
   "remember",
+  "suggest_team_learning",
   "request_takeover",
   "request_secret",
   "generate_secret",
   "run_subagent",
+  "stop_subagent",
   "spawn_bot",
   "schedule_create",
   "schedule_list",
+  "schedule_events",
   "schedule_update",
   "schedule_cancel",
   "list_fleet",
@@ -48,6 +59,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "browser_snapshot",
   "cloud_agent_status",
   "computer_observe",
+  "get_team_chat_message_link",
   "list_files",
   "user_computer_list",
   "list_fleet",
@@ -57,11 +69,14 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "read_email",
   "read_file",
   "read_history",
+  "read_memory_archive",
   "recall_memory",
   "reflect_memory",
   "request_takeover",
   "run_subagent",
+  "stop_subagent",
   "schedule_list",
+  "schedule_events",
   "scratchpad_list",
   "search_history",
   "skill_read",
@@ -70,10 +85,8 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "web_search",
 ]);
 
-const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
-  "create_calendar_event",
-  "create_reminder",
-  "complete_reminder",
+const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
+  ...NATIVE_DEVICE_WRITES,
   "generate_image",
   "generate_video",
   "service_call",
@@ -97,11 +110,17 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "create_space",
   "set_child_bot_model",
 ]);
+// Speaks as the owner to someone else, so no mode or rule sends it without them.
+const ASKS_IN_EVERY_MODE_BUILTIN_TOOLS = new Set(["send_mac_message"]);
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
+  // Calls a stranger in the user's name: the owner sees who, why and what it may say, every time.
+  "place_call",
   "respond_agent_connection",
   "set_child_instructions",
+  "suggest_approval_rule",
+  ...ASKS_IN_EVERY_MODE_BUILTIN_TOOLS,
 ]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
@@ -234,6 +253,11 @@ export function toolRequiresExplicitApproval(toolName: string): boolean {
   return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
 }
 
+/** Asks even in Never ask: the call speaks as the owner (see toolRequiresExplicitApproval). */
+export function toolAsksInEveryMode(toolName: string): boolean {
+  return ASKS_IN_EVERY_MODE_BUILTIN_TOOLS.has(toolName);
+}
+
 const MCP_CONTINUATION_RULE_NAME =
   /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$/;
 
@@ -303,16 +327,18 @@ export function approvalCardExpires(trigger: string): boolean {
  */
 const OWN_STATE_RESULT_TOOLS = new Set([
   "ask_user",
+  "get_current_location",
   // Only confirms what the bot itself sent.
   "send_email",
   "connect_app",
-  "attach_file",
   // Only confirms the bot's own address.
   "claim_email_address",
   "delete_email",
   "end_call",
   "feedback",
   "generate_secret",
+  // Only confirms the call was placed; what the other side said comes from read_phone_call.
+  "place_call",
   "list_fleet",
   "list_secrets",
   "message_user",
@@ -326,6 +352,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "save_memory",
   "save_page",
   "delete_shared_memory",
+  "suggest_team_learning",
   "schedule_cancel",
   "schedule_create",
   "schedule_list",
@@ -362,7 +389,7 @@ export function connectorReadRequiresApproval(input: {
   return input.tainted && !input.connectorTrusted;
 }
 
-const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
+const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "suggest_team_learning"]);
 const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
 
 /**
@@ -454,6 +481,8 @@ function whatCouldSend(
   switch (toolName) {
     case "shell":
       return "other";
+    case "sandbox":
+      return args.action === "exec" ? "other" : undefined;
     case "browser_navigate":
       return "page";
     case "open_path":
@@ -500,8 +529,11 @@ export function outboundSiteGate(input: {
   site: string;
   trusted: boolean;
   rules: ActionApprovalRule[];
+  toolName: string;
 }): "allow" | "new" {
-  return input.trusted || siteAlwaysAllowed(input.rules, input.site) ? "allow" : "new";
+  return input.trusted || siteAlwaysAllowed(input.rules, input.site, input.toolName)
+    ? "allow"
+    : "new";
 }
 
 /**
@@ -510,12 +542,45 @@ export function outboundSiteGate(input: {
  */
 export const SITE_SENDING_TOOLS: ReadonlySet<string> = new Set(["web_fetch", "paid_request"]);
 
-export function siteAlwaysAllowed(rules: ActionApprovalRule[], site: string): boolean {
+/**
+ * The site an Always allow answer saves a rule for: the one the request goes to, or every site when
+ * the owner allowed them all from a fetch's card.
+ */
+export function standingApprovalSite(
+  effect: { kind: string; request: unknown },
+  answer: string,
+): string | undefined {
+  if (!SITE_SENDING_TOOLS.has(effect.kind)) return undefined;
+  if (answer === ALLOW_ANY_SITE_ANSWER)
+    return effect.kind === "web_fetch" ? ANY_SITE_RULE_VALUE : undefined;
+  const request = effect.request as { url?: unknown } | null;
+  return typeof request?.url === "string" ? urlSite(request.url) : undefined;
+}
+
+/**
+ * An every-site allow covers only fetches: other tools send the run's data to the site, which an
+ * approval for reading pages does not cover. Blocking or asking about every site covers them all.
+ */
+function siteRuleCovers(
+  rule: ActionApprovalRule,
+  site: string,
+  toolName: string | undefined,
+): boolean {
+  const value = rule.matchValue.toLowerCase();
+  if (value !== ANY_SITE_RULE_VALUE) return value === site;
+  return rule.effect !== "always_allow" || toolName === "web_fetch";
+}
+
+export function siteAlwaysAllowed(
+  rules: ActionApprovalRule[],
+  site: string,
+  toolName?: string,
+): boolean {
   return rules.some(
     (rule) =>
       rule.effect === "always_allow" &&
       rule.matchKind === "site" &&
-      rule.matchValue.toLowerCase() === site,
+      siteRuleCovers(rule, site, toolName),
   );
 }
 
@@ -561,7 +626,7 @@ function ruleMatches(
   const value = rule.matchValue.toLowerCase();
   switch (rule.matchKind) {
     case "site":
-      return site === value;
+      return site !== undefined && siteRuleCovers(rule, site, toolName.toLowerCase());
     case "tool":
       return toolName.toLowerCase() === value;
     case "connector":
@@ -576,7 +641,8 @@ function ruleMatches(
 function ruleSpecificity(rule: ActionApprovalRule): number {
   switch (rule.matchKind) {
     case "site":
-      return 4;
+      // Every site is as broad as a rule for the tool, so asking about the tool still asks.
+      return rule.matchValue === ANY_SITE_RULE_VALUE ? 3 : 4;
     case "connection_tool":
       return 4;
     case "tool":
@@ -820,6 +886,8 @@ export function planActionGate(input: {
   mandatory?: boolean;
   /** Never ask refuses it: the owner did not start this run, or outside content entered it. */
   steerable?: boolean;
+  /** Asks in Never ask too (see toolAsksInEveryMode). */
+  everyMode?: boolean;
   consequential: boolean;
   /**
    * A call outside content may have steered (a connector read, a memory or skill save, a routine
@@ -834,6 +902,7 @@ export function planActionGate(input: {
   purchase?: boolean;
 }): "ask" | "allow" | "judge" | "deny" {
   if (input.resolved.decision === "deny") return "deny";
+  if (input.everyMode) return "ask";
   if (input.mode === "never")
     return input.steerable || input.resolved.source === "stale_connection" ? "deny" : "allow";
   if (input.purchase || input.mandatory) return "ask";
@@ -864,6 +933,22 @@ export function applyJudgeDecision(input: {
  * expression character class. Web renders the title as Markdown; plain-text surfaces unescape them.
  */
 export const CARD_TITLE_ESCAPED_CHARACTERS = "[\\\\`*_[\\]<>~|]";
+
+/**
+ * The answers an approval card offers in the menu beside its title rather than as buttons: a
+ * routine's Always allow, and every site on a fetch.
+ */
+export function approvalMenuAnswers(block: {
+  routineUpdate?: unknown;
+  anySite?: boolean;
+  actions?: Array<{ id: string }>;
+}): string[] {
+  if (!block.actions?.some((action) => action.id === "always")) return [];
+  return [
+    ...(block.routineUpdate ? ["always"] : []),
+    ...(block.anySite ? [ALLOW_ANY_SITE_ANSWER] : []),
+  ];
+}
 
 export function isApprovalAskBlock(block: {
   kind: string;

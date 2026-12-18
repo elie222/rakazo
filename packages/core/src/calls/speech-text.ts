@@ -305,6 +305,7 @@ export function narrateTool(toolName: string): string | null {
     [/^list_bots$/, "checking who's around"],
     [/^ask_bot$/, "asking a teammate"],
     [/^run_subagent$/, "starting a subagent"],
+    [/^stop_subagent$/, "stopping a subagent"],
     [/^spawn_bot$/, "creating a bot"],
     [/^create_space$/, "creating a space"],
     [/^list_fleet$/, "checking your bots"],
@@ -316,7 +317,9 @@ export function narrateTool(toolName: string): string | null {
     [/^create_child_routine$/, "scheduling a routine"],
     [/^archive_bot$/, "archiving a bot"],
     [/^remember$/, "writing a memory"],
+    [/^read_memory_archive$/, "checking the memory archive"],
     [/^delete_shared_memory$/, "deleting shared memory"],
+    [/^suggest_team_learning$/, "suggesting a team learning"],
     [/^attach_file$/, "attaching a file"],
     [/^request_takeover$/, "asking you to take over"],
   ];

@@ -155,3 +155,10 @@ body,
   background-color: var(--primary);
   color: var(--primary-foreground);
 }
+
+/* A reaction chip whose count changed (pages/shell/chat/message-reaction-chips.tsx). */
+@keyframes rk-reaction-bump {
+  50% {
+    transform: scale(1.12);
+  }
+}

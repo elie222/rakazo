@@ -13,11 +13,11 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
-import { supportsWebhookSignIn, WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE } from "../auth/session.ts";
+import { IDENTITY_SIGN_IN_UNAVAILABLE, supportsIdentitySignIn } from "../auth/session.ts";
 import { botEmailDetails } from "../bots/bot-settings.ts";
 import { identityConfirmationMethods, readAccountSecurity } from "../settings/account.ts";
 
-type Key = Result<"revealRoutineKey">;
+type RoutineKey = Result<"routineKey">;
 type ChatKey = Result<"revealRoutineChatWebhook">;
 const NO_CHAT_KEY: ChatKey = {
   secret: "",
@@ -36,7 +36,10 @@ const THINKING_LABELS: Record<ThinkingLevel, string> = {
 };
 
 /** A key request's outcome: the key to show, a refusal, or that the person must confirm it's them. */
-async function keyReply(work: () => Promise<string>, refusal: string): Promise<Key> {
+async function keyReply(
+  work: () => Promise<string>,
+  refusal: string,
+): Promise<{ secret: string; error: string; confirm: boolean }> {
   try {
     return { secret: await work(), error: "", confirm: false };
   } catch (error) {
@@ -78,13 +81,10 @@ export const routineInboundSources: Pick<
   Sources,
   | "routineInbound"
   | "routineModel"
-  | "revealRoutineKey"
-  | "confirmRoutineKey"
-  | "rotateRoutineKey"
-  | "ensureRoutineKey"
+  | "routineKey"
   | "routineChatWebhookUrl"
   | "revealRoutineChatWebhook"
-  | "sendRoutineChatWebhookCode"
+  | "sendRoutineKeyCode"
 > = {
   // What can start this bot's routines from outside, read once for the editor.
   routineInbound: async ([botId], store) => {
@@ -141,20 +141,18 @@ export const routineInboundSources: Pick<
       const methods = identityConfirmationMethods(security);
       const confirmation = {
         ...methods,
-        signIn: methods.signIn && supportsWebhookSignIn(platform),
+        signIn: methods.signIn && supportsIdentitySignIn(platform),
       };
       if (!confirmation.password && !confirmation.emailCode && !confirmation.signIn)
         throw new Refusal(
-          methods.signIn
-            ? WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE
-            : "Could not confirm your identity.",
+          methods.signIn ? IDENTITY_SIGN_IN_UNAVAILABLE : "Could not confirm your identity.",
         );
       choices = { ...NO_CHAT_KEY, confirmation };
     });
     return sameSession() ? { ...choices, error } : NO_CHAT_KEY;
   },
 
-  sendRoutineChatWebhookCode: ([space], store) =>
+  sendRoutineKeyCode: ([space], store) =>
     reply(async () => {
       await auth(store, "request-identity-code", { method: "POST", body: {} }, { space });
     }),
@@ -183,6 +181,7 @@ export const routineInboundSources: Pick<
       shownKey: modelKey,
       defaultKey: "",
       savedKey: modelKey,
+      pinnedRowKey: "",
       groups: [
         { key: "bot", heading: "", choices: [{ key: "", title: "Bot's model" }] },
         ...groups,
@@ -201,29 +200,49 @@ export const routineInboundSources: Pick<
     };
   },
 
-  revealRoutineKey: ([botId], store) =>
-    keyReply(
-      async () => (await rpc(store, "bots/revealWebhookSecret", { botId })).secret,
-      SEE_REFUSAL,
-    ),
-
-  // Confirms it's the person with their password, then shows the key.
-  confirmRoutineKey: ([botId, password], store) =>
-    keyReply(async () => {
-      await auth(store, "confirm-identity", { method: "POST", body: { password } });
-      return (await rpc(store, "bots/revealWebhookSecret", { botId })).secret;
-    }, SEE_REFUSAL),
-
-  rotateRoutineKey: ([botId], store) =>
-    keyReply(
-      async () => (await rpc(store, "bots/rotateWebhookSecret", { botId })).secret,
-      SET_REFUSAL,
-    ),
-
-  // Makes the bot's key when it has none; only a key made now comes back to show.
-  ensureRoutineKey: ([botId], store) =>
-    keyReply(
-      async () => (await rpc(store, "bots/ensureWebhookSecret", { botId })).secret ?? "",
-      SET_REFUSAL,
-    ),
+  routineKey: async ([botId, space, operation, method, proof, platform], store) => {
+    const request = { base: serverBase(store), token: store.get(KEPT.token), space };
+    const selection = store.get(KEPT.space);
+    const current = () =>
+      request.base === serverBase(store) &&
+      request.token === store.get(KEPT.token) &&
+      selection === store.get(KEPT.space);
+    const empty: RoutineKey = { secret: "", error: "", confirmation: "" };
+    const result = await keyReply(
+      async () => {
+        if (method) {
+          await auth(
+            store,
+            "confirm-identity",
+            {
+              method: "POST",
+              body: method === "code" ? { code: proof.trim() } : { password: proof },
+            },
+            request,
+          );
+        }
+        if (!current()) return "";
+        if (operation === "rotate")
+          return (await rpc(store, "bots/rotateWebhookSecret", { botId }, request)).secret;
+        if (operation === "ensure")
+          return (await rpc(store, "bots/ensureWebhookSecret", { botId }, request)).secret ?? "";
+        return (await rpc(store, "bots/revealWebhookSecret", { botId }, request)).secret;
+      },
+      operation === "reveal" ? SEE_REFUSAL : SET_REFUSAL,
+    );
+    if (!current()) return empty;
+    if (!result.confirm) return { ...empty, secret: result.secret, error: result.error };
+    let confirmation = "";
+    const { error } = await reply(async () => {
+      const methods = identityConfirmationMethods(await readAccountSecurity(store, request));
+      if (!current()) return;
+      if (methods.password) confirmation = "password";
+      else if (methods.emailCode) confirmation = "code";
+      else if (methods.signIn && supportsIdentitySignIn(platform)) confirmation = "sign-in";
+      else if (methods.signIn)
+        throw new Refusal("Confirm your identity from this routine in the web app.");
+      else throw new Refusal("Could not confirm your identity.");
+    });
+    return current() ? { ...empty, confirmation, error } : empty;
+  },
 };

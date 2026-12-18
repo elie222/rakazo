@@ -1,4 +1,3 @@
-import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import type { LinkFavicons } from "@rakazo/chat-ui/native";
@@ -10,6 +9,8 @@ import {
   RemoteImagesContext,
 } from "@rakazo/chat-ui/native";
 import { analyticsScreen } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   DarkTheme,
   Stack,
@@ -23,12 +24,23 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { I18nManager, Platform, ScrollView, StyleSheet, View } from "react-native";
+import {
+  AppState,
+  I18nManager,
+  LogBox,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
-import { KeyboardAvoidingView, KeyboardProvider } from "react-native-keyboard-controller";
-import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import { KeyboardProvider } from "react-native-keyboard-controller";
+import type { SharedValue } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BotDeletionProgress } from "../components/bots/bot-deletion-progress";
 import { CallCard } from "../components/calls/CallCard";
+import { CallKeyboardFrame } from "../components/calls/call-keyboard-frame";
 import { IncomingCall } from "../components/calls/IncomingCall";
 import { VoicePlayerBar } from "../components/calls/voice-player-bar";
 import { ComputerUpdateProgress } from "../components/computers/computer-update-progress";
@@ -38,6 +50,9 @@ import { MessageMenuHost } from "../components/messages/message-action-menu";
 import { MessageActionSheetHost } from "../components/messages/message-action-sheet-host";
 import { floatingHeaderOptions, glassHeaderOptions } from "../components/native/glass-title";
 import { NativeSymbol } from "../components/native/native-symbol";
+
+if (process.env.EXPO_PUBLIC_HIDE_LOGBOX === "1") LogBox.ignoreAllLogs();
+
 import { chatRouteHeader } from "../components/thread/header/chat-route-header";
 import { AppErrorBoundary } from "../components/ui/app-error-boundary";
 import {
@@ -49,7 +64,7 @@ import {
   subscribeSessionRejected,
   subscribeSpaceSelection,
 } from "../lib/api/api";
-import { loadApiBase } from "../lib/api/api-server";
+import { loadApiBase, subscribeConfirmedSpaceSwitch } from "../lib/api/api-server";
 import { installClientUpdates, watchForegroundUpdates } from "../lib/api/client-update";
 import {
   currentReadySessionGeneration,
@@ -57,8 +72,10 @@ import {
   loadSessionToken,
   registerSessionDiskCache,
   sessionOnlyInMemory,
+  snapshotSessionToken,
   subscribeSessionGeneration,
 } from "../lib/api/session";
+import { untilSessionReadable } from "../lib/api/session-readable";
 import { loadAppearancePreference, mobileTokens } from "../lib/appearance/appearance";
 import { capTextScaling } from "../lib/appearance/text-scale";
 import { replaceWithSignIn } from "../lib/auth/auth-routing";
@@ -70,9 +87,11 @@ import { startIncomingCalls } from "../lib/calls/incoming-calls";
 import { loadComposerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-preference";
 import { loadComposerModelPickerPreference } from "../lib/composer/composer-model-picker-preference";
 import { useDeviceRuntime } from "../lib/devices/device-runtime";
-import { bootstrapI18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
+import { bootstrapI18n, i18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
 import { clearLastBot } from "../lib/inbox/last-bot";
+import { invalidateHomeBotsForSpace, publishHomeBots } from "../lib/inbox/publish-home-bots";
 import { clearSavedChats } from "../lib/inbox/saved-chats";
+import { ThreadDockHeightContext } from "../lib/layout/content-bottom-inset";
 import { InboxBesideContext } from "../lib/layout/side-insets";
 import {
   chooseInboxWidth,
@@ -94,7 +113,9 @@ import {
 import { useNotificationResponses } from "../lib/notifications/open-notification";
 import { invalidateWatchChat } from "../lib/notifications/watch-chat";
 import { startWorkActivities } from "../lib/notifications/work-activity";
+import { clearPageWidgets } from "../lib/pages/page-widget";
 import { subscribeAppState } from "../lib/platform/app-foreground";
+import { analyticsAppVersion } from "../lib/platform/app-version";
 import { setMobileMonitoringScreen } from "../lib/platform/monitoring";
 import {
   completeMobileStartup,
@@ -107,7 +128,12 @@ import {
   subscribeRemoteImages,
 } from "../lib/preferences/remote-images-preference";
 import { loadResponseStreamingPreference } from "../lib/preferences/response-streaming";
-import { clearQueries, queryClient, resetRpcQueries } from "../lib/query/query";
+import {
+  clearQueries,
+  queryClient,
+  resetRpcQueries,
+  retryUnreachableQueries,
+} from "../lib/query/query";
 import { clearSavedReads, keepSavedReads } from "../lib/query/saved-reads";
 import {
   loadTrustedLinkSites,
@@ -121,21 +147,33 @@ import { InboxPane } from "./index";
 capTextScaling();
 configureForegroundNotifications();
 registerSessionDiskCache(clearSavedChats);
+registerSessionDiskCache(() => publishHomeBots(null));
+registerSessionDiskCache(clearPageWidgets);
 registerSessionDiskCache(clearQueries);
 keepSavedReads(queryClient);
+retryUnreachableQueries();
 registerSessionDiskCache(clearSavedReads);
 subscribeAiConsentGranted(() => void resetRpcQueries("aiConsent/status"));
 registerSessionDiskCache((sameAccount) => {
   if (!sameAccount) return clearLastBot();
 });
-installClientUpdates();
+installClientUpdates(analyticsAppVersion());
 registerSessionDiskCache(() => void clearAppBadge());
 // Keep the splash up until the saved appearance applies, so the first frame isn't in the OS scheme.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 const DIVIDER_GRAB_WIDTH = 24;
+// Critically-damped spring matching iOS split-view sidebar motion without overshoot.
+const SIDEBAR_SPRING = { damping: 34, stiffness: 340, mass: 0.9 };
 // Screens that take the whole window even when it is wide enough for the chat list beside them.
-const FULL_WINDOW_ROUTES = new Set(["/sign-in", "/server", "/image", "/computer", "/share"]);
+const FULL_WINDOW_ROUTES = new Set([
+  "/sign-in",
+  "/server",
+  "/pair",
+  "/image",
+  "/computer",
+  "/share",
+]);
 
 /** On a wide window the chat list stays on the left and the stack shows the open chat beside it. */
 function SplitFrame({ children }: { children: ReactNode }) {
@@ -149,20 +187,34 @@ function SplitFrame({ children }: { children: ReactNode }) {
   useEffect(() => {
     paneSpace.current = pathname === "/" ? null : selectedSpaceId();
   }, [routeKey]);
-  const { split, inboxShown, inboxWidth, foldGap, foldActive, windowWidth } = useSplitView();
+  const { split, inboxShown, inboxWidth, foldGap, foldActive, windowWidth, edgeInset } =
+    useSplitView();
   const tokens = useMobileTokens();
   // iOS presents settings as a sheet over the window; Android pushes them as a page, which
   // takes the whole window rather than sitting beside the chat list.
   const settingsPage = Platform.OS !== "ios" && segments[0] === "(settings)";
-  const showsInbox = split && inboxShown && !FULL_WINDOW_ROUTES.has(pathname) && !settingsPage;
+  const canShowInbox = split && !FULL_WINDOW_ROUTES.has(pathname) && !settingsPage;
+  const showsInbox = canShowInbox && inboxShown;
   // Dragging resizes the list natively; the width is kept when the finger lifts.
   const paneWidth = useSharedValue(inboxWidth);
+  const openProgress = useSharedValue(showsInbox ? 1 : 0);
   const dragStart = useRef(inboxWidth);
+  const prevCanShow = useRef(canShowInbox);
   useEffect(() => {
     paneWidth.value = inboxWidth;
   }, [inboxWidth, paneWidth]);
+  useEffect(() => {
+    const target = showsInbox ? 1 : 0;
+    if (prevCanShow.current !== canShowInbox) {
+      prevCanShow.current = canShowInbox;
+      openProgress.value = target;
+      return;
+    }
+    openProgress.value = withSpring(target, SIDEBAR_SPRING);
+  }, [canShowInbox, openProgress, showsInbox]);
+  const rtl = I18nManager.isRTL;
   const resize = Gesture.Pan()
-    .enabled(!foldActive)
+    .enabled(showsInbox && !foldActive)
     .runOnJS(true)
     .activeOffsetX([-4, 4])
     .onStart(() => {
@@ -173,38 +225,62 @@ function SplitFrame({ children }: { children: ReactNode }) {
         windowWidth,
         dragStart.current,
         event.translationX,
-        I18nManager.isRTL,
+        rtl,
+        edgeInset,
       );
     })
     .onEnd((_event, success) => {
       if (success) chooseInboxWidth(paneWidth.value);
     });
-  const paneStyle = useAnimatedStyle(() => ({ width: paneWidth.value }));
-  const handleStyle = useAnimatedStyle(() => ({ left: paneWidth.value - DIVIDER_GRAB_WIDTH / 2 }));
+  const paneClipStyle = useAnimatedStyle(() => ({
+    width: paneWidth.value * openProgress.value,
+    overflow: "hidden",
+  }));
+  const paneContentStyle = useAnimatedStyle(() => ({
+    flex: 1,
+    width: paneWidth.value,
+    transform: [{ translateX: (openProgress.value - 1) * paneWidth.value * (rtl ? -1 : 1) }],
+  }));
+  const handleStyle = useAnimatedStyle(() => {
+    const edge = paneWidth.value * openProgress.value - DIVIDER_GRAB_WIDTH / 2;
+    return {
+      ...(rtl ? { right: edge } : { left: edge }),
+      opacity: openProgress.value,
+    };
+  });
   return (
-    <View style={{ flex: 1, flexDirection: "row" }}>
-      {showsInbox ? (
-        <Animated.View style={paneStyle}>
-          <InboxPane
-            onSelectSpace={(spaceId) => {
-              if (closesSplitPane(pathname, paneSpace.current, spaceId)) {
-                router.dismissTo("/");
-              }
-            }}
-          />
+    <View style={{ flex: 1, flexDirection: "row", backgroundColor: tokens.background }}>
+      {canShowInbox ? (
+        <Animated.View
+          pointerEvents={showsInbox ? "auto" : "none"}
+          accessibilityElementsHidden={!showsInbox}
+          importantForAccessibility={showsInbox ? "yes" : "no-hide-descendants"}
+          style={paneClipStyle}
+        >
+          <Animated.View style={paneContentStyle}>
+            <InboxPane
+              visible={showsInbox}
+              onSelectSpace={(spaceId) => {
+                if (closesSplitPane(pathname, paneSpace.current, spaceId)) {
+                  router.dismissTo("/");
+                }
+              }}
+            />
+          </Animated.View>
         </Animated.View>
       ) : null}
       {/* Keeps its place among the children so the navigation stack survives folding. */}
       <View style={{ flex: 1, marginLeft: showsInbox ? foldGap : 0 }}>
         <InboxBesideContext.Provider value={showsInbox}>{children}</InboxBesideContext.Provider>
       </View>
-      {showsInbox && !foldActive ? (
+      {canShowInbox && !foldActive ? (
         <GestureDetector gesture={resize}>
           {/* The divider line resizes the list: drawn last, with a grab area wider than the line
               over both panes, so it is easy to grab without a handle on show. */}
           <Animated.View
             accessible={false}
             collapsable={false}
+            pointerEvents={showsInbox ? "auto" : "none"}
             style={[
               {
                 position: "absolute",
@@ -236,9 +312,11 @@ function LinkGlobe() {
 
 function ChatContentProviders({
   loadRemoteImages,
+  threadDockHeight,
   children,
 }: {
   loadRemoteImages: boolean;
+  threadDockHeight: SharedValue<number>;
   children: ReactNode;
 }) {
   const { t } = useLingui();
@@ -273,7 +351,9 @@ function ChatContentProviders({
         <LinkFaviconsContext.Provider value={linkFavicons}>
           <MermaidDiagramContext.Provider value={MermaidDiagram}>
             <CodeCopyButtonContext.Provider value={CodeCopyButton}>
-              <OpenPageContext.Provider value={openPage}>{children}</OpenPageContext.Provider>
+              <ThreadDockHeightContext.Provider value={threadDockHeight}>
+                <OpenPageContext.Provider value={openPage}>{children}</OpenPageContext.Provider>
+              </ThreadDockHeightContext.Provider>
             </CodeCopyButtonContext.Provider>
           </MermaidDiagramContext.Provider>
         </LinkFaviconsContext.Provider>
@@ -285,6 +365,8 @@ function ChatContentProviders({
 export const unstable_settings = { anchor: "index" };
 
 function LayoutContent() {
+  const bottomControlsHeight = useSharedValue(0);
+  const threadDockHeight = useSharedValue(0);
   const call = useCallActive();
   const { t } = useLingui();
   const insets = useSafeAreaInsets();
@@ -300,9 +382,17 @@ function LayoutContent() {
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let active = true;
-    const unsubscribeSpace = subscribeSpaceSelection(() =>
-      invalidateWatchChat("space", selectedSpaceId() ?? ""),
+    const unsubscribeSwitch = subscribeConfirmedSpaceSwitch(() =>
+      invalidateHomeBotsForSpace(selectedSpaceId()),
     );
+    let previousSpace = selectedSpaceId();
+    const unsubscribeSpace = subscribeSpaceSelection(() => {
+      const space = selectedSpaceId();
+      // Recovery can drop an inaccessible space without committing a replacement.
+      if (previousSpace && !space) publishHomeBots(null);
+      previousSpace = space;
+      invalidateWatchChat("space", space ?? "");
+    });
     const unsubscribe = subscribeSessionGeneration(() => {
       invalidateWatchChat("sessionUnavailable");
       const generation = currentSessionGeneration();
@@ -318,6 +408,7 @@ function LayoutContent() {
       active = false;
       unsubscribe();
       unsubscribeSpace();
+      unsubscribeSwitch();
     };
   }, []);
   const callSession = useSyncExternalStore(
@@ -329,6 +420,8 @@ function LayoutContent() {
     return startIncomingCalls();
   }, [ready, callSession]);
   const pathname = usePathname();
+  const floatingCall =
+    Platform.OS === "ios" && (pathname === "/thread" || pathname === "/group-thread");
   const screen = analyticsScreen(pathname);
   const monitoringScreen = pathname === "/share" ? "share" : screen;
   useEffect(() => setMobileMonitoringScreen(monitoringScreen), [monitoringScreen]);
@@ -407,43 +500,63 @@ function LayoutContent() {
   useEffect(() => {
     markMobileStartupMounted();
     void loadHapticsPreference();
-    void Promise.all([
+    // Chat-only preferences update subscribers asynchronously and do not need to block the splash.
+    bestEffort(
+      "load mobile chat startup preferences",
       Promise.all([
-        trackMobileStartup("server", loadApiBase()),
-        trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
-          setAppearanceReady(true),
-        ),
         trackMobileStartup("streaming", loadResponseStreamingPreference()),
         trackMobileStartup("images", loadRemoteImagesPreference()),
         trackMobileStartup("enterToSend", loadComposerEnterToSendPreference()),
         trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
-        trackMobileStartup("inbox", loadInboxWidth()),
-      ]).catch(() => undefined),
-      trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
-    ])
+      ]),
+    );
+    void untilSessionReadable(
+      async () => (await snapshotSessionToken()).ok,
+      () => AppState.currentState,
+      subscribeAppState,
+    )
+      .then(() =>
+        Promise.all([
+          Promise.all([
+            trackMobileStartup("server", loadApiBase()),
+            trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
+              setAppearanceReady(true),
+            ),
+            trackMobileStartup("inbox", loadInboxWidth()),
+          ]).catch(() => undefined),
+          trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
+        ]),
+      )
       .then(() => {
         // The native poller stores the locale its notification copy uses, so the
         // restart waits for the language to load rather than saving the default.
         // Notification restoration must not keep the native splash visible.
+        const generation = currentSessionGeneration();
         void loadSessionToken()
-          .then((token) =>
-            resumeLiveNotifications(currentApiBase(), token, selectedSpaceId() ?? ""),
-          )
+          .then((token) => {
+            if (generation !== currentSessionGeneration()) return;
+            if (!token || sessionOnlyInMemory()) publishHomeBots(null);
+            if (token)
+              return resumeLiveNotifications(currentApiBase(), token, selectedSpaceId() ?? "");
+          })
           .catch(() => undefined);
       })
       .finally(() => setReady(true));
   }, []);
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: navigationTheme.colors.background }}>
       <KeyboardProvider>
         {ready ? (
-          <ChatContentProviders loadRemoteImages={loadRemoteImages}>
+          <ChatContentProviders
+            loadRemoteImages={loadRemoteImages}
+            threadDockHeight={threadDockHeight}
+          >
             <ThemeProvider value={navigationTheme}>
               <StatusBar style={resolved === "light" ? "dark" : "light"} />
-              <CallKeyboardContext.Provider value={call}>
-                <KeyboardAvoidingView enabled={call} behavior="padding" style={{ flex: 1 }}>
-                  <SplitFrame>
+              <SplitFrame>
+                <CallKeyboardContext.Provider value={call}>
+                  <CallKeyboardFrame call={call}>
                     <Stack
                       screenLayout={({ navigation, options, children }) => (
                         <AvatarScreenFocus navigation={navigation}>
@@ -518,6 +631,15 @@ function LayoutContent() {
                         }}
                       />
                       <Stack.Screen
+                        name="pair"
+                        options={{
+                          title: t`Pair with computer`,
+                          presentation: Platform.OS === "ios" ? "formSheet" : "card",
+                          sheetAllowedDetents: [0.6, 1],
+                          sheetGrabberVisible: true,
+                        }}
+                      />
+                      <Stack.Screen
                         name="invite"
                         options={{
                           headerShown: false,
@@ -541,6 +663,15 @@ function LayoutContent() {
                           title: t`New group chat`,
                           presentation: "modal",
                           gestureEnabled: true,
+                        }}
+                      />
+                      <Stack.Screen
+                        name="new-section"
+                        options={{
+                          title: t`New section`,
+                          presentation: "modal",
+                          gestureEnabled: true,
+                          headerBackVisible: false,
                         }}
                       />
                       <Stack.Screen
@@ -579,7 +710,8 @@ function LayoutContent() {
                       <Stack.Screen
                         name="page"
                         options={{
-                          headerShown: false,
+                          headerShown: Platform.OS === "ios",
+                          title: "",
                           // An iPad shows a page as a sheet over the chat; a phone shows it whole.
                           presentation:
                             Platform.OS === "ios" && Platform.isPad
@@ -657,7 +789,13 @@ function LayoutContent() {
                         name="routine-runs"
                         options={glassHeaderOptions(t`Run history`)}
                       />
-                      <Stack.Screen name="board" options={glassHeaderOptions(t`Board`)} />
+                      <Stack.Screen name="mail/index" options={glassHeaderOptions(t`Mail`)} />
+                      <Stack.Screen
+                        name="calendar/index"
+                        options={glassHeaderOptions(t`Calendar`)}
+                      />
+                      <Stack.Screen name="board" options={glassHeaderOptions(t`Tasks`)} />
+                      <Stack.Screen name="collections/index" options={glassHeaderOptions(t`CRM`)} />
                       <Stack.Screen name="computer" options={{ title: t`Computer` }} />
                       <Stack.Screen
                         name="image"
@@ -669,16 +807,25 @@ function LayoutContent() {
                         }}
                       />
                     </Stack>
-                  </SplitFrame>
-                  <ScrollView
-                    keyboardShouldPersistTaps="handled"
-                    style={{ flexGrow: 0, flexShrink: 1, maxHeight: "50%" }}
-                  >
-                    <CallCard />
-                    <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
-                  </ScrollView>
-                </KeyboardAvoidingView>
-              </CallKeyboardContext.Provider>
+                    <ScrollView
+                      keyboardShouldPersistTaps="handled"
+                      onLayout={({ nativeEvent }) => {
+                        bottomControlsHeight.value = nativeEvent.layout.height;
+                      }}
+                      style={{
+                        flexGrow: 0,
+                        flexShrink: 1,
+                        maxHeight: "50%",
+                        backgroundColor: navigationTheme.colors.background,
+                      }}
+                    >
+                      {!floatingCall ? <CallCard /> : null}
+                      <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
+                    </ScrollView>
+                  </CallKeyboardFrame>
+                </CallKeyboardContext.Provider>
+              </SplitFrame>
+              <BotDeletionProgress bottomControlsHeight={bottomControlsHeight} />
               <ComputerUpdateProgress />
               <MessageMenuHost />
               <MessageActionSheetHost />
@@ -697,7 +844,9 @@ export default function Layout() {
   return (
     <I18nProvider i18n={i18n}>
       <AppErrorBoundary>
-        <LayoutContent />
+        <QueryClientProvider client={queryClient}>
+          <LayoutContent />
+        </QueryClientProvider>
       </AppErrorBoundary>
     </I18nProvider>
   );
