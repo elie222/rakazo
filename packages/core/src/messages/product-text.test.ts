@@ -80,6 +80,11 @@ describe("productPhotos", () => {
   });
 });
 
+it("keeps hotel stays out of shopping carts and restock watches", () => {
+  const stay = { title: "Park Hotel", href: "https://stay.example.test/park", isHotel: true };
+  expect(productBuyTarget(stay)).toBeUndefined();
+  expect(productRestockCard({ ...stay, inStock: false }).watchUrl).toBeUndefined();
+});
 describe("productBuyTarget", () => {
   const item = { title: "Trail\nShoe", price: "€89", href: "https://shop.example.test/a?v=42" };
 

@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { productIllustration } from "@rakazo/chat-ui/product-art";
 import {
   markRemoteImageLoaded,
   RemoteImagesContext,
@@ -9,8 +10,8 @@ import {
 } from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
 import {
-  productBuyTarget,
   productLinkHref,
+  productListingTarget,
   productPhotos,
   productRestockCard,
   productStoreName,
@@ -113,6 +114,7 @@ export function ProductsBlockView({
             <ProductCard
               key={`${item.title}-${index}`}
               item={item}
+              index={index}
               loads={loads}
               onBuy={onBuy}
               onBuyFromCart={onBuyFromCart && (() => onBuyFromCart(index))}
@@ -191,6 +193,7 @@ function ArrowButton({
 
 function ProductCard({
   item,
+  index,
   loads,
   onBuy,
   onBuyFromCart,
@@ -199,6 +202,7 @@ function ProductCard({
   onCart,
   showsCart,
 }: {
+  index: number;
   item: ProductItem;
   loads: (src: string) => boolean;
   onBuy?: (item: ProductItem) => void;
@@ -211,7 +215,8 @@ function ProductCard({
   const { t } = useLingui();
   const { title } = item;
   const order = productLinkHref(item.orderHref);
-  const buy = productBuyTarget(item) ? onBuy : undefined;
+  const buy = productListingTarget(item) ? onBuy : undefined;
+  const booking = item.isHotel && Boolean(buy);
   const stock = productRestockCard(item);
   const badge = stock.outOfStockBadge ? t`Out of stock` : item.badge;
   const notify = stock.watchUrl ? onNotifyRestock : undefined;
@@ -235,14 +240,20 @@ function ProductCard({
   return (
     <li
       // The outline keeps white photos apart from a light page.
-      className="relative flex w-56 shrink-0 snap-start flex-col overflow-hidden rounded-2xl bg-card outline outline-border -outline-offset-1"
+      className={cn(
+        "relative flex shrink-0 snap-start flex-col overflow-hidden rounded-2xl bg-card outline outline-border -outline-offset-1",
+        item.isHotel ? "w-68 max-w-[85%]" : "w-56",
+      )}
     >
       <ProductLink href={productLinkHref(item.href)} className="flex flex-1 flex-col">
         {photos.length > 0 ? (
           <div
             ref={track}
             onScroll={onSwipe}
-            className="flex h-64 shrink-0 snap-x snap-mandatory overflow-x-auto bg-favicon-plate [scrollbar-width:none]"
+            className={cn(
+              "flex shrink-0 snap-x snap-mandatory overflow-x-auto bg-favicon-plate [scrollbar-width:none]",
+              item.isHotel ? "h-40" : "h-64",
+            )}
           >
             {photos.map((src) => (
               <img
@@ -255,19 +266,38 @@ function ProductCard({
                 referrerPolicy="no-referrer"
                 draggable={false}
                 onError={() => setFailed((failed) => new Set(failed).add(src))}
-                className="size-full shrink-0 snap-center object-contain p-5"
+                className={cn(
+                  "size-full shrink-0 snap-center",
+                  item.isHotel ? "object-cover" : "object-contain p-5",
+                )}
               />
             ))}
           </div>
+        ) : item.isHotel || !item.images.length ? (
+          <img
+            alt=""
+            src={productIllustration(item.isHotel, index)}
+            className={cn("w-full shrink-0 object-cover", item.isHotel ? "h-40" : "h-64")}
+          />
         ) : (
           <div className="grid h-64 shrink-0 place-items-center bg-muted">
             <StoreMark item={item} className="size-14 rounded-2xl text-heading2" />
           </div>
         )}
         <div className="flex flex-1 flex-col gap-1 p-4">
-          <span className="truncate text-heading3 font-semibold" dir="auto" title={item.title}>
-            {item.title}
-          </span>
+          <div className="flex items-baseline justify-between gap-2">
+            <span
+              className={cn(
+                "text-heading3 font-semibold",
+                item.isHotel ? "line-clamp-2 wrap-anywhere" : "truncate",
+              )}
+              dir="auto"
+              title={item.title}
+            >
+              {item.title}
+            </span>
+            {item.isHotel && <ProductMeta item={item} className="shrink-0 text-caption" />}
+          </div>
           {item.variant && (
             <span
               className="truncate text-body text-muted-foreground"
@@ -277,8 +307,8 @@ function ProductCard({
               {item.variant}
             </span>
           )}
-          <ProductMeta item={item} className="text-body" />
-          {item.price && (
+          {!item.isHotel && <ProductMeta item={item} className="text-body" />}
+          {!booking && item.price && (
             <span
               className="truncate text-heading3 text-muted-foreground"
               dir="auto"
@@ -287,7 +317,7 @@ function ProductCard({
               {item.price}
             </span>
           )}
-          {productStoreName(item) && (
+          {!item.isHotel && productStoreName(item) && (
             <span className="mt-auto flex min-w-0 items-center gap-2 pt-4 text-body text-muted-foreground">
               <StoreMark item={item} className="size-5 rounded-md text-caption" />
               <span className="truncate" dir="auto" title={productStoreName(item)}>
@@ -312,18 +342,24 @@ function ProductCard({
         </div>
       ) : (
         buy && (
-          <div className="flex flex-wrap gap-2 px-4 pb-4">
+          <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
+            {booking && item.price && (
+              <span className="min-w-0 flex-1 wrap-anywhere text-heading3 font-semibold" dir="auto">
+                {item.price}
+              </span>
+            )}
             <Button
               type="button"
-              variant="outline"
+              variant={item.isHotel ? "default" : "outline"}
+              className={item.isHotel ? "ms-auto rounded-full px-5" : undefined}
               size="sm"
-              aria-label={t`Buy ${title}`}
+              aria-label={item.isHotel ? t`Book ${title}` : t`Buy ${title}`}
               disabled={inCart && !onBuyFromCart}
               onClick={() => (inCart ? onBuyFromCart?.() : buy(item))}
             >
-              {t`Buy`}
+              {item.isHotel ? t`Book` : t`Buy`}
             </Button>
-            {showsCart && (
+            {showsCart && !item.isHotel && (
               <Button
                 type="button"
                 variant="secondary"
@@ -367,7 +403,10 @@ function ProductCard({
       {photos.length > 1 && (
         <div
           data-theme="dark"
-          className="absolute inset-x-0 top-56 mx-auto flex w-fit items-center gap-1.5 rounded-full bg-card/80 px-2.5 py-2 backdrop-blur-sm"
+          className={cn(
+            "absolute inset-x-0 mx-auto flex w-fit items-center gap-1.5 rounded-full bg-card/80 px-2.5 py-2 backdrop-blur-sm",
+            item.isHotel ? "top-32" : "top-56",
+          )}
         >
           {photos.map((src, index) => (
             <button

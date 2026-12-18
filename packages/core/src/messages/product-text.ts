@@ -63,8 +63,11 @@ export const productPhotos = (item: Pick<ProductItem, "images">) =>
  * The one-line listing details and exact link for a purchase draft, or nothing for an ordered,
  * sold-out or unlinked item.
  */
-export function productBuyTarget(
-  item: Pick<ProductItem, "title" | "variant" | "price" | "href" | "orderHref" | "inStock">,
+export function productListingTarget(
+  item: Pick<
+    ProductItem,
+    "title" | "variant" | "price" | "href" | "orderHref" | "inStock" | "isHotel"
+  >,
 ) {
   const url = productLinkHref(item.href);
   const title = flatProductText(item.title);
@@ -76,6 +79,11 @@ export function productBuyTarget(
     price: flatProductText(item.price),
     url: new URL(url).href,
   };
+}
+
+/** Hotels continue in chat individually and cannot enter a shopping cart. */
+export function productBuyTarget(item: Parameters<typeof productListingTarget>[0]) {
+  return item.isHotel ? undefined : productListingTarget(item);
 }
 
 /** The longest address a watch takes; see RoutineWatch.url. */
@@ -98,8 +106,10 @@ export function restockWatchUrl(href: string | undefined): string | undefined {
  * How a card shows an item's stock: sold out, whether to add an out-of-stock badge (only when the
  * bot gave none), and the address a restock watch would check.
  */
-export function productRestockCard(item: Pick<ProductItem, "inStock" | "badge" | "href">) {
-  const soldOut = item.inStock === false;
+export function productRestockCard(
+  item: Pick<ProductItem, "inStock" | "badge" | "href" | "isHotel">,
+) {
+  const soldOut = !item.isHotel && item.inStock === false;
   return {
     soldOut,
     outOfStockBadge: soldOut && !item.badge,
