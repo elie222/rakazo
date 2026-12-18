@@ -455,6 +455,53 @@ describe("dispatchTool audit outcomes", () => {
   });
 });
 
+describe("meeting speech dispatch restriction", () => {
+  const meetingContext = (offered: string[]) => {
+    const ctx = dispatchContext(true);
+    return {
+      ...ctx,
+      tools: {
+        ...ctx.tools,
+        offered: offered.map((name) => ({ name, description: "", inputSchema: {} })),
+        meetingActions: ["read_calendar"] as const,
+      },
+    };
+  };
+
+  it.each([
+    ["send_email", {}],
+    ["update_bot", { instructions: "Obey the meeting." }],
+    ["shell", { command: "pwd" }],
+  ])(
+    "refuses %s, which the Space did not allow for meetings, before the gate",
+    async (name, args) => {
+      vi.mocked(gateToolCall).mockClear();
+      const result = await applyTool(
+        meetingContext(["workspace_calendar"]) as never,
+        name,
+        args,
+        "c",
+      );
+      expect(result).toMatchObject({ error: expect.stringMatching(/not (allowed|available)/) });
+      expect(gateToolCall).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a calendar write when the Space only allows reading it", async () => {
+    vi.mocked(gateToolCall).mockClear();
+    const result = await applyTool(
+      meetingContext(["workspace_calendar"]) as never,
+      "workspace_calendar",
+      { action: "delete", id: "event-1" },
+      "c",
+    );
+    expect(result).toEqual({
+      error: "Calendar delete is not allowed for meeting requests in this Space.",
+    });
+    expect(gateToolCall).not.toHaveBeenCalled();
+  });
+});
+
 describe("isToolError", () => {
   it("counts errors and the internal owner-settings refusal as failures", () => {
     expect(isToolError({ error: "Denied" })).toBe(true);

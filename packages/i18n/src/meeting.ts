@@ -1,8 +1,9 @@
 import { i18n } from "@lingui/core";
-import type { Bot, MeetingPlatform, MeetingStatus } from "@rakazo/contracts";
+import type { Bot, MeetingAction, MeetingPlatform, MeetingStatus } from "@rakazo/contracts";
 import type { MeetingCalendarAction } from "@rakazo/core";
 import { meetingPlatformNames } from "@rakazo/core";
 import {
+  meetingActionMessages,
   meetingCalendarActionMessages,
   meetingCalendarStatusMessage,
   meetingStatusMessages,
@@ -47,6 +48,10 @@ export function meetingSetup(reason: "provider" | "space" | "calendar" | undefin
 
 export function meetingPlatformLabel(platform: MeetingPlatform): string {
   return meetingPlatformNames[platform];
+}
+
+export function meetingActionLabel(action: MeetingAction): string {
+  return i18n._(meetingActionMessages[action]);
 }
 
 export function meetingStatusLabel(status: MeetingStatus): string {

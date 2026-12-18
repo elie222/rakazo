@@ -89,6 +89,7 @@ describe("CreateBotDialog", () => {
       model: null,
       membersCreateBots: false,
       allowedTools: null,
+      meetingActions: [],
       canEdit: false,
     });
     await render(async () => undefined, "organic", twoSpaces, "space-b");
