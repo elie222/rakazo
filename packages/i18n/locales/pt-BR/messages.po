@@ -4373,6 +4373,10 @@ msgstr "Computador"
 msgid "Computer access"
 msgstr "Acesso ao computador"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "Ações do computador"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4418,6 +4422,10 @@ msgstr "O computador está parado"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "Teclado do computador"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "O computador foi reiniciado, mas a tela não pôde ser atualizada. Reconecte para tentar novamente."
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5199,8 +5207,6 @@ msgid "Could not connect this voice provider"
 msgstr "Não foi possível conectar este provedor de voz"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "Não foi possível conectar à tela do computador"
 
@@ -6105,6 +6111,10 @@ msgstr "Não foi possível reordenar os bots"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Could not reset password"
 msgstr "Não foi possível redefinir a senha"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "Não foi possível reiniciar o computador"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
@@ -8787,6 +8797,18 @@ msgstr "Segue o bot"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "Segue o modelo principal"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "Forçar reinicialização"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "Forçar reinicialização do computador"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "Forçar reinicialização do computador?"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -14425,6 +14447,14 @@ msgstr "Reiniciar servidor"
 msgid "Restart to update"
 msgstr "Reiniciar para atualizar"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "Reiniciar interrompe o trabalho e descarta as alterações não salvas. Se o computador não existir mais, só será possível restaurar o último espaço de trabalho salvo."
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "Reiniciando…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14457,7 +14487,7 @@ msgstr "Restaurar grupos ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "Restaurar último salvamento"
@@ -15110,6 +15140,7 @@ msgid "Scopes (optional)"
 msgstr "Escopos (opcional)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "Tela não conectada"
 

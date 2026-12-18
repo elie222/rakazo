@@ -4373,6 +4373,10 @@ msgstr "कंप्यूटर"
 msgid "Computer access"
 msgstr "कंप्यूटर एक्सेस"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "कंप्यूटर क्रियाएँ"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4418,6 +4422,10 @@ msgstr "कंप्यूटर रुका हुआ है"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "कंप्यूटर कीबोर्ड"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "कंप्यूटर रीस्टart हो गया, लेकिन स्क्रीन रीफ़्रेश नहीं हो सकी। दोबारा कोशिश करने के लिए फिर से कनेक्ट करें।"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5199,8 +5207,6 @@ msgid "Could not connect this voice provider"
 msgstr "यह आवाज़ प्रोवाइडर कनेक्ट नहीं हो सका"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "कंप्यूटर स्क्रीन से कनेक्ट नहीं हो सका"
 
@@ -6105,6 +6111,10 @@ msgstr "बॉट्स का क्रम नहीं बदला जा स
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Could not reset password"
 msgstr "पासवर्ड रीसेट नहीं किया जा सका"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "कंप्यूटर रीस्टार्ट नहीं हो सका"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
@@ -8787,6 +8797,18 @@ msgstr "बॉट का अनुसरण करता है"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "मुख्य मॉडल का अनुसरण करता है"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "ज़बरदस्ती रीस्टार्ट करें"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "कंप्यूटर को ज़बरदस्ती रीस्टार्ट करें"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "कंप्यूटर को ज़बरदस्ती रीस्टार्ट करें?"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -14425,6 +14447,14 @@ msgstr "सर्वर रीस्टार्ट करें"
 msgid "Restart to update"
 msgstr "अपडेट के लिए रीस्टार्ट करें"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "रीस्टार्ट करने से काम बाधित होता है और बिना सहेजे बदलाव खो जाते हैं। अगर कंप्यूटर उपलब्ध नहीं है, तो केवल आखिरी बार सहेजा गया वर्कस्पेस ही रिस्टोर किया जा सकता है।"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "रीस्टार्ट हो रहा है…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14457,7 +14487,7 @@ msgstr "समूह पुनर्स्थापित करें ({pickedG
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "आखिरी सेव बहाल करें"
@@ -15110,6 +15140,7 @@ msgid "Scopes (optional)"
 msgstr "स्कोप (वैकल्पिक)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "स्क्रीन कनेक्ट नहीं है"
 
