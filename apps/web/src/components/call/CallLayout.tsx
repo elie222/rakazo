@@ -5,7 +5,7 @@ import { useCallVoice } from "../../lib/calls/device-voice";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { CallCard, CallReturnBar } from "./CallCard";
-import { IncomingCall } from "./IncomingCall";
+import { LazyIncomingCall } from "./LazyIncomingCall";
 import { useIncomingCalls } from "./use-incoming-calls";
 
 /**
@@ -31,7 +31,7 @@ export function CallLayout() {
         <Outlet />
       </div>
       <CallCard onSettings={() => navigate("/app?settings=voice")} />
-      <IncomingCall
+      <LazyIncomingCall
         {...voice}
         bots={calls}
         transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}

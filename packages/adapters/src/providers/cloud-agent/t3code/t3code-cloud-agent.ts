@@ -11,6 +11,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import { z } from "zod";
+import { CloudAgentPermissionDenied } from "../../../cloud-agents/cloud-agent-factory.js";
 import type { RemoteMcpOptions } from "../../../mcp/remote-mcp.js";
 import { callRemoteMcpTool } from "../../../mcp/remote-mcp.js";
 import { CLOUD_AGENT_OPEN_PR } from "../../../runs/wakeups/wakes.prompt.js";
@@ -93,6 +94,7 @@ export interface T3CodeCloudAgentOptions
   endpoint: string;
   /** The connection's access token; none once it needs a reconnect. */
   token: string | undefined;
+  authorizeTool?: (tool: string) => Promise<void>;
   /** T3 Code refused the token. Resolves only if a new one replaced it. */
   onTokenRejected?: () => Promise<unknown>;
 }
@@ -106,6 +108,7 @@ export class T3CodeCloudAgentProvider implements CloudAgentProvider {
     this.token = options.token?.trim() || undefined;
     this.transport = {
       endpoint: options.endpoint.trim(),
+      authorizeTool: options.authorizeTool,
       headers: { Authorization: `Bearer ${this.token}` },
       fetch: options.fetch,
       resolveHostname: options.resolveHostname,
@@ -197,7 +200,11 @@ export class T3CodeCloudAgentProvider implements CloudAgentProvider {
     const signal = request.signal ?? context.signal;
     // Read first: no fallible call after the send, and a failed read means nothing was sent.
     const thread = await this.read(id, signal).catch((error) => {
-      if (error instanceof CloudAgentRequestRejected || error instanceof CloudAgentRetryLater)
+      if (
+        error instanceof CloudAgentPermissionDenied ||
+        error instanceof CloudAgentRequestRejected ||
+        error instanceof CloudAgentRetryLater
+      )
         throw error;
       throw new CloudAgentRetryLater("unavailable");
     });
@@ -345,11 +352,18 @@ export class T3CodeCloudAgentProvider implements CloudAgentProvider {
   ) {
     // Without a token nothing can reach T3 Code until the user reconnects it.
     if (!this.token) throw new CloudAgentRequestRejected("expired");
+    await this.options.authorizeTool?.(tool);
     let envelope: unknown;
     try {
       envelope = await callRemoteMcpTool({ ...this.transport, signal }, tool, args);
     } catch (error) {
       if (signal.aborted) throw signal.reason;
+      if (
+        error instanceof CloudAgentPermissionDenied ||
+        error instanceof CloudAgentRequestRejected ||
+        error instanceof CloudAgentRetryLater
+      )
+        throw error;
       // Transport errors carry response bodies; none of them leave this adapter.
       if (error instanceof StreamableHTTPError && error.code === 401) {
         // An expired or revoked token: T3 Code issues no refresh token, so the connection

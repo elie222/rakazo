@@ -110,7 +110,137 @@ describe("run media sources", () => {
   it("rebuilds a saved job's provider from its connection, and none once it is gone", async () => {
     const source = { kind: "connection" as const, connectionId: "connection", model: "m" };
     const live = deps({ id: "connection", provider: "openai" });
-    expect((await mediaVideoProviderForSource(live, "owner", source))?.id).toBe("openai");
-    expect(await mediaVideoProviderForSource(deps(null), "owner", source)).toBeUndefined();
+    expect((await mediaVideoProviderForSource(live, scope, source))?.id).toBe("openai");
+    expect(await mediaVideoProviderForSource(deps(null), scope, source)).toBeUndefined();
+  });
+
+  it("uses the main ChatGPT subscription model for images when no dedicated image model is set or after removal", async () => {
+    const codexDeps = deps(
+      [
+        { id: "openrouter", provider: "openrouter" },
+        { id: "codex", provider: "openai-codex" },
+      ],
+      [
+        { role: "main", credentialId: "codex", modelId: "gpt-6.3-astra" },
+        { role: "image", credentialId: "", modelId: "none" },
+      ],
+    );
+    (codexDeps.prisma.userModelRoleChoice.findMany as ReturnType<typeof vi.fn>).mockImplementation(
+      async ({ where }: { where: { role: string } }) => {
+        if (where.role === "main")
+          return [
+            {
+              role: "main",
+              position: 0,
+              provider: "openai-codex",
+              credentialId: "codex",
+              modelId: "gpt-6.3-astra",
+              thinkingLevel: null,
+              creditOfferingId: null,
+            },
+          ];
+        if (where.role === "image")
+          return [
+            {
+              role: "image",
+              position: 0,
+              provider: "none",
+              credentialId: null,
+              modelId: "none",
+              thinkingLevel: null,
+              creditOfferingId: null,
+            },
+          ];
+        return [];
+      },
+    );
+    codexDeps.secretStore.load = async () =>
+      serializeModelSecret({
+        kind: "oauth",
+        credential: {
+          type: "oauth",
+          access: "access-token",
+          refresh: "refresh-token",
+          expires: Date.now() + 60 * 60 * 1000,
+          accountId: "acct-1",
+        },
+      });
+    const sources = await resolveRunMediaSources(codexDeps, scope);
+    expect(await settle(sources.image)).toEqual({
+      record: { kind: "connection", connectionId: "codex", model: "gpt-6.3-astra" },
+      provider: "openai-codex",
+    });
+  });
+
+  it("turns off image generation when explicitly removed, even after disconnecting the last connection", async () => {
+    for (const connections of [[{ id: "openrouter", provider: "openrouter" }], null]) {
+      const removed = deps(connections);
+      (removed.prisma.userModelRoleChoice.findMany as ReturnType<typeof vi.fn>).mockImplementation(
+        async ({ where }: { where: { role: string } }) =>
+          where.role === "image"
+            ? [
+                {
+                  role: "image",
+                  position: 0,
+                  provider: "none",
+                  credentialId: null,
+                  modelId: "none",
+                  thinkingLevel: null,
+                  creditOfferingId: null,
+                },
+              ]
+            : [],
+      );
+      const sources = await resolveRunMediaSources(removed, scope);
+      expect(sources.image).toBeUndefined();
+    }
+  });
+
+  it("does not fall back to a personal ChatGPT subscription when an organization model is selected", async () => {
+    const base = deps([{ id: "codex", provider: "openai-codex" }]);
+    const orgDeps: MediaSourceDeps = {
+      ...base,
+      prisma: {
+        ...base.prisma,
+        spaceMember: {
+          findUnique: vi.fn().mockResolvedValue({
+            organizationModelConnectionId: "org-conn",
+            organizationModelProvider: "anthropic",
+            organizationModelId: "claude-sonnet-5-5",
+          }),
+        } as unknown as NonNullable<MediaSourceDeps["prisma"]["spaceMember"]>,
+      },
+    };
+    (orgDeps.prisma.userModelRoleChoice.findMany as ReturnType<typeof vi.fn>).mockImplementation(
+      async ({ where }: { where: { role: string } }) => {
+        if (where.role === "main")
+          return [
+            {
+              role: "main",
+              position: 0,
+              provider: "openai-codex",
+              credentialId: "codex",
+              modelId: "gpt-6.3-astra",
+              thinkingLevel: null,
+              creditOfferingId: null,
+            },
+          ];
+        if (where.role === "image")
+          return [
+            {
+              role: "image",
+              position: 0,
+              provider: "none",
+              credentialId: null,
+              modelId: "none",
+              thinkingLevel: null,
+              creditOfferingId: null,
+            },
+          ];
+        return [];
+      },
+    );
+    const sources = await resolveRunMediaSources(orgDeps, scope);
+    expect(sources.image).toBeUndefined();
   });
 });

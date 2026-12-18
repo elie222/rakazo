@@ -89,8 +89,9 @@ describe("Novita SDK translation", () => {
         sandbox: { getInfo },
       } as unknown as NovitaApi;
     });
-    await expect(sdk.isRunning("box-1")).rejects.toThrow("sdk load failed");
-    await expect(sdk.isRunning("box-1")).resolves.toBe(true);
+    const options = { apiKey: "fake-key", signal: new AbortController().signal };
+    await expect(sdk.isRunning!("box-1", options)).rejects.toThrow("sdk load failed");
+    await expect(sdk.isRunning!("box-1", options)).resolves.toBe(true);
     expect(attempts).toBe(2);
   });
 

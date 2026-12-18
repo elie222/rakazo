@@ -44,7 +44,6 @@ import { native, useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
-import type { RoutineWebTrigger } from "../lib/routines/routine";
 import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
@@ -395,6 +394,9 @@ function RoutineEditor({
   const source = base ?? template;
   const kept = draftWebTriggers(source, draft);
   const webTriggers = routineWebTriggers(kept);
+  const sources = useScreenQuery(rpcQuery("bots/list"), {
+    enabled: Boolean(kept.spaceEvents?.length),
+  }).data;
   const draftCrons = draft.schedules.map(cronFromPreset);
   const repeats =
     !locked &&
@@ -482,7 +484,9 @@ function RoutineEditor({
   // A newly added email trigger needs the bot's address first; the server refuses it without one.
   const awaitingAddress =
     Boolean(draft.emailSenders) && !base?.emailSenders && !email.address?.address;
-  const canSave = dirty && !saving && !awaitingAddress;
+  const hasTrigger =
+    locked || draftCrons.length > 0 || Boolean(draft.emailSenders) || webTriggers.length > 0;
+  const canSave = dirty && !saving && !awaitingAddress && hasTrigger;
   const addChoices = [
     // A change trigger checks on its own interval, so it never shares a schedule.
     ...(kept.watch ? [] : [{ key: "schedule", label: t`On a schedule` }]),
@@ -497,12 +501,14 @@ function RoutineEditor({
       : []),
     ...(kept.webhookEnabled ? [] : [{ key: "webhook", label: t`Webhook` }]),
   ];
-  function removeWebTrigger(trigger: { key: RoutineWebTrigger; label: string }) {
+  function removeWebTrigger(trigger: (typeof webTriggers)[number]) {
     const remove = () =>
       update(
         trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
           ? { [trigger.key]: false }
-          : { [trigger.key]: null },
+          : trigger.key === "spaceEvents"
+            ? { spaceEvents: kept.spaceEvents?.filter((event) => event !== trigger.event) }
+            : { [trigger.key]: null },
       );
     // The server drops a chat filter with its chat app, so say so before the trigger widens.
     if (trigger.key !== "messageProvider" || !source?.eventFilters.chat) return remove();
@@ -626,28 +632,44 @@ function RoutineEditor({
               ))}
           {webTriggers.length ? (
             <SettingsGroup>
-              {webTriggers.map((trigger) => (
-                <MenuPickerMenu
-                  key={trigger.key}
-                  label={trigger.label}
-                  value=""
-                  choices={[
-                    {
-                      key: "remove",
-                      label: t`Remove ${ph({ name: trigger.label })}`,
-                      destructive: true,
-                    },
-                  ]}
-                  onChange={() => removeWebTrigger(trigger)}
-                >
-                  <SettingsRow
-                    title={trigger.label}
-                    accessible
-                    accessibilityRole="button"
-                    accessibilityLabel={trigger.label}
-                  />
-                </MenuPickerMenu>
-              ))}
+              {webTriggers.map((trigger) => {
+                const event = trigger.key === "spaceEvents" ? trigger.event : undefined;
+                const detail = event
+                  ? [
+                      sources?.find((bot) => bot.id === event.botId)?.name,
+                      event.topic,
+                      ...Object.entries(event.where ?? {}).map(
+                        ([field, values]) => `${field} = ${values.join(", ")}`,
+                      ),
+                    ]
+                      .filter(Boolean)
+                      .join(" ")
+                  : undefined;
+                const label = detail ? `${trigger.label} ${detail}` : trigger.label;
+                return (
+                  <MenuPickerMenu
+                    key={event ? `${event.botId} ${event.topic}` : trigger.key}
+                    label={label}
+                    value=""
+                    choices={[
+                      {
+                        key: "remove",
+                        label: t`Remove ${ph({ name: label })}`,
+                        destructive: true,
+                      },
+                    ]}
+                    onChange={() => removeWebTrigger(trigger)}
+                  >
+                    <SettingsRow
+                      title={trigger.label}
+                      detail={detail}
+                      accessible
+                      accessibilityRole="button"
+                      accessibilityLabel={label}
+                    />
+                  </MenuPickerMenu>
+                );
+              })}
             </SettingsGroup>
           ) : null}
           {repeats ? (

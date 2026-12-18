@@ -6,6 +6,7 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { devSandboxTemplateDeleteJob } from "@rakazo/adapter-kit";
 import type { MeetingCalendarService, MemoryProviderResolver } from "@rakazo/adapters";
 import {
   destroyBot,
@@ -59,7 +60,7 @@ export type SpaceDeletionDeps = {
     Parameters<typeof afterSpaceDeparture>[0]["meetings"];
   meetingCalendar?: Pick<
     MeetingCalendarService,
-    "disconnectSpace" | "disconnectOwner" | "disconnectUser"
+    "disconnectSpace" | "disconnectOwner" | "disconnectUser" | "prepareCalendarCleanup"
   >;
   /** Removes deleted page links' tokens from a remote secret store. */
   secrets?: Pick<SecretStore, "delete">;
@@ -225,6 +226,9 @@ export async function deleteSpaceWithContent(
     const cleanup = await Promise.allSettled([
       ...deleted.artifactKeys.map((storageKey) => deps.artifacts.remove(storageKey, context())),
       ...deleted.homeKeys.map((homeKey) => removeAgentHome(deps.home, homeKey, deps.dataDir)),
+      ...(deleted.devSandboxTemplates ?? []).map((template) =>
+        deps.jobs.enqueue(devSandboxTemplateDeleteJob(template)),
+      ),
     ]);
     for (const result of cleanup) {
       if (result.status === "rejected") getLogger().error("space file cleanup", result.reason);

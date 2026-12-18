@@ -11,7 +11,7 @@ import {
   SecretAskPurpose,
   SecretHttpRequest,
 } from "@rakazo/contracts";
-import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+import { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
 import { z } from "zod";
 import {
   SUGGEST_TEAM_LEARNING_CONTENT_DESCRIPTION,
@@ -148,7 +148,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask the user one short multiple-choice question with tappable options, then wait for their selection. Use this instead of listing two to four choices in text; they can still type their own. Put the content the user is deciding about, such as a draft email, in `detail`.",
+      "Ask the user one short multiple-choice question with tappable options; they can still type their own. Put context in `detail`. Never use this to preview or confirm an email, message, or other tool call — call that tool directly so its review card handles approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -212,7 +212,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "secret_request",
     description:
-      "Make an authenticated HTTPS request using a saved credential name. The backend injects authentication only at its saved origin. Redirects are rejected; response echoes of the credential are redacted. Use normal request URLs and bodies without secret placeholders. A paged response returns its Link header as links (request links.next to read on) and paging headers such as x-next-page or x-total-count in headers; when an API pages by headers, build the next page's URL by that API's rules. A missing links.next alone does not mean the list is complete.",
+      "Make an authenticated HTTPS request using a saved credential name. The backend injects authentication only at its saved origin. Redirects are rejected; response echoes of the credential are redacted. Use normal request URLs and bodies without secret placeholders. A paged response returns its Link header as links (request links.next to read on) and paging headers such as x-next-page or x-total-count in headers; when an API pages by headers, build the next page's URL by that API's rules. A missing links.next alone does not mean the list is complete. A response longer than maxChars comes back in parts: body is then that part of the response text; repeat the request with offset set to nextOffset to read on. Each part sends the request again, so the response can change between parts, and only GET can read on. To keep or edit the whole body, set saveTo to a file path on your computer: the redacted body is written there and not returned.",
     inputSchema: z.toJSONSchema(SecretHttpRequest, { io: "input" }),
   },
   {
@@ -270,7 +270,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "save_page",
     description:
-      'Save a page the user opens from the chat: a dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all) or full source; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
+      'Save a page the user opens from the chat: a Home Screen widget, dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all) or full source; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
     inputSchema: {
       type: "object",
       properties: {
@@ -369,7 +369,9 @@ export const conversationTools: ConnectorTool[] = [
     name: "remember",
     // Read lazily: the limit comes from process.env, which may be filled after import.
     get description() {
-      return `Edit your memory; replace needs old_text and the new content. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${botMemoryMaxBytes() / 1024} KB limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
+      const { limit, unit } = botMemoryBudget();
+      const allowance = unit === "byte" ? `${limit / 1024} KB` : `${limit}-character`;
+      return `Save lasting facts before replying, including those given only to complete a task. Write one short fact per entry. To replace, supply old_text and new content. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Skip pending work, promises and one-time details. Keep lasting results such as where work was saved. Operations apply all or none, and the ${allowance} limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
     },
     inputSchema: z.toJSONSchema(RememberInputSchema, { io: "input" }),
   },

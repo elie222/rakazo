@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
 import { isIPv4 } from "node:net";
 import path from "node:path";
+import { shellQuote } from "../primitives/shell-quote.js";
+
+export { shellQuote } from "../primitives/shell-quote.js";
+
+export { optionalBrowserCache } from "./browser-launch.js";
+
+import { assignedBrowserProfiles, browserExecLines } from "./browser-launch.js";
 import { browserReadyCommand } from "./browser-ready.js";
+import { controlX11vncLines } from "./control-x11vnc.js";
 import { TERMINAL_SERVER_PROGRAM } from "./terminal-server.js";
 // Each live Chrome needs a private debugger port. This is the TCP address-space
 // boundary, not a product limit on bots or saved browser profiles.
@@ -104,9 +112,6 @@ function quoteLayout(value: string) {
     .split(/(\$\{desktop_[a-z_]+\})/)
     .map((part) => (/^\$\{desktop_[a-z_]+\}$/.test(part) ? `"${part}"` : shellQuote(part)))
     .join("");
-}
-export function shellQuote(value: string) {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
 function browserKeyForScreen(screenId: string) {
@@ -449,7 +454,6 @@ function browserLauncherCommand(
       ? // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
         ['desktop_display="${0##*-}"', "desktop_debug=$((9221 + desktop_display))"]
       : []),
-    "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
     `export DISPLAY=${layout.display} HOME=${shellQuote(env.homeDir)}`,
     'if [[ ! -v RAKAZO_BROWSER_PROXY_PAC_URL || -z "$RAKAZO_BROWSER_PROXY_PAC_URL" ]]; then',
     `  if [ -f ${shellQuote(browserEgressPath(screenId))} ]; then`,
@@ -460,9 +464,7 @@ function browserLauncherCommand(
     // The boot portal draws on displayStart; other screens use their own portal bus
     // and must not fall back to the image's boot bus.
     ...browserSessionBusLines(index, env),
-    // The image preloads libnss_wrapper so arbitrary UIDs resolve. Chromium's
-    // process stays up with these flags while that library is loaded, and the
-    // debugging port never opens. Drop only that entry for this exec.
+    // Chromium's debugger cannot start with libnss_wrapper preloaded. Keep other entries.
     // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
     'if [ -n "${LD_PRELOAD:-}" ]; then',
     '  _kept=""',
@@ -482,13 +484,7 @@ function browserLauncherCommand(
     '  if [ -n "$_kept" ]; then export LD_PRELOAD="$_kept"; else unset LD_PRELOAD; fi',
     "  unset _kept _rest _entry",
     "fi",
-    // rakazo-browser owns the full Chromium flag set (and derives the debugger port from DISPLAY);
-    // passing those flags here too duplicates every flag in Chromium's argv.
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
-    'case "${browser##*/}" in',
-    `  rakazo-browser) exec "$browser" --user-data-dir=${profile} "$@" ;;`,
-    `  *) exec "$browser" --test-type --no-sandbox --disable-dev-shm-usage --disable-gpu --enable-unsafe-swiftshader --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=${layout.debugPort} --user-data-dir=${profile} "$@" ;;`,
-    "esac",
+    ...browserExecLines(profile, layout.debugPort),
   ].join("\n");
 }
 
@@ -550,10 +546,7 @@ export function browserCloseProgram() {
 
 /** Exit status of a browser stop that found a browser open on the profile again. */
 export const BROWSER_STILL_RUNNING_EXIT = 76;
-/**
- * The screen did not come up this time: its display, browser, or viewer did not start, or the
- * computer lacks the viewer tools until it is prepared. Asking again later can succeed.
- */
+/** The display, browser or viewer is not ready. Asking again later can succeed. */
 export const SCREEN_NOT_READY_EXIT = 77;
 
 export function stopBrowserCommand(screenId: string, env = DEFAULT_DESKTOP_ENV) {
@@ -581,7 +574,7 @@ export function stopBrowserProfileCommand(profile: string, pidFile: string) {
   ].join("\n");
 }
 
-function stopProfileDirectoriesCommand(profileList: string) {
+function stopProfileDirectoriesCommand(profileList?: string) {
   const placeholder = "RAKAZO_INTERNAL_PROFILE";
   const stop = stopBrowserProfileCommand(placeholder, '"$pid_file"')
     .replaceAll(shellQuote(`--user-data-dir=${placeholder}`), '"--user-data-dir=$profile"')
@@ -591,7 +584,7 @@ function stopProfileDirectoriesCommand(profileList: string) {
     "failed=0",
     "running=0",
     "mkdir -p /tmp/rakazo",
-    `for profile in ${profileList}; do`,
+    ...(profileList ? [`for profile in ${profileList}; do`] : assignedBrowserProfiles),
     '  [ -d "$profile" ] || continue',
     '  case "$profile" in',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
@@ -611,11 +604,8 @@ export function stopAllDesktopBrowsersCommand(env = DEFAULT_DESKTOP_ENV) {
   return stopProfileDirectoriesCommand(`${shellQuote(env.browserProfilesDir)}/chromium-bot-*`);
 }
 
-/**
- * Close every durable Chromium profile before Docker stops the container.
- * Screen assignments live only in the supervisor process, and PID 1 exits as soon as Xvfb
- * dies, so a stop that skips Browser.close SIGKILLs Chrome before cookie databases flush.
- */
+export const stopAssignedBrowsersCommand = () => stopProfileDirectoriesCommand();
+// Close all durable profiles before Docker stops Xvfb so Chromium can flush cookies.
 export function quiesceBrowserProfilesCommand(env = DEFAULT_DESKTOP_ENV) {
   const root = shellQuote(env.browserProfilesDir);
   return stopProfileDirectoriesCommand(
@@ -893,7 +883,13 @@ function renderEnsureScreenCommand(
     `  nohup ${browserLauncherPath(layout.displayNumber)} 8>&- 9>&- </dev/null >${log}-browser.log 2>&1 & launched=$!`,
     `  printf %s "$launched" >${pidFile}`,
     "}",
-    ...browserReadyCommand(layout.debugPort, pidFile, `${log}-browser.log`, SCREEN_NOT_READY_EXIT),
+    ...browserReadyCommand(
+      layout.debugPort,
+      pidFile,
+      `${log}-browser.log`,
+      SCREEN_NOT_READY_EXIT,
+      shellQuote(profile),
+    ),
     ...setupView,
     `for i in $(seq 1 50); do (echo >/dev/tcp/${gatewayProbeHost(layout.bindHost)}/${layout.viewPort}) >/dev/null 2>&1 && exit 0; sleep 0.1; done`,
     "echo 'screen view port did not open' >&2",
@@ -933,8 +929,7 @@ export function interactiveScreenCommand(
     `if ! { [ -f ${tokenFile} ] && [ "$(cat ${tokenFile})" = ${shellQuote(controlToken)} ] && [ -S ${socket} ] && pgrep -f ${process} >/dev/null; }; then`,
     stopProcesses,
     `mkdir -p ${TARGETS} /tmp/rakazo/sockets`,
-    // A person is typing here: shorter polling and batching show input sooner.
-    `nohup x11vnc -display ${layout.display} -forever -shared -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 -wait 5 -defer 5 8>&- 9>&- </dev/null >/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 2>&1 &`,
+    ...controlX11vncLines(layout, socket),
     `for i in $(seq 1 50); do [ -S ${socket} ] && pgrep -f ${process} >/dev/null && break; sleep 0.1; done`,
     `[ -S ${socket} ] && pgrep -f ${process} >/dev/null || exit 1`,
     `printf %s ${shellQuote(controlToken)} >${tokenFile}`,

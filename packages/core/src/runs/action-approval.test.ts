@@ -564,6 +564,11 @@ describe("planActionGate", () => {
     expect(gate("never", { mandatory: true, steerable: true })).toBe("deny");
   });
 
+  it("asks in Never ask for a call that speaks as the owner, and still refuses a block", () => {
+    expect(gate("never", { mandatory: true, everyMode: true, steerable: false })).toBe("ask");
+    expect(gate("never", { mandatory: true, everyMode: true, resolved: blocked })).toBe("deny");
+  });
+
   it("only lets the approval model check a read outside content may have chosen", () => {
     const read = { consequential: false, reviewOnly: true };
     expect(gate("auto", read)).toBe("judge");
@@ -1151,6 +1156,7 @@ describe("ownComputerActionNeedsReview", () => {
 
   it.each([
     ["shell", { command: "ls" }],
+    ["sandbox", { action: "exec", sandbox_id: "sb-1", command: "ls" }],
     [
       "browser_act",
       {

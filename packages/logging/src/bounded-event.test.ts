@@ -125,4 +125,20 @@ describe("boundLogEvent", () => {
   ])("keeps the $flag flag when a binding has the same name", ({ flag, reason }) => {
     expect(boundLogEvent(event({ [flag]: false, ...reason }))[flag]).toBe(true);
   });
+
+  it("stands in safely when a field getter throws", () => {
+    const withThrowingGetter = event();
+    Object.defineProperty(withThrowingGetter, "broken", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    });
+    const bounded = boundLogEvent(withThrowingGetter);
+    expect(bounded).toMatchObject({
+      "log.unserializable": true,
+      message: "run.setup_failed",
+      "run.id": "run-a",
+    });
+  });
 });

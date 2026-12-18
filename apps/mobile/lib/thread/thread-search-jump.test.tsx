@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 
 import type { ThreadScrollState } from "@rakazo/core";
-import { openThreadWindow, withLiveStreamingProgress } from "@rakazo/core";
+import {
+  openThreadWindow,
+  signalSpaceAvailabilityChange,
+  withLiveStreamingProgress,
+} from "@rakazo/core";
 import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
@@ -13,9 +17,16 @@ import { reconcileVisibleThreadSnapshot } from "./thread-snapshot";
 import type { PinnedThreadWindow } from "./thread-window";
 import { applyThreadMessageJump } from "./thread-window";
 
-vi.mock("../api/api", () => ({ rpc: vi.fn() }));
+vi.mock("../api/api", () => ({
+  rpc: vi.fn(),
+  captureApiRequestContext: async (spaceId: string) => ({
+    headers: { "x-rakazo-space-id": spaceId },
+  }),
+}));
 vi.mock("../api/verified-scope", () => ({ isVerifiedScopeCurrent: () => true }));
-vi.mock("../inbox/saved-chats", () => ({ liveSavedChatsScope: async () => ({}) }));
+vi.mock("../inbox/saved-chats", () => ({
+  liveSavedChatsScope: async () => ({ spaceId: "original" }),
+}));
 
 type JumpTarget = { botId?: string; groupId?: string; messageId: string };
 
@@ -85,7 +96,7 @@ function mountJumpProbe(
         setShowingSaved(true);
       },
     };
-    probe.jump = (target) => applyThreadMessageJump(jump, target);
+    probe.jump = (target) => applyThreadMessageJump(jump, target, new AbortController().signal);
     probe.snapshot = snap;
     probe.showingSaved = showingSaved;
     probe.pinned = pinnedAroundRef.current;
@@ -171,6 +182,42 @@ describe("mobile search jump", () => {
         expect(probe.snapshot).toEqual(latest);
         expect(probe.anchor.holds()).toBe(false);
         expect(container.querySelector('[data-list="live"]')).not.toBeNull();
+      } finally {
+        unmount();
+      }
+    },
+  );
+
+  it.each(["page", "snapshot"])(
+    "reopens the requested message after a paused %s read",
+    async (pausedRead) => {
+      const latest: MobileSnapshot = {
+        threadId: "thread-1",
+        cursor: 1,
+        olderCursor: null,
+        run: null,
+        messages: [{ id: "hit", seq: 1, role: "user", blocks: [{ kind: "text", text: "Hi" }] }],
+      };
+      let paused = true;
+      let firstPage = true;
+      const { probe, unmount } = mountJumpProbe(null, null, "botId", {
+        rpcImpl: async (method) => {
+          if (paused && method === "threads/get" && pausedRead === "page") return latest;
+          if (method === "threads/messages" && pausedRead === "snapshot" && firstPage) {
+            firstPage = false;
+            throw new Error("offline");
+          }
+          if (paused) {
+            paused = false;
+            signalSpaceAvailabilityChange();
+            throw Object.assign(new Error("paused"), { code: "SPACE_PAUSED", status: 403 });
+          }
+          return latest;
+        },
+      });
+      try {
+        await act(() => probe.jump({ botId: "target-1", messageId: "hit" }));
+        expect(probe.pinned?.messageId).toBe("hit");
       } finally {
         unmount();
       }

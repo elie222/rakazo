@@ -67,7 +67,7 @@ export async function createReplyState(
     workingNotes: [],
     textSinceLastStep: "",
     narrationSoFar: "",
-    narrationStatusShowing: false,
+    narrationStatus: undefined,
     pendingToolNames: [],
     toolCalls: [],
     toolOutcomes: new Map(),
@@ -231,7 +231,7 @@ export function tryFlushPendingTools(reply: ReplyState) {
  * Silent-allowed runs keep a possible silence sentinel out of the live stream.
  * Once the text turns into a reply it all shows.
  */
-export function progressHeldForSilence(ctx: RunContext) {
+function progressHeldForSilence(ctx: RunContext) {
   const { reply } = ctx.state;
   return !reply.hasStreamedText && mayBeSilentEnding(ctx, reply.pendingProgress);
 }
@@ -266,7 +266,7 @@ export function holdsTransientProgress(ctx: Pick<RunContext, "run" | "allowSilen
  * Marks streamed text the person reads as the reply, so a call can say it while it is written.
  * Messages-mode text stays private and is never marked.
  */
-export function shownProgress(ctx: Pick<RunContext, "replyMode">) {
+function shownProgress(ctx: Pick<RunContext, "replyMode">) {
   return ctx.replyMode === "chat" ? { shown: true as const } : {};
 }
 
@@ -338,7 +338,7 @@ export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard
     (canPublishDurableNarration(ctx) || (beforeConnectCard && narrationBecomesMessages(ctx)))
   ) {
     reply.workingNotes.length = 0;
-    reply.narrationStatusShowing = false;
+    reply.narrationStatus = undefined;
     await publishInterimMessage(ctx, text);
     return undefined;
   }
@@ -373,7 +373,7 @@ export async function publishNarrationBeforeAsk(ctx: RunContext) {
   reply.messageSegments = extracted.remaining;
   reply.currentTextSegment = "";
   reply.workingNotes.length = 0;
-  reply.narrationStatusShowing = false;
+  reply.narrationStatus = undefined;
   reply.assembled = "";
   reply.hasStreamedText = false;
   reply.pendingProgress = "";
@@ -394,13 +394,13 @@ export async function showNarrationStatus(ctx: RunContext, note: string | undefi
     isBackgroundRunTrigger(run.trigger)
   )
     return;
-  ctx.state.reply.narrationStatusShowing = true;
+  ctx.state.reply.narrationStatus = narrationStatusLine(note);
   await deps.events.append({
     spaceId: run.spaceId,
     threadId: thread.id,
     botId: bot.id,
     type: "thread.progress",
     runId,
-    payload: { reset: true, text: narrationStatusLine(note), activity: true },
+    payload: { reset: true, text: ctx.state.reply.narrationStatus, activity: true },
   });
 }
