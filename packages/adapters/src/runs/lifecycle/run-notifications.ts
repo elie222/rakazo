@@ -107,10 +107,27 @@ async function runNotice(
           access: true,
         },
       },
-      thread: { select: { groupId: true, externalConversationId: true, memberUserId: true } },
+      thread: {
+        select: {
+          groupId: true,
+          externalConversationId: true,
+          memberUserId: true,
+          devTaskBotId: true,
+        },
+      },
     },
   });
   if (!source) return { enabled: false, groupId: null };
+  // Development tasks stay in the workspace UI; never route their previews or alerts to ordinary bot chat.
+  if (source.thread.devTaskBotId) {
+    return {
+      privateTo: source.thread.memberUserId,
+      enabled: false,
+      groupId: null,
+      externalConversationId: null,
+      bot: source.bot,
+    };
+  }
   return {
     privateTo: source.thread.memberUserId,
     enabled: routine ? routine.notify : Boolean(source.thread.groupId || source.bot.notifyOnFinish),
@@ -211,6 +228,7 @@ export async function notifyMemberMessage(
         spaceId: input.spaceId,
         externalConversationId: null,
         memberUserId: null,
+        devTaskBotId: null,
       },
       select: {
         bot: {

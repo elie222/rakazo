@@ -220,12 +220,14 @@ async function visible(
       SELECT 1 FROM chat_groups g JOIN chat_group_members member ON member."groupId" = g.id
       WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}
         AND g."archivedAt" IS NULL AND member."botId" = ${scope.botId}
-    )) OR (t."botId" IS NULL AND t."memberBotId" IS NULL AND t."groupId" IS NULL AND EXISTS (
+    )) OR (t."botId" IS NULL AND t."memberBotId" IS NULL AND t."groupId" IS NULL AND t."devTaskBotId" = ${scope.botId} AND t."memberUserId" = ${scope.requesterUserId ?? null} AND EXISTS (
       SELECT 1 FROM dev_tasks dt
+      JOIN dev_projects dp ON dp.id = dt."projectId"
       WHERE dt."threadId" = t.id AND dt."spaceId" = ${scope.spaceId}
         AND dt."botId" = ${scope.botId}
         AND dt."ownerUserId" = ${scope.requesterUserId ?? null}
         AND dt."archivedAt" IS NULL
+        AND dp."archivedAt" IS NULL
     )))`;
   return Prisma.sql`
     t.id = ${scope.threadId} AND t."spaceId" = ${scope.spaceId}
@@ -705,7 +707,7 @@ export async function readHistory(
   const anchors = await messageRows(
     prisma,
     Prisma.sql`
-    SELECT ${columns}, COALESCE(t."botId", t."memberBotId") AS "botId"
+    SELECT ${columns}, COALESCE(t."botId", t."memberBotId", t."devTaskBotId") AS "botId"
     FROM messages m JOIN threads t ON t.id = m."threadId"
     WHERE ${authorized} AND m.id = ${input.messageId} LIMIT 1
   `,

@@ -193,7 +193,7 @@ export async function loadTurnContext(
     ticketBoardEnabled,
   } = parts.records;
   // Memory, the scratchpad and tickets hold text other runs and members wrote, which a routine
-  // with its owner's computer or an isolated development task never reads.
+  // with its owner's computer never reads.
   const savedContextHidden =
     nonOwnerChatRun || ownerComputerRoutine || Boolean(parts.records.devTask);
   // Expand only the saved instructions. A watch's event data cannot select skills.

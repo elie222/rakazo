@@ -8,11 +8,12 @@ type RecoveryRun = {
   botId: string;
   trigger: string;
   bot: { computerId: string | null; conversationMode?: string };
-  thread?: { memberUserId: string | null } | null;
+  thread?: { memberUserId: string | null; devTaskBotId?: string | null } | null;
 };
 
 /** A member's private chat with a private bot runs on their own computer, not the bot's. */
 function memberComputerKey(run: RecoveryRun) {
+  if (run.thread?.devTaskBotId) return null;
   const member = run.thread?.memberUserId;
   return member && isPrivateBot(run.bot) ? memberComputerScopeKey(run.botId, member) : null;
 }
@@ -60,7 +61,7 @@ export async function findRunRecoveryBlockers(
   for (const run of runs) {
     // Ordinary runs claim the computer only on first use. Only a held takeover
     // still needs the dispatcher to arrange a release before a new run starts.
-    if (run.trigger === BACKGROUND_HELPER_TRIGGER) continue;
+    if (run.trigger === BACKGROUND_HELPER_TRIGGER || run.thread?.devTaskBotId) continue;
     const lease = leases.find(
       (lease) =>
         lease.botId === run.botId &&

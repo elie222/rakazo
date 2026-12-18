@@ -25,6 +25,7 @@ function clearTarget(input: ClearThreadInput) {
   if (input.devTaskId && input.memberUserId)
     return {
       devTaskBotId: input.botId,
+      memberUserId: input.memberUserId,
       devTask: { id: input.devTaskId, ownerUserId: input.memberUserId, archivedAt: null },
     };
   if (input.memberUserId) return { memberBotId: input.botId, memberUserId: input.memberUserId };

@@ -210,9 +210,7 @@ export interface RouterDeps {
     creditCodes?: Map<string, CreditCode>;
     /** Labs features this deployment turns on for every account. */
     deploymentLabs?: LabFeature[];
-    /** Server-authorized local repository roots for the Hybrid development workspace. */
     workspaceRoots?: string[];
-    /** Directory where per-task isolated Git worktrees are materialized. */
     workspaceStateDir?: string;
     /** Optional local Docker image for isolated repository checks (disabled when unset). */
     workspaceCheckImage?: string;

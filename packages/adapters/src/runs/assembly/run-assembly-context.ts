@@ -363,9 +363,10 @@ export async function buildTurnPrompt(
   const { ctx } = parts;
   // A routine with its owner's computer runs the exact text they approved
   // and reads no app or skill names, which others can change after the owner approved it.
-  const pluginLine = ownerComputerRoutine
-    ? undefined
-    : connectedPluginsInstruction(connectedPlugins);
+  const pluginLine =
+    ownerComputerRoutine || parts.records.devTask
+      ? undefined
+      : connectedPluginsInstruction(connectedPlugins);
   const runSavedSkills = nonOwnerChatRun || ownerComputerRoutine ? [] : savedSkills;
   const runAgentSkills = ownerComputerRoutine
     ? []
@@ -479,7 +480,7 @@ export async function buildTurnPrompt(
         )
       : Promise.resolve(undefined),
     // Other members' account names are text the owner of a routine with their computer never approved.
-    (people || parts.records.privateMemberUserId) && !ownerComputerRoutine
+    (people || parts.records.privateMemberUserId) && !ownerComputerRoutine && !parts.records.devTask
       ? loadSharedSpaceNote(
           deps.prisma,
           run.spaceId,

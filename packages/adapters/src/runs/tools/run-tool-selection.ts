@@ -8,7 +8,9 @@ import {
 import {
   approvalCardExpires,
   BACKGROUND_HELPER_TRIGGER,
+  HELPER_RESULT_TRIGGER,
   isBackgroundRunTrigger,
+  isConversationalRun,
   isOwnerStartedRun,
   PERSON_RUN_TRIGGERS,
 } from "@rakazo/core";
@@ -603,19 +605,20 @@ export function followUpsOffered(
   );
 }
 
-/** Strict built-in tool allowlist for isolated Hybrid development task runs (and read-only helpers). */
 export function selectDevTaskBuiltinTools(options: {
   trigger: string;
   historyRetrievalEnabled: boolean;
   disabledBuiltinTools?: readonly string[] | null;
 }): ConnectorTool[] {
   const isHelper = options.trigger === BACKGROUND_HELPER_TRIGGER;
+  const allowSubagents =
+    !isHelper && options.trigger !== HELPER_RESULT_TRIGGER && isConversationalRun(options.trigger);
   const allowedBuiltins: ReadonlySet<string> = new Set([
     "ask_user",
     "skill_read",
     "read_history",
     "search_history",
-    ...(isHelper ? [] : ["run_subagent"]),
+    ...(allowSubagents ? ["run_subagent"] : []),
   ]);
   const baseBuiltins = selectBuiltinToolsForRun({
     historyRetrievalEnabled: options.historyRetrievalEnabled,

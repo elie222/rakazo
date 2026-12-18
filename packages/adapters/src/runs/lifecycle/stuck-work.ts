@@ -37,7 +37,7 @@ const STUCK_CANDIDATE_SELECT = {
   userId: true,
   taskId: true,
   bot: { select: { name: true, color: true, avatarSet: true, notifyOnFinish: true } },
-  thread: { select: { groupId: true, externalConversationId: true } },
+  thread: { select: { groupId: true, externalConversationId: true, devTaskBotId: true } },
 } as const;
 
 type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
@@ -50,7 +50,11 @@ type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
   userId: string;
   taskId: string;
   bot: { name: string; color: string; avatarSet: string; notifyOnFinish: boolean };
-  thread: { groupId: string | null; externalConversationId: string | null };
+  thread: {
+    groupId: string | null;
+    externalConversationId: string | null;
+    devTaskBotId?: string | null;
+  };
 };
 
 /**
@@ -161,6 +165,7 @@ function readyStuckRun(
 }
 
 function noticesEnabled(run: StuckCandidate<ExpirableWaitStatus>): boolean {
+  if (run.thread.devTaskBotId) return false;
   return Boolean(run.thread.groupId || run.bot.notifyOnFinish);
 }
 

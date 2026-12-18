@@ -522,6 +522,7 @@ export async function createDevTask(
           spaceId: actor.spaceId,
           userId: actor.userId,
           devTaskBotId: bot.id,
+          memberUserId: actor.userId,
         },
         select: { id: true },
       });

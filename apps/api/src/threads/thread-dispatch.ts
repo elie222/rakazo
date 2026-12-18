@@ -70,6 +70,8 @@ import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop
 
 import type { MentionTargetInput, ThreadTarget } from "./thread-target.js";
 import {
+  assertDevTaskTargetAuthorized,
+  devTaskPinnedModel,
   groupSendTargets,
   lockAndLoadGroupMembers,
   resolveOwnedConnectorDisplayNames,
@@ -417,6 +419,7 @@ export async function sendThreadMessage(
         );
         // Match message counter locking before inspecting runs, without changing counters on rejection.
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+        await assertDevTaskTargetAuthorized(tx, actor, target);
         if (sourceBlocks.length) {
           await assertPointChat(tx, actor, target.botId, target.threadId);
           for (const { imageArtifactId } of sourceBlocks) {
@@ -617,15 +620,7 @@ export async function sendThreadMessage(
             status: "queued",
           },
         });
-        const pinnedTaskModel =
-          target.kind === "devTask" && target.modelProvider && target.modelId
-            ? {
-                modelProvider: target.modelProvider,
-                modelId: target.modelId,
-                thinkingLevel: target.thinkingLevel ?? undefined,
-                modelPinned: true,
-              }
-            : {};
+        const pinnedTaskModel = devTaskPinnedModel(target);
         const run = await tx.run.create({
           data: {
             spaceId: actor.spaceId,
@@ -974,6 +969,7 @@ export async function sendThreadMessage(
   if (committed.runs.length > 0 || committed.routineRuns.length > 0)
     await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
   if (
+    target.kind !== "devTask" &&
     memberMessageAlerts({
       callId,
       blocks: committed.message.blocks,

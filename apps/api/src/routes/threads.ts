@@ -72,7 +72,12 @@ import { threadSnapshot } from "../threads/thread-snapshot.js";
 import { stopThreadRuns } from "../threads/thread-stop.js";
 import { takeoverReleaser } from "../threads/thread-takeover.js";
 import type { ThreadTarget } from "../threads/thread-target.js";
-import { resolveThreadTarget, threadHead } from "../threads/thread-target.js";
+import {
+  assertDevTaskTargetAuthorized,
+  isAuthorizedDevTaskAccess,
+  resolveThreadTarget,
+  threadHead,
+} from "../threads/thread-target.js";
 import type { RouterContext } from "./context.js";
 import {
   botsRunOwnModels,
@@ -293,26 +298,14 @@ export function threadsRoutes(ctx: RouterContext) {
             : target.kind === "devTask"
               ? async () => {
                   if (baseStillAuthorized && !(await baseStillAuthorized())) return false;
-                  return runAsTenant(context.actor, async () => {
-                    const [botVisible, activeTask, policy] = await Promise.all([
-                      canViewBot(deps.prisma, context.actor, target.botId),
-                      deps.prisma.devTask.findFirst({
-                        where: {
-                          id: target.devTaskId,
-                          spaceId: context.actor.spaceId,
-                          ownerUserId: context.actor.userId,
-                          archivedAt: null,
-                          project: { archivedAt: null },
-                        },
-                        select: { id: true },
-                      }),
-                      deps.prisma.spacePolicy.findUnique({
-                        where: { spaceId: context.actor.spaceId },
-                        select: { allowDevWorkspaces: true },
-                      }),
-                    ]);
-                    return Boolean(botVisible && activeTask && policy?.allowDevWorkspaces === true);
-                  });
+                  return runAsTenant(context.actor, () =>
+                    isAuthorizedDevTaskAccess(
+                      deps.prisma,
+                      context.actor,
+                      target.devTaskId,
+                      target.botId,
+                    ),
+                  );
                 }
               : baseStillAuthorized;
         // Filter before the event becomes a frame. A dropped peer or background event still
@@ -553,6 +546,23 @@ export function threadsRoutes(ctx: RouterContext) {
             prompt: input.text,
             trigger: "follow_up",
             clientNonce: input.clientNonce,
+            ...(target.kind === "devTask"
+              ? {
+                  ...(target.modelProvider && target.modelId
+                    ? {
+                        modelPin: {
+                          modelProvider: target.modelProvider,
+                          modelId: target.modelId,
+                          thinkingLevel: target.thinkingLevel,
+                        },
+                      }
+                    : {}),
+                  claim: async (tx) => {
+                    await assertDevTaskTargetAuthorized(tx, context.actor, target);
+                    return true;
+                  },
+                }
+              : {}),
           });
           if (sent.taskId && sent.runId) {
             await wakeRun(deps.jobs, sent.runId);

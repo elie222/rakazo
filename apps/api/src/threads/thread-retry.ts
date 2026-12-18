@@ -17,7 +17,7 @@ import * as z from "zod";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import { enqueueRunsNeedingContinue } from "./send-receipt.js";
 import type { ThreadTarget } from "./thread-target.js";
-import { lockAndLoadGroupMembers } from "./thread-target.js";
+import { assertDevTaskTargetAuthorized, lockAndLoadGroupMembers } from "./thread-target.js";
 
 class StaleRetryError extends ClientError {
   constructor() {
@@ -102,6 +102,7 @@ export async function retryThreadRun(
       const members =
         target.kind === "group" ? await lockAndLoadGroupMembers(tx, actor, target) : undefined;
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+      await assertDevTaskTargetAuthorized(tx, actor, target);
       // A concurrent request may have just queued this retry while we waited for the lock.
       const existing = await tx.run.findUnique({
         where: { retryOfRunId: runId },

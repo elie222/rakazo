@@ -17,6 +17,9 @@ export const DEV_TASK_HELPER_WRITE_DISABLED_REASON =
 export const DEV_TASK_BOT_SETTINGS_DISABLED_REASON =
   "Bot settings and global defaults cannot be changed from inside a development task.";
 
+export const DEV_TASK_PLAN_SAVED_NOTE =
+  "Plan saved as draft. Wait for the user to approve this plan revision before editing files.";
+
 export function devTaskSystemContext(input: {
   projectName: string;
   repositoryKey: string;
@@ -48,8 +51,18 @@ export function devTaskSystemContext(input: {
       input.approvedWorkspaceGeneration === input.workspaceGeneration &&
       input.activePlan.status === "approved";
     lines.push(
-      `Current plan v${input.activePlan.version} (${planApproved ? "approved" : input.activePlan.status}): ${input.activePlan.summary}`,
+      `Current plan v${input.activePlan.version} (${planApproved ? "approved" : input.activePlan.status}, revised by ${input.activePlan.createdByActor}): ${input.activePlan.summary}`,
     );
+    if (input.activePlan.planSteps.length > 0) {
+      lines.push("Plan steps:");
+      for (const [index, step] of input.activePlan.planSteps.entries()) {
+        lines.push(
+          step.detail
+            ? `${index + 1}. ${step.title}: ${step.detail}`
+            : `${index + 1}. ${step.title}`,
+        );
+      }
+    }
     if (input.activePlan.writeScope.length > 0) {
       lines.push(`Approved/proposed write scope: ${input.activePlan.writeScope.join(", ")}`);
     }

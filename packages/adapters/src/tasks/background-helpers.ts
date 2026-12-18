@@ -13,6 +13,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertRunCanWriteHistory,
+  canViewBot,
   changeMessageBlocks,
   createThreadMessageInTransaction,
   loadRunSourceAttachmentMessages,
@@ -183,12 +184,13 @@ export async function startBackgroundHelper(
     // The helper's own thread: no chat list shows it, nothing sent to the bot waits behind the
     // helper, and it goes when the bot is deleted. A helper started from a private chat keeps that
     // member on its thread so exports, departures and row security keep its content private too.
+    const helperMemberUserId = ctx.privateMemberUserId ?? ctx.source?.devTask?.ownerUserId;
     const helperThread = await tx.thread.create({
       data: {
         spaceId: run.spaceId,
         userId: run.userId,
         helperBotId: bot.id,
-        ...(ctx.privateMemberUserId ? { memberUserId: ctx.privateMemberUserId } : {}),
+        ...(helperMemberUserId ? { memberUserId: helperMemberUserId } : {}),
       },
       select: { id: true },
     });
@@ -307,6 +309,20 @@ export async function returnHelperOutcome(
           select: {
             groupId: true,
             memberUserId: true,
+            devTaskBotId: true,
+            devTask: {
+              select: {
+                id: true,
+                ownerUserId: true,
+                botId: true,
+                archivedAt: true,
+                executorKind: true,
+                modelProvider: true,
+                modelId: true,
+                thinkingLevel: true,
+                project: { select: { archivedAt: true } },
+              },
+            },
             group: {
               select: {
                 archivedAt: true,
@@ -387,6 +403,38 @@ export async function returnHelperOutcome(
       }),
     ]);
     if (!member || !bot) return { threadId: card.threadId, eventSeq: event.seq };
+    const devTask = card.thread?.devTaskBotId ? card.thread.devTask : null;
+    if (card.thread?.devTaskBotId) {
+      const [botVisible, spacePolicy] = await Promise.all([
+        canViewBot(tx, { spaceId: run.spaceId, userId: run.userId }, run.botId),
+        tx.spacePolicy.findUnique({
+          where: { spaceId: run.spaceId },
+          select: { allowDevWorkspaces: true },
+        }),
+      ]);
+      if (
+        !devTask ||
+        devTask.ownerUserId !== run.userId ||
+        devTask.botId !== run.botId ||
+        card.thread.memberUserId !== run.userId ||
+        devTask.archivedAt !== null ||
+        devTask.project.archivedAt !== null ||
+        devTask.executorKind !== "native" ||
+        !botVisible ||
+        !spacePolicy?.allowDevWorkspaces
+      ) {
+        return { threadId: card.threadId, eventSeq: event.seq };
+      }
+    }
+    const pinnedTaskModel =
+      devTask?.modelProvider && devTask.modelId
+        ? {
+            modelProvider: devTask.modelProvider,
+            modelId: devTask.modelId,
+            thinkingLevel: devTask.thinkingLevel ?? undefined,
+            modelPinned: true,
+          }
+        : {};
     const task = await tx.task.create({
       data: {
         spaceId: run.spaceId,
@@ -414,6 +462,7 @@ export async function returnHelperOutcome(
         trigger: HELPER_RESULT_TRIGGER,
         delegatedFromRunId: run.id,
         clientNonce: `helper-result:${run.id}`,
+        ...pinnedTaskModel,
       },
       select: { id: true },
     });

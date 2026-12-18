@@ -467,40 +467,46 @@ export async function resolveRunCapabilities(
         Boolean(people),
       )
     : undefined;
+  const isDevTask = Boolean(parts.records.devTask);
   const chatMember = parts.records.privateMemberUserId;
-  const hasMessagingIdentity = (await deps.messaging?.hasIdentity(bot, chatMember)) ?? false;
-  const paymentWalletEnabled = deps.paymentWallet
-    ? await paymentWalletConnected(
-        {
-          prisma: deps.prisma,
-          secretStore: deps.secretStore,
-          jobs: deps.jobs,
-          paymentWallet: deps.paymentWallet,
-        },
-        run.userId,
-      )
-    : false;
+  const hasMessagingIdentity = isDevTask
+    ? false
+    : ((await deps.messaging?.hasIdentity(bot, chatMember)) ?? false);
+  const paymentWalletEnabled =
+    !isDevTask && deps.paymentWallet
+      ? await paymentWalletConnected(
+          {
+            prisma: deps.prisma,
+            secretStore: deps.secretStore,
+            jobs: deps.jobs,
+            paymentWallet: deps.paymentWallet,
+          },
+          run.userId,
+        )
+      : false;
   // Only a turn in the app can carry a request to connect one.
   const chatApps =
+    !isDevTask &&
     ["user", "follow_up"].includes(conversationRun.trigger) &&
     !messagingChannelRun &&
     !nonOwnerChatRun
       ? [...new Set(deps.messaging?.chatApps?.() ?? [])]
       : [];
-  const messagingContext =
-    [
-      hasMessagingIdentity ? messagingDmSurfaceNote() : null,
-      chatApps.length > 0
-        ? chatAppConnectNote(chatApps, !bot.disabledBuiltinTools?.includes("connect_app"))
-        : null,
-      messagingChannelRun
-        ? messagingChannelPrivacyBlock()
-        : nonOwnerChatRun
-          ? nonOwnerChatPrivacyBlock()
+  const messagingContext = isDevTask
+    ? undefined
+    : [
+        hasMessagingIdentity ? messagingDmSurfaceNote() : null,
+        chatApps.length > 0
+          ? chatAppConnectNote(chatApps, !bot.disabledBuiltinTools?.includes("connect_app"))
           : null,
-    ]
-      .filter(Boolean)
-      .join("\n\n") || undefined;
+        messagingChannelRun
+          ? messagingChannelPrivacyBlock()
+          : nonOwnerChatRun
+            ? nonOwnerChatPrivacyBlock()
+            : null,
+      ]
+        .filter(Boolean)
+        .join("\n\n") || undefined;
   if (hold.takeover.heldForTakeover) {
     const held = await deps.prisma.run.findUnique({
       where: { id: runId },
@@ -567,33 +573,37 @@ export async function resolveRunCapabilities(
   const pageBrowserAllowed = graphical && browser.describe().capabilities.page && !heldForTakeover;
   const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
   const replyMode = runReplyMode(run.trigger, bot.replyMode, disabledBuiltinTools);
-  const emailName = deps.inboundEmailDomain
-    ? await deps.prisma.botEmailAddress.findUnique({
-        where: { botId: bot.id },
-        select: { name: true },
-      })
-    : null;
+  const emailName =
+    !isDevTask && deps.inboundEmailDomain
+      ? await deps.prisma.botEmailAddress.findUnique({
+          where: { botId: bot.id },
+          select: { name: true },
+        })
+      : null;
   const botEmail = emailName ? `${emailName.name}@${deps.inboundEmailDomain}` : null;
   // The inbox is the owner's mail: read only in their own runs, never in a group or channel, and
   // never for another bot, which may be answering someone else.
   const emailInbox =
+    !isDevTask &&
     Boolean(botEmail) &&
     run.userId === bot.userId &&
     run.trigger !== "bot_message" &&
     !conversationThread.groupId &&
     !nonOwnerChatRun;
-  const userComputerOwnerId = userComputerOwner({
-    trigger: conversationRun.trigger,
-    sourceRole: (origin?.sourceMessage ?? sourceMessage)?.role,
-    messagingChannelRun: nonOwnerChatRun,
-    runUserId: run.userId,
-    botUserId: bot.userId,
-    // Keep the approved run isolated from new skill text even when that match
-    // turns the device switch off. The settings view checks the same fingerprint.
-    ownerComputerRoutine:
-      parts.records.ownerComputerRoutine &&
-      routineComputerFingerprint(parts.records.task.prompt, parts.records.agentSkills) !== null,
-  });
+  const userComputerOwnerId = isDevTask
+    ? undefined
+    : userComputerOwner({
+        trigger: conversationRun.trigger,
+        sourceRole: (origin?.sourceMessage ?? sourceMessage)?.role,
+        messagingChannelRun: nonOwnerChatRun,
+        runUserId: run.userId,
+        botUserId: bot.userId,
+        // Keep the approved run isolated from new skill text even when that match
+        // turns the device switch off. The settings view checks the same fingerprint.
+        ownerComputerRoutine:
+          parts.records.ownerComputerRoutine &&
+          routineComputerFingerprint(parts.records.task.prompt, parts.records.agentSkills) !== null,
+      });
   let userComputer: UserComputerState;
   let userComputerShell = false;
   let userComputerScreen = false;
@@ -630,25 +640,29 @@ export async function resolveRunCapabilities(
         )
       )?.length,
   );
-  const access = cloudAgentAccess(await cloudAgentPromise);
+  const access = isDevTask
+    ? { cloudAgent: null, cloudAgentEnabled: false as const }
+    : cloudAgentAccess(await cloudAgentPromise);
   // Revocation blocks new instructions, but existing owned agents still need cleanup.
-  const cloudAgentCleanupEnabled = Boolean(
-    !access.cloudAgent &&
-      deps.userCloudAgents &&
-      (await deps.prisma.cloudAgent
-        .findFirst({
-          where: {
-            spaceId: run.spaceId,
-            userId: run.userId,
-            providerKey: { startsWith: USER_CLOUD_AGENT_KEY_PREFIX },
-          },
-          select: { id: true },
-        })
-        .catch((error: unknown) => {
-          getLogger().warn("cloud_agent.cleanup_lookup_failed", { error });
-          return null;
-        })),
-  );
+  const cloudAgentCleanupEnabled =
+    !isDevTask &&
+    Boolean(
+      !access.cloudAgent &&
+        deps.userCloudAgents &&
+        (await deps.prisma.cloudAgent
+          .findFirst({
+            where: {
+              spaceId: run.spaceId,
+              userId: run.userId,
+              providerKey: { startsWith: USER_CLOUD_AGENT_KEY_PREFIX },
+            },
+            select: { id: true },
+          })
+          .catch((error: unknown) => {
+            getLogger().warn("cloud_agent.cleanup_lookup_failed", { error });
+            return null;
+          })),
+    );
   return {
     groupContext,
     hasMessagingIdentity,
