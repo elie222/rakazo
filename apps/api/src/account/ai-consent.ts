@@ -27,7 +27,7 @@ import {
   modelRoleTarget,
   voicePreferenceTarget,
 } from "@rakazo/db";
-import { includedVoice } from "../calls/voice.js";
+import { includedVoice } from "../calls/included-voice.js";
 import { getPageRevisionRecipient } from "../content/page-revisions.js";
 import type { RouterDeps } from "../router.js";
 import { deploymentModelAccess } from "../routes/shared.js";

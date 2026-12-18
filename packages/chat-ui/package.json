@@ -13,6 +13,7 @@
     "./page-state": "./src/page-state.ts",
     "./reply-swipe": "./src/reply-swipe.ts",
     "./text-direction": "./src/text-direction.ts",
+    "./voice-discovery": "./src/use-voice-discovery.ts",
     "./web": "./src/markdown.web.tsx"
   },
   "scripts": {

@@ -1512,6 +1512,35 @@ describe("mobile call session", () => {
     expect(fake.unwatch).toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    "plays the chat farewell only when the live session requests it (clientFarewell: %s)",
+    async (clientFarewell) => {
+      const fake = fakes();
+      const stopped = deferred<void>();
+      const id = startCall(
+        {
+          botId: "bot-1",
+          botName: "Ada",
+          realtime: true,
+          requestContext: { apiBase: "https://app.example.com", headers: {} },
+        },
+        {
+          ...fake.deps,
+          startLive: () => ({ clientFarewell, close: () => stopped.promise, setMuted: vi.fn() }),
+        },
+      );
+      fake.endedCall(id, "Talk soon.");
+      expect(fake.spoken).toEqual([]);
+      stopped.resolve();
+      await flush();
+      expect(fake.spoken).toEqual(clientFarewell ? ["Talk soon."] : []);
+      fake.speeches[0]?.resolve();
+      await flush();
+      expect(getSnapshot()).toBeNull();
+      expect(fake.closeCall).not.toHaveBeenCalled();
+    },
+  );
+
   it("speaks the farewell and hangs up when the bot ends the call itself", async () => {
     const fake = fakes();
     startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);

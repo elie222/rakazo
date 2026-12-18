@@ -6,6 +6,7 @@ import { MIN_VOICE_API_KEY_LENGTH } from "./voice.js";
 
 const CONNECTION_FIELDS = [
   "speechModel",
+  "streaming",
   "baseUrl",
   "ttsModel",
   "sttModel",
@@ -14,10 +15,12 @@ const CONNECTION_FIELDS = [
 ] as const;
 
 export type VoiceDraftField = "voiceId" | (typeof CONNECTION_FIELDS)[number];
-type VoiceConnectionDraft = Record<
-  Exclude<(typeof CONNECTION_FIELDS)[number], "transcriptionVocabulary"> | "apiKey" | "sttApiKey",
+export type VoiceConnectionDraft = Record<
+  | Exclude<(typeof CONNECTION_FIELDS)[number], "transcriptionVocabulary" | "streaming">
+  | "apiKey"
+  | "sttApiKey",
   string
-> & { transcriptionVocabulary: string | undefined };
+> & { transcriptionVocabulary: string | undefined; streaming?: boolean };
 
 /** Older catalogs omit the endpoint flag on the built-in server connection. */
 export function voiceUsesServerEndpoint(entry: VoiceCatalogEntry | undefined) {
@@ -41,6 +44,8 @@ export function voiceConnectionInput(
     ...(voiceUsesServerEndpoint(entry)
       ? {
           baseUrl: draft.baseUrl.trim(),
+          ...(draft.streaming || edited.has("streaming") ? { streaming: !!draft.streaming } : {}),
+          ...(edited.has("voiceId") ? { voiceIdEdited: true } : {}),
           ttsModel: draft.ttsModel.trim() || undefined,
           sttModel: draft.sttModel.trim() || undefined,
           ...(entry.transcriptionVocabulary && edited.has("transcriptionVocabulary")
@@ -157,6 +162,8 @@ export function selectVoiceProvider(
   }
   const active = activeVoiceProvider(status);
   if (active === INCLUDED_VOICE || catalog.some((entry) => entry.id === active)) return active;
+  const saved = credentials.find((entry) => entry.disconnected);
+  if (saved && catalog.some((entry) => entry.id === saved.provider)) return saved.provider;
   // A saved voice needs an explicit selection to activate it, even when listed first.
   const first = catalog[0]?.id;
   return credentials.some((entry) => entry.provider === first && entry.voiceId)
@@ -175,10 +182,25 @@ export function voiceProviderSelection(
       ? ({ scope, useIncluded: true } as const)
       : undefined;
   }
-  if (credential?.voiceId && activeVoiceProvider(status) !== provider) {
+  if (credential?.voiceId && !credential.disconnected && activeVoiceProvider(status) !== provider) {
     return { scope, provider, voiceId: credential.voiceId };
   }
   return undefined;
+}
+
+export function voiceDisconnectChanges(provider: string, forgetCredentialId?: string) {
+  const retained = provider === OPENAI_COMPATIBLE_PROVIDER_ID && !forgetCredentialId;
+  return {
+    input: forgetCredentialId ? { provider, forgetCredentialId } : { provider },
+    retained,
+    update(current: VoiceCredential[] = []) {
+      if (forgetCredentialId) return current.filter((entry) => entry.id !== forgetCredentialId);
+      if (!retained) return current.filter((entry) => entry.provider !== provider);
+      return current.map((entry) =>
+        entry.provider === provider ? { ...entry, disconnected: true, isDefault: false } : entry,
+      );
+    },
+  };
 }
 
 /** Open Voice settings can be refreshed again before a previous read has settled. */

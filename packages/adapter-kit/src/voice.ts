@@ -1,4 +1,5 @@
 import type { VoiceAccountErrorCode } from "@rakazo/contracts";
+import type { AdapterContext, AdapterDescriptor } from "./types.js";
 
 export interface VoiceListOptions {
   language?: string;
@@ -79,6 +80,8 @@ export type RealtimeVoiceEvent =
   /** The far end started talking: stop playing what is queued. */
   | { type: "speech_started"; audioStartMs?: number; itemId?: string }
   | { type: "speech_partial"; delta: string }
+  /** The recognizer is quiet and has delivered every committed turn, including silence. */
+  | { type: "transcription_idle" }
   /**
    * Sent by a session that `delegates` whenever new words of the far end arrive, ahead of the
    * `transcript` they end up in. Unlike `speech_started` it leaves playback alone.
@@ -140,6 +143,32 @@ export interface RealtimeVoiceSessionRequest {
   signal?: AbortSignal;
 }
 
+/** Recognition and synthesis only. No model instructions, conversation or tools cross this boundary. */
+export interface StreamingVoiceRequest {
+  apiKey: string;
+  voiceId: string;
+  language?: string;
+  signal?: AbortSignal;
+  onEvent(
+    event:
+      | Extract<RealtimeVoiceEvent, { type: "closed" | "speech_started" | "transcription_idle" }>
+      | { type: "transcript"; speaker: "party"; text: string; itemId: string },
+  ): void;
+}
+
+export interface StreamingVoiceSession {
+  appendAudio(payload: string): boolean;
+  /** Wait for each frame to be written before reading more of the utterance. */
+  speak(
+    text: string,
+    signal: AbortSignal,
+    writeAudio: (payload: string) => Promise<void>,
+  ): Promise<void>;
+  close(): Promise<void>;
+}
+
+export type InAppVoiceSession = RealtimeVoiceSession | StreamingVoiceSession;
+
 /** A live speech-to-speech session with a realtime model. */
 export interface RealtimeVoiceSession {
   /** Available after close when the provider reported priced turns. */
@@ -195,4 +224,37 @@ export interface VoiceTranscribeRequest {
    */
   language?: string;
   signal?: AbortSignal;
+}
+
+export interface VoiceProvider {
+  describe(): AdapterDescriptor<VoiceCapabilities>;
+  verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult>;
+  /**
+   * Filter by language, speech model or live call model when the provider supports it.
+   * `confirmedOnly` excludes suggested voices when the server cannot list its own.
+   */
+  listVoices(
+    apiKey: string,
+    context: AdapterContext,
+    options?: VoiceListOptions,
+  ): Promise<VoiceInfo[]>;
+  /** The speech models the account can pick from, for providers that list them. */
+  listModels?(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]>;
+  /** Look up one voice by id, for providers where users paste voice ids not in the listing. */
+  lookupVoice?(apiKey: string, voiceId: string, context: AdapterContext): Promise<VoiceInfo>;
+  synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip>;
+  transcribe?(
+    request: VoiceTranscribeRequest,
+    context: AdapterContext,
+  ): Promise<{ text: string; usage?: VoiceUsage; providerRequestId?: string }>;
+  /** Opens streaming recognition and synthesis for a call answered by the application's bot. */
+  openStreamingSession?(
+    request: StreamingVoiceRequest,
+    context: AdapterContext,
+  ): Promise<StreamingVoiceSession>;
+  /** Opens a live speech-to-speech session, for providers whose capabilities set `realtime`. */
+  openRealtimeSession?(
+    request: RealtimeVoiceSessionRequest,
+    context: AdapterContext,
+  ): Promise<RealtimeVoiceSession>;
 }

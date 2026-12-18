@@ -8,8 +8,8 @@ silently replaced with an operator-paid one. Device speech continues to run on t
 Turn-based call sessions send a recognized utterance through the normal thread/run path, then speak
 its reply. When `DEPLOYMENT_VOICE` uses a realtime-capable provider (`google`, `openai`, `xai`, or
 an [opted-in compatible server](#self-hosted-realtime-calls)),
-sets `"allowUnmeteredUsage": true`, and has a live price, app
-calls can also open live speech-to-speech sessions over `/api/voice/live` (capped to
+sets `"allowUnmeteredUsage": true`, and has the required pricing, app
+calls can also stream audio over `/api/voice/live` (capped to
 `maxRequestMicros / microsPerUnit`, at most 10 minutes). Reasoning
 keeps its selected connection and funding source, tools and approvals. Speech costs are operator
 costs; this path never touches model-credit balances.
@@ -67,7 +67,7 @@ spend cap: unexpectedly expensive requests are recorded in full and block furthe
 Configure a provider-side spend limit as well. Upload byte limits do not bound audio duration.
 
 `connection` uses the existing voice connection fields: `plaintext`, optional `baseUrl`,
-`sttBaseUrl`, `sttApiKey`, `ttsModel`, `sttModel` and `realtimeModel`. For compatible servers, set the
+`sttBaseUrl`, `sttApiKey`, `ttsModel`, `sttModel`, `streaming` and `realtimeModel`. For compatible servers, set the
 speech and transcription model fields to
 match the pricing models. Endpoint fields require valid HTTP(S) URLs and a provider that
 supports custom endpoints; unsupported fields are rejected so consent names the actual recipient.
@@ -102,6 +102,43 @@ Web, Electron and mobile ask through their voice disclosure. Automatic messaging
 transcription leaves the attachment without a transcript when that consent is absent.
 
 ## Self-hosted realtime calls
+
+### Stream speech with the existing bot
+
+Set `connection.streaming` to `true` to let the regular chat bot answer every turn. Use these
+fields in the example above and keep the voice ID and pricing entries. Price transcription in
+seconds and speech in characters. The model names must match the corresponding pricing entries.
+
+```json
+{
+  "provider": "openai-compatible",
+  "allowUnmeteredUsage": true,
+  "connection": {
+    "baseUrl": "https://speech.example/v1",
+    "plaintext": "FAKE_SERVER_API_KEY",
+    "sttModel": "local-asr",
+    "ttsModel": "local-tts",
+    "streaming": true
+  }
+}
+```
+
+Rakazo streams 24 kHz mono PCM16 to `/v1/realtime?intent=transcription` over WebSocket.
+The server must accept a transcription `session.update` with server VAD and send
+`session.updated`, `input_audio_buffer.speech_started`, `input_audio_buffer.committed` and
+`conversation.item.input_audio_transcription.completed` events with matching item IDs.
+To use a separate recognition server, set `sttBaseUrl` and its own optional `sttApiKey`.
+
+Each final transcript goes to the bot in the current chat. As visible sentences settle, Rakazo
+posts them in order to `/v1/audio/speech` with `response_format` set to `pcm`. The response must
+stream raw 24 kHz mono signed 16-bit little-endian samples. Speaking again interrupts playback.
+Late transcripts still reach the chat without restarting an interrupted reply. When the bot ends
+a call, the client plays its goodbye with the regular speech endpoint.
+The bot keeps its tools, instructions and approvals in Rakazo. If the bot only publishes a final
+answer or the turn joins a busy run, speech waits for that answer. This mode excludes
+`realtimeModel`, live provider fallbacks and screen control.
+
+### Use a conversational Realtime model
 
 For a server that implements the OpenAI Realtime WebSocket protocol, use these fields in the
 `DEPLOYMENT_VOICE` example above. Keep the voice ID and pricing fields, and replace the example
@@ -139,9 +176,10 @@ this field into the pricing object and replace the sample rate with the operator
 }
 ```
 
-Omit `realtimeModel` for servers that only implement HTTP speech and transcription. Personal
-Self-hosted connections keep using turn-based calls. The native OpenAI provider keeps its own
-endpoint.
+Omit both `streaming` and `realtimeModel` for servers that only implement HTTP speech and transcription.
+Members can enable streaming on a personal connection in
+[Settings → Voice → Self-hosted](./voice-and-calls.md#set-up-a-voice-provider).
+The native OpenAI provider keeps its own endpoint.
 
 ## Allowance
 

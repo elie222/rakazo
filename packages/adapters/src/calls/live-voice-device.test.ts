@@ -15,8 +15,10 @@ class FakeSocket extends EventEmitter {
   readyState = 1;
   bufferedAmount = 0;
   readonly got: Record<string, unknown>[] = [];
-  send(data: string) {
+  written?: () => void;
+  send(data: string, onWrite?: () => void) {
     this.got.push(JSON.parse(data));
+    if (onWrite) this.written = onWrite;
   }
   close(code = 1005) {
     this.readyState = 3;
@@ -52,7 +54,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function open(resumable: boolean) {
+function open(resumable: boolean, options?: { streaming: boolean }) {
   device?.close({});
   socket = new FakeSocket();
   device = new LiveVoiceDevice(socket as unknown as WebSocket, resumable, {
@@ -61,7 +63,7 @@ function open(resumable: boolean) {
     back: (missed) => events.push(missed),
     hungUp: () => events.push("hung up"),
   });
-  device.start("call", "fake");
+  device.start("call", "fake", options);
 }
 function comeBack(received: number, ...recorded: string[]) {
   socket = new FakeSocket();
@@ -75,6 +77,21 @@ const say = (text: string, length: number, awaited = false) => {
   device.send({ type: "audio", payload: speech(length) });
   device.send({ type: "transcript", speaker: "bot", text }, awaited);
 };
+
+it("waits for synthesized audio on a busy socket and numbers it for replay", async () => {
+  socket.bufferedAmount = 1024 * 1024;
+  const done = vi.fn();
+  const writing = device.writeAudio(ms(80)).then(done);
+  await Promise.resolve();
+  expect(socket.heard()).toEqual([80]);
+  expect(done).not.toHaveBeenCalled();
+  socket.written?.();
+  await writing;
+  socket.terminate();
+  await device.writeAudio(ms(40));
+  comeBack(1);
+  expect(socket.heard()).toEqual([40]);
+});
 
 it("plays what a silent caller missed, once, and hears recorded audio once", () => {
   socket.say({ type: "audio", seq: 1, payload: ms(80) });
@@ -121,6 +138,38 @@ it("says again a result that broke off before its line was finished", () => {
   device.send({ type: "audio", payload: speech(1_000) }, true);
   comeBack(0, speech(400));
   expect(events.at(-1)).toMatchObject({ replayMs: 0, unheard: "", awaited: "" });
+});
+
+it("replays a long synthesized reply in order without dropping frames or repeating confirmed audio", async () => {
+  open(true, { streaming: true });
+  socket.terminate();
+  device.send({ type: "transcript", speaker: "bot", text: "The answer." }, true);
+  for (let i = 0; i < 9; i++) await device.writeAudio(ms(1_000));
+  comeBack(1);
+  expect(socket.heard()).toEqual([1_000]);
+  const next = device.writeAudio(ms(80));
+  for (let i = 0; i < 10; i++) {
+    socket.written?.();
+    await Promise.resolve();
+  }
+  await next;
+  expect(socket.heard()).toEqual([...Array(9).fill(1_000), 80]);
+  expect(events.at(-1)).toMatchObject({ replayMs: 9_000 });
+  comeBack(11);
+  expect(socket.heard()).toEqual([]);
+});
+
+it("stops replaying synthesized speech when the caller interrupts", async () => {
+  open(true, { streaming: true });
+  socket.terminate();
+  await device.writeAudio(ms(100));
+  await device.writeAudio(ms(200));
+  comeBack(0);
+  device.send({ type: "speech_started" });
+  socket.written?.();
+  await Promise.resolve();
+  expect(socket.heard()).toEqual([100]);
+  expect(socket.got.at(-1)).toMatchObject({ type: "speech_started", seq: 3 });
 });
 
 it("does not play a long stretch of old speech", () => {

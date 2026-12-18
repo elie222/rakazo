@@ -100,6 +100,8 @@ export class LiveVoiceDevice {
   private unconfirmed: Unconfirmed[] = [];
   /** Set while a returned device still sends what it recorded; nothing is sent to it then. */
   private returning = false;
+  private streaming = false;
+  private replaying?: Promise<void>;
   private readonly loudness = new CallerLoudness();
   private endedLoud = false;
   /** The model hears recorded speech at its own pace, so it is behind until then. */
@@ -124,8 +126,13 @@ export class LiveVoiceDevice {
     this.transmit({ type: "select_screen" });
   }
 
-  start(callId: string, provider: string, screen = false): void {
+  start(
+    callId: string,
+    provider: string,
+    { screen, streaming = false }: { screen?: boolean; streaming?: boolean } = {},
+  ): void {
     this.ready = true;
+    this.streaming = streaming;
     this.messageAt = Date.now();
     const token = this.token.toString("base64url");
     this.transmit({
@@ -133,23 +140,43 @@ export class LiveVoiceDevice {
       callId,
       provider,
       ...(screen ? { screen } : {}),
+      ...(streaming ? { clientFarewell: true } : {}),
       ...(this.resumable ? { resume: { token, holdMs: HOLD_MS } } : {}),
     });
     if (this.resumable) this.beatTimer = setInterval(() => this.beat(), BEAT_MS);
   }
 
   send(message: LiveVoiceCallMessage, awaited = false): void {
+    const outgoing = this.prepare(message, awaited);
+    if (outgoing) this.transmit(outgoing);
+  }
+
+  /** HTTP speech can outrun the device. Wait for each write instead of dropping frames. */
+  async writeAudio(payload: string): Promise<void> {
+    const outgoing = this.prepare({ type: "audio", payload }, true);
+    if (!outgoing) return this.replaying;
+    if (this.ws.readyState === this.ws.OPEN) await this.write(this.ws, outgoing);
+  }
+
+  private write(ws: WebSocket, outgoing: LiveVoiceCallMessage): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      ws.send(JSON.stringify(outgoing), (error) => {
+        if (error && (!this.resumable || (ws === this.ws && ws.readyState === ws.OPEN)))
+          reject(error);
+        else resolve();
+      });
+    });
+  }
+
+  private prepare(message: LiveVoiceCallMessage, awaited: boolean) {
     if (this.ended) return;
     // Don't let transient captions evict audio or final words from the reconnect buffer.
     if (message.type === "caption") {
-      if (!this.returning && this.ws.bufferedAmount <= MAX_CLIENT_BUFFERED_BYTES)
-        this.transmit(message);
+      if (!this.returning && !this.replaying && this.ws.bufferedAmount <= MAX_CLIENT_BUFFERED_BYTES)
+        return message;
       return;
     }
-    if (!this.resumable) {
-      this.transmit(message);
-      return;
-    }
+    if (!this.resumable) return message;
     if (message.type === "speech_started") {
       this.unconfirmed = this.unconfirmed.filter(({ message: { type } }) => type !== "audio");
     }
@@ -157,7 +184,7 @@ export class LiveVoiceDevice {
     const numbered = { ...message, seq: this.sent };
     this.unconfirmed.push({ message: numbered, awaited });
     if (this.unconfirmed.length > MAX_UNCONFIRMED) this.unconfirmed.shift();
-    if (!this.returning) this.transmit(numbered);
+    if (!this.returning && !this.replaying) return numbered;
   }
 
   accepts(token: unknown): boolean {
@@ -170,6 +197,7 @@ export class LiveVoiceDevice {
   takeBack(ws: WebSocket, received: unknown): void {
     const lost = this.ws;
     this.ws = ws;
+    this.replaying = undefined;
     lost.terminate();
     this.leave();
     this.listen(ws);
@@ -295,7 +323,8 @@ export class LiveVoiceDevice {
       (sum, { message }) => sum + (message.type === "audio" ? audioMs(message.payload) : 0),
       0,
     );
-    const replay = !maybeSpoke && missedMs <= MAX_REPLAY_MS;
+    // A transcription-only server cannot summarize missing speech. Replay the original PCM.
+    const replay = !maybeSpoke && (this.streaming || missedMs <= MAX_REPLAY_MS);
     const lines = (missed: Unconfirmed[]) =>
       missed
         .flatMap(({ message }) =>
@@ -305,8 +334,12 @@ export class LiveVoiceDevice {
     const tell = !replay && missedMs >= MIN_MISSED_MS;
     const unheard = tell ? lines(this.unconfirmed) : undefined;
     const asked = tell ? this.unconfirmed.filter(({ awaited }) => awaited) : [];
-    for (const { message } of this.unconfirmed) {
-      if (replay || message.type !== "audio") this.transmit(message);
+    if (this.streaming && replay && missedMs) {
+      this.replaying = this.replaySpeech(this.ws);
+    } else {
+      for (const { message } of this.unconfirmed) {
+        if (replay || message.type !== "audio") this.transmit(message);
+      }
     }
     if (!replay) {
       this.unconfirmed = this.unconfirmed.filter(({ message }) => message.type !== "audio");
@@ -318,6 +351,24 @@ export class LiveVoiceDevice {
       ...(unheard === undefined ? {} : { unheard }),
       ...(asked.length ? { awaited: lines(asked) } : {}),
     });
+  }
+
+  /** Keep live writes behind replay. Confirmations and interruptions can remove frames mid-write. */
+  private async replaySpeech(ws: WebSocket): Promise<void> {
+    let sent = 0;
+    try {
+      while (!this.ended && ws === this.ws && ws.readyState === ws.OPEN) {
+        const next = this.unconfirmed.find(({ message }) => message.seq > sent);
+        if (!next) break;
+        sent = next.message.seq;
+        await this.write(ws, next.message);
+      }
+    } catch {
+      // The next connection can resume at the last message the device confirmed.
+      ws.terminate();
+    } finally {
+      if (ws === this.ws) this.replaying = undefined;
+    }
   }
 
   private back(missed: LiveVoiceReturn): void {

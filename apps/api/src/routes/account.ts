@@ -73,10 +73,10 @@ import {
 } from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
+import { disconnectVoiceCredential } from "../calls/disconnect-voice.js";
 import { incomingCallStream } from "../calls/incoming-call-stream.js";
 import { selectVoice } from "../calls/select-voice.js";
 import {
-  disconnectVoiceCredential,
   effectiveVoiceStatus,
   loadDefaultVoiceCredential,
   loadVoiceCredential,
@@ -88,6 +88,7 @@ import {
   withVoiceConnection,
 } from "../calls/voice.js";
 import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
+import { discoverVoice } from "../calls/voice-discovery.js";
 import { accountVoiceCatalog, voiceCredentialDetails } from "../calls/voice-model-connection.js";
 import {
   listConnectionVoices,
@@ -762,12 +763,17 @@ export function accountRoutes(ctx: RouterContext) {
           });
         });
       }),
+      discover: authed.voice.discover.handler(({ context, input }) =>
+        discoverVoice(deps, context.actor, input, context.signal),
+      ),
       connect: authed.voice.connect.handler(async ({ context, input }) => {
         const credential = await persistVoiceCredential(deps, context.actor, {
           provider: input.provider,
           plaintext: input.apiKey,
           modelCredentialId: input.modelCredentialId,
           voiceId: input.voiceId,
+          streaming: input.streaming,
+          voiceIdEdited: input.voiceIdEdited,
           speechModel: input.speechModel,
           baseUrl: input.baseUrl,
           sttBaseUrl: input.sttBaseUrl,
@@ -782,9 +788,7 @@ export function accountRoutes(ctx: RouterContext) {
         return credential;
       }),
       disconnect: authed.voice.disconnect.handler(async ({ context, input }) => {
-        const result = await disconnectVoiceCredential(deps, context.actor, {
-          provider: input.provider,
-        });
+        const result = await disconnectVoiceCredential(deps, context.actor, input);
         await preferencesChanged(context.actor.userId);
         return result;
       }),

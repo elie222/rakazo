@@ -7,16 +7,12 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
-import {
-  liveVoiceBotCallContext,
-  liveVoiceBotCallOpening,
-  recentChatContext,
-} from "./live-voice.prompt.js";
+import { liveVoiceBotCallContext, recentChatContext } from "./live-voice.prompt.js";
 
 interface LiveVoiceOpening {
   /** Why the bot called. */
   context: string;
-  /** What makes it speak first; absent once something was said on this call. */
+  /** The words to say on pickup, absent once something was said on this call. */
   greeting?: string;
 }
 
@@ -42,7 +38,7 @@ export async function loadLiveVoiceOpening(
   const { reason, opening } = block;
   return {
     context: liveVoiceBotCallContext({ reason, opening }),
-    ...(said ? {} : { greeting: liveVoiceBotCallOpening(opening) }),
+    ...(said ? {} : { greeting: opening }),
   };
 }
 

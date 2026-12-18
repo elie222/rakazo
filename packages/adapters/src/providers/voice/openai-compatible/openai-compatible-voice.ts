@@ -2,8 +2,11 @@ import type {
   AdapterContext,
   AdapterDescriptor,
   SpeechClip,
+  StreamingVoiceRequest,
+  StreamingVoiceSession,
   VoiceCapabilities,
   VoiceInfo,
+  VoiceListOptions,
   VoiceProvider,
   VoiceSynthesizeRequest,
   VoiceTranscribeRequest,
@@ -44,6 +47,8 @@ import type {
   VoiceProviderDefinition,
   VoiceProviderOptions,
 } from "../../../voice/voice-provider-descriptor.js";
+
+import { openStreamingSpeech, streamPcm } from "./streaming-speech.js";
 
 export { DEFAULT_COMPATIBLE_STT_MODEL, DEFAULT_COMPATIBLE_TTS_MODEL };
 export const OPENAI_COMPATIBLE_VOICE_PROVIDER_ID = OPENAI_COMPATIBLE_PROVIDER_ID;
@@ -436,25 +441,19 @@ function endpoint(secret: OpenAiCompatibleVoiceSecret, path: string, baseUrl = s
 export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
   private readonly fetch: typeof globalThis.fetch;
   private readonly realtimeModel?: string;
+  private readonly policy: { allowPrivate?: boolean };
   readonly openRealtimeSession?: VoiceProvider["openRealtimeSession"];
 
   constructor(options: VoiceProviderOptions & { fetch?: typeof globalThis.fetch } = {}) {
-    const policy = { allowPrivate: options.allowPrivateEndpoint };
-    this.fetch = createOpenAiCompatibleFetch(options.fetch, undefined, policy);
+    this.policy = { allowPrivate: options.allowPrivateEndpoint };
+    this.fetch = createOpenAiCompatibleFetch(options.fetch, undefined, this.policy);
     const model = options.realtimeModel;
     if (model) {
       this.realtimeModel = model;
       this.openRealtimeSession = async (request, context) => {
         const secret = parseOpenAiCompatibleVoiceSecret(request.apiKey);
-        const base = assertAllowedOpenAiCompatibleUrl(secret.baseUrl, policy);
-        const url = assertAllowedOpenAiCompatibleRequestUrl(loopbackOnHost(base).href, policy);
-        assertHttpsForKeyedOpenAiCompatibleUrl(url, secret.apiKey);
-        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-        url.pathname += "/realtime";
         return openRealtimeAudioSession({ ...request, apiKey: secret.apiKey ?? "" }, context, {
-          providerName: PROVIDER_NAME,
-          url,
-          lookup: createOpenAiCompatibleLookup(url, undefined, policy),
+          ...this.realtimeServer(secret.baseUrl, secret.apiKey),
           model,
           voice: request.voiceId,
           transcriptionModel: secret.sttModel,
@@ -462,6 +461,55 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
         });
       };
     }
+  }
+
+  private realtimeServer(baseUrl: string, apiKey?: string) {
+    const base = assertAllowedOpenAiCompatibleUrl(baseUrl, this.policy);
+    const url = assertAllowedOpenAiCompatibleRequestUrl(loopbackOnHost(base).href, this.policy);
+    assertHttpsForKeyedOpenAiCompatibleUrl(url, apiKey);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    url.pathname += "/realtime";
+    return {
+      providerName: PROVIDER_NAME,
+      url,
+      lookup: createOpenAiCompatibleLookup(url, undefined, this.policy),
+    };
+  }
+
+  async openStreamingSession(
+    request: StreamingVoiceRequest,
+    context: AdapterContext,
+  ): Promise<StreamingVoiceSession> {
+    const secret = parseOpenAiCompatibleVoiceSecret(request.apiKey);
+    const key = secret.sttBaseUrl ? secret.sttApiKey : secret.apiKey;
+    return openStreamingSpeech(
+      request,
+      context,
+      {
+        ...this.realtimeServer(secret.sttBaseUrl ?? secret.baseUrl, key),
+        headers: bearer(key),
+        model: secret.sttModel,
+        prompt: secret.transcriptionVocabulary,
+      },
+      async (text, interrupted, writeAudio) => {
+        const signal = deadlineSignal(
+          SPEAK_DEADLINE_MS,
+          AbortSignal.any([context.signal, interrupted]),
+        );
+        const res = await this.fetch(endpoint(secret, "audio/speech"), {
+          method: "POST",
+          headers: headers(secret, { "content-type": "application/json" }),
+          body: JSON.stringify({
+            model: secret.ttsModel,
+            voice: request.voiceId,
+            input: text,
+            response_format: "pcm",
+          }),
+          signal,
+        });
+        await streamPcm(res, signal, writeAudio);
+      },
+    );
   }
 
   describe(): AdapterDescriptor<VoiceCapabilities> {
@@ -518,7 +566,7 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
   async listVoices(
     apiKey: string,
     context: AdapterContext,
-    options?: Parameters<VoiceProvider["listVoices"]>[2],
+    options?: VoiceListOptions,
   ): Promise<VoiceInfo[]> {
     const secret = parseOpenAiCompatibleVoiceSecret(apiKey);
     const model = options?.realtime ? this.realtimeModel : secret.ttsModel;
@@ -691,6 +739,7 @@ function isNetworkError(error: Error): boolean {
 export const openAiCompatibleVoice: VoiceProviderDefinition = {
   customEndpoints: true,
   customRealtime: true,
+  streamingSpeech: true,
   validateConnection: ({ plaintext, baseUrl, ...connection }, { allowPrivateEndpoint }) => {
     serializeOpenAiCompatibleVoiceSecret(
       { ...connection, baseUrl: baseUrl ?? "", apiKey: plaintext },

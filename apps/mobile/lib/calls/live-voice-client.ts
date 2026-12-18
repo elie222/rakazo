@@ -40,8 +40,9 @@ export interface NativeLiveAudioModule {
 }
 
 export interface LiveVoiceClient {
+  readonly clientFarewell?: boolean;
   setMuted(muted: boolean): void;
-  close(): void;
+  close(): void | Promise<void>;
 }
 
 function defaultCreateWebSocket(url: string, headers: Record<string, string>): LiveVoiceSocket {
@@ -136,6 +137,7 @@ export function startMobileLiveVoiceSession(
     captureTimer = undefined;
   };
   let playing = false;
+  let clientFarewell = false;
   let userMuted = false;
   let drainingReason: { farewell?: string } | null = null;
   let drainTimer: ReturnType<typeof setTimeout> | null = null;
@@ -179,7 +181,7 @@ export function startMobileLiveVoiceSession(
     link?.end();
     if (!reason || !host.isActive()) {
       timing?.finish("ended");
-      return;
+      return stopping;
     }
     if (reason.allowFallback === true || (!active && reason.allowFallback !== false)) {
       timing?.finish(active ? "no_audio" : "startup_failed");
@@ -389,6 +391,7 @@ export function startMobileLiveVoiceSession(
       if (closed) return;
       switch (msg.type) {
         case "ready":
+          clientFarewell = msg.clientFarewell === true;
           timing?.mark("readyMs");
           if (provider !== undefined) return;
           provider = msg.provider ?? "";
@@ -494,8 +497,9 @@ export function startMobileLiveVoiceSession(
       userMuted = next;
       syncCapture();
     },
-    close() {
-      teardown();
+    get clientFarewell() {
+      return clientFarewell;
     },
+    close: () => teardown(),
   };
 }

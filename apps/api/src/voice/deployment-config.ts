@@ -52,6 +52,7 @@ const deploymentVoiceSchema = z
         sttApiKey: z.string().optional(),
         ttsModel: z.string().trim().min(1).optional(),
         sttModel: z.string().trim().min(1).optional(),
+        streaming: z.literal(true).optional(),
         realtimeModel: z.string().trim().refine(isSpeechModelId).optional(),
       })
       .strict(),
@@ -66,12 +67,20 @@ const deploymentVoiceSchema = z
 
 export type DeploymentVoice = z.infer<typeof deploymentVoiceSchema>;
 
+export function deploymentCallPrice(deployment: DeploymentVoice) {
+  return deployment.connection.streaming ? deployment.pricing.transcribe : deployment.pricing.live;
+}
+
 /** Use the same capability and metering check for status, dispatch and live fallbacks. */
 export function deploymentSupportsRealtime(deployment: DeploymentVoice): boolean {
   return (
     deployment.allowUnmeteredUsage === true &&
-    Boolean(deployment.pricing.live) &&
-    Boolean(deployment.connection.realtimeModel || voiceCatalogEntry(deployment.provider)?.realtime)
+    (deployment.connection.streaming
+      ? deployment.pricing.transcribe.unit === "seconds"
+      : Boolean(deployment.pricing.live) &&
+        Boolean(
+          deployment.connection.realtimeModel || voiceCatalogEntry(deployment.provider)?.realtime,
+        ))
   );
 }
 
@@ -139,6 +148,10 @@ export function deploymentVoiceFromEnv(
       !isVoiceProviderId(config.provider) ||
       !voiceDeploymentConnectionSupported(config.provider, connection, { allowPrivateEndpoint }) ||
       (connection.realtimeModel && !needsLivePrice && !deploymentSupportsRealtime(config)) ||
+      (connection.streaming &&
+        (!deploymentSupportsRealtime(config) ||
+          config.pricing.synthesize.unit !== "characters" ||
+          config.liveFallbacks?.length)) ||
       !voiceDeploymentModelSupported(config.provider, config.pricing.synthesize.model) ||
       !voiceDeploymentModelSupported(
         config.provider,

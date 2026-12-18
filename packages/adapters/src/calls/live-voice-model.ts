@@ -1,4 +1,5 @@
 import type {
+  InAppVoiceSession,
   RealtimeVoiceEvent,
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
@@ -13,7 +14,7 @@ const MAX_SAID_CHARS = 4_000;
 
 export interface OpenedLiveVoice {
   provider: string;
-  session: RealtimeVoiceSession;
+  session: InAppVoiceSession;
   maxDurationSeconds?: number;
   /** The connection and model that pay for the session. */
   account?: string;
@@ -61,9 +62,8 @@ export class LiveVoiceModel {
     return this.unsaid.length > 0;
   }
 
-  async open(): Promise<Pick<OpenedLiveVoice, "provider" | "maxDurationSeconds">> {
-    const { provider, maxDurationSeconds } = await this.openSession(this.host.request);
-    return { provider, maxDurationSeconds };
+  open(): Promise<OpenedLiveVoice> {
+    return this.openSession(this.host.request);
   }
 
   appendAudio(payload: string): void {
@@ -126,6 +126,8 @@ export class LiveVoiceModel {
       await bestEffort("live-voice.close-after-abort", opened.session.close());
       return opened;
     }
+    // A recognizer and synthesizer have no model conversation to renew.
+    if ("speak" in opened.session) return opened;
     this.session = opened.session;
     this.account = opened.account;
     this.openedAt = Date.now();

@@ -115,6 +115,8 @@ export type LiveVoiceServerMessage =
       callId: string;
       provider: string;
       screen?: boolean;
+      /** The bot's goodbye arrives in the thread. Play it using the regular speech provider. */
+      clientFarewell?: boolean;
       resume?: { token: string; holdMs: number };
     }
   /** Numbered from 1 for a client that can take its call back; a number can be missing. */

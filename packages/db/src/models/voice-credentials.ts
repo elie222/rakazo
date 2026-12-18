@@ -150,6 +150,8 @@ function withVoicePreference<
       userId: string;
       provider: string;
       secretId: string;
+      streaming: boolean;
+      disconnected: boolean;
       createdAt: Date;
       updatedAt: Date;
     };
@@ -159,6 +161,7 @@ function withVoicePreference<
     realtimeModel: string | null;
   },
 >(preference: T) {
+  if (preference.credential.disconnected) return null;
   return {
     ...preference.credential,
     isDefault: preference.isDefault,
@@ -203,7 +206,6 @@ export async function findVoiceCredential(
   });
   if (preference) return withVoicePreference(preference);
   const credential = await findNewestUserVoiceCredential(prisma, scope.userId, provider);
-  return credential
-    ? { ...credential, isDefault: false, voiceId: "", speechModel: "", realtimeModel: "" }
-    : null;
+  if (!credential || credential.disconnected) return null;
+  return { ...credential, isDefault: false, voiceId: "", speechModel: "", realtimeModel: "" };
 }

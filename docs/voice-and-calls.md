@@ -33,6 +33,18 @@ pick a **Provider** and add its **API key**:
 Then choose a **Voice**, and use **Hear a sample** to check it. **Speech model** and
 **Transcription model** let you pick the provider's models.
 
+For **Self-hosted**, Rakazo asks the server for models at `/models` and voices at
+`/audio/voices` for the selected speech model. Automatic lists on a private network require
+[operator approval for each host](./self-host-models.md#live-voice-chat-and-calls). You can also
+enter an ID directly.
+Turn on **Stream call audio** before connecting if the server supports
+[streaming transcription and PCM speech](./deployment-voice.md#stream-speech-with-the-existing-bot).
+Leave it off for servers that only accept recorded clips.
+
+**Disconnect** keeps the self-hosted server, keys and voice choices saved. Choose
+**Reconnect** to use them again. To delete them from your account and all Spaces,
+disconnect first, then choose **Forget server** and confirm.
+
 With **OpenAI**, **Call model** picks the model that talks during live calls:
 
 - **GPT Realtime** is the default.
@@ -110,8 +122,11 @@ In-app calls are enabled by default. On a
 hidden only if the operator sets `PHONE_CALLS_ENABLED=false`.
 
 With **OpenAI**, **Google Gemini**, or **xAI** connected, calls stream live speech-to-speech audio
-with low-latency barge-in and delegate tool or integration requests to your bot automatically. Other
-providers, and phones set to use their own voice, use turn-based speech recognition and synthesis.
+with low-latency barge-in and delegate tool or integration requests to your bot automatically.
+With **Stream call audio** on a self-hosted connection, the bot in your chat answers every
+turn. Rakazo sends finished sentences to your speech server as the bot writes. Speak again to
+interrupt playback. Other providers and phones set to use their own voice use turn-based
+speech recognition and synthesis.
 
 Requests the bot takes on appear in the chat with its answer, and the answer is read to you. If
 the bot needs your approval, the call says so and you decide in the chat.

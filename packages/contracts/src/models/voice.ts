@@ -76,6 +76,7 @@ export const VoiceCredentialSchema = z.object({
   /** The model connection a connection without a key uses, when it names one. */
   modelCredentialId: z.string().optional(),
   isDefault: z.boolean(),
+  disconnected: z.boolean().optional(),
   voiceId: z.string(),
   /** Fish speech-model override. Empty uses the deployment default. */
   speechModel: z.string(),
@@ -86,6 +87,7 @@ export const VoiceCredentialSchema = z.object({
   endpoint: z.string().default(""),
   /** A separate self-hosted transcription server; empty when `endpoint` transcribes. */
   sttEndpoint: z.string().default(""),
+  streaming: z.boolean().optional(),
   ttsModel: z.string().default(""),
   sttModel: z.string().default(""),
   transcriptionVocabulary: z.string().optional(),

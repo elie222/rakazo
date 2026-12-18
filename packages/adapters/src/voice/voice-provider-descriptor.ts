@@ -16,6 +16,7 @@ export interface VoiceConnectionFields {
   sttApiKey?: string;
   ttsModel?: string;
   sttModel?: string;
+  streaming?: boolean;
   realtimeModel?: string;
 }
 
@@ -31,6 +32,8 @@ export interface VoiceProviderDefinition {
   customEndpoints?: boolean;
   /** The deployment can opt its own server into the Realtime protocol. */
   customRealtime?: boolean;
+  /** The server accepts streaming audio and speaks text supplied by the application. */
+  streamingSpeech?: boolean;
   /** True when changing the speech model changes which voices are available. */
   modelScopedVoices?: boolean;
   /** Reuse dispatch credential validation before advertising a deployment connection. */

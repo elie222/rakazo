@@ -1,9 +1,15 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { SCRIPTED_MPEG, SCRIPTED_TRANSCRIPT, SCRIPTED_VOICE_ID } from "@rakazo/adapters";
+import {
+  OpenAiCompatibleVoiceProvider,
+  parseOpenAiCompatibleVoiceSecret,
+  SCRIPTED_MPEG,
+  SCRIPTED_TRANSCRIPT,
+  SCRIPTED_VOICE_ID,
+} from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BotIntroHarness } from "../discard-bot-intro.js";
 import { discardBotIntroFromCreate } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
@@ -141,6 +147,77 @@ describeVoice("voice credentials and speech HTTP", () => {
       body: JSON.stringify({ text: "hello" }),
     });
     expect(unauth.status).toBe(401);
+  });
+
+  it("keeps a disconnected speech server until the owner reconnects or forgets it", async () => {
+    const cookie = await signup(app, `voice-saved-${stamp}@rakazo.test`, "Saved Voice");
+    const provider = "openai-compatible";
+    const input = {
+      provider,
+      baseUrl: "https://speech.example.test/v1",
+      sttBaseUrl: "https://listen.example.test/v1",
+      voiceId: "sky",
+      ttsModel: "speak",
+      sttModel: "listen",
+      streaming: true,
+    };
+    const verify = vi
+      .spyOn(OpenAiCompatibleVoiceProvider.prototype, "verify")
+      .mockResolvedValue({ ok: true });
+    try {
+      const { id } = await rpc<{ id: string }>(app, cookie, "voice/connect", {
+        ...input,
+        apiKey: "speech-key",
+        sttApiKey: "transcription-key",
+      });
+      await rpc(app, cookie, "voice/disconnect", { provider });
+      const saved = await rpc(app, cookie, "voice/credentials");
+      expect(saved).toMatchObject([
+        {
+          id,
+          provider,
+          disconnected: true,
+          isDefault: false,
+          voiceId: input.voiceId,
+          streaming: true,
+          endpoint: input.baseUrl,
+          sttEndpoint: input.sttBaseUrl,
+          ttsModel: input.ttsModel,
+          sttModel: input.sttModel,
+        },
+      ]);
+      expect(JSON.stringify(saved)).not.toContain("-key");
+      expect(await rpc(app, cookie, "voice/status")).toMatchObject({ ready: false });
+      expect((await raw(app, cookie, "voice/setVoice", { provider, voiceId: "rain" })).status).toBe(
+        400,
+      );
+      verify.mockResolvedValueOnce({ ok: false });
+      expect((await raw(app, cookie, "voice/connect", { ...input, apiKey: "" })).status).toBe(400);
+      expect(await rpc(app, cookie, "voice/credentials")).toEqual(saved);
+      await rpc(app, cookie, "voice/connect", { ...input, apiKey: "" });
+      expect(parseOpenAiCompatibleVoiceSecret(verify.mock.lastCall![0])).toMatchObject({
+        apiKey: "speech-key",
+        sttApiKey: "transcription-key",
+      });
+      expect(await rpc(app, cookie, "voice/status")).toMatchObject({
+        ready: true,
+        realtime: true,
+        voiceId: input.voiceId,
+      });
+      const { secretId } = await prisma.userVoiceCredential.findUniqueOrThrow({ where: { id } });
+      const forget = { provider, forgetCredentialId: id };
+      expect((await raw(app, cookie, "voice/disconnect", forget)).status).toBe(400);
+      await rpc(app, cookie, "voice/disconnect", { provider });
+      verify.mockImplementationOnce(async () => {
+        await rpc(app, cookie, "voice/disconnect", forget);
+        return { ok: true };
+      });
+      expect((await raw(app, cookie, "voice/connect", { ...input, apiKey: "" })).status).toBe(409);
+      expect(await rpc(app, cookie, "voice/credentials")).toEqual([]);
+      expect(await prisma.secret.findUnique({ where: { id: secretId } })).toBeNull();
+    } finally {
+      verify.mockRestore();
+    }
   });
 
   it("disconnects the actor credential and leaves another user's key in place", async () => {

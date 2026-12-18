@@ -12,6 +12,7 @@ const voice = vi.hoisted(() => ({
   credentials: vi.fn(),
   status: vi.fn(),
   voices: vi.fn(),
+  discover: vi.fn().mockResolvedValue({ models: [], voices: [] }),
   connect: vi.fn(),
   disconnect: vi.fn(),
   setVoice: vi.fn(),
@@ -268,7 +269,13 @@ it("applies the voice a reconnect saved when the read after it fails", async () 
     expect(labelledInput(container, "Voice").value).toBe("voice_new");
     expect(labelledInput(container, "Server URL").value).toBe("https://speech-c.example/v1");
 
+    await act(async () => {
+      labelledInput(container, "Voice").dispatchEvent(
+        new FocusEvent("focusout", { bubbles: true }),
+      );
+    });
     await reconnect();
+    expect(voice.connect.mock.lastCall?.[0]).not.toHaveProperty("voiceIdEdited");
     expect(voice.connect).toHaveBeenLastCalledWith(
       expect.objectContaining({ voiceId: "voice_new", baseUrl: "https://speech-c.example/v1" }),
     );

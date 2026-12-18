@@ -30,7 +30,14 @@ test("Voice offers subscription sign-in and reveals the API-key field on request
 test("a self-hosted voice connection offers a separate transcription server", async ({
   page,
 }, testInfo) => {
-  // The screenshot never submits the form or contacts a speech server.
+  // Exercise discovery without contacting a speech server.
+  await page.route("**/rpc/voice/discover", (route) =>
+    route.fulfill({
+      json: {
+        json: { models: ["speech", "transcription"], voices: [{ id: "river", label: "River" }] },
+      },
+    }),
+  );
   const stamp = Date.now();
   await signup(page, `voice-stt-${stamp}@rakazo.test`, "password12", "Voice Transcription Preview");
   await completeOnboarding(page);
@@ -44,7 +51,11 @@ test("a self-hosted voice connection offers a separate transcription server", as
   const vocabulary = voice.getByLabel("Transcription vocabulary", { exact: true });
   await expect(vocabulary).toBeVisible();
   await vocabulary.fill("Acme, Xyla");
-  await voice.getByLabel("Transcription API key").scrollIntoViewIfNeeded();
+  await chooseOption(voice.getByRole("combobox", { name: "Voice", exact: true }), "River");
+  const streaming = voice.getByRole("switch", { name: "Stream call audio" });
+  await expect(streaming).not.toBeChecked();
+  await streaming.click();
+  await expect(streaming).toBeChecked();
   await captureScreenshot(page, testInfo, "voice-self-hosted-transcription-server");
 });
 

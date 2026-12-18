@@ -826,6 +826,106 @@ describe("included live calls", () => {
     );
   });
 
+  const streamingServer = { ...compatible, pricing: config.pricing };
+  it("requires both voice recipients and bills streaming recognition and synthesis separately", async () => {
+    const d = deps();
+    const connection = {
+      ...compatible.connection,
+      streaming: true,
+      sttBaseUrl: "https://listen.example.test/v1",
+    };
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(
+      JSON.stringify({ ...streamingServer, connection }),
+    );
+    expect((await effectiveVoiceStatus(d, actor)).realtime).toBe(true);
+    const recipients = [connection.baseUrl, connection.sttBaseUrl].map((baseUrl) => ({
+      recipientKey: adapters.aiRecipient({ provider: compatible.provider, use: "voice", baseUrl })!
+        .key,
+    }));
+    const findMany = vi.fn().mockResolvedValue(recipients.slice(0, 1));
+    Object.assign(d.prisma, { aiDataConsent: { findMany } });
+    const speak = vi.fn(async () => {});
+    const open = vi.fn().mockResolvedValue({ speak, close: vi.fn() });
+    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({
+      openStreamingSession: open,
+    } as never);
+    vi.mocked(admitSpeech).mockClear();
+    await expect(openInAppRealtime(d, actor, request)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(admitSpeech).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    findMany.mockResolvedValue(recipients);
+    await expect(
+      openInAppRealtime(d, actor, {
+        ...request,
+        tools: [{ name: "screen", description: "", parameters: {} }],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const { session } = await openInAppRealtime(d, actor, {
+      ...request,
+      instructions: "Private bot instructions.",
+    });
+    expect(open.mock.calls[0]![0]).not.toHaveProperty("tools");
+    expect(open.mock.calls[0]![0]).not.toHaveProperty("instructions");
+    if (!("speak" in session)) throw new Error("Expected a streaming session.");
+    expect(admitSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      actor,
+      compatible.provider,
+      "transcribe",
+      config.pricing.transcribe,
+    );
+    await session.speak("Hello.", new AbortController().signal, vi.fn());
+    expect(admitSpeech).toHaveBeenLastCalledWith(
+      d.prisma,
+      actor,
+      compatible.provider,
+      "synthesize",
+      price,
+    );
+    expect(settleSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      "speech-call",
+      { model: price.model, unit: "characters", units: 6 },
+      undefined,
+    );
+    findMany.mockResolvedValue([]);
+    await expect(
+      session.speak("More.", new AbortController().signal, vi.fn()),
+    ).rejects.toMatchObject({
+      code: "AI_CONSENT_REQUIRED",
+    });
+    expect(speak).toHaveBeenCalledTimes(1);
+    await session.close();
+    expect(settleSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      "speech-call",
+      expect.objectContaining({ model: price.model, unit: "seconds" }),
+    );
+  });
+
+  it("rejects ambiguous streaming modes and incompatible providers and prices", () => {
+    const connection = { ...compatible.connection, streaming: true };
+    for (const invalid of [
+      { ...primary, connection: { ...primary.connection, streaming: true } },
+      { ...streamingServer, connection: { ...connection, realtimeModel: "local-live" } },
+      { ...streamingServer, connection, liveFallbacks: [backup] },
+      { ...streamingServer, connection, allowUnmeteredUsage: false },
+      {
+        ...streamingServer,
+        connection,
+        pricing: { ...streamingServer.pricing, synthesize: { ...price, unit: "tokens" } },
+      },
+      {
+        ...streamingServer,
+        connection,
+        pricing: { ...streamingServer.pricing, transcribe: price },
+      },
+    ])
+      expect(() => deploymentVoiceFromEnv(JSON.stringify(invalid))).toThrow(
+        "Invalid DEPLOYMENT_VOICE",
+      );
+  });
+
   it("rejects unsupported realtime overrides, malformed models and non-second pricing", () => {
     const connection = { ...compatible.connection, realtimeModel: "local/live" };
     for (const invalid of [
@@ -950,7 +1050,7 @@ describe("included live calls", () => {
   it("lets a metered session hand work over", async () => {
     const { d, open } = setup();
     open.mockResolvedValueOnce({ delegates: true, close: vi.fn() });
-    expect((await openInAppRealtime(d, actor, request)).session.delegates).toBe(true);
+    expect((await openInAppRealtime(d, actor, request)).session).toMatchObject({ delegates: true });
   });
   it("skips unapproved providers before connecting or reserving", async () => {
     const { d, open, create } = setup(["google", "xai"]);

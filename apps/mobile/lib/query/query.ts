@@ -105,6 +105,24 @@ function scopedRpcQuery<P extends RpcPath>(
   return { queryKey, queryFn, meta: { rpc: read } };
 }
 
+/** A draft containing a secret must never enter query keys, metadata, or persisted reads. */
+export async function readPrivateSetting<P extends RpcPath>(
+  target: SettingsTarget,
+  proc: P,
+  input: RpcInput<P>,
+): Promise<RpcOutput<P>> {
+  const account = target.scope === "account";
+  const spaceId = account ? undefined : target.spaceId;
+  const scope = () => (account ? sessionScope() : spaceScope(spaceId)).join("\n");
+  const expected = scope();
+  const context = await captureApiRequestContext(spaceId);
+  if (requestScope(context, account) !== expected || scope() !== expected)
+    throw new Error(t`Something went wrong. Try again.`);
+  const result = await sendWith(context)(proc, input);
+  if (scope() !== expected) throw new Error(t`Something went wrong. Try again.`);
+  return result;
+}
+
 /**
  * One rpc read in the current scope (server, session, space). Its answer is only cached under
  * the scope it was sent in. A `spaceId` sends it to that Space instead of the selected one.

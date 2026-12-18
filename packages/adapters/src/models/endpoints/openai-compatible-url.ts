@@ -84,6 +84,12 @@ export function isPrivateOpenAiCompatibleHostname(hostname: string): boolean {
     return true;
   if (isCloudMetadataHost(normalized)) return false;
   if (ipVersion(normalized) !== 0) return isNonPublicAddress(normalized);
+  return isListedPrivateModelHost(hostname);
+}
+
+/** An explicit operator choice, including for hosts already recognized as private. */
+export function isListedPrivateModelHost(hostname: string): boolean {
+  const normalized = normalizeHost(hostname);
   return (process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS ?? "")
     .split(",")
     .some((entry) => entry.trim() !== "" && normalizeHost(entry.trim()) === normalized);

@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useVoiceDiscovery, useVoiceServerDraft } from "@rakazo/chat-ui/voice-discovery";
 import type {
   SettingsScope,
   VoiceCatalogEntry,
@@ -9,22 +10,19 @@ import type {
   VoiceStatus,
 } from "@rakazo/contracts";
 import {
-  DEFAULT_COMPATIBLE_STT_MODEL,
-  DEFAULT_COMPATIBLE_TTS_MODEL,
   INCLUDED_VOICE,
-  MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   observeVoiceSettingsRead,
   remainingVoiceDraftEdits,
-  savedVoiceTranscriptionVocabulary,
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
+  voiceDisconnectChanges,
   voiceProviderSelection,
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
-import { includedVoiceOption } from "@rakazo/i18n/voice";
+import { includedVoiceOption, voiceProviderLabel } from "@rakazo/i18n/voice";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -61,6 +59,11 @@ import { VoiceIdLookupRow } from "./VoiceIdLookupRow";
 import { VoiceSpeechModelRow } from "./VoiceSpeechModelRow";
 import { VoiceCallModelRow } from "./voice-call-model-row";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
+import {
+  ForgetVoiceServer,
+  VoiceServerField,
+  VoiceTranscriptionFields,
+} from "./voice-server-field";
 
 function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
   if (event.key !== "Enter" || isComposingKey(event.nativeEvent)) return;
@@ -109,11 +112,6 @@ export function VoiceSettingsOverlay({
   const apiKeyId = useId();
   const voiceSelectId = useId();
   const baseUrlId = useId();
-  const ttsModelId = useId();
-  const sttModelId = useId();
-  const transcriptionVocabularyId = useId();
-  const sttBaseUrlId = useId();
-  const sttApiKeyId = useId();
   const providerSelectId = useId();
   const [catalog, setCatalog] = useState<VoiceCatalogEntry[]>(cached?.catalog ?? []);
   const [credentials, setCredentials] = useState<VoiceCredential[]>(cached?.credentials ?? []);
@@ -141,23 +139,11 @@ export function VoiceSettingsOverlay({
   );
   const [resolvedVoices, setResolvedVoices] = useState<Record<string, VoiceInfo>>({});
   const [speechModel, setSpeechModel] = useState(cached?.credential?.speechModel ?? "");
-  const [baseUrl, setBaseUrl] = useState(cached?.credential?.endpoint ?? "");
-  const [ttsModel, setTtsModel] = useState(cached?.credential?.ttsModel ?? "");
-  const [transcriptionVocabulary, setTranscriptionVocabulary] = useState<string>();
-  const [sttModel, setSttModel] = useState(cached?.credential?.sttModel ?? "");
-  const [sttBaseUrl, setSttBaseUrl] = useState(cached?.credential?.sttEndpoint ?? "");
-  const [sttApiKey, setSttApiKey] = useState("");
+  const server = useVoiceServerDraft(cached?.credential, edited, setApiKey, setVoiceId);
+  const { loadServer, setSttApiKey } = server;
+  const { baseUrl, ttsModel, sttApiKey } = server.fields;
   // The connection fields as last rendered, read when a connect finishes.
-  const draft = {
-    speechModel,
-    baseUrl,
-    ttsModel,
-    sttModel,
-    transcriptionVocabulary,
-    sttBaseUrl,
-    apiKey,
-    sttApiKey,
-  };
+  const draft = { ...server.fields, speechModel, apiKey };
   const connection = useRef(draft);
   connection.current = draft;
   const speechModelSave = useRef<string | null>(null);
@@ -228,12 +214,8 @@ export function VoiceSettingsOverlay({
     }
     if (!keep("voiceId")) setVoiceId(activeVoice);
     if (!keep("speechModel")) setSpeechModel(cred?.speechModel ?? "");
-    if (!keep("baseUrl")) setBaseUrl(cred?.endpoint ?? "");
-    if (!keep("ttsModel")) setTtsModel(cred?.ttsModel ?? "");
-    if (!keep("sttModel")) setSttModel(cred?.sttModel ?? "");
-    if (!keep("transcriptionVocabulary")) setTranscriptionVocabulary(undefined);
-    if (!keep("sttBaseUrl")) setSttBaseUrl(cred?.sttEndpoint ?? "");
-    if (!cred) {
+    loadServer(cred);
+    if (!cred || nextProvider === OPENAI_COMPATIBLE_PROVIDER_ID) {
       setVoiceList({ provider: nextProvider, voices: [] });
       return Promise.resolve();
     }
@@ -330,9 +312,9 @@ export function VoiceSettingsOverlay({
 
   const selected = catalog.find((entry) => entry.id === provider);
   const credential = credentials.find((entry) => entry.provider === provider);
+  const savedServer = credentials.find((entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID);
   const hiddenSelfHosted =
-    !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
-    credentials.some((entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID);
+    savedServer && !catalog.some((entry) => entry.id === savedServer.provider);
   const voiceOptions = useMemo(() => {
     if (!voiceId) return voices;
     if (voices.some((voice) => voice.id === voiceId)) return voices;
@@ -374,6 +356,12 @@ export function VoiceSettingsOverlay({
   }, [listsSpeechModels, selectedId, scope, queryClient, queries, modelsRevision]);
   // Connections are managed from the account; a Space can still connect one it lacks.
   const managesConnection = scope === "account" || !credential;
+  const discovery = useVoiceDiscovery(
+    selfHosted ? draft : null,
+    credential,
+    (input) => rpc.voice.discover(input),
+    managesConnection,
+  );
   const keyless = Boolean(selected?.keyless);
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
     entry: selected && { ...selected, serverEndpoint: selfHosted },
@@ -431,27 +419,36 @@ export function VoiceSettingsOverlay({
     }
   }
 
-  async function disconnectProvider(providerId = credential?.provider) {
+  async function disconnectProvider(
+    providerId = credential?.provider,
+    forgetCredentialId?: string,
+  ) {
     if (!providerId) return;
+    const { input, retained, update } = voiceDisconnectChanges(providerId, forgetCredentialId);
     setError(null);
     markPending("disconnect");
     try {
       try {
-        await rpc.voice.disconnect({ provider: providerId });
+        await rpc.voice.disconnect(input);
       } catch (err) {
         setError(errorText(err, t`Could not disconnect this voice provider`));
         return;
       }
-      setApiKey("");
-      setSttApiKey("");
-      if (providerId === providerRef.current) setVoiceId("");
-      const drop = (current: VoiceCredential[]) =>
-        current.filter((entry) => entry.provider !== providerId);
-      setCredentials(drop);
+      const selected = providerId === providerRef.current;
+      if (selected) {
+        setApiKey("");
+        setSttApiKey("");
+        if (!retained) setVoiceId("");
+        if (forgetCredentialId) {
+          edited.current.clear();
+          loadServer(undefined);
+        }
+      }
+      setCredentials(update);
       queryClient.setQueryData(queries.voice.credentials.queryKey(scoped), (current) =>
-        current ? drop(current) : current,
+        current ? update(current) : current,
       );
-      await refresh(providerId).catch((err: unknown) =>
+      await refresh(providerRef.current, { keepForm: !selected }).catch((err: unknown) =>
         setError(errorText(err, t`Could not load voice settings`)),
       );
     } finally {
@@ -462,7 +459,11 @@ export function VoiceSettingsOverlay({
   async function chooseVoice(nextVoiceId: string): Promise<boolean> {
     edited.current.add("voiceId");
     setVoiceId(nextVoiceId);
-    if (!credential) return false;
+    if (
+      !credential ||
+      (selfHosted && (!discovery.savedSpeech || nextVoiceId === credential.voiceId))
+    )
+      return false;
     markPending("voice");
     setError(null);
     try {
@@ -599,6 +600,32 @@ export function VoiceSettingsOverlay({
     </Button>
   );
 
+  const serverVoice = (
+    <VoiceServerField
+      key={ttsModel}
+      kind="voice"
+      value={voiceId}
+      endpoint={baseUrl}
+      choices={discovery.voices}
+      disabled={busy || (!managesConnection && credential?.disconnected)}
+      sample={discovery.savedSpeech ? sampleButton : undefined}
+      onChange={(value) => {
+        edited.current.add("voiceId");
+        setVoiceId(value);
+      }}
+      onCommit={(value) => void chooseVoice(value)}
+    />
+  );
+
+  const forgetServer =
+    scope === "account" && savedServer?.disconnected ? (
+      <ForgetVoiceServer
+        key={savedServer.id}
+        disabled={busy}
+        onForget={() => void disconnectProvider(savedServer.provider, savedServer.id)}
+      />
+    ) : null;
+
   const content = (
     <div className="space-y-4">
       {loading && !catalog.length ? (
@@ -612,6 +639,17 @@ export function VoiceSettingsOverlay({
       {error ? <Notice tone="error">{error}</Notice> : null}
       {catalog.length || scope === "account" ? (
         <SettingsGroup>
+          {hiddenSelfHosted && scope === "account"
+            ? (forgetServer ?? (
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void disconnectProvider(OPENAI_COMPATIBLE_PROVIDER_ID)}
+                >
+                  <Trans>Disconnect Self-hosted</Trans>
+                </Button>
+              ))
+            : null}
           {catalog.length || status?.included ? (
             <SettingsRow
               label={t`Provider`}
@@ -628,9 +666,7 @@ export function VoiceSettingsOverlay({
                       ...includedVoiceOption(status),
                       ...catalog.map((entry) => ({
                         value: entry.id,
-                        label: credentials.some((cred) => cred.provider === entry.id)
-                          ? `${entry.name} (${t`Connected`})`
-                          : entry.name,
+                        label: voiceProviderLabel(entry, credentials, true),
                       })),
                     ]}
                     onValueChange={(next) => void chooseProvider(next)}
@@ -638,7 +674,7 @@ export function VoiceSettingsOverlay({
                   {provider === INCLUDED_VOICE && status?.included === "active" && status.ready
                     ? sampleButton
                     : null}
-                  {selected && managesConnection && credential ? (
+                  {selected && managesConnection && credential && !credential.disconnected ? (
                     <Button
                       variant="secondary"
                       // A sign-in finishing after a disconnect would connect voice again.
@@ -658,15 +694,7 @@ export function VoiceSettingsOverlay({
               }
             >
               <div className="mt-3 empty:hidden">
-                {hiddenSelfHosted && scope === "account" ? (
-                  <Button
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => void disconnectProvider(OPENAI_COMPATIBLE_PROVIDER_ID)}
-                  >
-                    <Trans>Disconnect Self-hosted</Trans>
-                  </Button>
-                ) : null}
+                {selfHosted && !managesConnection ? serverVoice : null}
                 {selected && managesConnection ? (
                   <>
                     <VoiceModelConnectionActions
@@ -700,10 +728,9 @@ export function VoiceSettingsOverlay({
                           autoComplete="off"
                           spellCheck={false}
                           value={baseUrl}
-                          onChange={(event) => {
-                            edited.current.add("baseUrl");
-                            setBaseUrl(event.target.value);
-                          }}
+                          onChange={(event) =>
+                            server.changeSpeech("baseUrl", event.target.value, credential?.voiceId)
+                          }
                           placeholder="http://192.168.1.10:8880/v1"
                         />
                       </Field>
@@ -735,104 +762,26 @@ export function VoiceSettingsOverlay({
                     )}
                     {selfHosted ? (
                       <>
-                        <Field className="mt-5">
-                          <FieldLabel htmlFor={ttsModelId}>
-                            <Trans>Speech model</Trans>
-                          </FieldLabel>
-                          <Input
-                            id={ttsModelId}
-                            autoComplete="off"
-                            spellCheck={false}
-                            value={ttsModel}
-                            maxLength={200}
-                            onChange={(event) => {
-                              edited.current.add("ttsModel");
-                              setTtsModel(event.target.value);
-                            }}
-                            placeholder={DEFAULT_COMPATIBLE_TTS_MODEL}
-                          />
-                        </Field>
-                        <Field className="mt-5">
-                          <FieldLabel htmlFor={sttModelId}>
-                            <Trans>Transcription model</Trans>
-                          </FieldLabel>
-                          <Input
-                            id={sttModelId}
-                            autoComplete="off"
-                            spellCheck={false}
-                            value={sttModel}
-                            maxLength={200}
-                            onChange={(event) => {
-                              edited.current.add("sttModel");
-                              setSttModel(event.target.value);
-                            }}
-                            placeholder={DEFAULT_COMPATIBLE_STT_MODEL}
-                          />
-                        </Field>
-                        {selected.transcriptionVocabulary ? (
-                          <Field className="mt-5">
-                            <FieldLabel htmlFor={transcriptionVocabularyId}>
-                              <Trans>Transcription vocabulary</Trans>
-                            </FieldLabel>
-                            <Input
-                              id={transcriptionVocabularyId}
-                              autoComplete="off"
-                              spellCheck={false}
-                              maxLength={MAX_TRANSCRIPTION_VOCABULARY_LENGTH}
-                              placeholder={t`Names and terms (optional)`}
-                              value={
-                                transcriptionVocabulary ??
-                                savedVoiceTranscriptionVocabulary(credential, baseUrl, sttBaseUrl)
-                              }
-                              onChange={(event) => {
-                                edited.current.add("transcriptionVocabulary");
-                                edited.current.add("baseUrl");
-                                edited.current.add("sttBaseUrl");
-                                setTranscriptionVocabulary(event.target.value);
-                              }}
-                            />
-                          </Field>
-                        ) : null}
-                        <Field className="mt-5">
-                          <FieldLabel htmlFor={sttBaseUrlId}>
-                            <Trans>Transcription server URL</Trans>
-                          </FieldLabel>
-                          <Input
-                            id={sttBaseUrlId}
-                            type="url"
-                            autoComplete="off"
-                            spellCheck={false}
-                            value={sttBaseUrl}
-                            onChange={(event) => {
-                              edited.current.add("sttBaseUrl");
-                              setSttBaseUrl(event.target.value);
-                            }}
-                            placeholder={baseUrl.trim() || "http://192.168.1.10:8880/v1"}
-                          />
-                        </Field>
-                        {sttBaseUrl.trim() ? (
-                          <Field className="mt-5">
-                            <FieldLabel htmlFor={sttApiKeyId}>
-                              <Trans>Transcription API key</Trans>
-                            </FieldLabel>
-                            <Input
-                              id={sttApiKeyId}
-                              type="password"
-                              autoComplete="new-password"
-                              value={sttApiKey}
-                              onChange={(event) => {
-                                // The key belongs to this address, so a refresh must not swap it.
-                                edited.current.add("sttBaseUrl");
-                                setSttApiKey(event.target.value);
-                              }}
-                              placeholder={t`Optional`}
-                            />
-                          </Field>
-                        ) : null}
+                        <VoiceServerField
+                          kind="speech"
+                          value={ttsModel}
+                          endpoint={baseUrl}
+                          choices={discovery.speechModels}
+                          onChange={(value) =>
+                            server.changeSpeech("ttsModel", value, credential?.voiceId)
+                          }
+                        />
+                        {serverVoice}
+                        <VoiceTranscriptionFields
+                          server={server}
+                          credential={credential}
+                          models={discovery.transcriptionModels}
+                          showVocabulary={Boolean(selected.transcriptionVocabulary)}
+                        />
                       </>
                     ) : null}
                     {(keyless && credential) || linked || keyFolded ? null : (
-                      <FormActions className="mt-3">
+                      <FormActions className="mt-3" destructive={selfHosted ? forgetServer : null}>
                         <Button
                           type="button"
                           variant={offersModelConnection ? "outline" : "default"}
@@ -878,7 +827,7 @@ export function VoiceSettingsOverlay({
               onBlur={() => void saveSpeechModel()}
             />
           ) : null}
-          {selected && credential ? (
+          {selected && !selfHosted && credential ? (
             <SettingsRow
               label={t`Voice`}
               labelFor={voiceSelectId}

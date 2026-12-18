@@ -957,23 +957,21 @@ function endTurn(): void {
 }
 
 /** The bot hung up: speak the goodbye it wrote, then end — the rest lands in the thread. */
-function onCallEnded(ended: CallEnded): void {
+async function onCallEnded(ended: CallEnded): Promise<void> {
   if (!state || ended.callId !== callId) return;
   if (ending.current.kind === "switching" || ending.current.kind === "bot_ended") return;
   ending.botEnded();
-  if (liveMode) {
-    endCall();
-    return;
+  const farewell = ended.farewell?.trim();
+  if (!farewell || (liveMode && !liveClient?.clientFarewell)) return endCall();
+  if (liveClient) {
+    // Release native capture before regular speech takes the audio session.
+    await liveClient.close();
+    if (!state || ended.callId !== callId) return;
+    liveMode = false;
+    liveClient = null;
   }
-  // A reply still being said, as it is written or after it landed, ends before the goodbye.
   const afterReply = streamRunId !== null || state.phase === "speaking";
   sealStream();
-  const farewell = ended.farewell?.trim();
-  // Nothing to say: hang up instead of waiting out the fallback.
-  if (!farewell) {
-    endCall();
-    return;
-  }
   speakAndListen(farewell, { queue: afterReply });
 }
 

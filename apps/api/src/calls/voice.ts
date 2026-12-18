@@ -30,13 +30,12 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   deleteUnreferencedCredentialSecret,
   findDefaultVoiceCredential,
+  findNewestUserVoiceCredential,
   findVoiceCredential,
   findVoicePreference,
   isDatabaseUnavailable,
   lockSpaceSettings,
-  newestVoiceCredentialOrder,
   Prisma,
-  remainingSpeechAllowance,
   runAsSystemInTransaction,
   runAsTenant,
   selectVoicePreference,
@@ -60,6 +59,7 @@ import {
 import { throwIfVoiceRateLimited, voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
 import { includedBotVoice, loadBotVoiceId } from "./bot-voice.js";
+import { includedVoice } from "./included-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
 
@@ -105,7 +105,12 @@ export function voiceContext(
 }
 
 export function toVoiceStatus(
-  cred: { provider: string; voiceId: string; realtimeModel?: string | null } | null,
+  cred: {
+    provider: string;
+    voiceId: string;
+    realtimeModel?: string | null;
+    streaming?: boolean;
+  } | null,
   included?: Awaited<ReturnType<typeof includedVoice>>,
 ): VoiceStatus {
   const active =
@@ -115,7 +120,9 @@ export function toVoiceStatus(
     configured: Boolean(active),
     ready: Boolean(active?.voiceId),
     transcribe: Boolean(entry?.transcribe),
-    realtime: Boolean(entry?.realtime),
+    realtime: Boolean(
+      entry?.realtime || (cred?.provider === OPENAI_COMPATIBLE_VOICE_PROVIDER_ID && cred.streaming),
+    ),
     ...(cred && voiceCallModelProvider(cred.provider, cred.realtimeModel)
       ? { realtimeOnly: true }
       : {}),
@@ -131,9 +138,11 @@ export function toVoiceCredential(row: {
   id: string;
   provider: string;
   isDefault: boolean;
+  disconnected?: boolean;
   voiceId: string;
   speechModel?: string | null;
   realtimeModel?: string | null;
+  streaming?: boolean;
   server?: ReturnType<typeof openAiCompatibleVoiceServer>;
   /** False when the connection uses the account's model connection instead of a key. */
   hasKey?: boolean;
@@ -146,11 +155,13 @@ export function toVoiceCredential(row: {
     ...(entry ? { providerName: entry.name } : {}),
     hasKey: row.hasKey ?? true,
     ...(row.modelCredentialId ? { modelCredentialId: row.modelCredentialId } : {}),
-    isDefault: row.isDefault,
+    isDefault: row.isDefault && !row.disconnected,
+    ...(row.disconnected ? { disconnected: true } : {}),
     voiceId: row.voiceId,
     speechModel: row.speechModel ?? "",
     ...(row.realtimeModel ? { realtimeModel: row.realtimeModel } : {}),
     transcribe: Boolean(entry?.transcribe),
+    ...(row.streaming ? { streaming: true } : {}),
     endpoint: row.server?.endpoint ?? "",
     sttEndpoint: row.server?.sttEndpoint ?? "",
     ttsModel: row.server?.ttsModel ?? "",
@@ -159,6 +170,13 @@ export function toVoiceCredential(row: {
       ? { transcriptionVocabulary: row.server.transcriptionVocabulary }
       : {}),
   };
+}
+
+async function storedVoiceSecret(deps: VoiceDeps, actor: Pick<Actor, "userId">, id: string) {
+  const secret = await deps.prisma.secret.findFirst({
+    where: { id, userId: actor.userId, spaceId: null },
+  });
+  return secret ? deps.secrets.load(secret.ciphertext, secret.id) : undefined;
 }
 
 /**
@@ -172,11 +190,8 @@ export async function voiceCredentialServer(
 ) {
   if (row.provider !== OPENAI_COMPATIBLE_VOICE_PROVIDER_ID) return undefined;
   try {
-    const secret = await deps.prisma.secret.findFirst({
-      where: { id: row.secretId, userId: actor.userId, spaceId: null },
-    });
-    if (!secret) return undefined;
-    return openAiCompatibleVoiceServer(await deps.secrets.load(secret.ciphertext, secret.id));
+    const stored = await storedVoiceSecret(deps, actor, row.secretId);
+    return stored ? openAiCompatibleVoiceServer(stored) : undefined;
   } catch {
     // Reconnecting replaces an unreadable secret.
     return undefined;
@@ -256,28 +271,6 @@ export function speechModelValue(speechModel: string): string | null {
     throw new ORPCError("BAD_REQUEST", { message: "That speech model id is not valid." });
   }
   return trimmed;
-}
-
-/** A configured service is available while the organization's plan has speech allowance left. */
-export async function includedVoice(
-  deps: VoiceDeps,
-  actor: Pick<Actor, "userId" | "spaceId">,
-  scope?: SettingsScope,
-) {
-  const deployment = deps.env?.deploymentVoice;
-  if (!deployment) return undefined;
-  const target = await voicePreferenceTarget(deps.prisma, actor, scope);
-  if (target.scope !== "account") return undefined;
-  const remaining = await remainingSpeechAllowance(deps.prisma, actor.spaceId);
-  const affords = (micros: number) => remaining === null || remaining >= BigInt(micros);
-  return {
-    deployment,
-    live: Boolean(deployment.pricing.live && affords(deployment.pricing.live.maxRequestMicros)),
-    synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
-    transcribe:
-      Boolean(voiceCatalogEntry(deployment.provider)?.transcribe) &&
-      affords(deployment.pricing.transcribe.maxRequestMicros),
-  };
 }
 
 /** Status must not decrypt a user's saved connection just to advertise capabilities. */
@@ -375,6 +368,7 @@ export async function loadVoiceCredential(
       cred: {
         provider: deployment.provider,
         voiceId: deployment.voiceId,
+        streaming: false,
         speechModel: deployment.pricing.synthesize.model,
         realtimeModel: "",
       },
@@ -383,11 +377,8 @@ export async function loadVoiceCredential(
       deployment: true,
     };
   }
-  const secret = await deps.prisma.secret.findFirst({
-    where: { id: cred.secretId, userId: actor.userId, spaceId: null },
-  });
-  if (!secret) return null;
-  const plaintext = await deps.secrets.load(secret.ciphertext, secret.id);
+  const plaintext = await storedVoiceSecret(deps, actor, cred.secretId);
+  if (plaintext === undefined) return null;
   const linked =
     isModelConnectionVoiceSecret(plaintext) &&
     Boolean(voiceCatalogEntry(cred.provider)?.modelConnection);
@@ -425,6 +416,8 @@ export async function persistVoiceCredential(
     /** With no key, the account's model connection to use. */
     modelCredentialId?: string;
     voiceId?: string;
+    voiceIdEdited?: boolean;
+    streaming?: boolean;
     speechModel?: string;
     baseUrl?: string;
     sttBaseUrl?: string;
@@ -440,22 +433,33 @@ export async function persistVoiceCredential(
   if (!isVoiceProviderId(input.provider)) {
     throw new ORPCError("BAD_REQUEST", { message: "Unknown voice provider." });
   }
-  const previous =
+  const saved =
     input.provider === OPENAI_COMPATIBLE_VOICE_PROVIDER_ID
-      ? // An unreadable old secret only means nothing is inherited; the form must be complete.
-        await loadVoiceCredential(deps, actor, input.provider).catch(() => null)
+      ? await findNewestUserVoiceCredential(deps.prisma, actor.userId, input.provider)
       : null;
+  const previousPlaintext = saved
+    ? await storedVoiceSecret(deps, actor, saved.secretId).catch(() => undefined)
+    : undefined;
+  if (
+    saved?.disconnected &&
+    (!previousPlaintext || !openAiCompatibleVoiceServer(previousPlaintext))
+  ) {
+    throw new ClientError(
+      "SERVICE_UNAVAILABLE",
+      "Couldn't read the saved voice server. Try reconnecting later.",
+    );
+  }
   const allowPrivateEndpoint = await voiceMayUsePrivateEndpoint(deps, input.provider);
   const plaintext = voiceCredentialPlaintext({
     ...input,
-    previousPlaintext: previous?.apiKey,
+    previousPlaintext,
     allowPrivateEndpoint,
   });
   const server =
     input.provider === OPENAI_COMPATIBLE_VOICE_PROVIDER_ID
       ? openAiCompatibleVoiceServer(plaintext)
       : undefined;
-  const choicesChanged = voiceChoicesChanged(previous?.apiKey, plaintext);
+  const choicesChanged = voiceChoicesChanged(previousPlaintext, plaintext);
   const requestedSpeechModel =
     voiceCatalogEntry(input.provider)?.speechModel && input.speechModel !== undefined
       ? speechModelValue(input.speechModel)
@@ -502,9 +506,10 @@ export async function persistVoiceCredential(
         : (verified.message ?? "That key was rejected."),
     });
   }
-  let voiceId = choicesChanged ? "" : (input.voiceId?.trim() ?? "");
+  const streaming = server ? input.streaming : false;
+  let voiceId = choicesChanged && !input.voiceIdEdited ? "" : (input.voiceId?.trim() ?? "");
   let validVoiceIds: string[] = [];
-  if (!voiceId) {
+  if (!voiceId || choicesChanged) {
     const voices = await withVoiceConnection(
       input.provider,
       isModelConnectionVoiceSecret(plaintext),
@@ -513,17 +518,25 @@ export async function persistVoiceCredential(
           model: requestedSpeechModel ?? undefined,
         }),
     );
-    voiceId = voices[0]?.id ?? "";
+    voiceId ||= voices[0]?.id ?? "";
     validVoiceIds = voices.map((voice) => voice.id);
   }
   const stored = await deps.secrets.put(plaintext, voiceContext(actor, input.signal));
   const cred = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       async (tx) => {
-        const existing = await tx.userVoiceCredential.findFirst({
-          where: { userId: actor.userId, provider: input.provider },
-          orderBy: newestVoiceCredentialOrder,
-        });
+        const existing = await findNewestUserVoiceCredential(tx, actor.userId, input.provider);
+        if (
+          server &&
+          (existing?.id !== saved?.id ||
+            existing?.secretId !== saved?.secretId ||
+            existing?.disconnected !== saved?.disconnected)
+        ) {
+          throw new ClientError(
+            "CONFLICT",
+            "The voice server changed. Reopen settings and try again.",
+          );
+        }
         const secret = await tx.secret.create({
           data: {
             id: stored.id,
@@ -539,11 +552,12 @@ export async function persistVoiceCredential(
                 userId: actor.userId,
                 provider: input.provider,
                 secretId: secret.id,
+                streaming,
               },
             })
           : await tx.userVoiceCredential.update({
               where: { id: existing.id },
-              data: { secretId: secret.id },
+              data: { secretId: secret.id, streaming, disconnected: false },
             });
         await lockSpaceSettings(tx, actor);
         const target = await voicePreferenceTarget(tx, actor, input.scope);
@@ -606,43 +620,6 @@ export async function persistVoiceCredential(
     ),
   );
   return toVoiceCredential({ ...cred, ...voiceLinkOf(plaintext) });
-}
-
-export async function disconnectVoiceCredential(
-  deps: VoiceDeps,
-  actor: Actor,
-  input: { provider: string },
-): Promise<{ ok: true }> {
-  const provider = input.provider.trim();
-  if (!provider) {
-    throw new ORPCError("BAD_REQUEST", { message: "Unknown voice provider." });
-  }
-  await withTransactionRetry(() =>
-    deps.prisma.$transaction(
-      async (tx) => {
-        const existing = await tx.userVoiceCredential.findMany({
-          where: { userId: actor.userId, provider },
-        });
-        if (existing.length === 0) return;
-        const ids = existing.map((row) => row.id);
-        const removed = { userId: actor.userId, credentialId: { in: ids } };
-        await tx.userVoicePreference.deleteMany({ where: removed });
-        await tx.spaceVoicePreference.deleteMany({ where: removed });
-        await tx.userVoiceCredential.deleteMany({
-          where: { userId: actor.userId, id: { in: ids } },
-        });
-        for (const row of existing) {
-          await deleteUnreferencedCredentialSecret(tx, {
-            credentialKind: "voice",
-            credentialId: row.id,
-            secretId: row.secretId,
-          });
-        }
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
-  );
-  return { ok: true as const };
 }
 
 export async function prepareVoice(
