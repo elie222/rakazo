@@ -11,6 +11,7 @@ type Price = Model<"openai-completions">["cost"];
 
 /**
  * A few serverless inference models to start from; the account's live model list adds the rest.
+ * A new account's tier refuses the OpenAI and Anthropic models, so the defaults are open models.
  * Limits and prices: https://docs.digitalocean.com/products/inference/details/models/ and
  * https://docs.digitalocean.com/products/inference/details/pricing/
  */
@@ -55,6 +56,13 @@ const MODELS: {
         { inputTokensAbove: 100_000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.5 },
       ],
     },
+  },
+  {
+    id: "kimi-k2.6",
+    name: "Kimi K2.6",
+    images: true,
+    reasoning: true,
+    cost: { input: 0.95, output: 4, cacheRead: 0.19, cacheWrite: 0.95 },
   },
   {
     id: "glm-5.3-flash",

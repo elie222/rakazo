@@ -307,14 +307,14 @@ export const modelProviders = {
     reviewModel: "deepseek-flash",
   },
   [DIGITALOCEAN_MODEL_PROVIDER_ID]: {
-    recommendedModel: "openai-gpt-6.2-sol",
-    reviewModel: "anthropic-claude-5.5-haiku",
+    recommendedModel: "kimi-k2.6",
+    reviewModel: "glm-5.3-flash",
     keyCheck: {
       url: "https://inference.do-ai.run/v1/models",
       headers: bearer,
       rejection: unauthorized,
     },
-    deployment: { keyEnv: DIGITALOCEAN_TOKEN_ENV, defaultModel: "openai-gpt-6.2-sol" },
+    deployment: { keyEnv: DIGITALOCEAN_TOKEN_ENV, defaultModel: "kimi-k2.6" },
   },
   "cloudflare-workers-ai": { recommendedModel: "@cf/openai/gpt-oss-20b" },
   azure: { displayName: "Azure OpenAI", recommendedModel: "gpt-6-luna" },
