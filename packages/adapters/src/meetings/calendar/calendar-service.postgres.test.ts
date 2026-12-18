@@ -247,6 +247,21 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
           data: { status: "joined" },
         }),
       );
+      emulator.revision(secondReview.id, { raw: invitation });
+      await service.sync(secondCalendar.id);
+      expect((await audience()).internalMeeting).toBe(true);
+      emulator.revision(secondReview.id, {
+        raw: {
+          ...invitation,
+          attendees: [
+            ...invitation.attendees,
+            { email: "guest@example.test", self: false, responseStatus: "accepted" },
+          ],
+        },
+      });
+      await service.sync(secondCalendar.id);
+      expect((await audience()).internalMeeting).toBe(false);
+      expect(left()).not.toContain(live);
       await runAsTenant(second, () => service.setAutoJoin(second, botId, false));
       await service.sync(cleanupJob.payload.connectionId);
       expect(left()).not.toContain(live);

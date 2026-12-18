@@ -37,8 +37,8 @@ export function MeetingSpeechSettings({ botId, canEdit }: { botId: string; canEd
       />
       <p className="pb-2 text-body-sm text-muted-foreground">
         <Trans>
-          Only invitations limited to organization members count as internal. Pasted links count as
-          external.
+          Enable speech before the bot joins. Internal meetings invite only members of your
+          organization. Pasted links count as external.
         </Trans>
       </p>
     </SettingsCard>

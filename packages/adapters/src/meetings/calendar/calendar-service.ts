@@ -25,8 +25,8 @@ import type { AdmissionCandidates, Booking } from "./calendar-bookings.js";
 import {
   displaceAutomaticBooking,
   reconcileBookingOwner,
+  reconcileStartedBooking,
   removeCalendarBooking,
-  shouldCancelPastBooking,
   syncScheduledTranscriptSharing,
 } from "./calendar-bookings.js";
 import { scheduleBooking } from "./calendar-release.js";
@@ -37,7 +37,7 @@ import {
   isInternalMeeting,
   matchCalendarRule,
   meetingBookingKey,
-  meetingInviteeMembers,
+  meetingOrganizationMembers,
   pendingRemovalDigest,
   privateSeriesEvents,
   pruneOccurrenceRules,
@@ -430,7 +430,10 @@ export class MeetingCalendarService {
             events.push(event);
 
           const rules = await activeCalendarRules(prisma, connection, connection.rules);
-          const members = await meetingInviteeMembers(prisma, connection.spaceId, events);
+          const members =
+            rules.length || connection.bookings.length
+              ? await meetingOrganizationMembers(prisma, connection.spaceId)
+              : new Set<string>();
           const automatic = (event: MeetingCalendarEvent) =>
             matchCalendarRule(rules, event)?.scope === "calendar";
           events.sort((a, b) => Number(automatic(a)) - Number(automatic(b)));
@@ -444,6 +447,7 @@ export class MeetingCalendarService {
           }
           for (const event of events) {
             if (retries.has(event.id)) continue;
+            if (event.startsAt <= this.now() && bookings.has(event.id)) continue;
             const previous = bookings.get(event.id);
             bookings.delete(event.id);
             const rule =
@@ -650,13 +654,14 @@ export class MeetingCalendarService {
             if (booking.startsAt > this.now()) {
               if (!incomplete.some((affected) => affected(booking.eventId))) await remove(booking);
             } else {
-              const cancel = await shouldCancelPastBooking(
+              const cancel = await reconcileStartedBooking(
                 prisma,
                 provider,
                 connection,
                 calendarId,
                 booking,
-                lease.signal,
+                members,
+                lease,
               ).catch((error: unknown) => {
                 lease.signal.throwIfAborted();
                 retries.set(booking.eventId, error);

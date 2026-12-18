@@ -526,27 +526,14 @@ export type CalendarReservation = {
   linkedSessionId?: string;
 };
 
-export async function meetingInviteeMembers(
-  prisma: PrismaClient,
-  spaceId: string,
-  events: readonly MeetingCalendarEvent[],
-) {
-  const invitees = new Set(
-    events
-      .flatMap((event) => event.participantEmails ?? [])
-      .map((email) => email.trim().toLowerCase())
-      .filter(Boolean),
-  );
-  return new Set(
-    (invitees.size
-      ? await prisma.member.findMany({
-          where: {
-            organization: { spaces: { some: { id: spaceId } } },
-            user: { deactivatedAt: null, email: { in: [...invitees], mode: "insensitive" } },
-          },
-          select: { user: { select: { email: true } } },
-        })
-      : []
-    ).map(({ user }) => user.email.toLowerCase()),
-  );
+/** Keep the database query independent of the number of untrusted calendar invitees. */
+export async function meetingOrganizationMembers(prisma: PrismaClient, spaceId: string) {
+  const members = await prisma.member.findMany({
+    where: {
+      organization: { spaces: { some: { id: spaceId } } },
+      user: { deactivatedAt: null },
+    },
+    select: { user: { select: { email: true } } },
+  });
+  return new Set(members.map(({ user }) => user.email.toLowerCase()));
 }

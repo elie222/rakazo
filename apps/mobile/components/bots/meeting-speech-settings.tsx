@@ -26,7 +26,7 @@ export function useMeetingSpeechSettings(
     rows: bot?.meetingVoiceAvailable ? (
       <SettingsGroup
         label={t`Allow this bot to speak`}
-        footer={t`Only invitations limited to organization members count as internal. Pasted links count as external.`}
+        footer={t`Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external.`}
       >
         <SettingsSwitch
           label={t`Internal meetings`}
