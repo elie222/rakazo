@@ -18192,6 +18192,7 @@ msgstr "Lepas sematan pesan"
 msgid "Unpriced calls: {unpriced}"
 msgstr "Panggilan tanpa harga: {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "belum dibaca"

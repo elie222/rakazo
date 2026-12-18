@@ -18198,6 +18198,7 @@ msgstr "Désépingler le message"
 msgid "Unpriced calls: {unpriced}"
 msgstr "Appels sans tarif : {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "non lu"

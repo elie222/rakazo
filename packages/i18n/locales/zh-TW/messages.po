@@ -18199,6 +18199,7 @@ msgstr "取消置頂訊息"
 msgid "Unpriced calls: {unpriced}"
 msgstr "未計價呼叫：{unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "未讀"

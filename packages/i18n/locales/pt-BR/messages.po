@@ -18198,6 +18198,7 @@ msgstr "Desafixar mensagem"
 msgid "Unpriced calls: {unpriced}"
 msgstr "Chamadas sem preço: {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "não lidas"
