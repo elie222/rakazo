@@ -69,7 +69,7 @@ public static class RakazoPoint {
   const int MAX_DEPTH = 64;
   const int MAX_CHILDREN = 400;
   const int MAX_SCAN = 4096;
-  const int MAX_VISITS = 800;
+  const int MAX_VISITS = 4096;
   const int MAX_BRANCHES = 4;
   const uint TH32CS_SNAPPROCESS = 0x00000002;
   static IntPtr remembered = IntPtr.Zero;
@@ -191,13 +191,14 @@ public static class RakazoPoint {
   }
 
   static AutomationElement Descend(AutomationElement element, System.Windows.Point point, int x, int y, int depth, ref int visits) {
-    if (depth >= MAX_DEPTH || visits >= MAX_VISITS) return element;
+    if (depth >= MAX_DEPTH) throw new InvalidOperationException();
     var walker = TreeWalker.ControlViewWalker;
     var matches = new List<KeyValuePair<AutomationElement, double>>();
     AutomationElement child;
     try { child = walker.GetFirstChild(element); } catch (ElementNotAvailableException) { return element; }
     for (int i = 0; child != null; i++) {
-      if ((i >= MAX_CHILDREN && matches.Count > 0) || i >= MAX_SCAN || visits >= MAX_VISITS) break;
+      if (i >= MAX_CHILDREN && matches.Count > 0) break;
+      if (i >= MAX_SCAN || visits >= MAX_VISITS) throw new InvalidOperationException();
       visits++;
       try {
         var current = child.Current;
@@ -217,7 +218,10 @@ public static class RakazoPoint {
     double bestArea = double.PositiveInfinity;
     int limit = Math.Min(matches.Count, MAX_BRANCHES);
     for (int i = 0; i < limit; i++) {
-      var candidate = Descend(matches[i].Key, point, x, y, depth + 1, ref visits);
+      if (best != null && visits >= MAX_VISITS) break;
+      AutomationElement candidate;
+      try { candidate = Descend(matches[i].Key, point, x, y, depth + 1, ref visits); }
+      catch (InvalidOperationException) { if (best != null) break; throw; }
       double area;
       try { area = Area(candidate.Current.BoundingRectangle); } catch (ElementNotAvailableException) { continue; }
       if (best == null || area < bestArea) { best = candidate; bestArea = area; }
@@ -291,9 +295,10 @@ public static class RakazoPoint {
     reply["status"] = "none";
     var above = new List<RECT>();
     foreach (var window in Windows(ownPid)) {
+      if (ClickThrough(window.Key)) continue;
       uint pid;
       GetWindowThreadProcessId(window.Key, out pid);
-      if ((int)pid != target) { if (!ClickThrough(window.Key)) above.Add(window.Value); continue; }
+      if ((int)pid != target) { above.Add(window.Value); continue; }
       var actual = new StringBuilder(514);
       GetWindowText(window.Key, actual, actual.Capacity);
       // Empty is an exact title too. The duplicate check below still requires a unique match.
