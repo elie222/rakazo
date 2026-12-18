@@ -33,4 +33,18 @@ describe("labs helpers", () => {
       "projects",
     ]);
   });
+
+  it("enabledWorkspaceApps filters out web-only apps on mobile", () => {
+    expect(enabledWorkspaceApps(["projects"], "mobile")).toEqual([]);
+    expect(
+      enabledWorkspaceApps(["projects", "collections", "calendar", "board", "mail"], "mobile").map(
+        (app) => ({ id: app.id, mobilePath: app.mobilePath }),
+      ),
+    ).toEqual([
+      { id: "mail", mobilePath: "/mail" },
+      { id: "calendar", mobilePath: "/calendar" },
+      { id: "board", mobilePath: "/board" },
+      { id: "collections", mobilePath: "/collections" },
+    ]);
+  });
 });

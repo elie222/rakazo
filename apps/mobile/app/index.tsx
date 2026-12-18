@@ -654,7 +654,7 @@ function Home({
     [runCreateAction],
   );
 
-  const workspaceApps = useMemo(() => enabledWorkspaceApps(me?.labs), [me?.labs]);
+  const workspaceApps = useMemo(() => enabledWorkspaceApps(me?.labs, "mobile"), [me?.labs]);
   useInboxHeader({
     nativeHeader,
     ready,

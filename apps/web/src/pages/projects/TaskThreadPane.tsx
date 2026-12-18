@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type {
@@ -7,32 +8,43 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import {
+  canRetryRun,
+  isRunWaitingOnUser,
   isRunWorking,
   isThreadSnapshotEvent,
   needsThreadSnapshotAfterEvent,
   newClientId,
+  normalizeRunError,
   reduceThreadSnapshot,
+  runErrorOffersRetry,
   runThreadSubscription,
 } from "@rakazo/core";
+import { translateRunError } from "@rakazo/i18n/run-error";
 import {
   Badge,
   BotAvatar,
   Button,
+  Disclosure,
   Empty,
   EmptyHeader,
   EmptyTitle,
+  FormActions,
   Spinner,
   Textarea,
+  toast,
 } from "@rakazo/ui-web";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, RotateCw, Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AskCard } from "../../components/messages/AskCard";
 import { SubagentCard } from "../../components/messages/SubagentCard";
 import {
+  ThinkingDisclosure,
   ToolActivityDisclosure,
   ToolSteps,
 } from "../../components/messages/ToolActivityDisclosure";
+import { ToolQuestionCard } from "../../components/messages/ToolQuestionCard";
 import { Notice } from "../../components/Notice";
+import { toolStepCount } from "../../lib/chat/tool-activity-view";
 import {
   beginComposerDraftSubmission,
   keepComposerRetryNonce,
@@ -42,23 +54,39 @@ import {
   subscribeComposerDraftAccepted,
   writeComposerDraft,
 } from "../../lib/composer/composer-draft";
-import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
+import { threadRunError } from "../../lib/query/thread-events";
 import { errorText } from "../../lib/query/user-error";
+import { useProjectLabels } from "./project-labels";
 
 export function TaskThreadPane({
   task,
+  modelLabel,
+  refreshToken,
+  activeOnNarrow = true,
+  className = "flex",
   onTaskUpdated,
 }: {
   task: DevTaskDetail;
+  modelLabel: string;
+  refreshToken: number;
+  activeOnNarrow?: boolean;
+  className?: string;
   onTaskUpdated: () => void;
 }) {
   const { t } = useLingui();
+  const labels = useProjectLabels();
   const queries = useSpaceQueries();
+  const viewerUserId = useQueryUserId() ?? task.ownerUserId;
   const [snapshot, setSnapshot] = useState<ThreadSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [dismissedRunErrorIds, setDismissedRunErrorIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const draftKey = `devTask:${task.spaceId}:${task.ownerUserId}:${task.threadId}`;
   const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
+
   useEffect(
     () =>
       subscribeComposerDraftAccepted(draftKey, (text) => {
@@ -66,26 +94,33 @@ export function TaskThreadPane({
       }),
     [draftKey],
   );
-  const snapshotRef = useRef<ThreadSnapshot | null>(null);
 
+  const snapshotRef = useRef<ThreadSnapshot | null>(null);
+  const activeControllerRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const loadSnapshot = useCallback(
     async (signal?: AbortSignal) => {
+      const effectiveSignal = signal ?? activeControllerRef.current?.signal;
       try {
-        const next = await queries.threads.get.call({ devTaskId: task.id }, { signal });
-        if (signal?.aborted) return null;
-        if (next.cursor < (snapshotRef.current?.cursor ?? 0)) return snapshotRef.current;
+        const next = await queries.threads.get.call(
+          { devTaskId: task.id },
+          effectiveSignal ? { signal: effectiveSignal } : undefined,
+        );
+        if (effectiveSignal?.aborted) return null;
+        if (snapshotRef.current && next.cursor < snapshotRef.current.cursor) {
+          return snapshotRef.current;
+        }
         snapshotRef.current = next;
         setSnapshot(next);
         setLoadError(null);
         return next;
       } catch (error) {
-        if (signal?.aborted) return null;
+        if (effectiveSignal?.aborted) return null;
         setLoadError(errorText(error, t`Could not load task conversation`));
         return null;
       } finally {
-        if (!signal?.aborted) setLoading(false);
+        if (!effectiveSignal?.aborted) setLoading(false);
       }
     },
     [queries, task.id, t],
@@ -96,7 +131,9 @@ export function TaskThreadPane({
     setLoadError(null);
     snapshotRef.current = null;
     setSnapshot(null);
+    setDismissedRunErrorIds(new Set());
     const controller = new AbortController();
+    activeControllerRef.current = controller;
     void runThreadSubscription({
       signal: controller.signal,
       loadInitial: () => loadSnapshot(controller.signal),
@@ -124,8 +161,17 @@ export function TaskThreadPane({
     });
     return () => {
       controller.abort();
+      if (activeControllerRef.current === controller) {
+        activeControllerRef.current = null;
+      }
     };
   }, [task.id, queries, loadSnapshot, onTaskUpdated]);
+
+  useEffect(() => {
+    if (refreshToken > 0) {
+      void loadSnapshot();
+    }
+  }, [refreshToken, loadSnapshot]);
 
   const send = useSave({
     save: async (text: string, client) => {
@@ -154,13 +200,47 @@ export function TaskThreadPane({
     save: async (_: undefined, client) => {
       await client.threads.stop({ devTaskId: task.id });
       await loadSnapshot();
+      onTaskUpdated();
     },
     failed: t`Could not stop run`,
   });
 
-  const activeRun = snapshot?.run;
+  const retryRun = useSave({
+    save: async (runId: string, client) => {
+      await client.threads.retry({ devTaskId: task.id, runId });
+      setDismissedRunErrorIds((current) => new Set(current).add(runId));
+      await loadSnapshot();
+      onTaskUpdated();
+    },
+    failed: t`Could not try again`,
+  });
+
+  const handleStopHelper = async (messageId: string) => {
+    try {
+      await queries.threads.stopHelper.call({ devTaskId: task.id, messageId });
+      await loadSnapshot();
+      onTaskUpdated();
+    } catch (error) {
+      toast.error(errorText(error, t`Could not stop helper`));
+    }
+  };
+
+  const activeRun = snapshot?.run ?? null;
   const working = Boolean(activeRun && isRunWorking(activeRun.status));
+  const waitingOnUser = Boolean(activeRun && isRunWaitingOnUser(activeRun.status));
   const messages = snapshot?.messages ?? [];
+
+  const runError = threadRunError(snapshot, dismissedRunErrorIds);
+  const normalizedRunError = runError
+    ? normalizeRunError(runError, translateRunError, i18n.locale || "en")
+    : null;
+  const retryableRunId =
+    activeRun?.id &&
+    runError &&
+    canRetryRun(activeRun, viewerUserId) &&
+    (!normalizedRunError || runErrorOffersRetry(normalizedRunError))
+      ? activeRun.id
+      : null;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -178,6 +258,7 @@ export function TaskThreadPane({
   ) => {
     await queries.threads.answer.call({
       devTaskId: task.id,
+      expectedThreadId: task.threadId,
       runId,
       messageId,
       answer,
@@ -190,7 +271,9 @@ export function TaskThreadPane({
   return (
     <section
       aria-label={t`Task conversation`}
-      className="flex min-h-0 min-w-0 flex-1 flex-col border-e border-border bg-background"
+      data-pane="chat"
+      data-pane-active={activeOnNarrow ? "true" : "false"}
+      className={`${className} min-h-0 min-w-0 flex-1 flex-col border-e border-border bg-background`}
     >
       <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -199,19 +282,13 @@ export function TaskThreadPane({
             <p className="truncate text-body font-medium text-foreground">{task.title}</p>
             <div className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
               <span className="truncate">{task.bot.name}</span>
-              <span className="truncate">
-                {task.effectiveModel.modelId
-                  ? `${task.effectiveModel.provider ?? ""}/${task.effectiveModel.modelId}`
-                  : t`Default model`}
-              </span>
-              <span className="truncate font-mono">
-                {task.baseRef} @ {task.baseCommit.slice(0, 7)}
-              </span>
+              <span className="truncate">{modelLabel}</span>
+              <span className="truncate font-mono">{task.baseRef}</span>
             </div>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <Badge variant="secondary">{task.status}</Badge>
+          <Badge variant="secondary">{labels.taskStatusLabel(task.status)}</Badge>
           {working ? (
             <Button
               size="sm"
@@ -241,31 +318,41 @@ export function TaskThreadPane({
               </EmptyTitle>
             </EmptyHeader>
             <p className="text-body-sm text-muted-foreground">
-              <Trans>
-                Ask {task.bot.name} to inspect the repository and draft a plan. Messages stay
-                isolated to this task.
-              </Trans>
+              <Trans>Ask {task.bot.name} to inspect the repository and draft a plan.</Trans>
             </p>
           </Empty>
         ) : (
           <div className="space-y-4">
-            {messages.map((message) => (
-              <TaskMessageRow
-                key={message.id}
-                message={message}
-                botColor={task.bot.color}
-                botAvatarSet={task.bot.avatarSet}
-                onAnswer={handleAnswer}
-                onStopHelper={async (messageId) => {
-                  await queries.threads.stopHelper.call({ devTaskId: task.id, messageId });
-                  await loadSnapshot();
-                }}
-              />
-            ))}
+            {messages.map((message) => {
+              const isLiveMessage =
+                working &&
+                (message.id.startsWith("progress:") ||
+                  (Boolean(activeRun?.id) && message.runId === activeRun?.id));
+              return (
+                <TaskMessageRow
+                  key={message.id}
+                  taskId={task.id}
+                  message={message}
+                  isLive={isLiveMessage}
+                  botColor={task.bot.color}
+                  botAvatarSet={task.bot.avatarSet}
+                  onAnswer={handleAnswer}
+                  onToolQuestionAnswered={() => {
+                    void loadSnapshot();
+                    onTaskUpdated();
+                  }}
+                  onStopHelper={handleStopHelper}
+                />
+              );
+            })}
             {working ? (
               <div className="flex items-center gap-2 text-body-sm text-muted-foreground">
                 <Spinner className="size-3.5" />
                 <Trans>{task.bot.name} is working...</Trans>
+              </div>
+            ) : waitingOnUser ? (
+              <div className="text-body-sm text-muted-foreground">
+                <Trans>Waiting for your reply.</Trans>
               </div>
             ) : null}
             <div ref={endRef} />
@@ -282,6 +369,49 @@ export function TaskThreadPane({
           send.run(draft);
         }}
       >
+        {runError ? (
+          <div data-testid="task-run-error" className="mb-3 space-y-2">
+            <Notice tone="error">
+              <span>{normalizedRunError?.summary ?? runError}</span>
+            </Notice>
+            {normalizedRunError?.details ? (
+              <Disclosure key={runError} summary={t`Details`}>
+                <pre className="mt-2 whitespace-pre-wrap break-words text-label text-muted-foreground">
+                  {normalizedRunError.details}
+                </pre>
+              </Disclosure>
+            ) : null}
+            <FormActions>
+              {activeRun?.id ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t`Dismiss error`}
+                  onClick={() =>
+                    setDismissedRunErrorIds((current) => new Set(current).add(activeRun.id))
+                  }
+                >
+                  <X className="size-3.5" data-icon="inline-start" aria-hidden="true" />
+                  <Trans>Dismiss</Trans>
+                </Button>
+              ) : null}
+              {retryableRunId ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={retryRun.pending || send.pending}
+                  onClick={() => retryRun.run(retryableRunId)}
+                >
+                  <RotateCw className="size-3.5" data-icon="inline-start" aria-hidden="true" />
+                  <Trans>Try again</Trans>
+                </Button>
+              ) : null}
+            </FormActions>
+          </div>
+        ) : null}
+
         <div className="flex items-end gap-2">
           <Textarea
             aria-label={t`Message for ${task.title}`}
@@ -316,13 +446,18 @@ export function TaskThreadPane({
 }
 
 function TaskMessageRow({
+  taskId,
   message,
+  isLive,
   botColor,
   botAvatarSet,
   onAnswer,
+  onToolQuestionAnswered,
   onStopHelper,
 }: {
+  taskId: string;
   message: ThreadMessage;
+  isLive: boolean;
   botColor: string;
   botAvatarSet: DevTaskDetail["bot"]["avatarSet"];
   onAnswer: (
@@ -335,6 +470,7 @@ function TaskMessageRow({
       dismiss?: true;
     },
   ) => Promise<void>;
+  onToolQuestionAnswered: () => void;
   onStopHelper: (messageId: string) => Promise<void>;
 }) {
   const isUser = message.role === "user";
@@ -356,15 +492,34 @@ function TaskMessageRow({
               </div>
             );
           }
+          if (block.kind === "progress") {
+            return (
+              <div key={`${message.id}-progress-${index}`} className="prose-sm break-words">
+                <ChatMarkdown streaming>{block.text}</ChatMarkdown>
+              </div>
+            );
+          }
+          if (block.kind === "thinking") {
+            return (
+              <ThinkingDisclosure
+                key={`${message.id}-thinking-${index}`}
+                text={block.text}
+                live={isLive && index === message.blocks.length - 1}
+              />
+            );
+          }
           if (block.kind === "steps") {
             return (
               <ToolActivityDisclosure
                 key={`${message.id}-steps-${index}`}
-                live={false}
-                stepCount={block.steps.length}
+                live={isLive}
+                stepCount={toolStepCount(block.steps)}
                 durationMs={block.durationMs}
               >
-                <ToolSteps steps={block.steps} />
+                <ToolSteps
+                  steps={block.steps}
+                  currentIndex={isLive ? block.steps.length - 1 : undefined}
+                />
               </ToolActivityDisclosure>
             );
           }
@@ -373,7 +528,11 @@ function TaskMessageRow({
               <SubagentCard
                 key={`${message.id}-subagent-${block.agentId}`}
                 block={block}
-                onStop={block.status === "running" ? () => onStopHelper(message.id) : undefined}
+                onStop={
+                  block.status === "running" && !message.id.startsWith("subagent:")
+                    ? () => onStopHelper(message.id)
+                    : undefined
+                }
               />
             );
           }
@@ -391,6 +550,18 @@ function TaskMessageRow({
                   })
                 }
                 onDismiss={() => onAnswer(message.runId ?? "", message.id, "", { dismiss: true })}
+              />
+            );
+          }
+          if (block.kind === "tool_question") {
+            return (
+              <ToolQuestionCard
+                key={`${message.id}-tool-question-${index}`}
+                block={block}
+                messageId={message.id}
+                target={{ devTaskId: taskId }}
+                canAnswer={block.status === "pending"}
+                onAnswered={onToolQuestionAnswered}
               />
             );
           }

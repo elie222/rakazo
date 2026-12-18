@@ -30,7 +30,7 @@ export default function Labs() {
     },
     projects: {
       title: t`Projects`,
-      detail: t`Isolated development workspaces with plans, diffs, and checks for your bots`,
+      detail: t`Isolated development workspaces with plans, diffs, and checks. Available on web and desktop.`,
     },
     brief_updates: {
       title: t`Short texts`,

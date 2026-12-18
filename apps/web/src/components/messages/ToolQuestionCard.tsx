@@ -111,11 +111,13 @@ export function ToolQuestionCard({
   messageId,
   target,
   canAnswer,
+  onAnswered,
 }: {
   block: ToolQuestionBlock;
   messageId: string;
-  target: ArtifactTarget;
+  target: ArtifactTarget | { devTaskId: string };
   canAnswer: boolean;
+  onAnswered?: () => void;
 }) {
   const { t } = useLingui();
   const { question } = block;
@@ -130,6 +132,7 @@ export function ToolQuestionCard({
         action: input.action,
         ...(input.values ? { values: toolQuestionSentValues(question.fields, input.values) } : {}),
       }),
+    onSaved: () => onAnswered?.(),
   });
   const sent = answer.input && !answer.pending && !answer.error ? answer.input.action : undefined;
   const status = toolQuestionShownStatus(block.status, sent);
