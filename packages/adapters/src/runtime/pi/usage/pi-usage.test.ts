@@ -1270,6 +1270,94 @@ describe("Pi usage accounting", () => {
       });
     },
   );
+  describe("Google cache reads reported through the provider stream", () => {
+    const googleSse = (usageMetadata?: object) =>
+      [
+        { candidates: [{ content: { role: "model", parts: [{ text: "Done" }] } }] },
+        {
+          candidates: [{ content: { role: "model", parts: [] }, finishReason: "STOP" }],
+          ...(usageMetadata ? { usageMetadata } : {}),
+        },
+      ]
+        .map((frame) => `data: ${JSON.stringify(frame)}\r\n\r\n`)
+        .join("");
+    async function runGoogle(
+      api: "google-generative-ai" | "google-vertex",
+      usageMetadata?: object,
+      onProviderStreamEvent?: SimpleStreamOptions["onProviderStreamEvent"],
+    ) {
+      const googleModel: Model<Api> = {
+        ...model,
+        provider: api === "google-vertex" ? "google-vertex" : "google",
+        id: "gemini-fixture",
+        api,
+        baseUrl: "https://google.example.test",
+        cost: { input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0 },
+      };
+      const events: AgentRuntimeEvent[] = [];
+      const stream = await observedPiStream(
+        builtinModels(),
+        googleModel,
+        { messages: [{ role: "user", content: "test", timestamp: 1 }] },
+        {
+          apiKey: "fake-fixture-key",
+          fetch: async () =>
+            new Response(googleSse(usageMetadata), {
+              headers: { "content-type": "text/event-stream" },
+            }),
+          ...(onProviderStreamEvent ? { onProviderStreamEvent } : {}),
+        },
+        (event) => events.push(event),
+      );
+      for await (const _event of stream) {
+        /* Real Pi Google parser consumes the synthetic endpoint. */
+      }
+      return events.filter((event) => event.type === "usage");
+    }
+    const usage = (cached?: unknown) => ({
+      promptTokenCount: 12,
+      candidatesTokenCount: 3,
+      totalTokenCount: 15,
+      ...(cached !== undefined ? { cachedContentTokenCount: cached } : {}),
+    });
+
+    it.each(["google-generative-ai", "google-vertex"] as const)(
+      "records an explicitly reported zero cache read from %s as zero",
+      async (api) => {
+        const callerStreamEvent = vi.fn();
+        const events = await runGoogle(api, usage(0), callerStreamEvent);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+          inputTokens: 12,
+          outputTokens: 3,
+          cacheReadTokens: 0,
+          costUsd: 0.00002025,
+          costSource: "pi-catalog-estimate",
+        });
+        // The caller's own provider stream hook still sees every chunk.
+        expect(callerStreamEvent).toHaveBeenCalledTimes(2);
+      },
+    );
+    it.each(["google-generative-ai", "google-vertex"] as const)(
+      "keeps positive cache reads from %s unchanged",
+      async (api) => {
+        const events = await runGoogle(api, usage(5));
+        expect(events[0]).toMatchObject({ inputTokens: 7, cacheReadTokens: 5 });
+      },
+    );
+    it.each([
+      ["google-generative-ai", "an omitted cache count", usage()],
+      ["google-vertex", "an omitted cache count", usage()],
+      ["google-generative-ai", "no usage metadata", undefined],
+      ["google-vertex", "no usage metadata", undefined],
+      ["google-generative-ai", "a negative cache count", usage(-1)],
+      ["google-vertex", "a fractional cache count", usage(1.5)],
+      ["google-generative-ai", "a cache count sent as text", usage("0")],
+    ] as const)("leaves %s cache reads unknown for %s", async (api, _case, metadata) => {
+      const events = await runGoogle(api, metadata);
+      expect(events[0]).toMatchObject({ cacheReadTokens: null });
+    });
+  });
   it.each(["prompt_cache_hit_tokens", "cached_tokens"])(
     "recognizes cache-read alias %s with fully cached input",
     async (alias) => {

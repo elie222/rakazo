@@ -6,6 +6,7 @@ import {
 } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { helperPrompt, resultPrompt } from "../tasks/background-helpers.prompt.js";
+import { withoutRunningSubagents } from "./scripted-prompt-blocks.js";
 import { inferScript, ScriptedAgentRuntime } from "./scripted-runtime.js";
 
 describe("inferScript ask resumes", () => {
@@ -33,6 +34,16 @@ describe("inferScript ask resumes", () => {
 });
 
 describe("inferScript background helpers", () => {
+  it("skips a complete helper list but preserves an unfinished one", () => {
+    const unfinished = "<running_subagents>".repeat(1000);
+    expect(withoutRunningSubagents(unfinished)).toBe(unfinished);
+    expect(
+      withoutRunningSubagents(
+        "Context\n<running_subagents>old task</running_subagents>\n\nNew request",
+      ),
+    ).toBe("Context\nNew request");
+  });
+
   it("starts a helper for a request to work in the background, not for a question about it", () => {
     const started = (prompt: string) =>
       (inferScript(prompt)[0]?.toolCalls ?? []).some(

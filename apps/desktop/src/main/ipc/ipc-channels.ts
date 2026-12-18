@@ -19,6 +19,7 @@ export type IpcWindow =
   | "pointAsk"
   | "appOrPoint"
   | "backgroundOrPoint"
+  | "pointPermission"
   | "pointOverlay"
   | "offline";
 
@@ -134,6 +135,9 @@ export const ipcChannels = {
   "desktop.device.state": appPage<Desktop["device"]["state"]>(null),
   "desktop.locale.set": appPage<Desktop["locale"]["set"]>(undefined),
   "desktop.mcpBrowser.cancel": appPage<NonNullable<Desktop["mcpBrowser"]["cancel"]>>(undefined),
+  "desktop.macApps.cancel": appPage<Desktop["macApps"]["cancel"]>(undefined),
+  "desktop.macApps.perform": appPage<Desktop["macApps"]["perform"]>({ status: "unavailable" }),
+  "desktop.macApps.prepare": appPage<Desktop["macApps"]["prepare"]>({ status: "unavailable" }),
   "desktop.mcpBrowser.clear": appPage<Desktop["mcpBrowser"]["clear"]>(REJECTS),
   "desktop.mcpBrowser.open": appPage<NonNullable<Desktop["mcpBrowser"]["open"]>>(REJECTS),
   "desktop.monitoring.enabled": appPage<Desktop["monitoring"]["enabled"]>(false),
@@ -171,9 +175,12 @@ export const ipcChannels = {
     fullScreen: false,
   }),
   "desktop.window.toggleMaximize": ownWindow<Desktop["window"]["toggleMaximize"]>(undefined),
+  "desktop.pointAskSettings.setup":
+    appPage<NonNullable<Desktop["pointAskSettings"]["setup"]>>(null),
   "desktop.pointAskSettings.get": appPageLive<Desktop["pointAskSettings"]["get"]>(),
   "desktop.pointAskSettings.set": appPage<Desktop["pointAskSettings"]["set"]>(null),
   "desktop.pointAsk.close": pointPage<PointAsk["close"]>(undefined),
+  "desktop.pointAsk.transcribe": pointPage<NonNullable<PointAsk["transcribe"]>>(null),
   "desktop.pointAsk.shareWindow": pointPage<NonNullable<PointAsk["shareWindow"]>>(undefined),
   "desktop.pointAsk.highlight": pointPage<NonNullable<PointAsk["highlight"]>>(undefined),
   "desktop.pointAsk.layout": pointPage<PointAsk["layout"]>(undefined),
@@ -181,6 +188,9 @@ export const ipcChannels = {
   "desktop.pointAsk.sent": pointPage<PointAsk["sent"]>(undefined),
   "desktop.pointAsk.setBots": pointPage<PointAsk["setBots"]>(undefined),
   "desktop.pointAsk.state": pointPage<PointAsk["state"]>(null),
+  "desktop.pointPermission.drag": { from: "pointPermission", refused: undefined } as IpcChannel<
+    () => Promise<void>
+  >,
   "desktop.pointOverlay.key": overlayPage<PointOverlayBridge["key"]>(),
   "desktop.pointOverlay.pointer": overlayPage<PointOverlayBridge["pointer"]>(),
   "desktop.pointOverlay.region": overlayPage<PointOverlayBridge["region"]>(),

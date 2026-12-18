@@ -569,7 +569,7 @@ function probeModelIds(
   return ids;
 }
 
-async function readBoundedJson(
+export async function readBoundedJson(
   response: Response,
   opts?: { catalogProbe?: boolean },
 ): Promise<OpenAiCompatibleModelsResponse> {
@@ -590,17 +590,23 @@ async function readBoundedJson(
   const decoder = new TextDecoder();
   let bytes = 0;
   let text = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    bytes += value.byteLength;
-    if (bytes > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw new ConnectionSetupError(
-        `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
-      );
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        throw new ConnectionSetupError(
+          `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
+        );
+      }
+      text += decoder.decode(value, { stream: true });
     }
-    text += decoder.decode(value, { stream: true });
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
   text += decoder.decode();
   try {

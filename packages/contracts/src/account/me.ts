@@ -33,9 +33,22 @@ export const MeSchema = z.object({
   spaceId: Id,
   /** Deprecated: app accounts never have server administrator privileges. Always false. */
   isDeploymentOwner: z.boolean(),
-  /** Listed in RAKAZO_ADMIN_EMAILS with a verified email: reviews plugins, adds stdio MCP servers, grants access. */
+  /** Self-hosted server access for the current account only. */
+  serverAdminSetup: z
+    .discriminatedUnion("role", [
+      z.object({ role: z.literal("admin") }),
+      z.object({ role: z.literal("verify") }),
+      z.object({
+        role: z.enum(["member", "unconfigured"]),
+        needsVerification: z.boolean(),
+        standalone: z.boolean(),
+      }),
+    ])
+    .optional(),
   isAdmin: z.boolean().default(false),
   needsModel: z.boolean(),
+  classicModelPicker: z.boolean().optional(),
+  starterCredits: z.boolean().optional(),
   defaultProvider: z.string().nullable(),
   defaultModel: z.string().nullable(),
   /** The member's own connection the default model runs on. Absent from older servers. */
@@ -71,7 +84,6 @@ export const MeSchema = z.object({
   billingEnabled: z.boolean(),
   /** True until a user of a billing deployment answers or skips the signup survey. Absent from older servers. */
   needsSignupSurvey: z.boolean().optional(),
-  signupSurveyBeforePayment: z.boolean().optional(),
   /** True when the user is in the walkthrough variant of the onboarding-walkthrough A/B test. */
   onboardingWalkthrough: z.boolean().optional(),
   /** The wallet bots can spend from, when this deployment offers one. Absent from older servers. */

@@ -1,4 +1,33 @@
 import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import type { CacheCapabilities } from "@rakazo/adapter-kit";
+import { promptCacheDeclaredOff } from "../models/pi-local-provider-id.js";
+
+function usesAnthropicMarkers(model: Pick<Model<Api>, "api" | "compat">) {
+  const compat = model.compat;
+  return (
+    model.api === "anthropic-messages" ||
+    (model.api === "openai-completions" &&
+      compat &&
+      "cacheControlFormat" in compat &&
+      compat.cacheControlFormat === "anthropic")
+  );
+}
+
+/** Timing advice only. A longer prediction never selects a more expensive write mode. */
+export function turnRetentionMs(model: Model<Api>, caps?: CacheCapabilities) {
+  if (caps?.retentionMode === "none" || promptCacheDeclaredOff(model.provider)) return 0;
+  if (caps?.retentionMs !== undefined) return caps.retentionMs;
+  if (usesAnthropicMarkers(model)) return (caps?.retentionMode === "long" ? 60 : 5) * 60_000;
+  const compat = model.compat;
+  if (
+    model.api === "openai-responses" &&
+    compat &&
+    "supportsExplicitPromptCacheMode" in compat &&
+    compat.supportsExplicitPromptCacheMode
+  )
+    return 30 * 60_000;
+  return undefined;
+}
 
 /** Validate the installed adapter's protocol seam, never infer capabilities from a model name.
  * Retention is a request preference; it cannot promise cache reuse or provider billing behavior.
@@ -21,16 +50,11 @@ export function resolvePiCacheRetention(
     compat && "supportsLongCacheRetention" in compat
       ? compat.supportsLongCacheRetention
       : undefined;
-  const cacheControlFormat =
-    compat && "cacheControlFormat" in compat ? compat.cacheControlFormat : undefined;
   if (model.api === "openai-responses") {
     if (requested === "short") return requested;
     if (requested === "none" && explicitMode === true) return requested;
     if (requested === "long" && longRetention === true) return requested;
-  } else if (
-    model.api === "anthropic-messages" ||
-    (model.api === "openai-completions" && cacheControlFormat === "anthropic")
-  ) {
+  } else if (usesAnthropicMarkers(model)) {
     // Audited Anthropic marker controls omit markers for none and request ttl:1h for long.
     if (requested !== "long" || longRetention !== false) return requested;
   } else if (model.api === "openai-completions") {
@@ -48,13 +72,5 @@ export function requestedPiCacheWriteRetention(
   model: Pick<Model<Api>, "api" | "compat">,
   requested: SimpleStreamOptions["cacheRetention"],
 ): "1h" | undefined {
-  const compat = model.compat;
-  return requested === "long" &&
-    (model.api === "anthropic-messages" ||
-      (model.api === "openai-completions" &&
-        compat &&
-        "cacheControlFormat" in compat &&
-        compat.cacheControlFormat === "anthropic"))
-    ? "1h"
-    : undefined;
+  return requested === "long" && usesAnthropicMarkers(model) ? "1h" : undefined;
 }

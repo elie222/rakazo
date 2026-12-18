@@ -113,6 +113,7 @@ export function ChatComposerArea({
       <Composer
         key={draftKey}
         draftKey={point ? "" : draftKey}
+        groupMembers={inGroup ? (activeSnapshot?.members ?? activeGroup?.members ?? []) : undefined}
         {...pointProps}
         enterToSend={enterToSend}
         sendColors={sendColors}
@@ -155,7 +156,8 @@ export function ChatComposerArea({
         onRunErrorPresented={composer.handleRunErrorPresented}
         onDismissError={composer.dismissComposerError}
         onRetryRun={composer.retryRun}
-        sending={composer.sending}
+        sending={composer.sending || composer.stopping}
+        stopping={composer.stopping}
         fileInputRef={composer.fileInputRef}
         onAttachmentPick={composer.onAttachmentPick}
         onRemoveAttachment={composer.removeAttachment}

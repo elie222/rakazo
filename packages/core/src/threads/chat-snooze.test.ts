@@ -121,6 +121,29 @@ describe("snooze queue", () => {
     expect(settled).toEqual([false]);
   });
 
+  it("recovers and rolls back when send throws synchronously", async () => {
+    const { shown, settled, queue } = setup();
+    let calls = 0;
+    const change = {
+      send: () => {
+        calls += 1;
+        if (calls === 1) throw new Error("sync failure");
+        return Promise.resolve();
+      },
+      apply: (until: string | null) => shown.push(until),
+      settled: (failed: { error: unknown } | null) => settled.push(failed !== null),
+    };
+    queue("bot:a", tomorrow, null, change);
+    await flush();
+    expect(shown).toEqual([tomorrow, null]);
+    expect(settled).toEqual([true]);
+
+    queue("bot:a", tomorrow, null, change);
+    await flush();
+    expect(calls).toBe(2);
+    expect(settled).toEqual([true, false]);
+  });
+
   it("lets only the newest of repeated choices roll back", async () => {
     const { requests, shown, settled, queue, change } = setup();
     queue("bot:a", tomorrow, null, change);

@@ -95,6 +95,34 @@ suite("operator speech costs (PostgreSQL)", () => {
     expect(await used()).toBe(limit);
     expect(await system.speechCost.count({ where: { spaceId: actor.spaceId } })).toBe(3);
   });
+  it("uses live token costs above the reservation once and falls back to seconds without evidence", async () => {
+    const rate = { ...price, unit: "seconds" as const };
+    const live = {
+      model: rate.model,
+      inputAudioTokens: 40000,
+      inputTextTokens: 0,
+      inputImageTokens: 0,
+      cachedTokens: 0,
+      outputAudioTokens: 0,
+      outputTextTokens: 0,
+      estimatedMicros: 1280000,
+      transcriptionMicros: 0,
+    };
+    await runAsTenant(actor, async () => {
+      const id = await admitSpeech(db.prisma, actor, "test-provider", "live", rate);
+      const duration = { model: rate.model, unit: rate.unit, units: 10 };
+      await settleSpeech(db.prisma, id, { ...duration, live });
+      await settleSpeech(db.prisma, id, duration);
+      const second = await admitSpeech(db.prisma, actor, "test-provider", "live", rate);
+      await settleSpeech(db.prisma, second, duration);
+    });
+    expect(await used()).toBe(1280020n);
+    expect(
+      await system.speechCost.findFirst({
+        where: { spaceId: actor.spaceId, costMicros: 1280000n },
+      }),
+    ).toMatchObject({ operation: "live", billableUnits: { live } });
+  });
   it("settles once, records attribution and provenance, and confirms actual cost separately", async () => {
     const id = await admit();
     const usage = {

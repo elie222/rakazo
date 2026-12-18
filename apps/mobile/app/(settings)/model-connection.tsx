@@ -514,7 +514,16 @@ export default function ModelConnection() {
   }
 
   const feedback = error ? (
-    <Text style={styles.error}>{error}</Text>
+    <>
+      <Text style={styles.error}>{error}</Text>
+      {me?.starterCredits && target.scope === "account" && makeDefault && !credentialId && !busy ? (
+        <NativeActionButton
+          label={t`Try with Rakazo credits`}
+          prominence="plain"
+          onPress={() => router.dismissTo("/")}
+        />
+      ) : null}
+    </>
   ) : savedNotice ? (
     <Text style={styles.secondary}>{savedNotice}</Text>
   ) : null;

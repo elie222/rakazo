@@ -51,7 +51,7 @@ vi.mock("../settings/settings-group", () => ({
 notifyManager.setScheduler((callback) => callback());
 
 function Rows() {
-  return createElement("div", null, ...useComputerMaintenanceRows("bot-fixture"));
+  return createElement("div", null, ...useComputerMaintenanceRows("bot-fixture", true));
 }
 
 describe("computer maintenance rows", () => {

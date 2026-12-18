@@ -252,6 +252,7 @@ vi.mock("../api/api", () => ({
       return { id: "bot-fixture", name: "Fixture", title: "", computerMode: "team" };
     if (procedure === "me")
       return {
+        ...result,
         userId: "user-fixture",
         spaceId: "space-fixture",
         defaultProvider: cloudflare?.provider ?? "openrouter",
@@ -1108,6 +1109,27 @@ describe("provider connection screen", () => {
     expect(mocks.back).toHaveBeenCalledOnce();
     expect(mocks.replace).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    "offers a way back to chat after a failed first key with starter credits: %s",
+    async (starterCredits) => {
+      mocks.connected = false;
+      mocks.rpc.mockImplementation((procedure: string) => {
+        if (procedure === "me") return { starterCredits };
+        if (procedure === "models/connect") throw new Error("Key refused");
+      });
+      await renderConnection({ makeDefault: true });
+      editField("API key", "fixture-key");
+      await act(async () => buttonWithText("Connect API key")!.click());
+      expect(container.textContent).toContain("Key refused");
+      const fallback = buttonWithText("Try with Rakazo credits");
+      expect(Boolean(fallback)).toBe(starterCredits);
+      if (fallback) {
+        await act(async () => fallback.click());
+        expect(mocks.dismissTo).toHaveBeenCalledWith("/");
+      }
+    },
+  );
 
   it("does not return to Voice after its connection request was closed", async () => {
     mocks.connected = false;

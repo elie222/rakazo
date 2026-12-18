@@ -17,7 +17,6 @@ import {
   Pressable,
   RefreshControl,
   Text,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -189,6 +188,7 @@ function Home({
   });
   const {
     bots,
+    unreadOverrides,
     setBots,
     groups,
     setGroups,
@@ -293,7 +293,6 @@ function Home({
 
   const hasPinnedPages = usePinnedPages(hasSession && !onShareSelect).length > 0;
   const {
-    unreadOverrides,
     archiving,
     updateChat,
     botAction,
@@ -433,12 +432,12 @@ function Home({
   const insets = useSafeAreaInsets();
   const contentBottomInset = useContentBottomInset();
   // An unfolded or tablet window keeps the inbox in a centred column.
-  const windowWidth = useWindowDimensions().width;
-  const { inboxWidth } = useSplitView();
-  const compactRows = embedded && inboxWidth < COMPACT_LIST_WIDTH;
+  const { inboxWidth, windowWidth } = useSplitView();
   const inboxInsets = { left: insets.left, right: embedded ? 0 : insets.right };
   const inboxLayoutWidth = embedded ? inboxWidth : windowWidth;
   const columnInsets = readableGutters(inboxLayoutWidth, inboxInsets);
+  const compactRows =
+    embedded && inboxLayoutWidth - columnInsets.left - columnInsets.right < COMPACT_LIST_WIDTH;
   // Liquid Glass uses the native bar: glass bar items and a native menu.
   // The list beside a chat and the share picker have no navigation bar of their own.
   const nativeHeader = iosAtLeast(26) && !embedded && !onShareSelect;

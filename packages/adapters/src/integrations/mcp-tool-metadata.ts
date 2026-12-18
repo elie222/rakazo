@@ -18,7 +18,7 @@ export function mcpToolFields(
   const outgoingDraft = composio.outgoingDraft ?? mcpOutgoingDraft(tool, endpoint, options);
   return {
     inputSchema: tool.inputSchema,
-    readOnly: tool.annotations?.readOnlyHint,
+    readOnly: tool.annotations?.destructiveHint ? false : tool.annotations?.readOnlyHint,
     ...composio,
     ...(outgoingDraft ? { outgoingDraft } : {}),
     ...executorApprovalFields(options?.peer, tool, options?.approval),

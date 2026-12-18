@@ -7,11 +7,9 @@ import {
   TOOL_QUESTION_FIELDS_MAX,
   ToolQuestionValueSchema,
 } from "../integrations/tool-question.js";
-import {
-  CalendarResponse,
-  NativeCalendarDeviceKey,
-  NativeCalendarRequest,
-} from "../personal-calendar/personal-calendar.js";
+import { NativeCalendarDeviceKey } from "../native-device/device-key.js";
+import { NativeCalendarRequest } from "../native-device/native-device.js";
+import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
 import { ProductEventSchema } from "./events.js";
@@ -23,7 +21,7 @@ import {
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
-import { PinnedMessageSchema } from "./thread-message.js";
+import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
 import {
   threadSendInput,
   threadSendOutput,
@@ -33,6 +31,8 @@ import {
 
 /** An answer to a run's waiting card, in whichever conversation the input names. */
 const answerFields = {
+  /** A tap applies only to the approval the caller saw. */
+  approvalEffectId: Id.optional(),
   runId: Id,
   messageId: Id,
   answer: z.string(),
@@ -65,6 +65,7 @@ const answersOrDismisses = (input: CardAnswer) =>
 const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });
+const cartTarget = threadTarget.safeExtend({ expectedThreadId: Id });
 
 export const threadsRpc = {
   threads: {
@@ -113,6 +114,7 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
         }),
       )
       .output(NativeCalendarRequest.nullable()),
@@ -120,13 +122,35 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
           response: CalendarResponse,
         }),
       )
       .output(z.object({ accepted: z.boolean() })),
     pins: oc.input(threadTarget).output(z.array(PinnedMessageSchema)),
+    createReplyPage: oc
+      .input(threadTarget.safeExtend({ messageId: Id }))
+      .output(z.object({ pageId: Id })),
     setPin: oc
       .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
+      .output(z.object({ ok: z.literal(true) })),
+    cart: oc
+      .input(cartTarget.safeExtend({ checkout: z.object({ botId: Id.optional() }).optional() }))
+      .output(z.array(CartItemSchema)),
+    addCartItem: oc
+      .input(
+        cartTarget.safeExtend({
+          messageId: Id,
+          index: z.number().int().nonnegative(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
+    clearCart: oc
+      .input(
+        cartTarget.safeExtend({
+          only: z.array(Id).min(1).max(50),
+        }),
+      )
       .output(z.object({ ok: z.literal(true) })),
     react: oc
       .input(
@@ -249,7 +273,13 @@ export const threadsRpc = {
           displayedSeq: z.number().int().nonnegative().optional(),
         }),
       )
-      .output(z.object({ ok: z.literal(true), unreadAfterSeq: z.number().int().nullable() })),
+      .output(
+        z.object({
+          ok: z.literal(true),
+          unreadAfterSeq: z.number().int().nullable(),
+          unread: z.boolean().optional(),
+        }),
+      ),
     /** With `messageId`, the chat reads as unread from that message: the next open puts New above it. */
     markUnread: oc
       .input(threadTarget.and(z.object({ messageId: Id.optional() })))
@@ -305,9 +335,17 @@ export const threadsRpc = {
               .string()
               .regex(/^[a-fA-F0-9]{64,200}$/)
               .optional(),
+            voipAppId: z
+              .string()
+              .max(255)
+              .regex(/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/)
+              .optional(),
           })
           .refine((value) =>
             Boolean(value.expoToken || (value.platform === "ios" && value.voipToken)),
+          )
+          .refine(
+            (value) => !value.voipAppId || (value.platform === "ios" && Boolean(value.voipToken)),
           ),
       )
       .output(z.object({ ok: z.literal(true) })),

@@ -3,7 +3,7 @@
 Run the API, worker, web app, database and bot computers on a machine you control.
 Other self-hosted AI agents are compared on the [self-hosted AI agent](https://rakazo.com/self-hosted-ai-agent/#other-agents) page.
 
-The signed-in product is a long-running API, a Graphile Worker, Postgres, and a computer provider (Docker supervisor, E2B, Daytona, CreateOS, or Boat). It is not a static site. The marketing site in `apps/www` can be hosted separately.
+The signed-in product is a long-running API, a Graphile Worker, Postgres, and a computer provider (Docker supervisor, DigitalOcean, E2B, Daytona, CreateOS, Boat, or [another provider](./self-host-sandbox-providers.md)). It is not a static site. The marketing site in `apps/www` can be hosted separately.
 
 English | [简体中文](./zh-CN/self-host.md)
 
@@ -11,9 +11,12 @@ Already running Rakazo? [Find setup instructions for optional features](#configu
 
 ## Hosting platforms
 
-Choose a one-click deployment option.
+The quickest way to run Rakazo is a DigitalOcean Droplet with Rakazo preinstalled. It comes with HTTPS and a private sign-up link for the first account.
 
-- [Deploy on DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy) (referral link) to create a Droplet with Rakazo preinstalled.
+[![Deploy to DigitalOcean](https://www.deploytodo.com/do-btn-blue.svg)](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy)
+
+The button is a referral link. Other one-click options:
+
 - [Deploy on Railway](https://railway.com/new/template/rakazo-template) ([setup guide](../infra/railway/README.md))
 - [Deploy on Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([setup guide](../infra/render/README.md))
 
@@ -65,7 +68,7 @@ The example defaults to `latest`, which follows stable releases only. Every publ
 falls back to a main build. Automatic updates are disabled by default; opt in to
 [scheduled stable updates](./self-host-upgrading.md#scheduled-stable-updates) if desired.
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Signup never grants server-administration permissions. Put TLS in front of `:5173` for a public host and set the three public origins to
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Signup never grants server-administration permissions. Open **Settings → General** for [server admin setup](./self-host-accounts.md#server-admin-setup). Put TLS in front of `:5173` for a public host and set the three public origins to
 that HTTPS URL.
 
 Images Compose binds web to loopback (`127.0.0.1:5173`). Terminate TLS on the host and proxy
@@ -163,7 +166,7 @@ The script is safe to rerun, and the login message repeats the next step.
 3. Build the computer image: `pnpm sandbox:build` (Compose also builds it via the `computer` service).
 4. `docker compose --env-file .env -f infra/compose/docker-compose.yml up --build -d`. The services
    then come back after a crash or reboot; follow them with `logs -f` in place of `up --build -d`.
-5. Open the web origin (`http://127.0.0.1:5173` by default). Signup never grants server-administration permissions.
+5. Open the web origin (`http://127.0.0.1:5173` by default). Signup never grants server-administration permissions. Open **Settings → General** for [server admin setup](./self-host-accounts.md#server-admin-setup).
 
 On Windows, if an older clone with `core.autocrlf=true` leaves the computer pane hung on boot (`bash\r` in sandbox logs): from a clean worktree, set `git config core.autocrlf false`, run `git add --renormalize . && git checkout -- .`, then rebuild with `pnpm sandbox:build`.
 
@@ -195,6 +198,28 @@ On headless Linux hosts running the API and worker directly, install Fontconfig 
 For source development in WSL, keep the checkout and `data` directory in the Linux filesystem (for example, `~/rakazo`), and run `pnpm dev` as your normal user. The host-run supervisor matches bot container UID/GID to that user. If Docker Desktop container IPs are unreachable, set `SANDBOX_CONTROL_VIA_LOOPBACK=true` in `.env`; this publishes the token-protected control service on a random loopback port. Leave this unset for the Compose-hosted supervisor.
 
 Compose bot homes mount only their own subdirectory of the application volume using Docker volume semantics. Docker's internal volume paths are never used as host bind mounts.
+
+## Everything on DigitalOcean
+
+One DigitalOcean API token can run bot computers, app integrations and models, with no other
+vendor. Add it to `.env` and choose DigitalOcean for computers and the deployment model:
+
+```bash
+DIGITALOCEAN_TOKEN=dop_v1_...
+SANDBOX_PROVIDER=digitalocean
+PI_DEFAULT_PROVIDER=digitalocean
+```
+
+- Bot computers run as [DigitalOcean sandboxes](./self-host-sandbox-providers.md#digitalocean-computers).
+- [Action Gateway](./self-host-integrations.md#apps-and-connectors) connects apps with the same
+  token. Set `DIGITALOCEAN_ACTION_GATEWAY_TOKEN` only to use a different one.
+- Runs use [DigitalOcean serverless inference](./self-host-models.md#digitalocean-models).
+
+The token needs access to Harness Runtime, Action Gateway and serverless inference. The token
+alone turns on Action Gateway and lets people connect DigitalOcean models; computers and the
+deployment model switch to DigitalOcean only through the two settings above, so an existing
+`SANDBOX_PROVIDER` or `PI_DEFAULT_PROVIDER` is never overridden. Server admins can instead paste
+the token in **Admin → Server defaults** for bot computers and the default model.
 
 ## Configure and operate
 

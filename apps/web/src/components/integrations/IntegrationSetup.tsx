@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { IntegrationCatalogResult } from "@rakazo/contracts";
-import { signInMcpServers } from "@rakazo/core";
+import type { CatalogMcpServer } from "@rakazo/core";
+import { catalogMcpServers } from "@rakazo/core";
 import { Button, Disclosure, Input } from "@rakazo/ui-web";
 import { useState } from "react";
 import { connectMcpEndpoint } from "../../lib/integrations/mcp-connect";
@@ -10,7 +11,15 @@ import { errorDetails } from "../../lib/query/user-error";
 import { ErrorNotice } from "../ErrorNotice";
 
 /** Personal MCP connections never configure deployment-wide provider credentials. */
-export function IntegrationSetup({ onDone, botId }: { onDone?: () => void; botId?: string }) {
+export function IntegrationSetup({
+  onDone,
+  botId,
+  onPick,
+}: {
+  onDone?: () => void;
+  botId?: string;
+  onPick?: (server: CatalogMcpServer) => void;
+}) {
   const { t } = useLingui();
   const [endpoint, setEndpoint] = useState("");
   const [query, setQuery] = useState("");
@@ -19,7 +28,7 @@ export function IntegrationSetup({ onDone, botId }: { onDone?: () => void; botId
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorDetails | null>(null);
   const [connected, setConnected] = useState<string[]>([]);
-  const remoteResults = signInMcpServers(results);
+  const remoteResults = catalogMcpServers(results, { signInOnly: !onPick });
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
@@ -73,14 +82,14 @@ export function IntegrationSetup({ onDone, botId }: { onDone?: () => void; botId
         </Button>
       </form>
       {remoteResults.map((result) => (
-        <div key={result.endpoint} className="flex items-center justify-between gap-3">
+        <div key={result.source} className="flex items-center justify-between gap-3">
           <span className="min-w-0 truncate">{result.name}</span>
           <Button
             variant="outline"
-            disabled={busy || connected.includes(result.endpoint)}
-            onClick={() => void connect(result.name, result.endpoint)}
+            disabled={busy || connected.includes(result.source)}
+            onClick={() => (onPick ? onPick(result) : void connect(result.name, result.source))}
           >
-            {connected.includes(result.endpoint) ? t`Connected` : t`Connect`}
+            {connected.includes(result.source) ? t`Connected` : t`Connect`}
           </Button>
         </div>
       ))}
@@ -89,25 +98,27 @@ export function IntegrationSetup({ onDone, botId }: { onDone?: () => void; botId
           <Trans>No remote MCP servers found</Trans>
         </p>
       ) : null}
-      <Disclosure
-        className="text-body text-muted-foreground"
-        summary={<Trans>Add server URL</Trans>}
-      >
-        <div className="mt-3 space-y-3">
-          <Input
-            aria-label={t`Server URL`}
-            value={endpoint}
-            onChange={(event) => setEndpoint(event.target.value)}
-            placeholder="https://example.com/mcp"
-          />
-          <Button
-            disabled={busy || !endpoint.trim()}
-            onClick={() => void connect("MCP server", endpoint.trim())}
-          >
-            <Trans>Connect</Trans>
-          </Button>
-        </div>
-      </Disclosure>
+      {!onPick ? (
+        <Disclosure
+          className="text-body text-muted-foreground"
+          summary={<Trans>Add server URL</Trans>}
+        >
+          <div className="mt-3 space-y-3">
+            <Input
+              aria-label={t`Server URL`}
+              value={endpoint}
+              onChange={(event) => setEndpoint(event.target.value)}
+              placeholder="https://example.com/mcp"
+            />
+            <Button
+              disabled={busy || !endpoint.trim()}
+              onClick={() => void connect("MCP server", endpoint.trim())}
+            >
+              <Trans>Connect</Trans>
+            </Button>
+          </div>
+        </Disclosure>
+      ) : null}
       {error ? <ErrorNotice error={error} /> : null}
       {onDone ? (
         <Button disabled={busy} onClick={onDone}>

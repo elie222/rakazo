@@ -4,6 +4,9 @@ import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { isAdmin } from "../auth/admins.js";
+import type { AdminContext } from "../cli/admin/admin-command.js";
+import { parseAdminArgs } from "../cli/admin/commands.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 
@@ -387,6 +390,68 @@ async function call(
 }
 
 describe("messaging.status", () => {
+  it("shows missing apps and limits server setup to verified grants and admins", async () => {
+    const { deps, actor, handler, prisma } = messagingDeps({ providers: [], identities: [] });
+    const account = {
+      id: actor.userId,
+      email: actor.email,
+      emailVerified: false,
+      canManageMessaging: false,
+    };
+    Object.assign(prisma.user, {
+      findUnique: async () => account,
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: Partial<typeof account>;
+        data: Partial<typeof account>;
+      }) => {
+        if (where.emailVerified && !account.emailVerified) return { count: 0 };
+        Object.assign(account, data);
+        return { count: 1 };
+      },
+    });
+    Object.assign(deps, {
+      personalLinq: {},
+      deploymentMessagingSettings: {
+        providers: () => ["slack", "teams", "telegram", "linq", "whatsapp"],
+        loadAll: async () => new Map(),
+      },
+    });
+    deps.env.adminEmails = [];
+    const context = { prisma, env: deps.env } as unknown as AdminContext;
+    const access = (action: string) =>
+      parseAdminArgs(["messaging", "access", action, actor.userId])!.run(context);
+    const status = async () => (await (await call(handler, actor, "messaging/status")).json()).json;
+    const list = () => call(handler, actor, "messaging/deployment/list");
+    expect((await status()).setupApps).toEqual(["Slack", "Microsoft Teams", "Telegram"]);
+    await expect(access("grant")).rejects.toThrow(/unverified/);
+    account.emailVerified = true;
+    expect((await list()).status).toBe(403);
+    await access("grant");
+    expect(await isAdmin(deps, actor.userId)).toBe(false);
+    expect((await status()).canManageDeployment).toBe(true);
+    expect((await (await list()).json()).json.providers).toContainEqual(
+      expect.objectContaining({ provider: "teams", configured: false }),
+    );
+    account.emailVerified = false;
+    expect((await list()).status).toBe(403);
+    await access("revoke");
+    account.emailVerified = true;
+    expect((await status()).canManageDeployment).toBeUndefined();
+    for (const action of ["save", "remove", "setEnabled"]) {
+      const response = await call(handler, actor, `messaging/deployment/${action}`, {
+        provider: "teams",
+        config: {},
+        enabled: false,
+      });
+      expect(response.status).toBe(403);
+    }
+    deps.env.adminEmails = [actor.email];
+    expect((await list()).status).toBe(200);
+  });
+
   it("reports enablement, providers, line addresses, and the caller's linked identities", async () => {
     const { handler, actor } = messagingDeps({ enabled: true });
     const response = await call(handler, actor, "messaging/status");

@@ -1,5 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { DeploymentMessagingField, DeploymentMessagingProvider } from "@rakazo/contracts";
+import type {
+  DeploymentMessagingField,
+  DeploymentMessagingProvider,
+  MessagingStatus,
+} from "@rakazo/contracts";
 import { fetchFresh } from "@rakazo/core/query";
 import {
   Button,
@@ -30,7 +34,44 @@ import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import { errorText } from "../../../lib/query/user-error";
 
-export function DeploymentMessagingSection({ onChanged }: { onChanged: () => Promise<void> }) {
+export function DeploymentMessagingSection({
+  status,
+  onChanged,
+  onAdminSetup,
+}: {
+  onAdminSetup?: (() => void) | undefined;
+  status: MessagingStatus;
+  onChanged: () => Promise<void>;
+}) {
+  if (status.canManageDeployment) return <DeploymentMessagingControls onChanged={onChanged} />;
+  if (!status.setupApps?.length) return null;
+  return (
+    <section>
+      <SectionHeading variant="label">
+        <Trans>Server chat apps</Trans>
+      </SectionHeading>
+      <p className="mt-1 text-body">{status.setupApps.join(", ")}</p>
+      <p className="mt-1 text-body-sm text-muted-foreground">
+        <Trans>Ask your server operator to enable these apps.</Trans>{" "}
+        {onAdminSetup ? (
+          <Button variant="link" size="sm" className="px-0" onClick={onAdminSetup}>
+            <Trans>Server admin settings</Trans>
+          </Button>
+        ) : null}{" "}
+        <a
+          className="underline underline-offset-2"
+          href="https://github.com/elie222/rakazo/blob/main/docs/self-host-integrations.md#messaging-apps"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <Trans>Self-hosted setup</Trans>
+        </a>
+      </p>
+    </section>
+  );
+}
+
+function DeploymentMessagingControls({ onChanged }: { onChanged: () => Promise<void> }) {
   const { t } = useLingui();
   const rpc = useSpaceRpc();
   const queries = useSpaceQueries();
@@ -39,6 +80,13 @@ export function DeploymentMessagingSection({ onChanged }: { onChanged: () => Pro
   const deploymentQuery = useQuery(deploymentOptions);
   const [editing, setEditing] = useState<DeploymentMessagingProvider | null>(null);
 
+  if (deploymentQuery.isError) {
+    return (
+      <p role="alert">
+        <Trans>Couldn't load server chat apps</Trans>
+      </p>
+    );
+  }
   if (!deploymentQuery.data?.available) return null;
   const providers = deploymentQuery.data.providers;
 
