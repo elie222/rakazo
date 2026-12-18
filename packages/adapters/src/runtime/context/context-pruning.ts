@@ -1,5 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { modelImageLimitError } from "@rakazo/core";
+import type { ContextSelectionOptions } from "./context-selection.js";
+import { shortenToolResultText } from "./context-selection.js";
 import {
   SCREENSHOT_REMOVED_NOTE,
   STALE_PAGE_STATE_NOTE,
@@ -175,4 +177,38 @@ function isComputerScreenshot(message: ToolResultMessage): boolean {
       "frameId" in details &&
       typeof (details as { frameId?: unknown }).frameId === "string",
   );
+}
+
+export function messageText(message: Message): string {
+  if (typeof message.content === "string") return message.content;
+  return message.content
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
+}
+
+export function shortenResult(
+  message: ToolResultMessage,
+  recoveryNotice: ContextSelectionOptions["toolResultRecoveryNotice"],
+): Message {
+  const source = messageText(message);
+  if (source.length <= 1024) return message;
+  // The model read this result on an earlier step, so mark it as shortened after use.
+  const shortened = shortenToolResultText(
+    source,
+    1024,
+    { name: message.toolName },
+    {
+      afterUse: true,
+      recoveryNotice: recoveryNotice?.(message.toolCallId, source),
+    },
+  );
+  if (shortened.length >= source.length) return message;
+  return {
+    ...message,
+    content: [
+      { type: "text" as const, text: shortened },
+      ...message.content.filter((part) => part.type === "image"),
+    ],
+  };
 }

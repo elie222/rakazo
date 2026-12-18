@@ -60,7 +60,7 @@ describe("routineEndError", () => {
     [{ crons: [] }, "Only a repeating schedule or a watch can have an end date."],
     [
       { events: true },
-      "A routine with webhook, Git, chat or email triggers can't have an end date.",
+      "A routine with webhook, Git, chat, email or bot event triggers can't have an end date.",
     ],
     [{ endsAt: new Date("2026-11-23T11:00:00Z") }, "The end date must be in the future."],
     [{ endsAt: new Date("2026-11-24T08:00:00Z") }, "The end date is before the next run."],

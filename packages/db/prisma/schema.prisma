@@ -57,6 +57,10 @@ model User {
   name                        String
   email                       String
   emailVerified               Boolean                      @default(false)
+  /// Granted only from the server CLI. Environment grants are evaluated separately.
+  serverAdmin                 Boolean                      @default(false)
+  /// Granted only by the server operator through the messaging CLI.
+  canManageMessaging          Boolean                      @default(false)
   signupSurface                String?
   signupUtmSource              String?
   signupUtmMedium              String?
@@ -73,6 +77,7 @@ model User {
   /// Null lets each client keep its previous device preference.
   composerModelPicker          Boolean?
   streamReplies                Boolean?
+  unifiedInbox                 Boolean                       @default(true)
   notificationSounds           Boolean                       @default(false)
   /// IANA timezone such as "Pacific/Auckland". Null until set; bots then get UTC only.
   timezone                    String?
@@ -81,12 +86,15 @@ model User {
   locale                      String?
   labs                        String[]                     @default([])
   hiddenBuiltinSkills         String[]                     @default([])
+  dismissedChangelogIds       String[]                     @default([])
   marketingEmailOptOutAt      DateTime?
   homeNoticeRetryAfter        DateTime?
   modelConnectStarts          Int                          @default(0)
   pendingCreditsConnect       Int?
   /// When an organization this person owns first subscribed; uses up every trial kind.
   billingTrialUsedAt          DateTime?
+  /// Assigned only when a new trial enters the onboarding experiment.
+  trialModelPicker             String?
   /// When an organization this person owns was given free own-key days; uses up only that
   /// trial, and survives the organization the days belonged to.
   byokTrialUsedAt             DateTime?
@@ -98,6 +106,8 @@ model User {
   byokTrialCheckoutOrganizationId String?
   byokTrialCheckoutExpiresAt      DateTime?
   deactivatedAt               DateTime?
+  /// Workspace creation must stay blocked between destructive teardown and auth deleting the user.
+  accountTeardownStarted      Boolean                      @default(false)
   /// The size this person's bots' computers start at, unless a Space sets its own. Null is
   /// Standard.
   computerSize                String?
@@ -750,6 +760,13 @@ model Organization {
   logo         String?
   createdAt    DateTime
   metadata     String?
+  allowGuests Boolean @default(true)
+  allowPersonalMcp Boolean @default(true)
+  allowCustomApis Boolean @default(true)
+  allowPersonalPlugins Boolean @default(true)
+  allowPersonalModels Boolean @default(true)
+  allowNeverAsk Boolean @default(true)
+  allowPermanentApprovals Boolean @default(true)
   /// Email domains new members must be on; empty lets anyone in.
   allowedDomains String[]          @default([])
   members      Member[]
@@ -792,6 +809,9 @@ model OrganizationModelConnection {
 }
 
 model BillingAccount {
+  storeAccountId      String?      @unique
+  storePurchaseToken  String?      @unique
+  storeCheckoutUntil  DateTime?
   organizationId      String       @id
   organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   customerId          String       @unique
@@ -915,6 +935,7 @@ model PluginSubmission {
   website      String?
   logo         String?
   claim        String?
+  category     String?
   pageSubmissionId String?
   integrationClaim PluginSubmission? @relation("PluginPageClaim", fields: [pageSubmissionId], references: [id], onDelete: SetNull)
   relatedPlugins PluginSubmission[] @relation("PluginPageClaim")
@@ -975,6 +996,7 @@ model ActionAutoReviewPreference {
 }
 
 model Member {
+  monthlyCreditBudgetCents Int?
   id               String        @id
   organizationId   String
   organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -999,6 +1021,7 @@ model Space {
   organizationId              String
   organization                Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name                        String
+  enrollOrganizationMembers   Boolean                      @default(false)
   isDefault                   Boolean                      @default(false)
   createdByUserId             String?
   createdByUser               User?                        @relation("SpaceCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
@@ -1359,6 +1382,8 @@ model SpaceVoicePreference {
   credential   UserVoiceCredential @relation(fields: [credentialId, userId], references: [id, userId], onDelete: Cascade)
   voiceId      String              @default("")
   speechModel  String?
+  /// Live call model from the provider's catalog. Null uses the provider's default.
+  realtimeModel String?
   isDefault    Boolean             @default(false)
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
@@ -1701,6 +1726,13 @@ model Task {
   thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
   userId    String
   prompt    String
+  /// No personal plugin body was added to these instructions when queued.
+  routinePromptPluginFree Boolean @default(false) @map("routinePromptRaw")
+  /// Manual runs already resolved skill references before queueing.
+  routinePromptSnapshot Boolean @default(false)
+  /// UTF-16 length of the saved instructions before any watch data was appended.
+  routinePromptLength Int?
+  routineScript String?
   status    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2083,6 +2115,7 @@ model Routine {
   emailSenders   String?
   /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
   eventFilters   Json      @default("{}")
+  spaceEvents    Json      @default("[]")
   modelProvider  String?
   modelId        String?
   thinkingLevel  String?
@@ -2371,6 +2404,8 @@ model Connection {
 }
 
 model CapabilityInstall {
+  /// Personal MCP sources can change home Space. Keep their origin private to that organization.
+  inventoryOrganizationId String?
   id        String   @id @default(cuid())
   spaceId   String?
   space     Space?    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -2394,6 +2429,7 @@ model CapabilityInstall {
 
   @@index([organizationId])
   @@index([spaceId, userId])
+  @@index([inventoryOrganizationId])
   @@map("capability_installs")
 }
 
@@ -3195,6 +3231,8 @@ model McpServer {
   space         Space?            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   userId        String?
   user          User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Recorded at creation by mcp_inventory_origin. A server's home Space can move.
+  inventoryOrganizationId String?
   organizationId String?
   organization  Organization?     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   slug          String
@@ -3233,12 +3271,15 @@ model McpServer {
   availableIn   McpServerSpace[]
   /// Every agent of its owner can use it; otherwise only agents with an assignment.
   allBots       Boolean           @default(false)
+  /// Null allows all tools. An empty array allows none.
+  organizationTools Json?
 
   @@unique([spaceId, userId, slug])
   @@unique([organizationId, slug])
   @@index([spaceId, userId])
   @@index([installId])
   @@index([accountOfId])
+  @@index([inventoryOrganizationId])
   @@map("mcp_servers")
 }
 
@@ -3881,6 +3922,8 @@ model UserVoicePreference {
   credential   UserVoiceCredential @relation(fields: [credentialId, userId], references: [id, userId], onDelete: Cascade)
   voiceId      String              @default("")
   speechModel  String?
+  /// Live call model from the provider's catalog. Null uses the provider's default.
+  realtimeModel String?
   isDefault    Boolean             @default(false)
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
@@ -4103,6 +4146,14 @@ model PhoneCall {
   facts           Json      @default("[]")
   language        String?
   status          String
+  /// A user requested termination and the provider has yet to confirm it.
+  userHangupPending Boolean @default(false)
+  /// The media holder still owes the bot its final transcript before waking it.
+  wakePending     Boolean   @default(false)
+  /// A replacement may be buffering speech before it acquires the media lease.
+  handoverUntil   DateTime?
+  /// The media lease serializes batches. Older guidance writers replace the transcript JSON.
+  lastBatchId     String?   @db.Uuid
   endReason       String?
   outcome         String?   @db.Text
   /// `PhoneCallLine` entries.
@@ -4141,6 +4192,8 @@ model MeetingCalendarConnection {
   disconnecting      Boolean                 @default(false)
   createdAt          DateTime                @default(now())
   eventsDigest       String?
+  /// Sealed account details for password sign-in calendars (CalDAV); null for OAuth providers.
+  accountCiphertext  String?
   rules              MeetingCalendarRule[]
   bookings           MeetingCalendarBooking[]
 
@@ -4179,6 +4232,8 @@ model MeetingCalendarBooking {
   connectionId String
   connection   MeetingCalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   eventId      String
+  seriesId     String?
+  withdrawn    Boolean                   @default(false)
   sessionId    String
   startsAt     DateTime
   linked       Boolean                   @default(false)

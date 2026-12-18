@@ -42,6 +42,8 @@ vi.mock("react-native", () => ({
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   Image: () => null,
+  AccessibilityInfo: { announceForAccessibility: vi.fn() },
+  ActivityIndicator: () => createElement("progress"),
   Pressable: ({
     children,
     onPress,
@@ -123,7 +125,7 @@ describe("composer settlement", () => {
   const submitted: ComposerSnapshot = {
     promptText: "Hello",
     mentions: [{ kind: "bot", id: "bot-1", name: "Bot" }],
-    skill: null,
+    skills: [],
     replyTargetId: "reply-1",
     replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
     attachmentIds: ["attachment-1"],
@@ -135,7 +137,9 @@ describe("composer settlement", () => {
   it.each<Partial<ComposerSnapshot>>([
     { promptText: "Edited" },
     { mentions: [{ kind: "bot", id: "bot-2", name: "Bot" }] },
-    { skill: { id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false } },
+    {
+      skills: [{ id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false }],
+    },
     { replyTargetId: "reply-2" },
     { replyQuotes: [{ messageId: "reply-1", text: "Edited quote" }] },
     { attachmentIds: ["attachment-1", "attachment-2"] },
@@ -1297,8 +1301,12 @@ describe("scoped mobile outbox", () => {
         Object.assign(new Error("Slow down"), { status: 429, retryAfterMs: 2_000 }),
       );
       const attempt = feedback.sendAttempt({ ...payload("First"), attachments: [] });
-      await act(async () => void (await feedback.send(attempt)));
       reachable = false;
+      await act(async () => {
+        await feedback.send(attempt);
+        await feedback.send(attempt, true);
+      });
+      expect(container.textContent).toContain("Retry 1 queued");
       await sendWaitingMessages(true);
       expect(request).toHaveBeenCalledOnce();
 
@@ -1616,6 +1624,63 @@ describe("a send and its echo", () => {
     expect(frames.every((frame) => frame.echoed + frame.bubbles === 1)).toBe(true);
     expect(copies()).toBe(1);
     expect(container.textContent).not.toContain("Sending…");
+  });
+
+  it("distinguishes a retry waiting behind another send from a server rejection", async () => {
+    reachable = false;
+    const first = feedback.sendAttempt(textPayload("First"));
+    const second = feedback.sendAttempt(textPayload("Second"));
+    await act(async () => {
+      await feedback.send(first);
+      await feedback.send(second);
+    });
+    request.mockRejectedValueOnce(new TypeError("Network request failed"));
+    const button = container.querySelectorAll("button")[1]!;
+    await act(async () => button.click());
+    expect(button.textContent).toContain("Retry 1 queued");
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]?.[1].text).toBe("First");
+    reachable = true;
+    request
+      .mockResolvedValueOnce({ seq: 42 })
+      .mockRejectedValueOnce(Object.assign(new Error("Server error"), { status: 500 }));
+    await act(async () => sendWaitingMessages());
+    expect(button.textContent).toContain("Retry 1 failed. Tap to retry");
+    expect(button.disabled).toBe(false);
+  });
+
+  it("reports each immediate retry failure and sends once on a slow reconnect", async () => {
+    reachable = false;
+    const attempt = feedback.sendAttempt(textPayload());
+    await act(async () => void (await feedback.send(attempt)));
+    const button = container.querySelector("button")!;
+    for (const count of [1, 2]) {
+      request.mockRejectedValueOnce(new TypeError("Network request failed"));
+      await act(async () => button.click());
+      expect(button.getAttribute("aria-label")).toContain(`Retry ${count} couldn’t connect`);
+      expect(button.disabled).toBe(false);
+      expect(container.querySelector("progress")).toBeNull();
+    }
+    const accept = heldSend();
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toContain("Retrying…");
+    expect(container.querySelector("progress")).not.toBeNull();
+    reachable = true;
+    await act(async () => {
+      await accept({ seq: 42 });
+      await sendWaitingMessages();
+    });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(request.mock.calls[2]).toEqual(request.mock.calls[0]);
+    expect(container.querySelector("progress")).toBeNull();
+    expect(container.textContent).not.toContain("Retrying…");
+    echo();
+    expect(copies()).toBe(1);
+    expect(container.querySelector("button")).toBeNull();
   });
 
   it("shows a send held offline once when the reconnect replays its echo", async () => {

@@ -56,14 +56,19 @@ export function callAgentUserMessage(userName: string, text: string): string {
 export const CALL_AGENT_TIME_WARNING =
   "This call ends in one minute. Wrap up, say goodbye, and call end_call with the outcome.";
 
+export const CALL_AGENT_INTERRUPTED_NOTE = "Agent audio was interrupted";
+
 /** What each call agent tool tells the agent once it has run. */
 export const CALL_AGENT_TOOL_REPLIES = {
   badKeys: "Only 0-9, * and # can be pressed.",
   pressed: "Pressed.",
   onHold: "You are on hold and cannot be heard until you call person_answered.",
+  statusFailed: "Could not save the hold change. Try the same tool again.",
   personAnswered: "You can be heard again. Greet them now.",
   asked:
     "Asked. Their answer will arrive as a message from them. Meanwhile tell the other side you are checking.",
+  hangupPending: "Skipped because a hangup is in progress.",
+  hangupFailed: "Could not save the hangup request. Try end_call again.",
   hangingUp: "Hanging up.",
   unknown: (name: string) => `Unknown tool ${name}.`,
 };

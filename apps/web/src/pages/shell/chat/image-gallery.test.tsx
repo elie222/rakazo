@@ -3,12 +3,15 @@ import { act, StrictMode } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fetchArtifactBlob } from "../../../lib/pages/artifact-open";
+import { downloadArtifactUrl, fetchArtifactBlob } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import type { GalleryImage } from "./image-gallery";
 import { ImageGalleryProvider, MessageImageRow, useOpenImage } from "./image-gallery";
 
-vi.mock("../../../lib/pages/artifact-open", () => ({ fetchArtifactBlob: vi.fn() }));
+vi.mock("../../../lib/pages/artifact-open", () => ({
+  fetchArtifactBlob: vi.fn(),
+  downloadArtifactUrl: vi.fn(),
+}));
 
 const images: GalleryImage[] = ["one", "two", "three"].map((name) => ({
   artifactId: name,
@@ -72,6 +75,9 @@ it("moves through the chat's images with the arrow keys and the carousel", async
   expect(previewName()).toBe("two");
 
   await press("ArrowRight");
+  expect(previewName()).toBe("three");
+  document.querySelector<HTMLButtonElement>('[aria-label="Download three"]')?.click();
+  expect(downloadArtifactUrl).toHaveBeenCalledWith("three", "blob:image");
   expect(previewName()).toBe("three");
   await press("ArrowRight");
   expect(previewName()).toBe("one");

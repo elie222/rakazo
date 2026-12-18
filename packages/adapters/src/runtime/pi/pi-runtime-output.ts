@@ -4,6 +4,7 @@ import { ModelOutputError } from "@rakazo/adapter-kit";
 import {
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
   MODEL_OUTPUT_CUT_ERROR,
+  MODEL_RETRY_ACTIVITY,
   modelFallbackFailure,
 } from "@rakazo/core";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
@@ -36,11 +37,11 @@ import { modelTargetKey, sameModelTarget } from "./pi-runtime-models.js";
 import type { PiSessionHandle } from "./pi-session.js";
 import type { agentToolDefinitions, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
-  describeToolActivity,
   redactAskUserDetailInMessage,
   toolCallBudgetExceededMessage,
   WRAP_UP_STOPPED_NOTE,
 } from "./tools/pi-runtime-tools.js";
+import { describeToolActivity } from "./tools/tool-activity.js";
 
 // Some OpenAI-compatible models return EOS immediately after a tool result
 // instead of taking another assistant turn. A bounded internal follow-up keeps
@@ -63,6 +64,19 @@ export function createTurnOutput(host: ToolHost) {
   // A reply cut off by a dropped connection continues in the same bubble: no turn break,
   // and a continuation that starts by repeating the end of the cut text loses that repeat.
   let joinCutReply: { tail: string; held: string; requested: boolean } | undefined;
+  let retrying = false;
+  const onRetrying = (active: boolean) => {
+    // A resumed stream may repeat only the text already shown. Wait for the join
+    // to release its buffered text before removing the retry indicator.
+    if (retrying === active || (!active && joinCutReply)) return;
+    retrying = active;
+    queue.push({
+      type: "progress",
+      activity: true,
+      modelRetry: true,
+      text: active ? MODEL_RETRY_ACTIVITY : "",
+    });
+  };
   let limitContinuation: { tail: string; start: number } | undefined;
   let outputCutFailed = false;
   // What the last join dropped from the start of a continuation, which the completed
@@ -72,6 +86,7 @@ export function createTurnOutput(host: ToolHost) {
     if (!joinCutReply) return;
     const { tail, held, requested } = joinCutReply;
     joinCutReply = undefined;
+    onRetrying(false);
     joinDropped = held.slice(0, continuationRepeat(tail, held, requested));
     const text = held.slice(joinDropped.length);
     if (!text) return;
@@ -435,6 +450,7 @@ export function createTurnOutput(host: ToolHost) {
     finish,
     finishedCalls,
     releaseJoin,
+    onRetrying,
     wouldEndEmpty,
     hasNarrated: () => Boolean(streamed.trim()),
     get terminatedReply() {

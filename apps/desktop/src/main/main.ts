@@ -30,6 +30,7 @@ import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-devi
 import { createWindowDevices } from "./devices/window-devices.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import { handleIpc } from "./ipc/ipc.js";
+import { registerMacApps } from "./mac-apps/mac-apps-ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { registerTrayAndPointAsk } from "./point-ask/point-ask.js";
 import { probeDocument, probeServer } from "./setup/probe-server.js";
@@ -59,6 +60,8 @@ import {
 } from "./setup/setup-window.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import "./system/desktop-push-install.js";
+import { liveWindowFrames } from "./point-ask/point-backend.js";
+import { liveWindowTarget } from "./point-ask/point-controller.js";
 import {
   configureDesktopMonitoring,
   desktopReportsErrors,
@@ -219,6 +222,7 @@ const localComputerChoice = createLocalComputerChoice({
 const persistHostChoice = localComputerChoice.persist;
 const revokeLocalComputerAccess = localComputerChoice.revoke;
 const installApplicationMenu = applicationMenuInstaller({
+  activatePointAsk: () => deepLinks?.activatePointAsk(),
   revokeLocalComputerAccess,
   updaterEnvironment,
 });
@@ -671,6 +675,8 @@ app.whenReady().then(async () => {
     },
   });
   const createScreen = desktopScreenFactory({
+    liveTarget: liveWindowTarget,
+    watch: liveWindowFrames,
     platform: process.platform,
     dir: path.join(userDataDir, "screen-driver", "bin"),
     fetch: (url) => net.fetch(url),
@@ -876,7 +882,6 @@ app.whenReady().then(async () => {
   const tray = registerTrayAndPointAsk(reopenAppWindow, screenPermissions);
   refreshTray = tray.refreshMenu;
   if (process.platform === "darwin") {
-    // Installed builds ship the helper as an extra resource; `pnpm build` compiles it for development.
     const helper = app.isPackaged
       ? path.join(process.resourcesPath, "speech", "rakazo-speech")
       : path.join(app.getAppPath(), "build", "speech", "rakazo-speech");
@@ -888,6 +893,7 @@ app.whenReady().then(async () => {
     );
     handleIpc("desktop.speech.stop", (event, session) => speech.stop(event, session));
     handleIpc("desktop.speech.abort", (event, session) => speech.abort(event, session));
+    registerMacApps();
   }
   handleIpc(
     "desktop.clipboard.write",

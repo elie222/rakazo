@@ -27,14 +27,14 @@ and remote providers. This stack credential does not replace a remote provider's
 ## Settings configuration
 
 Set `COMPUTER_SETTINGS_ENABLED=true` on the API to turn this on. Admins can then choose
-**Settings → Computers → New computers run on** and save a supported provider's fields.
+**Admin → Server defaults → Bot computers** and save a supported provider's fields.
 The API supplies the provider's field descriptors and validates values server-side. Credentials are encrypted in the secret store and
 never returned; a blank secret field keeps its saved value for the same provider and destination.
 Changing a URL requires credentials again. **Default** uses `SANDBOX_PROVIDER`.
 Docker, Kubernetes, Incus, exe.dev, desktop, fake, and none remain environment-only. Settings overrides are disabled
 for desktop and fake deployments.
 
-The account form offers only providers that declare support for account-owned computers.
+The account form under **Settings → Computers → Cloud computer → Provider** offers only providers that declare support for account-owned computers.
 Team Computers follow their owner's account choice; Private Computers use the deployment choice. See [Wuying setup](./wuying-computers.md) for that adapter's fields and requirements.
 
 A computer on an account's own provider connection is billed by that provider to the account.
@@ -185,10 +185,12 @@ The API and worker talk to the Kubernetes API with their own service account (or
 | `KUBERNETES_SANDBOX_COMPUTER_IMAGE`                  | `ghcr.io/elie222/rakazo/computer:edge` | Pin a digest in production                                            |
 | `KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME`              | unset                                  | For example `kata` or `gvisor` for a VM or user-space kernel boundary |
 | `KUBERNETES_SANDBOX_CPU_LIMIT` / `_MEMORY_LIMIT`     | unset                                  | Container limits, such as `2` and `4Gi`                               |
+| `KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT`         | unset                                  | Files a pod may write, such as `8Gi`; see below                       |
 | `KUBERNETES_SANDBOX_POD_LABELS` / `_POD_ANNOTATIONS` | unset                                  | JSON objects of strings, merged into every pod                        |
 | `KUBERNETES_SANDBOX_READY_TIMEOUT_MS`                | `120000`                               | How long a new pod has to become ready                                |
 
-Each pod runs the image's own user (uid 1000) with no service account token and no service links,
+Each pod runs the image's own user (uid 1000; a custom image must name a non-root user by number)
+with no service account token and no service links,
 with all Linux capabilities dropped, privilege escalation off and the runtime's default seccomp
 profile, like a Docker computer (these apply to newly created pods; a pod that was already running
 keeps its old spec until it is stopped and recreated),
@@ -201,6 +203,11 @@ saved workspace is the persistence boundary, as with the remote providers. Kuber
 not bill while running, so `COMPUTER_MAX_ACTIVE_MS` does not apply to them;
 `COMPUTER_MAX_ACTIVE_UNBILLED_MS` caps them when set.
 
+Kubernetes evicts a pod that writes more than its storage limit, and files changed since the last
+save are lost. The home, temporary files and caches all count, except a mounted home. Rakazo warns
+the bot at 85% of the limit and you at 90%, whether the limit comes from this setting or from the
+namespace's `LimitRange`.
+
 ### Mounted home (optional)
 
 A bot can finish its reply while its computer is still saving a large workspace. Without a
@@ -211,7 +218,8 @@ If the computer writes directly to the server's workspace directory, those files
 saved. This is a **mounted home**: only `DATA_DIR/homes/<home key>` is mounted at `/home/rakazo`.
 Run checkpoints record a revision without exporting files or changing the computer to
 `suspending`, so they do not interrupt its screen. An intentional stop or idle shutdown still
-closes the screen.
+closes the screen. A stop closes the browsers and waits for the pod to finish, so a new pod
+never writes to the same home at the same time.
 
 This option applies to the local home store. With `OBJECT_STORAGE_BUCKET` configured, Rakazo
 ignores the home claim and continues copying workspaces. A mounted home retains the latest files;

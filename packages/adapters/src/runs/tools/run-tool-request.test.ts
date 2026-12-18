@@ -874,6 +874,7 @@ describe("the user's phone after a routine or webhook joined the run", () => {
         },
       },
       run: { trigger: ownerComputerRoutine ? "routine" : "user", routineId: "routine-1" },
+      task: { prompt: "Check phone usage" },
       bot: {},
       state: {},
       runId: "run-1",

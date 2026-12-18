@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { imageArtifactPreview } from "../../lib/artifacts/artifact-open";
+import {
+  imageArtifactPreview,
+  peekImageArtifactPreview,
+  subscribeImageArtifactPreview,
+} from "../../lib/artifacts/artifact-open";
 import type { ImageSize } from "../../lib/messages/inline-image";
 
 type SettledPreview =
@@ -17,9 +21,27 @@ export function useImagePreview(
   const ownerKind = "botId" in threadTarget ? "bot" : "group";
   const ownerId = "botId" in threadTarget ? threadTarget.botId : threadTarget.groupId;
   const key = JSON.stringify([ownerKind, ownerId, artifactId, mimeType]);
-  const [result, setResult] = useState<{ key: string; preview: SettledPreview }>();
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      const target: MobileArtifactTarget =
+        ownerKind === "bot" ? { botId: ownerId } : { groupId: ownerId };
+      return (
+        subscribeImageArtifactPreview?.(target, artifactId, mimeType, onStoreChange) ??
+        (() => undefined)
+      );
+    },
+    [ownerKind, ownerId, artifactId, mimeType],
+  );
+  const getSnapshot = useCallback(() => {
+    const target: MobileArtifactTarget =
+      ownerKind === "bot" ? { botId: ownerId } : { groupId: ownerId };
+    return peekImageArtifactPreview?.(target, artifactId, mimeType);
+  }, [ownerKind, ownerId, artifactId, mimeType]);
+  const cached = useSyncExternalStore(subscribe, getSnapshot);
+  const [result, setResult] = useState<{ key: string; preview: SettledPreview } | undefined>();
 
   useEffect(() => {
+    if (cached) return;
     let cancelled = false;
     const target: MobileArtifactTarget =
       ownerKind === "bot" ? { botId: ownerId } : { groupId: ownerId };
@@ -33,10 +55,19 @@ export function useImagePreview(
     return () => {
       cancelled = true;
     };
-  }, [key, ownerKind, ownerId, artifactId, mimeType]);
+  }, [key, ownerKind, ownerId, artifactId, mimeType, cached]);
+
+  const preview =
+    result?.key === key && result.preview.status === "error"
+      ? result.preview
+      : cached
+        ? ({ status: "ready", uri: cached.uri, size: cached.size } as const)
+        : result?.key === key
+          ? result.preview
+          : loading;
 
   return {
-    preview: result?.key === key ? result.preview : loading,
+    preview,
     recordError: (error: unknown) => setResult({ key, preview: { status: "error", error } }),
   };
 }

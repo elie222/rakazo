@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import type { KeyProvider, KeyWrapContext, WrappedDataKey } from "@rakazo/adapter-kit";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
@@ -125,6 +126,7 @@ export class LocalKeyProvider implements KeyProvider {
 export function withLocalMasterKeys(external: KeyProvider, local: LocalKeyProvider): KeyProvider {
   const owner = (masterKeyId: string) => (local.has(masterKeyId) ? local : external);
   return {
+    wrapTimeoutMs: external.wrapTimeoutMs,
     describe: () => external.describe(),
     activeKeyId: () => external.activeKeyId(),
     wrap: (dataKey, context) => external.wrap(dataKey, context),
@@ -133,10 +135,11 @@ export function withLocalMasterKeys(external: KeyProvider, local: LocalKeyProvid
 }
 
 /** Defers reading master keys until content is first encrypted or decrypted. */
-export function lazyKeyProvider(create: () => KeyProvider): KeyProvider {
+export function lazyKeyProvider(create: () => KeyProvider, wrapTimeoutMs?: number): KeyProvider {
   let provider: KeyProvider | undefined;
   const get = () => (provider ??= create());
   return {
+    wrapTimeoutMs,
     describe: () => get().describe(),
     activeKeyId: () => get().activeKeyId(),
     wrap: (dataKey, context) => get().wrap(dataKey, context),
@@ -374,6 +377,7 @@ export interface ContentKeyRingOptions {
  * deleted space's key leaves process memory within the TTL.
  */
 export class ContentKeyRing {
+  private readonly initialKey = new AsyncLocalStorage<DataKey>();
   private readonly keys: TtlCache<DataKey>;
   private readonly versions: TtlCache<DataKey[]>;
   private readonly rows = new TtlCache<RowContext>(60 * 60_000, 50_000);
@@ -448,6 +452,8 @@ export class ContentKeyRing {
    * storing a key afterwards.
    */
   async current(spaceId: string, signal?: AbortSignal): Promise<DataKey> {
+    const initial = this.initialKey.getStore();
+    if (initial?.spaceId === spaceId) return initial;
     const existing = (await this.all(spaceId)).at(-1);
     return existing ?? this.create(spaceId, 1, signal);
   }
@@ -459,12 +465,31 @@ export class ContentKeyRing {
     return this.create(spaceId, (latest?.version ?? 0) + 1, signal);
   }
 
+  private async generate(spaceId: string, version: number) {
+    const key = randomBytes(32);
+    const wrapped = await this.provider.wrap(key, { spaceId, version });
+    const context = { id: createRowId(), spaceId, version };
+    return { record: { ...context, ...wrapped }, dataKey: { ...context, key } };
+  }
+
+  // A new Space can still roll back. Insert its initial key through the same transaction
+  // and expose it only to the seed write, without caching an uncommitted key.
+  async withInitialKey<T>(
+    spaceId: string,
+    insert: (record: SpaceKeyRecord) => Promise<{ count: number }>,
+    write: () => Promise<T>,
+  ): Promise<T> {
+    const { record, dataKey } = await this.generate(spaceId, 1);
+    // Non-transactional provisioning can race another writer. Use the winning key.
+    if (!(await insert(record)).count) return write();
+    return this.initialKey.run(dataKey, async () => write());
+  }
+
   private create(spaceId: string, version: number, signal?: AbortSignal): Promise<DataKey> {
     return this.once(`create:${spaceId}:${version}`, async () => {
-      const dataKey = randomBytes(32);
-      const wrapped = await this.provider.wrap(dataKey, { spaceId, version });
+      const { record } = await this.generate(spaceId, version);
       signal?.throwIfAborted();
-      const stored = await this.store.insert({ id: createRowId(), spaceId, version, ...wrapped });
+      const stored = await this.store.insert(record);
       this.versions.deleteWhere((_, key) => key === spaceId);
       const key = await this.unwrap(stored);
       await this.all(spaceId);

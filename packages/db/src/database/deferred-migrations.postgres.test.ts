@@ -28,6 +28,7 @@ dbTests("deferred migrations", () => {
   const laterDropped = `29990101000004_drop_${stamp}`;
   const lockTable = `deferred_lock_${stamp}`;
   const lockAdded = `29990101000005_lock_${stamp}`;
+  const mixedIndex = `29990101000005_mixed_${stamp}`;
   const indexAdded = `29990101000006_index_${stamp}`;
   const indexTable = `deferred_index_${stamp}`;
   const rolloutTable = `deferred_rollout_${stamp}`;
@@ -73,6 +74,7 @@ dbTests("deferred migrations", () => {
         laterAdded,
         laterDropped,
         lockAdded,
+        mixedIndex,
         indexAdded,
         rolloutAdded,
         rolloutDropped,
@@ -156,6 +158,10 @@ dbTests("deferred migrations", () => {
   it("retries a migration that lost a lock to a running query", async () => {
     await client.query(`CREATE TABLE "${lockTable}" (id INT)`);
     migration(lockAdded, `ALTER TABLE "${lockTable}" ADD COLUMN extra INT;\n`);
+    migration(
+      mixedIndex,
+      `CREATE INDEX CONCURRENTLY "${lockTable}_extra" ON "${lockTable}" (extra);`,
+    );
     const reader = new Client({ connectionString: databaseUrl });
     await reader.connect();
     await reader.query("BEGIN");
@@ -173,6 +179,11 @@ dbTests("deferred migrations", () => {
       lockTimeoutMs: 200,
     });
     await released;
+    const retried = await client.query(
+      "SELECT 1 FROM _prisma_migrations WHERE migration_name = $1 AND rolled_back_at IS NOT NULL",
+      [lockAdded],
+    );
+    expect(retried.rows).toHaveLength(1);
     expect(await columns(lockTable)).toEqual(["extra", "id"]);
   });
 

@@ -5,7 +5,12 @@ import type {
   ProductAnalytics,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import { notifyMemberMessage } from "@rakazo/adapters";
+import {
+  cancelThreadRuns,
+  finishThreadStop,
+  isStopMessage,
+  notifyMemberMessage,
+} from "@rakazo/adapters";
 import type {
   Actor,
   MessageBlock,
@@ -13,7 +18,7 @@ import type {
   ReplyPreview,
   ReplyQuoteInput,
 } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { MessageBlock as MessageBlockSchema, messageTextFits } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -22,6 +27,7 @@ import {
   isConversationalRun,
   isQuestionAskBlock,
   MODEL_REQUIRED_SEND_ERROR,
+  meetingTranscriptMessage,
   memberMessageAlerts,
   messageBypassesTakeoverWait,
   pointSourceBlocks,
@@ -65,7 +71,6 @@ import {
 } from "./send-receipt.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
-import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop.js";
 
 import type { MentionTargetInput, ThreadTarget } from "./thread-target.js";
 import {
@@ -252,6 +257,7 @@ export async function sendThreadMessage(
   target: ThreadTarget,
   input: {
     text?: string;
+    meetingTranscript?: string;
     artifactIds?: string[];
     imageHandling?: "confirm" | "file";
     mentions?: MentionTargetInput[];
@@ -270,12 +276,19 @@ export async function sendThreadMessage(
   /** Runs saved with the message, after the thread lock and before the message is routed. */
   startRoutines?: (tx: Prisma.TransactionClient) => Promise<Array<{ id: string; status: string }>>,
 ) {
-  const existing = await replayExistingSend(
-    deps,
-    target.threadId,
-    input.clientNonce,
-    releaseTakeover,
-  );
+  if (input.meetingTranscript) {
+    const text = meetingTranscriptMessage(input.meetingTranscript);
+    if (!messageTextFits(text))
+      throw new ClientError("BAD_REQUEST", "The transcript is too long for one message.");
+    input = { ...input, text };
+  }
+  // A transcript is reference material, including when a retry replays an earlier send.
+  const replay = () =>
+    replayExistingSend(deps, target.threadId, input.clientNonce, {
+      releaseTakeover,
+      transcript: Boolean(input.meetingTranscript),
+    });
+  const existing = await replay();
   if (existing) return existing;
   // Live events carry the call id so a spoken turn joins the call card on first
   // paint; without it the bubble shows loose until a refetch reads the nonce.
@@ -480,7 +493,11 @@ export async function sendThreadMessage(
         const targetedRunId = targetedQuestionRun(activeRuns);
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
-          (run) => !stopping && run.status === "waiting_input" && run.userId === actor.userId,
+          (run) =>
+            !input.meetingTranscript &&
+            !stopping &&
+            run.status === "waiting_input" &&
+            run.userId === actor.userId,
         )) {
           if (targetedRunId && run.id !== targetedRunId) continue;
           if (
@@ -541,7 +558,7 @@ export async function sendThreadMessage(
           : activeRuns.filter(
               (run) =>
                 QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
-                !messageBypassesTakeoverWait(run) &&
+                !messageBypassesTakeoverWait(run, !input.meetingTranscript) &&
                 runHoldsChat(run),
             );
         const active =
@@ -933,12 +950,7 @@ export async function sendThreadMessage(
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
   const committed = await withTransactionRetry(commit).catch(async (error) => {
-    const winner = await replayExistingSend(
-      deps,
-      target.threadId,
-      input.clientNonce,
-      releaseTakeover,
-    );
+    const winner = await replay();
     if (winner) return { replay: winner } as const;
     throw error;
   });
@@ -971,7 +983,7 @@ export async function sendThreadMessage(
       text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
-  if (releaseTakeover) {
+  if (releaseTakeover && !input.meetingTranscript) {
     for (const run of committed.runs) {
       if (steersMessageFrom(run, actor)) await releaseTakeover(run.id);
     }

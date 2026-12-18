@@ -358,6 +358,7 @@ export class PiAgentRuntime implements AgentRuntime {
           selfRecoveries: 0,
           cutReplies: new WeakMap(),
           retriesEmptyReply: output.wouldEndEmpty,
+          onRetrying: output.onRetrying,
           requiresImageInput: () => prepared.hasCurrentImages,
           stream: (target, ctx, options) => {
             let accepted = false;
@@ -671,6 +672,7 @@ export class PiAgentRuntime implements AgentRuntime {
           return buildTurnCheckpoint({
             sentContext,
             stateMessages: agent.state.messages,
+            scriptExecution: host.scriptExecution,
             restoringCalls: prepared.restoringCalls,
             tools,
             pendingToolCallId,
@@ -689,7 +691,7 @@ export class PiAgentRuntime implements AgentRuntime {
           if (!request.onCheckpoint) return;
           const checkpoint = turnCheckpointAt(toolCallId);
           await request.onCheckpoint(
-            () => serializeCapturedTurnCheckpoint(checkpoint, toolCallId, output.finishedCalls),
+            () => serializeCapturedTurnCheckpoint(checkpoint, output.finishedCalls),
             executionId,
           );
         };
@@ -745,6 +747,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 terminalMessage,
                 [...turnMessageIds],
                 request.sourceMessageId,
+                contextPolicy.turnCache(),
               );
           if (transcript) request.onTranscript(transcript);
         }

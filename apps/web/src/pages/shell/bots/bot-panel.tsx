@@ -634,6 +634,7 @@ export function BotSettings({
           <div className="flex justify-center pb-4">
             <AvatarStudioPopover
               value={color}
+              name={name}
               identity={bot.id}
               status={bot.status}
               size={76}
