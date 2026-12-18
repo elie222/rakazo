@@ -2182,6 +2182,11 @@ msgstr "Đã lưu"
 msgid "Also on"
 msgstr "Cũng có trên"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Also send replies to {messagingApp}"
+msgstr "Gửi cả câu trả lời tới {messagingApp}"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "Always act"
@@ -12166,6 +12171,7 @@ msgstr "Kết nối OAuth thất bại"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: packages/i18n/src/routine-approval.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "Tắt"
@@ -12187,6 +12193,10 @@ msgstr "Bình luận cũ hơn"
 #: apps/mobile/app/(settings)/organization/activity.tsx
 msgid "Older events"
 msgstr "Sự kiện cũ hơn"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "On"
+msgstr "Bật"
 
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
@@ -15389,6 +15399,10 @@ msgstr "Gửi để duyệt"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "Gửi bản ghi âm"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "Send replies to linked messaging app"
+msgstr "Gửi câu trả lời tới ứng dụng nhắn tin đã liên kết"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"

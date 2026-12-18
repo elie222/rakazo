@@ -2182,6 +2182,11 @@ msgstr "محفوظ بالفعل"
 msgid "Also on"
 msgstr "موجود أيضًا على"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Also send replies to {messagingApp}"
+msgstr "أرسل الردود أيضًا إلى {messagingApp}"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "Always act"
@@ -12166,6 +12171,7 @@ msgstr "فشل اتصال OAuth"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: packages/i18n/src/routine-approval.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "متوقف"
@@ -12187,6 +12193,10 @@ msgstr "التعليقات الأقدم"
 #: apps/mobile/app/(settings)/organization/activity.tsx
 msgid "Older events"
 msgstr "أحداث أقدم"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "On"
+msgstr "مفعّل"
 
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
@@ -15389,6 +15399,10 @@ msgstr "إرسال للمراجعة"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "إرسال التسجيل"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "Send replies to linked messaging app"
+msgstr "إرسال الردود إلى تطبيق المراسلة المرتبط"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"

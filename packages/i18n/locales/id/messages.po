@@ -2176,6 +2176,11 @@ msgstr "Sudah disimpan"
 msgid "Also on"
 msgstr "Juga di"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Also send replies to {messagingApp}"
+msgstr "Kirim juga balasan ke {messagingApp}"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "Always act"
@@ -12160,6 +12165,7 @@ msgstr "Koneksi OAuth gagal"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: packages/i18n/src/routine-approval.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "Nonaktif"
@@ -12181,6 +12187,10 @@ msgstr "Komentar lama"
 #: apps/mobile/app/(settings)/organization/activity.tsx
 msgid "Older events"
 msgstr "Event lebih lama"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "On"
+msgstr "Aktif"
 
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
@@ -15383,6 +15393,10 @@ msgstr "Kirim untuk ditinjau"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "Kirim rekaman"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "Send replies to linked messaging app"
+msgstr "Kirim balasan ke aplikasi pesan yang terhubung"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
