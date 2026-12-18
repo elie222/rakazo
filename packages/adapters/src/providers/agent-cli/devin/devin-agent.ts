@@ -11,6 +11,9 @@ export const devinAgent: AcpAgentDescriptor = {
   notInstalled: "Install Devin CLI in ~/.local/bin or on PATH.",
   signIn: "Run devin auth login in Terminal.",
   async launch({ files, env }) {
+    // The CLI's search path, not a Rakazo setting; the key may be `Path` on Windows.
+    const pathKey =
+      process.platform === "win32" && !("PATH" in env) && "Path" in env ? "Path" : "PATH";
     const config = join(files, "config.json");
     const blocked = [
       "read",
@@ -66,7 +69,7 @@ export const devinAgent: AcpAgentDescriptor = {
       env: {
         ...env,
         XDG_CONFIG_HOME: files,
-        PATH: [join(homedir(), ".local", "bin"), env.PATH].filter(Boolean).join(delimiter),
+        [pathKey]: [join(homedir(), ".local", "bin"), env[pathKey]].filter(Boolean).join(delimiter),
       },
     };
   },
