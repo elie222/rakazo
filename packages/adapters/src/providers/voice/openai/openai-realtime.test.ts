@@ -234,6 +234,36 @@ describe("OpenAI realtime session", () => {
     },
   );
 
+  it("dispatches a complete screen call once before the response ends and defers the follow-up", async () => {
+    const session = await open({ screen: true });
+    const send = (event: object) => sockets[0]!.send(JSON.stringify(event));
+    const item = {
+      type: "function_call",
+      call_id: "a",
+      name: "screen",
+      arguments: "{}",
+      status: "completed",
+    };
+    send({ type: "response.created", response: { id: "turn" } });
+    send({ type: "response.output_item.done", response_id: "old", item });
+    send({
+      type: "response.output_item.done",
+      response_id: "turn",
+      item: { ...item, status: "incomplete" },
+    });
+    send({ type: "response.output_item.done", response_id: "turn", item });
+    await until(() => events.length > 0);
+    expect(events).toMatchObject([{ type: "tool_call", callId: "a" }]);
+    session.toolResult("a", "ok", true);
+    session.appendAudio("marker");
+    await nextMessage("input_audio_buffer.append");
+    expect(received.some((e) => e.type === "response.create")).toBe(false);
+    send({ type: "response.done", response: { id: "turn", status: "completed", output: [item] } });
+    await nextMessage("response.create");
+    expect(events).toHaveLength(1);
+    await session.close();
+  });
+
   it("requests one reply after all parallel screen results arrive", async () => {
     const session = await open({ screen: true });
     const socket = sockets[0]!;

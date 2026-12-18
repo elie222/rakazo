@@ -51,6 +51,29 @@ const runningTextEdit = {
 };
 
 describe("Cua host screen", () => {
+  it("keeps Notes actions out of the Raycast launcher when the floating editor disappears", async () => {
+    const app = "com.raycast.macos";
+    const live = {
+      ...scope,
+      live: true,
+      pid: 41,
+      application: async () => ({ appId: app, name: "Raycast" }),
+    };
+    const notes = { window_id: 9, pid: 41, layer: 8, is_on_screen: true, title: "Notes" };
+    const { screen, calls } = driver({
+      ...runningTextEdit,
+      list_windows: () => ({
+        structuredContent: { windows: [{ ...notes, window_id: 8, title: "Main Window" }, notes] },
+      }),
+    });
+    const { snapshot } = await screen.observe(live, app);
+    expect(calls.at(-1)?.[1].window_id).toBe(9);
+    notes.is_on_screen = false;
+    const result = await screen.act({ ...live, snapshot }, app, [{ kind: "click", element: 1 }]);
+    expect(result.completed).toBe(0);
+    expect(calls.some(([name]) => name === "click")).toBe(false);
+    await screen.close();
+  });
   it("only reads the selected process when app names collide and never relaunches it", async () => {
     const other = { ...textEdit, pid: 52, bundle_id: "other.TextEdit" };
     const { screen, calls } = driver({

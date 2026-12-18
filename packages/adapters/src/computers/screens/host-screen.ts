@@ -12,6 +12,21 @@ export const HOST_SCREEN_MAX_ELEMENTS = 400;
 /** Long screenshot edge. Larger images cost model tokens without making text easier to read. */
 export const HOST_SCREEN_MAX_IMAGE_DIMENSION = 1_568;
 
+const place = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .regex(/^[\p{L}\p{M}\p{N} .,'’&-]+$/u);
+export const screenDestination = z.union([
+  z.string().trim().min(1).max(120),
+  z.strictObject({
+    kind: z.literal("googleMaps"),
+    route: z.strictObject({ origin: place, destination: place }).optional(),
+  }),
+]);
+export type ScreenDestination = z.infer<typeof screenDestination>;
+
 const app = z.string().trim().min(1).max(200);
 const element = z.number().int().min(0).max(100_000);
 const coordinate = z.number().finite().min(0).max(20_000);
@@ -112,6 +127,7 @@ export const hostScreenMethods = {
 export interface HostScreenObservation {
   bundleId?: string;
   canWatch?: boolean;
+  canPressKey?: boolean;
   guideWindow?: string;
   app: string;
   title?: string;
@@ -151,6 +167,11 @@ export type HostScreenScope = {
  * front window. One implementation per platform driver; the server never sees which.
  */
 export interface HostScreen {
+  liveSession?(
+    grant: string,
+    signal: AbortSignal,
+    switchTo?: ScreenDestination,
+  ): Promise<{ app: string; name: string } | undefined>;
   hasLiveGrant?(grant: string, app: string): boolean;
   watch?(scope: HostScreenScope, app: string): AsyncIterable<string>;
   observe(
