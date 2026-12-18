@@ -45,6 +45,15 @@ export class EgressNotEnforced extends Error {
   }
 }
 
+/** A completed probe that found the rules in place but no configured DNS server answering. */
+export class EgressDnsUnreachable extends Error {
+  constructor() {
+    super(
+      "No SANDBOX_COMPUTER_DNS server answered from a restricted computer network; set servers reachable from there, such as public resolvers (see docs/self-host-docker-computers.md)",
+    );
+  }
+}
+
 /**
  * Shell run in the probe container; exits 0 only when every gateway port timed out
  * and the metadata endpoint did not accept a connection, and some IPv4 `dns` server replied.
@@ -138,9 +147,7 @@ export async function verifyRestrictedEgress(docker: Docker, image: string, dns?
       throw new EgressNotEnforced("a computer bridge reached the metadata endpoint");
     }
     if (verdict === "dns-unreachable") {
-      throw new Error(
-        "No SANDBOX_COMPUTER_DNS server answered from a restricted computer network; set servers reachable from there, such as public resolvers (see docs/self-host-docker-computers.md)",
-      );
+      throw new EgressDnsUnreachable();
     }
     if (verdict === "inconclusive") {
       throw new Error(

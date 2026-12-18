@@ -267,6 +267,9 @@ def launch_spawn_poll_sec(argv):
 def run_control_argv(argv, display):
     """Run a fallback control command without holding the lock forever."""
     env = child_env(display)
+    # The control protocol accepts one URL and must see a forwarding failure before its spawn poll ends.
+    if argv[control_command_index(argv)] in ("rakazo-browser", FOCUS_OR_LAUNCH):
+        env["RAKAZO_BROWSER_CONTROL_OPEN"] = "1"
     if argv[control_command_index(argv)] == FOCUS_OR_LAUNCH:
         try:
             result = subprocess.run(argv, env=env, timeout=FOCUS_COMPLETION_SEC)

@@ -40,6 +40,7 @@ const host = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   Appearance: { addChangeListener: () => ({ remove() {} }), getColorScheme: () => "light" },
@@ -62,6 +63,7 @@ vi.mock("expo-clipboard", () => ({
     return true;
   },
 }));
+vi.mock("../layout/floating-header", () => ({ useTopBarInset: () => 0 }));
 vi.mock("expo-router", () => ({
   useFocusEffect: () => {},
   useLocalSearchParams: () => ({ pageId: "page-1" }),

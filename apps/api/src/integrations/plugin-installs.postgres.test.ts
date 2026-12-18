@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import {
   EncryptedSecretStore,
+  listAgentSkillRecords,
   McpOAuthBroker,
   previewPluginInstall,
   skillReadFromTool,
@@ -10,7 +11,14 @@ import {
 import type { Actor } from "@rakazo/contracts";
 import { buildSkillMd, pollUntil } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { createDb, lockOwner, lockSpacePolicy, runAsSystem, runAsTenant } from "@rakazo/db";
+import {
+  createDb,
+  createOrganizationForUser,
+  lockOwner,
+  lockSpacePolicy,
+  runAsSystem,
+  runAsTenant,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAgentSkillsService } from "../bots/agent-skills.js";
 import type { RouterDeps } from "../router.js";
@@ -322,6 +330,57 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
     }
   });
 
+  it(
+    "applies organization restrictions to installed skills, part changes and new personal installs",
+    asActor(async () => {
+      const rpc = client();
+      const request = { kind: "plugin" as const, ...(await input()) };
+      const personal = await rpc.capabilities.install({ ...request, pluginParts: ["skills"] });
+      const policy = (allowPersonalPlugins: boolean, allowPersonalMcp: boolean) =>
+        runAsSystem("change plugin policy", () =>
+          prisma.organization.update({
+            where: { id: organizationId },
+            data: { allowPersonalPlugins, allowPersonalMcp },
+          }),
+        );
+      try {
+        const service = createAgentSkillsService(prisma);
+        const name = "plugin-test-skill";
+        const { id: skillId } = await service.get(actor, { name });
+        await policy(true, false);
+        await expect(
+          rpc.capabilities.pluginParts({ id: personal.id, parts: ["skills", "connector"] }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+        await policy(false, false);
+        expect(await service.list(actor)).not.toContainEqual(
+          expect.objectContaining({ id: skillId }),
+        );
+        await expect(service.get(actor, { skillId })).rejects.toMatchObject({
+          name: "IsolationError",
+        });
+        expect(await skillReadFromTool(prisma, actor, { skillId })).toMatchObject({
+          error: "Skill not found.",
+        });
+        const shared = await rpc.capabilities.install({ ...request, organization: true });
+        try {
+          const managed = await service.get(actor, { name });
+          expect(managed.installId).toBe(shared.id);
+          expect(await listAgentSkillRecords(prisma, actor)).toContainEqual(
+            expect.objectContaining({ id: managed.id }),
+          );
+        } finally {
+          await rpc.capabilities.remove({ id: shared.id });
+        }
+        await expect(
+          rpc.capabilities.install({ ...request, pluginParts: ["skills"] }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      } finally {
+        await policy(true, true);
+        await rpc.capabilities.remove({ id: personal.id });
+      }
+    }),
+  );
+
   describe("personal and organization installs of the same plugin", () => {
     let personalId: string;
     let sharedId: string;
@@ -607,6 +666,16 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
             data: { prompt: "Run @Weekly review." },
           });
         });
+        await runAsSystem("a disabled plugin no longer shadows the shared skill", async () => {
+          await prisma.agentSkill.update({
+            where: { id: fixtures.shadow.id },
+            data: { name: destination, source: "plugin" },
+          });
+          await prisma.organization.update({
+            where: { id: organizationId },
+            data: { allowPersonalPlugins: false },
+          });
+        });
         await rpc.agentSkills.update({ skillId: shared.id, name: "Monthly review" });
         await runAsTenant(teammate, async () => {
           expect(
@@ -616,6 +685,10 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
       } finally {
         await rpc.agentSkills.remove({ skillId: shared.id });
         await runAsSystem("remove routine skill rename fixture", async () => {
+          await prisma.organization.update({
+            where: { id: organizationId },
+            data: { allowPersonalPlugins: true },
+          });
           await prisma.bot.deleteMany({
             where: { id: { in: [fixtures.ownerBot.id, fixtures.teammateBot.id] } },
           });
@@ -756,6 +829,45 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
       await client().capabilities.remove({ id: install.id });
     }),
   );
+
+  it("attributes a plugin connector to the organization that enabled it", async () => {
+    const other = await runAsSystem("create a second plugin organization", () =>
+      createOrganizationForUser(prisma, { userId: actor.userId, name: "Other" }),
+    );
+    const elsewhere = { ...actor, spaceId: other.defaultSpaceId };
+    const install = await runAsTenant(actor, async () =>
+      client().capabilities.install({
+        kind: "plugin",
+        ...(await input()),
+        pluginParts: ["skills"],
+      }),
+    );
+    try {
+      await runAsTenant(elsewhere, () =>
+        client(elsewhere).capabilities.pluginParts({
+          id: install.id,
+          parts: ["skills", "connector"],
+        }),
+      );
+      const row = await runAsSystem("check the plugin connector origin", () =>
+        prisma.mcpServer.findFirstOrThrow({ where: { installId: install.id } }),
+      );
+      expect(row).toMatchObject({ spaceId: actor.spaceId, inventoryOrganizationId: other.id });
+      await runAsTenant(elsewhere, async () => {
+        expect(await client(elsewhere).organizations.integrations()).toContainEqual({
+          kind: "mcp",
+          name: null,
+          connectedMembers: 1,
+          shared: 0,
+        });
+      });
+    } finally {
+      await runAsTenant(actor, () => client().capabilities.remove({ id: install.id }));
+      await runAsSystem("remove the second plugin organization", () =>
+        prisma.organization.delete({ where: { id: other.id } }),
+      );
+    }
+  });
 
   it(
     "adds and removes a plugin's connector and skills as separate parts",

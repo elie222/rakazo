@@ -99,6 +99,12 @@ export const billingRpc = {
     portal: oc
       .input(z.object({ client: BillingClientSchema }).optional())
       .output(z.object({ url: z.string().url() })),
+    /** Owners only: the account id an app store purchase must carry, after checking none conflicts. */
+    startStorePurchase: oc.output(z.object({ accountId: z.string() })),
+    /** Owners only: records an app store purchase of the own-key plan made with that account id. */
+    verifyStorePurchase: oc
+      .input(z.object({ purchaseToken: z.string().min(1).max(4096) }))
+      .output(BillingStatusSchema),
     /** Owners only: ends the running trial and bills the first period now. */
     endTrial: oc.output(BillingStatusSchema),
     /** Owners only: moves a monthly own-key plan to yearly, charging the difference now. */

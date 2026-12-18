@@ -1,7 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConnectionSetupError } from "@rakazo/contracts";
+import type { ThinkingLevel } from "@rakazo/contracts";
+import { ConnectionSetupError, parseThinkingLevels } from "@rakazo/contracts";
 import { abortableDelay, deadlineSignal } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { cliEnv } from "../../cli-models/cli-process.js";
@@ -11,10 +12,12 @@ import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
 const PROTOCOL_VERSION = 1;
 const AUTH_REQUIRED = -32000;
 const PROBE_TIMEOUT_MS = 20_000;
+const THINKING_PROBE_TIMEOUT_MS = 5_000;
+const MAX_THINKING_LEVEL_PROBES = 30;
 
 type Update = Record<string, unknown>;
 
-type ProbedCliModel = { id: string; label: string };
+type ProbedCliModel = { id: string; label: string; thinkingLevels?: ThinkingLevel[] };
 export type ProbedCliModels = { models: ProbedCliModel[]; defaultModelId?: string };
 
 /**
@@ -140,7 +143,9 @@ export async function probeAcpAgent(
       throw new ConnectionSetupError(`${descriptor.label} did not start a session.`);
     }
     try {
-      return extractModels(opened, descriptor);
+      const probed = extractModels(opened, descriptor);
+      await probeThinkingLevels(agent, sessionId, opened, probed.models, step, options.signal);
+      return probed;
     } finally {
       if (endSession) {
         await Promise.race([
@@ -160,9 +165,90 @@ export async function probeAcpAgent(
   }
 }
 
+export function findAcpConfigOption(configOptions: unknown, category: string): Update | undefined {
+  if (!Array.isArray(configOptions)) return undefined;
+  return (configOptions as Update[]).find(
+    (option) =>
+      option &&
+      typeof option === "object" &&
+      (option.category === category || option.id === category),
+  );
+}
+
+export function flattenAcpOptionValues(options: unknown): string[] {
+  if (!Array.isArray(options)) return [];
+  return options.flatMap((option: Update) =>
+    Array.isArray(option?.options)
+      ? flattenAcpOptionValues(option.options)
+      : typeof option?.value === "string"
+        ? [option.value]
+        : [],
+  );
+}
+
+export function extractAcpThinkingLevels(configOptions: unknown): ThinkingLevel[] {
+  const choice = findAcpConfigOption(configOptions, "thought_level");
+  if (!choice) return [];
+  return parseThinkingLevels(flattenAcpOptionValues(choice.options));
+}
+
+async function probeThinkingLevels(
+  agent: ReturnType<typeof startAcpAgent>,
+  sessionId: string,
+  opened: Update,
+  models: ProbedCliModel[],
+  step: <T>(work: Promise<T>) => Promise<T>,
+  callerSignal?: AbortSignal,
+): Promise<void> {
+  const modelChoice = findAcpConfigOption(opened.configOptions, "model");
+  const currentValue =
+    typeof modelChoice?.currentValue === "string" && modelChoice.currentValue.trim()
+      ? modelChoice.currentValue.trim()
+      : undefined;
+  const activeModelId = currentValue ?? (models.length === 1 ? models[0]?.id : undefined);
+  const probedLevels = new Map<string, ThinkingLevel[]>();
+  const initialLevels = extractAcpThinkingLevels(opened.configOptions);
+  if (activeModelId) probedLevels.set(activeModelId, initialLevels);
+  const configId = typeof modelChoice?.id === "string" ? modelChoice.id : undefined;
+  if (configId && models.length > 1) {
+    const thinkingSignal = deadlineSignal(THINKING_PROBE_TIMEOUT_MS, callerSignal);
+    let probed = 0;
+    for (const model of models) {
+      if (model.id === activeModelId) continue;
+      if (probed >= MAX_THINKING_LEVEL_PROBES || thinkingSignal.aborted) break;
+      probed += 1;
+      let updated: Update;
+      try {
+        updated = await raceAbort(
+          step(
+            agent.request<Update>("session/set_config_option", {
+              sessionId,
+              configId,
+              value: model.id,
+            }),
+          ),
+          thinkingSignal,
+          () => new Error("Thinking level probe timed out"),
+        );
+      } catch (error) {
+        if (callerSignal?.aborted) throw error;
+        // Stop probing extra models if switching fails or times out; the model list is already valid.
+        break;
+      }
+      if (!Array.isArray(updated?.configOptions)) break;
+      probedLevels.set(model.id, extractAcpThinkingLevels(updated.configOptions));
+    }
+  }
+  // Only attach thinkingLevels when at least one model on this CLI advertises thought_level.
+  if (![...probedLevels.values()].some((levels) => levels.length > 0)) return;
+  for (const model of models) {
+    const levels = probedLevels.get(model.id);
+    if (levels !== undefined) model.thinkingLevels = levels;
+  }
+}
+
 function extractModels(opened: Update, descriptor: AcpAgentDescriptor): ProbedCliModels {
-  const options = Array.isArray(opened.configOptions) ? (opened.configOptions as Update[]) : [];
-  const choice = options.find((option) => option.category === "model" || option.id === "model");
+  const choice = findAcpConfigOption(opened.configOptions, "model");
   if (!choice) {
     throw new ConnectionSetupError(`${descriptor.label} offers no model choice for its sessions.`);
   }

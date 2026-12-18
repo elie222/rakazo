@@ -1,5 +1,10 @@
 import type { Bot, ComputerStatus, Routine } from "@rakazo/contracts";
-import { foldPeerReplies, jumpTargetId, searchHitThreadTarget } from "@rakazo/core";
+import {
+  foldPeerReplies,
+  jumpTargetId,
+  openThreadWindow,
+  searchHitThreadTarget,
+} from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -118,24 +123,22 @@ export function useMessageJump({
     // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
     const messageId = jumpTargetId(pageTranscript, target.messageId);
     const targetInPage =
-      pageTranscript.markerOf.has(messageId) ||
-      pageTranscript.messages.some((message) => message.id === messageId);
+      page.threadId === snap.threadId &&
+      (pageTranscript.markerOf.has(messageId) ||
+        pageTranscript.messages.some((message) => message.id === messageId));
+    const opened = targetInPage ? openThreadWindow(snap, page) : null;
     expandedHistoryThread.current = targetInPage ? page.threadId : null;
-    pinnedAroundRef.current = targetInPage
-      ? {
-          ...threadTarget,
-          messageId,
-          threadId: page.threadId,
-          messages: page.messages,
-          olderCursor: page.olderCursor,
-        }
-      : null;
+    pinnedAroundRef.current =
+      opened?.newerCursor != null
+        ? {
+            ...threadTarget,
+            messageId,
+            threadId: page.threadId,
+            newerCursor: opened.newerCursor,
+          }
+        : null;
     if (targetInPage) initiallyScrolledThread.current = page.threadId;
-    commitSnapshot({
-      ...snap,
-      messages: targetInPage ? page.messages : snap.messages,
-      olderCursor: targetInPage ? page.olderCursor : snap.olderCursor,
-    });
+    commitSnapshot(opened?.snapshot ?? snap);
     if (threadTarget.botId) {
       commitComputer(snap.computer ?? null);
       // Don't block parent-scroll on routines metadata; a list failure must not abort the jump.

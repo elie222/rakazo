@@ -38,6 +38,8 @@ export {
   appConnectedInput,
   appConnectLabel,
   appConnectRequest,
+  appOAuthRequest,
+  MCP_PRESET_CONNECTOR_ID,
 } from "../integrations/app-connect.js";
 export { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 export { secretAnswerRefusal, siteHost } from "../integrations/vault.js";

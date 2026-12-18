@@ -14,16 +14,26 @@ import { useThemedStyles } from "../../lib/native/native";
 import { WORKSPACE_APP_META } from "../../lib/navigation/workspace-apps";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
-import { CREATE_MENU_GAP, createInboxStyles } from "./inbox-styles";
+import {
+  CREATE_MENU_GAP,
+  createInboxStyles,
+  inboxHeaderPaddingTop,
+  inboxHeaderTotalHeight,
+} from "./inbox-styles";
 
-const STATUS_BAR_HEIGHT = 24;
+/** Total height of the floating inbox header from the top edge of the screen. */
+export function inboxHeaderHeight(insetsTop: number, embedded: boolean) {
+  return inboxHeaderTotalHeight(insetsTop, embedded, Platform.OS === "ios");
+}
 
 /**
  * The inbox's own header where it has no native bar: beside a chat in split view, and before
- * iOS 26. Its controls sit on Liquid Glass wherever that exists.
+ * iOS 26. Its controls float over the list on Liquid Glass wherever that exists.
  */
 export function InboxHeader({
   initials,
+  reordering = false,
+  onDoneReordering,
   activityMode,
   toggleActivityMode,
   runCreateAction,
@@ -32,6 +42,8 @@ export function InboxHeader({
   workspaceApps = [],
 }: {
   initials: string;
+  reordering?: boolean;
+  onDoneReordering?: () => void;
   activityMode: boolean;
   toggleActivityMode: () => void;
   runCreateAction: (action: CreateAction) => void;
@@ -46,17 +58,42 @@ export function InboxHeader({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { foldActive } = useSplitView();
+  if (reordering) {
+    return (
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.header,
+          {
+            paddingTop: inboxHeaderPaddingTop(insets.top, embedded, Platform.OS === "ios"),
+            paddingLeft: 16 + columnInsets.left,
+            paddingRight: 16 + columnInsets.right,
+          },
+        ]}
+      >
+        <View />
+        <GlassSurface style={styles.headerDonePill} fallbackStyle={styles.headerFill}>
+          <Pressable
+            testID="home-reorder-done-button"
+            accessibilityRole="button"
+            accessibilityLabel={t`Done`}
+            onPress={onDoneReordering}
+            hitSlop={4}
+            style={({ pressed }) => [styles.headerDoneButton, pressed && styles.headerButtonActive]}
+          >
+            <Text style={styles.headerDoneLabel}>{t`Done`}</Text>
+          </Pressable>
+        </GlassSurface>
+      </View>
+    );
+  }
   return (
     <View
+      pointerEvents="box-none"
       style={[
         styles.header,
         {
-          // The window's expanded status area can extend over the chat without occupying the
-          // sidebar, so beside a chat the inset counts no more than the status bar's height.
-          paddingTop:
-            embedded && Platform.OS === "ios"
-              ? Math.min(insets.top, STATUS_BAR_HEIGHT) + 8
-              : Math.max(insets.top, 20) + 8,
+          paddingTop: inboxHeaderPaddingTop(insets.top, embedded, Platform.OS === "ios"),
           paddingLeft: 16 + columnInsets.left,
           paddingRight: 16 + columnInsets.right,
         },
@@ -72,7 +109,7 @@ export function InboxHeader({
             fallbackStyle={styles.headerFill}
           >
             <HeaderButton accessibilityLabel={t`Hide chats`} onPress={() => setInboxHidden(true)}>
-              <NativeSymbol ios="sidebar.left" android="expand-outline" size={19} />
+              <NativeSymbol ios="sidebar.left" android="expand-outline" size={21} />
             </HeaderButton>
           </GlassSurface>
         )
@@ -83,7 +120,7 @@ export function InboxHeader({
           </HeaderButton>
         </GlassSurface>
       )}
-      <View style={styles.headerActions}>
+      <View pointerEvents="box-none" style={styles.headerActions}>
         {workspaceApps.length > 0 ? (
           <GlassSurface
             shape="circle"
@@ -111,7 +148,7 @@ export function InboxHeader({
                 accessibilityRole="button"
                 style={[styles.headerButton, Platform.OS === "android" && styles.createMenuAnchor]}
               >
-                <NativeSymbol ios="square.grid.2x2" android="grid-outline" size={17} />
+                <NativeSymbol ios="square.grid.2x2" android="grid-outline" size={19} />
               </View>
             </MenuView>
           </GlassSurface>
@@ -126,7 +163,7 @@ export function InboxHeader({
             <NativeSymbol
               ios={activityMode ? "bell.fill" : "bell"}
               android={activityMode ? "notifications" : "notifications-outline"}
-              size={17}
+              size={19}
               color={activityMode ? tokens.primaryForeground : tokens.foreground}
             />
           </HeaderButton>
@@ -135,7 +172,7 @@ export function InboxHeader({
             accessibilityLabel={t`Search`}
             onPress={() => router.push("/search")}
           >
-            <NativeSymbol ios="magnifyingglass" android="search" size={17} />
+            <NativeSymbol ios="magnifyingglass" android="search" size={19} />
           </HeaderButton>
         </GlassSurface>
         <GlassSurface shape="circle" style={styles.headerCircle} fallbackStyle={styles.headerFill}>
@@ -152,7 +189,7 @@ export function InboxHeader({
               accessibilityRole="button"
               style={[styles.headerButton, Platform.OS === "android" && styles.createMenuAnchor]}
             >
-              <NativeSymbol ios="plus" android="add" size={18} />
+              <NativeSymbol ios="plus" android="add" size={20} />
             </View>
           </MenuView>
         </GlassSurface>
