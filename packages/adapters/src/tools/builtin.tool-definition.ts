@@ -13,6 +13,7 @@ import { personalLocationTools } from "../personal-location/personal-location.to
 import { personalMailTools } from "../personal-mail/personal-mail.tool-definition.js";
 import { personalNotesTools } from "../personal-notes/personal-notes.tool-definition.js";
 import { routineItemsTool } from "../routines/items/routine-items.tool-definition.js";
+import { FIND_TOOL, USE_TOOL } from "./bridge-tool-names.js";
 import { collectionToolDefinitions } from "./builtin-collections.tool-definition.js";
 import { computerTools } from "./builtin-computer.tool-definition.js";
 import { conversationTools } from "./builtin-conversation.tool-definition.js";
@@ -23,6 +24,7 @@ import { workTools } from "./builtin-work.tool-definition.js";
 
 export const DELEGATION_TOOL_NAMES = new Set<string>([
   "run_subagent",
+  "stop_subagent",
   "spawn_bot",
   "archive_bot",
   "handoff_to_bot",
@@ -57,8 +59,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...fleetTools,
 ];
 
-export const FIND_TOOL = "find_tool";
-export const USE_TOOL = "use_tool";
+export { FIND_TOOL, USE_TOOL };
 
 /** The two tools that reach built-ins left out of the tool list; `nameIndex` lists those by area. */
 export function bridgeToolDefinitions(

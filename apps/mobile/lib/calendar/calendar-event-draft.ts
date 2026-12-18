@@ -1,5 +1,4 @@
-import { localDateOfDay } from "@rakazo/core";
-import { dayOfLocalDate } from "../native/calendar-day";
+import { localDateKey, localDateOfDay } from "@rakazo/core";
 
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const CLOCK_TIME = /^(\d{2}):(\d{2})$/;
@@ -33,7 +32,7 @@ export function defaultEventSlot(now = new Date()): { day: string; time: string 
     0,
   );
   return {
-    day: dayOfLocalDate(next),
+    day: localDateKey(next),
     time: `${String(next.getHours()).padStart(2, "0")}:00`,
   };
 }

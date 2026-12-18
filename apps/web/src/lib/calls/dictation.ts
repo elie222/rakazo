@@ -385,7 +385,10 @@ export class Dictation {
         this.permissionDenied();
         return;
       }
-      this.set({ ...IDLE, error: code ? t`Dictation failed: ${code}` : t`Dictation failed.` });
+      this.endSession("cancel", {
+        ...IDLE,
+        error: code ? t`Dictation failed: ${code}` : t`Dictation failed.`,
+      });
     };
     rec.onend = () => {
       if (!live || this.token !== mine) return;

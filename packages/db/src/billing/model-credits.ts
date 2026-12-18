@@ -6,6 +6,7 @@ import type { PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { FREE_BYOK_ACCOUNT_SELECT } from "./billing.js";
+import { enforceMemberBudget } from "./member-budget.js";
 import { enforceModelCreditCap } from "./model-credit-cap.js";
 import {
   allocateCreditLots,
@@ -238,7 +239,7 @@ export async function reserveModelCredits(
   const source = `call:${callId}`;
   return prisma.$transaction(async (tx) => {
     // Piggyback the nullable cap lookup on the account lock we already take. No extra
-    // round trip, journal scan, or user lock for the normal uncapped path.
+    // journal scan or user lock for the normal uncapped path.
     const [account] = await tx.$queryRaw<{ modelCreditCapMicros: bigint | null }[]>`
       SELECT (SELECT "modelCreditCapMicros" FROM "user" WHERE id=${attribution?.userId ?? null}) AS "modelCreditCapMicros"
       FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
@@ -258,6 +259,8 @@ export async function reserveModelCredits(
         throw new Error("Model call funding snapshot changed");
       return existing.id;
     }
+    if (attribution?.userId)
+      await enforceMemberBudget(tx, organizationId, attribution.userId, amountMicros, now);
     if (attribution?.userId && account?.modelCreditCapMicros != null)
       await enforceModelCreditCap(tx, attribution.userId, amountMicros);
     const withheldMicros = await prepareCreditLots(tx, organizationId, now);
@@ -273,6 +276,7 @@ export async function reserveModelCredits(
         data: {
           ...attribution,
           ...(attribution?.usage ? { usage: JSON.parse(JSON.stringify(attribution.usage)) } : {}),
+          createdAt: now,
           id: callId,
           callId,
           source,

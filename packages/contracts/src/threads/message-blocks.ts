@@ -53,7 +53,10 @@ const ChartBlock = z
 export const ProductItemSchema = z.strictObject({
   title: z.string().trim().min(1).max(200),
   href: z.string().max(2_048).optional(),
-  images: z.array(z.string().max(2_048)).min(1).max(5),
+  /** The store's page for the order this item is in, once it is bought. */
+  orderHref: z.string().max(2_048).optional(),
+  images: z.array(z.string().max(2_048)).max(5),
+  isHotel: z.boolean().optional(),
   price: z.string().max(80).optional(),
   badge: z.string().max(80).optional(),
   store: z.string().max(120).optional(),
@@ -124,6 +127,7 @@ export const RoutineApprovalField = z.enum([
   "schedule",
   "timezone",
   "nextRun",
+  "sendToMessagingApp",
   "inChat",
   "prompt",
 ]);
@@ -174,6 +178,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
       .optional(),
     detail: z.string().optional(),
     detailFormat: z.enum(["text", "code"]).optional(),
+    /** Older clients keep showing the text literally. */
+    detailMarkdown: z.literal(true).optional(),
     /** A proposed routine edit. The detail remains readable by clients using the plain card. */
     routineUpdate: RoutineUpdateApproval.optional(),
     /** On a payment card, the order as the page shows it, drawn as a receipt in place of `detail`. */

@@ -6,7 +6,6 @@ import type { SavedServer } from "./saved-servers";
 import type { ParkedAccount, SignedInAccount } from "./server-sessions";
 
 export const SERVER_ACTION_PREFIX = "server:";
-export const ACCOUNT_ACTION_PREFIX = "account:";
 export const ADD_SERVER = "add-server";
 export const ADD_ACCOUNT = "add-account";
 
@@ -47,36 +46,11 @@ export function accountToDropForNew(others: readonly ParkedAccount[]): ParkedAcc
   return others.length + 1 >= MAX_SIGNED_IN_ACCOUNTS ? others.at(-1) : undefined;
 }
 
-export function accountActionId(account: Pick<ParkedAccount, "apiBase" | "userId">): string {
-  return `${ACCOUNT_ACTION_PREFIX}${JSON.stringify([account.apiBase, account.userId])}`;
-}
-
-export function accountFromAction(
-  action: string,
-  parked: readonly ParkedAccount[],
-): ParkedAccount | undefined {
-  try {
-    const [apiBase, userId] = JSON.parse(action.slice(ACCOUNT_ACTION_PREFIX.length)) as unknown[];
-    return parked.find((entry) => entry.apiBase === apiBase && entry.userId === userId);
-  } catch {
-    return undefined;
-  }
-}
-
 /** An account by its email, and by its server too when that is not the default one. */
 export function accountTitle(account: { apiBase: string; email: string }): string {
   return account.apiBase === defaultServer.apiBase
     ? account.email
     : t`${ph({ email: account.email })} on ${ph({ server: displaySavedServer(account.apiBase) })}`;
-}
-
-/** The other signed-in accounts, each switching to itself. */
-export function accountSwitchActions(others: readonly ParkedAccount[]): MenuAction[] {
-  return others.map((account) => ({
-    id: accountActionId(account),
-    title: accountTitle(account),
-    state: "off" as const,
-  }));
 }
 
 export function addAccountAction(title: string): MenuAction {

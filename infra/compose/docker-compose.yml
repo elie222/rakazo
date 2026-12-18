@@ -1,3 +1,11 @@
+# Bounded container logs: Docker's default driver never rotates, so they would fill the disk.
+# Same driver and limits as docker-compose.prod.yml.
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 # What the api and worker both read. Each service adds the keys only it reads, so a process
 # only sees what it uses instead of the whole .env. A key with no value is passed through
 # when .env (or the shell) sets it and left unset otherwise. Keep in sync with the code:
@@ -50,6 +58,9 @@ x-app-environment: &app-environment # Runtime
   USER_DEVICES_ENABLED:
   RAKAZO_MESSAGE_USER_MAX_CHARS:
   RAKAZO_BOT_MEMORY_MAX_KB:
+  RAKAZO_EMBEDDING_MODEL:
+  RAKAZO_EMBEDDING_BASE_URL:
+  RAKAZO_EMBEDDING_API_KEY:
   RAKAZO_MAX_PARALLEL_SUBAGENTS:
   TEACH_RECORDING_TTL_MS:
   STUCK_WORK_NOTIFY_AFTER_MS:
@@ -75,6 +86,7 @@ x-app-environment: &app-environment # Runtime
   APNS_VOIP_PRIVATE_KEY:
   APNS_VOIP_ENVIRONMENT:
   APNS_VOIP_BUNDLE_ID:
+  APNS_VOIP_ADDITIONAL_BUNDLE_IDS:
   # Secret storage
   SECRET_STORE: ${SECRET_STORE:-encrypted}
   INFISICAL_URL: ${INFISICAL_URL:-}
@@ -401,6 +413,7 @@ x-app-environment: &app-environment # Runtime
 services:
   postgres:
     restart: unless-stopped
+    logging: *logging
     image: ${POSTGRES_IMAGE:-postgres:18}
     # A Postgres 16 POSTGRES_IMAGE would ignore these mounts and open an empty database.
     entrypoint:
@@ -441,6 +454,7 @@ services:
 
   supervisor:
     restart: unless-stopped
+    logging: *logging
     build:
       context: ../..
       dockerfile: infra/sandboxes/supervisor/Dockerfile
@@ -489,6 +503,7 @@ services:
       context: ../sandboxes/computer
     command: ["true"]
     restart: "no"
+    logging: *logging
 
   data-init:
     image: ${BUSYBOX_IMAGE:-busybox:1}
@@ -513,6 +528,7 @@ services:
         "+",
       ]
     restart: "no"
+    logging: *logging
     volumes:
       - ../../data:/data
 
@@ -526,15 +542,20 @@ services:
     working_dir: /app/apps/api
     command: ["pnpm", "db:deploy"]
     restart: "no"
+    logging: *logging
     environment:
       DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
       DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
+      # Set by the updater and deploy script to the running release's migrations. No default: an
+      # empty value would hold back every deferred migration.
+      RAKAZO_DEPLOYED_MIGRATIONS:
     depends_on:
       postgres:
         condition: service_healthy
 
   api:
     restart: unless-stopped
+    logging: *logging
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -588,6 +609,7 @@ services:
       SIGNUPS_ENABLED:
       RAKAZO_FIRST_ACCOUNT_SETUP:
       SIGNUP_ALLOWLIST:
+      BLOCK_DISPOSABLE_EMAILS:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
       RAKAZO_DESKTOP_STACK_TOKEN:
       RAKAZO_DESKTOP_PHONE_PAIRING:
@@ -595,6 +617,7 @@ services:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
+      STORE_BILLING_CONFIG:
       STRIPE_SECRET_KEY:
       STRIPE_WEBHOOK_SECRET:
       STRIPE_PRICE_ID:
@@ -638,6 +661,7 @@ services:
 
   worker:
     restart: unless-stopped
+    logging: *logging
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -675,6 +699,7 @@ services:
 
   web:
     restart: unless-stopped
+    logging: *logging
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -705,6 +730,7 @@ services:
     image: ${TAILSCALE_IMAGE:-tailscale/tailscale:v1.94.2@sha256:95e528798bebe75f39b10e74e7051cf51188ee615934f232ba7ad06a3390ffa1}
     profiles: [tailscale-ingress]
     restart: unless-stopped
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     environment:
@@ -728,6 +754,7 @@ services:
     image: ${TAILSCALE_IMAGE:-tailscale/tailscale:v1.94.2@sha256:95e528798bebe75f39b10e74e7051cf51188ee615934f232ba7ad06a3390ffa1}
     profiles: [tailscale]
     restart: unless-stopped
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     environment:

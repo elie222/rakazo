@@ -17,6 +17,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { ListRenderItemInfo } from "react-native";
 import { StyleSheet, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
+import { callClock } from "../../lib/calls/call-session";
 import { useUiLocale } from "../../lib/i18n/i18n";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { threadHeaderFloats } from "../../lib/thread/scroll/thread-edges";
@@ -84,6 +85,7 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       react: (message, reaction) => rowActionsRef.current.react(message, reaction),
       markUnread: (message) => rowActionsRef.current.markUnread(message),
       setPin: (pin) => rowActionsRef.current.setPin(pin),
+      sharePage: (id, hasChart) => rowActionsRef.current.sharePage(id, hasChart),
       skipImage: (input) => rowActionsRef.current.skipImage(input),
       answer: (message, answer, fields, dismiss, remember) =>
         rowActionsRef.current.answer(message, answer, fields, dismiss, remember),
@@ -344,6 +346,7 @@ export function useThreadRows({
           />
         ) : null}
         <VoiceChatCard
+          callClock={callClock}
           group={item}
           selectedIds={selectedIds}
           onToggleSelection={rowActions.toggleSelection}
@@ -373,6 +376,7 @@ export function useThreadRows({
           />
         ) : null}
         <VoiceChatCard
+          callClock={callClock}
           group={item}
           selectedIds={selectedIds}
           onToggleSelection={rowActions.toggleSelection}

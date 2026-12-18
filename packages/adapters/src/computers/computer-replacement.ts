@@ -96,6 +96,7 @@ export async function retireComputer(
     existing = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
     // Failed provider revoke keeps the lease for retry; do not wipe it and continue reset.
     if (!expired && existing.controlLeaseId && !hasActiveComputerControl(existing)) {
+      if (existing.state === "suspending") throw new ComputerBusyError();
       throw new Error("computer control revocation is still in progress");
     }
   }

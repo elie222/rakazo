@@ -26,3 +26,9 @@ export function pageCommentStatusLabel(comment: PageComment, currentVersion: num
   if (review?.status === "failed") return t`Bot couldn't draft a revision`;
   return comment.resolvedAt ? t`Resolved` : null;
 }
+
+export function replyPageDescription(hasChart: boolean) {
+  return hasChart
+    ? t`Only this reply’s text and charts will be copied. Anyone you share the page with can inspect all chart data, including hidden columns.`
+    : t`Only this reply’s text will be copied. Files and other messages stay in the chat.`;
+}

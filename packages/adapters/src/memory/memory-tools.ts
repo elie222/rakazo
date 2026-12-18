@@ -1,6 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { byteLength, REDACTED_MARKER, truncateUtf8, unescapePromptData } from "@rakazo/core";
-import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+import { REDACTED_MARKER, truncateUtf8, unescapePromptData } from "@rakazo/core";
+import { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
 import type { z } from "zod";
 import type { RememberInputSchema } from "../tools/builtin-conversation.tool-definition.js";
 import {
@@ -12,6 +12,7 @@ import {
   ARCHIVE_TRUNCATED_NOTE,
 } from "./memory-context.prompt.js";
 import { withoutSavedDate } from "./memory-expiry.js";
+import { memoryQueryTokens } from "./memory-query.js";
 
 const SEMANTIC_MEMORY_TOOL_NAMES = new Set([
   "recall_memory",
@@ -26,6 +27,7 @@ export function selectMemoryTools(
   semanticMemoryConfigured: boolean,
   semanticMemoryForgets: boolean,
   semanticMemoryReflects: boolean,
+  nativeMemoryEnabled = false,
 ): ConnectorTool[] {
   return semanticMemoryConfigured
     ? tools.filter(
@@ -33,7 +35,11 @@ export function selectMemoryTools(
           (semanticMemoryForgets || tool.name !== "forget_memory") &&
           (semanticMemoryReflects || tool.name !== "reflect_memory"),
       )
-    : tools.filter((tool) => !SEMANTIC_MEMORY_TOOL_NAMES.has(tool.name));
+    : tools.filter(
+        (tool) =>
+          (nativeMemoryEnabled && tool.name === "recall_memory") ||
+          !SEMANTIC_MEMORY_TOOL_NAMES.has(tool.name),
+      );
 }
 
 export function appendMemoryFact(existing: string, fact: string): string {
@@ -68,7 +74,7 @@ type ShowLines = (lines: string[]) => string[];
 export function editMemory(
   existing: string,
   operations: readonly MemoryOperation[],
-  maxBytes = botMemoryMaxBytes(),
+  maxBytes?: number,
   show: ShowLines = (lines) => lines,
 ): MemoryEdit {
   let content = existing;
@@ -82,11 +88,12 @@ export function editMemory(
     alreadySaved.push(...(result.alreadySaved ?? []));
     content = result.content;
   }
-  const bytes = byteLength(content);
-  if (bytes > maxBytes && bytes > byteLength(existing)) {
-    const over = bytes - maxBytes;
+  const { limit, measure, unit } = botMemoryBudget(maxBytes);
+  const size = measure(content);
+  if (size > limit && size > measure(existing)) {
+    const over = size - limit;
     return {
-      error: `Memory is full: this would be ${over} bytes over the ${maxBytes}-byte limit, so nothing was saved. Send one remember call that makes this change and frees at least ${over} bytes by removing what ended or is outdated, merging duplicates, rewriting dated histories as how things now stand, or moving detail to a file, never by abbreviating.`,
+      error: `Memory is full: this would be ${over} ${unit}s over the ${limit}-${unit} limit, so nothing was saved. Send one remember call that makes this change and frees at least ${over} ${unit}s by removing what ended or is outdated, merging duplicates, rewriting dated histories as how things now stand, or moving detail to a file, never by abbreviating.`,
       entries: entriesOf(existing, show),
     };
   }
@@ -246,31 +253,13 @@ function entriesOf(content: string, show: ShowLines): string[] {
 
 const MEMORY_ARCHIVE_MAX_BYTES = 8_000;
 const MARKDOWN_HEADING = /^#{1,6}\s/;
-const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
-
 type MemoryArchiveDocument = {
   scope: "member" | "bot" | "user";
   content: string;
 };
 
-function archiveQueryTokens(query: string): string[] {
-  const tokens: string[] = [];
-  const runs =
-    query
-      .toLowerCase()
-      .match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+|[\p{L}\p{N}]+/gu) ?? [];
-  for (const run of runs) {
-    if (CJK_CHAR.test(run) && run.length > 1) {
-      for (let i = 0; i < run.length - 1; i += 1) tokens.push(run.slice(i, i + 2));
-    } else {
-      tokens.push(run);
-    }
-  }
-  return [...new Set(tokens)];
-}
-
 /**
- * Formats archived memory entries for read_memory_archive, optionally filtered by keywords.
+ * Formats archived memory entries for recall_memory, optionally filtered by keywords.
  * Archived entries are kept out of the prompt so they are never mistaken for active rules.
  */
 export function readMemoryArchiveEntries(
@@ -284,7 +273,7 @@ export function readMemoryArchiveEntries(
   if (!nonEmpty.length) {
     return { content: "", note: ARCHIVE_EMPTY_NOTE };
   }
-  const tokens = archiveQueryTokens(query ?? "");
+  const tokens = memoryQueryTokens(query ?? "");
   if (!tokens.length) {
     const full = nonEmpty
       .map((doc) => `## ${ARCHIVE_SCOPE_LABELS[doc.scope]}\n${doc.content}`)

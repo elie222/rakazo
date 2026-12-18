@@ -1,6 +1,11 @@
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { WebSocketServer } from "ws";
 import { PRIVATE_MODEL_ENDPOINT_MESSAGE } from "../../../models/endpoints/openai-compatible-url.js";
+import { createVoiceProvider } from "../../../voice/voice-factory.js";
 import {
   DEFAULT_COMPATIBLE_STT_MODEL,
   DEFAULT_COMPATIBLE_TTS_MODEL,
@@ -52,6 +57,98 @@ function calledInit(fetchMock: ReturnType<typeof vi.fn>, call = 0) {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+it("keeps clip servers turn-based and rechecks private access before opening a live socket", async () => {
+  expect(new OpenAiCompatibleVoiceProvider().openRealtimeSession).toBeUndefined();
+  const live = new OpenAiCompatibleVoiceProvider({ realtimeModel: "local-live" });
+  await expect(
+    live.openRealtimeSession!(
+      { apiKey: keyed, instructions: "", tools: [], onEvent: vi.fn() },
+      ctx,
+    ),
+  ).rejects.toThrow(PRIVATE_MODEL_ENDPOINT_MESSAGE);
+});
+
+it("confirms bot voice overrides against the model that will speak", async () => {
+  const live = new OpenAiCompatibleVoiceProvider({
+    allowPrivateEndpoint: true,
+    realtimeModel: "local/live",
+    fetch: async (input) => {
+      const model = new URL(String(input)).searchParams.get("model");
+      return Response.json({ voices: [model === "local/live" ? "live-only" : "clip-only"] });
+    },
+  });
+  const ids = async (realtime: boolean) =>
+    (await live.listVoices(keyed, ctx, { realtime, confirmedOnly: true })).map((voice) => voice.id);
+  expect(await ids(false)).toEqual(["clip-only"]);
+  expect(await ids(true)).toEqual(["live-only"]);
+});
+
+it("streams audio through the main server with its own key and custom voice", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  try {
+    const apiKey = serializeAsOwner({
+      baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/speech/v1/`,
+      apiKey: "test-live-key",
+      sttBaseUrl: "https://other.example.test/v1",
+      sttApiKey: "test-recognition-key",
+      sttModel: "local-asr",
+    });
+    let path: string | undefined;
+    let authorization: string | undefined;
+    const received: unknown[] = [];
+    server.on("connection", (socket, request) => {
+      path = request.url;
+      authorization = request.headers.authorization;
+      socket.on("message", (raw) => {
+        const event = JSON.parse(raw.toString());
+        received.push(event);
+        if (event.type === "session.update")
+          socket.send(JSON.stringify({ type: "session.updated" }));
+        if (event.type === "input_audio_buffer.append")
+          socket.send(JSON.stringify({ type: "response.output_audio.delta", delta: "AwQ=" }));
+      });
+    });
+    const provider = createVoiceProvider("openai-compatible", {
+      allowPrivateEndpoint: true,
+      realtimeModel: "local/live",
+    });
+    const audio = deferred<string>();
+    const session = await provider.openRealtimeSession!(
+      {
+        apiKey,
+        voiceId: "custom-voice",
+        audioFormat: "pcm16_24k",
+        instructions: "Answer briefly.",
+        tools: [],
+        onEvent: (event) => {
+          if (event.type === "audio") audio.resolve(event.payload);
+        },
+      },
+      ctx,
+    );
+    session.appendAudio("AQI=");
+    expect(await audio.promise).toBe("AwQ=");
+    await session.close();
+    expect(path).toBe("/speech/v1/realtime?model=local%2Flive");
+    expect(authorization).toBe("Bearer test-live-key");
+    expect(received[0]).toMatchObject({
+      type: "session.update",
+      session: {
+        model: "local/live",
+        audio: {
+          input: { transcription: { model: "local-asr" }, turn_detection: { type: "server_vad" } },
+          output: { voice: "custom-voice", format: { type: "audio/pcm", rate: 24000 } },
+        },
+      },
+    });
+    expect(received[1]).toEqual({ type: "input_audio_buffer.append", audio: "AQI=" });
+  } finally {
+    for (const socket of server.clients) socket.terminate();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 describe("serializeOpenAiCompatibleVoiceSecret", () => {
