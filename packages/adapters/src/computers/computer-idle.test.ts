@@ -1762,7 +1762,7 @@ describe("maximum active lifetime", () => {
       expect(harness.sandbox.stop).toHaveBeenCalledOnce();
     });
 
-    it.each(["0", "14400000"])(
+    it.each(["0", "30000", "60000", "600000", "14400000"])(
       "renews a four-hour hold independently of idle sleep (%s)",
       async (idle) => {
         vi.stubEnv("SANDBOX_IDLE_MS", idle);
@@ -1771,14 +1771,17 @@ describe("maximum active lifetime", () => {
         Object.assign(harness.computer, { awakeUntil: until });
         scheduleHoldRenewal(harness.deps.jobs, harness.computer.id, until);
         const first = harness.jobs.enqueue.mock.calls[0]![0];
-        expect(first.availableAt.getTime()).toBeLessThan(now + 2 * 3600_000);
+        // Some providers expire at the configured idle window, others at a fixed two hours.
+        const lifetime = Math.min(sandboxIdleMs(), 2 * 3600_000);
+        expect(first.availableAt.getTime()).toBeGreaterThan(now);
+        expect(first.availableAt.getTime()).toBeLessThan(now + lifetime);
         expect(first.payload.renewHold).toBe(true);
         vi.setSystemTime(first.availableAt);
         await sleepComputerIfIdle(harness.deps, harness.computer.id, first.payload.renewHold);
         expect(harness.sandbox.keepAlive).toHaveBeenCalledOnce();
-        expect(harness.jobs.enqueue.mock.calls[1]![0].availableAt.getTime()).toBeGreaterThan(
-          Date.now(),
-        );
+        const next = harness.jobs.enqueue.mock.calls[1]![0].availableAt.getTime();
+        expect(next).toBeGreaterThan(Date.now());
+        expect(next).toBeLessThan(Date.now() + lifetime);
         Object.assign(harness.computer, { awakeUntil: null });
         await sleepComputerIfIdle(harness.deps, harness.computer.id, true);
         Object.assign(harness.computer, { awakeUntil: until });

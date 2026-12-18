@@ -12,6 +12,8 @@ import { sandboxKindsWhere } from "./sandbox/sandbox-kind-capabilities.js";
  */
 export const ABANDONED_SUSPEND_CLAIM_MS = 60 * 60 * 1000;
 const IDLE_SWEEP_INTERVAL_MS = 10 * 60 * 1000;
+const MAX_HOLD_RENEWAL_MS = 10 * 60 * 1000;
+
 export function computerIdleSleepEnabled(): boolean {
   return process.env.SANDBOX_IDLE_MS?.trim() !== "0";
 }
@@ -37,7 +39,8 @@ export function scheduleComputerSleep(
 // File reads and other activity can postpone the idle job indefinitely. A timed hold
 // must renew on its own key regardless of the automatic sleep interval.
 function holdRenewalJob(computerId: string, until: Date): BackgroundJob | undefined {
-  const next = Date.now() + IDLE_SWEEP_INTERVAL_MS;
+  // Some providers use the idle window itself as their timeout. Leave half for queue delay.
+  const next = Date.now() + Math.min(MAX_HOLD_RENEWAL_MS, Math.floor(sandboxIdleMs() / 2));
   if (next >= until.getTime()) return;
   return {
     name: "computer.sleep",
