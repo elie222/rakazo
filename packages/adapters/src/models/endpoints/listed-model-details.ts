@@ -1,10 +1,10 @@
 import type { ModelSettings } from "@rakazo/contracts";
 import { ModelSettingsSchema, modelOutputLeavesInputRoom } from "@rakazo/contracts";
 
-/** What a server's model list says one model can do. */
+/** What a server's model list, or a check of how the model thinks, says one model can do. */
 export type ListedModelDetails = Pick<
   ModelSettings,
-  "contextWindow" | "maxTokens" | "images" | "reasoning"
+  "contextWindow" | "maxTokens" | "images" | "reasoning" | "thinkingControl"
 >;
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -150,9 +150,10 @@ export function listedDetails({
   maxTokens,
   images,
   reasoning,
+  thinkingControl,
 }: ModelSettings): ListedModelDetails {
   return Object.fromEntries(
-    Object.entries({ contextWindow, maxTokens, images, reasoning }).filter(
+    Object.entries({ contextWindow, maxTokens, images, reasoning, thinkingControl }).filter(
       ([, value]) => value !== undefined,
     ),
   );

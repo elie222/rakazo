@@ -242,6 +242,8 @@ export async function approvedModelCreditCatalogEntry(
       settings.maxTokens,
       settings.contextWindow,
       secret.apiProtocol,
+      undefined,
+      settings.thinkingControl,
     );
     return {
       ...base,
@@ -305,6 +307,7 @@ export async function approvedModelCreditMaterial(
     contextWindow: settings.contextWindow,
     maxTokens: settings.maxTokens,
     reasoning: settings.reasoning,
+    thinkingControl: settings.thinkingControl,
     thinkingLevel: settings.thinkingLevel,
     acceptsImages: settings.images,
     maxImagesPerPrompt: settings.maxImagesPerPrompt,

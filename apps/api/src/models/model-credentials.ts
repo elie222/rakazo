@@ -652,6 +652,25 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
               ...options,
               listedModels,
             });
+          // How each model is told to think is the server's answer, never a setting.
+          const listed = parseModelSecret(plaintext);
+          if (listed.kind === "openai_compatible" && deps.modelThinkingCheck) {
+            const checkedModels = await deps.modelThinkingCheck(
+              listed,
+              previousPlaintext ? parseModelSecret(previousPlaintext) : undefined,
+              usableModelId(input.modelId) ?? undefined,
+              {
+                fetch: deps.modelConnectionFetch,
+                signal,
+                allowPrivateEndpoint: options.allowPrivateEndpoint,
+              },
+            );
+            if (checkedModels)
+              plaintext = buildModelConnectPlaintext(input, previousPlaintext, {
+                ...options,
+                listedModels: checkedModels,
+              });
+          }
         }
       }
       const saved = parseModelSecret(plaintext);

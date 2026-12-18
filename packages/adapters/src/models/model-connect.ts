@@ -402,21 +402,24 @@ function endpointName(baseUrl: string): { endpointName?: string } {
   return preset ? { endpointName: preset.name } : {};
 }
 
-/** The efforts an OpenAI-compatible model offers: its endpoint's, once it is set to think. */
+/** The efforts an OpenAI-compatible model offers: what its server takes, once it is set to think. */
 export function compatibleModelThinkingLevels(
   secret: Extract<StoredModelSecret, { kind: "openai_compatible" }>,
   modelId: string,
   row?: { supportsImages?: boolean; defaultModel?: string | null },
 ): ThinkingLevel[] {
+  const settings = connectionModelSettings(secret, CONTRACT_OPENAI_COMPAT, modelId, row);
   return getSupportedThinkingLevels(
     openAiCompatibleModel(
       modelId,
       secret.baseUrl,
-      connectionModelSettings(secret, CONTRACT_OPENAI_COMPAT, modelId, row).reasoning,
+      settings.reasoning,
       false,
       undefined,
       undefined,
       secret.apiProtocol,
+      undefined,
+      settings.thinkingControl,
     ),
   ) as ThinkingLevel[];
 }

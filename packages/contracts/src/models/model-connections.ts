@@ -77,9 +77,21 @@ export function modelOutputLeavesInputRoom(
 }
 
 /**
+ * How a Chat Completions request tells a compatible server whether and how hard to think.
+ * Servers differ: some read `reasoning_effort`, some a top-level `enable_thinking`, some only
+ * `chat_template_kwargs`. Rakazo finds out which one a model obeys; people never pick it.
+ */
+const MODEL_THINKING_CONTROLS = ["reasoning-effort", "enable-thinking", "chat-template"] as const;
+
+const ModelThinkingControlSchema = z.enum(MODEL_THINKING_CONTROLS);
+export type ModelThinkingControl = z.infer<typeof ModelThinkingControlSchema>;
+
+/**
  * One model's own settings on a connection. Omitted fields follow the model card. Image input
  * and thinking apply only where the catalog cannot tell, since its answer is authoritative.
  * `thinkingLevel` is the effort a thinking model runs at when no chat, bot or role picks one.
+ * `thinkingControl` is what Rakazo found a compatible Chat Completions model obeys; saves from
+ * clients drop it, and omitted means `reasoning_effort`.
  */
 export const ModelSettingsSchema = z
   .object({
@@ -89,6 +101,7 @@ export const ModelSettingsSchema = z
     maxImagesPerPrompt: z.number().int().min(1).max(1000).optional(),
     reasoning: z.boolean().optional(),
     thinkingLevel: ThinkingLevelSchema.optional(),
+    thinkingControl: ModelThinkingControlSchema.optional(),
   })
   .refine((value) => modelOutputLeavesInputRoom(value.maxTokens, value.contextWindow), {
     message: "Maximum output tokens must leave room for input",

@@ -473,8 +473,11 @@ connection.
 Enabled connections default to medium thinking. Web and desktop expose **Thinking** in a bot's
 advanced settings; mobile inherits the same backend policy. Rakazo sends standard
 `reasoning_effort` (`minimal`, `low`, `medium`, `high`, or `none` when off); the server owns
-model-specific translation. Leave **Supports thinking** off when the server lacks standard effort
-support. Existing token limits still apply; effort is not a separate reasoning-token budget.
+model-specific translation. On a Chat Completions connection, saving checks each model with a
+few short requests: whether it thinks, and whether `reasoning_effort`, a top-level
+`enable_thinking`, or `chat_template_kwargs.enable_thinking` turns its thinking off. Rakazo then
+sends the field that works, and a model that only takes the chat template's switch offers just
+off and on. Existing token limits still apply; effort is not a separate reasoning-token budget.
 
 ## Prompt cache capabilities
 

@@ -31,7 +31,13 @@ export function connectionModelSettings(
       );
     return merged;
   }
-  const { images: _images, reasoning: _reasoning, thinkingLevel: _level, ...limits } = settings;
+  const {
+    images: _images,
+    reasoning: _reasoning,
+    thinkingLevel: _level,
+    thinkingControl: _control,
+    ...limits
+  } = settings;
   return limits;
 }
 
@@ -77,8 +83,10 @@ function savedModelSettings(
 export function withModelSettings<T extends StoredModelSecret>(
   secret: T,
   modelId: string,
-  settings: ModelSettings,
+  input: ModelSettings,
 ): T {
+  // Rakazo decides how the server is told to think; a client never does.
+  const { thinkingControl: _detected, ...settings } = input;
   const { [modelId.trim()]: _replaced, ...others } = secret.models ?? {};
   const keep = Object.keys(settings).length > 0 || hasConnectionWideSettings(secret);
   const models = keep ? { ...others, [modelId.trim()]: settings } : others;
