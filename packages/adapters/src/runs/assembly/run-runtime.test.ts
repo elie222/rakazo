@@ -39,6 +39,7 @@ function previousWorkerValues(source: NodeJS.ProcessEnv) {
     digitaloceanActionGatewayToken: source.DIGITALOCEAN_ACTION_GATEWAY_TOKEN,
     integrationsCatalogUrl: source.INTEGRATIONS_CATALOG_URL?.trim() || undefined,
     workspaceRoots: [],
+    workspaceCheckImage: undefined,
     workspaceStateDir: path.resolve(source.DATA_DIR ?? "./data", "dev-workspaces"),
     deploymentLabs: deploymentLabsFromEnv(source),
     ...phoneCallSettings(source),

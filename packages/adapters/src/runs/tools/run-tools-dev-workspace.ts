@@ -102,7 +102,9 @@ function errorMessage(error: unknown): string {
 async function loadAuthorizedTaskForTool(ctx: RunContext) {
   const taskId = ctx.source.devTask?.taskId;
   if (!taskId) return null;
-  return assertAuthorizedDevTask(ctx.deps.prisma, actorFromRun(ctx), taskId);
+  return assertAuthorizedDevTask(ctx.deps.prisma, actorFromRun(ctx), taskId, {
+    authorizedRoots: workspaceDepsFromRun(ctx).config.authorizedRoots,
+  });
 }
 
 export const devWorkspaceTools: ToolHandlers = {

@@ -38,7 +38,10 @@ import { browserEgressRouteIssuer } from "../../computers/browser-egress-run.js"
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
 import { parseWorkspaceRootsFromEnv } from "../../dev-workspace/workspace-security.js";
-import { workspaceStateDir } from "../../dev-workspace/workspace-service.js";
+import {
+  normalizeCheckRunnerImage,
+  workspaceStateDir,
+} from "../../dev-workspace/workspace-service.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
@@ -110,6 +113,7 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
   dataDir: string;
   workspaceRoots?: string[];
   workspaceStateDir?: string;
+  workspaceCheckImage?: string;
   composioApiKey: string | undefined;
   cursorApiKey: string | undefined;
   deploymentModelKey: string | undefined;
@@ -150,6 +154,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     dataDir,
     workspaceRoots: parseWorkspaceRootsFromEnv(source.RAKAZO_WORKSPACE_ROOTS),
     workspaceStateDir: workspaceStateDir(dataDir, source.RAKAZO_WORKSPACE_STATE_DIR?.trim()),
+    workspaceCheckImage: normalizeCheckRunnerImage(source.RAKAZO_WORKSPACE_CHECK_IMAGE),
     encryptionKey: resolveEncryptionKey(source),
     composioApiKey: source.COMPOSIO_API_KEY,
     cursorApiKey: source.CURSOR_API_KEY,
@@ -423,6 +428,7 @@ export function createRunRuntime(
     devWorkspace: {
       authorizedRoots: env.workspaceRoots ?? [],
       stateDir: env.workspaceStateDir ?? workspaceStateDir(env.dataDir),
+      checkRunnerImage: env.workspaceCheckImage,
     },
     deploymentLabs: env.deploymentLabs,
     phoneCallsEnabled: env.phoneCallsEnabled,

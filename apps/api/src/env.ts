@@ -15,6 +15,7 @@ import {
   liveModelCatalogEnabled,
   mcpStdioOptionsFromEnv,
   messagingEnvFromProcess,
+  normalizeCheckRunnerImage,
   openAiCompatAllowPublicHosts,
   parseMcpOAuthDefaultClients,
   parseWorkspaceRootsFromEnv,
@@ -109,6 +110,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   workspaceRoots: string[];
   /** Directory where per-task isolated Git worktrees are materialized. */
   workspaceStateDir: string;
+  /** Optional local Docker image for isolated repository checks (disabled when unset). */
+  workspaceCheckImage?: string;
   /** Opt-in Pi JSONL session recording under DATA_DIR/pi-sessions. Default off. */
   piSessionRecording: boolean;
   /** Labs features this deployment turns on for every account. */
@@ -408,6 +411,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       source.DATA_DIR ?? "./data",
       optional(source.RAKAZO_WORKSPACE_STATE_DIR),
     ),
+    workspaceCheckImage: normalizeCheckRunnerImage(optional(source.RAKAZO_WORKSPACE_CHECK_IMAGE)),
     piSessionRecording: source.PI_SESSION_RECORDING === "true",
     deploymentLabs: deploymentLabsFromEnv(source),
     userDevicesEnabled: parseEnvFlag("USER_DEVICES_ENABLED", source.USER_DEVICES_ENABLED, true),

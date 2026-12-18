@@ -1,3 +1,4 @@
+export { normalizeCheckRunnerImage } from "./workspace-checks.js";
 export {
   applyApprovedTaskEdit,
   approveDevPlanRevision,

@@ -36,6 +36,7 @@ export function devWorkspaceRoutes(ctx: RouterContext) {
     config: {
       authorizedRoots: deps.env.workspaceRoots ?? [],
       stateDir: deps.env.workspaceStateDir ?? workspaceStateDir(deps.dataDir),
+      checkRunnerImage: deps.env.workspaceCheckImage,
     },
     deploymentModel: deps.env.deploymentModelConfigured
       ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }

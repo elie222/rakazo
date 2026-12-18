@@ -1,19 +1,21 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRouterClient } from "@orpc/server";
 import type { AgentRunRequest, AgentRuntime, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import {
+  applyApprovedTaskEdit,
   createArtifactStore,
   createRunExecutor,
   InMemoryJobQueue,
   returnHelperOutcome,
+  runDevTaskCheck,
   SpaceMemoryProviderResolver,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER, pollUntil } from "@rakazo/core";
 import {
   asSystem,
   createDb,
@@ -23,6 +25,7 @@ import {
   runAsSystem,
   runAsTenant,
   searchHistory,
+  withLease,
 } from "@rakazo/db";
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -31,10 +34,31 @@ import { createRouter } from "../router.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
+const LOCAL_CHECK_IMAGE = "rakazo/computer:local";
+
+function hasLocalDockerImage(image: string): boolean {
+  try {
+    execFileSync("docker", ["image", "inspect", "--format", "{{.Id}}", image], {
+      stdio: "ignore",
+      timeout: 5_000,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const gitAuthorEnv = {
+  GIT_AUTHOR_NAME: "Workspace Test",
+  GIT_AUTHOR_EMAIL: "workspace@example.test",
+  GIT_COMMITTER_NAME: "Workspace Test",
+  GIT_COMMITTER_EMAIL: "workspace@example.test",
+};
 
 function createTempRepo(parentDir: string, name: string) {
   const repoPath = path.join(parentDir, name);
   mkdirSync(path.join(repoPath, "src"), { recursive: true });
+  writeFileSync(path.join(repoPath, ".gitignore"), "dist/\n*.log\n", "utf8");
   writeFileSync(
     path.join(repoPath, "package.json"),
     JSON.stringify({
@@ -55,13 +79,7 @@ function createTempRepo(parentDir: string, name: string) {
     `import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { formatSize } from "./formatter.mjs";\ntest("formats bytes", () => {\n  assert.equal(formatSize(512), "512 B");\n});\n`,
     "utf8",
   );
-  const gitEnv = {
-    ...process.env,
-    GIT_AUTHOR_NAME: "Workspace Test",
-    GIT_AUTHOR_EMAIL: "workspace@example.test",
-    GIT_COMMITTER_NAME: "Workspace Test",
-    GIT_COMMITTER_EMAIL: "workspace@example.test",
-  };
+  const gitEnv = { ...process.env, ...gitAuthorEnv };
   execFileSync("git", ["init", "-b", "main"], { cwd: repoPath, env: gitEnv });
   execFileSync("git", ["add", "."], { cwd: repoPath, env: gitEnv });
   execFileSync("git", ["commit", "-m", "initial commit"], { cwd: repoPath, env: gitEnv });
@@ -249,7 +267,10 @@ describePostgres(
       });
     }
 
-    function makeClient(actor: Actor) {
+    function makeClient(
+      actor: Actor,
+      overrides: { workspaceRoots?: string[]; workspaceCheckImage?: string } = {},
+    ) {
       const deps = {
         prisma: db.prisma,
         events,
@@ -274,8 +295,9 @@ describePostgres(
           invitationRecipientKey: "test-invite-key",
           sandboxProvider: "fake",
           deploymentLabs: ["projects"],
-          workspaceRoots: [rootsDir],
+          workspaceRoots: overrides.workspaceRoots ?? [rootsDir],
           workspaceStateDir: stateDir,
+          workspaceCheckImage: overrides.workspaceCheckImage,
         },
       } as unknown as RouterDeps;
       const router = createRouter(deps);
@@ -355,6 +377,9 @@ describePostgres(
     it("isolates two tasks for one bot across reads, sends, search, context assembly, tools, helpers, approvals, diffs, checks, patch export, drift recovery, and negative access", async () => {
       const { ownerActor, teammateActor, bot, directThread, space } = await seedSpaceAndBot();
       const ownerClient = makeClient(ownerActor);
+      const dockerEnabledClient = hasLocalDockerImage(LOCAL_CHECK_IMAGE)
+        ? makeClient(ownerActor, { workspaceCheckImage: LOCAL_CHECK_IMAGE })
+        : null;
       const teammateClient = makeClient(teammateActor);
 
       const caps = await ownerClient.devWorkspace.capabilities();
@@ -363,6 +388,10 @@ describePostgres(
       expect(caps.authorizedRepositories).toHaveLength(1);
       const authorizedRepo = caps.authorizedRepositories[0]!;
       expect(authorizedRepo.defaultBaseCommit).toBe(head);
+      expect(authorizedRepo.detectedChecks.map((check) => check.name)).toEqual([
+        "patch-whitespace",
+        "test",
+      ]);
 
       await expect(
         ownerClient.devWorkspace.projects.create({
@@ -371,14 +400,32 @@ describePostgres(
         }),
       ).rejects.toThrow(/authorized/i);
 
+      await expect(
+        ownerClient.devWorkspace.projects.create({
+          name: "Custom Check Attempt",
+          repositoryKey: authorizedRepo.repositoryKey,
+          checkCommands: [
+            { name: "custom", command: "node", args: ["--test", "src/formatter.test.mjs"] },
+          ],
+        }),
+      ).rejects.toThrow(/Custom check definition/i);
+
       const project = await ownerClient.devWorkspace.projects.create({
         name: "Rakazo Sample",
         repositoryKey: authorizedRepo.repositoryKey,
-        checkCommands: [
-          { name: "unit", command: "node", args: ["--test", "src/formatter.test.mjs"] },
-        ],
       });
       expect(project.defaultBaseCommit).toBe(head);
+      expect(project.checkCommands.map((check) => check.name)).toEqual([
+        "patch-whitespace",
+        "test",
+      ]);
+
+      await expect(
+        teammateClient.devWorkspace.projects.update({ projectId: project.id, name: "Changed" }),
+      ).rejects.toThrow();
+      await expect(
+        teammateClient.devWorkspace.projects.archive({ projectId: project.id, archived: true }),
+      ).rejects.toThrow();
 
       const taskA = await ownerClient.devWorkspace.tasks.create({
         projectId: project.id,
@@ -699,7 +746,7 @@ describePostgres(
         summary: "Initial draft plan",
         planSteps: [{ id: "s1", title: "Update formatter" }],
         writeScope: ["src/formatter.mjs"],
-        namedChecks: ["unit"],
+        namedChecks: ["patch-whitespace"],
       });
       expect(planV1.version).toBe(1);
       await ownerClient.devWorkspace.plans.approve({
@@ -718,9 +765,19 @@ describePostgres(
           { id: "s2", title: "Add PB assertion in formatter.test.mjs" },
         ],
         writeScope: ["src/"],
-        namedChecks: ["unit"],
+        namedChecks: ["patch-whitespace", "test"],
       });
       expect(planV2.version).toBe(2);
+
+      await expect(
+        ownerClient.devWorkspace.plans.approve({
+          taskId: taskA.id,
+          planVersion: 1,
+          workspaceGeneration: 1,
+          operation: "workspace.write",
+          operationKey: "approve-v1",
+        }),
+      ).rejects.toThrow(/stale or invalidated/i);
 
       await expect(
         ownerClient.devWorkspace.plans.approve({
@@ -750,6 +807,16 @@ describePostgres(
         operation: "workspace.write",
         operationKey: "approve-v2",
       });
+
+      await expect(
+        ownerClient.devWorkspace.plans.approve({
+          taskId: taskA.id,
+          planVersion: 2,
+          workspaceGeneration: 1,
+          operation: "workspace.check",
+          operationKey: "approve-v2",
+        }),
+      ).rejects.toThrow(/different plan revision, generation, or operation/i);
 
       await expect(
         ownerClient.devWorkspace.workspace.applyEdit({
@@ -816,14 +883,35 @@ describePostgres(
         }),
       ).rejects.toThrow(/no longer matches/i);
 
-      const check1 = await ownerClient.devWorkspace.checks.run({
+      await expect(
+        ownerClient.devWorkspace.checks.run({
+          taskId: taskA.id,
+          candidateId: candidate1.id,
+          checkName: "test",
+          operationKey: "check-disabled-default",
+        }),
+      ).rejects.toThrow(/RAKAZO_WORKSPACE_CHECK_IMAGE/i);
+
+      const whitespaceCheck = await ownerClient.devWorkspace.checks.run({
         taskId: taskA.id,
         candidateId: candidate1.id,
-        checkName: "unit",
-        operationKey: "check-c1-unit",
+        checkName: "patch-whitespace",
+        operationKey: "check-c1-ws",
       });
-      expect(check1.status).toBe("passed");
-      expect(check1.exitCode).toBe(0);
+      expect(whitespaceCheck.status).toBe("passed");
+      expect(whitespaceCheck.exitCode).toBe(0);
+
+      if (dockerEnabledClient) {
+        const isolatedTestCheck = await dockerEnabledClient.devWorkspace.checks.run({
+          taskId: taskA.id,
+          candidateId: candidate1.id,
+          checkName: "test",
+          operationKey: "check-c1-docker-test",
+        });
+        expect(isolatedTestCheck.status).toBe("passed");
+        expect(isolatedTestCheck.exitCode).toBe(0);
+      }
+
       const afterVerify = await ownerClient.devWorkspace.tasks.get({ taskId: taskA.id });
       expect(afterVerify.status).toBe("verified");
 
@@ -852,6 +940,15 @@ describePostgres(
       expect(afterEdit2.latestCheckStatus).toBeNull();
 
       await expect(
+        ownerClient.devWorkspace.checks.run({
+          taskId: taskA.id,
+          candidateId: candidate2.id,
+          checkName: "patch-whitespace",
+          operationKey: "check-c1-ws",
+        }),
+      ).rejects.toThrow(/different candidate, check, or generation/i);
+
+      await expect(
         ownerClient.devWorkspace.feedback.submit({
           taskId: taskA.id,
           candidateId: candidate1.id,
@@ -869,7 +966,8 @@ describePostgres(
         system.devTask.findUniqueOrThrow({ where: { id: taskA.id } }),
       );
       expect(taskARow.workspacePath).toBeTruthy();
-      const driftedFile = path.join(taskARow.workspacePath!, "src/untracked-drift.mjs");
+      const gen1WorkspacePath = taskARow.workspacePath!;
+      const driftedFile = path.join(gen1WorkspacePath, "src/untracked-drift.mjs");
       writeFileSync(driftedFile, "export const drift = true;\n", "utf8");
 
       const reconciled = await ownerClient.devWorkspace.workspace.reconcile({ taskId: taskA.id });
@@ -879,7 +977,7 @@ describePostgres(
         ownerClient.devWorkspace.checks.run({
           taskId: taskA.id,
           candidateId: candidate2.id,
-          checkName: "unit",
+          checkName: "patch-whitespace",
           operationKey: "check-drifted",
         }),
       ).rejects.toThrow(/drift detected/i);
@@ -930,7 +1028,19 @@ describePostgres(
       expect(resetTask.reconciliation.interrupted).toBe(false);
       expect(resetTask.reconciliation.driftDetected).toBe(false);
       expect(resetTask.approvedPlanVersion).toBeNull();
+      expect(resetTask.activeCandidateId).toBeNull();
+      expect(resetTask.activeCandidate).toBeNull();
+      expect(resetTask.changedFileCount).toBe(0);
+      expect(resetTask.latestCheckStatus).toBeNull();
       expect(resetTask.grants.every((grant) => grant.status !== "granted")).toBe(true);
+      expect(existsSync(gen1WorkspacePath)).toBe(true);
+
+      const listedAfterReset = await ownerClient.devWorkspace.tasks.list({ projectId: project.id });
+      const listedTaskA = listedAfterReset.find((item) => item.id === taskA.id);
+      expect(listedTaskA?.activeCandidateId).toBeNull();
+      expect(listedTaskA?.changedFileCount).toBe(0);
+      expect(listedTaskA?.latestCheckStatus).toBeNull();
+
       await expect(
         ownerClient.devWorkspace.workspace.applyEdit({
           taskId: taskA.id,
@@ -976,6 +1086,398 @@ describePostgres(
       await expect(ownerClient.devWorkspace.tasks.get({ taskId: taskA.id })).rejects.toThrow(
         /disabled by this Space policy/i,
       );
+    });
+
+    it("enforces immutable project commits, idempotent reset keys, plan check binding, leases, root revocation, and disk rollback on failure", async () => {
+      const { ownerActor, bot } = await seedSpaceAndBot();
+      const isolatedRootsDir = path.join(rootTmp, `roots-${randomUUID().slice(0, 8)}`);
+      mkdirSync(isolatedRootsDir, { recursive: true });
+      const { repoPath: regRepoPath, head: commitV1 } = createTempRepo(
+        isolatedRootsDir,
+        "regression-repo",
+      );
+
+      const ownerClient = makeClient(ownerActor, { workspaceRoots: [isolatedRootsDir] });
+      const revokedRootClient = makeClient(ownerActor, { workspaceRoots: [] });
+
+      const caps = await ownerClient.devWorkspace.capabilities();
+      const repoEntry = caps.authorizedRepositories[0]!;
+      const project = await ownerClient.devWorkspace.projects.create({
+        name: "Immutable Pin Repo",
+        repositoryKey: repoEntry.repositoryKey,
+      });
+      expect(project.defaultBaseCommit).toBe(commitV1);
+
+      writeFileSync(path.join(regRepoPath, "src/later.mjs"), "export const v2 = true;\n", "utf8");
+      const gitEnv = { ...process.env, ...gitAuthorEnv };
+      execFileSync("git", ["add", "src/later.mjs"], { cwd: regRepoPath, env: gitEnv });
+      execFileSync("git", ["commit", "-m", "advance main"], { cwd: regRepoPath, env: gitEnv });
+      const commitV2 = execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: regRepoPath,
+        encoding: "utf8",
+      }).trim();
+      expect(commitV2).not.toBe(commitV1);
+
+      const reopenedActive = await ownerClient.devWorkspace.projects.create({
+        name: "Attempted Overwrite",
+        repositoryKey: repoEntry.repositoryKey,
+      });
+      expect(reopenedActive.defaultBaseCommit).toBe(commitV1);
+
+      await ownerClient.devWorkspace.projects.archive({ projectId: project.id, archived: true });
+      const reopenedArchived = await ownerClient.devWorkspace.projects.create({
+        name: "Reopened Archived",
+        repositoryKey: repoEntry.repositoryKey,
+      });
+      expect(reopenedArchived.defaultBaseCommit).toBe(commitV1);
+      expect(reopenedArchived.archivedAt).toBeNull();
+
+      const defaultTask = await ownerClient.devWorkspace.tasks.create({
+        projectId: project.id,
+        botId: bot.id,
+        title: "Default commit task",
+      });
+      expect(defaultTask.baseCommit).toBe(commitV1);
+
+      const explicitRefTask = await ownerClient.devWorkspace.tasks.create({
+        projectId: project.id,
+        botId: bot.id,
+        title: "Explicit main task",
+        baseRef: "main",
+      });
+      expect(explicitRefTask.baseCommit).toBe(commitV2);
+
+      await ownerClient.devWorkspace.plans.save({
+        taskId: defaultTask.id,
+        summary: "Plan with only patch-whitespace",
+        planSteps: [{ id: "s1", title: "Edit formatter" }],
+        writeScope: ["src/"],
+        namedChecks: ["patch-whitespace"],
+      });
+
+      await ownerClient.devWorkspace.plans.approve({
+        taskId: defaultTask.id,
+        planVersion: 1,
+        workspaceGeneration: 1,
+        operation: "workspace.check",
+        operationKey: "check-only-grant",
+      });
+
+      await expect(
+        ownerClient.devWorkspace.workspace.applyEdit({
+          taskId: defaultTask.id,
+          planVersion: 1,
+          workspaceGeneration: 1,
+          operationKey: "edit-with-check-only-grant",
+          path: "src/formatter.mjs",
+          content: "export const denied = true;\n",
+        }),
+      ).rejects.toThrow(/No valid write approval grant/i);
+
+      await ownerClient.devWorkspace.plans.approve({
+        taskId: defaultTask.id,
+        planVersion: 1,
+        workspaceGeneration: 1,
+        operation: "workspace.write",
+        operationKey: "single-use-write-grant",
+      });
+
+      const serviceDeps = {
+        prisma: db.prisma,
+        events,
+        config: { authorizedRoots: [isolatedRootsDir], stateDir },
+      };
+      const firstGrantEdit = await runAsTenant(ownerActor, () =>
+        applyApprovedTaskEdit(serviceDeps, ownerActor, {
+          taskId: defaultTask.id,
+          planVersion: 1,
+          workspaceGeneration: 1,
+          operationKey: "edit-consume-1",
+          path: "src/formatter.mjs",
+          content: "export function formatSize(bytes) {\n  return String(bytes) + ' B';\n}\n",
+          consumeGrantKey: "single-use-write-grant",
+        }),
+      );
+      expect(firstGrantEdit.sequence).toBe(1);
+
+      await expect(
+        runAsTenant(ownerActor, () =>
+          applyApprovedTaskEdit(serviceDeps, ownerActor, {
+            taskId: defaultTask.id,
+            planVersion: 1,
+            workspaceGeneration: 1,
+            operationKey: "edit-consume-2",
+            path: "src/formatter.mjs",
+            content: "export function formatSize(bytes) {\n  return String(bytes) + ' bytes';\n}\n",
+            consumeGrantKey: "single-use-write-grant",
+          }),
+        ),
+      ).rejects.toThrow(/already consumed/i);
+
+      await expect(
+        ownerClient.devWorkspace.checks.run({
+          taskId: defaultTask.id,
+          candidateId: firstGrantEdit.id,
+          checkName: "test",
+          operationKey: "check-unplanned",
+        }),
+      ).rejects.toThrow(/not listed in the current approved plan/i);
+
+      await expect(
+        ownerClient.devWorkspace.workspace.applyEdit({
+          taskId: defaultTask.id,
+          planVersion: 1,
+          workspaceGeneration: 1,
+          operationKey: "edit-ignored-file",
+          path: "src/ignored.log",
+          content: "ignored\n",
+        }),
+      ).rejects.toThrow(/ignored by Git/i);
+
+      const defaultTaskRow = await runAsSystem("read defaultTask workspacePath", () =>
+        system.devTask.findUniqueOrThrow({ where: { id: defaultTask.id } }),
+      );
+      const formatterPath = path.join(defaultTaskRow.workspacePath!, "src/formatter.mjs");
+      const contentBeforeOversizedEdit = readFileSync(formatterPath, "utf8");
+      await expect(
+        runAsTenant(ownerActor, () =>
+          applyApprovedTaskEdit(serviceDeps, ownerActor, {
+            taskId: defaultTask.id,
+            planVersion: 1,
+            workspaceGeneration: 1,
+            operationKey: "edit-oversized-rollback",
+            path: "src/formatter.mjs",
+            content: `${"a".repeat(1_600_000)}\n`,
+          }),
+        ),
+      ).rejects.toThrow(/maximum supported candidate patch size/i);
+      expect(readFileSync(formatterPath, "utf8")).toBe(contentBeforeOversizedEdit);
+
+      const trailingWsCandidate = await ownerClient.devWorkspace.workspace.applyEdit({
+        taskId: defaultTask.id,
+        planVersion: 1,
+        workspaceGeneration: 1,
+        operationKey: "edit-trailing-ws",
+        path: "src/formatter.mjs",
+        content: "export function formatSize(bytes) {   \n  return String(bytes) + ' B';\n}\n",
+      });
+      const failedWsCheck = await ownerClient.devWorkspace.checks.run({
+        taskId: defaultTask.id,
+        candidateId: trailingWsCandidate.id,
+        checkName: "patch-whitespace",
+        operationKey: "check-ws-fail",
+      });
+      expect(failedWsCheck.status).toBe("failed");
+      expect(failedWsCheck.exitCode).toBe(1);
+      expect(failedWsCheck.output).toContain("trailing whitespace");
+
+      const afterIgnoredFail = await ownerClient.devWorkspace.tasks.get({ taskId: defaultTask.id });
+      expect(afterIgnoredFail.status).toBe("review");
+      expect(afterIgnoredFail.reconciliation.interrupted).toBe(false);
+      expect(afterIgnoredFail.reconciliation.driftDetected).toBe(false);
+
+      const resetOnce = await ownerClient.devWorkspace.workspace.recover({
+        taskId: defaultTask.id,
+        action: "reset_to_base",
+        operationKey: "reset-idempotent-1",
+      });
+      expect(resetOnce.workspaceGeneration).toBe(2);
+      expect(resetOnce.activeCandidate).toBeNull();
+      expect(resetOnce.activeCandidateId).toBeNull();
+
+      await ownerClient.devWorkspace.plans.save({
+        taskId: defaultTask.id,
+        summary: "Gen 2 plan",
+        planSteps: [{ id: "s1", title: "Add gen2 work" }],
+        writeScope: ["src/"],
+        namedChecks: ["patch-whitespace"],
+      });
+      await ownerClient.devWorkspace.plans.approve({
+        taskId: defaultTask.id,
+        planVersion: 2,
+        workspaceGeneration: 2,
+        operation: "workspace.write",
+        operationKey: "approve-gen2",
+      });
+      const gen2Candidate = await ownerClient.devWorkspace.workspace.applyEdit({
+        taskId: defaultTask.id,
+        planVersion: 2,
+        workspaceGeneration: 2,
+        operationKey: "edit-gen2-work",
+        path: "src/formatter.mjs",
+        content: "export function formatSize(bytes) {\n  return String(bytes) + ' B';\n}\n",
+      });
+
+      const resetRetry = await ownerClient.devWorkspace.workspace.recover({
+        taskId: defaultTask.id,
+        action: "reset_to_base",
+        operationKey: "reset-idempotent-1",
+      });
+      expect(resetRetry.workspaceGeneration).toBe(2);
+      expect(resetRetry.activeCandidateId).toBe(gen2Candidate.id);
+      expect(resetRetry.activeCandidate?.id).toBe(gen2Candidate.id);
+
+      await expect(
+        ownerClient.devWorkspace.workspace.recover({
+          taskId: defaultTask.id,
+          action: "capture_drift",
+          operationKey: "reset-idempotent-1",
+        }),
+      ).rejects.toThrow(/different recovery action/i);
+
+      await runAsSystem("seed orphaned running check", () =>
+        system.devTaskCheck.create({
+          data: {
+            spaceId: ownerActor.spaceId,
+            taskId: defaultTask.id,
+            ownerUserId: ownerActor.userId,
+            candidateId: gen2Candidate.id,
+            workspaceGeneration: 2,
+            checkName: "patch-whitespace",
+            commandSummary: "builtin patch-whitespace",
+            operationKey: "orphaned-running-check",
+            status: "running",
+            startedAt: new Date(),
+          },
+        }),
+      );
+      await ownerClient.devWorkspace.workspace.reconcile({ taskId: defaultTask.id });
+      const checksAfterReconcile = await ownerClient.devWorkspace.checks.list({
+        taskId: defaultTask.id,
+      });
+      const reconciledOrphan = checksAfterReconcile.find(
+        (check) => check.operationKey === "orphaned-running-check",
+      );
+      expect(reconciledOrphan?.status).toBe("interrupted");
+      expect(reconciledOrphan?.finishedAt).toBeTruthy();
+
+      await withLease(
+        db.prisma,
+        `dev-task-writer:${defaultTask.id}`,
+        { ttlMs: 10_000 },
+        async () => {
+          await expect(
+            ownerClient.devWorkspace.plans.save({
+              taskId: defaultTask.id,
+              summary: "Racing plan change",
+              planSteps: [{ id: "s1", title: "Race" }],
+              writeScope: ["src/"],
+              namedChecks: ["patch-whitespace"],
+            }),
+          ).rejects.toThrow(/already in progress/i);
+
+          await expect(
+            ownerClient.devWorkspace.plans.approve({
+              taskId: defaultTask.id,
+              planVersion: 2,
+              workspaceGeneration: 2,
+              operation: "workspace.write",
+              operationKey: "racing-approve",
+            }),
+          ).rejects.toThrow(/already in progress/i);
+
+          await expect(
+            ownerClient.devWorkspace.workspace.applyEdit({
+              taskId: defaultTask.id,
+              planVersion: 2,
+              workspaceGeneration: 2,
+              operationKey: "racing-edit",
+              path: "src/formatter.mjs",
+              content: "// race\n",
+            }),
+          ).rejects.toThrow(/already in progress/i);
+        },
+      );
+
+      if (hasLocalDockerImage(LOCAL_CHECK_IMAGE)) {
+        await ownerClient.devWorkspace.plans.save({
+          taskId: defaultTask.id,
+          summary: "Gen 2 plan with isolated test",
+          planSteps: [{ id: "s1", title: "Run slow test under short lease" }],
+          writeScope: ["src/"],
+          namedChecks: ["patch-whitespace", "test"],
+        });
+        await ownerClient.devWorkspace.plans.approve({
+          taskId: defaultTask.id,
+          planVersion: 3,
+          workspaceGeneration: 2,
+          operation: "workspace.write",
+          operationKey: "approve-gen2-v3",
+        });
+        const slowTestCandidate = await ownerClient.devWorkspace.workspace.applyEdit({
+          taskId: defaultTask.id,
+          planVersion: 3,
+          workspaceGeneration: 2,
+          operationKey: "edit-slow-test",
+          path: "src/formatter.test.mjs",
+          content:
+            'import { test } from "node:test";\ntest("slow", async () => { await new Promise((r) => setTimeout(r, 4000)); });\n',
+        });
+        const shortLeaseDeps = {
+          prisma: db.prisma,
+          events,
+          config: {
+            authorizedRoots: [isolatedRootsDir],
+            stateDir,
+            checkRunnerImage: LOCAL_CHECK_IMAGE,
+            leaseTtlMs: 500,
+          },
+        };
+        const leaseKey = `dev-task-writer:${defaultTask.id}`;
+        const runningCheck = runAsTenant(ownerActor, () =>
+          runDevTaskCheck(shortLeaseDeps, ownerActor, {
+            taskId: defaultTask.id,
+            candidateId: slowTestCandidate.id,
+            checkName: "test",
+            operationKey: "check-lease-lost",
+          }),
+        );
+        await pollUntil(
+          async () => {
+            const checkRow = await runAsSystem("poll running check for lease theft", () =>
+              system.devTaskCheck.findUnique({
+                where: {
+                  taskId_operationKey: {
+                    taskId: defaultTask.id,
+                    operationKey: "check-lease-lost",
+                  },
+                },
+              }),
+            );
+            if (checkRow?.status !== "running") return false;
+            await runAsSystem(
+              "revoke lease to simulate takeover",
+              () => system.$executeRaw`DELETE FROM "leases" WHERE "key" = ${leaseKey}`,
+            );
+            return true;
+          },
+          { intervalMs: 50, timeoutMs: 3_000, waitingFor: "running check row" },
+        );
+        await expect(runningCheck).rejects.toThrow(/lease expired/i);
+        const taskAfterLeaseLoss = await ownerClient.devWorkspace.tasks.get({
+          taskId: defaultTask.id,
+        });
+        expect(taskAfterLeaseLoss.status).not.toBe("verified");
+        const lostCheck = taskAfterLeaseLoss.checks.find(
+          (check) => check.operationKey === "check-lease-lost",
+        );
+        expect(lostCheck?.status).toBe("interrupted");
+      }
+
+      await expect(
+        revokedRootClient.devWorkspace.tasks.get({ taskId: defaultTask.id }),
+      ).rejects.toThrow(/authorized workspace roots/i);
+      await expect(
+        revokedRootClient.devWorkspace.candidates.exportPatch({ taskId: defaultTask.id }),
+      ).rejects.toThrow(/authorized workspace roots/i);
+      await expect(
+        revokedRootClient.devWorkspace.checks.run({
+          taskId: defaultTask.id,
+          candidateId: gen2Candidate.id,
+          checkName: "patch-whitespace",
+          operationKey: "check-revoked-root",
+        }),
+      ).rejects.toThrow(/authorized workspace roots/i);
     });
   },
 );

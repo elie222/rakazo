@@ -124,6 +124,9 @@ callbacks.
 | `AUTH_RATE_LIMIT_ENABLED`     | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.                                       |
 | `MAX_API_KEYS_PER_ACCOUNT`    | `50`             | Maximum number of API keys one account may hold (positive integer). Set it on the API.                                                                                               |
 | `API_KEY_REQUESTS_PER_MINUTE` | `60`             | Requests each API key or MCP OAuth client may make per minute (positive integer). Reported in `/api/v1/openapi.json` and applied to existing keys on API restart. Set it on the API. |
+| `RAKAZO_WORKSPACE_ROOTS`      | empty            | Comma- or newline-separated local Git repository roots authorized for Hybrid development workspaces. Set on the API and worker.                                                      |
+| `RAKAZO_WORKSPACE_STATE_DIR`  | `DATA_DIR/dev-workspaces` | Directory where per-task Git worktrees and recovery receipts are stored. Set on the API and worker.                                                                         |
+| `RAKAZO_WORKSPACE_CHECK_IMAGE` | unset (disabled) | Local Docker image for isolated repository checks (`--pull=never`, `--network=none`, read-only root, no host mounts, non-root). When unset, repository checks stay disabled and the built-in `patch-whitespace` check still runs on the stored patch. Set on the API and worker. |
 
 ## Chat history retention
 
