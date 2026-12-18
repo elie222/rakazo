@@ -395,8 +395,8 @@ jobs:
         uses: Mattbusel/throng/actions/test-summary@69e2d5cf2851b01e128ba7d803cd875d8e492606
         with:
           report: merged-results.json
-          comment: 'false'
-          token: ''
+          comment: "false"
+          token: ""
 
   history:
     needs: playwright
