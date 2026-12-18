@@ -25,6 +25,7 @@ import { coordinateValues, protectedMatcher, rangesAcrossBreaks } from "./secret
 
 export {
   clearQuotaWaitActivity,
+  isComposingProgress,
   liveActivityLine,
   liveMessageComposing,
   MODEL_RETRY_ACTIVITY,

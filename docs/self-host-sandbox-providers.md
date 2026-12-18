@@ -766,6 +766,10 @@ sandboxes are created with DigitalOcean's idle pause off. New
 computers start at 4 vCPUs and 8 GB, or 16 vCPUs and 32 GB on an xlarge plan; DigitalOcean has
 no large size, so those start at standard. A command runs for at most 15 minutes.
 
+`DIGITALOCEAN_TOKEN` also turns on Action Gateway integrations and DigitalOcean models, but it
+never picks the computer provider: computers stay on `SANDBOX_PROVIDER`. See
+[Everything on DigitalOcean](./self-host.md#everything-on-digitalocean).
+
 ## Verify a provider change
 
 After changing provider or keys (from the published-images drop directory that

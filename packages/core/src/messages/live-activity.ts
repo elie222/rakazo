@@ -27,6 +27,10 @@ export function liveMessageComposing(blocks: readonly MessageBlock[]): boolean {
   );
 }
 
+export function isComposingProgress(message: { id: string; blocks: readonly MessageBlock[] }) {
+  return message.id.startsWith("progress:") && liveMessageComposing(message.blocks);
+}
+
 export const MODEL_RETRY_ACTIVITY = "Retrying the model request…";
 
 /** A retry stays visible across concurrent runs. Otherwise only the newest run supplies activity. */

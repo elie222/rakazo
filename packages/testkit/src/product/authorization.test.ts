@@ -811,6 +811,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["artifacts/get"],
       ["artifacts/getById"],
       ["artifacts/remove"],
+      ["artifacts/removeMany"],
       ["artifacts/markUp"],
       ["pageReviews/list"],
       ["pageReviews/get"],

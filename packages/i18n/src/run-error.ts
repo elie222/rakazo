@@ -2,13 +2,14 @@ import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import type { RunErrorTranslator } from "@rakazo/core";
 
-export function modelRetryLabel() {
-  return t`Retrying the model request…`;
-}
-
-export function quotaRetryLabel(retryAt: number, now = Date.now()) {
+export function modelRetryLabel(
+  activity: { modelRetry?: boolean; quotaRetryAt?: number } | undefined,
+) {
+  const retryAt = activity?.quotaRetryAt;
+  if (retryAt === undefined)
+    return activity?.modelRetry ? t`Retrying the model request…` : undefined;
   const date = new Date(retryAt);
-  const today = new Date(now);
+  const today = new Date();
   const sameDay =
     date.getFullYear() === today.getFullYear() &&
     date.getMonth() === today.getMonth() &&

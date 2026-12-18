@@ -55,7 +55,8 @@ export const ProductItemSchema = z.strictObject({
   href: z.string().max(2_048).optional(),
   /** The store's page for the order this item is in, once it is bought. */
   orderHref: z.string().max(2_048).optional(),
-  images: z.array(z.string().max(2_048)).min(1).max(5),
+  images: z.array(z.string().max(2_048)).max(5),
+  isHotel: z.boolean().optional(),
   price: z.string().max(80).optional(),
   badge: z.string().max(80).optional(),
   store: z.string().max(120).optional(),
