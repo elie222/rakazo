@@ -6502,6 +6502,7 @@ msgstr "Не вдалося надіслати відповідь"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/messages/ToolQuestionCard.tsx
+#: apps/web/src/lib/calls/call-session.ts
 msgid "Could not submit this answer"
 msgstr "Не вдалося надіслати цю відповідь"
 
