@@ -23,6 +23,7 @@ import {
 } from "../cli-models/personal-cli-connections.js";
 import { approvedModelCreditOffering, modelCreditOfferings } from "../model-credits/offerings.js";
 import { availableModelCreditOfferings } from "../model-credits/routing.js";
+import { runsOnClaudeCodeDeployment } from "../providers/cli-model/claude-code/deployment-models.js";
 import type { ModelCredentialAuthKind } from "../runtime/pi/models/pi-catalog-availability.js";
 import {
   catalogModelAvailableForAuth,
@@ -913,6 +914,9 @@ export async function validateBotModelChange(
           return { ok: false, error: "Unsupported thinking level" };
         return { ok: true, provider, model, thinkingLevel: input.thinkingLevel ?? null };
       }
+      // The server's own Claude Code sign-in runs it, as it runs the deployment model.
+      if (!credentialId && runsOnClaudeCodeDeployment(provider, model))
+        return { ok: true, provider, model, thinkingLevel: input.thinkingLevel ?? null };
       return { ok: false, error: PINNED_PROVIDER_NOT_CONNECTED };
     }
     const inCatalog =
@@ -1282,32 +1286,6 @@ export function inboundRoutineModelPin(routines: readonly ModelChoice[]) {
       (pin.thinkingLevel ?? null) === (first.thinkingLevel ?? null),
   );
   return agreed ? first : {};
-}
-
-/** Why a pinned model cannot run on the credential that was found for it. */
-export function pinnedModelCredentialError(
-  choice: ModelChoice,
-  credential: { defaultModel: string | null } | null,
-): string | undefined {
-  if (!choice.modelProvider || !usableModelId(choice.modelId)) return undefined;
-  if (!credential) return PINNED_PROVIDER_NOT_CONNECTED;
-  // The enabled list lives in the secret, so the run path checks openai-compatible and CLI ids.
-  if (
-    choice.modelProvider === OPENAI_COMPATIBLE_PROVIDER_ID ||
-    connectablePersonalCli(choice.modelProvider)
-  ) {
-    return undefined;
-  }
-  const modelId = usableModelId(choice.modelId);
-  if (
-    modelId &&
-    !isCatalogModelChoice(choice.modelProvider, modelId) &&
-    !liveCatalogEntry(choice.modelProvider, modelId) &&
-    credential.defaultModel !== modelId
-  ) {
-    return UNKNOWN_PROVIDER_MODEL;
-  }
-  return undefined;
 }
 
 /**

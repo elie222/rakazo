@@ -9,6 +9,8 @@ import {
 } from "../models/model-provider-allowlist.js";
 import type { ModelProviderDefinition } from "../models/model-provider-registry.js";
 import { modelProviderDefinition } from "../models/model-provider-registry.js";
+import { claudeCodeDeploymentCatalog } from "../providers/cli-model/claude-code/deployment-models.js";
+import { CLAUDE_CODE_PROVIDER_ID } from "../providers/cli-model/claude-code/provider-id.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 import type { ProbedCliModels } from "../runtime/acp/acp-probe.js";
 import { probeAcpAgent, raceAbort } from "../runtime/acp/acp-probe.js";
@@ -54,9 +56,9 @@ export function personalCliHostRefusal(descriptor: Pick<AcpAgentDescriptor, "lab
 }
 
 /**
- * Catalog entries for personal local CLI providers available on this install. Stays empty on
- * hosted Rakazo (model credit billing enabled), multi-user servers, and Docker containers without
- * the CLI.
+ * Catalog entries for personal local CLI providers available on this install, and the models the
+ * server's own Claude Code sign-in runs. Stays empty on hosted Rakazo (model credit billing
+ * enabled) and multi-user servers; agent CLIs also stay out of Docker containers.
  */
 export async function personalCliCatalogEntries(deps: {
   prisma: PrismaClient;
@@ -69,7 +71,9 @@ export async function personalCliCatalogEntries(deps: {
   if (refusal) return [];
   const allowlist = modelProviderAllowlist();
   const hostEligible = deps.hostEligible ?? isPersonalCliHostEligible;
-  const entries: ModelCatalogEntry[] = [];
+  const entries: ModelCatalogEntry[] = modelProviderAllowed(allowlist, CLAUDE_CODE_PROVIDER_ID)
+    ? claudeCodeDeploymentCatalog()
+    : [];
   for (const descriptor of connectableAgentClis()) {
     const info = connectablePersonalCli(descriptor.id);
     if (!info) continue;

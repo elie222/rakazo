@@ -26,6 +26,7 @@ import {
   cheapestModelCreditOffering,
   modelCreditOfferings,
 } from "../model-credits/offerings.js";
+import { runsOnClaudeCodeDeployment } from "../providers/cli-model/claude-code/deployment-models.js";
 import type { SavedDeploymentModel } from "./deployment-model.js";
 import { adminDeploymentModel } from "./deployment-model.js";
 import { modelProviderDefinition } from "./model-provider-registry.js";
@@ -269,7 +270,7 @@ export function selectConfiguredModel(input: {
 }) {
   const { override: bot, overrideCredential, main } = input;
   const hasOverride = Boolean(bot?.modelProvider && usableModelId(bot.modelId));
-  // A model runs on its own connection, or on the deployment's for its funded provider.
+  // A model runs on its own connection, or on the deployment's for its funded provider or sign-in.
   const runnable = (
     provider: string | null | undefined,
     credential: ModelCredential,
@@ -277,6 +278,7 @@ export function selectConfiguredModel(input: {
   ) =>
     Boolean(
       credential ||
+        (provider && modelId && runsOnClaudeCodeDeployment(provider, modelId)) ||
         (provider &&
           input.hostedProvider &&
           (modelCreditOfferings()
