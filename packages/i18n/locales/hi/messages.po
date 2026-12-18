@@ -3000,15 +3000,15 @@ msgstr "आपके संगठन द्वारा ब्लॉक कि�
 msgid "Board"
 msgstr "बोर्ड"
 
-#: apps/mobile/components/thread/products-block.tsx
-#: apps/web/src/pages/shell/chat/products-block.tsx
-msgid "Book"
-msgstr "बुक करें"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Book"
 msgstr "किताब"
+
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Book"
+msgstr "बुक करें"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -13598,12 +13598,12 @@ msgstr "{app} खोलने के लिए QR कोड"
 msgid "Questions, approvals, takeover"
 msgstr "प्रश्न, अनुमोदन, नियंत्रण लेना"
 
-#: apps/mobile/components/thread/failed-send-bubble.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Queued"
 msgstr "कतार में"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-status.ts
+#: apps/mobile/components/thread/failed-send-bubble.tsx
 msgid "Queued"
 msgstr "कतार में"
 

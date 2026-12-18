@@ -3000,15 +3000,15 @@ msgstr "Kuruluşun tarafından engellendi"
 msgid "Board"
 msgstr "Pano"
 
-#: apps/mobile/components/thread/products-block.tsx
-#: apps/web/src/pages/shell/chat/products-block.tsx
-msgid "Book"
-msgstr "Rezervasyon yap"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Book"
 msgstr "Kitap"
+
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Book"
+msgstr "Rezervasyon yap"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -13598,14 +13598,14 @@ msgstr "{app} uygulamasını açmak için QR kodu"
 msgid "Questions, approvals, takeover"
 msgstr "Sorular, onaylar, kontrolü devralma"
 
-#: apps/mobile/components/thread/failed-send-bubble.tsx
-msgid "Queued"
-msgstr "Sıraya alındı"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Queued"
 msgstr "Sırada"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Queued"
+msgstr "Sıraya alındı"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Quit and stop bots"

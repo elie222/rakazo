@@ -3000,15 +3000,15 @@ msgstr "Заблокировано вашей организацией"
 msgid "Board"
 msgstr "Доска"
 
-#: apps/mobile/components/thread/products-block.tsx
-#: apps/web/src/pages/shell/chat/products-block.tsx
-msgid "Book"
-msgstr "Забронировать"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Book"
 msgstr "Книга"
+
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Book"
+msgstr "Забронировать"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -13598,12 +13598,12 @@ msgstr "QR-код для открытия {app}"
 msgid "Questions, approvals, takeover"
 msgstr "Вопросы, подтверждения, передача управления"
 
-#: apps/mobile/components/thread/failed-send-bubble.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Queued"
 msgstr "В очереди"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-status.ts
+#: apps/mobile/components/thread/failed-send-bubble.tsx
 msgid "Queued"
 msgstr "В очереди"
 

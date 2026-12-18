@@ -2994,15 +2994,15 @@ msgstr "ถูกบล็อกโดยองค์กรของคุณ"
 msgid "Board"
 msgstr "บอร์ด"
 
-#: apps/mobile/components/thread/products-block.tsx
-#: apps/web/src/pages/shell/chat/products-block.tsx
-msgid "Book"
-msgstr "จอง"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Book"
 msgstr "หนังสือ"
+
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Book"
+msgstr "จอง"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -13592,12 +13592,12 @@ msgstr "โค้ด QR สำหรับเปิด {app}"
 msgid "Questions, approvals, takeover"
 msgstr "คำถาม, การอนุมัติ, การเข้าควบคุมแทน"
 
-#: apps/mobile/components/thread/failed-send-bubble.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Queued"
 msgstr "อยู่ในคิว"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-status.ts
+#: apps/mobile/components/thread/failed-send-bubble.tsx
 msgid "Queued"
 msgstr "อยู่ในคิว"
 
