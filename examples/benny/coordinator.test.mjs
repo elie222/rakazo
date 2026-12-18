@@ -172,7 +172,7 @@ test("a local rule runs its fixed fixture once per newly worded report", async (
     assert.deepEqual(results.sort(), ["busy", "verified"]);
     assert.equal(await reconcile(delivery), "duplicate");
     assert.equal(
-      await reconcile({ ...delivery, report: { ...unseen, text: unseen.text + "!" } }),
+      await reconcile({ ...delivery, report: { ...unseen, text: `${unseen.text}!` } }),
       "conflict",
     );
   }
@@ -230,18 +230,38 @@ test("a missing, ambiguous, or invalid rule holds without running a fixture", as
   }
 });
 
-test("a matching rule still requires an unchanged thread after the fixture runs", async (t) => {
+test("changing a pending report cannot bind another report's proof to it", async (t) => {
+  for (const useRules of [false, true]) {
+    const options = setup(t);
+    const pending = { ...report, text: "Unapproved report" };
+    const fixtures = useRules
+      ? [{ ...options.fixture, matches: (text) => text === report.text }]
+      : options.fixtures;
+    const result = reconcile({ ...options, fixtures, report: pending });
+    pending.text = report.text;
+    assert.equal(await result, "hold");
+    assert.deepEqual(options.calls, []);
+    assert.equal(await reconcile(options), "conflict");
+  }
+});
+
+test("an invalid matcher result cannot start a lazy job", async (t) => {
   const options = setup(t);
-  const state = await reconcile({
-    ...options,
-    fixtures: [{ ...options.fixture, matches: () => true }],
-    readThread: async () => {
-      const snapshot = thread();
-      if (options.calls.length) snapshot.replies.push({ text: "I will fix it" });
-      return snapshot;
+  const job = new Proxy(
+    {},
+    {
+      get: (_, key) => (key === "then" ? () => options.fixture.reproduce() : undefined),
     },
-  });
-  assert.equal(state, "hold");
+  );
+  const fixtures = [{ ...options.fixture, matches: () => job }];
+  assert.equal(await reconcile({ ...options, fixtures }), "hold");
+  assert.deepEqual(options.calls, []);
+});
+
+test("a failed exact lookup leaves the report eligible after a host correction", async (t) => {
+  const options = setup(t);
+  await assert.rejects(reconcile({ ...options, fixtures: undefined }), TypeError);
+  assert.equal(await reconcile(options), "verified");
   assert.deepEqual(options.calls, [[]]);
 });
 

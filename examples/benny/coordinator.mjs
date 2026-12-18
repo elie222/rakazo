@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { isPromise } from "node:util/types";
 
 const reproductionVerdicts = new Set(["[benny:bug]", "[benny:performance]"]);
 
@@ -59,10 +60,9 @@ function decision(report, snapshot) {
   return "hold";
 }
 
-function selectFixture(fixtures, text) {
-  if (!Array.isArray(fixtures)) return fixtures.get(digest(text));
+function matchRule(rules, text) {
   let fixture;
-  for (const rule of fixtures) {
+  for (const rule of rules) {
     if (
       typeof rule?.matches !== "function" ||
       typeof rule.reproduce !== "function" ||
@@ -71,7 +71,7 @@ function selectFixture(fixtures, text) {
       return;
     const matched = rule.matches(text);
     if (typeof matched !== "boolean") {
-      Promise.resolve(matched).catch(() => {});
+      if (isPromise(matched)) matched.catch(() => {});
       return;
     }
     if (!matched) continue;
@@ -83,13 +83,14 @@ function selectFixture(fixtures, text) {
 
 export async function reconcile({
   scope,
-  report,
+  report: incoming,
   journal,
   readThread,
   fixtures,
   signal,
   now = Date.now,
 }) {
+  const report = { ...incoming };
   if (
     !Array.isArray(scope) ||
     scope.length !== 3 ||
@@ -106,6 +107,8 @@ export async function reconcile({
   if (prior && prior.state !== "running") return "duplicate";
   if (prior && prior.expires > now()) return "busy";
 
+  const rules = Array.isArray(fixtures) ? fixtures : undefined;
+  const exact = rules ? undefined : fixtures.get(digest(report.text));
   const action = decision(report, await readThread(report.root));
   if (signal?.aborted) return "cancelled";
   const finish = journal.claim(id, binding, now());
@@ -114,7 +117,7 @@ export async function reconcile({
   if (action !== "reproduce") return commit(action);
 
   try {
-    const fixture = selectFixture(fixtures, report.text);
+    const fixture = rules ? matchRule(rules, report.text) : exact;
     if (!fixture || fixture.verdict !== report.body) return commit("hold");
     const proof = await fixture.reproduce();
     if (
