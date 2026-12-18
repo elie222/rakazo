@@ -3000,15 +3000,15 @@ msgstr "已被你的组织阻止"
 msgid "Board"
 msgstr "看板"
 
-#: apps/mobile/components/thread/products-block.tsx
-#: apps/web/src/pages/shell/chat/products-block.tsx
-msgid "Book"
-msgstr "预订"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Book"
 msgstr "书"
+
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Book"
+msgstr "预订"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -13598,12 +13598,12 @@ msgstr "用于打开 {app} 的二维码"
 msgid "Questions, approvals, takeover"
 msgstr "提问、审批和接管"
 
-#: apps/mobile/components/thread/failed-send-bubble.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Queued"
 msgstr "排队中"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-status.ts
+#: apps/mobile/components/thread/failed-send-bubble.tsx
 msgid "Queued"
 msgstr "排队中"
 

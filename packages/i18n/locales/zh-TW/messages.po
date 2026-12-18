@@ -3001,15 +3001,15 @@ msgstr "已被你的組織封鎖"
 msgid "Board"
 msgstr "看板"
 
-#: apps/mobile/components/thread/products-block.tsx
-#: apps/web/src/pages/shell/chat/products-block.tsx
-msgid "Book"
-msgstr "預訂"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Book"
 msgstr "書"
+
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Book"
+msgstr "預訂"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -13599,14 +13599,14 @@ msgstr "開啟 {app} 的 QR 碼"
 msgid "Questions, approvals, takeover"
 msgstr "提問、核准和接管"
 
-#: apps/mobile/components/thread/failed-send-bubble.tsx
-msgid "Queued"
-msgstr "已排入佇列"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Queued"
 msgstr "排隊中"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Queued"
+msgstr "已排入佇列"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Quit and stop bots"

@@ -3000,15 +3000,15 @@ msgstr "組織によりブロックされています"
 msgid "Board"
 msgstr "ボード"
 
-#: apps/mobile/components/thread/products-block.tsx
-#: apps/web/src/pages/shell/chat/products-block.tsx
-msgid "Book"
-msgstr "予約する"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Book"
 msgstr "本"
+
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Book"
+msgstr "予約する"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -13598,14 +13598,14 @@ msgstr "{app}を開くための QR コード"
 msgid "Questions, approvals, takeover"
 msgstr "質問、承認、操作の引き継ぎ"
 
-#: apps/mobile/components/thread/failed-send-bubble.tsx
-msgid "Queued"
-msgstr "送信待ち"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Queued"
 msgstr "待機中"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Queued"
+msgstr "送信待ち"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Quit and stop bots"

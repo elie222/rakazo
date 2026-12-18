@@ -3000,15 +3000,15 @@ msgstr "Von deiner Organisation blockiert"
 msgid "Board"
 msgstr "Board"
 
-#: apps/mobile/components/thread/products-block.tsx
-#: apps/web/src/pages/shell/chat/products-block.tsx
-msgid "Book"
-msgstr "Buchen"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Book"
 msgstr "Buch"
+
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Book"
+msgstr "Buchen"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -13598,12 +13598,12 @@ msgstr "QR-Code zum Öffnen von {app}"
 msgid "Questions, approvals, takeover"
 msgstr "Fragen, Freigaben, Übernahme"
 
-#: apps/mobile/components/thread/failed-send-bubble.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Queued"
 msgstr "In Warteschlange"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-status.ts
+#: apps/mobile/components/thread/failed-send-bubble.tsx
 msgid "Queued"
 msgstr "In Warteschlange"
 

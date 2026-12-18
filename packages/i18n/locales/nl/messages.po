@@ -3000,13 +3000,13 @@ msgstr "Geblokkeerd door je organisatie"
 msgid "Board"
 msgstr "Bord"
 
-#: apps/mobile/components/thread/products-block.tsx
-#: apps/web/src/pages/shell/chat/products-block.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Book"
 msgstr "Boek"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/avatar-messages.ts
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Book"
 msgstr "Boek"
 
@@ -13598,12 +13598,12 @@ msgstr "QR-code om {app} te openen"
 msgid "Questions, approvals, takeover"
 msgstr "Vragen, goedkeuringen, overname"
 
-#: apps/mobile/components/thread/failed-send-bubble.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Queued"
 msgstr "In de wachtrij"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-status.ts
+#: apps/mobile/components/thread/failed-send-bubble.tsx
 msgid "Queued"
 msgstr "In de wachtrij"
 
