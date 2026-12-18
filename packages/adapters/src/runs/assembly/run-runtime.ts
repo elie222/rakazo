@@ -37,6 +37,8 @@ import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js"
 import { browserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
+import { parseWorkspaceRootsFromEnv } from "../../dev-workspace/workspace-security.js";
+import { workspaceStateDir } from "../../dev-workspace/workspace-service.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
@@ -92,8 +94,6 @@ import type { SecretCleanupDeps } from "../../secrets/secret-cleanup.js";
 import { webOriginFromEnv } from "../../server/server-foundation.js";
 import { workspaceSaveLimits } from "../../storage/workspace-save-policy.js";
 import { taskCallbackRootKey } from "../../tasks/task-callbacks.js";
-import { parseWorkspaceRootsFromEnv } from "../../dev-workspace/workspace-security.js";
-import { workspaceStateDir } from "../../dev-workspace/workspace-service.js";
 import { createWebProvider } from "../../web/web-provider-factory.js";
 import { auditLogConfig, createAuditLogReconciler } from "../../webhooks/audit-forwarding.js";
 import { createRunExecutor } from "../executor/executor.js";

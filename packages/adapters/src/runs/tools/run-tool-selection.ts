@@ -17,11 +17,15 @@ import { READ_USAGE } from "../../billing/read-usage.tool-definition.js";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
 import { isKnownSandboxKind } from "../../computers/computer-providers.js";
 import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
-import { DEV_WORKSPACE_READ_ONLY_TOOL_NAMES } from "../../dev-workspace/dev-workspace.tool-definition.js";
 import {
   CONNECT_CREDENTIAL_PROXY,
   connectCredentialProxyTool,
 } from "../../credential-proxy/credential-proxy.tool-definition.js";
+import {
+  DEV_WORKSPACE_READ_ONLY_TOOL_NAMES,
+  devWorkspaceReadOnlyTools,
+  devWorkspaceWriteTools,
+} from "../../dev-workspace/dev-workspace.tool-definition.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
@@ -593,4 +597,35 @@ export function followUpsOffered(
     trigger !== "routine" &&
     FOLLOW_UP_TOOL_NAMES.every((name) => tools.some((tool) => tool.name === name))
   );
+}
+
+/** Strict built-in tool allowlist for isolated Hybrid development task runs (and read-only helpers). */
+export function selectDevTaskBuiltinTools(options: {
+  trigger: string;
+  historyRetrievalEnabled: boolean;
+  disabledBuiltinTools?: readonly string[] | null;
+}): ConnectorTool[] {
+  const isHelper = options.trigger === BACKGROUND_HELPER_TRIGGER;
+  const allowedBuiltins: ReadonlySet<string> = new Set([
+    "ask_user",
+    "skill_read",
+    "read_history",
+    "search_history",
+    ...(isHelper ? [] : ["run_subagent"]),
+  ]);
+  const baseBuiltins = selectBuiltinToolsForRun({
+    historyRetrievalEnabled: options.historyRetrievalEnabled,
+    historyMyChats: false,
+    graphicalToolsAllowed: false,
+    groupId: null,
+    semanticMemoryEnabled: false,
+    messagingChannelRun: false,
+    trigger: options.trigger,
+    disabledBuiltinTools: options.disabledBuiltinTools ?? undefined,
+  }).filter((tool) => allowedBuiltins.has(tool.name));
+  return [
+    ...baseBuiltins,
+    ...devWorkspaceReadOnlyTools,
+    ...(isHelper ? [] : devWorkspaceWriteTools),
+  ];
 }

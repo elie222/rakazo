@@ -4,7 +4,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -16,6 +15,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { DevCandidateFile, DevFeedbackSide } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import {
   assertNoCredentialsInText,
   assertPathInWriteScope,
@@ -44,7 +44,7 @@ function gitEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
   };
 }
 
-export async function execGit(
+async function execGit(
   repoOrWorktreePath: string,
   args: readonly string[],
   options: { timeoutMs?: number; extraEnv?: Record<string, string> } = {},
@@ -72,7 +72,7 @@ export async function resolveBaseCommit(repoPath: string, baseRef: string): Prom
   }
 }
 
-export function taskWorktreeDirectory(
+function taskWorktreeDirectory(
   stateDir: string,
   spaceId: string,
   taskId: string,
@@ -118,7 +118,7 @@ export async function removeTaskWorktree(repoPath: string, worktreePath: string)
     await execGit(repoPath, ["worktree", "remove", "--force", worktreePath]);
   } catch {
     rmSync(worktreePath, { recursive: true, force: true });
-    await execGit(repoPath, ["worktree", "prune"]).catch(() => undefined);
+    await bestEffort("prune git worktrees", execGit(repoPath, ["worktree", "prune"]));
   }
 }
 
@@ -283,7 +283,7 @@ export function applyWorkspaceFileEdit(input: {
   return { normalizedPath, action: "written" };
 }
 
-export function parseUnifiedPatchFiles(patchText: string): DevCandidateFile[] {
+function parseUnifiedPatchFiles(patchText: string): DevCandidateFile[] {
   if (!patchText.trim()) return [];
   const sections = patchText.split(/^diff --git /m).filter(Boolean);
   const files: DevCandidateFile[] = [];
@@ -398,14 +398,14 @@ export function cleanBaseTreeDigest(baseCommit: string): string {
   return createHash("sha256").update(`base:${baseCommit}\n`).digest("hex");
 }
 
-export interface ParsedDiffLine {
+interface ParsedDiffLine {
   side: DevFeedbackSide;
   oldLine: number | null;
   newLine: number | null;
   text: string;
 }
 
-export function parseFilePatchLines(filePatch: string): ParsedDiffLine[] {
+function parseFilePatchLines(filePatch: string): ParsedDiffLine[] {
   const lines = filePatch.split("\n");
   const result: ParsedDiffLine[] = [];
   let oldLine = 0;
@@ -473,9 +473,4 @@ export function verifyLineFeedbackAnchor(input: {
       `Selected text no longer matches candidate lines ${input.lineStart}-${input.lineEnd} in "${normalizedPath}".`,
     );
   }
-}
-
-export function hasUntrackedWorkspaceEntries(worktreePath: string): boolean {
-  if (!existsSync(worktreePath)) return false;
-  return readdirSync(worktreePath).length > 0;
 }

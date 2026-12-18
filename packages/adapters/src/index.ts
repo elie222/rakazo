@@ -96,6 +96,8 @@ export * from "./credential-providers/external-credentials.js";
 export * from "./credential-providers/external-login-use.js";
 export * from "./credential-providers/external-login-value.js";
 export * from "./credential-providers/provider-logins-sync.js";
+export * from "./dev-workspace/workspace-security.js";
+export * from "./dev-workspace/workspace-service.js";
 export {
   claimDeviceWork,
   deviceWorkScope,
@@ -103,8 +105,6 @@ export {
 } from "./devices/execution/device-invocations.js";
 export * from "./devices/registry/paired-phones.js";
 export * from "./devices/transport/browser-egress-relay.js";
-export * from "./dev-workspace/workspace-security.js";
-export * from "./dev-workspace/workspace-service.js";
 export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";

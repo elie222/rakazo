@@ -29,7 +29,10 @@ export const threadTarget = z
     devTaskId: Id.optional(),
   })
   .superRefine((input, ctx) => {
-    const targetCount = Number(Boolean(input.botId)) + Number(Boolean(input.groupId)) + Number(Boolean(input.devTaskId));
+    const targetCount =
+      Number(Boolean(input.botId)) +
+      Number(Boolean(input.groupId)) +
+      Number(Boolean(input.devTaskId));
     if (targetCount !== 1) {
       ctx.addIssue({
         code: "custom",

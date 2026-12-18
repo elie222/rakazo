@@ -27,7 +27,7 @@ function sanitizedCheckEnv(tempHome: string): NodeJS.ProcessEnv {
   };
 }
 
-export interface CheckRunResult {
+interface CheckRunResult {
   status: "passed" | "failed" | "interrupted";
   exitCode: number | null;
   output: string;
@@ -87,7 +87,7 @@ export async function runNamedProjectCheck(input: {
           const killedOrAborted = Boolean(
             error.killed || error.code === "ABORT_ERR" || input.signal?.aborted,
           );
-          const errorStatus = (error as unknown as { status?: unknown }).status;
+          const errorStatus = "status" in error ? error.status : undefined;
           const numericExit =
             typeof error.code === "number"
               ? error.code

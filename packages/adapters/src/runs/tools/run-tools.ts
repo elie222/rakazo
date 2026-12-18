@@ -331,10 +331,7 @@ async function dispatchTool(
     );
   }
   if (ctx.source.devTask && !ctx.tools.offered.some((tool) => tool.name === name)) {
-    if (
-      ctx.run.trigger === BACKGROUND_HELPER_TRIGGER &&
-      DEV_WORKSPACE_WRITE_TOOL_NAMES.has(name)
-    ) {
+    if (ctx.run.trigger === BACKGROUND_HELPER_TRIGGER && DEV_WORKSPACE_WRITE_TOOL_NAMES.has(name)) {
       return refuse(refusal("dev_task_helper_readonly", DEV_TASK_HELPER_WRITE_DISABLED_REASON));
     }
     if (

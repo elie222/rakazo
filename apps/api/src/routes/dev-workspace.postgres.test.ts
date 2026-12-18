@@ -860,6 +860,57 @@ describePostgres(
         "src/untracked-drift.mjs",
       );
 
+      // 10b. Interrupted write reconciliation and reset_to_base generation bump!
+      await runAsSystem("simulate interrupted in-flight write", () =>
+        system.devTask.update({
+          where: { id: taskA.id },
+          data: {
+            activeOperationKey: "interrupted-op-1",
+            status: "interrupted",
+            interruptionReason: "Worker restarted mid-edit",
+          },
+        }),
+      );
+      const interruptedState = await ownerClient.devWorkspace.workspace.reconcile({
+        taskId: taskA.id,
+      });
+      expect(interruptedState.interrupted).toBe(true);
+      expect(interruptedState.interruptionReason).toBe("Worker restarted mid-edit");
+      // Writes remain refused while interrupted!
+      await expect(
+        ownerClient.devWorkspace.workspace.applyEdit({
+          taskId: taskA.id,
+          planVersion: 2,
+          workspaceGeneration: 1,
+          operationKey: "edit-while-interrupted",
+          path: "src/formatter.mjs",
+          content: "// blocked\n",
+        }),
+      ).rejects.toThrow(/interrupted/i);
+
+      // Reset to base increments workspaceGeneration, clears interruption, and invalidates prior plan grants!
+      const resetTask = await ownerClient.devWorkspace.workspace.recover({
+        taskId: taskA.id,
+        action: "reset_to_base",
+        operationKey: "recover-reset-gen2",
+      });
+      expect(resetTask.workspaceGeneration).toBe(2);
+      expect(resetTask.reconciliation.interrupted).toBe(false);
+      expect(resetTask.reconciliation.driftDetected).toBe(false);
+      expect(resetTask.approvedPlanVersion).toBeNull();
+      expect(resetTask.grants.every((grant) => grant.status !== "granted")).toBe(true);
+      // Old generation=1 write is rejected!
+      await expect(
+        ownerClient.devWorkspace.workspace.applyEdit({
+          taskId: taskA.id,
+          planVersion: 2,
+          workspaceGeneration: 1,
+          operationKey: "edit-stale-gen",
+          path: "src/formatter.mjs",
+          content: "// stale gen\n",
+        }),
+      ).rejects.toThrow(/generation/i);
+
       // 11. Negative access controls: teammate in same Space CANNOT read/send/approve/export owner's task!
       await expect(teammateClient.devWorkspace.tasks.get({ taskId: taskA.id })).rejects.toThrow();
       await expect(teammateClient.threads.get({ devTaskId: taskA.id })).rejects.toThrow();
@@ -870,6 +921,21 @@ describePostgres(
         teammateClient.devWorkspace.candidates.exportPatch({ taskId: taskA.id }),
       ).rejects.toThrow();
       expect(await teammateClient.devWorkspace.tasks.list({ projectId: project.id })).toEqual([]);
+
+      // Bot access revocation (archiving the bot) blocks task access immediately!
+      await runAsSystem("archive bot to revoke task access", () =>
+        system.bot.update({
+          where: { id: bot.id },
+          data: { archivedAt: new Date() },
+        }),
+      );
+      await expect(ownerClient.devWorkspace.tasks.get({ taskId: taskA.id })).rejects.toThrow();
+      await runAsSystem("restore bot for space policy check", () =>
+        system.bot.update({
+          where: { id: bot.id },
+          data: { archivedAt: null },
+        }),
+      );
 
       // Space policy disable blocks access immediately!
       await runAsSystem("disable dev workspaces in space policy", () =>

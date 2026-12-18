@@ -75,8 +75,8 @@ describe("threads.send screen sources", () => {
     expect(
       threadSendInput.safeParse({ devTaskId: "task-1", botId: "bot-1", text: "Ambiguous" }).success,
     ).toBe(false);
-    expect(
-      threadSendInput.safeParse({ devTaskId: "task-1", pointSources: [source] }).success,
-    ).toBe(false);
+    expect(threadSendInput.safeParse({ devTaskId: "task-1", pointSources: [source] }).success).toBe(
+      false,
+    );
   });
 });

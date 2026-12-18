@@ -483,7 +483,8 @@ export async function loadRunRecords(
     devTask: devTaskRecord,
     // A private bot's shared computer is off for every chat; development tasks never mount the shared computer.
     computerOff:
-      Boolean(devTaskRecord) || (!memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot))),
+      Boolean(devTaskRecord) ||
+      (!memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot))),
     historyReach,
     ownerComputerRoutine,
     routineInstructions,
@@ -580,7 +581,7 @@ export async function connectRun(
     : null;
   // The outside memory connection has no per-reply-thread or per-dev-task boundary.
   const semanticMemory: SemanticMemoryProvider | null =
-    privateMemberUserId || parts.records.isolatedHistory || Boolean(parts.records.devTask)
+    privateMemberUserId || parts.records.isolatedHistory || parts.records.devTask
       ? null
       : (configuredMemory?.provider ?? null);
 

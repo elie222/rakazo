@@ -2,7 +2,7 @@ import * as z from "zod";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { Id } from "../ids.js";
 
-export const DEV_TASK_STATUSES = [
+const DEV_TASK_STATUSES = [
   "planning",
   "ready",
   "running",
@@ -14,37 +14,27 @@ export const DEV_TASK_STATUSES = [
   "archived",
 ] as const;
 export const DevTaskStatusSchema = z.enum(DEV_TASK_STATUSES);
-export type DevTaskStatus = z.infer<typeof DevTaskStatusSchema>;
 
-export const DEV_EXECUTOR_KINDS = ["native"] as const;
+const DEV_EXECUTOR_KINDS = ["native"] as const;
 export const DevExecutorKindSchema = z.enum(DEV_EXECUTOR_KINDS);
-export type DevExecutorKind = z.infer<typeof DevExecutorKindSchema>;
 
-export const DEV_PLAN_STATUSES = ["draft", "approved", "superseded", "invalidated"] as const;
+const DEV_PLAN_STATUSES = ["draft", "approved", "superseded", "invalidated"] as const;
 export const DevPlanStatusSchema = z.enum(DEV_PLAN_STATUSES);
-export type DevPlanStatus = z.infer<typeof DevPlanStatusSchema>;
 
-export const DEV_GRANT_STATUSES = ["granted", "consumed", "invalidated"] as const;
+const DEV_GRANT_STATUSES = ["granted", "consumed", "invalidated"] as const;
 export const DevGrantStatusSchema = z.enum(DEV_GRANT_STATUSES);
-export type DevGrantStatus = z.infer<typeof DevGrantStatusSchema>;
 
-export const DEV_CHECK_STATUSES = ["queued", "running", "passed", "failed", "interrupted"] as const;
+const DEV_CHECK_STATUSES = ["queued", "running", "passed", "failed", "interrupted"] as const;
 export const DevCheckStatusSchema = z.enum(DEV_CHECK_STATUSES);
-export type DevCheckStatus = z.infer<typeof DevCheckStatusSchema>;
 
-export const DEV_FEEDBACK_SIDES = ["add", "del", "context"] as const;
+const DEV_FEEDBACK_SIDES = ["add", "del", "context"] as const;
 export const DevFeedbackSideSchema = z.enum(DEV_FEEDBACK_SIDES);
 export type DevFeedbackSide = z.infer<typeof DevFeedbackSideSchema>;
 
-export const DEV_FEEDBACK_STATUSES = ["open", "addressed", "stale"] as const;
+const DEV_FEEDBACK_STATUSES = ["open", "addressed", "stale"] as const;
 export const DevFeedbackStatusSchema = z.enum(DEV_FEEDBACK_STATUSES);
-export type DevFeedbackStatus = z.infer<typeof DevFeedbackStatusSchema>;
 
-export const DEV_RECOVERY_ACTIONS = [
-  "capture_drift",
-  "reset_to_base",
-  "clear_interruption",
-] as const;
+const DEV_RECOVERY_ACTIONS = ["capture_drift", "reset_to_base", "clear_interruption"] as const;
 export const DevRecoveryActionSchema = z.enum(DEV_RECOVERY_ACTIONS);
 export type DevRecoveryAction = z.infer<typeof DevRecoveryActionSchema>;
 
@@ -80,7 +70,7 @@ export const PinnedTaskSkillSchema = z.object({
 });
 export type PinnedTaskSkill = z.infer<typeof PinnedTaskSkillSchema>;
 
-export const AuthorizedRepositorySchema = z.object({
+const AuthorizedRepositorySchema = z.object({
   repositoryKey: z.string().min(1).max(200),
   displayName: z.string().min(1).max(160),
   defaultBaseRef: z.string().min(1).max(160),
@@ -208,7 +198,7 @@ export const DevTaskCheckSchema = z.object({
 });
 export type DevTaskCheck = z.infer<typeof DevTaskCheckSchema>;
 
-export const DevTaskBotSummarySchema = z.object({
+const DevTaskBotSummarySchema = z.object({
   id: Id,
   name: z.string(),
   color: z.string(),
@@ -216,7 +206,6 @@ export const DevTaskBotSummarySchema = z.object({
   modelProvider: z.string().nullable(),
   modelId: z.string().nullable(),
 });
-export type DevTaskBotSummary = z.infer<typeof DevTaskBotSummarySchema>;
 
 export const DevTaskSummarySchema = z.object({
   id: Id,
