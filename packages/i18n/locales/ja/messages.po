@@ -223,11 +223,6 @@ msgstr "{0}（{1}を超えています）"
 msgid "{0} / {1} claimed"
 msgstr "{0} / {1} 件受け取り済み"
 
-#. placeholder {0}: block.name
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "{0} connection"
-msgstr "{0}の接続"
-
 #. placeholder {0}: draft.source
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -626,6 +621,10 @@ msgstr "ボットのコンピューター時間 月{hours}時間"
 msgid "{hours} bot computer hours/month at Standard size · Up to {size}"
 msgstr "標準サイズでボットのコンピューター時間 月{hours}時間 · 最大{size}"
 
+#: packages/i18n/src/computer-usage.ts
+msgid "{hours} hours"
+msgstr "{hours}時間"
+
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 msgid "{inviterName} invited you"
@@ -731,6 +730,8 @@ msgid "{name} asked: {text}"
 msgstr "{name}からの質問: {text}"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/cards/McpApprovalCard.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "{name} connection"
 msgstr "{name}の接続"
 
@@ -1231,6 +1232,7 @@ msgstr "1か月分の無料期間を獲得"
 
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "1 hour"
 msgstr "1時間"
 
@@ -1933,6 +1935,7 @@ msgstr "すべて"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/artifacts.tsx
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/integrations/agent-access.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
@@ -1971,6 +1974,7 @@ msgstr "すべての公開サイト"
 msgid "All set"
 msgstr "準備完了"
 
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "All spaces"
@@ -2401,6 +2405,7 @@ msgstr "APIキー"
 msgid "API key for {provider}"
 msgstr "{provider}のAPIキー"
 
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "API key header"
 msgstr "APIキーのヘッダー"
@@ -2489,11 +2494,9 @@ msgid "Approvals"
 msgstr "承認"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
-#: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
-#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Approve"
 msgstr "承認"
 
@@ -2509,11 +2512,6 @@ msgstr "今回のみ承認"
 #: apps/web/src/lib/calls/call-session.ts
 msgid "Approve or deny it on screen."
 msgstr "画面で承認または拒否してください。"
-
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Approve this server to let your agent use its tools."
-msgstr "このサーバーを承認すると、エージェントがそのツールを使用できるようになります。"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
@@ -2714,6 +2712,7 @@ msgid "Attended by {names} and possibly others"
 msgstr "参加者: {names} ほか"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Authentication"
 msgstr "認証"
@@ -2737,15 +2736,6 @@ msgstr "認証パラメーター（任意）"
 msgid "Authorization server"
 msgstr "認証サーバー"
 
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Authorize"
-msgstr "承認"
-
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Authorize this server so agents can use its tools. A popup opens."
-msgstr "このサーバーを承認すると、エージェントがそのツールを使えるようになります。ポップアップが開きます。"
-
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "Auto"
@@ -2765,6 +2755,10 @@ msgstr "カレンダーの会議に自動参加"
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "Automated senders"
 msgstr "自動送信者"
+
+#: packages/i18n/src/computer-usage.ts
+msgid "Automatic sleep"
+msgstr "自動スリープ"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -2938,6 +2932,7 @@ msgstr "Bearer"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Bearer token"
@@ -3138,8 +3133,10 @@ msgstr "両方"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/integrations/agent-access.tsx
 #: apps/web/src/components/vault/VaultItemAccess.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
@@ -4128,7 +4125,6 @@ msgstr "{0}をクリックしますか？"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
 msgid "Client ID"
 msgstr "クライアントID"
 
@@ -4140,7 +4136,6 @@ msgstr "クライアントシークレット"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
 msgid "Client secret (optional)"
 msgstr "クライアントシークレット（任意）"
 
@@ -4516,6 +4511,7 @@ msgstr "削除の確認"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -4635,14 +4631,6 @@ msgstr "もう一度接続してください"
 msgid "Connect it to {app}"
 msgstr "{app}に接続してください"
 
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Connect MCP server “{name}”"
-msgstr "MCPサーバー「{name}」を接続"
-
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-msgid "Connect MCP server {name}"
-msgstr "MCPサーバー{name}を接続"
-
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Connect my own"
 msgstr "自分のキーを接続"
@@ -4682,6 +4670,7 @@ msgstr "接続済み"
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/bots/bot-template-adds.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
@@ -4704,10 +4693,6 @@ msgstr "{0}を接続しました"
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Connected from {0}"
 msgstr "接続元: {0}"
-
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-msgid "Connected."
-msgstr "接続しました。"
 
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -5118,6 +5103,11 @@ msgstr "招待をキャンセルできませんでした"
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Could not change"
 msgstr "変更できませんでした"
+
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/web/src/components/computers/ComputerAwake.tsx
+msgid "Could not change automatic sleep"
+msgstr "自動スリープを変更できませんでした"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
@@ -5632,6 +5622,10 @@ msgstr "請求情報を読み込めませんでした"
 msgid "Could not load bot"
 msgstr "ボットを読み込めませんでした"
 
+#: apps/web/src/pages/plugins/manage-view.tsx
+msgid "Could not load bot access"
+msgstr "ボットのアクセス権を読み込めませんでした"
+
 #: apps/mobile/app/index.tsx
 #: apps/mobile/lib/api/api-server.ts
 #: apps/mobile/lib/inbox/use-inbox.ts
@@ -5710,7 +5704,6 @@ msgstr "インストール済みのスキルパックを読み込めませんで
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
-#: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not load integrations"
 msgstr "連携を読み込めませんでした"
@@ -6615,7 +6608,7 @@ msgstr "許可するドメインを更新できませんでした"
 msgid "Could not update billing"
 msgstr "請求情報を更新できませんでした"
 
-#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+#: apps/web/src/pages/integrations/use-mcp-access.ts
 msgid "Could not update bot access"
 msgstr "ボットのアクセスを更新できませんでした"
 
@@ -9978,6 +9971,10 @@ msgstr "かんばん"
 msgid "Keep"
 msgstr "そのまま"
 
+#: packages/i18n/src/computer-usage.ts
+msgid "Keep computer awake"
+msgstr "コンピューターをスリープさせない"
+
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Keep inline"
 msgstr "テキストのまま"
@@ -10629,7 +10626,6 @@ msgstr "アクセスを管理"
 msgid "Manage billing"
 msgstr "請求を管理"
 
-#: apps/web/src/pages/plugins/add-menu.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Manage MCP servers"
 msgstr "MCPサーバーを管理"
@@ -10756,7 +10752,6 @@ msgstr "MCP OAuthクライアント"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
 msgid "MCP server"
 msgstr "MCPサーバー"
 
@@ -11706,6 +11701,7 @@ msgstr "音声が録音されていません。"
 msgid "No auth"
 msgstr "認証なし"
 
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "No authentication"
 msgstr "認証なし"
@@ -11720,6 +11716,7 @@ msgstr "ボットのメールボックスはまだありません"
 msgid "No bots"
 msgstr "ボットなし"
 
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/components/integrations/agent-access.tsx
 msgid "No bots"
 msgstr "ボットなし"
@@ -12126,6 +12123,7 @@ msgstr "後で"
 msgid "Not on an HTTPS site"
 msgstr "HTTPSサイトではありません"
 
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Not reviewed by Rakazo. Only add it if you trust this address."
 msgstr "Rakazoによる審査は行われていません。このアドレスを信頼できる場合にのみ追加してください。"
@@ -12253,7 +12251,7 @@ msgid "Number"
 msgstr "番号"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "OAuth"
 msgstr "OAuth"
 
@@ -12264,10 +12262,6 @@ msgstr "OAuth認証がキャンセルされました。"
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 msgid "OAuth client"
 msgstr "OAuthクライアント"
-
-#: apps/web/src/pages/plugins/source-form.tsx
-msgid "OAuth client (optional)"
-msgstr "OAuthクライアント（任意）"
 
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -15033,6 +15027,7 @@ msgstr "アクセスを保存"
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Save and sign in"
 msgstr "保存してログイン"
@@ -16147,10 +16142,6 @@ msgstr "{0}にログイン"
 msgid "Sign in to {0} again"
 msgstr "{0}に再ログイン"
 
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-msgid "Sign in to let this bot use the server’s tools."
-msgstr "サインインすると、このボットがサーバーのツールを使えるようになります。"
-
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in to Rakazo"
@@ -16504,6 +16495,9 @@ msgstr "スペースのメンバー"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/components/integrations/add-custom-integration.tsx
+#: apps/mobile/components/settings/space-availability.tsx
+#: apps/web/src/components/integrations/space-availability.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Spaces"
 msgstr "スペース"
@@ -18359,6 +18353,10 @@ msgstr "サポートされていないファイル形式です: {0}"
 msgid "until {end}"
 msgstr "{end}まで"
 
+#: packages/i18n/src/computer-usage.ts
+msgid "Until {time}"
+msgstr "{time}まで"
+
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/components/views/board-view.tsx
 #: apps/web/src/components/views/calendar-view.tsx
@@ -18734,6 +18732,10 @@ msgstr "ユーザー名"
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Username field label"
 msgstr "ユーザー名欄のラベル"
+
+#: packages/i18n/src/computer-usage.ts
+msgid "Uses computer hours while idle."
+msgstr "アイドル中もコンピューター時間を消費します。"
 
 #: packages/i18n/src/import-need.ts
 msgid "Uses files that are not imported"

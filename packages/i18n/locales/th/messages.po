@@ -217,11 +217,6 @@ msgstr "{0} (เกิน {1})"
 msgid "{0} / {1} claimed"
 msgstr "รับแล้ว {0} / {1}"
 
-#. placeholder {0}: block.name
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "{0} connection"
-msgstr "การเชื่อมต่อ {0}"
-
 #. placeholder {0}: draft.source
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -620,6 +615,10 @@ msgstr "คอมพิวเตอร์ของบอท {hours} ชั่ว
 msgid "{hours} bot computer hours/month at Standard size · Up to {size}"
 msgstr "คอมพิวเตอร์ของบอท {hours} ชั่วโมง/เดือน ที่ขนาดมาตรฐาน · สูงสุด {size}"
 
+#: packages/i18n/src/computer-usage.ts
+msgid "{hours} hours"
+msgstr "{hours} ชั่วโมง"
+
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 msgid "{inviterName} invited you"
@@ -725,6 +724,8 @@ msgid "{name} asked: {text}"
 msgstr "{name} ถาม: {text}"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/cards/McpApprovalCard.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "{name} connection"
 msgstr "การเชื่อมต่อ {name}"
 
@@ -1225,6 +1226,7 @@ msgstr "ได้รับ 1 เดือนฟรี"
 
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "1 hour"
 msgstr "1 ชั่วโมง"
 
@@ -1927,6 +1929,7 @@ msgstr "ทั้งหมด"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/artifacts.tsx
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/integrations/agent-access.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
@@ -1965,6 +1968,7 @@ msgstr "ไซต์สาธารณะทั้งหมด"
 msgid "All set"
 msgstr "เรียบร้อยแล้ว"
 
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "All spaces"
@@ -2395,6 +2399,7 @@ msgstr "API key"
 msgid "API key for {provider}"
 msgstr "API key สำหรับ {provider}"
 
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "API key header"
 msgstr "header ของ API key"
@@ -2483,11 +2488,9 @@ msgid "Approvals"
 msgstr "การอนุมัติ"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
-#: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
-#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Approve"
 msgstr "อนุมัติ"
 
@@ -2503,11 +2506,6 @@ msgstr "อนุมัติครั้งเดียว"
 #: apps/web/src/lib/calls/call-session.ts
 msgid "Approve or deny it on screen."
 msgstr "อนุมัติหรือปฏิเสธบนหน้าจอ"
-
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Approve this server to let your agent use its tools."
-msgstr "อนุมัติเซิร์ฟเวอร์นี้เพื่อให้เอเจนต์ของคุณใช้เครื่องมือของเซิร์ฟเวอร์ได้"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
@@ -2708,6 +2706,7 @@ msgid "Attended by {names} and possibly others"
 msgstr "ผู้เข้าร่วม: {names} และอาจมีคนอื่นอีก"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Authentication"
 msgstr "การตรวจสอบสิทธิ์"
@@ -2731,15 +2730,6 @@ msgstr "พารามิเตอร์การให้สิทธิ์ (�
 msgid "Authorization server"
 msgstr "เซิร์ฟเวอร์การให้สิทธิ์"
 
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Authorize"
-msgstr "ให้สิทธิ์"
-
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Authorize this server so agents can use its tools. A popup opens."
-msgstr "ให้สิทธิ์เซิร์ฟเวอร์นี้เพื่อให้เอเจนต์ใช้เครื่องมือของเซิร์ฟเวอร์ได้ ป๊อปอัปจะเปิดขึ้น"
-
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "Auto"
@@ -2759,6 +2749,10 @@ msgstr "เข้าร่วมการประชุมในปฏิทิ
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "Automated senders"
 msgstr "ผู้ส่งอัตโนมัติ"
+
+#: packages/i18n/src/computer-usage.ts
+msgid "Automatic sleep"
+msgstr "สลีปอัตโนมัติ"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -2932,6 +2926,7 @@ msgstr "Bearer"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Bearer token"
@@ -3132,8 +3127,10 @@ msgstr "ทั้งสอง"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/integrations/agent-access.tsx
 #: apps/web/src/components/vault/VaultItemAccess.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
@@ -4122,7 +4119,6 @@ msgstr "คลิก {0} ไหม?"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
 msgid "Client ID"
 msgstr "Client ID"
 
@@ -4134,7 +4130,6 @@ msgstr "Client secret"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
 msgid "Client secret (optional)"
 msgstr "Client secret (ไม่บังคับ)"
 
@@ -4510,6 +4505,7 @@ msgstr "ยืนยันการนำออก"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -4629,14 +4625,6 @@ msgstr "เชื่อมต่ออีกครั้ง"
 msgid "Connect it to {app}"
 msgstr "เชื่อมต่อกับ {app}"
 
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Connect MCP server “{name}”"
-msgstr "เชื่อมต่อเซิร์ฟเวอร์ MCP “{name}”"
-
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-msgid "Connect MCP server {name}"
-msgstr "เชื่อมต่อเซิร์ฟเวอร์ MCP {name}"
-
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Connect my own"
 msgstr "เชื่อมต่อของฉันเอง"
@@ -4676,6 +4664,7 @@ msgstr "เชื่อมต่อแล้ว"
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/bots/bot-template-adds.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
@@ -4698,10 +4687,6 @@ msgstr "เชื่อมต่อ {0} แล้ว"
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Connected from {0}"
 msgstr "เชื่อมต่อจาก {0}"
-
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-msgid "Connected."
-msgstr "เชื่อมต่อแล้ว"
 
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -5112,6 +5097,11 @@ msgstr "ยกเลิกคำเชิญไม่สำเร็จ"
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Could not change"
 msgstr "เปลี่ยนไม่สำเร็จ"
+
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/web/src/components/computers/ComputerAwake.tsx
+msgid "Could not change automatic sleep"
+msgstr "เปลี่ยนสลีปอัตโนมัติไม่สำเร็จ"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
@@ -5626,6 +5616,10 @@ msgstr "โหลดข้อมูลการเรียกเก็บเง
 msgid "Could not load bot"
 msgstr "โหลดบอทไม่สำเร็จ"
 
+#: apps/web/src/pages/plugins/manage-view.tsx
+msgid "Could not load bot access"
+msgstr "โหลดสิทธิ์การเข้าถึงของบอทไม่สำเร็จ"
+
 #: apps/mobile/app/index.tsx
 #: apps/mobile/lib/api/api-server.ts
 #: apps/mobile/lib/inbox/use-inbox.ts
@@ -5704,7 +5698,6 @@ msgstr "โหลดแพ็กสกิลที่ติดตั้งไว
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
-#: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not load integrations"
 msgstr "โหลดการผสานรวมไม่สำเร็จ"
@@ -6609,7 +6602,7 @@ msgstr "อัปเดตโดเมนที่อนุญาตไม่ส
 msgid "Could not update billing"
 msgstr "อัปเดตการเรียกเก็บเงินไม่สำเร็จ"
 
-#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+#: apps/web/src/pages/integrations/use-mcp-access.ts
 msgid "Could not update bot access"
 msgstr "อัปเดตการเข้าถึงของบอทไม่สำเร็จ"
 
@@ -9972,6 +9965,10 @@ msgstr "Kanban"
 msgid "Keep"
 msgstr "คงเดิม"
 
+#: packages/i18n/src/computer-usage.ts
+msgid "Keep computer awake"
+msgstr "ให้คอมพิวเตอร์ตื่นอยู่"
+
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Keep inline"
 msgstr "คงเป็นข้อความ"
@@ -10623,7 +10620,6 @@ msgstr "จัดการสิทธิ์การเข้าถึง"
 msgid "Manage billing"
 msgstr "จัดการการเรียกเก็บเงิน"
 
-#: apps/web/src/pages/plugins/add-menu.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Manage MCP servers"
 msgstr "จัดการเซิร์ฟเวอร์ MCP"
@@ -10750,7 +10746,6 @@ msgstr "ไคลเอนต์ OAuth ของ MCP"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
 msgid "MCP server"
 msgstr "เซิร์ฟเวอร์ MCP"
 
@@ -11700,6 +11695,7 @@ msgstr "ไม่มีเสียงที่บันทึกไว้"
 msgid "No auth"
 msgstr "ไม่มีการยืนยันตัวตน"
 
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "No authentication"
 msgstr "ไม่มีการยืนยันตัวตน"
@@ -11714,6 +11710,7 @@ msgstr "ยังไม่มีกล่องจดหมายของบอ
 msgid "No bots"
 msgstr "ไม่มีบอท"
 
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/components/integrations/agent-access.tsx
 msgid "No bots"
 msgstr "ไม่มีบอท"
@@ -12120,6 +12117,7 @@ msgstr "ไม่ใช่ตอนนี้"
 msgid "Not on an HTTPS site"
 msgstr "ไม่ใช่ไซต์ HTTPS"
 
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Not reviewed by Rakazo. Only add it if you trust this address."
 msgstr "Rakazo ยังไม่ได้ตรวจสอบ เพิ่มเฉพาะเมื่อคุณเชื่อถือที่อยู่นี้"
@@ -12247,7 +12245,7 @@ msgid "Number"
 msgstr "หมายเลข"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "OAuth"
 msgstr "OAuth"
 
@@ -12258,10 +12256,6 @@ msgstr "การอนุญาต OAuth ถูกยกเลิก"
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 msgid "OAuth client"
 msgstr "OAuth client"
-
-#: apps/web/src/pages/plugins/source-form.tsx
-msgid "OAuth client (optional)"
-msgstr "ไคลเอนต์ OAuth (ไม่บังคับ)"
 
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -15027,6 +15021,7 @@ msgstr "บันทึกสิทธิ์การเข้าถึง"
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Save and sign in"
 msgstr "บันทึกและเข้าสู่ระบบ"
@@ -16141,10 +16136,6 @@ msgstr "เข้าสู่ระบบ {0}"
 msgid "Sign in to {0} again"
 msgstr "เข้าสู่ระบบ {0} อีกครั้ง"
 
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-msgid "Sign in to let this bot use the server’s tools."
-msgstr "ลงชื่อเข้าใช้เพื่อให้บอทนี้ใช้เครื่องมือของเซิร์ฟเวอร์ได้"
-
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in to Rakazo"
@@ -16498,6 +16489,9 @@ msgstr "สมาชิกสเปซ"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/components/integrations/add-custom-integration.tsx
+#: apps/mobile/components/settings/space-availability.tsx
+#: apps/web/src/components/integrations/space-availability.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Spaces"
 msgstr "สเปซ"
@@ -18353,6 +18347,10 @@ msgstr "ประเภทไฟล์ที่ไม่รองรับ: {0}"
 msgid "until {end}"
 msgstr "จนถึง {end}"
 
+#: packages/i18n/src/computer-usage.ts
+msgid "Until {time}"
+msgstr "จนถึง {time}"
+
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/components/views/board-view.tsx
 #: apps/web/src/components/views/calendar-view.tsx
@@ -18728,6 +18726,10 @@ msgstr "ชื่อผู้ใช้"
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Username field label"
 msgstr "ป้ายช่องชื่อผู้ใช้"
+
+#: packages/i18n/src/computer-usage.ts
+msgid "Uses computer hours while idle."
+msgstr "ใช้ชั่วโมงคอมพิวเตอร์ขณะไม่ได้ใช้งาน"
 
 #: packages/i18n/src/import-need.ts
 msgid "Uses files that are not imported"
