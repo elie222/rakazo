@@ -22,10 +22,18 @@ vi.mock("@rakazo/ui-web", () => ({
   Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
   toast: { error: toastError },
 }));
-vi.mock("@rakazo/chat-ui/web", () => ({
-  ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
-}));
+vi.mock("@rakazo/chat-ui/web", async () => {
+  const { createContext, useContext } = await import("react");
+  const RemoteImagesContext = createContext(false);
+  return {
+    RemoteImagesContext,
+    ChatMarkdown: ({ children }: { children: ReactNode }) => (
+      <p data-remote-images={String(useContext(RemoteImagesContext))}>{children}</p>
+    ),
+  };
+});
 
+import { RemoteImagesContext } from "@rakazo/chat-ui/web";
 import { SideChatPanel } from "./side-chat-panel";
 import { seedSideChat } from "./side-chat-seed";
 
@@ -87,6 +95,22 @@ it("asks a /btw question from the composer, then sends earlier turns with a foll
     turns: [{ question: "What is an SLA?", answer: "Service level agreement." }],
   });
   expect(container.textContent).toContain("Usually yearly.");
+});
+
+it("does not load remote images in answers, even when the user allows them", async () => {
+  sideQuestion.mockResolvedValueOnce({ answer: "![chart](https://images.example/chart.png)" });
+  seedSideChat(bot.id, "Show a chart");
+  await act(async () =>
+    root.render(
+      <RemoteImagesContext.Provider value={true}>
+        <SideChatPanel rpc={rpc} bot={bot} onClose={() => {}} />
+      </RemoteImagesContext.Provider>,
+    ),
+  );
+  await act(flush);
+  expect(container.querySelector("[data-remote-images]")?.getAttribute("data-remote-images")).toBe(
+    "false",
+  );
 });
 
 it("puts a failed question back in the field", async () => {

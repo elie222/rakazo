@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/web";
+import { ChatMarkdown, RemoteImagesContext } from "@rakazo/chat-ui/web";
 import type { Bot, SideChatTurn } from "@rakazo/contracts";
 import { SIDE_CHAT_MAX_TURNS, SIDE_QUESTION_MAX_LENGTH } from "@rakazo/contracts";
 import { Button, Spinner, Textarea, toast } from "@rakazo/ui-web";
@@ -85,7 +85,11 @@ export function SideChatPanel({
               <Spinner className="text-muted-foreground" aria-label={t`Answering`} />
             ) : (
               <div className="text-body">
-                <ChatMarkdown>{turn.answer}</ChatMarkdown>
+                {/* Side turns are private. An image URL in an answer could carry them to
+                    another host, so remote images wait for a tap here. */}
+                <RemoteImagesContext.Provider value={false}>
+                  <ChatMarkdown>{turn.answer}</ChatMarkdown>
+                </RemoteImagesContext.Provider>
               </div>
             )}
           </li>
