@@ -308,3 +308,38 @@ test("pending delivery is checked again without waiting for another notification
   assert.deepEqual(results, [["verified", digest([options.scope, report.root])]]);
   assert.equal(scans, 2);
 });
+
+test("only completed pending waits increase the retry delay", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const stop = new AbortController(),
+    scans = [];
+  let wake;
+  const running = observe({
+    signal: stop.signal,
+    subscribe: async (notify) => {
+      wake = notify;
+      return async () => {};
+    },
+    discover: async () => {
+      scans.push(Date.now());
+      return { reports: [], pending: true };
+    },
+    onResult: assert.fail,
+  });
+  const advance = async (elapsedMs) => {
+    t.mock.timers.tick(elapsedMs);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await advance(0);
+  await advance(100);
+  wake();
+  await advance(0);
+  await advance(1000);
+  await advance(100);
+  wake();
+  await advance(0);
+  for (let second = 0; second < 6; second++) await advance(1000);
+  stop.abort();
+  await running;
+  assert.deepEqual(scans, [0, 100, 1100, 1200, 3200, 7200]);
+});
