@@ -165,13 +165,14 @@ export async function linkedVoiceModelProvider(
 ): Promise<string | undefined> {
   const entry = voiceCatalogEntry(provider);
   const callModelProviders = voiceCallModelProviders(provider);
-  if (!entry?.modelConnection && !callModelProviders.length) return undefined;
+  const candidates = [
+    ...(entry?.modelConnection ? [provider] : []),
+    ...callModelProviders.filter((id) => !entry?.modelConnection || id !== provider),
+  ];
+  if (!candidates.length) return undefined;
+  if (candidates.length === 1) return candidates[0];
   if (modelCredentialId) {
-    const allowed = [
-      ...(entry?.modelConnection ? [provider] : []),
-      ...callModelProviders.filter((id) => !entry?.modelConnection || id !== provider),
-    ];
-    const storedProviders = [...new Set(allowed.flatMap(storedPiProviderIds))];
+    const storedProviders = [...new Set(candidates.flatMap(storedPiProviderIds))];
     const row = await deps.prisma.userModelCredential.findFirst({
       where: {
         ...personalModelIn(actor),
@@ -182,11 +183,8 @@ export async function linkedVoiceModelProvider(
     });
     return row?.provider;
   }
-  if (entry?.modelConnection && (await findModelCredential(deps.prisma, actor, provider))) {
-    return provider;
+  for (const candidate of candidates) {
+    if (await findModelCredential(deps.prisma, actor, candidate)) return candidate;
   }
-  for (const callProvider of callModelProviders) {
-    if (await findModelCredential(deps.prisma, actor, callProvider)) return callProvider;
-  }
-  return entry?.modelConnection ? provider : callModelProviders[0];
+  return candidates[0];
 }
