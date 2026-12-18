@@ -177,34 +177,39 @@ export const DEPLOYED_MIGRATIONS_ENV = "RAKAZO_DEPLOYED_MIGRATIONS";
 const LIST_MIGRATIONS = `const fs=require("node:fs");process.stdout.write(fs.readdirSync("/app/packages/db/prisma/migrations",{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name).sort().join(","))`;
 
 /**
- * The migrations the running release shipped, read from its local image, so the migration run
- * holds back a `-- deferred` drop that release still needs. Undefined when they cannot be read.
+ * The migrations every running release shipped, read from their local images, so the migration
+ * run holds back a `-- deferred` drop any of them still needs. Undefined when one cannot be read.
  */
 export async function readDeployedMigrations(
   config: UpdaterConfig,
-  tag: string,
+  images: readonly string[],
   run: UpdaterCommandRunner,
 ): Promise<string | undefined> {
-  if (!isValidImageTag(tag)) return undefined;
-  const listed = await run(
-    "docker",
-    [
-      "run",
-      "--rm",
-      "--pull",
-      "never",
-      "--network",
-      "none",
-      "--entrypoint",
-      "node",
-      imageRef(config.image, tag),
-      "-e",
-      LIST_MIGRATIONS,
-    ],
-    { cwd: config.deployDir, timeoutMs: READ_TIMEOUT_MS },
-  );
-  const names = listed.stdout.trim();
-  return listed.ok && /^[\w.-]+(?:,[\w.-]+)*$/.test(names) ? names : undefined;
+  let shared: string[] | undefined;
+  for (const image of images) {
+    const listed = await run(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "--pull",
+        "never",
+        "--network",
+        "none",
+        "--entrypoint",
+        "node",
+        image,
+        "-e",
+        LIST_MIGRATIONS,
+      ],
+      { cwd: config.deployDir, timeoutMs: READ_TIMEOUT_MS },
+    );
+    const names = listed.stdout.trim();
+    if (!listed.ok || !/^[\w.-]+(?:,[\w.-]+)*$/.test(names)) return undefined;
+    const set = new Set(names.split(","));
+    shared = (shared ?? [...set]).filter((name) => set.has(name));
+  }
+  return shared?.length ? shared.join(",") : undefined;
 }
 
 /** Preserve local image bytes independently of mutable source tags and later pulls. */

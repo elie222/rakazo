@@ -19,6 +19,7 @@ import {
   IMAGE_TAG_ENV,
   imageRef,
   isGitCommit,
+  isValidImageTag,
   normalizeUpdateBranch,
   OFFICIAL_REPO_URL,
   OFFICIAL_SERVER_IMAGE,
@@ -483,6 +484,7 @@ export function createUpdaterApp(
     let fromCommit = checkout.commit;
     let computerTags: ComputerTagChange | undefined;
     let computerCurrent = true;
+    let runningImages: string[] | undefined;
 
     if (decision.strategy === "build") {
       if (!checkout.present) {
@@ -538,6 +540,7 @@ export function createUpdaterApp(
             runtime.baseline.tag !== target.imageTag &&
             (computer?.uniform ?? true);
           computerTags = computer?.tags;
+          runningImages = [...new Set(runtime.services.map((service) => service.imageId))];
           const current =
             runtime.uniform &&
             runtime.services.every((service) => service.commit === target.commit);
@@ -589,6 +592,7 @@ export function createUpdaterApp(
       await execute({
         request,
         recoveryAllowed,
+        runningImages,
         imageEnvironment,
         computerTags,
         strategy: decision.strategy,
@@ -657,6 +661,8 @@ export function createUpdaterApp(
     strategy: "pull" | "build";
     recoveryAllowed?: boolean;
     imageEnvironment?: Record<string, string>;
+    /** Images of the running application containers, when the caller has verified them. */
+    runningImages?: readonly string[];
     computerTags?: ComputerTagChange;
     fromTag: string;
     originalPreviousTag: string | null;
@@ -781,8 +787,13 @@ export function createUpdaterApp(
       };
       if (record.toCommit !== null) composeEnv.GIT_SHA = record.toCommit;
       // Without the list, a retry after a failed or rolled-back update could apply a deferred drop
-      // the release still running needs.
-      const deployedMigrations = await readDeployedMigrations(config, input.fromTag, run);
+      // a release still running needs.
+      const deployedMigrations = await readDeployedMigrations(
+        config,
+        input.runningImages ??
+          (isValidImageTag(input.fromTag) ? [imageRef(config.image, input.fromTag)] : []),
+        run,
+      );
       if (deployedMigrations === undefined) {
         options.logger?.warn("could not list the running release's migrations", {
           "updater.from_tag": input.fromTag,
