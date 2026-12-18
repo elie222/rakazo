@@ -31,6 +31,7 @@ import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { HomeSaveConflictError } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
+import { activeLimitReached, idleState, sandboxIdleMs } from "./computer-idle-policy.js";
 import {
   EXECUTION_LEASE_MS,
   rollbackSuspension,
@@ -54,24 +55,19 @@ import {
 } from "./screens/computer-control.js";
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
 
-export const DEFAULT_SANDBOX_IDLE_MS = 10 * 60 * 1000;
+export {
+  computerMaxActiveMs,
+  DEFAULT_COMPUTER_MAX_ACTIVE_MS,
+  DEFAULT_SANDBOX_IDLE_MS,
+  sandboxIdleMs,
+  unbilledComputerMaxActiveMs,
+} from "./computer-idle-policy.js";
+
 /**
  * Routine-triggered wakes have no human in chat about to send a follow-up, so suspend them
  * shortly after the routine finishes instead of waiting the full interactive idle timeout.
  */
 const DEFAULT_ROUTINE_SANDBOX_IDLE_MS = 60 * 1000;
-/**
- * Default uptime cap for providers that bill while running. Background work and viewers
- * do not extend it; executing runs, active user control leases, and a working coding agent
- * defer suspension.
- * COMPUTER_MAX_ACTIVE_MS configures the limit; 0 disables it.
- */
-export const DEFAULT_COMPUTER_MAX_ACTIVE_MS = 2 * 60 * 60 * 1000;
-/**
- * Background shell commands hold a billed computer awake without an active run or user viewer
- * for at most this long. COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS configures it; 0 disables it.
- */
-const DEFAULT_BACKGROUND_WORK_MAX_ACTIVE_MS = 30 * 60 * 1000;
 /**
  * How long a run waiting for takeover keeps a computer that does not bill while running awake
  * after asking, so the user can answer the push and finish a login, Duo, or CAPTCHA step on the
@@ -88,6 +84,8 @@ const IDLE_SWEEP_INTERVAL_MS = 10 * 60 * 1000;
 const STATUS_CHECK_TIMEOUT_MS = 15_000;
 const EXECUTING_RUN_STATUSES = ["leased", "running"] as const;
 type SleepHold =
+  | "keep_awake"
+  | "user_input"
   | "computer_run"
   | "takeover"
   | "background_work"
@@ -365,11 +363,6 @@ export const BACKGROUND_WORK_PROBE = [
   "exit 2",
 ].join("\n");
 
-export function sandboxIdleMs(): number {
-  const raw = Number(process.env.SANDBOX_IDLE_MS ?? DEFAULT_SANDBOX_IDLE_MS);
-  return Number.isFinite(raw) && raw >= 30_000 ? raw : DEFAULT_SANDBOX_IDLE_MS;
-}
-
 function routineSandboxIdleMs(): number {
   const idle = sandboxIdleMs();
   const raw = Number(process.env.ROUTINE_SANDBOX_IDLE_MS ?? DEFAULT_ROUTINE_SANDBOX_IDLE_MS);
@@ -379,35 +372,6 @@ function routineSandboxIdleMs(): number {
 
 export function routineSleepNotAfter(now = Date.now()): Date {
   return new Date(now + routineSandboxIdleMs());
-}
-
-export function computerMaxActiveMs(): number {
-  const raw = Number(process.env.COMPUTER_MAX_ACTIVE_MS?.trim() || DEFAULT_COMPUTER_MAX_ACTIVE_MS);
-  return Number.isFinite(raw) && (raw === 0 || raw >= 60_000)
-    ? raw
-    : DEFAULT_COMPUTER_MAX_ACTIVE_MS;
-}
-
-function backgroundWorkMaxActiveMs(): number {
-  const maxActive = computerMaxActiveMs();
-  const configured = process.env.COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS?.trim();
-  if (maxActive === 0 && !configured) return 0;
-  const raw = Number(configured || DEFAULT_BACKGROUND_WORK_MAX_ACTIVE_MS);
-  const limit =
-    Number.isFinite(raw) && (raw === 0 || raw >= 60_000)
-      ? raw
-      : DEFAULT_BACKGROUND_WORK_MAX_ACTIVE_MS;
-  return limit > 0 && maxActive > 0 ? Math.min(limit, maxActive) : limit;
-}
-
-/**
- * Uptime cap for providers that do not bill while running, so one abandoned background command
- * cannot hold a self-hosted computer and its memory for days. COMPUTER_MAX_ACTIVE_UNBILLED_MS
- * configures it; unset, 0, or an invalid value leaves it off.
- */
-export function unbilledComputerMaxActiveMs(): number {
-  const raw = Number(process.env.COMPUTER_MAX_ACTIVE_UNBILLED_MS?.trim() || 0);
-  return Number.isFinite(raw) && raw >= 60_000 ? raw : 0;
 }
 
 export function computerIdleSleepEnabled(): boolean {
@@ -439,32 +403,6 @@ export function rateLimitEnds(error: unknown): Date | undefined {
     : undefined;
 }
 
-function activeLimitReached(
-  sandbox: SandboxProvider,
-  ref: ComputerRef,
-  runningSince: Date | null | undefined,
-): boolean {
-  // Electron owns a native computer's lifetime.
-  if (sandboxKindCapabilities(ref.kind).runsOnUserMachine) return false;
-  const limit =
-    sandbox.billsWhileRunning?.(ref) === true
-      ? computerMaxActiveMs()
-      : unbilledComputerMaxActiveMs();
-  return limit > 0 && runningSince != null && Date.now() - runningSince.getTime() >= limit;
-}
-
-function backgroundWorkCapEndsAt(
-  sandbox: SandboxProvider,
-  ref: ComputerRef,
-  runningSince: Date | null | undefined,
-): Date | undefined {
-  if (sandboxKindCapabilities(ref.kind).runsOnUserMachine) return undefined;
-  if (sandbox.billsWhileRunning?.(ref) !== true) return undefined;
-  const limit = backgroundWorkMaxActiveMs();
-  if (limit <= 0 || runningSince == null) return undefined;
-  return new Date(runningSince.getTime() + limit);
-}
-
 export async function touchRunningComputer(
   deps: { sandbox: SandboxProvider; jobs: JobPublisher },
   computer: {
@@ -478,7 +416,7 @@ export async function touchRunningComputer(
     controlLeaseExpiresAt?: Date | null;
   },
 ): Promise<void> {
-  // A person's control keeps an idle computer up, but never past its lifetime limit.
+  // Past the passive limit, check for actual input or other holds before extending.
   if (activeLimitReached(deps.sandbox, toComputerRef(computer), computer.runningSince)) {
     scheduleComputerSleep(deps.jobs, computer.id, new Date(Date.now()));
     return;
@@ -532,12 +470,7 @@ export async function sleepComputerIfIdle(
   if (status && (await withAbort(status, statusSignal).catch(() => false))) {
     await recordComputerRunSeen(deps.prisma, computer);
   }
-  // Past the lifetime limit only a run executing right now, or a coding agent CLI still writing
-  // its session, holds the computer up. Waiting runs and other background work start it again
-  // when they next need it. Otherwise a run waiting for takeover holds an unbilled computer for
-  // TAKEOVER_IDLE_GRACE_MS. Once its organization has spent this period's allowance, nothing holds
-  // the computer up. A person's control holds an idle computer up, but never past those limits;
-  // stopping the computer then ends the control and any recording under it.
+  // Executing leases and coding agents may outlive the passive viewer cap.
   const activeControl = hasActiveComputerControl(computer);
   const holder = computer;
   const allowanceUsed = await sandboxAllowanceUsedUp(deps, computer);
@@ -548,11 +481,11 @@ export async function sleepComputerIfIdle(
     const run = await findComputerHoldingRun(deps.prisma, holder, activeControl && !limitReached);
     if (run) return run.status === "waiting_takeover" ? "takeover" : "computer_run";
   };
-  const backgroundWorkCap = activeControl
-    ? undefined
-    : backgroundWorkCapEndsAt(deps.sandbox, ref, computer.runningSince);
+  const policy = idleState(deps.sandbox, ref, computer, allowanceUsed, activeControl);
+  const backgroundWorkCap = policy.phase === "inspect" ? policy.until : undefined;
   const backgroundWorkLimited =
-    limitReached || (backgroundWorkCap != null && Date.now() >= backgroundWorkCap.getTime());
+    policy.phase === "restricted" ||
+    (backgroundWorkCap != null && Date.now() >= backgroundWorkCap.getTime());
   const backgroundHold = async (): Promise<SleepHold | undefined> => {
     if (allowanceUsed) return;
     if (!backgroundWorkLimited) {
@@ -571,6 +504,9 @@ export async function sleepComputerIfIdle(
       provider: ref.kind,
       reason,
       phase,
+      lastForegroundAt: holder.lastForegroundAt?.toISOString(),
+      awakeUntil: holder.awakeUntil?.toISOString(),
+      backgroundUntil: backgroundWorkCap?.toISOString(),
     });
   };
   const holdingRun = await runHold();
@@ -580,6 +516,12 @@ export async function sleepComputerIfIdle(
     !takeoverHeldUntil &&
     (await suspendStoppedComputer(deps, computer, ref, ctx))
   ) {
+    return;
+  }
+  if (policy.phase === "held") {
+    logHold(policy.reason, "before_checkpoint");
+    scheduleComputerSleep(deps.jobs, computerId, policy.until);
+    await sendHeldHeartbeat(deps.sandbox, ref);
     return;
   }
   const hold = holdingRun ?? (takeoverHeldUntil ? "takeover" : await backgroundHold());
@@ -778,6 +720,8 @@ export async function sleepComputerIfIdle(
       ...(await disk),
       state: "suspended",
       runningSince: null,
+      awakeUntil: null,
+      lastForegroundAt: null,
       ...(paused ? controlAfterPause(computer.controlLeaseId) : RELEASED_CONTROL),
     },
   });
@@ -794,6 +738,9 @@ export async function sleepComputerIfIdle(
     "computer.id": computerId,
     provider: computer.kind,
     reason,
+    lastForegroundAt: computer.lastForegroundAt?.toISOString(),
+    awakeUntil: computer.awakeUntil?.toISOString(),
+    backgroundUntil: backgroundWorkCap?.toISOString(),
     activeMs: computer.runningSince ? Date.now() - computer.runningSince.getTime() : undefined,
   });
   await announceComputerStatus(deps, computer, "suspended");
@@ -847,6 +794,8 @@ async function suspendStoppedComputer(
     data: {
       state: "suspended",
       runningSince: null,
+      awakeUntil: null,
+      lastForegroundAt: null,
       ...controlAfterPause(computer.controlLeaseId),
     },
   });
@@ -1094,6 +1043,8 @@ function loadComputer(prisma: PrismaClient, computerId: string) {
       controlLeaseExpiresAt: true,
       controlBotId: true,
       runningSince: true,
+      awakeUntil: true,
+      lastForegroundAt: true,
       homeRevisionAt: true,
       updatedAt: true,
     },

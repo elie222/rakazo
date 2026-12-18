@@ -126,6 +126,7 @@ export function useComputerState({
       screenLoadError || (computerError && !computerErrorFromScreen),
     );
   });
+  const inputLease = useRef<string | undefined>(undefined);
   const screenFrameReported = useRef(false);
   // A screen that drops after connecting loads again by itself now and then, through the proxy's
   // full check, by remounting its frame.
@@ -230,6 +231,10 @@ export function useComputerState({
     const stopped = new AbortController();
     const onMessage = (event: MessageEvent) => {
       if (event.source !== screenFrame.contentWindow) return;
+      if (event.data?.rakazoScreen === "input") {
+        inputLease.current = computerRef.current?.controlLeaseId;
+        return;
+      }
       const message = screenFrameMessage(event.data);
       if (!message) return;
       if (message.rakazoScreen !== "loading" && message.rakazoScreen !== "connecting") {
@@ -575,6 +580,7 @@ export function useComputerState({
   return {
     computer,
     computerRef,
+    inputLease,
     commitComputer,
     computerCacheRef,
     cacheComputerFor,

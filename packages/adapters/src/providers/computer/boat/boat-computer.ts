@@ -56,6 +56,7 @@ export const boatComputer: ComputerProviderDefinition = {
     readStoppedFiles: true,
     sizedUsage: true,
     browserVmMemory: true,
+    systemdOnResume: true,
     remoteDiskMount: "in-guest",
     devSandboxes: true,
   },

@@ -340,6 +340,7 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const runningHelpers = new Map<string, RunningHelper>();
   const settleHelpers = () => settleRunningHelpers(deps, run, runningHelpers);
 
+  let lastProviderHeartbeat = Date.now();
   let computerRenewalPaused = false;
   let computerRenewals = Promise.resolve();
   const renewComputerLease = () => {
@@ -361,6 +362,17 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
         if (lease.completed) return;
         if (runRenewed && computerRenewed) {
           lease.renewedAt = Date.now();
+          const ref = computerUse.screenRelease?.computer;
+          // A single command can outlast a provider deadline even with idle sleep disabled.
+          if (
+            ref &&
+            hold.computerLease &&
+            !computerRenewalPaused &&
+            lease.renewedAt - lastProviderHeartbeat >= 10 * 60_000
+          ) {
+            lastProviderHeartbeat = lease.renewedAt;
+            void bestEffort("extend executing computer", deps.sandbox.keepAlive?.(ref));
+          }
           return;
         }
         lease.valid = false;

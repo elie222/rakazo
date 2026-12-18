@@ -1,6 +1,8 @@
 import type { ToolQuestion, ToolQuestionAnswer } from "@rakazo/contracts";
 
 export interface AdapterContext {
+  /** A running check made to use the machine may extend its provider deadline. */
+  forExecution?: boolean;
   operationId: string;
   traceId: string;
   spaceId: string;

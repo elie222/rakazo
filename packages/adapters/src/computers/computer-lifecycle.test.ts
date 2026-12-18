@@ -1587,6 +1587,8 @@ describe("computer provisioning", () => {
           kind: next.kind,
           ownConnection: false,
           restorePending: false,
+          awakeUntil: null,
+          lastForegroundAt: expect.any(Date),
           runningSince: expect.any(Date),
           ...(next.kind === "boat" && {
             runningSize: "standard",
@@ -2407,6 +2409,35 @@ describe("Team Computer wake", () => {
       await rm(dataDir, { recursive: true, force: true });
     }
   }
+
+  it("keeps an already running guest alive across its original deadline on reuse", async () => {
+    const { FakeBoatApi, fakeBoatProvider } = await import(
+      "../providers/computer/boat/boat-sandbox.test-support.js"
+    );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const api = new FakeBoatApi();
+      const sandbox = fakeBoatProvider(api);
+      const ref = await sandbox.provision(
+        { botId: "team-workspace-1", homePath: "/unused" },
+        context,
+      );
+      const harness = wakeHarness("running", undefined, ref, {
+        kind: ref.kind,
+        providerRef: ref.providerRef,
+        scope: "dedicated",
+        runningSince: new Date(),
+      });
+      harness.sandbox = sandbox;
+      const start = Date.now();
+      vi.setSystemTime(start + 91 * 60_000);
+      await boot(harness);
+      vi.setSystemTime(start + 121 * 60_000);
+      expect((await api.get({ sandboxId: ref.id })).sandbox.state).toBe("ready");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("does not prepare a guest returned after another Team start has reclaimed it", async () => {
     const harness = wakeHarness("stopped");

@@ -85,6 +85,7 @@ import {
   releaseComputerControl,
   renewComputerControl,
   runComputerReplace,
+  setComputerWake,
   takeComputerControl,
   waitingTakeoverRun,
   withViewOnly,
@@ -240,6 +241,9 @@ export function computerRoutes(ctx: RouterContext) {
         }
         return computerStatus(deps, context.actor, input.botId);
       }),
+      keepAwake: authed.computer.keepAwake.handler(({ context, input }) =>
+        setComputerWake(deps, context.actor, input),
+      ),
       stop: authed.computer.stop.handler(async ({ context, input }) => {
         const bot = await getComputerBot(deps, context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
@@ -582,7 +586,7 @@ export function computerRoutes(ctx: RouterContext) {
         }
         await deps.prisma.computer.updateMany({
           where: { id: computer.id, state: "running" },
-          data: { updatedAt: new Date() },
+          data: { updatedAt: new Date(), lastForegroundAt: new Date() },
         });
         scheduleComputerSleep(deps.jobs, computer.id);
         return { ok: true as const };
@@ -938,8 +942,17 @@ export function computerRoutes(ctx: RouterContext) {
         }
         if (bot.computer?.state === "running" && bot.computer.providerRef) {
           await deps.prisma.computer.updateMany({
-            where: { id: bot.computer.id, state: "running" },
-            data: { updatedAt: new Date() },
+            where: {
+              id: bot.computer.id,
+              state: "running",
+              controlLeaseId: bot.computer.controlLeaseId,
+            },
+            data: {
+              updatedAt: new Date(),
+              ...(holder && input.controlLeaseId && input.userInput
+                ? { lastForegroundAt: new Date() }
+                : {}),
+            },
           });
           await touchRunningComputer(
             { sandbox: deps.sandbox, jobs: deps.jobs },

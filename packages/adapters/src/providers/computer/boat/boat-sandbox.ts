@@ -33,7 +33,7 @@ import {
 import type { ComputerSize } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   installAgentBrowserCommand,
   installPageBrowserCommand,
@@ -312,6 +312,13 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         throw boatSizeError(failure);
       });
     }
+    getLogger().info("sandbox.deadline", {
+      provider: "boat",
+      "sandbox.id": created.sandbox.id,
+      outcome: "created",
+      archiveAfter: created.sandbox.archiveAfter?.toISOString(),
+      ttlSeconds: created.ttlSeconds,
+    });
     return {
       ...this.ref(created.sandbox.id, request.botId, true),
       size: boatComputerSize(created.sandbox.type),
@@ -625,11 +632,8 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     await this.files.importWorkspace(sandbox, files, context);
   }
 
-  async keepAlive(computer: ComputerRef): Promise<void> {
-    await this.client.update({
-      sandboxId: this.id(computer),
-      updateSandboxRequest: { ttlSeconds: BOAT_TTL_SECONDS },
-    });
+  keepAlive(computer: ComputerRef) {
+    return this.lifecycle.extendDeadline(this.id(computer), "heartbeat");
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
@@ -645,7 +649,33 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
           ]),
         },
       );
-      return RUNNABLE_STATES.has(sandbox.state);
+      const running = RUNNABLE_STATES.has(sandbox.state);
+      if (
+        context.forExecution &&
+        running &&
+        sandbox.archiveAfter &&
+        sandbox.archiveAfter.getTime() - Date.now() <= 30 * 60_000
+      ) {
+        // The idle job that normally sends heartbeats moves back on every short run.
+        // A failed extension is logged and retried on the next use, not a missing VM.
+        await bestEffort(
+          "extend active computer deadline",
+          this.lifecycle.extendDeadline(sandbox.id, "execution", sandbox.archiveAfter),
+        );
+      }
+      if (!running) {
+        getLogger().info("sandbox.deadline", {
+          provider: "boat",
+          "sandbox.id": sandbox.id,
+          outcome: "not_running",
+          reason: context.forExecution ? "execution" : "status",
+          state: sandbox.state,
+          archiveAfter: sandbox.archiveAfter?.toISOString(),
+          stoppedAt: sandbox.stoppedAt?.toISOString(),
+          snapshotCompletedAt: sandbox.snapshotCompletedAt?.toISOString(),
+        });
+      }
+      return running;
     } catch (error) {
       if (isSandboxGoneError(error)) return false;
       throw error;
@@ -681,7 +711,10 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       // A cancelled sandbox never got a machine, so there is nothing to stop.
       if (sandbox.state === "cancelled") return;
       if (sandbox.state !== "archived" && sandbox.state !== "archiving") {
-        await this.client.stop({ sandboxId: id }, { signal: context.signal });
+        await this.client.stop(
+          { sandboxId: id, stopRequest: { exact: true } },
+          { signal: context.signal },
+        );
       }
       let forced = false;
       let archivingSince: number | undefined;

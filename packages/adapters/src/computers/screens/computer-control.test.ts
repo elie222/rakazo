@@ -154,7 +154,13 @@ describe("computer control leases", () => {
         state: { notIn: ["booting", "suspending"] },
         controlLeaseId: "lease-1",
       },
-      data: { state: "stopped", runningSince: null, providerRef: null },
+      data: {
+        state: "stopped",
+        awakeUntil: null,
+        lastForegroundAt: null,
+        runningSince: null,
+        providerRef: null,
+      },
     });
     expect(harness.events.releaseUserControl).toHaveBeenCalledWith(
       expect.objectContaining({ leaseId: "lease-1", reason: "expired" }),
@@ -235,7 +241,13 @@ describe("computer control leases", () => {
         state: { notIn: ["booting", "suspending"] },
         controlLeaseId: "lease-1",
       },
-      data: { state: "stopped", runningSince: null, providerRef: null },
+      data: {
+        state: "stopped",
+        awakeUntil: null,
+        lastForegroundAt: null,
+        runningSince: null,
+        providerRef: null,
+      },
     });
   });
 

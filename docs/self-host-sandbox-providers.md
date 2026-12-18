@@ -577,14 +577,18 @@ the web UI. They require egress to the provider. For air-gapped hosts prefer
 `docker` with pre-loaded images, or `none`.
 
 A run starts its computer only when it first uses a computer tool. With idle sleep on,
-a computer suspends after `SANDBOX_IDLE_MS` idle. On providers that bill while running
-(E2B, Daytona, Boat, boxd, instabox, DigitalOcean, CreateOS, Railway, exe.dev), it also suspends after `COMPUTER_MAX_ACTIVE_MS`
-(default 2 hours) up in one stretch, even with background work or an open screen, unless
-a run is executing on it, a user is in control of its screen, or a coding agent CLI (Codex,
-Claude Code, OpenCode) wrote its session within the last `SANDBOX_IDLE_MS`. An agent waiting
-at its prompt writes nothing, so it does not hold the computer. `0` turns the cap off.
-That exception lifts only the uptime cap; idle suspension after `SANDBOX_IDLE_MS` still
-applies once nothing holds the computer.
+a computer suspends after `SANDBOX_IDLE_MS` idle. On providers that bill while running,
+`COMPUTER_MAX_ACTIVE_MS` limits passive viewing to two hours by default. Set it to
+`0` to disable that cap. Active runs, recent desktop input while in control, and
+coding agents writing session data can keep working past the cap. A coding agent
+waiting at a prompt stops counting as active after `SANDBOX_IDLE_MS`.
+
+Detected background commands get up to two hours from the latest foreground activity.
+`COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS` sets this window, bounded by a positive
+`COMPUTER_MAX_ACTIVE_MS`. Setting the background window to `0` removes the separate
+window and leaves the uptime cap in effect. A timed Keep awake selection allows
+1, 4, 8 or 24 hours of billed uptime. The organization's usage allowance still applies.
+
 Docker, Kubernetes and Incus computers are capped only when `COMPUTER_MAX_ACTIVE_UNBILLED_MS` is set
 (off by default; minimum 60000), with the same exceptions, so an abandoned background command
 cannot keep one running for days. Like every cap, it needs idle sleep on: `SANDBOX_IDLE_MS=0`

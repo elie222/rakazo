@@ -414,6 +414,8 @@ describe("sandbox idle", () => {
         diskFreeBytes: 9n * 1024n,
         state: "suspended",
         runningSince: null,
+        awakeUntil: null,
+        lastForegroundAt: null,
         controlHolder: "none",
         controlLeaseId: null,
         controlUserId: null,
@@ -1437,6 +1439,21 @@ describe("maximum active lifetime", () => {
     expect(harness.sandbox.stop).toHaveBeenCalledOnce();
   });
 
+  it("protects recent input after the viewer cap without granting a passive page another window", async () => {
+    const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+    Object.assign(harness.computer, {
+      controlHolder: "user",
+      controlLeaseId: "lease",
+      controlLeaseExpiresAt: new Date(now + 15 * 60_000),
+      lastForegroundAt: new Date(now),
+    });
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(harness.sandbox.stop).not.toHaveBeenCalled();
+    vi.setSystemTime(now + DEFAULT_SANDBOX_IDLE_MS);
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+  });
+
   it("keeps a controlled computer up within the limit and stops it past the limit, ending control", async () => {
     const harness = idleHarness({ billsWhileRunning: true, runningSince: new Date(now) });
     Object.assign(harness.computer, {
@@ -1713,7 +1730,32 @@ describe("maximum active lifetime", () => {
       expect(harness.sandbox.stop).not.toHaveBeenCalled();
     });
 
-    it("caps background-work-only holds on a billing provider at 30 minutes", async () => {
+    it("holds a new background task on an old machine until its own window expires", async () => {
+      const harness = idleHarness({
+        billsWhileRunning: true,
+        runningSince: longAgo,
+        backgroundWorkProbeCode: 0,
+      });
+      Object.assign(harness.computer, { lastForegroundAt: new Date(now - 11 * 60_000) });
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+      expect(harness.sandbox.stop).not.toHaveBeenCalled();
+      vi.setSystemTime(now + 109 * 60_000);
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+      expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+    });
+
+    it("renews an explicit hold across the cap and expires it", async () => {
+      const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+      Object.assign(harness.computer, { awakeUntil: new Date(now + 60_000) });
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+      expect(harness.sandbox.keepAlive).toHaveBeenCalledOnce();
+      vi.setSystemTime(now + 60_000);
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+      expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+    });
+
+    it("honors a configured 30-minute background cap", async () => {
+      vi.stubEnv("COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS", "1800000");
       const harness = idleHarness({
         billsWhileRunning: true,
         runningSince: new Date(now - 31 * 60_000),
@@ -1789,6 +1831,7 @@ describe("monthly computer allowance", () => {
       backgroundWorkProbeCode: 0,
       computerHours: 37.5,
     });
+    Object.assign(harness.computer, { awakeUntil: new Date(now + 3600000) });
     harness.prisma.run.findFirst.mockResolvedValue({ id: "executing" });
 
     await sleepComputerIfIdle(harness.deps, harness.computer.id);
