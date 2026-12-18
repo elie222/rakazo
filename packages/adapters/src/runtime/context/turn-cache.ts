@@ -133,7 +133,7 @@ export function warmHistory(
     remaining--;
     return false;
   });
-  if (remaining) return;
+  if (remaining) return built;
   for (const index of prior.shortened) {
     const result = messages[index];
     if (index >= prior.count || result?.role !== "toolResult") return;
