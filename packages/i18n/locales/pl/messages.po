@@ -3028,12 +3028,6 @@ msgstr "Adresy e-mail botów"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "Adresy e-mail botów nie są włączone na tym serwerze."
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/RoutineEditor.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Bot event"
-msgstr "Zdarzenie bota"
-
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "Bot obserwuje, bez wykonywania działań"
@@ -13874,10 +13868,6 @@ msgstr "Usuń dostęp dla {0}"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "Usunąć dostęp?"
-
-#: apps/web/src/pages/routines/RoutineEditor.tsx
-msgid "Remove bot event"
-msgstr "Usuń zdarzenie bota"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx

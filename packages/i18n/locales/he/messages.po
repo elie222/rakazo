@@ -3028,12 +3028,6 @@ msgstr "כתובות האימייל של הבוטים"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "כתובות אימייל לבוטים לא מופעלות בשרת הזה."
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/RoutineEditor.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Bot event"
-msgstr "אירוע בוט"
-
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "הבוט צופה ולא פועל"
@@ -13874,10 +13868,6 @@ msgstr "הסרת הגישה של {0}"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "להסיר את הגישה?"
-
-#: apps/web/src/pages/routines/RoutineEditor.tsx
-msgid "Remove bot event"
-msgstr "הסרת אירוע בוט"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx

@@ -3028,12 +3028,6 @@ msgstr "عناوين البريد الإلكتروني للبوتات"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "عناوين البريد الإلكتروني للبوتات غير مفعّلة على هذا الخادم."
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/RoutineEditor.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Bot event"
-msgstr "حدث البوت"
-
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "البوت يراقب ولا يتصرف"
@@ -13874,10 +13868,6 @@ msgstr "إزالة وصول {0}"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "إزالة الوصول؟"
-
-#: apps/web/src/pages/routines/RoutineEditor.tsx
-msgid "Remove bot event"
-msgstr "إزالة حدث البوت"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
