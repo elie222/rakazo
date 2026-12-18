@@ -2110,6 +2110,11 @@ msgstr "Permite que Rakazo use el reconocimiento de voz y el micrófono en Ajust
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "Permite el reconocimiento de voz en Ajustes o conecta un proveedor de voz que transcriba."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "Permitir que este bot hable"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "¿Permitir que esta página lea sus datos conectados en segundo plano y muestre estos valores en tu pantalla de inicio?"
@@ -6191,6 +6196,10 @@ msgstr "No se pudo guardar la configuración de la computadora"
 msgid "Could not save group"
 msgstr "No se pudo guardar el grupo"
 
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "No se pudo guardar la configuración de la reunión"
+
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Could not save model"
@@ -8135,6 +8144,11 @@ msgstr "Activar {0}"
 msgid "Enable computer access in Live control settings."
 msgstr "Activa el acceso al ordenador en la configuración del control de Live."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "Activa el habla antes de que el bot se una. Las reuniones internas solo invitan a miembros de tu organización. Los enlaces pegados cuentan como externos."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "Activado"
@@ -8539,6 +8553,11 @@ msgstr "Externo"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "External conversation"
 msgstr "Conversación externa"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "Reuniones externas"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
@@ -9647,6 +9666,11 @@ msgstr "Dominio de la integración"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "Integraciones"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "Reuniones internas"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
