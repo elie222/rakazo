@@ -16,7 +16,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const favicon = vi.hoisted(() => ({ icon: null as string | null, asked: [] as string[] }));
 vi.mock("@rakazo/chat-ui/web", () => ({
-  ChatMarkdown: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  // Routing only: the renderer's own tests prove that Markdown becomes markup.
+  ChatMarkdown: ({ children }: { children: ReactNode }) => (
+    <span data-testid="chat-markdown">{children}</span>
+  ),
   useLinkFavicon: (href: string) => {
     if (href) favicon.asked.push(href);
     return { icon: href ? favicon.icon : null, unusable: () => undefined };
@@ -596,9 +599,54 @@ it("shows a question's detail as plain text above its options", async () => {
     ],
   });
   const detail = container.querySelector('[data-testid="ask-detail"]')!;
+  expect(detail.tagName).toBe("PRE");
   expect(detail.textContent).toBe("To: ana@example.test\nSubject: Demo\n\nThe draft body.");
   expect(detail.getAttribute("dir")).toBe("auto");
   expect(button("ASend it")).toBeDefined();
+});
+
+it("renders a question's Markdown detail as Markdown", async () => {
+  const block: AskBlock = {
+    kind: "ask",
+    text: "Acme Deals (deals@example.test): “Spring sale”, today 10:01 AM. What should happen?",
+    detail:
+      "**Sender verified:** SPF and DKIM pass.\n\nNothing happens unless you pick an option.\n- **Delete:** moves it to Deleted Items\n- **Approve:** adds the sender to your approved list",
+    detailFormat: "text",
+    status: "pending",
+    actions: [
+      { id: "choice-1", label: "Delete" },
+      { id: "choice-2", label: "Approve" },
+    ],
+  };
+  await render(block);
+  const detail = container.querySelector('[data-testid="ask-detail"]')!;
+  expect(detail.tagName).toBe("DIV");
+  expect(detail.querySelector('[data-testid="chat-markdown"]')?.textContent).toBe(block.detail);
+  expect(button("ADelete")).toBeDefined();
+  // A card saved before details carried a format reads the same.
+  await render({ ...block, detailFormat: undefined });
+  expect(
+    container.querySelector('[data-testid="ask-detail"] > [data-testid="chat-markdown"]'),
+  ).not.toBeNull();
+});
+
+it("keeps an approval's Markdown-looking detail exactly as written", async () => {
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-1",
+    text: "Send the email?",
+    detail: "**To:** ana@example.test\n\nThe draft body.",
+    detailFormat: "text",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  const detail = container.querySelector('[data-testid="ask-detail"]')!;
+  expect(detail.tagName).toBe("PRE");
+  expect(detail.textContent).toBe("**To:** ana@example.test\n\nThe draft body.");
+  expect(detail.querySelector('[data-testid="chat-markdown"]')).toBeNull();
 });
 
 it("directs an Arabic-majority detail and choices by their majority script", async () => {
