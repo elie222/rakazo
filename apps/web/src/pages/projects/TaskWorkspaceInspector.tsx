@@ -268,7 +268,7 @@ function PlanTab({ task, onTaskUpdated }: { task: DevTaskDetail; onTaskUpdated: 
         planVersion: latestPlan.version,
         workspaceGeneration: task.workspaceGeneration,
         operation: "workspace.write",
-        operationKey: `approve:v${latestPlan.version}:g${task.workspaceGeneration}:${Date.now()}`,
+        operationKey: `approve:v${latestPlan.version}:g${task.workspaceGeneration}:write`,
       });
       onTaskUpdated();
     },
@@ -284,7 +284,7 @@ function PlanTab({ task, onTaskUpdated }: { task: DevTaskDetail; onTaskUpdated: 
       task.approvedWorkspaceGeneration === task.workspaceGeneration,
   );
 
-  if (editing) {
+  if (editing || !latestPlan) {
     return (
       <form
         className="space-y-4"
@@ -386,21 +386,21 @@ function PlanTab({ task, onTaskUpdated }: { task: DevTaskDetail; onTaskUpdated: 
         <div>
           <div className="flex flex-wrap items-baseline gap-2">
             <SectionHeading variant="title">
-              <Trans>Plan v{latestPlan!.version}</Trans>
+              <Trans>Plan v{latestPlan.version}</Trans>
             </SectionHeading>
             <span className="text-caption text-muted-foreground">
-              <Trans>gen {latestPlan!.workspaceGeneration}</Trans>
+              <Trans>gen {latestPlan.workspaceGeneration}</Trans>
             </span>
           </div>
-          <p className="mt-1 text-body-sm text-foreground">{latestPlan!.summary}</p>
+          <p className="mt-1 text-body-sm text-foreground">{latestPlan.summary}</p>
         </div>
         <Badge variant={isApproved ? "default" : "secondary"}>
-          {isApproved ? <Trans>Approved</Trans> : latestPlan!.status}
+          {isApproved ? <Trans>Approved</Trans> : latestPlan.status}
         </Badge>
       </div>
 
       <ol className="list-decimal space-y-1.5 ps-5 text-body-sm text-foreground">
-        {latestPlan!.planSteps.map((step) => (
+        {latestPlan.planSteps.map((step) => (
           <li key={step.id}>{step.title}</li>
         ))}
       </ol>
@@ -410,16 +410,16 @@ function PlanTab({ task, onTaskUpdated }: { task: DevTaskDetail; onTaskUpdated: 
           <Trans>Write scope</Trans>
         </p>
         <p className="font-mono text-muted-foreground">
-          {latestPlan!.writeScope.length > 0
-            ? latestPlan!.writeScope.join(", ")
+          {latestPlan.writeScope.length > 0
+            ? latestPlan.writeScope.join(", ")
             : t`Read-only (no write paths)`}
         </p>
-        {latestPlan!.namedChecks.length > 0 ? (
+        {latestPlan.namedChecks.length > 0 ? (
           <>
             <p className="pt-1 font-medium text-foreground">
               <Trans>Named checks</Trans>
             </p>
-            <p className="text-muted-foreground">{latestPlan!.namedChecks.join(", ")}</p>
+            <p className="text-muted-foreground">{latestPlan.namedChecks.join(", ")}</p>
           </>
         ) : null}
       </div>
@@ -431,7 +431,7 @@ function PlanTab({ task, onTaskUpdated }: { task: DevTaskDetail; onTaskUpdated: 
         {!isApproved ? (
           <Button disabled={approvePlan.pending} onClick={() => approvePlan.run(undefined)}>
             <CheckCircle2 className="size-4" data-icon="inline-start" />
-            <Trans>Approve plan v{latestPlan!.version}</Trans>
+            <Trans>Approve plan v{latestPlan.version}</Trans>
           </Button>
         ) : null}
       </div>
@@ -541,9 +541,6 @@ function DiffReviewTab({
           <SectionHeading variant="title">
             <Trans>Candidate #{candidate.sequence}</Trans>
           </SectionHeading>
-          <p className="font-mono text-caption text-muted-foreground">
-            {candidate.treeDigest.slice(0, 12)}
-          </p>
         </div>
         <Button
           size="sm"

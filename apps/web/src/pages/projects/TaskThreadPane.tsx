@@ -10,6 +10,7 @@ import {
   isRunWorking,
   isThreadSnapshotEvent,
   needsThreadSnapshotAfterEvent,
+  newClientId,
   reduceThreadSnapshot,
   runThreadSubscription,
 } from "@rakazo/core";
@@ -32,6 +33,15 @@ import {
   ToolSteps,
 } from "../../components/messages/ToolActivityDisclosure";
 import { Notice } from "../../components/Notice";
+import {
+  beginComposerDraftSubmission,
+  keepComposerRetryNonce,
+  readComposerDraft,
+  readComposerRetryNonce,
+  settleComposerDraftSubmission,
+  subscribeComposerDraftAccepted,
+  writeComposerDraft,
+} from "../../lib/composer/composer-draft";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 
@@ -47,15 +57,26 @@ export function TaskThreadPane({
   const [snapshot, setSnapshot] = useState<ThreadSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  const draftKey = `devTask:${task.spaceId}:${task.ownerUserId}:${task.threadId}`;
+  const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
+  useEffect(
+    () =>
+      subscribeComposerDraftAccepted(draftKey, (text) => {
+        setDraft((current) => (current === text ? "" : current));
+      }),
+    [draftKey],
+  );
   const snapshotRef = useRef<ThreadSnapshot | null>(null);
-  snapshotRef.current = snapshot;
+
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const loadSnapshot = useCallback(
     async (signal?: AbortSignal) => {
       try {
         const next = await queries.threads.get.call({ devTaskId: task.id }, { signal });
+        if (signal?.aborted) return null;
+        if (next.cursor < (snapshotRef.current?.cursor ?? 0)) return snapshotRef.current;
+        snapshotRef.current = next;
         setSnapshot(next);
         setLoadError(null);
         return next;
@@ -73,6 +94,7 @@ export function TaskThreadPane({
   useEffect(() => {
     setLoading(true);
     setLoadError(null);
+    snapshotRef.current = null;
     setSnapshot(null);
     const controller = new AbortController();
     void runThreadSubscription({
@@ -87,7 +109,10 @@ export function TaskThreadPane({
       applyEvent: (event) => {
         if (isThreadSnapshotEvent(event)) {
           const reduced = reduceThreadSnapshot(snapshotRef.current, event);
-          if (reduced) setSnapshot(reduced);
+          if (reduced) {
+            snapshotRef.current = reduced;
+            setSnapshot(reduced);
+          }
         }
       },
       onEvent: (event) => {
@@ -104,12 +129,21 @@ export function TaskThreadPane({
 
   const send = useSave({
     save: async (text: string, client) => {
-      await client.threads.send({
-        devTaskId: task.id,
-        text,
-        expectedThreadId: task.threadId,
-      });
-      setDraft("");
+      const clientNonce = readComposerRetryNonce(draftKey) ?? newClientId();
+      const submission = beginComposerDraftSubmission(draftKey, text);
+      try {
+        await client.threads.send({
+          devTaskId: task.id,
+          text: text.trim(),
+          expectedThreadId: task.threadId,
+          clientNonce,
+        });
+      } catch (error) {
+        settleComposerDraftSubmission(draftKey, submission, false);
+        keepComposerRetryNonce(draftKey, submission, clientNonce);
+        throw error;
+      }
+      settleComposerDraftSubmission(draftKey, submission, true);
       await loadSnapshot();
       onTaskUpdated();
     },
@@ -245,7 +279,7 @@ export function TaskThreadPane({
           event.preventDefault();
           const trimmed = draft.trim();
           if (!trimmed || send.pending) return;
-          send.run(trimmed);
+          send.run(draft);
         }}
       >
         <div className="flex items-end gap-2">
@@ -253,12 +287,15 @@ export function TaskThreadPane({
             aria-label={t`Message for ${task.title}`}
             rows={2}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              writeComposerDraft(draftKey, event.target.value);
+              setDraft(event.target.value);
+            }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 const trimmed = draft.trim();
-                if (trimmed && !send.pending) send.run(trimmed);
+                if (trimmed && !send.pending) send.run(draft);
               }
             }}
             placeholder={t`Ask ${task.bot.name} to plan, revise, or implement...`}

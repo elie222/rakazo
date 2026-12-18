@@ -192,7 +192,8 @@ export function CreateTaskDialog({
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const activeBots = bots.filter((bot) => !bot.archivedAt);
-  const [botId, setBotId] = useState<string | null>(activeBots[0]?.id ?? null);
+  const [selectedBotId, setBotId] = useState<string | null>(null);
+  const botId = activeBots.find((bot) => bot.id === selectedBotId)?.id ?? activeBots[0]?.id ?? null;
   const [title, setTitle] = useState("");
   const [initialPrompt, setInitialPrompt] = useState("");
 
@@ -200,12 +201,7 @@ export function CreateTaskDialog({
     if (!open) return;
     setTitle("");
     setInitialPrompt("");
-    setBotId((current) =>
-      current && activeBots.some((bot) => bot.id === current)
-        ? current
-        : (activeBots[0]?.id ?? null),
-    );
-  }, [open, activeBots]);
+  }, [open, project.id]);
 
   const save = useSave({
     save: async (input: { botId: string; title: string; initialPrompt?: string }, client) => {

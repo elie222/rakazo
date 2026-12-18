@@ -274,7 +274,6 @@ const sampleTaskDetail: DevTaskDetail = {
   effectiveModel: {
     provider: "anthropic",
     modelId: "claude-sonnet-4-6",
-    thinkingLevel: "high",
     source: "task_override",
   },
   plans: [
@@ -436,6 +435,77 @@ async function renderPage(initialEntry = "/app/projects/proj-1/tasks/task-1") {
   await settle();
 }
 
+async function clickButton(label: string) {
+  const button = [...host.querySelectorAll("button")].find((item) =>
+    item.textContent?.includes(label),
+  );
+  if (!button) throw new Error(`Missing button ${label}`);
+  await act(async () => button.click());
+  await settle();
+}
+
+async function enterText(selector: string, text: string) {
+  const field = host.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
+  if (!field) throw new Error(`Missing field ${selector}`);
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!;
+    setter.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  return field;
+}
+
+describe("Task navigation", () => {
+  it("keeps the title and initial instructions while creating a task", async () => {
+    api.devWorkspace.tasks.create.mockResolvedValue(sampleTaskDetail);
+    await renderPage();
+    await clickButton("New task");
+    const title = await enterText("#dev-task-title", "Format counts");
+    const prompt = await enterText("#dev-task-prompt", "Inspect the count formatter");
+    expect(title.value).toBe("Format counts");
+    expect(prompt.value).toBe("Inspect the count formatter");
+    await clickButton("Create task");
+    expect(api.devWorkspace.tasks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Format counts",
+        initialPrompt: "Inspect the count formatter",
+        botId: sampleBot.id,
+        projectId: sampleProject.id,
+      }),
+    );
+  });
+
+  it("keeps unsent drafts with the original task across cached task switches", async () => {
+    const second = {
+      ...sampleTaskDetail,
+      id: "task-2",
+      threadId: "thread-2",
+      title: "Format counts",
+    };
+    api.devWorkspace.tasks.list.mockResolvedValue([sampleTaskSummary, second]);
+    api.devWorkspace.tasks.get.mockImplementation(({ taskId }) =>
+      Promise.resolve(taskId === second.id ? second : sampleTaskDetail),
+    );
+    await renderPage();
+    await clickButton(second.title);
+    await clickButton(sampleTaskSummary.title);
+    await enterText("textarea[aria-label^='Message for']", "Only for petabytes");
+    await clickButton(second.title);
+    const composer = () =>
+      host.querySelector<HTMLTextAreaElement>("textarea[aria-label^='Message for']");
+    expect(composer()?.getAttribute("aria-label")).toContain(second.title);
+    expect(composer()?.value).toBe("");
+    await clickButton(sampleTaskSummary.title);
+    expect(composer()?.value).toBe("Only for petabytes");
+  });
+
+  it("does not show a different task when opening a stale link", async () => {
+    await renderPage("/app/projects/proj-1/tasks/archived-task");
+    expect(api.threads.get).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Task unavailable");
+  });
+});
+
 describe("ProjectsPage", () => {
   it("renders task thread, plan approval, diff line feedback, and named check execution", async () => {
     await renderPage();
@@ -446,7 +516,6 @@ describe("ProjectsPage", () => {
     expect(host.textContent).toContain("src/format.js");
     expect(host.textContent).toContain("ok 1 - formatBytes PB");
 
-    // 1. Approve plan binds planVersion + workspaceGeneration.
     const approveButton = [...host.querySelectorAll("button")].find((button) =>
       button.textContent?.includes("Approve plan"),
     )!;
@@ -462,7 +531,6 @@ describe("ProjectsPage", () => {
       }),
     );
 
-    // 2. Click a diff line and submit anchored feedback to the task thread.
     const addedLineButton = [...host.querySelectorAll("button")].find((button) =>
       button.textContent?.includes("if (n >= 1e15) return '1 PB';"),
     )!;
@@ -496,7 +564,6 @@ describe("ProjectsPage", () => {
       }),
     );
 
-    // 3. Run a named project check.
     const runCheckButton = [...host.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "Run",
     )!;

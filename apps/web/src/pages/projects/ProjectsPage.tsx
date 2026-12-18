@@ -54,10 +54,9 @@ export function ProjectsPage() {
   const botsQuery = useQuery(queries.bots.list.queryOptions());
 
   const projects = projectsQuery.data ?? [];
-  const activeProject =
-    (projectId ? projects.find((project) => project.id === projectId) : null) ??
-    projects[0] ??
-    null;
+  const activeProject = projectId
+    ? projects.find((project) => project.id === projectId)
+    : projects[0];
 
   const tasksQuery = useQuery({
     ...queries.devWorkspace.tasks.list.queryOptions({
@@ -66,8 +65,7 @@ export function ProjectsPage() {
     refetchOnWindowFocus: "always",
   });
   const tasks = tasksQuery.data ?? [];
-  const activeTaskSummary =
-    (taskId ? tasks.find((item) => item.id === taskId) : null) ?? tasks[0] ?? null;
+  const activeTaskSummary = taskId ? tasks.find((item) => item.id === taskId) : tasks[0];
 
   const taskDetailQuery = useQuery({
     ...queries.devWorkspace.tasks.get.queryOptions({
@@ -76,7 +74,6 @@ export function ProjectsPage() {
     refetchOnWindowFocus: "always",
   });
 
-  // Content-free push invalidation over notifications.subscribe; zero client polling.
   useEffect(
     () =>
       followStream(
@@ -234,7 +231,7 @@ export function ProjectsPage() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          {projectsQuery.isPending || tasksQuery.isPending ? (
+          {projectsQuery.isPending || (activeProject && tasksQuery.isPending) ? (
             <div className="flex justify-center py-8">
               <Spinner />
             </div>
@@ -305,6 +302,20 @@ export function ProjectsPage() {
               <Trans>Development workspaces are disabled by this Space policy.</Trans>
             </Notice>
           </div>
+        ) : projectsQuery.isPending || (activeProject && tasksQuery.isPending) ? (
+          <div className="m-auto">
+            <Spinner />
+          </div>
+        ) : tasksQuery.error ? (
+          <Notice tone="error">{errorText(tasksQuery.error, t`Could not load tasks`)}</Notice>
+        ) : projectId && !activeProject ? (
+          <Notice tone="warning">
+            <Trans>Project unavailable</Trans>
+          </Notice>
+        ) : taskId && !activeTaskSummary ? (
+          <Notice tone="warning">
+            <Trans>Task unavailable</Trans>
+          </Notice>
         ) : !activeProject ? (
           <div className="flex flex-1 items-center justify-center p-6">
             <Empty>
@@ -361,8 +372,16 @@ export function ProjectsPage() {
           </div>
         ) : (
           <>
-            <TaskThreadPane task={taskDetailQuery.data} onTaskUpdated={refreshWorkspace} />
-            <TaskWorkspaceInspector task={taskDetailQuery.data} onTaskUpdated={refreshWorkspace} />
+            <TaskThreadPane
+              key={taskDetailQuery.data.threadId}
+              task={taskDetailQuery.data}
+              onTaskUpdated={refreshWorkspace}
+            />
+            <TaskWorkspaceInspector
+              key={taskDetailQuery.data.id}
+              task={taskDetailQuery.data}
+              onTaskUpdated={refreshWorkspace}
+            />
           </>
         )}
       </main>
@@ -379,6 +398,7 @@ export function ProjectsPage() {
 
       {activeProject ? (
         <CreateTaskDialog
+          key={activeProject.id}
           open={createTaskOpen}
           onOpenChange={setCreateTaskOpen}
           project={activeProject}
