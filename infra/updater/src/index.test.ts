@@ -749,11 +749,65 @@ describe("updater orchestration", () => {
     });
   });
 
-  it("plans and applies the official main branch build when channel is main", async () => {
+  it.each([
+    [
+      `failed to resolve reference "ghcr.io/elie222/rakazo/computer:sha-${targetCommit}": not found`,
+      true,
+    ],
+    ["manifest unknown", true],
+    ['failed to resolve reference "example.test/image:latest": proxy host not found', false],
+  ] as const)(
+    "reports a failed main image pull without recreating services: %s",
+    async (output, missing) => {
+      const fixture = await deployment("RAKAZO_IMAGE_TAG=latest\n");
+      const run: UpdaterCommandRunner = async (command, args) => {
+        if (command === "docker" && args.includes("imagetools")) return ok(targetCommit);
+        if (args.includes("pull")) return failed(output);
+        return ok();
+      };
+      const app = createUpdaterApp(fixture.config, { run });
+      const response = await request(app, "/apply?async=1", {
+        repoUrl: "https://github.com/elie222/rakazo",
+        branch: "main",
+        channel: "main",
+      });
+      expect(response.status).toBe(202);
+      await app.waitForActiveRun();
+      const state = await app.request("/state", { headers: authorized });
+      const { lastRun } = (await state.json()) as { lastRun: ServerUpdateRun };
+      expect(lastRun.steps).toMatchObject([{ id: "pull", ok: false, output }]);
+      expect(lastRun.restartAdvice).toContain("No service was recreated");
+      expect(lastRun.restartAdvice.includes("main")).toBe(missing);
+      expect(lastRun.restartAdvice.includes("Try again in a few minutes")).toBe(missing);
+      expect(await readFile(fixture.config.envFile, "utf8")).toContain("RAKAZO_IMAGE_TAG=latest");
+    },
+  );
+
+  it.each(["", "missing", `${targetCommit}\n${currentCommit}`])(
+    "refuses an unverifiable main snapshot before changing the pin: %s",
+    async (output) => {
+      const fixture = await deployment("RAKAZO_IMAGE_TAG=latest\n");
+      const run: UpdaterCommandRunner = async () => ok(output);
+      const response = await request(createUpdaterApp(fixture.config, { run }), "/apply", {
+        repoUrl: "https://github.com/elie222/rakazo",
+        branch: "main",
+        channel: "main",
+      });
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: expect.stringMatching(/snapshot/),
+      });
+      expect(await readFile(fixture.config.envFile, "utf8")).toBe("RAKAZO_IMAGE_TAG=latest\n");
+    },
+  );
+
+  it("plans and applies the published main snapshot even when Git has advanced", async () => {
     const fixture = await deployment("RAKAZO_IMAGE_TAG=v1.0.0\n");
     const run: UpdaterCommandRunner = async (command, args) => {
-      if (command === "git" && args.includes("ls-remote") && args.includes("--heads")) {
-        return ok(`${targetCommit}\trefs/heads/main\n`);
+      if (command === "git" && args.includes("--heads"))
+        return ok(`${"3".repeat(40)}\trefs/heads/main\n`);
+      if (command === "docker" && args.includes("ghcr.io/elie222/rakazo/app:edge")) {
+        return ok(`${targetCommit}\n${targetCommit}\n`);
       }
       return ok();
     };

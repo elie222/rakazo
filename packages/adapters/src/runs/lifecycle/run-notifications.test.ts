@@ -39,7 +39,9 @@ function deps({
   publish = vi.fn(async () => undefined),
   members = ["user-1"],
 } = {}) {
-  const send = vi.fn(async () => undefined);
+  const send = vi.fn(
+    async (_notice: NotificationMessage, _context: { userId: string }) => undefined,
+  );
   const value = {
     prisma: {
       spaceMember: {
@@ -80,7 +82,7 @@ describe("notifyRun chat alerts", () => {
       botId: "bot-1",
       threadId: "thread-1",
     });
-    expect(send).toHaveBeenCalledOnce();
+    await expect(send.mock.calls[0]?.[0].alertPublishedAt).resolves.toBeInstanceOf(Date);
   });
 
   it("names the group a bot's alert came from", async () => {
@@ -103,6 +105,7 @@ describe("notifyRun chat alerts", () => {
     const failing = deps({ publish: vi.fn(async () => Promise.reject(new Error("down"))) });
     await notifyRun(failing.value, run, message);
     expect(failing.send).toHaveBeenCalledOnce();
+    await expect(failing.send.mock.calls[0]?.[0].alertPublishedAt).resolves.toBeNull();
   });
 
   it("still pushes where open apps have no alert publisher", async () => {
@@ -129,11 +132,15 @@ describe("notifyRun chat alerts", () => {
 
     const teamChat = deps({ externalConversationId: "ext-conv-1" });
     await notifyRun(teamChat.value, run, { ...message, messageId: "msg-2" });
-    const sent = (teamChat.send.mock.calls[0] as unknown[] | undefined)?.[0] as
-      | Record<string, unknown>
-      | undefined;
+    const sent = teamChat.send.mock.calls[0]?.[0];
     expect(sent).toBeDefined();
     expect(sent).not.toHaveProperty("messageId");
+    expect(sent).not.toHaveProperty("externalConversationId");
+    await notifyRun(teamChat.value, run, { ...message, kind: "help" });
+    expect(teamChat.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ externalConversationId: "ext-conv-1" }),
+      expect.anything(),
+    );
   });
 });
 
@@ -141,9 +148,7 @@ describe("notifyRun chat alerts", () => {
 describe("notifications in a shared Space", () => {
   const shared = ["user-1", "user-2"];
   const recipients = (send: ReturnType<typeof deps>["send"]) =>
-    send.mock.calls
-      .map((call) => (call as unknown[])[1] as { userId: string })
-      .map((c) => c.userId);
+    send.mock.calls.map(([, context]) => context.userId);
 
   it("tells everyone about a reply, each with their own unread count", async () => {
     const { value, publish, send } = deps({ members: shared });
@@ -215,6 +220,7 @@ describe("notifications in a shared Space", () => {
         kind: "completion",
         title: "Scout",
         body: "Ada: Can you plan dinner for Saturday?",
+        alertPublishedAt: expect.any(Promise),
         botId: "bot-1",
         threadId: "thread-1",
         badge: 5,

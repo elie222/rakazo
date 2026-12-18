@@ -76,6 +76,10 @@ export async function prepareHostComputer(
       token,
     },
     isEnabled: server.isEnabled,
+    pause() {
+      active = false;
+      server.pause();
+    },
     activate(value: boolean) {
       active = value;
       server.setEnabled(active && allowed);

@@ -40,27 +40,39 @@ const rightItems = (options: ReturnType<typeof chatRouteHeader>) =>
 const leftItems = (options: ReturnType<typeof chatRouteHeader>) =>
   options.unstable_headerLeftItems?.({ tintColor: undefined } as never) ?? [];
 
-it("declares a bot chat's title and its invite gift when the screen is created", () => {
+it("puts the invite first in the only menu beside the centered bot title", () => {
   const options = header({ botId: "bot-1", name: "Helper" }, alone, true);
   expect(options.headerTitle).toBeTypeOf("function");
   expect(options.headerTitleAlign).toBe("center");
   expect(options.headerTransparent).toBe(true);
-  const [, item] = rightItems(options);
-  expect(item).toMatchObject({ type: "button", icon: { type: "sfSymbol", name: "gift" } });
-  (item as { onPress: () => void }).onPress();
+  const items = rightItems(options);
+  expect(items).toHaveLength(1);
+  const [menu] = items;
+  if (menu?.type !== "menu") throw new Error("Expected chat menu");
+  const invite = menu.menu.items[0];
+  expect(invite).toMatchObject({ label: "Invite a friend", icon: { name: "gift" } });
+  (invite as { onPress: () => void }).onPress();
   expect(push).toHaveBeenCalledWith("/invite");
   expect(options.headerRight).toBeTypeOf("function");
   expect(options.headerBackVisible).toBe(true);
 });
 
 it("declares a bot chat's … menu, which leads with the bot's profile", () => {
-  const options = header({ botId: "bot-1", name: "Helper" });
+  const options = header({ botId: "bot-1", threadId: "displayed", name: "Helper" });
   const [menu] = rightItems(options) as {
     type: string;
     menu: { items: { label: string; onPress: () => void }[] };
   }[];
   expect(menu?.type).toBe("menu");
-  expect(menu?.menu.items.map((item) => item.label)).toEqual(["View profile"]);
+  expect(menu?.menu.items.map((item) => item.label)).toEqual([
+    "View profile",
+    "Record in-person meeting",
+  ]);
+  menu?.menu.items[1]?.onPress();
+  expect(push).toHaveBeenCalledWith({
+    pathname: "/meetings",
+    params: { botId: "bot-1", threadId: "displayed", record: "1" },
+  });
   menu?.menu.items[0]?.onPress();
   expect(push).toHaveBeenCalledWith({
     pathname: "/bot-profile",
@@ -80,7 +92,7 @@ it("declares a group chat's settings button, which opens the group's settings", 
   });
 });
 
-it("declares an archived chat's Restore button in place of the gift", () => {
+it("declares an archived chat's Restore button in place of the menu", () => {
   const options = header({ botId: "bot-1", readOnly: "1" }, alone, true);
   expect(options.headerTitle).toBeTypeOf("function");
   expect(rightItems(options)).toEqual([{ type: "button", label: "Restore" }]);
@@ -114,7 +126,6 @@ it("keeps the archived chat's Restore action beside its pins", () => {
       inGroup: false,
       color: "foreground",
       onGroupSettings: vi.fn(),
-      onInvite: vi.fn(),
       onShowPins: showPins,
       restore: { onPress: vi.fn() },
     }),

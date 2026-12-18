@@ -6,13 +6,12 @@ import {
   buildSkillMd,
   deadlineSignal,
   findSkillByName,
-  isAbortError,
   isRecord,
-  isTimeoutError,
   parseSkillMd,
 } from "@rakazo/core";
 import { z } from "zod";
 import { BUILTIN_AGENT_SKILLS } from "../tools/builtin-skills.prompt.js";
+import { resolveBundledSkillPack } from "../tools/curated-skills.prompt.js";
 import { fetchSafeWebText } from "../web/web-ssrf.js";
 import { assertNoSensitiveQuery } from "./connector-http.js";
 import {
@@ -952,6 +951,8 @@ export async function previewPluginInstall(options: {
   fetcher?: PluginRepoFetcher;
   previewOnly?: boolean;
 }): Promise<ParsedPlugin & { source: PluginSourceRef }> {
+  const bundled = resolveBundledSkillPack(options.source);
+  if (bundled) return { ...parsePluginDirectory(bundled), source: bundled.source };
   const source = parsePluginSource(options.source);
   const fetcher = options.fetcher ?? fetchGitHubRepo;
   const repo = options.previewOnly
@@ -970,31 +971,13 @@ export async function previewPluginInstall(options: {
     }));
   if (source.subdir && !files.length)
     throw new Error(`Plugin subdirectory "${source.subdir}" not found`);
-  const repositoryName = new URL(source.gitUrl).pathname.split("/").filter(Boolean).at(-1);
-  const fallbackName = source.subdir?.split("/").at(-1) ?? repositoryName;
+  const fallbackName =
+    source.subdir?.split("/").at(-1) ??
+    new URL(source.gitUrl).pathname.split("/").filter(Boolean).at(-1);
   return {
     ...parsePluginDirectory({ files, resolvedSha: repo.resolvedSha, fallbackName }),
     source,
   };
 }
 
-/** Timeouts, aborts, rate limits and server errors say nothing about the plugin itself. */
-export function isTransientFetchError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if (isAbortError(error) || isTimeoutError(error)) return true;
-  return /HTTP (403|408|429|5\d\d)|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN/i.test(
-    error.message,
-  );
-}
-
-/**
- * Whether a failed plugin load is a fault in our own code. Loading parses the address, fetches
- * it and parses what came back, and reads no store, so any other failure is about the source.
- * The fetch client reports a network failure as a TypeError too, with the cause attached.
- */
-export function isPluginLoadFault(error: unknown): boolean {
-  if (error instanceof TypeError) return error.cause === undefined;
-  return error instanceof ReferenceError || error instanceof RangeError;
-}
-
-export { pluginPreviewDto } from "./plugin-preview.js";
+export { isPluginLoadFault, isTransientFetchError, pluginPreviewDto } from "./plugin-preview.js";

@@ -14,7 +14,7 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { formRead, queryClient, rpcQuery, taggedQueryKey, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 function errorCode(error: unknown): unknown {
@@ -48,7 +48,10 @@ export default function MemoryNoteScreen() {
   // Each note reads the list afresh: another note's read is not this one as it is now.
   const listRead = {
     ...botList,
-    queryKey: [...botList.queryKey, id] as unknown as typeof botList.queryKey,
+    queryKey: taggedQueryKey<Awaited<ReturnType<typeof botList.queryFn>>>([
+      ...botList.queryKey,
+      id,
+    ]),
   };
   const listQuery = useScreenQuery(listRead, { onForeground: false });
   const { refetch } = listQuery;

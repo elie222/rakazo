@@ -1,4 +1,5 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorRoute, ConnectorTool, DevSandboxProviderMethods } from "@rakazo/adapter-kit";
+import type { BotMessageIntent } from "@rakazo/contracts";
 import {
   disabledBuiltinToolSet,
   FLEET_TOOL_NAMES,
@@ -11,8 +12,11 @@ import {
   isOwnerStartedRun,
   PERSON_RUN_TRIGGERS,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import { READ_USAGE } from "../../billing/read-usage.tool-definition.js";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
+import { isKnownSandboxKind } from "../../computers/computer-providers.js";
+import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 import {
   CONNECT_CREDENTIAL_PROXY,
   connectCredentialProxyTool,
@@ -27,7 +31,11 @@ import {
 } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
-import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
+import {
+  agentConnectionTools,
+  builtinAgentTools,
+  macAppTools,
+} from "../../tools/builtin.tool-definition.js";
 import {
   attachFileWithScreenshot,
   shellDescription,
@@ -46,6 +54,7 @@ import {
   backgroundRunToolUnavailableReason,
   computerUnavailableToolReason,
   createdRunToolUnavailableReason,
+  devSandboxUnavailableReason,
   disabledBuiltinToolUnavailableReason,
   groupMessageBotUnavailableReason,
   routineRunToolUnavailableReason,
@@ -67,9 +76,17 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_calendars",
   "list_calendar_events",
   "list_reminders",
+  "search_notes",
+  "search_contacts",
+  "read_note",
+  "read_mac_messages",
+  "search_mac_mail",
+  "read_mac_mail",
+  "get_current_location",
   "search_history",
   "request_takeover",
   "run_subagent",
+  "stop_subagent",
   "task_catalog",
   "recall_memory",
   "reflect_memory",
@@ -111,14 +128,33 @@ const COLLECTION_TOOL_NAMES = new Set(["collections", "save_collection"]);
 /** Offered only to a user who connected a wallet. */
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
 
+const MAC_APP_NAMES = new Set(macAppTools.map((tool) => tool.name));
 export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
+
+const CONNECTOR_PREFIX = "connector__";
+
+function connectorAlias(route: ConnectorRoute) {
+  return `${CONNECTOR_PREFIX}${route.connectorId}__${route.toolName}`;
+}
+
+export function connectorExecutionName(name: string, route?: ConnectorRoute) {
+  return route && name === connectorAlias(route) ? route.toolName : name;
+}
 
 /**
  * The name a connector tool runs under in a run, or undefined when it would reach a built-in.
  * An installed tool runs by its route, so a colliding one takes the prefixed name.
  */
 export function dispatchToolName(tool: ConnectorTool): string | undefined {
-  if (!BUILTIN_AGENT_TOOL_NAMES.has(tool.name)) return tool.name;
+  // A provider cannot impersonate another route's alias or inherit its approvals.
+  const reserved = tool.name.startsWith(CONNECTOR_PREFIX);
+  if (!reserved && !BUILTIN_AGENT_TOOL_NAMES.has(tool.name)) return tool.name;
+  if (
+    (reserved || MAC_APP_NAMES.has(tool.name)) &&
+    tool.route?.toolName === tool.name &&
+    tool.route.connectorId !== "installed"
+  )
+    return connectorAlias(tool.route);
   const installId = tool.route?.connectorId === "installed" ? tool.route.resourceId : undefined;
   return installId && uniquifyInstalledToolName(installId, tool.name);
 }
@@ -156,6 +192,7 @@ const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
 /** Delegation stays one level deep; account settings and direct replies remain the parent's. */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
+  "stop_subagent",
   "spawn_bot",
   "message_user",
   "call_user",
@@ -167,6 +204,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "feedback",
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
+  "emit_event",
 ]);
 
 /** Cross-owner agent connections only exist for chat-linked bots, in turns that can talk. */
@@ -199,6 +237,7 @@ export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;
   calendarEnabled?: boolean;
   collectionsEnabled?: boolean;
+  spaceEventsEnabled?: boolean;
   phoneCallsEnabled?: boolean;
   /** place_call: the owner's own chat, with telephony and a realtime voice connection. */
   placeCallsEnabled?: boolean;
@@ -216,10 +255,12 @@ export function selectBuiltinToolsForRun(options: {
     messageLinks?: boolean;
     deleteOwnMessage?: boolean;
   };
-  memoryArchiveAvailable?: boolean;
+  nativeMemoryEnabled?: boolean;
   routineItemsEnabled?: boolean;
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
   computerAvailable?: boolean;
+  /** True when the active computer provider supports ephemeral dev sandboxes. */
+  devSandboxesAvailable?: boolean;
   graphicalToolsAllowed: boolean;
   computerScreenshotAllowed?: boolean;
   /** Page browser tools need a graphical computer (Chrome), not model vision. */
@@ -231,7 +272,7 @@ export function selectBuiltinToolsForRun(options: {
   semanticMemoryForgets?: boolean;
   /** The configured provider can answer a question from many memories. */
   semanticMemoryReflects?: boolean;
-  cloudAgentEnabled?: boolean;
+  cloudAgentEnabled?: boolean | "reply" | "launch";
   cloudAgentCleanupEnabled?: boolean;
   /** The run's user connected a payment wallet. */
   paymentWalletEnabled?: boolean;
@@ -251,6 +292,8 @@ export function selectBuiltinToolsForRun(options: {
   createBotsAllowed?: boolean;
   /** False when the Space has no other bot to message. */
   hasTeammates?: boolean;
+  onlyRequester?: boolean;
+  peerIntent?: BotMessageIntent;
   /** The bot belongs to a group other than the one this run is in. */
   hasGroups?: boolean;
   /** A member's private chat, which shares nothing with a group or another group member. */
@@ -262,6 +305,7 @@ export function selectBuiltinToolsForRun(options: {
   /** Their connected desktop can look at and drive its apps. */
   userComputerScreen?: boolean;
   /** One of their paired phones lets bots read its app usage. */
+  macApps?: boolean;
   phoneAppUsage?: boolean;
   /** The bot has an email address and this run is its owner's own, outside any group or channel. */
   emailInbox?: boolean;
@@ -281,6 +325,9 @@ export function selectBuiltinToolsForRun(options: {
   // Claiming is offered only in the owner's own chat, so once the bot claims an address there it
   // can read the mail that follows, such as a sign-up code, in the same run.
   const emailClaimOffered = Boolean(options.emailClaimable) && ownChatRun;
+  // A run nobody is watching is offered them too; its writes wait for the owner's approval.
+  const fleetToolsOffered =
+    Boolean(options.fleetManagement) && (ownerStartedRun || approvalCardExpires(options.trigger));
   const emailMailbox = Boolean(options.emailInbox) || emailClaimOffered;
   const screenshotAllowed =
     options.computerScreenshotAllowed &&
@@ -288,6 +335,12 @@ export function selectBuiltinToolsForRun(options: {
     options.trigger !== BACKGROUND_HELPER_TRIGGER &&
     !isBackgroundRunTrigger(options.trigger);
   const builtins = builtinAgentTools.map((tool) => {
+    if (
+      (tool.name === "message_bot" || tool.name === "message_user") &&
+      options.onlyRequester &&
+      (options.peerIntent === "request" || options.peerIntent === "question")
+    )
+      return { ...tool, deferred: true };
     if (tool.name === "search_history" && !options.historyMyChats) return searchHistoryThisChat;
     if (tool.name === "attach_file" && screenshotAllowed) return attachFileWithScreenshot;
     if (tool.name === CONNECT_CREDENTIAL_PROXY && options.credentialProxy) {
@@ -310,19 +363,19 @@ export function selectBuiltinToolsForRun(options: {
       options.semanticMemoryEnabled,
       Boolean(options.semanticMemoryForgets),
       Boolean(options.semanticMemoryReflects),
+      options.nativeMemoryEnabled,
     ),
-    Boolean(options.cloudAgentEnabled),
+    options.cloudAgentEnabled ?? false,
     Boolean(options.cloudAgentCleanupEnabled),
   ).filter(
     (tool) =>
       !disabled.has(tool.name) &&
       (options.computerAvailable !== false || !COMPUTER_TOOL_NAMES.has(tool.name)) &&
+      ((ownerStartedRun && options.devSandboxesAvailable === true) ||
+        tool.name !== DEV_SANDBOX_TOOL) &&
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
-      // A run nobody is watching is offered them too; its writes wait for the owner's approval.
-      (!FLEET_TOOL_NAMES_SET.has(tool.name) ||
-        (Boolean(options.fleetManagement) &&
-          (ownerStartedRun || approvalCardExpires(options.trigger)))) &&
+      (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
       // Its card waits for the person talking to the bot; a routine or webhook has nobody to answer.
       ((ownerStartedRun && PERSON_TRIGGERS.has(options.trigger ?? "")) ||
@@ -340,12 +393,22 @@ export function selectBuiltinToolsForRun(options: {
       // from spawn_bot, and its reply starts a run that offers message_bot.
       (options.hasTeammates !== false || tool.name !== "message_bot") &&
       (options.hasGroups === true || tool.name !== "post_to_group") &&
+      // Outside a group a handoff names one of the bot's groups, so it needs a group the bot is in
+      // or can create.
+      (Boolean(options.groupId) ||
+        options.hasGroups === true ||
+        fleetToolsOffered ||
+        tool.name !== "handoff_to_bot") &&
       (!options.privateChat || !PRIVATE_CHAT_HIDDEN_TOOLS.has(tool.name)) &&
       (options.privateChat || tool.name !== "suggest_team_learning") &&
       (options.ticketBoardEnabled ||
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
       (options.calendarEnabled || tool.name !== "workspace_calendar") &&
       (options.collectionsEnabled || !COLLECTION_TOOL_NAMES.has(tool.name)) &&
+      ((options.spaceEventsEnabled &&
+        ownChatRun &&
+        (options.trigger === "user" || options.trigger === "routine")) ||
+        tool.name !== "emit_event") &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
       (options.voiceCall || tool.name !== "end_call") &&
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&
@@ -354,14 +417,14 @@ export function selectBuiltinToolsForRun(options: {
       (options.userComputer || tool.name !== "user_computer_shell") &&
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&
+      ((options.macApps &&
+        ownChatRun &&
+        (options.trigger === "user" || options.trigger === "follow_up") &&
+        !options.voiceCall) ||
+        !MAC_APP_NAMES.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
       (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
-      // Already on a call, or reached through a messaging channel that cannot ring.
-      ((options.phoneCallsEnabled &&
-        !options.groupId &&
-        !options.voiceCall &&
-        !options.messagingChannelRun &&
-        !isBackgroundRunTrigger(options.trigger)) ||
+      ((options.phoneCallsEnabled && ownChatRun && !options.voiceCall) ||
         tool.name !== "call_user") &&
       (options.placeCallsEnabled || tool.name !== "place_call") &&
       (options.readPhoneCallsEnabled || tool.name !== "read_phone_call") &&
@@ -372,7 +435,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
       (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
-      (options.memoryArchiveAvailable || tool.name !== "read_memory_archive") &&
+      tool.name !== "read_memory_archive" &&
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&
@@ -390,6 +453,7 @@ export function selectBuiltinToolsForRun(options: {
             "task_catalog",
             "board_tickets",
             "workspace_calendar",
+            DEV_SANDBOX_TOOL,
           ].includes(tool.name) &&
           !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),
@@ -420,6 +484,25 @@ function withShellScreenTool<T extends { name: string; description?: string }>(t
   return tools.map((tool) => (tool.name === "shell" ? { ...tool, description } : tool));
 }
 
+export async function devSandboxAvailability(
+  sandbox: DevSandboxProviderMethods,
+  userId: string,
+  computerKind: string,
+) {
+  const connection = sandbox.resolveDevSandboxConnection
+    ? await bestEffort(
+        "dev-sandbox.resolve_connection",
+        sandbox.resolveDevSandboxConnection(userId),
+      )
+    : null;
+  // A failed lookup returns undefined. Only a confirmed absence warrants setup advice.
+  return {
+    available: Boolean(connection),
+    missingProvider:
+      connection === null && isKnownSandboxKind(computerKind) ? computerKind : undefined,
+  };
+}
+
 /**
  * Why each built-in this run was not offered is unavailable, for the model's find_tool and
  * use_tool responses. The first matching reason wins; a built-in dropped for another reason gets
@@ -431,6 +514,7 @@ export function unavailableBuiltinToolReasons(
     trigger: string;
     disabledBuiltinTools?: readonly string[];
     computerAvailable?: boolean;
+    sandboxProviderWithoutConnection?: string;
   },
   offered: readonly { name: string }[],
 ): Record<string, string> {
@@ -445,6 +529,8 @@ export function unavailableBuiltinToolReasons(
       reasons[name] = disabledBuiltinToolUnavailableReason(name);
     } else if (options.computerAvailable === false && COMPUTER_TOOL_NAMES.has(name)) {
       reasons[name] = computerUnavailableToolReason(name);
+    } else if (name === DEV_SANDBOX_TOOL && options.sandboxProviderWithoutConnection) {
+      reasons[name] = devSandboxUnavailableReason(options.sandboxProviderWithoutConnection);
     } else if (options.groupId && name === "message_bot") {
       reasons[name] = groupMessageBotUnavailableReason(offeredNames.has("handoff_to_bot"));
     } else if (isBackgroundRunTrigger(options.trigger) && BACKGROUND_DROPPED_TOOL_NAMES.has(name)) {
@@ -473,6 +559,7 @@ export const COMPUTER_TOOL_NAMES: ReadonlySet<string> = new Set([
   "read_file",
   "write_file",
   "shell",
+  DEV_SANDBOX_TOOL,
   "attach_file",
   "render_plot",
   "request_takeover",

@@ -772,6 +772,40 @@ it("keeps a live ticket update when an older save response has the same timestam
   }
 });
 
+it("keeps the ticket dialog open when a status change moves it out of Open tasks", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  const original = ticket("Ship", "ticket-1", "todo", "RAK-1", "bot-1");
+  const done = { ...original, status: "done" };
+  api.tickets.list.mockReset().mockResolvedValue({ tickets: [original] });
+  api.tickets.comments.mockReset().mockResolvedValue([]);
+  api.tickets.update.mockReset().mockImplementation(async () => {
+    api.tickets.list.mockResolvedValue({ tickets: [] });
+    return done;
+  });
+  const page = await renderBoard(undefined, undefined, "/app/board?tickets=open");
+  try {
+    await openTicketAndTypeComment(page, "A draft comment");
+    const status = page.container.querySelector<HTMLButtonElement>('[id$="-status"]')!;
+    await act(async () => status.click());
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (item) => item.textContent === "Done",
+    )!;
+    await act(async () => option.click());
+    await settle();
+
+    expect(api.tickets.update).toHaveBeenCalledExactlyOnceWith({ id: "ticket-1", status: "done" });
+    expect(page.container.querySelector('[data-testid="board-card-ticket-1"]')).toBeNull();
+    expect(page.container.querySelector('[id$="-status"]')?.textContent).toBe("Done");
+    expect(
+      page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]')?.value,
+    ).toBe("A draft comment");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("reports a failed dropdown save after the ticket dialog closes", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.mocked(toast.error).mockClear();

@@ -2,7 +2,8 @@ import type { Actor, SidebarPin, SidebarPinTarget } from "@rakazo/contracts";
 import { PageIconColorSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { isUniqueViolation, signalPage } from "@rakazo/db";
+import { isUniqueViolation, signalPage, signalPageUsers } from "@rakazo/db";
+import { requireSpaceMembership } from "./space-membership.js";
 
 const POSITION_STEP = 1024;
 export const MAX_SIDEBAR_PINS = 200;
@@ -94,14 +95,6 @@ class SidebarPinOrderError extends ClientError {
   }
 }
 
-async function requireSpaceMembership(prisma: PrismaClient, actor: Actor) {
-  const member = await prisma.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } },
-    select: { userId: true },
-  });
-  if (!member) throw new ClientError("FORBIDDEN", "Not a member of this Space");
-}
-
 async function publishPinsChanged(
   prisma: PrismaClient,
   events: ThreadEvents | undefined,
@@ -145,8 +138,8 @@ export async function pinSidebarPage(
   await requireSpaceMembership(prisma, actor);
 
   const created = await prisma.$transaction(async (tx) => {
-    const [page] = await tx.$queryRaw<Array<{ id: string; pinnedAt: Date | null }>>`
-      SELECT "id", "pinnedAt" FROM "pages"
+    const [page] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "pages"
       WHERE "id" = ${pageId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
       FOR UPDATE
     `;
@@ -156,12 +149,7 @@ export async function pinSidebarPage(
       where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
       select: pinSelect,
     });
-    if (existing) {
-      if (page.pinnedAt === null) {
-        await tx.page.update({ where: { id: page.id }, data: { pinnedAt: new Date() } });
-      }
-      return existing;
-    }
+    if (existing) return existing;
     const count = await tx.sidebarPin.count({
       where: { spaceId: actor.spaceId, userId: actor.userId },
     });
@@ -189,9 +177,6 @@ export async function pinSidebarPage(
         where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
         select: pinSelect,
       });
-    }
-    if (page.pinnedAt === null) {
-      await tx.page.update({ where: { id: page.id }, data: { pinnedAt: new Date() } });
     }
     return row;
   });
@@ -288,11 +273,7 @@ export async function unpinSidebarPage(
     const deleted = await tx.sidebarPin.deleteMany({
       where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
     });
-    const cleared = await tx.page.updateMany({
-      where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId, pinnedAt: { not: null } },
-      data: { pinnedAt: null },
-    });
-    return deleted.count > 0 || cleared.count > 0;
+    return deleted.count > 0;
   });
   if (removed) await publishPinsChanged(prisma, events, actor, pageId);
   return { ok: true };
@@ -362,6 +343,8 @@ export async function reorderSidebarPins(
   });
 
   await publishPinsChanged(prisma, events, actor);
+  // Page lists put pinned pages in sidebar order.
+  if (events) await signalPageUsers(events, [actor.userId]);
   return reordered.flatMap((row) => {
     const pin = toSidebarPin(row);
     return pin ? [pin] : [];

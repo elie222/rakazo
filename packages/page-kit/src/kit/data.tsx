@@ -1,6 +1,8 @@
+import type { PageWidgetLayout } from "@rakazo/contracts";
 import type { CSSProperties, ReactNode } from "react";
 import { isValidElement, useCallback, useContext, useState } from "react";
 import { isPageIcon } from "../icon-names.js";
+import { widgetValues } from "../widget.js";
 import { finite } from "./dataviz.js";
 import { Glyph } from "./icon.js";
 import { Inline } from "./inline.js";
@@ -8,6 +10,7 @@ import { objectItems } from "./items.js";
 import { useWords } from "./labels.js";
 import { InGrid } from "./layout.js";
 import { usePageState } from "./page-state.js";
+import { useSource } from "./source.js";
 
 export type Tone = "success" | "warning" | "danger" | "accent" | "info" | "neutral";
 
@@ -152,6 +155,16 @@ export function Status({ tone, children }: { tone?: Tone; children?: ReactNode }
       <span className="rk-status-text">{children}</span>
     </span>
   );
+}
+
+export function WidgetPreview({ source }: { source: string }) {
+  const reading = useSource(source);
+  const widget = (
+    globalThis as { __rakazoPageSources?: Record<string, { widget?: PageWidgetLayout }> }
+  ).__rakazoPageSources?.[source]?.widget;
+  if (!widget) return null;
+  const items = widgetValues(widget, reading.value);
+  return widget.layout === "list" ? <Properties items={items} /> : <Metrics metrics={items} />;
 }
 
 type StatusLabel = { label: ReactNode; tone?: Tone };

@@ -60,6 +60,33 @@ it("renders every file sent in one message without duplicate-key errors", async 
   expect(container.querySelector("button")?.textContent).toContain("File");
 });
 
+it("shows a message snippet as plain text, without markdown or data: URIs", async () => {
+  const hit: SearchHit = {
+    kind: "message",
+    botId: "bot-1",
+    botName: "Scout",
+    title: "Scout",
+    snippet:
+      "The **plan** is in [the doc](https://example.com) ![chart](data:image/png;base64,AAAA)",
+    messageId: "message-1",
+    seq: 4,
+  };
+  await act(async () =>
+    root.render(
+      <SpaceSearchResults
+        hits={[hit]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onSelect={() => {}}
+      />,
+    ),
+  );
+  const text = container.querySelector("button")?.textContent ?? "";
+  expect(text).toContain("The plan is in the doc");
+  expect(text).not.toMatch(/\*\*|\]\(|data:/);
+});
+
 it("opens the chat menu on bot and group results only, for chats in the roster", async () => {
   const hit = (fields: Partial<SearchHit>): SearchHit => ({
     kind: "conversation",

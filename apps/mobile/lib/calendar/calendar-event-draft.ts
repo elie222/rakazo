@@ -1,3 +1,4 @@
+import { localDateOfDay } from "@rakazo/core";
 import { dayOfLocalDate } from "../native/calendar-day";
 
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -11,7 +12,7 @@ export function isValidCalendarDay(day: string): boolean {
   const month = Number(match[2]);
   const date = Number(match[3]);
   if (month < 1 || month > 12 || date < 1 || date > 31) return false;
-  const local = new Date(year, month - 1, date);
+  const local = localDateOfDay(day.trim());
   return (
     !Number.isNaN(local.getTime()) &&
     local.getFullYear() === year &&

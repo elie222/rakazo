@@ -166,8 +166,10 @@
       "paywall",
       "index",
       "organization/index",
+      "organization/activity",
       "organization/members",
-      "organization/models"
+      "organization/models",
+      "organization/integrations"
     ]
   }
 ]

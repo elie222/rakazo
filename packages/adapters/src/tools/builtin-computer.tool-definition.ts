@@ -57,6 +57,13 @@ export const computerTools: ConnectorTool[] = [
           type: "boolean",
           description: "Edit the attached pictures; the first is the one to change.",
         },
+        images: {
+          type: "array",
+          description:
+            "Pictures to edit instead, each a chat file's artifactId or a path on your computer; the first is the one to change.",
+          items: { type: "string", minLength: 1 },
+          maxItems: 4,
+        },
       },
       required: ["prompt"],
     },
@@ -392,7 +399,7 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "connect_app",
     description:
-      "Show an inline card to connect an app in this chat when you need an unconnected app or the user asks to connect one. Then wait for the user instead of directing them elsewhere.",
+      "Show a card here to connect an app, retry sign-in or add another account, then wait for the user. A saved connection does not prove access.",
     inputSchema: {
       type: "object",
       properties: { app: { type: "string", minLength: 1, maxLength: 100 } },
