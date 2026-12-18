@@ -6,6 +6,7 @@ import { CartComposerContext } from "../../../lib/composer/cart-composer";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
+import type { PointAsk } from "../point-ask/use-point-ask";
 import { ChatCartProvider } from "./chat-cart";
 import { ChatFindBar } from "./chat-find-bar";
 import { MessagePinsProvider } from "./message-pins";
@@ -24,6 +25,7 @@ export function ChatColumn({
   onJumpToMessage,
   children,
   composer,
+  pointAsk,
 }: {
   /** The phone drawer is open over the chat. */
   drawerOpen: boolean;
@@ -38,10 +40,22 @@ export function ChatColumn({
   onJumpToMessage?: (messageId: string) => void;
   children: ReactNode;
   composer: ReactNode;
+  pointAsk?: PointAsk | null;
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
   const cartComposer = useRef<CartComposer | null>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
+  if (pointAsk)
+    return pointAsk.Column ? (
+      <pointAsk.Column
+        pointAsk={pointAsk}
+        pinTarget={pinTarget}
+        onJump={onJumpToMessage}
+        composer={composer}
+      >
+        {children}
+      </pointAsk.Column>
+    ) : null;
   return (
     // Keep the composer's z-index inside the chat so phone overlays like the side panel cover it.
     <main

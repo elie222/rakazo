@@ -56,7 +56,12 @@ import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
-import { changeMessageBlocks, isRunStatusEcho, readMessageBlocks } from "./message-blocks.js";
+import {
+  changeMessageBlocks,
+  isRecordingTurn,
+  isRunStatusEcho,
+  readMessageBlocks,
+} from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
@@ -83,7 +88,7 @@ export interface PauseRunForInput {
   leaseFence: number;
   blocks: MessageBlock[];
   /**
-   * Unredacted choice actions for resume. Persisted only on the run checkpoint
+   * Choice actions for resume, with one-time location removed. Persisted only on the run checkpoint
    * (not in message blocks) so clients still see redacted labels.
    */
   offeredActions?: Array<{ id: string; label: string }>;
@@ -812,6 +817,8 @@ export async function eligibleWaitingTextQuestion(
   tx: Prisma.TransactionClient,
   input: Pick<AnswerRunInput, "spaceId" | "threadId" | "runId" | "answeredByUserId"> & {
     beforeMessageSeq?: number;
+    answerMessageId?: string;
+    /** Strict reaction target, which must identify this run's pending question. */
     messageId?: string;
     /** A composer quote; matching questions bypass recency, other quotes use the usual latest-message check. */
     replyToMessageId?: string;
@@ -822,8 +829,6 @@ export async function eligibleWaitingTextQuestion(
   if (input.messageId !== undefined) {
     if (input.messageId !== found.messageId) return null;
   } else if (input.replyToMessageId !== found.messageId) {
-    // Reactions are projected beneath their target, not new transcript messages, and an unquoted
-    // message also passes over newer questions that wait on other members.
     let beforeSeq = input.beforeMessageSeq;
     let canSkipWaitNotice = input.replyToMessageId === undefined;
     while (true) {
@@ -844,9 +849,8 @@ export async function eligibleWaitingTextQuestion(
         },
       });
       if (!latest) return null;
-      const { blocks, intact } = readMessageBlocks(latest);
       if (latest.id === found.messageId) break;
-      // A delegated run echoes one status into its own chat after asking.
+      const { blocks, intact } = readMessageBlocks(latest);
       if (!intact) return null;
       if (canSkipWaitNotice && isRunStatusEcho(latest, blocks, input.runId)) {
         canSkipWaitNotice = false;
@@ -854,6 +858,7 @@ export async function eligibleWaitingTextQuestion(
         continue;
       }
       const passedOver =
+        (await isRecordingTurn(tx, latest, blocks, input.runId)) ||
         messageReaction({ ...latest, blocks }) ||
         (input.replyToMessageId === undefined &&
           (await waitsOnAnotherMember(tx, input, latest, blocks)));
@@ -866,10 +871,7 @@ export async function eligibleWaitingTextQuestion(
 
 export async function eligibleWaitingTextAnswer(
   tx: Prisma.TransactionClient,
-  input: Parameters<typeof eligibleWaitingTextQuestion>[1] & {
-    answer: string;
-    answerMessageId?: string;
-  },
+  input: Parameters<typeof eligibleWaitingTextQuestion>[1] & { answer: string },
 ) {
   return input.answer.trim() ? eligibleWaitingTextQuestion(tx, input) : null;
 }

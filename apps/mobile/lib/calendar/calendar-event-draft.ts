@@ -1,4 +1,4 @@
-import { dayOfLocalDate } from "../native/calendar-day";
+import { localDateKey, localDateOfDay } from "@rakazo/core";
 
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const CLOCK_TIME = /^(\d{2}):(\d{2})$/;
@@ -11,7 +11,7 @@ export function isValidCalendarDay(day: string): boolean {
   const month = Number(match[2]);
   const date = Number(match[3]);
   if (month < 1 || month > 12 || date < 1 || date > 31) return false;
-  const local = new Date(year, month - 1, date);
+  const local = localDateOfDay(day.trim());
   return (
     !Number.isNaN(local.getTime()) &&
     local.getFullYear() === year &&
@@ -32,7 +32,7 @@ export function defaultEventSlot(now = new Date()): { day: string; time: string 
     0,
   );
   return {
-    day: dayOfLocalDate(next),
+    day: localDateKey(next),
     time: `${String(next.getHours()).padStart(2, "0")}:00`,
   };
 }

@@ -1,11 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AccountChatPreferencesPatch } from "@rakazo/contracts";
-import { APP_LOCALE_LABELS } from "@rakazo/core";
+import { canCreateAvatarDesigner } from "@rakazo/contracts";
+import { APP_LOCALE_LABELS, avatarDesignerRequest } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
+import { avatarRequestText } from "@rakazo/i18n/avatar-label";
+import { serverAdminCopy } from "@rakazo/i18n/server-admin";
+import * as Clipboard from "expo-clipboard";
 import * as Notifications from "expo-notifications";
-import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
+import { useFocusEffect, useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, AppState, Platform, Text, View } from "react-native";
+import { AvatarPackPicker } from "../../components/bots/avatar-pack-picker";
 import { supportsComposerHardwareEnter } from "../../components/composer/composer-keyboard";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
 import {
@@ -15,7 +20,7 @@ import {
   SettingsSwitch,
 } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
-import { currentApiBase, selectedSpaceId } from "../../lib/api/api";
+import { currentApiBase, selectedSpaceId, subscribeSpaceSelection } from "../../lib/api/api";
 import type { MobileMe } from "../../lib/api/mobile-types";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { loadSessionToken } from "../../lib/api/session";
@@ -25,6 +30,7 @@ import {
   getCachedAppearancePreference,
   setAppearancePreference,
 } from "../../lib/appearance/appearance";
+import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import {
   setComposerEnterToSendPreference,
   useComposerHardwareEnterPreference,
@@ -63,23 +69,57 @@ import {
   setResponseStreamingPreference,
   subscribeResponseStreaming,
 } from "../../lib/preferences/response-streaming";
-import { accountRpcQuery, queryClient, useSave } from "../../lib/query/query";
+import { accountRpcQuery, queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { createQueuedSave } from "../../lib/query/queued-save";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
+import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
+import { useOrganizations } from "../../lib/spaces/organizations";
 
 let hapticsSaveVersion = 0;
 
 export default function General() {
   const { t } = useLingui();
+  const navigation = useNavigation();
   const locale = useUiLocale();
   const router = useRouter();
   const styles = useThemedStyles(createSettingsPageStyles);
   // Read on every visit, so a failed read retries when the page is shown again.
+  const organizations = useOrganizations().data?.organizations;
   const meRead = accountRpcQuery("me");
   const { data: me, isLoading: loadingAccount } = useScreenQuery(meRead);
+  const admin = me?.serverAdminSetup && serverAdminCopy(me.serverAdminSetup, me.email);
   useLiveStream(useIsFocused());
+  const spaceId = useSyncExternalStore(subscribeSpaceSelection, selectedSpaceId);
+  const generation = useScreenQuery(
+    rpcQuery("botAvatars/generation", undefined, spaceId ?? undefined),
+  );
+  const designer = useSave({
+    target: spaceId ? { scope: "space", spaceId } : undefined,
+    save: (userId: string, send) => {
+      const apiBase = currentApiBase();
+      return avatarDesignerRequest(
+        [apiBase, userId, spaceId],
+        avatarRequestText(),
+        (input) => send("botAvatars/createDesigner", input),
+        (threadKey) => readComposerDraft({ apiBase, userId, threadKey }).text,
+        (threadKey, text) => writeComposerDraft({ apiBase, userId, threadKey }, text, []),
+      );
+    },
+    onSaved: ({ bot, draftSaved }) => {
+      if (!navigation.isFocused()) return;
+      if (!draftSaved) Alert.alert(t`This draft will be lost if you restart the app.`);
+      openFromSettingsSheet(router, {
+        pathname: "/thread",
+        params: { botId: bot.id, threadId: bot.threadId },
+      });
+    },
+    onFailed: (error) => {
+      if (navigation.isFocused())
+        Alert.alert(errorText(error, t`Couldn't start generating avatars`));
+    },
+  });
   const botStyle = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (botAvatarSet: NonNullable<MobileMe["botAvatarSet"]>, send) => {
@@ -249,21 +289,46 @@ export default function General() {
       </View>
 
       {me ? (
-        <View accessibilityLabel={t`Bot style`} style={styles.section}>
-          <SettingsLabel>{t`Bot style`}</SettingsLabel>
-          <NativeSegmentedControl
-            accessibilityLabel={t`Bot style`}
-            disabled={botStyle.pending}
+        <View style={styles.section}>
+          <AvatarPackPicker
+            label={t`Bot style`}
+            disabled={botStyle.pending || designer.pending}
+            onCustom={
+              canCreateAvatarDesigner(generation.data) ? () => designer.run(me.userId) : undefined
+            }
             onChange={updateBotStyle}
-            options={[
-              { value: "organic", label: t`Original` },
-              { value: "rakazo", label: t`Rakazo` },
-            ]}
-            value={(botStyle.pending ? botStyle.input : me.botAvatarSet) ?? ""}
+            value={botStyle.pending ? botStyle.input : me.botAvatarSet}
           />
         </View>
       ) : null}
 
+      {admin ? (
+        <SettingsGroup>
+          <SettingsRow
+            title={admin.title}
+            detail={admin.detail}
+            onPress={
+              admin.command
+                ? () => {
+                    const command = admin.command;
+                    if (!command) return;
+                    Alert.alert(admin.action, [admin.instructions, command].join("\n\n"), [
+                      { text: t`Cancel`, style: "cancel" },
+                      {
+                        text: t`Copy command`,
+                        onPress: () =>
+                          void Clipboard.setStringAsync(command).catch(() =>
+                            Alert.alert(t`Couldn't copy command`),
+                          ),
+                      },
+                    ]);
+                  }
+                : undefined
+            }
+            chevron={admin.command ? "right" : undefined}
+          />
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup>
         <SettingsRow
           accessibilityRole="button"
@@ -351,6 +416,18 @@ export default function General() {
         </SettingsGroup>
       ) : null}
 
+      {organizations &&
+      organizations.length > 1 &&
+      me?.chatPreferences?.unifiedInbox !== undefined ? (
+        <SettingsGroup label={t`Inbox`}>
+          <SettingsSwitch
+            label={t`Unified inbox`}
+            value={me.chatPreferences.unifiedInbox}
+            disabled={chatSaveDisabled}
+            onChange={(unifiedInbox) => chatSave.run({ unifiedInbox })}
+          />
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup>
         <SettingsSwitch
           label={t`Stream replies`}

@@ -160,6 +160,7 @@ export function useModelOAuthSignIn(options: {
   }
 
   async function startSubscriptionSignIn(begin: ModelOAuthSignInBegin) {
+    cancelOAuthAttempt("replaced");
     onClearErrorRef.current?.();
     setOauthPending(true);
     const controller = new AbortController();

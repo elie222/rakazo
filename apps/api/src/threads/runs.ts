@@ -13,6 +13,7 @@ import {
   botMessageContext,
   displayName,
   HELPER_RESULT_TRIGGER,
+  plainTextFromMarkdown,
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -67,12 +68,14 @@ export function activityPreview(
       ? "update"
       : "request";
   const label = kind === "update" ? `Update from ${name}` : `${name} asked`;
+  // A peer bot writes Markdown. Its preview is one plain line, like the chat list's preview of it.
+  const text = plainTextFromMarkdown(message.text);
   return {
-    promptSnippet: promptSnippet(message.text.trim() ? `${label}: ${message.text}` : label, max),
+    promptSnippet: promptSnippet(text.trim() ? `${label}: ${text}` : label, max),
     agentMessage: {
       fromBotName: displayName(message.fromBotName, ""),
       kind,
-      text: promptSnippet(message.text, max),
+      text: promptSnippet(text, max),
     },
   };
 }

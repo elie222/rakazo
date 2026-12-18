@@ -8,21 +8,16 @@ import type {
 } from "@rakazo/contracts";
 import { chatThreadKey, messageAuthorName, shownBotThreadId } from "@rakazo/core";
 import type { ComponentProps } from "react";
-import { Suspense, useEffect } from "react";
-import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
+import { useEffect } from "react";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
-import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { Composer } from "./composer";
+import { ComposerModelPicker } from "./composer-model-picker";
 import type { useComposerActions } from "./use-composer-actions";
 
 type ComposerProps = ComponentProps<typeof Composer>;
-
-const ComposerModelPicker = lazyComponent(() =>
-  import("./composer-model-picker").then((module) => module.ComposerModelPicker),
-);
 
 /** The open chat's composer, under the transcript, with the teaching notice above it. */
 export function ChatComposerArea({
@@ -89,10 +84,15 @@ export function ChatComposerArea({
   const { t } = useLingui();
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   // A bot that moves this person between its shared and private chats leaves each its own draft.
+  const point = composer.pointAsk;
   const draftKey = inGroup
     ? chatKey
     : chatThreadKey(chatKey, shownBotThreadId(active?.id, activeSnapshot, active?.threadId));
-  useEffect(() => forwardComposerOffers(chatKey, draftKey), [chatKey, draftKey]);
+  const pointWindow = Boolean(point);
+  useEffect(
+    () => (pointWindow ? undefined : forwardComposerOffers(chatKey, draftKey)),
+    [chatKey, draftKey, pointWindow],
+  );
   if (!active && !activeGroup) return null;
   const { replyTarget } = composer;
   const authorOf = (message: ThreadMessage) =>
@@ -101,9 +101,10 @@ export function ChatComposerArea({
       bot: t`Bot`,
     });
   const replyTargetName = replyTarget ? authorOf(replyTarget) : undefined;
+  const pointProps = point?.composerProps?.(point.state, point.active, active, inGroup);
   return (
     // Let messages continue behind the composer's rounded top corners.
-    <div className="pointer-events-none relative z-30 -mt-7">
+    <div className={point ? "relative" : "pointer-events-none relative z-30 -mt-7"}>
       {recordingSkill ? (
         <div className="pointer-events-auto bg-background px-6 pb-2 text-center text-body-sm text-destructive">
           <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
@@ -111,29 +112,26 @@ export function ChatComposerArea({
       ) : null}
       <Composer
         key={draftKey}
-        draftKey={draftKey}
+        draftKey={point ? "" : draftKey}
         groupMembers={inGroup ? (activeSnapshot?.members ?? activeGroup?.members ?? []) : undefined}
+        {...pointProps}
         enterToSend={enterToSend}
         sendColors={sendColors}
         modelPicker={
-          modelPicker && active && !inGroup ? (
-            <ErrorBoundary fallback={<SectionLoadFailed />}>
-              <Suspense fallback={null}>
-                <ComposerModelPicker
-                  bot={active}
-                  disabled={recordingSkill}
-                  {...modelPicker}
-                  onConnect={() => openSettings("models")}
-                  onConnectProvider={(provider) => openSettings("models", null, provider)}
-                  onSaved={onBotSaved}
-                />
-              </Suspense>
-            </ErrorBoundary>
+          modelPicker && active && !inGroup && !point ? (
+            <ComposerModelPicker
+              bot={active}
+              disabled={recordingSkill}
+              {...modelPicker}
+              onConnect={() => openSettings("models")}
+              onConnectProvider={(provider) => openSettings("models", null, provider)}
+              onSaved={onBotSaved}
+            />
           ) : undefined
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
         running={running}
-        disabled={recordingSkill}
+        disabled={recordingSkill || pointProps?.disabled}
         pendingAttachments={composer.activePendingAttachments}
         attachmentNotice={composer.attachmentNotice}
         sendError={composer.sendError}
@@ -158,14 +156,15 @@ export function ChatComposerArea({
         onRunErrorPresented={composer.handleRunErrorPresented}
         onDismissError={composer.dismissComposerError}
         onRetryRun={composer.retryRun}
-        sending={composer.sending}
+        sending={composer.sending || composer.stopping}
+        stopping={composer.stopping}
         fileInputRef={composer.fileInputRef}
         onAttachmentPick={composer.onAttachmentPick}
         onRemoveAttachment={composer.removeAttachment}
         onSend={composer.sendMessage}
         onStop={composer.stopRun}
         phoneCallsEnabled={phoneCallsEnabled}
-        voiceCall={voiceCall}
+        voiceCall={point ? undefined : voiceCall}
         dictationTranscribe={dictationTranscribe}
         artifactTarget={artifactTarget}
         replyTarget={replyTarget}

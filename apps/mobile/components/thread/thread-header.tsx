@@ -15,14 +15,15 @@ import { threadEdgeOptions } from "../../lib/thread/scroll/thread-edges";
 import { useBotProfileActions } from "../bots/bot-profile-menu";
 import type { ChatTitle } from "./header/chat-header-title";
 import { publishChatTitle } from "./header/chat-header-title";
-import { chatMenuLead, openInvite, threadHeaderRight } from "./header/thread-header-right";
+import { chatMenuLead, threadHeaderRight } from "./header/thread-header-right";
 
 /**
- * The chat's navigation header: its title (which opens the bot's profile), the invite gift (or
- * group settings), the bot's "…" menu, the split-view inbox toggle, and Restore for an archived
+ * The chat's navigation header: its title (which opens the bot's profile), group settings
+ * or the bot's "…" menu, the split-view inbox toggle, and Restore for an archived
  * bot.
  */
 export function useThreadHeader({
+  threadId,
   botId,
   groupId,
   inGroup,
@@ -40,6 +41,7 @@ export function useThreadHeader({
   cartCount,
 }: {
   botId?: string;
+  threadId?: string;
   groupId?: string;
   inGroup: boolean;
   readOnly: boolean;
@@ -155,13 +157,14 @@ export function useThreadHeader({
         color: foreground,
         onGroupSettings: () =>
           router.push({ pathname: "/group-settings", params: { groupId: groupId ?? "" } }),
-        onInvite: canInvite && botId ? () => openInvite(router) : undefined,
         onShowPins: hasPins ? () => showPins.current?.() : undefined,
         cart: hasCart ? { count: cartCount ?? 0, onPress: () => showCart.current?.() } : undefined,
         menu:
           botId && !inGroup && !readOnly
             ? [
                 ...chatMenuLead(router, {
+                  canInvite,
+                  threadId,
                   botId,
                   name: titleName ?? "",
                   onShowPins: hasPins ? () => showPins.current?.() : undefined,
@@ -183,6 +186,7 @@ export function useThreadHeader({
       groupId,
       canInvite,
       botId,
+      threadId,
       hasPins,
       hasCart,
       cartCount,

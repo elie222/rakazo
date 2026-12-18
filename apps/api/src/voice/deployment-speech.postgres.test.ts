@@ -156,9 +156,10 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
           })
         ).text,
       ).toBeTruthy();
-      await expect(synthesizeVoice(deps, actor, { text: "Over allowance" })).rejects.toThrow(
-        "Add a voice provider key",
-      );
+      await expect(synthesizeVoice(deps, actor, { text: "Over allowance" })).rejects.toMatchObject({
+        name: "NoVoiceConfigured",
+        reason: "key",
+      });
     });
     const costs = await system.speechCost.findMany({
       where: { userId: actor.userId },

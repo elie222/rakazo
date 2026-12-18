@@ -1,5 +1,6 @@
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contracts";
+import { locationSecrets } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_RECALLED_MEMORY_CHARS } from "../../memory/recalled-memory.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
@@ -23,6 +24,44 @@ describe("history tool arguments", () => {
       ),
     ).toEqual({ messageId: "cmw3l7emsa1sfb5bml8d0doe0" });
   });
+});
+
+it("recalls current notes from the authorized member, excluding secrets, ended notes and archives", async () => {
+  const read = vi.fn(async ({ scope, memberUserId }: { scope: string; memberUserId?: string }) => ({
+    documents:
+      scope === "member" && memberUserId === "person"
+        ? [
+            {
+              path: "MEMORY.md",
+              content:
+                "Route east secret-token-123 (saved 2026-01-01)\nRoute west (saved 2026-01-01, ends 2026-01-02)",
+            },
+            { path: "ARCHIVE.md", content: "Route south" },
+          ]
+        : [],
+  }));
+  const ctx = {
+    bot: { id: "bot" },
+    privateMemberUserId: "person",
+    context: {},
+    memory: { native: true },
+    tools: { disabled: new Set(["read_memory_archive"]) },
+    state: { tainted: false },
+    secrets: ["secret-token-123"],
+    deps: { memory: { read }, now: () => new Date("2026-02-01") },
+  };
+  const recall = (args: unknown) =>
+    memoryTools.recall_memory!(ctx as never, { args, finish: (r: unknown) => r } as never);
+  const result = await recall({ query: "route" });
+  expect(result).toMatchObject({
+    ok: true,
+    value: [{ scope: "member", memory: expect.stringContaining("Route east") }],
+  });
+  expect(JSON.stringify(result)).not.toContain("secret-token-123");
+  expect(ctx.state.tainted).toBe(true);
+  read.mockClear();
+  expect(await recall({ past: true })).toHaveProperty("error");
+  expect(read).not.toHaveBeenCalled();
 });
 
 it.each(["isolated", "shared"])(
@@ -134,9 +173,9 @@ describe("reading the memory archive", () => {
       privateMemberUserId: "member-1",
       secrets: ["secret-token-123"],
     };
-    const result = await memoryTools.read_memory_archive!(
-      ctx as never,
-      { args: {}, finish: (value: unknown) => value } as never,
+    const result = await memoryTools.recall_memory!(
+      { ...ctx, memory: { native: true }, tools: { disabled: new Set() } } as never,
+      { args: { past: true }, finish: (value: unknown) => value } as never,
     );
     expect(result).toMatchObject({
       content: expect.stringContaining("VF-2026-Q3"),
@@ -206,6 +245,37 @@ describe("remembering in another private memory document", () => {
     );
     return { memory, result };
   };
+
+  it("rejects recognizable credentials even if the value was never added to the secret store", async () => {
+    const content = `-----BEGIN PRIVATE KEY-----\n${"sample".repeat(8)}`;
+    const { memory, result } = remember({ operations: [{ action: "add", content }] }, [], []);
+    await expect(result).resolves.toHaveProperty("error");
+    expect(memory.commit).not.toHaveBeenCalled();
+    const save = vi.fn();
+    await memoryTools.save_memory!(
+      { secrets: [], memory: { semantic: { save } } } as never,
+      { args: { content }, finish: (v: unknown) => v } as never,
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("refuses a location in durable memory or an expiry condition", async () => {
+    const secrets = locationSecrets("45.500", "-73.000");
+    for (const operation of [
+      { action: "add", content: "Near 45.5" },
+      { action: "add", content: "Going out", until: "Near -73" },
+    ]) {
+      const { memory, result } = remember({ operations: [operation] }, [], secrets);
+      await expect(result).resolves.toEqual({ error: expect.any(String) });
+      expect(memory.commit).not.toHaveBeenCalled();
+    }
+    const save = vi.fn();
+    await memoryTools.save_memory!(
+      { secrets, memory: { semantic: { save } } } as never,
+      { args: { content: "Near 73" }, finish: (v: unknown) => v } as never,
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
 
   it("edits one entry and leaves the rest of the document", async () => {
     const { memory, result } = remember(

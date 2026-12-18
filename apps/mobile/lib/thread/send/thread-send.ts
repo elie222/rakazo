@@ -140,14 +140,20 @@ export function useThreadSend({
     setReplyTarget(message);
     setReplyQuotes(NO_QUOTES);
   }
-  function addQuote(message: MobileMessage, text: string) {
+  function addQuote(message: MobileMessage, text: string, comment = "") {
     const quotes = replyTarget ? replyQuotes : NO_QUOTES;
-    if (quotes.some((quote) => quote.message.id === message.id && quote.text === text)) return;
+    const existing = quotes.findIndex(
+      (quote) => quote.message.id === message.id && quote.text === text,
+    );
+    if (existing !== -1) {
+      setQuoteComment(existing, comment);
+      return;
+    }
     if (quotes.length >= MAX_REPLY_QUOTES) {
       setError(t`A reply can quote up to ${MAX_REPLY_QUOTES} passages.`);
       return;
     }
-    armQuotes([...quotes, { message, text }]);
+    armQuotes([...quotes, { message, text, comment: comment || undefined }]);
   }
   function removeQuote(index: number) {
     armQuotes(replyQuotes.filter((_, place) => place !== index));
@@ -438,7 +444,7 @@ export function useThreadSend({
       const snap = history.snapRef.current;
       if (!handle || snap?.threadId !== threadId || preparingSend.current || importingShare.current)
         return undefined;
-      if (replyTarget || replyPage.current)
+      if (replyTarget || replyPage.current || handle.snapshot().skills.length > 0)
         throw new Error(t`Finish the current draft before checking out.`);
       return cartComposer(handle, groupId ? (snap.members ?? []) : undefined);
     },

@@ -16,7 +16,7 @@ it("uses the native send snapshot to resolve a connector chip, then appends the 
       snapshot: (append) => ({
         promptText: append ? `${draft} ${append}` : draft,
         mentions,
-        skill: null,
+        skills: [],
         replyQuotes: [],
         attachmentIds: [],
       }),
