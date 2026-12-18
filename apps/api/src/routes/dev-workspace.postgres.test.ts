@@ -892,6 +892,21 @@ describePostgres(
         }),
       ).rejects.toThrow(/RAKAZO_WORKSPACE_CHECK_IMAGE/i);
 
+      await expect(
+        ownerClient.devWorkspace.checks.run({
+          taskId: taskA.id,
+          candidateId: candidate1.id,
+          checkName: "patch-whitespace",
+          operationKey: "check-before-approval",
+        }),
+      ).rejects.toThrow(/Approve checks/i);
+      await ownerClient.devWorkspace.plans.approve({
+        taskId: taskA.id,
+        planVersion: 2,
+        workspaceGeneration: 1,
+        operation: "workspace.check",
+        operationKey: "approve-v2-checks",
+      });
       const whitespaceCheck = await ownerClient.devWorkspace.checks.run({
         taskId: taskA.id,
         candidateId: candidate1.id,
@@ -1403,6 +1418,13 @@ describePostgres(
           workspaceGeneration: 2,
           operation: "workspace.write",
           operationKey: "approve-gen2-v3",
+        });
+        await ownerClient.devWorkspace.plans.approve({
+          taskId: defaultTask.id,
+          planVersion: 3,
+          workspaceGeneration: 2,
+          operation: "workspace.check",
+          operationKey: "approve-gen2-v3-checks",
         });
         const slowTestCandidate = await ownerClient.devWorkspace.workspace.applyEdit({
           taskId: defaultTask.id,

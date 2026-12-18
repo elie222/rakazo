@@ -386,7 +386,7 @@ export async function invalidatePendingTaskGrants(
   reason: string,
 ): Promise<void> {
   await prisma.devPlanGrant.updateMany({
-    where: { taskId, status: "granted" },
+    where: { taskId, status: { in: ["granted", "consumed"] } },
     data: {
       status: "invalidated",
       invalidatedAt: new Date(),

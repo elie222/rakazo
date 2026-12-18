@@ -457,9 +457,28 @@ beforeEach(() => {
   api.threads.answer.mockResolvedValue({ ok: true });
   api.threads.answerToolQuestion.mockResolvedValue({ ok: true });
   api.threads.stopHelper.mockResolvedValue({ ok: true });
-  api.devWorkspace.plans.approve.mockResolvedValue({
-    plan: { ...sampleTaskDetail.plans[0], status: "approved" },
-    grant: { id: "grant-1" },
+  let state = sampleTaskDetail;
+  api.devWorkspace.plans.approve.mockImplementation(async (input) => {
+    const plan = { ...state.plans[0]!, status: "approved" as const };
+    const grant = {
+      ...input,
+      id: `grant-${input.operation}`,
+      planRevisionId: plan.id,
+      status: "granted" as const,
+      grantedAt: now,
+      consumedAt: null,
+      invalidatedAt: null,
+      invalidationReason: null,
+    };
+    state = {
+      ...state,
+      plans: [plan],
+      grants: [grant, ...state.grants],
+      approvedPlanVersion: plan.version,
+      approvedWorkspaceGeneration: plan.workspaceGeneration,
+    };
+    api.devWorkspace.tasks.get.mockResolvedValue(state);
+    return { plan, grant };
   });
   api.devWorkspace.feedback.submit.mockResolvedValue({ id: "fb-1" });
   api.devWorkspace.checks.run.mockResolvedValue(sampleTaskDetail.checks[0]);
@@ -538,7 +557,9 @@ async function selectOption(selector: string, value: string) {
 
 describe("Task navigation", () => {
   it("keeps the title and initial instructions while creating a task", async () => {
-    api.devWorkspace.tasks.create.mockResolvedValue(sampleTaskDetail);
+    api.devWorkspace.tasks.create
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(sampleTaskDetail);
     await renderPage();
     await clickButton("New task");
     const title = await enterText("#dev-task-title", "Format counts");
@@ -546,7 +567,11 @@ describe("Task navigation", () => {
     expect(title.value).toBe("Format counts");
     expect(prompt.value).toBe("Inspect the count formatter");
     await clickButton("Create task");
-    expect(api.devWorkspace.tasks.create).toHaveBeenCalledWith({
+    const nonce = api.devWorkspace.tasks.create.mock.calls[0]?.[0].clientNonce;
+    expect(nonce).toMatch(/^task:/);
+    await clickButton("Create task");
+    expect(api.devWorkspace.tasks.create).toHaveBeenNthCalledWith(2, {
+      clientNonce: nonce,
       title: "Format counts",
       initialPrompt: "Inspect the count formatter",
       botId: sampleBot.id,
@@ -764,6 +789,7 @@ describe("ProjectsPage", () => {
       }),
     );
 
+    await clickButton("Approve checks");
     await clickTab("Changes");
     expect(host.textContent).toContain("src/format.js");
     const addedLineButton = [...host.querySelectorAll("button")].find((button) =>
@@ -954,6 +980,8 @@ describe("ProjectsPage", () => {
     expect(firstRecoverKey).toBeTruthy();
     expect(retriedRecoverKey).toBe(firstRecoverKey);
 
+    await clickButton("Approve plan");
+    await clickButton("Approve checks");
     await clickTab("Checks");
     api.devWorkspace.checks.run
       .mockRejectedValueOnce(new Error("network blip"))

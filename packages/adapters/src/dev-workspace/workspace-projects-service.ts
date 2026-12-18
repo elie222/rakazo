@@ -276,7 +276,7 @@ export async function archiveDevProject(
   });
   if (archived) {
     await deps.prisma.devPlanGrant.updateMany({
-      where: { task: { projectId: existing.id }, status: "granted" },
+      where: { task: { projectId: existing.id }, status: { in: ["granted", "consumed"] } },
       data: {
         status: "invalidated",
         invalidatedAt: new Date(),

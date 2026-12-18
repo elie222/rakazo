@@ -29,6 +29,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Notice } from "../../components/Notice";
 import { connectedModelOptions, parseModelOptionKey } from "../../lib/models/model-catalog";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useRetryKeyPool } from "./inspector-helpers";
 import { formatTaskModelLabel, useProjectLabels } from "./project-labels";
 
 export function OpenProjectDialog({
@@ -210,6 +211,7 @@ export function CreateTaskDialog({
   const { t } = useLingui();
   const labels = useProjectLabels();
   const queries = useSpaceQueries();
+  const creationKeys = useRetryKeyPool();
   const activeBots = useMemo(() => bots.filter((bot) => !bot.archivedAt), [bots]);
   const [selectedBotId, setBotId] = useState<string | null>(null);
   const selectedBot = activeBots.find((bot) => bot.id === selectedBotId) ?? activeBots[0] ?? null;
@@ -278,7 +280,9 @@ export function CreateTaskDialog({
       },
       client,
     ) => {
+      const slot = JSON.stringify([project.id, input]);
       const created = await client.devWorkspace.tasks.create({
+        clientNonce: creationKeys.obtain(slot, "task"),
         projectId: project.id,
         botId: input.botId,
         title: input.title,
@@ -288,6 +292,7 @@ export function CreateTaskDialog({
           : {}),
         ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
       });
+      creationKeys.clear();
       onCreated(created);
       onOpenChange(false);
     },

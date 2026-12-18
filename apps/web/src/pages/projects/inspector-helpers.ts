@@ -22,10 +22,13 @@ export function useRetryKeyPool() {
 }
 
 export function latestPlanRevision(task: DevTaskDetail): DevPlanRevision | null {
-  if (task.plans.length === 0) return null;
-  const active = task.plans.find((plan) => plan.version === task.activePlanVersion);
-  if (active) return active;
-  return task.plans.reduce((best, plan) => (plan.version > best.version ? plan : best));
+  return (
+    task.plans.find(
+      (plan) =>
+        plan.version === task.activePlanVersion &&
+        plan.workspaceGeneration === task.workspaceGeneration,
+    ) ?? null
+  );
 }
 
 export function approvedCurrentPlan(task: DevTaskDetail): DevPlanRevision | null {
@@ -55,7 +58,7 @@ export function hasActiveGrant(
       grant.planVersion === plan.version &&
       grant.workspaceGeneration === task.workspaceGeneration &&
       grant.operation === operation &&
-      grant.status === "granted",
+      (grant.status === "granted" || grant.status === "consumed"),
   );
 }
 

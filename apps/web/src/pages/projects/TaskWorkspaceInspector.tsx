@@ -224,6 +224,7 @@ export function TaskWorkspaceInspector({
 
         <TabsContent value="plan" className="min-h-0 flex-1 overflow-y-auto p-4">
           <TaskPlanTab
+            key={task.workspaceGeneration}
             task={task}
             onTaskUpdated={onTaskUpdated}
             onThreadUpdated={onThreadUpdated}
@@ -638,10 +639,7 @@ function ChecksTab({ task, onTaskUpdated }: { task: DevTaskDetail; onTaskUpdated
           ) : !hasCheckGrant ? (
             <div className="space-y-2">
               <Notice tone="warning">
-                <Trans>
-                  Checks for plan v{approvedPlan.version} (generation {task.workspaceGeneration})
-                  may require explicit check approval before running.
-                </Trans>
+                <Trans>Approve checks for plan v{approvedPlan.version} before running them.</Trans>
               </Notice>
               <FormActions>
                 <Button
@@ -693,7 +691,9 @@ function ChecksTab({ task, onTaskUpdated }: { task: DevTaskDetail; onTaskUpdated
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={!candidate || runCheck.pending || excludedByApprovedPlan}
+                    disabled={
+                      !candidate || !hasCheckGrant || runCheck.pending || excludedByApprovedPlan
+                    }
                     onClick={() => runCheck.run(check.name)}
                   >
                     <Play className="size-3.5" data-icon="inline-start" />

@@ -1018,18 +1018,15 @@ export async function runDevTaskCheck(
             actorUserId: actor.userId,
             planVersion: plan.version,
             workspaceGeneration: task.workspaceGeneration,
-            operation: { in: ["workspace.check", "workspace.write"] },
+            operation: "workspace.check",
             status: { in: ["granted", "consumed"] },
           },
-          select: { id: true, status: true, operation: true },
+          select: { id: true, status: true },
         });
         if (!validGrant) {
-          throw new ClientError(
-            "FORBIDDEN",
-            "No valid approval grant exists for running checks on this plan revision.",
-          );
+          throw new ClientError("FORBIDDEN", "Approve checks for this plan before running them.");
         }
-        if (validGrant.operation === "workspace.check" && validGrant.status === "granted") {
+        if (validGrant.status === "granted") {
           await tx.devPlanGrant.update({
             where: { id: validGrant.id },
             data: { status: "consumed", consumedAt: new Date() },

@@ -197,6 +197,7 @@ export function TaskPlanTab({
   const hasWriteApproval = Boolean(
     latestPlan &&
       latestPlan.status === "approved" &&
+      hasActiveGrant(task, latestPlan, "workspace.write") &&
       task.approvedPlanVersion === latestPlan.version &&
       task.approvedWorkspaceGeneration === task.workspaceGeneration,
   );
@@ -409,7 +410,7 @@ export function TaskPlanTab({
         <Button type="button" variant="secondary" onClick={openEditor}>
           <Trans>Revise plan</Trans>
         </Button>
-        {latestPlan.namedChecks.length > 0 && !hasCheckGrant ? (
+        {hasWriteApproval && latestPlan.namedChecks.length > 0 && !hasCheckGrant ? (
           <Button
             type="button"
             variant="secondary"
