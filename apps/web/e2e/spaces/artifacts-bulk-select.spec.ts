@@ -44,4 +44,11 @@ test("captures artifact selection and bulk delete confirmation", async ({ page }
     page.getByRole("alertdialog", { name: "Delete 2 artifacts?", exact: true }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "artifacts-bulk-delete-confirm");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+  await page.reload();
+  await expect(page.getByText("weekly-report.md", { exact: true })).toBeVisible();
+  for (const name of names.slice(0, 2)) {
+    await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+  }
 });

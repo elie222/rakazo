@@ -20,6 +20,8 @@ const input = vi.hoisted(() => ({
   change: (_value: string) => {},
   key: (_event: { nativeEvent: { key: string } }) => {},
   select: (_event: { nativeEvent: { selection: { start: number; end: number } } }) => {},
+  contentSize: (_event: { nativeEvent: { contentSize: { height: number } } }) => {},
+  wrapperLayout: (_event: { nativeEvent: { layout: { height: number } } }) => {},
 }));
 const mentionApi = vi.hoisted(() => ({ rpc: vi.fn(), capture: vi.fn(), generation: 1 }));
 vi.mock("../../lib/api/api", () => ({
@@ -115,6 +117,7 @@ vi.mock("react-native", () => {
     Pressable: ({
       children,
       onPress,
+      onLayout,
       accessibilityLabel,
       accessible,
       disabled,
@@ -122,12 +125,14 @@ vi.mock("react-native", () => {
     }: {
       children?: ReactNode;
       onPress: () => void;
+      onLayout?: typeof input.wrapperLayout;
       accessibilityLabel?: string;
       accessible?: boolean;
       disabled?: boolean;
       style?: object;
-    }) =>
-      createElement(
+    }) => {
+      if (accessible === false && onLayout) input.wrapperLayout = onLayout;
+      return createElement(
         "button",
         {
           type: "button",
@@ -138,13 +143,15 @@ vi.mock("react-native", () => {
           "data-style": JSON.stringify(style),
         },
         children,
-      ),
+      );
+    },
     TextInput: ({
       ref,
       children,
       onChangeText,
       onKeyPress,
       onSelectionChange,
+      onContentSizeChange,
       selection,
       style,
       scrollEnabled,
@@ -154,6 +161,7 @@ vi.mock("react-native", () => {
       onChangeText: typeof input.change;
       onKeyPress: typeof input.key;
       onSelectionChange?: typeof input.select;
+      onContentSizeChange?: typeof input.contentSize;
       selection?: { start: number; end: number };
       style: object;
       scrollEnabled?: boolean;
@@ -161,6 +169,7 @@ vi.mock("react-native", () => {
       input.change = onChangeText;
       input.key = onKeyPress;
       input.select = onSelectionChange ?? (() => {});
+      input.contentSize = onContentSizeChange ?? (() => {});
       const segments = Children.toArray(children).filter(isValidElement);
       return createElement("input", {
         // The native input's own clear(), which empties the field it shows.
@@ -248,6 +257,7 @@ vi.mock("../native/glass-surface", () => ({
     createElement("div", { "data-glass": shape, "data-style": JSON.stringify(style) }, children),
 }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
 vi.mock("../models/model-mark", () => ({ ModelMarkIcon: () => null }));
 vi.mock("../bots/bot-avatar", () => ({
   BotAvatar: ({ identity, size }: { identity?: string; size?: number }) =>
@@ -501,7 +511,7 @@ describe("thread composer isolation", () => {
     return (fiber.return.memoizedProps as { accessibilityRole?: string }).accessibilityRole;
   }
 
-  it("lists one row per bot with its avatar and name, at most five", () => {
+  it("lists one scrollable row per bot with its avatar and name", () => {
     const bots = ["Ada", "Ben", "Cleo", "Dan", "Eve", "Fay", "Gus"].map((name) => ({
       kind: "bot" as const,
       id: `bot-${name}`,
@@ -510,7 +520,15 @@ describe("thread composer isolation", () => {
     render({ composerMentionTargets: bots });
     type("@");
     const rows = pickerRows();
-    expect(rows.map((row) => row.textContent)).toEqual(["Ada", "Ben", "Cleo", "Dan", "Eve"]);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Ada",
+      "Ben",
+      "Cleo",
+      "Dan",
+      "Eve",
+      "Fay",
+      "Gus",
+    ]);
     expect(rows[0]!.querySelector("[data-avatar]")!.getAttribute("data-avatar")).toBe("bot-Ada");
     expect(rows[0]!.querySelector("[data-avatar]")!.getAttribute("data-size")).toBe("24");
   });
@@ -989,7 +1007,7 @@ describe("thread composer isolation", () => {
 
       press("Hardware Enter");
 
-      expect(composer.current!.snapshot().skill).toEqual(skill);
+      expect(composer.current!.snapshot().skills).toEqual([skill]);
       expect(props.send).not.toHaveBeenCalled();
     } finally {
       await act(() => setComposerEnterToSendPreference(true));
@@ -1006,7 +1024,7 @@ describe("thread composer isolation", () => {
     select(1, 1);
     press("Hardware Enter");
 
-    expect(composer.current!.snapshot().skill).toEqual(skill);
+    expect(composer.current!.snapshot().skills).toEqual([skill]);
   });
 
   it("dismisses the picker with Escape and keeps the draft", () => {
@@ -1136,7 +1154,7 @@ describe("thread composer isolation", () => {
     expect(composer.current!.snapshot()).toMatchObject({
       promptText: "",
       mentions: [],
-      skill: null,
+      skills: [],
     });
     expect(field().value).toBe("");
     render();
@@ -1220,16 +1238,19 @@ describe("thread composer isolation", () => {
     expect(field().value).toBe("");
   });
 
-  it("keeps the saved draft when a later save fails", () => {
+  it("keeps the saved copy on disk and restores the latest edits when a save fails", () => {
     type("Saved");
     render({ threadKey: "bot-2" });
     render();
+    const saved = new Map(files);
     disk.full = true;
     type("Saved and more");
     render({ threadKey: "bot-2" });
     disk.full = false;
     render();
-    expect(field().value).toBe("Saved");
+    expect(saved.size).toBeGreaterThan(0);
+    for (const [path, contents] of saved) expect(files.get(path)).toBe(contents);
+    expect(field().value).toBe("Saved and more");
   });
 
   it("keeps the new draft when replacing the saved one is interrupted", () => {
@@ -1369,13 +1390,34 @@ describe("thread composer isolation", () => {
     expect(container.querySelector('[data-testid="mention-picker"]')).toBeNull();
     type("/Wri");
     press("Skill {name}");
-    expect(composer.current!.snapshot().skill).toEqual(skill);
+    expect(composer.current!.snapshot().skills).toEqual([skill]);
     expect(container.querySelector("input")!.value).toBe("");
     expect(container.querySelector('[data-testid="slash-picker"]')).toBeNull();
     expect(composer.current!.snapshot().mentions).toEqual([]);
-    expect(composer.current!.snapshot().skill).toEqual(skill);
+    expect(composer.current!.snapshot().skills).toEqual([skill]);
     act(() => input.key({ nativeEvent: { key: "Backspace" } }));
-    expect(composer.current!.snapshot().skill).toBeNull();
+    expect(composer.current!.snapshot().skills).toEqual([]);
+  });
+
+  it("adds a skill for every slash pick and sends them all", () => {
+    const other = { ...skill, id: "skill-2", name: "Drawing" };
+    render({ agentSkills: [skill, other] });
+    type("/Wri");
+    press("Skill {name}");
+    type("/");
+    // The attached skill is not offered again, so the only skill row is the other one.
+    expect(container.querySelectorAll(labelled("Skill {name}"))).toHaveLength(1);
+    type("sketch it /Dr");
+    press("Skill {name}");
+    expect(composer.current!.snapshot()).toMatchObject({
+      promptText: "/Writing\n/Drawing\nsketch it ",
+      skills: [skill, other],
+    });
+    expect(container.querySelectorAll('[data-testid="skill-chip"]')).toHaveLength(2);
+
+    act(() => input.change(""));
+    act(() => input.key({ nativeEvent: { key: "Backspace" } }));
+    expect(composer.current!.snapshot().skills).toEqual([skill]);
   });
 
   it("announces mention, skill, action and remove-skill rows as buttons", () => {
@@ -1418,14 +1460,14 @@ describe("thread composer isolation", () => {
     expect(field().value).toBe("Hello @Helper run now");
     expect(JSON.parse(field().dataset.mentions!)).toEqual(["@Helper"]);
     expect(JSON.parse(field().dataset.selection!)).toEqual({ start: 18, end: 18 });
-    // One skill per message: another / offers nothing once the draft has one.
+    // A skill already on the message is not offered again.
     type("Hello @Helper run now /W");
     expect(picker()).toBeNull();
     type("Hello @Helper run now");
     expect(composer.current!.snapshot()).toMatchObject({
       promptText: "/Writing\nHello @Helper run now",
       mentions: [bot],
-      skill,
+      skills: [skill],
     });
   });
 
@@ -1436,7 +1478,7 @@ describe("thread composer isolation", () => {
     select(4);
     press("Skill {name}");
     expect(composer.current!.snapshot()).toMatchObject({
-      skill,
+      skills: [skill],
       promptText: "/Writing\nHello @Helper ",
       mentions: [bot],
     });
@@ -1448,7 +1490,10 @@ describe("thread composer isolation", () => {
     type("\n/Wri，总结");
     select(5);
     press("Skill {name}");
-    expect(composer.current!.snapshot()).toMatchObject({ skill, promptText: "/Writing\n，总结" });
+    expect(composer.current!.snapshot()).toMatchObject({
+      skills: [skill],
+      promptText: "/Writing\n，总结",
+    });
     expect(field().value).toBe("，总结");
   });
 
@@ -1494,11 +1539,16 @@ describe("thread composer isolation", () => {
     act(() => sendButton().click());
     expect(props.send).not.toHaveBeenCalled();
     const then = dictation.finish.mock.calls[0]![0];
+    expect(composer.current!.dictationPending).toBe(true);
+    dictation.status = "transcribing";
+    render();
+    expect(composer.current!.dictationPending).toBe(true);
     act(() => {
       dictation.status = "idle";
       dictation.onWords("check the bank");
       then();
     });
+    expect(composer.current!.dictationPending).toBe(false);
     expect(container.querySelector("input")!.value).toBe("Please check the bank");
     expect(props.send).toHaveBeenCalledTimes(1);
   });
@@ -1598,5 +1648,23 @@ describe("thread composer isolation", () => {
       // The text and the trailing buttons share a row that keeps space between them.
       expect(style(button.parentElement!).columnGap).toBeGreaterThan(0);
     }
+  });
+
+  it("collapses to a single row after reset even if stale multi-line layout events arrive", () => {
+    const style = (element: Element) => JSON.parse((element as HTMLElement).dataset.style!);
+    // Initial empty mount measures a natural single-line row.
+    act(() => input.wrapperLayout({ nativeEvent: { layout: { height: 44 } } }));
+    type("Line 1\nLine 2\nLine 3\nLine 4\nLine 5");
+    act(() => input.contentSize({ nativeEvent: { contentSize: { height: 110 } } }));
+    act(() => composer.current!.reset());
+    // Stale native layout and content-size callbacks from the multi-line message just cleared.
+    act(() => input.wrapperLayout({ nativeEvent: { layout: { height: 132 } } }));
+    act(() => input.contentSize({ nativeEvent: { contentSize: { height: 110 } } }));
+
+    const field = container.querySelector("input")!;
+    const fieldStyle = style(field);
+    expect(fieldStyle.maxHeight).toBe(fieldStyle.lineHeight);
+    const callButton = container.querySelector('button[aria-label="Call"]')!;
+    expect(style(callButton).marginBottom).toBe(6);
   });
 });

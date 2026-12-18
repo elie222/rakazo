@@ -1,7 +1,12 @@
 import { artifactPreviewKind, MessageBlock } from "@rakazo/contracts";
 import { skippableMessageImages } from "@rakazo/core/attachment-mime";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
-import { activeThreadRuns, isActive, threadWindowMessages } from "@rakazo/core/live-thread";
+import {
+  activeThreadRuns,
+  isActive,
+  liveActivityLine,
+  threadWindowMessages,
+} from "@rakazo/core/live-thread";
 import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
 import { speakable, speechFromBlocks } from "@rakazo/core/speech-text";
 import {
@@ -134,6 +139,7 @@ type Reading = {
   chatId: string;
   spaceId: string | undefined;
   memberName: (botId: string) => string;
+  memberAvatar: (botId: string) => Row["avatar"];
   /** The chip each bot-to-bot exchange opens with, by its first message; later ones draw none. */
   peerLines: ReadonlyMap<
     string,
@@ -339,7 +345,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       case "bot_message_sent":
       case "bot_message_received": {
         const line = reading.peerLines.get(message.id);
-        if (line && !peerShown) card(index, peerRow(line));
+        if (line && !peerShown) card(index, peerRow(line, reading.memberAvatar(line.peerBotId)));
         peerShown = true;
         break;
       }
@@ -363,15 +369,6 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
     }
   });
   return rows;
-}
-
-/** What a tool last said it is doing, for a run that has nothing else to show yet. */
-function liveActivity(thread: OpenThread): string {
-  const live = thread.snapshot?.messages.findLast((message) => message.id.startsWith("progress:"));
-  const status = (live?.blocks as MessageBlock[] | undefined)?.findLast(
-    (block) => block.kind === "progress" && block.activity === true,
-  );
-  return status?.kind === "progress" ? status.text.trim() : "";
 }
 
 /** The pictures a chat shows that are not on this device yet. */
@@ -519,6 +516,10 @@ export function threadView(
     chatId: thread.kind === "bot" ? thread.id : "",
     spaceId: snapshot.spaceId,
     memberName: (botId) => members.get(botId)?.name ?? "Bot",
+    memberAvatar: (botId) => {
+      const look = memberLooks?.get(botId) ?? members.get(botId);
+      return botAvatar(botId, look?.color ?? "", look?.avatarSet);
+    },
     peerLines: exchanges.lines,
   };
   const rows: Row[] = [];
@@ -586,15 +587,10 @@ export function threadView(
     day = messageDay;
     const member = message.role === "bot" && message.botId ? members.get(message.botId) : undefined;
     if (member && member.botId !== speaker) {
-      const look = memberLooks?.get(member.botId);
       rows.push({
         ...blankRow(`author:${message.id}`, "author", at),
         text: member.name,
-        avatar: botAvatar(
-          member.botId,
-          look?.color ?? member.color,
-          look?.avatarSet ?? member.avatarSet,
-        ),
+        avatar: reading.memberAvatar(member.botId),
       });
     }
     speaker = member?.botId ?? "";
@@ -604,13 +600,23 @@ export function threadView(
   const working = runs.some((run) => isActive(run.status as Parameters<typeof isActive>[0]));
   // A run that is working but has nothing live to show yet still shows the bot at work.
   const last = rows.at(-1);
-  const showsWork = last?.kind === "steps" && last.state === "live";
   // A run waiting on the person is not at work: its question is what shows.
-  if (thread.newerCursor === null && runs.some((run) => isRunWorking(run.status)) && !showsWork)
-    rows.push({
-      ...blankRow("working", "working", at || Date.now()),
-      text: showToolActivity ? liveActivity(thread) : "",
-    });
+  if (thread.newerCursor === null && runs.some((run) => isRunWorking(run.status))) {
+    const activity = liveActivityLine(snapshot.messages);
+    // In a group the last step may belong to a different run.
+    if (
+      last?.kind === "steps" &&
+      last.state === "live" &&
+      !(activity?.modelRetry && runs.length > 1)
+    ) {
+      if (activity?.modelRetry) last.note = activity.text;
+    } else {
+      rows.push({
+        ...blankRow("working", "working", at || Date.now()),
+        text: showToolActivity || activity?.modelRetry ? (activity?.text.trim() ?? "") : "",
+      });
+    }
+  }
   const failed = !working && snapshot.run?.status === "failed" ? snapshot.run : null;
   return {
     loaded: true,

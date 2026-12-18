@@ -40,6 +40,7 @@ import {
   agentImportSelection,
   agentImportUncheckedByDefault,
 } from "@rakazo/core/agent-import-selection";
+import { importSkipMessage } from "@rakazo/i18n/import-need";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 import { readAgentImportDirectory } from "./agent-import-directory.ts";
@@ -523,19 +524,6 @@ const blank: Omit<Item, "id" | "title" | "content"> = {
 const safeLabel = (label: string, containsKey: boolean | undefined, fallback: string) =>
   containsKey && looksLikeCredential(label) ? fallback : label;
 
-const SKIP_REASONS: Record<AgentImportPlan["skipped"][number]["reason"], string> = {
-  runtime: "Not used by Rakazo",
-  invalid_skill: "Not a valid skill",
-  builtin: "Built-in",
-  unsupported: "Not supported in Rakazo",
-  connected: "Already connected",
-  invalid_file: "Could not read these files",
-  default: "",
-  reconnect: "Connect it again",
-  contains_key: KEY_NOTE,
-  not_copied: "Excluded",
-};
-
 /** The review of a plan: one section per kind of thing, a box per item, as the web shows it. */
 function reviewOf(prepared: Prepared, readId: string, spaceId: string): Review {
   const { plan } = prepared;
@@ -710,9 +698,14 @@ function reviewOf(prepared: Prepared, readId: string, spaceId: string): Review {
     name: plan.suggestedName,
     sections,
     secrets: prepared.secretsAvailable,
-    skipped: plan.skipped.map(({ path, reason }) => ({
-      label: reason !== "not_copied" ? path : path === "files" ? "Workspace files" : "Chat history",
-      reason: reason === "default" ? defaultNote : SKIP_REASONS[reason],
+    skipped: plan.skipped.map((entry) => ({
+      label:
+        entry.reason !== "not_copied"
+          ? entry.path
+          : entry.path === "files"
+            ? "Workspace files"
+            : "Chat history",
+      reason: importSkipMessage(entry, plan.source).message,
     })),
   };
 }

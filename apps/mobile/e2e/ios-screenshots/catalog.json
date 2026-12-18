@@ -68,6 +68,7 @@
       "mcp-server",
       "tool-source",
       "voice",
+      "agent-import",
       "ai-data-sharing",
       "labs",
       "routine",
@@ -165,8 +166,10 @@
       "paywall",
       "index",
       "organization/index",
+      "organization/activity",
       "organization/members",
-      "organization/models"
+      "organization/models",
+      "organization/integrations"
     ]
   }
 ]

@@ -139,6 +139,8 @@ export interface AgentRunModel {
   maxTokens?: number;
   /** Generic connection context window, overriding catalog limits when configured. */
   contextWindow?: number;
+  /** Live provider token pricing (USD per 1M tokens) for compatible endpoints. */
+  cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** Preferred thinking effort for reasoning models; clamped to the model’s supported set. */
   thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | null;
   /** In-process OAuth credential from the encrypted store for this run. */
@@ -169,11 +171,16 @@ export type AgentContextStrategy = "current" | "retrieval" | "snapshots" | "cach
 export const DEFAULT_CONTEXT_STRATEGY: AgentContextStrategy = "retrieval";
 
 export interface AgentRunRequest {
+  routineScript?: { code?: string; save: (code: string) => void };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
   contextStrategy?: AgentContextStrategy;
   /** Assembly already selected recent owner turns and routine results for this history. */
   recentRoutineHistory?: boolean;
+  /** Input tokens each model call stays under when that is less than the model's window. */
+  contextBudgetTokens?: number;
+  /** Tool calls after which the run is told to finish with what it has; later calls are refused. */
+  wrapUpAfterToolCalls?: number;
   /**
    * MCP servers that must return tool results whole. Direct tools match `slugs`
    * (`mcp__<slug>__<tool>`); catalog calls match `ids` (`<server id>:<tool>`).
@@ -229,8 +236,8 @@ export interface AgentRunRequest {
   model: AgentRunModel;
   /** Optional explicitly authenticated vision target for same-run computer mode. */
   computerModel?: AgentRunModel;
-  /** Ordered, user-selected models eligible after provider unavailability. */
-  fallbackModels?: Array<Pick<AgentRunModel, "provider" | "id" | "connectionId">>;
+  /** Ordered backups. Thinking effort here is an explicit choice, separate from connection defaults. */
+  fallbackModels?: Array<Pick<AgentRunModel, "provider" | "id" | "connectionId" | "thinkingLevel">>;
   /** Resolve one configured backup lazily so healthy primary turns do no extra auth work. */
   resolveFallbackModel?: (
     provider: string,
@@ -309,14 +316,14 @@ export interface ToolSearchResult {
 
 /**
  * One thing find_tool found. `next` is the tool the model calls for it: use_tool runs it with
- * `id` as the name, connect_app shows the card that connects app `id`, and service_call runs
- * paid service `id`.
+ * `id` as the name, connect_app shows the card that connects app `id`, service_call runs paid
+ * service `id`, and add_mcp_server proposes adding a first-party remote MCP server at `id`.
  */
 export interface ToolSearchHit {
   id: string;
   name: string;
   description: string;
-  next: "use_tool" | "connect_app" | "service_call";
+  next: "use_tool" | "connect_app" | "service_call" | "add_mcp_server";
   /** The requested name, when a catalog resolved it to a different canonical ID. */
   matchedName?: string;
   /** Its arguments, for a hit use_tool runs. */
@@ -395,6 +402,8 @@ export type AgentRuntimeEvent =
   | { type: "text"; text: string }
   /** Explicit provider reasoning lifecycle only; never contains reasoning text. */
   | { type: "thinking"; active: boolean }
+  /** Streamed provider reasoning text for live display; never persisted. */
+  | { type: "thinking_delta"; text: string }
   /** A new assistant message starts; its text does not continue the previous text. */
   | { type: "turn" }
   /** Messages sent while the bot worked were handed to the model before this turn. */
@@ -408,6 +417,7 @@ export type AgentRuntimeEvent =
       text: string;
       /** Provider-generated tool status rather than assistant-authored narration. */
       activity?: true;
+      modelRetry?: true;
     }
   | {
       type: "tool";
@@ -424,6 +434,7 @@ export type AgentRuntimeEvent =
       executionId?: string;
       text: string;
       detail?: string;
+      detailMarkdown?: true;
       actions?: Array<{ id: string; label: string }>;
     }
   | { type: "takeover"; reason: string; executionId?: string }

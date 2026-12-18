@@ -1,12 +1,19 @@
 import { redactSecrets, textEditsGiven } from "@rakazo/core";
+import { isPrivateBot, routineVisibleWhere } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
+import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
+import {
+  isKnownSandboxKind,
+  supportedDevSandboxProviders,
+} from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { mcpEventToolError } from "../../mcp/events/event-client.js";
 import {
   desktopGuardApplies,
   desktopGuardRefusalMessage,
   protectedComputerLifecycleRefusal,
 } from "../../providers/computer/desktop/desktop-command-guard.js";
+import { firstBotEarlyTurn } from "../../routines/first-routine-offer.js";
 import { findRoutinesTarget } from "../../routines/routine-target.js";
 import {
   addScratchpadItemFromTool,
@@ -24,6 +31,7 @@ import {
   updateTicket,
 } from "../../tasks/ticket-tools.js";
 import { cardName } from "../../tools/fleet-tools.js";
+import { fitRoutineList, readRoutine } from "../../tools/routine-list-view.js";
 import type { ScheduleToolDeps } from "../../tools/schedule-tools.js";
 import {
   cancelScheduleFromTool,
@@ -70,9 +78,22 @@ export async function scheduleCreateRefusal(
       botId: bot.id,
       userId: run.userId,
       threadId: thread.id,
+      memberUserId: ctx.privateMemberUserId,
       ...scheduleCreateFields(args),
     }));
   return error ? { error } : undefined;
+}
+
+/** The routines this run may see on a bot: a private chat's own, never another member's. */
+async function routineVisibilityFor(ctx: RunContext, botId: string) {
+  const bot =
+    botId === ctx.bot.id
+      ? ctx.bot
+      : await ctx.deps.prisma.bot.findFirst({
+          where: { id: botId, spaceId: ctx.run.spaceId },
+          select: { conversationMode: true },
+        });
+  return routineVisibleWhere(ctx.privateMemberUserId, bot ? isPrivateBot(bot) : false);
 }
 
 /** The task catalog, scratchpad, ticket board, schedules and skills. */
@@ -83,6 +104,8 @@ export const taskTools: ToolHandlers = {
       spaceId: run.spaceId,
       botId: bot.id,
       userId: run.userId,
+      memberUserId: ctx.privateMemberUserId,
+      visible: await routineVisibilityFor(ctx, bot.id),
       ...(thread.groupId ? { groupThreadId: thread.id } : {}),
     });
   },
@@ -92,6 +115,7 @@ export const taskTools: ToolHandlers = {
     return listScratchpadItemsFromTool(deps, {
       spaceId: run.spaceId,
       botId: bot.id,
+      memberUserId: ctx.privateMemberUserId,
       includeDone: Boolean(args.includeDone),
     });
   },
@@ -101,6 +125,7 @@ export const taskTools: ToolHandlers = {
     const created = await addScratchpadItemFromTool(deps, {
       spaceId: run.spaceId,
       botId: bot.id,
+      memberUserId: ctx.privateMemberUserId,
       userId: run.userId,
       title: String(args.title ?? ""),
       status: args.status ? String(args.status) : undefined,
@@ -114,6 +139,7 @@ export const taskTools: ToolHandlers = {
     const updated = await updateScratchpadItemFromTool(deps, {
       spaceId: run.spaceId,
       botId: bot.id,
+      memberUserId: ctx.privateMemberUserId,
       userId: run.userId,
       itemId: String(args.itemId ?? ""),
       title: args.title !== undefined ? String(args.title) : undefined,
@@ -128,6 +154,7 @@ export const taskTools: ToolHandlers = {
     const completed = await completeScratchpadItemFromTool(deps, {
       spaceId: run.spaceId,
       botId: bot.id,
+      memberUserId: ctx.privateMemberUserId,
       userId: run.userId,
       itemId: String(args.itemId ?? ""),
     });
@@ -139,6 +166,7 @@ export const taskTools: ToolHandlers = {
     const removed = await removeScratchpadItemFromTool(deps, {
       spaceId: run.spaceId,
       botId: bot.id,
+      memberUserId: ctx.privateMemberUserId,
       userId: run.userId,
       itemId: String(args.itemId ?? ""),
     });
@@ -238,7 +266,14 @@ export const taskTools: ToolHandlers = {
       botId: bot.id,
       userId: run.userId,
       threadId: thread.id,
+      memberUserId: ctx.privateMemberUserId,
       ...scheduleCreateFields(args),
+      firstBotEarly: await firstBotEarlyTurn(deps, {
+        bot,
+        userId: run.userId,
+        trigger: run.trigger,
+        ownerStartedRun: ctx.source.ownerStartedRun,
+      }),
     });
     return call.finish(created);
   },
@@ -258,13 +293,24 @@ export const taskTools: ToolHandlers = {
   },
   async schedule_list(ctx, call) {
     const { deps, run } = ctx;
-    const target = await routinesTarget(ctx, call.name, call.args);
+    const { args } = call;
+    const target = await routinesTarget(ctx, call.name, args);
     if ("error" in target) return target;
-    return listSchedulesFromTool(deps, {
+    const routineId = isScheduleValueProvided(args.routineId) ? String(args.routineId).trim() : "";
+    const offset = isScheduleValueProvided(args.offset) ? Number(args.offset) : 0;
+    if (!Number.isInteger(offset) || offset < 0)
+      return { error: "offset must be a nonnegative integer." };
+    const listed = await listSchedulesFromTool(deps, {
       spaceId: run.spaceId,
       botId: target.botId,
+      visible: await routineVisibilityFor(ctx, target.botId),
       ...(target.groupThreadId ? { groupThreadId: target.groupThreadId } : {}),
+      ...(routineId ? { routineId } : {}),
     });
+    if (routineId) return readRoutine(listed, offset);
+    if (offset > 0 && offset >= listed.routines.length)
+      return { error: "offset is past the end of the list." };
+    return fitRoutineList(listed, offset);
   },
   async schedule_cancel(ctx, call) {
     const { deps, run } = ctx;
@@ -274,6 +320,7 @@ export const taskTools: ToolHandlers = {
     const cancelled = await cancelScheduleFromTool(deps, {
       spaceId: run.spaceId,
       botId: target.botId,
+      visible: await routineVisibilityFor(ctx, target.botId),
       ...(target.groupThreadId ? { threadId: target.groupThreadId } : {}),
       routineId: args.routineId ? String(args.routineId) : undefined,
       name: args.name ? String(args.name) : undefined,
@@ -283,7 +330,7 @@ export const taskTools: ToolHandlers = {
   async skill_read(ctx, call) {
     const { deps, run } = ctx;
     const { args } = call;
-    return skillReadFromTool(
+    const skill = await skillReadFromTool(
       deps.prisma,
       {
         spaceId: run.spaceId,
@@ -295,6 +342,16 @@ export const taskTools: ToolHandlers = {
         file: args.file ? String(args.file) : undefined,
       },
     );
+    if (skill.source !== "builtin" || skill.name !== "Rakazo") return skill;
+    const kind = ctx.computer.kind;
+    return {
+      ...skill,
+      currentRun: {
+        computerProvider: ctx.computer.available && isKnownSandboxKind(kind) ? kind : undefined,
+        supportedDevSandboxProviders,
+        sandboxToolAvailable: ctx.tools.builtins.some((tool) => tool.name === DEV_SANDBOX_TOOL),
+      },
+    };
   },
   async skill_create(ctx, call) {
     const { deps, run } = ctx;
@@ -371,6 +428,8 @@ function scheduleUpdateInput(args: Record<string, unknown>) {
     name: isScheduleValueProvided(args.name) ? String(args.name) : undefined,
     prompt: isScheduleValueProvided(args.prompt) ? String(args.prompt) : undefined,
     promptEdits: textEditsGiven(args.promptEdits) ? args.promptEdits : undefined,
+    sendToMessagingApp:
+      typeof args.sendToMessagingApp === "boolean" ? args.sendToMessagingApp : undefined,
     inChat: typeof args.inChat === "boolean" ? args.inChat : undefined,
     active: typeof args.active === "boolean" ? args.active : undefined,
     timezone: isScheduleValueProvided(args.timezone) ? String(args.timezone) : undefined,
@@ -409,6 +468,7 @@ async function onScheduleUpdateCall<T>(
   return apply(deps, {
     spaceId: run.spaceId,
     botId: target.botId,
+    visible: await routineVisibilityFor(ctx, target.botId),
     userId: run.userId,
     threadId: target.threadId,
     ...(target.groupThreadId ? { scopeThreadId: target.groupThreadId } : {}),

@@ -47,6 +47,27 @@ export class InstalledMessagingSurface implements MessagingSurface {
       { provider, capabilities, ...(outbound ? { outbound } : {}) },
     ];
   }
+  async resolvePlatforms() {
+    const { provider, capabilities, outbound } = this.provider;
+    const base = (await this.fallback?.resolvePlatforms?.()) ?? this.fallback?.platforms() ?? [];
+    return [
+      ...base.filter((p) => p.provider !== provider),
+      { provider, capabilities, ...(outbound ? { outbound } : {}) },
+    ];
+  }
+  async describePlatform(provider: string) {
+    if (provider === this.provider.provider) {
+      const { capabilities, outbound } = this.provider;
+      return { provider, capabilities, ...(outbound ? { outbound } : {}) };
+    }
+    if (this.fallback?.describePlatform) return await this.fallback.describePlatform(provider);
+    const base = (await this.fallback?.resolvePlatforms?.()) ?? this.fallback?.platforms() ?? [];
+    return base.find((p) => p.provider === provider);
+  }
+  canSendDirect(provider: string, target: { address: string; lastInboundAt: Date | null }) {
+    if (provider === this.provider.provider) return true;
+    return this.fallback?.canSendDirect?.(provider, target) ?? true;
+  }
   async resolveAddresses(signal?: AbortSignal): Promise<Record<string, string>> {
     const addresses =
       (await this.fallback?.resolveAddresses?.(signal)) ??
@@ -76,6 +97,14 @@ export class InstalledMessagingSurface implements MessagingSurface {
     if (provider !== this.provider.provider)
       return this.fallback?.handleWebhook(provider, request) ?? null;
     return this.webhook(request);
+  }
+
+  handleInstallationWebhook(
+    provider: string,
+    installationId: string,
+    request: Request,
+  ): Promise<Response> | null {
+    return this.fallback?.handleInstallationWebhook?.(provider, installationId, request) ?? null;
   }
 
   private async webhook(request: Request): Promise<Response> {
@@ -158,6 +187,34 @@ export class InstalledMessagingSurface implements MessagingSurface {
           context,
         )) ?? []
       ).map((event) => scopeMessage(scoped.installation, event)),
+    );
+  }
+
+  async getMessageLink(threadId: string, handle: string, context: AdapterContext) {
+    const scoped = await this.resolve(threadId, context);
+    if (!scoped) return (await this.fallback?.getMessageLink?.(threadId, handle, context)) ?? null;
+    return this.withSurface(
+      scoped.installation,
+      async (surface) =>
+        (await surface.getMessageLink?.(
+          scoped.threadId,
+          resolveInstallationHandle(scoped.installation, handle),
+          context,
+        )) ?? null,
+    );
+  }
+
+  async deleteMessage(threadId: string, handle: string, context: AdapterContext) {
+    const scoped = await this.resolve(threadId, context);
+    if (!scoped) return (await this.fallback?.deleteMessage?.(threadId, handle, context)) ?? false;
+    return this.withSurface(
+      scoped.installation,
+      async (surface) =>
+        (await surface.deleteMessage?.(
+          scoped.threadId,
+          resolveInstallationHandle(scoped.installation, handle),
+          context,
+        )) ?? false,
     );
   }
 
@@ -263,6 +320,13 @@ function unScopeHandle(installation: MessagingInstallation, handle: string): str
   const prefix = `${installation.workspaceId}:`;
   if (!handle.startsWith(prefix)) throw new Error("Messaging handle belongs to another workspace");
   return handle.slice(prefix.length);
+}
+/**
+ * A handle the caller stored: an inbound one carries its workspace, while a send returns the
+ * provider's own handle, which never holds a colon.
+ */
+function resolveInstallationHandle(installation: MessagingInstallation, handle: string): string {
+  return handle.includes(":") ? unScopeHandle(installation, handle) : handle;
 }
 /** A workspace user's address as inbound messages from that workspace carry it. */
 export function installationSenderAddress(workspaceId: string, userId: string): string {

@@ -4,7 +4,17 @@ import {
   isInternalTermination,
   isTerminatingReplyResult,
 } from "../../approvals/approval-effect.js";
+import { isOwnUsageChat, readUsage, readUsageRefusal } from "../../billing/read-usage.js";
+import {
+  READ_USAGE,
+  READ_USAGE_ARGS_ERROR,
+  readUsageArgs,
+} from "../../billing/read-usage.tool-definition.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
+import {
+  credentialProxySignUpHeld,
+  credentialProxyTools,
+} from "../../credential-proxy/credential-proxy-tools.js";
 import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
@@ -12,21 +22,25 @@ import {
   meetingTranscriptArgs,
   READ_MEETING_TRANSCRIPT,
 } from "../../meetings/meeting-chat.tool-definition.js";
+import { teamChatTools } from "../../messaging/team-chat/team-chat-tools.js";
+import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
 import { calendarTool } from "../../personal-calendar/run-calendar-tool.js";
+import { macAppTool } from "../../personal-calendar/run-mac-app-tool.js";
 import {
   replayRoutineItemResult,
   runRoutineItemsTool,
 } from "../../routines/items/routine-items.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
+import { macAppTools } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
-import { refusal } from "../turn/tool-refusal.js";
+import { locationInputRefusal, refusal, refusalCode } from "../turn/tool-refusal.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
 import { gateToolCall } from "./run-tool-gate.js";
@@ -35,10 +49,14 @@ import {
   BUILTIN_AGENT_TOOL_NAMES,
   COMPUTER_TOOL_NAMES,
   PAGE_BROWSER_TOOL_NAMES,
+  PRIVATE_CHAT_HIDDEN_TOOLS,
   SUBAGENT_HIDDEN_TOOLS,
 } from "./run-tool-selection.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
+import { approvalRuleTools } from "./run-tools-approval-rules.js";
+import { collectionTools } from "./run-tools-collections.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
+import { devSandboxTools } from "./run-tools-dev-sandbox.js";
 import { emailTools } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
 import { fileTools } from "./run-tools-files.js";
@@ -69,6 +87,7 @@ const ownComputerResult = (tool: string) =>
 
 const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(computerTools),
+  ...Object.entries(devSandboxTools),
   ...Object.entries(fileTools),
   ...Object.entries(pageTools),
   ...Object.entries(memoryTools),
@@ -89,9 +108,12 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ],
   ...Object.entries(integrationTools),
   ...Object.entries(taskTools),
+  ...Object.entries(collectionTools),
   ...Object.entries(messagingTools),
+  ...Object.entries(teamChatTools),
   ...Object.entries(phoneCallTools),
   ...Object.entries(secretTools),
+  ...Object.entries(credentialProxyTools),
   ...Object.entries(fleetTools),
   ["user_computer_list", userComputerList],
   [USER_COMPUTER_SHELL_TOOL, userComputerShell],
@@ -100,9 +122,25 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(purchaseTools),
   ...Object.entries(preferenceTools),
   ...Object.entries(feedbackTools),
+  ...Object.entries(approvalRuleTools),
   ...Object.entries(emailTools),
   ...personalCalendarTools.map(({ name }) => [name, calendarTool] as const),
   [PHONE_APP_USAGE_TOOL, phoneAppUsage],
+  [
+    READ_USAGE,
+    async (ctx, call) => {
+      const input = readUsageArgs.safeParse(call.args);
+      if (!input.success) return call.finish({ error: READ_USAGE_ARGS_ERROR });
+      const refused = readUsageRefusal(
+        ctx.source,
+        await isOwnUsageChat(ctx.deps.prisma, ctx),
+        await ctx.trust.receivedOutsideMessage(),
+      );
+      if (refused) return call.finish({ error: refused });
+      return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data));
+    },
+  ],
+  ...macAppTools.map(({ name }) => [name, macAppTool] as const),
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 
@@ -185,7 +223,7 @@ async function applyOwnUpdateWithInstructions(
       );
   if (profile && isInternalTermination(profile)) return profile;
   if (profile && isToolError(profile))
-    return { error: `${errorText(profile)} Your instructions were not saved either.` };
+    return wrapError(profile, `${errorText(profile)} Your instructions were not saved either.`);
   const set = await dispatchTool(
     ctx,
     "update_bot",
@@ -200,10 +238,16 @@ async function applyOwnUpdateWithInstructions(
     profile && "ok" in (profile as object) ? (profile as Record<string, unknown>) : {};
   const saved = !profile || "ok" in changed ? others : [];
   if (isToolError(set))
-    return {
-      error: `${saved.length ? `Your ${saved.join(", ")} changes were saved, but your instructions were not: ` : ""}${errorText(set)}`,
-    };
+    return wrapError(
+      set,
+      `${saved.length ? `Your ${saved.join(", ")} changes were saved, but your instructions were not: ` : ""}${errorText(set)}`,
+    );
   return { ...changed, ...(set as Record<string, unknown>), saved: [...saved, "instructions"] };
+}
+
+function wrapError(result: unknown, error: string): { error: string } {
+  const code = refusalCode(result);
+  return code ? refusal(code, error) : { error };
 }
 
 function errorText(result: unknown): string {
@@ -280,6 +324,12 @@ async function dispatchTool(
       ),
     );
   }
+  // Offered nowhere in a private chat. A catalog call cannot reach these local handlers either.
+  if (ctx.privateMemberUserId && PRIVATE_CHAT_HIDDEN_TOOLS.has(name)) {
+    return refuse(
+      refusal("private_chat_tool_unavailable", `${name} is not available in a private chat.`),
+    );
+  }
   if (name === ROUTINE_ITEMS_TOOL && !ctx.tools.routineItems) {
     return refuse(
       refusal("routine_items_unavailable", "Item tracking is unavailable in this run."),
@@ -308,6 +358,9 @@ async function dispatchTool(
   if (IMAGE_RETURNING_COMPUTER_TOOLS.has(name) && !ctx.computer.acceptsImages) {
     return refuse(refusal("model_cannot_see_images", MODEL_CANNOT_SEE_MESSAGE));
   }
+  // Even read-only discovery and search can send their arguments to another service.
+  const blocked = locationInputRefusal(ctx, args);
+  if (blocked) return refuse(blocked);
   const request = await resolveToolRequest(ctx, name, args, executionId);
   if ("error" in request) return refuse(request);
   // A catalog call resolves to a connector tool after the checks above; one named like a local
@@ -320,6 +373,10 @@ async function dispatchTool(
   }
   const refused = await prepareToolRequest(ctx, request);
   if (refused) return refuse(refused, request.name);
+  if (await credentialProxySignUpHeld(ctx, request)) {
+    request.heldForApproval = true;
+    request.ignoresAllowRules = true;
+  }
   noteComputerTaskStep(ctx.state.reply, request.name);
   const gate = await gateToolCall(ctx, request, observer);
   if ("result" in gate) {
@@ -329,6 +386,13 @@ async function dispatchTool(
         ownComputer: ownComputerResult(request.name),
       });
     }
+    // A replayed broadcast already answered in the channel, as a fresh one does.
+    if (
+      gate.replayed &&
+      request.name === BROADCAST_TEAM_CHAT_REPLY &&
+      (gate.result as { ok?: unknown } | null)?.ok === true
+    )
+      ctx.state.teamChatBroadcastSent = true;
     if (gate.replayed && request.name === ROUTINE_ITEMS_TOOL) {
       return replayRoutineItemResult(ctx, request.args, executionId, gate.result);
     }

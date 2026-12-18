@@ -109,8 +109,12 @@ function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
     dailyCheckIns: true,
     space: { deletingAt: null, pausedAt: null },
     thread: { isNot: null },
+    // A check-in posts in the shared chat: a private bot has none to post in, and a member's
+    // private notes never reach it.
+    conversationMode: "shared",
     scratchpadItems: {
       some: {
+        memberUserId: null,
         status: "open",
         updatedAt: { lte: new Date(now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
       },
@@ -202,6 +206,7 @@ export async function reconcileStrategicInitiatives(deps: {
         thread: { select: { id: true } },
         scratchpadItems: {
           where: {
+            memberUserId: null,
             status: "open",
             updatedAt: { lte: new Date(deps.now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
           },

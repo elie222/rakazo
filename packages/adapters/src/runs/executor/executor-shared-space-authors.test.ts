@@ -93,7 +93,10 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
     $queryRaw: vi.fn(async () => []),
     space: {
       findUnique: vi.fn(async () => null),
-      findFirst: vi.fn(async () => ({ organizationId: "org-1" })),
+      findFirst: vi.fn(async () => ({
+        organizationId: "org-1",
+        organization: { allowPersonalPlugins: true, members: [{ id: "member" }] },
+      })),
     },
     user: { findUnique: vi.fn(async () => null), findMany: users },
     spaceMember: {
@@ -179,6 +182,7 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
       })),
     },
     chatGroup: { findMany: vi.fn(async () => []) },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => options.taughtSkills ?? []) },
     agentSkill: { findMany: vi.fn(async (_args: unknown) => []) },
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },

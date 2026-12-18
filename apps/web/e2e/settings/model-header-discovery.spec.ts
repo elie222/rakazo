@@ -43,6 +43,7 @@ for (const surface of ["settings", "onboarding"] as const) {
         await openUserSettings(page, "models");
         await openModelConnection(page, "OpenAI-compatible");
       } else {
+        await page.getByRole("button", { name: "More providers" }).click();
         await page.getByRole("combobox", { name: "Provider", exact: true }).click();
         await page.getByRole("option", { name: "OpenAI-compatible", exact: true }).click();
       }

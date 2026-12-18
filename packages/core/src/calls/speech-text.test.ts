@@ -7,7 +7,6 @@ import {
   speakable,
   speechFromBlocks,
   splitSentences,
-  spokenDecision,
   toUtterances,
 } from "./speech-text.js";
 
@@ -422,69 +421,5 @@ describe("narrateTool", () => {
   it("falls back to naming an unknown tool, without reading its argv", () => {
     expect(narrateTool("deploy_thing")).toBe("running deploy_thing");
     expect(narrateTool('curl -X POST "https://x/y" --data @{}')).toBeNull();
-  });
-});
-
-describe("spokenDecision", () => {
-  it("accepts a clear yes or no and refuses a sentence that merely contains one", () => {
-    expect(spokenDecision("yes")).toBe("yes");
-    expect(spokenDecision("No thanks")).toBe("no");
-    expect(spokenDecision("I'm sure that's fine, go look at the logs")).toBeNull();
-    expect(spokenDecision("")).toBeNull();
-  });
-
-  it.each([
-    ["Sí", "yes"],
-    ["¡Sí, hazlo!", "yes"],
-    ["Vale", "yes"],
-    ["De acuerdo, adelante", "yes"],
-    ["No, gracias", "no"],
-    ["mejor no", "no"],
-    ["Cancélalo", "no"],
-  ])("hears the Spanish %j as %j", (said, decision) => {
-    expect(spokenDecision(said)).toBe(decision);
-  });
-
-  it.each(["¿No?", "No?", "¿Sí", "si", "sí uno dos tres cuatro cinco seis"])(
-    "does not approve or reject %j",
-    (text) => expect(spokenDecision(text)).toBeNull(),
-  );
-
-  it("accepts accented sí", () => expect(spokenDecision("sí")).toBe("yes"));
-
-  it.each([
-    "okay, do not",
-    "sure, cancel that",
-    "yes but cancel it",
-    "yes please don't",
-    "ok stop",
-    "yeah nah",
-    "sí, mejor no",
-  ])("does not pick a side when %j says both yes and no", (text) =>
-    expect(spokenDecision(text)).toBeNull(),
-  );
-
-  it("still hears a plain yes or no that carries a polite extra", () => {
-    expect(spokenDecision("yes please")).toBe("yes");
-    expect(spokenDecision("ok, thanks")).toBe("yes");
-    expect(spokenDecision("no thanks")).toBe("no");
-  });
-
-  it("keeps a refusal that repeats the action as a no", () => {
-    expect(spokenDecision("don't do it")).toBe("no");
-    expect(spokenDecision("no, do it later")).toBe("no");
-  });
-
-  it("hears a curly apostrophe like a straight one", () => {
-    expect(spokenDecision("don’t")).toBe("no");
-    expect(spokenDecision("don’t do it")).toBe("no");
-    expect(spokenDecision("don't")).toBe("no");
-  });
-
-  it("does not hear a yes in a Spanish condition, question or instruction", () => {
-    expect(spokenDecision("si puedes, revisa los logs")).toBeNull();
-    expect(spokenDecision("sino revisa el deploy")).toBeNull();
-    expect(spokenDecision("¿Sí? ¿Cuáles?")).toBeNull();
-    expect(spokenDecision("dale los permisos de admin")).toBeNull();
   });
 });

@@ -216,6 +216,30 @@ describe("connect-time model check", () => {
     ).rejects.toThrow("can't run this model");
   });
 
+  it("uses a Google authorization key unchanged in the model check", async () => {
+    const apiKey = "AQ.fixture-key";
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"OK"}]},"finishReason":"STOP"}]}\n\n',
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchImpl);
+
+    await verifyModelServesAgents({ provider: "google", id: "gemini-4-hydrogen", apiKey });
+
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    const [input, init] = fetchImpl.mock.calls[0]!;
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    expect(url.origin).toBe("https://generativelanguage.googleapis.com");
+    expect(url.pathname).toBe("/v1beta/models/gemini-4-hydrogen:streamGenerateContent");
+    expect(url.searchParams.has("key")).toBe(false);
+    expect(request.headers.get("x-goog-api-key")).toBe(apiKey);
+    expect(request.headers.has("authorization")).toBe(false);
+  });
+
   it("skips a model the catalog cannot resolve", async () => {
     const fetchImpl = vi.fn<typeof fetch>();
     await verifyModelServesAgents(

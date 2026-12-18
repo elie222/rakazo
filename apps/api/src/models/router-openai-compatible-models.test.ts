@@ -1,5 +1,4 @@
 import { createRouterClient } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import * as adapters from "@rakazo/adapters";
 import {
   findConnectedModelCredential,
@@ -78,6 +77,7 @@ describe("OpenAI-compatible model probes", () => {
     );
     const deps = {
       prisma: {
+        spacePolicy: { findUnique: async () => null },
         userModelPreference: { findFirst: vi.fn().mockResolvedValue(null) },
         userModelCredential: { findFirst: findCredential, findMany: findCredentials },
         secret: { findMany: findSecret },
@@ -110,6 +110,17 @@ describe("OpenAI-compatible model probes", () => {
       }),
       { prefix: "/rpc", context: { actor } as never },
     );
+
+  it("refuses to contact a personal server or read its key in a restricted organization", async () => {
+    const { deps, fetch, load } = fixture();
+    Object.assign(deps.prisma.space, {
+      findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: false } }),
+    });
+    const response = await probeOverHttp(deps, "models/probeOpenAiCompatible", { baseUrl });
+    expect(response.status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+  });
 
   it("tells the member what the server answered when it refuses the probe", async () => {
     const { deps, fetch } = fixture();
@@ -434,7 +445,9 @@ describe("OpenAI-compatible model probes", () => {
       const { client, fetch, findCredential, load } = fixture(options);
       await client.models.probeOpenAiCompatible({ baseUrl });
       expect(findCredential).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { userId: actor.userId, provider: "openai-compatible" } }),
+        expect.objectContaining({
+          where: expect.objectContaining({ userId: actor.userId, provider: "openai-compatible" }),
+        }),
       );
       expect(load).not.toHaveBeenCalled();
       expect(fetch.mock.calls[0]?.[1]?.headers).not.toHaveProperty("Authorization");
@@ -708,8 +721,11 @@ describe("openai-compatible enabled models", () => {
     const pins = pinStores(options);
     const bot = botRow(options.botModelId ?? options.defaultModel);
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       ...pins,
-      $queryRaw: vi.fn(async () => []),
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
+      ),
       bot: {
         findFirst: vi.fn(async () => bot),
         findUnique: vi.fn(async () => bot),
@@ -785,22 +801,20 @@ describe("openai-compatible enabled models", () => {
         ? []
         : [mainRole(actor, compatible, options.defaultModel, options.thinkingLevel)],
     );
-    const handler = new RPCHandler(
-      createRouter({
-        prisma,
-        secrets,
-        events: { notify: vi.fn().mockResolvedValue(undefined) },
-        env: {
-          defaultProvider: "fake",
-          defaultModel: "fake-model",
-          webOrigin: "http://127.0.0.1:5173",
-          screenProxySecret: "fake-test-secret",
-          sandboxProvider: "fake",
-          agentRuntime: "pi",
-          mcpAllowPrivateEndpoint: true,
-        },
-      } as unknown as RouterDeps),
-    );
+    const handler = appHandler({
+      prisma,
+      secrets,
+      events: { notify: vi.fn().mockResolvedValue(undefined) },
+      env: {
+        defaultProvider: "fake",
+        defaultModel: "fake-model",
+        webOrigin: "http://127.0.0.1:5173",
+        screenProxySecret: "fake-test-secret",
+        sandboxProvider: "fake",
+        agentRuntime: "pi",
+        mcpAllowPrivateEndpoint: true,
+      },
+    } as unknown as RouterDeps);
     const call = async (path: string, body: unknown) => {
       const response = await handle(
         handler,

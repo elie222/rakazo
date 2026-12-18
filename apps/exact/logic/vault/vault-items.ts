@@ -65,7 +65,11 @@ export function readable(item: BotSecretMetadata): Readable | null {
 
 export function subtitle(item: BotSecretMetadata): string {
   if (!item.auth) return item.origin;
-  return vaultItemSubtitle(item, { apiKey: "API key", expires: (date) => `Expires ${date}` });
+  return vaultItemSubtitle(item, {
+    apiKey: "API key",
+    expires: (date) => `Expires ${date}`,
+    expired: (date) => `Expired ${date}`,
+  });
 }
 
 export function searchKey(text: string): string {

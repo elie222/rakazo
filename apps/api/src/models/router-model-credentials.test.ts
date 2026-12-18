@@ -540,13 +540,14 @@ describe("model credential persistence", () => {
     },
   );
 
-  it.each(
-    ["openrouter", "google", "deepseek"].flatMap((provider) =>
-      [401, 403].map((status) => ({ provider, status })),
+  it.each([
+    ...["openrouter", "google", "deepseek"].flatMap((provider) =>
+      [401, 403].map((status) => ({ provider, status, reason: undefined })),
     ),
-  )(
+    { provider: "google", status: 401, reason: "ACCESS_TOKEN_TYPE_UNSUPPORTED" },
+  ])(
     "rejects a refused $provider replacement ($status) without changing the saved connection",
-    async ({ provider, status }) => {
+    async ({ provider, status, reason }) => {
       const { upsert, deps, handler, publishSpaceChange } = persistDeps();
       const saved = {
         id: "credential-fixture",
@@ -559,20 +560,27 @@ describe("model credential persistence", () => {
         secret: { findFirst: vi.fn().mockResolvedValue({ ciphertext: "fixture-ciphertext" }) },
       });
       Object.assign(deps.secrets, { load: vi.fn().mockResolvedValue("fixture-previous-key") });
-      const fetchImpl = vi.fn<typeof fetch>(
-        async () => new Response("private upstream details", { status }),
+      const fetchImpl = vi.fn<typeof fetch>(async () =>
+        reason
+          ? Response.json(
+              { error: { message: "private upstream details", details: [{ reason }] } },
+              { status },
+            )
+          : new Response("private upstream details", { status }),
       );
       vi.stubGlobal("fetch", fetchImpl);
       try {
         const response = await call(handler, "models/connect", {
           provider,
-          apiKey: "fixture-replacement-key",
+          apiKey: reason ? "AQ.fixture-replacement-key" : "fixture-replacement-key",
         });
         expect(response.status).toBe(400);
         await expect(response.json()).resolves.toMatchObject({
           json: {
             code: "BAD_REQUEST",
-            message: "API key was rejected by the provider.",
+            message: reason
+              ? "Google API key authentication failed. Copy the full key from Google AI Studio, or create a new key there."
+              : "API key was rejected by the provider.",
           },
         });
         expect(fetchImpl).toHaveBeenCalledOnce();
@@ -589,34 +597,37 @@ describe("model credential persistence", () => {
   it.each([
     {
       provider: "openrouter",
+      apiKey: "fixture-key",
       url: "https://openrouter.ai/api/v1/key",
       headers: { Authorization: "Bearer fixture-key" },
     },
     {
       provider: "deepseek",
+      apiKey: "fixture-key",
       url: "https://api.deepseek.com/models",
       headers: { Authorization: "Bearer fixture-key" },
     },
     {
       provider: "google",
+      apiKey: "AQ.fixture-key",
       url: "https://generativelanguage.googleapis.com/v1beta/models",
-      headers: { "x-goog-api-key": "fixture-key" },
+      headers: { "x-goog-api-key": "AQ.fixture-key" },
     },
   ])(
     "saves a $provider key only after its authentication check succeeds",
-    async ({ provider, url, headers }) => {
+    async ({ provider, apiKey, url, headers }) => {
       const { deps, handler, publishSpaceChange } = persistDeps();
       const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ data: {} }));
       vi.stubGlobal("fetch", fetchImpl);
       try {
         const response = await call(handler, "models/connect", {
           provider,
-          apiKey: "fixture-key",
+          apiKey,
         });
         expect(response.status).toBe(200);
         expect(fetchImpl).toHaveBeenCalledWith(url, expect.objectContaining({ headers }));
         expect(deps.secrets.put).toHaveBeenCalledWith(
-          "fixture-key",
+          apiKey,
           expect.objectContaining({ userId: actor.userId }),
         );
         expect(fetchImpl.mock.invocationCallOrder[0]).toBeLessThan(

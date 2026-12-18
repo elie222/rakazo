@@ -13,12 +13,14 @@ import type {
   CreateSandboxRequest,
   CreateSandboxResponse,
   CreateUploadUrlRequest,
+  DeleteSavedSnapshotRequest,
   FileUrlResponse,
   FileWriteResponse,
   GetLatestSandboxSnapshotRequest,
   GetRequest,
   GetSavedSnapshotRequest,
   GetSnapshotFileRequest,
+  GetSnapshotTreeRequest,
   GetStopRequest,
   HostPortOperationRequest,
   HostPortResponse,
@@ -35,6 +37,8 @@ import type {
   SavedSnapshotSavingResponse,
   SaveSavedSnapshotRequest,
   SnapshotLatestResponse,
+  SnapshotTreeEntry,
+  SnapshotTreeResponse,
   StopOperationRequest,
   StopOperationResponse,
   UpdateRequest,
@@ -333,6 +337,38 @@ export class FakeBoatApi implements BoatSandboxSdk {
     return { raw, value: () => raw.blob() };
   }
 
+  async getSnapshotTree({ snapshotId }: GetSnapshotTreeRequest): Promise<SnapshotTreeResponse> {
+    const box = this.require(snapshotId);
+    const entries: SnapshotTreeEntry[] = [];
+    const seenDirs = new Set<string>();
+    let totalSizeBytes = 0;
+    for (const [fullPath, file] of box.snapshot) {
+      const cleaned = fullPath.replace(/^\/+/, "");
+      const parts = cleaned.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        const dir = parts.slice(0, i).join("/");
+        if (!seenDirs.has(dir)) {
+          seenDirs.add(dir);
+          entries.push({ path: dir, kind: "dir" });
+        }
+      }
+      entries.push({ path: cleaned, kind: "file", size: file.content.byteLength });
+      totalSizeBytes += file.content.byteLength;
+    }
+    return {
+      ok: true,
+      type: "snapshot.tree",
+      snapshotId,
+      sandboxId: box.sandbox.id,
+      generation: 1,
+      treeAvailable: true,
+      truncated: false,
+      fileCount: box.snapshot.size,
+      totalSizeBytes,
+      entries,
+    };
+  }
+
   /** A save settles to `ready` by the next read. */
   async getSavedSnapshot({ name }: GetSavedSnapshotRequest): Promise<SavedSnapshotInfoResponse> {
     this.check();
@@ -360,6 +396,19 @@ export class FakeBoatApi implements BoatSandboxSdk {
       type: "snapshot.saved.saving",
       status: "saving",
       snapshot: { ...snapshot },
+    };
+  }
+
+  async deleteSavedSnapshot({ name }: DeleteSavedSnapshotRequest) {
+    this.check();
+    if (!this.savedSnapshots.delete(name)) {
+      throw boatError(404, "snapshot_not_found", "Snapshot not found");
+    }
+    return {
+      ok: true,
+      type: "snapshot.saved.deleted" as const,
+      status: "deleted" as const,
+      name,
     };
   }
 

@@ -259,7 +259,7 @@ describe("screen-owned mention catalog", () => {
     expect(options.every((option) => option.signal instanceof AbortSignal)).toBe(true);
   });
 
-  it("keeps successful bot lists and preserves connected-first catalog mapping and deduplication", async () => {
+  it("keeps successful bot lists and maps only real connections (connected first, then needs auth)", async () => {
     state.rpc.mockImplementation(async (proc: string, body: { botId?: string }) => {
       if (proc === "routines/list") {
         if (body.botId === "bot-0") throw new Error("Unavailable");
@@ -286,7 +286,11 @@ describe("screen-owned mention catalog", () => {
           authStatus: "connected",
           connectionId: "connection-1",
         },
-        { id: "catalog:test:new-app", name: "New app", authStatus: "needs_auth" },
+        {
+          id: "pending",
+          name: "Example account",
+          authStatus: "needs_auth",
+        },
       ],
     });
   });
@@ -304,7 +308,7 @@ describe("screen-owned mention catalog", () => {
       await activate();
       expect(visible().connectors).toEqual(
         failed === "connections/list"
-          ? [{ id: "catalog:test:new-app", name: "New app", authStatus: "needs_auth" }]
+          ? []
           : [
               {
                 id: "connection-1",
@@ -354,7 +358,7 @@ describe("screen-owned mention catalog", () => {
         }),
       );
       expect(visible().routines).toHaveLength(2);
-      expect(visible().connectors).toHaveLength(2);
+      expect(visible().connectors).toHaveLength(1);
       const calls = state.rpc.mock.calls.length;
       await activate();
       expect(state.rpc).toHaveBeenCalledTimes(calls);

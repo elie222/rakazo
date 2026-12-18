@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { SIGNUP_SURVEY_TEAM_SIZE_CHOICES, signupSurveyAnswers } from "./signup-survey.js";
+import {
+  resolveSignupWalkthroughStep,
+  SIGNUP_SURVEY_TEAM_SIZE_CHOICES,
+  signupSurveyAnswers,
+  signupWalkthroughSteps,
+} from "./signup-survey.js";
 
 describe("signup survey answers", () => {
   it("sends an empty survey when everything is blank", () => {
@@ -43,5 +48,13 @@ describe("signup survey answers", () => {
       "51–200",
       "200+",
     ]);
+  });
+
+  it("maps an orphaned team-size step back to use when work/both is not selected", () => {
+    expect(resolveSignupWalkthroughStep("team-size", undefined)).toBe("use");
+    expect(resolveSignupWalkthroughStep("team-size", "personal")).toBe("use");
+    expect(resolveSignupWalkthroughStep("team-size", "work")).toBe("team-size");
+    expect(signupWalkthroughSteps("personal")).not.toContain("team-size");
+    expect(signupWalkthroughSteps("work")).toContain("team-size");
   });
 });

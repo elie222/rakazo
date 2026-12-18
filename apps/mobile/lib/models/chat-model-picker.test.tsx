@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => ({
   completeOAuth: vi.fn(),
   copyCode: vi.fn(async (_code: string) => true),
   openURL: vi.fn(async (_url: string) => undefined),
+  openBrowser: vi.fn(async (_url: string) => ({ type: "opened" })),
   submitOAuthCode: vi.fn(),
   pasteBackSignIn: false,
   rpc: vi.fn(),
@@ -120,6 +121,7 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => mocks.headerInset }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: mocks.copyCode }));
+vi.mock("expo-web-browser", () => ({ openBrowserAsync: mocks.openBrowser }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../messages/message-action-sheet", () => ({ presentMessageActionSheet: vi.fn() }));
 vi.mock("../notifications/live-notifications", () => ({
@@ -743,10 +745,10 @@ describe("chat settings model row", () => {
     const row = container.querySelector('button[aria-label="Model"]');
     expect(row?.getAttribute("aria-valuetext")).toBe("Model 3 (OpenRouter)");
     expect(mocks.update).not.toHaveBeenCalled();
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    );
-    await act(async () => save!.click());
+    const header = mocks.setOptions.mock.calls.findLast(([options]) => options.headerRight)![0];
+    const save = header.headerRight() as { props: { label: string; onPress: () => void } };
+    expect(save.props.label).toBe("Save");
+    await act(async () => save.props.onPress());
     expect(mocks.update).toHaveBeenCalledWith(
       expect.objectContaining({ modelProvider: "openrouter", modelId: "vendor/model-3c" }),
     );
@@ -1142,14 +1144,14 @@ describe("provider connection screen", () => {
     await act(async () => setupLink!.click());
     expect(mocks.openURL).toHaveBeenCalledWith("https://example.com/security");
     expect(mocks.rpc).not.toHaveBeenCalledWith("models/beginOAuth", expect.anything());
-    mocks.openURL.mockClear();
-    mocks.openURL.mockRejectedValueOnce(new Error("Browser unavailable"));
+    mocks.openBrowser.mockClear();
+    mocks.openBrowser.mockRejectedValueOnce(new Error("Browser unavailable"));
     await act(async () => buttonWithText("2. Get a sign-in code")!.click());
     expect(container.textContent).toContain("paste this code when asked. Then return to Rakazo.");
 
     await act(async () => buttonWithText("Copy code and open")!.click());
     expect(mocks.copyCode).toHaveBeenCalledOnce();
-    expect(mocks.openURL).not.toHaveBeenCalled();
+    expect(mocks.openBrowser).not.toHaveBeenCalled();
     await act(async () => copied.resolve(true));
     expect(container.textContent).toContain("Could not open the sign-in page. Try again.");
     expect(mocks.rpc).not.toHaveBeenCalledWith("models/cancelOAuth", expect.anything());
@@ -1159,7 +1161,7 @@ describe("provider connection screen", () => {
     });
 
     await act(async () => buttonWithText("Copy code and open")!.click());
-    expect(mocks.openURL).toHaveBeenCalledTimes(2);
+    expect(mocks.openBrowser).toHaveBeenCalledTimes(2);
     expect(container.textContent).not.toContain("Could not open the sign-in page. Try again.");
     expect(mocks.rpc).toHaveBeenCalledWith("analytics/modelSignInStep", {
       loginId: "login-fixture",
@@ -1289,8 +1291,8 @@ describe("model role lists", () => {
     expect(container.querySelector('button[aria-label="Provider"]')).toBeNull();
     const main = section("Main model");
     expect([...main.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
-      "1Model 1OpenRouter, Thinking: High",
-      "2Model 2OpenRouter",
+      "1Model 1OpenRouter, High",
+      "2Model 2OpenRouter, Medium",
       "Add fallback",
     ]);
     const approval = [...section("Approval model").querySelectorAll("button")];
@@ -1306,7 +1308,7 @@ describe("model role lists", () => {
     await renderModels();
     expect(
       [...section("Main model").querySelectorAll("button")].map((button) => button.textContent),
-    ).toEqual(["1Choose a model", "2Model 2OpenRouter"]);
+    ).toEqual(["1Choose a model", "2Model 2OpenRouter, Medium"]);
   });
 
   it("adds a fallback from the shared picker and saves it immediately", async () => {
@@ -1360,7 +1362,7 @@ describe("model role lists", () => {
     ]);
     expect(ids("Model 3")).toEqual(["thinking", "moveUp", "manage", "remove"]);
     expect(rowButton("Main model", "Model 1").getAttribute("data-accessibility-actions")).toBe(
-      "Thinking: Default,Thinking: Low,Thinking: Medium,Thinking: High,Move down,Manage provider,Remove",
+      "Thinking: Low,Thinking: Medium,Thinking: High,Move down,Manage provider,Remove",
     );
     await menuAction("Model 3", "moveUp");
     expect(rowTitles()).toEqual(["Model 1", "Model 3", "Model 2"]);
@@ -1389,15 +1391,14 @@ describe("model role lists", () => {
     await renderModels();
     const thinking = mocks.menus.get("Model 1")!.actions[0]!;
     expect(thinking.subactions!.map((action) => [action.title, action.state])).toEqual([
-      ["Default", "off"],
       ["Low", "off"],
       ["Medium", "off"],
       ["High", "on"],
     ]);
-    await menuAction("Model 1", "thinking:medium");
+    await menuAction("Model 1", "thinking:low");
     await menuAction("Model 1", "thinking:");
     expect(roleSaves()).toEqual([
-      { primary: { ...model(1), thinkingLevel: "medium" } },
+      { primary: { ...model(1), thinkingLevel: "low" } },
       { primary: { ...model(1), thinkingLevel: null } },
     ]);
     expect(mocks.rpc.mock.calls.some(([procedure]) => procedure === "models/setDefault")).toBe(
@@ -1409,7 +1410,7 @@ describe("model role lists", () => {
     mocks.primary = model(1);
     mocks.backups = [model(2), { ...model(3), thinkingLevel: "high" }];
     await renderModels();
-    expect(rowButton("Main model", "Model 3").textContent).toContain("Thinking: High");
+    expect(rowButton("Main model", "Model 3").textContent).toContain("OpenRouter, High");
     await menuAction("Model 3", "thinking:low");
     expect(roleSaves()).toEqual([{ backups: [model(2), { ...model(3), thinkingLevel: "low" }] }]);
   });
@@ -1755,6 +1756,23 @@ describe("initial model picker scroll", () => {
     expect(mocks.scrollToLocation).toHaveBeenCalledOnce();
   });
 
+  it("skips a queued scroll retry if the sections shrink before the timer fires", async () => {
+    vi.useFakeTimers();
+    await render();
+    fail();
+    await act(async () =>
+      root.render(
+        <ModelPickerList
+          choices={[choices[0]!]}
+          selectedKey="model-20"
+          onSelect={() => undefined}
+        />,
+      ),
+    );
+    act(() => vi.advanceTimersByTime(100));
+    expect(mocks.scrollToLocation).toHaveBeenCalledOnce();
+  });
+
   it("reserves the floating header height without automatic double insets", async () => {
     mocks.headerInset = 104;
     await render("first");
@@ -1957,7 +1975,7 @@ describe("several connections for one provider", () => {
     await renderModels();
     expect(
       [...section("Main model").querySelectorAll("button")].map((button) => button.textContent),
-    ).toEqual(["1Model 1OpenRouter", "2Model 1OpenRouter (Work)", "Add fallback"]);
+    ).toEqual(["1Model 1OpenRouter, High", "2Model 1OpenRouter (Work), Medium", "Add fallback"]);
     expect(
       [...section("Main model").querySelectorAll('[role="button"]')].map((button) =>
         button.getAttribute("aria-label"),

@@ -9,11 +9,15 @@ import {
   reconnectDelayMs,
   reduceThreadSnapshot,
   rememberTerminalRun,
+  requestDeadline,
   retryDelayMs,
+  spaceAvailabilityGeneration,
+  waitForSpaceChange,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useEffect, useRef } from "react";
+import type { ApiRequestContext } from "../api/api";
 import { rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
 import type { MobileSnapshot } from "../api/mobile-types";
@@ -39,6 +43,7 @@ const FEEDBACK_HEAD_BUDGET_MS = 250;
  */
 export function useThreadLiveSubscription({
   botId,
+  chatThreadId,
   groupId,
   foreground,
   focused = false,
@@ -47,6 +52,7 @@ export function useThreadLiveSubscription({
   userId,
   messageId,
   historyEpoch,
+  jumpGeneration,
   expandedHistoryThread,
   pinnedAroundRef,
   jumpScrollTarget,
@@ -55,6 +61,7 @@ export function useThreadLiveSubscription({
   terminalRunIds,
   readVisibleTarget,
   showSavedThread,
+  threadContext,
   refresh,
   commitSnap,
   setError,
@@ -62,6 +69,8 @@ export function useThreadLiveSubscription({
   markReadIfVisible,
 }: {
   botId?: string;
+  /** The bot's chat for this person: a new one, after a switch to or from private chats, starts over. */
+  chatThreadId?: string;
   groupId?: string;
   foreground: boolean;
   focused?: boolean;
@@ -72,6 +81,7 @@ export function useThreadLiveSubscription({
   /** A pending search jump, which loads its own page instead of the latest one. */
   messageId?: string;
   historyEpoch: RefObject<number>;
+  jumpGeneration?: RefObject<number>;
   expandedHistoryThread: RefObject<string | null>;
   pinnedAroundRef: RefObject<PinnedThreadWindow | null>;
   jumpScrollTarget: RefObject<string | null>;
@@ -79,7 +89,8 @@ export function useThreadLiveSubscription({
   snapRef: RefObject<MobileSnapshot | null>;
   terminalRunIds: RefObject<Set<string>>;
   readVisibleTarget: RefObject<string | null>;
-  showSavedThread: (signal: AbortSignal) => void;
+  showSavedThread: (signal: AbortSignal) => void | Promise<void>;
+  threadContext?: () => Promise<ApiRequestContext>;
   refresh: () => Promise<MobileSnapshot | undefined>;
   commitSnap: (next: MobileSnapshot | null) => void;
   setError: (error: string | null) => void;
@@ -94,12 +105,30 @@ export function useThreadLiveSubscription({
   const feedbackBoundary = useRef<FeedbackBoundary | null>(null);
   const visible = useRef(false);
   visible.current = foreground && focused;
+  const previousChat = useRef<{
+    botId?: string;
+    groupId?: string;
+    chatThreadId?: string;
+    sessionEpoch: number;
+  } | null>(null);
 
   useEffect(() => {
+    const previous = previousChat.current;
+    previousChat.current = { botId, groupId, chatThreadId, sessionEpoch };
+    if (
+      previous &&
+      jumpGeneration &&
+      (previous.botId !== botId ||
+        previous.groupId !== groupId ||
+        previous.sessionEpoch !== sessionEpoch ||
+        (previous.chatThreadId && chatThreadId && previous.chatThreadId !== chatThreadId))
+    ) {
+      jumpGeneration.current += 1;
+    }
     liveCursor.current = null;
     liveProjectionFloor.current = -1;
     completedRuns.current.clear();
-  }, [botId, groupId, sessionEpoch]);
+  }, [botId, chatThreadId, groupId, sessionEpoch]);
 
   useEffect(() => {
     feedbackBoundary.current = null;
@@ -124,11 +153,16 @@ export function useThreadLiveSubscription({
       let backoff = 250;
       let firstAttempt = true;
       while (current() && getHapticsEnabled()) {
+        const seen = spaceAvailabilityGeneration();
         let failure: unknown;
+        // The feedback budget is a local cancellation, independent of server reachability.
+        const deadline = firstAttempt
+          ? requestDeadline(FEEDBACK_HEAD_BUDGET_MS, "Feedback baseline timed out", abort.signal)
+          : undefined;
         try {
           const head = await rpc("threads/head", groupId ? { groupId } : { botId: botId! }, {
-            signal: abort.signal,
-            ...(firstAttempt ? { timeoutMs: FEEDBACK_HEAD_BUDGET_MS } : {}),
+            signal: deadline?.signal ?? abort.signal,
+            requestContext: threadContext && (await threadContext()),
           });
           if (!current()) return;
           boundary.cursor = head.cursor;
@@ -141,10 +175,17 @@ export function useThreadLiveSubscription({
           failure = error;
           boundary.pending.clear();
         } finally {
+          deadline?.dispose();
           if (firstAttempt) settleFirst(boundary.cursor);
           firstAttempt = false;
         }
-        if (!current() || !isRetryableError(failure)) break;
+        if (!current()) break;
+        const resume = waitForSpaceChange(failure, seen, abort.signal);
+        if (resume) {
+          await resume;
+          continue;
+        }
+        if (!isRetryableError(failure)) break;
         await abortableDelay(retryDelayMs(failure, backoff), abort.signal);
         backoff = Math.min(backoff * 2, 5_000);
       }
@@ -157,7 +198,7 @@ export function useThreadLiveSubscription({
       boundary.pending.clear();
       if (feedbackBoundary.current === boundary) feedbackBoundary.current = null;
     };
-  }, [botId, groupId, foreground, focused, readOnly, sessionEpoch]);
+  }, [botId, chatThreadId, groupId, foreground, focused, readOnly, sessionEpoch]);
 
   useEffect(() => {
     // Resume the same chat from its applied cursor so pinned and expanded windows catch up.
@@ -178,27 +219,46 @@ export function useThreadLiveSubscription({
       }
     });
     liveSubscribed.current = false;
-    showSavedThread(abort.signal);
+    let progressFrame: number | null = null;
+    const savedReady = showSavedThread(abort.signal);
     void (async () => {
       // Pending search jumps load the around-page separately; avoid replacing it with latest.
       const resuming = liveCursor.current !== null;
-      const next = resuming
-        ? null
-        : messageId
-          ? await rpc("threads/get", groupId ? { groupId } : { botId: botId! }).catch(
-              (err: unknown) => {
-                setError(errorText(err));
-                return null;
-              },
-            )
-          : await refresh().catch((err: unknown) => {
-              setError(errorText(err));
-              return null;
-            });
+      let next: { cursor?: number | null } | undefined;
+      // A resume can race the opening refusal. A healthy stream will never
+      // retry the missing snapshot, so wait here before subscribing.
+      while (
+        !resuming &&
+        !abort.signal.aborted &&
+        sessionGeneration === currentSessionGeneration()
+      ) {
+        const seen = spaceAvailabilityGeneration();
+        try {
+          next = messageId
+            ? await rpc("threads/get", groupId ? { groupId } : { botId: botId! }, {
+                requestContext: threadContext && (await threadContext()),
+              })
+            : await refresh();
+          break;
+        } catch (error) {
+          const resume = waitForSpaceChange(error, seen, abort.signal);
+          if (!resume) {
+            setError(errorText(error));
+            break;
+          }
+          await resume;
+        }
+      }
+      if (abort.signal.aborted || readOnly || sessionGeneration !== currentSessionGeneration())
+        return;
+      // A failed/empty opening fetch leaves no head cursor. Wait for the saved copy to commit
+      // (its scope read can lag the fast-failing fetch), then resume from its event cursor
+      // instead of -1, which would replay the whole history (#8448).
+      if (!resuming && next?.cursor == null) await savedReady;
       if (abort.signal.aborted || readOnly) return;
-      let cursor = liveCursor.current ?? next?.cursor ?? -1;
+      let cursor = liveCursor.current ?? next?.cursor ?? snapRef.current?.cursor ?? -1;
       if (!resuming) liveProjectionFloor.current = next?.cursor ?? -1;
-      const projectionFloor = liveProjectionFloor.current;
+      let projectionFloor = liveProjectionFloor.current;
       if (!resuming) {
         const boundary = feedbackBoundary.current;
         if (boundary) {
@@ -216,6 +276,7 @@ export function useThreadLiveSubscription({
       liveCursor.current = cursor;
       let retryMs = 250;
       while (!abort.signal.aborted && sessionGeneration === currentSessionGeneration()) {
+        const seen = spaceAvailabilityGeneration();
         let failure: unknown;
         try {
           liveSubscribed.current = true;
@@ -256,10 +317,30 @@ export function useThreadLiveSubscription({
                   jumpScrollTarget.current = null;
                   jumpAnchor.current.release();
                   historyEpoch.current += 1;
+                  if (jumpGeneration) jumpGeneration.current += 1;
                 }
                 const previous = snapRef.current;
                 const reduced = reduceThreadSnapshot(previous, event);
-                if (reduced !== previous) commitSnap(reduced);
+                if (reduced !== previous) {
+                  if (
+                    event.type === "thread.progress" &&
+                    typeof requestAnimationFrame === "function"
+                  ) {
+                    snapRef.current = reduced;
+                    if (progressFrame === null) {
+                      progressFrame = requestAnimationFrame(() => {
+                        progressFrame = null;
+                        if (snapRef.current) commitSnap(snapRef.current);
+                      });
+                    }
+                  } else {
+                    if (progressFrame !== null && typeof cancelAnimationFrame === "function") {
+                      cancelAnimationFrame(progressFrame);
+                      progressFrame = null;
+                    }
+                    commitSnap(reduced);
+                  }
+                }
               }
               if (event.type === "bot.updated") {
                 void refreshMentionBots();
@@ -280,6 +361,7 @@ export function useThreadLiveSubscription({
               }
             },
             abort.signal,
+            threadContext && (await threadContext()),
           );
         } catch (error) {
           // A full refresh reconciles visible state; the event cursor still resumes without gaps.
@@ -290,21 +372,44 @@ export function useThreadLiveSubscription({
           }
         }
         // A 4xx other than 408/429 is the server's answer; reconnecting only polls it.
-        if (abort.signal.aborted || !isRetryableError(failure)) break;
-        // Ended without the server's answer: most likely closed under it, as a deploy closes
-        // every client's stream at once.
-        if (errorStatus(failure) === undefined) {
-          await abortableDelay(reconnectDelayMs(failure), abort.signal);
-          if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) break;
+        const paused = waitForSpaceChange(failure, seen, abort.signal);
+        if (paused) {
+          await paused;
+        } else {
+          if (abort.signal.aborted || !isRetryableError(failure)) break;
+          // A deploy can close every client's stream at once.
+          if (errorStatus(failure) === undefined) {
+            await abortableDelay(reconnectDelayMs(failure), abort.signal);
+          }
         }
+        if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) break;
         let refreshFailure: unknown;
-        if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
-          refreshFailure = await refresh().then(
-            () => undefined,
-            (error: unknown) => error,
-          );
-          if (!isRetryableError(refreshFailure)) break;
+        // The opening snapshot may also have been refused. A live stream alone
+        // cannot restore a missing transcript when no new events arrive.
+        while (!jumpScrollTarget.current && !expandedHistoryThread.current) {
+          const beforeRefresh = spaceAvailabilityGeneration();
+          try {
+            const snapshot = await refresh();
+            if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
+            if (cursor < 0 && snapshot?.cursor != null) {
+              cursor = snapshot.cursor;
+              liveCursor.current = cursor;
+              projectionFloor = cursor;
+              liveProjectionFloor.current = cursor;
+            }
+            break;
+          } catch (error) {
+            const resume = waitForSpaceChange(error, beforeRefresh, abort.signal);
+            if (!resume) {
+              refreshFailure = error;
+              break;
+            }
+            await resume;
+            if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
+          }
         }
+        if (!isRetryableError(refreshFailure)) break;
+        if (paused && !refreshFailure) continue;
         // Wait as long as either request was asked to (a 429's Retry-After).
         const delay = Math.max(
           retryDelayMs(failure, retryMs),
@@ -315,11 +420,17 @@ export function useThreadLiveSubscription({
       }
     })();
     return () => {
+      if (progressFrame !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(progressFrame);
+        progressFrame = null;
+        if (snapRef.current) commitSnap(snapRef.current);
+      }
       snapshotRefresh.dispose();
       abort.abort();
     };
   }, [
     botId,
+    chatThreadId,
     groupId,
     foreground,
     readOnly,

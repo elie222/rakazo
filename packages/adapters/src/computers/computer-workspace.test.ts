@@ -40,8 +40,8 @@ import {
   restoreComputerWorkspace,
   shouldSkipPortableWorkspaceFile,
   teamBrowserProfileName,
-  WORKSPACE_SAVE_LIMITS,
 } from "./computer-workspace.js";
+import { SandboxPausedError } from "./sandbox/sandbox-errors.js";
 
 const context = {
   operationId: "workspace-test",
@@ -82,10 +82,6 @@ describe("provider-neutral computer workspace", () => {
       expect(shouldSkipPortableWorkspaceFile(`${profile}/${skipped}`)).toBe(true);
     }
     expect(shouldSkipPortableWorkspaceFile("project/WidevineCdm/notes.txt")).toBe(false);
-  });
-
-  it("limits saves to 5 GiB and one million files", () => {
-    expect(WORKSPACE_SAVE_LIMITS).toEqual({ maxBytes: 5 * 1024 ** 3, maxFiles: 1_000_000 });
   });
 
   it("saves with the limits its home store was configured with", async () => {
@@ -371,6 +367,20 @@ describe("mounted Kubernetes homes", () => {
     expect(importWorkspace).toHaveBeenCalledOnce();
     expect(exportWorkspace).toHaveBeenCalledOnce();
   });
+
+  it("skips a colliding file entry when a directory is already staged at the same path", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "rakazo-workspace-store-"));
+    roots.push(root);
+    const home = new LocalAgentHomeStore(root);
+    const { sandbox, exportWorkspace } = kubernetesSandbox(false);
+    exportWorkspace.mockImplementation(async function* () {
+      yield { path: "skills/shared/SKILL.md", content: Buffer.from("skill body") };
+      yield { path: "skills/shared\\", content: Buffer.from("colliding") };
+    } as never);
+
+    await checkpointComputerWorkspace(home, sandbox, "bot-1", computer, context);
+    expect(await home.readFile("bot-1", "skills/shared/SKILL.md", context)).toBe("skill body");
+  });
 });
 
 describe("Team run checkpoints", () => {
@@ -514,6 +524,46 @@ describe("Team run checkpoints", () => {
     );
   });
 
+  it.each(["team", "dedicated"])(
+    "does not export a %s computer while a person controls it through the same bot",
+    async (scope) => {
+      const exportWorkspace = vi.fn();
+      const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+      const result = await checkpointRunComputerWorkspace(
+        { sandbox: { exportWorkspace }, home: {}, prisma: { computer: { updateMany } } } as never,
+        { id: "computer-1", homeKey: "home-1", scope, spaceId: "workspace-1" },
+        { id: "remote", providerRef: "remote", kind: "e2b", botId: "home-1" },
+        { ...context, botId: "writer", screenLeaseId: "run-a:2" },
+        { requireNoUserControl: scope !== "team" },
+      );
+      expect(result).toBeUndefined();
+      expect(exportWorkspace).not.toHaveBeenCalled();
+      const now = expect.any(Date);
+      expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: {
+          id: "computer-1",
+          state: "running",
+          providerRef: "remote",
+          ...(scope === "team"
+            ? {
+                executionLeases: {
+                  none: { expiresAt: { gt: now }, NOT: { runId: "run-a", fence: 2 } },
+                },
+              }
+            : {}),
+          // No entry lets in control held through this run's own bot.
+          OR: [
+            { controlHolder: { not: "user" } },
+            { controlLeaseId: null },
+            { controlLeaseExpiresAt: null },
+            { controlLeaseExpiresAt: { lte: now } },
+          ],
+        },
+        data: { state: "suspending", updatedAt: now },
+      });
+    },
+  );
+
   it("restores the running state when an exclusive remote export fails", async () => {
     const { checkpointRunComputerWorkspace } = await import("./computer-workspace.js");
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
@@ -564,49 +614,69 @@ describe("checkpointAndStopComputer", () => {
     };
   }
 
-  it("saves a healthy computer, then stops it as before", async () => {
-    const stop = vi.fn().mockResolvedValue(undefined);
-    const sandbox = { exportWorkspace: async function* () {}, stop };
-    const commit = vi.fn().mockResolvedValue("revision-1");
-    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
-    const deps = {
-      sandbox,
-      home: { commit },
-      prisma: {
-        computer: {
-          updateMany,
-          findFirst: async () => ({ state: "running", restorePending: false, screenGeneration: 0 }),
+  it.each([undefined, "paused"])(
+    "records the stop outcome after saving a healthy computer (%s)",
+    async (outcome) => {
+      const stop = vi.fn().mockResolvedValue(outcome);
+      const sandbox = { exportWorkspace: async function* () {}, stop };
+      const commit = vi.fn().mockResolvedValue("revision-1");
+      const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+      const deps = {
+        sandbox,
+        home: { commit },
+        prisma: {
+          computer: {
+            updateMany,
+            findFirst: async () => ({
+              state: "running",
+              restorePending: false,
+              screenGeneration: 0,
+            }),
+          },
         },
-      },
-    };
+      };
 
-    await checkpointAndStopComputer(deps as never, record, ref, context);
+      const reason = await checkpointAndStopComputer(deps as never, record, ref, context);
+      expect(reason).toBe(outcome === "paused" ? "gone" : "stopped");
 
-    expect(commit).toHaveBeenCalledOnce();
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1" },
-      data: { homeRevision: "revision-1", homeRevisionAt: expect.any(Date) },
-    });
-    expect(stop.mock.calls).toEqual([[ref, context]]);
-    expect(stop.mock.calls[0]).toHaveLength(2);
-  });
+      expect(commit).toHaveBeenCalledOnce();
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: "computer-1" },
+        data: { homeRevision: "revision-1", homeRevisionAt: expect.any(Date) },
+      });
+      expect(stop.mock.calls).toEqual([[ref, context]]);
+      expect(stop.mock.calls[0]).toHaveLength(2);
+    },
+  );
 
-  it("stops a damaged computer without its save", async () => {
-    const sandbox = sandboxFailingWith(new SandboxDamagedError());
-    const deps = {
-      sandbox,
-      home: {},
-      prisma: {
-        computer: {
-          findFirst: async () => ({ state: "running", restorePending: false, screenGeneration: 0 }),
+  it.each([new SandboxDamagedError(), new SandboxPausedError("paused")])(
+    "stops without a save for %s",
+    async (error) => {
+      const sandbox = sandboxFailingWith(error);
+      const deps = {
+        sandbox,
+        home: {},
+        prisma: {
+          computer: {
+            findFirst: async () => ({
+              state: "running",
+              restorePending: false,
+              screenGeneration: 0,
+            }),
+          },
         },
-      },
-    };
+      };
 
-    await checkpointAndStopComputer(deps as never, record, ref, context);
+      const onStop = vi.fn();
+      const reason = await checkpointAndStopComputer(deps as never, record, ref, context, onStop);
+      expect(reason).toBe(error instanceof SandboxPausedError ? "gone" : "stopped");
+      expect(onStop).toHaveBeenCalledOnce();
 
-    expect(sandbox.stop).toHaveBeenCalledWith(ref, context, { discardUnsaved: true });
-  });
+      if (error instanceof SandboxPausedError)
+        expect(sandbox.stop).toHaveBeenCalledWith(ref, context);
+      else expect(sandbox.stop).toHaveBeenCalledWith(ref, context, { discardUnsaved: true });
+    },
+  );
 
   it("leaves a computer whose save fails for another reason running", async () => {
     const sandbox = sandboxFailingWith(new Error("export failed"));

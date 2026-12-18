@@ -266,6 +266,7 @@ async function runWithModel(
         defaultModelId: modelId,
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
@@ -597,7 +598,9 @@ describe("recent turn images follow model vision", () => {
     expect(request.fallbackModels).toEqual([]);
     expect(request.resolveFallbackModel).toBeUndefined();
     expect(prisma.userModelRoleChoice.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: "user-1", role: "main" } }),
+      expect.objectContaining({
+        where: expect.objectContaining({ userId: "user-1", role: "main" }),
+      }),
     );
   });
 
@@ -634,11 +637,11 @@ describe("recent turn images follow model vision", () => {
       );
       expect(prisma.userModelPreference.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: {
+          where: expect.objectContaining({
             userId: "user-1",
             modelId: backup.modelId,
             credential: { provider: backup.provider },
-          },
+          }),
         }),
       );
       expect(prisma.secret.findFirst).toHaveBeenCalledExactlyOnceWith({
@@ -683,7 +686,11 @@ describe("recent turn images follow model vision", () => {
     );
     expect(prisma.userModelCredential.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "work-credential", userId: "user-1", provider: backup.provider },
+        where: expect.objectContaining({
+          id: "work-credential",
+          userId: "user-1",
+          provider: backup.provider,
+        }),
       }),
     );
     expect(prisma.userModelPreference.findFirst).not.toHaveBeenCalled();

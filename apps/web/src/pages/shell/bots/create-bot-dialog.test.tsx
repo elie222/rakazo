@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 
 import type { BotAvatarSet, Space } from "@rakazo/contracts";
+import { BOT_COLORS } from "@rakazo/contracts";
+import type { ExistingBotLook } from "@rakazo/core";
 import { ORGANIC_AVATAR_LOOKS } from "@rakazo/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot as createReactRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { spaceQueries } from "../../../lib/query/query";
 import type { CreateBotDialogInput } from "./create-bot-dialog";
 
 import { CreateBotDialog } from "./create-bot-dialog";
@@ -37,11 +40,13 @@ async function render(
   avatarSet: BotAvatarSet = "organic",
   spaces: Space[] = [],
   currentSpaceId: string | null = spaces[0]?.id ?? null,
+  bots: readonly ExistingBotLook[] = [],
 ) {
   await act(async () => {
     root.render(
       <CreateBotDialog
         avatarSet={avatarSet}
+        bots={bots}
         spaces={spaces}
         currentSpaceId={currentSpaceId}
         onCancel={() => undefined}
@@ -79,6 +84,18 @@ async function click(element: HTMLElement) {
 }
 
 describe("CreateBotDialog", () => {
+  it("keeps a member from creating a bot in a Space where only its owner can", async () => {
+    queryClient.setQueryData(spaceQueries(null, "space-b").spacePolicy.get.queryKey(), {
+      model: null,
+      membersCreateBots: false,
+      allowedTools: null,
+      canEdit: false,
+    });
+    await render(async () => undefined, "organic", twoSpaces, "space-b");
+    await typeName("Scout");
+    expect(button("Create").disabled).toBe(true);
+  });
+
   it("creates only once the name is not blank", async () => {
     const onCreate = vi.fn(async () => undefined);
     await render(onCreate);
@@ -179,6 +196,45 @@ describe("CreateBotDialog", () => {
     expect(onCreate.mock.lastCall?.[0]).not.toHaveProperty("spaceId");
   });
 
+  it("starts with a least-used color from the existing bots", async () => {
+    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
+    const unused = BOT_COLORS.at(-1)!;
+    const existing = BOT_COLORS.slice(0, -1).map((color, index) => ({
+      id: `bot-${index}`,
+      color,
+    }));
+    await render(onCreate, "organic", [], null, existing);
+    await typeName("Scout");
+    await click(button("Create"));
+    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ color: unused });
+  });
+
+  it("uses the selected space's bots when switching spaces before picking a look", async () => {
+    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
+    const unusedInBeta = BOT_COLORS[0]!;
+    const spacesWithBots = [
+      {
+        id: "space-a",
+        name: "Alpha",
+        bots: [{ id: "a-1", color: unusedInBeta }],
+      },
+      {
+        id: "space-b",
+        name: "Beta",
+        bots: BOT_COLORS.slice(1).map((color, index) => ({ id: `b-${index}`, color })),
+      },
+    ] as Space[];
+    await render(onCreate, "organic", spacesWithBots, "space-a");
+    await click(document.querySelector<HTMLElement>('[data-testid="create-bot-space"]')!);
+    const betaOption = [...document.querySelectorAll('[role="option"]')].find(
+      (element) => element.textContent === "Beta",
+    ) as HTMLElement;
+    await click(betaOption);
+    await typeName("Scout");
+    await click(button("Create"));
+    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ spaceId: "space-b", color: unusedInBeta });
+  });
+
   it("shows the error and stays open when creating fails", async () => {
     await render(async () => {
       throw new Error("Bot limit reached");
@@ -212,10 +268,12 @@ it("retains the preview identity and colour through rerenders and a retry", asyn
   expect(second.color?.toUpperCase()).toBe(colour?.toUpperCase());
 });
 
+let queryClient: QueryClient;
+
 /** Saves need a query client; each root gets its own. */
 function createRoot(container: Element) {
   const root = createReactRoot(container);
-  const queryClient = new QueryClient();
+  queryClient = new QueryClient();
   return {
     render: (node: ReactNode) =>
       root.render(<QueryClientProvider client={queryClient}>{node}</QueryClientProvider>),

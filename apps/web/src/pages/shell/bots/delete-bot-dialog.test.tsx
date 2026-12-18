@@ -162,7 +162,7 @@ describe("DeleteBotDialog", () => {
   it("delete-bot-warns-dissolved-groups warns in general when the preview fails", async () => {
     rpc.bots.removePreview.mockRejectedValue(new Error("offline"));
     await renderDialog();
-    await vi.waitFor(() => expect(dialogText()).toContain("fewer than two bots"));
+    await vi.waitFor(() => expect(dialogText()).toContain("fewer than two active bots"));
     expect(previewQuery()?.options.retry).toBe(false);
     expect(rpc.bots.removePreview).toHaveBeenCalledTimes(1);
     expect(dialogText()).toContain("messages, files, and pages");

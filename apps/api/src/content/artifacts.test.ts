@@ -3,15 +3,15 @@ import type { Actor } from "@rakazo/contracts";
 import { attachmentComputerPath } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import { ChatMovedError, IsolationError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { createDownloadBudget } from "../messaging/intake/download-budget.js";
+import { markUpArtifact, withMarkupRenderSlot } from "./artifact-markup.js";
 import {
   ArtifactListCursorError,
   createOwnedArtifact,
-  deleteArtifactFamilies,
   deleteArtifactFamily,
   getOwnedArtifact,
   getSpaceArtifact,
@@ -339,6 +339,9 @@ describe("deleteArtifactFamily", () => {
       ),
     ).resolves.toEqual({ ok: true });
 
+    expect(client.prisma.artifact.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ take: 2 }),
+    );
     expect(client.calls).toEqual([
       "remove:blob-v2",
       "delete:v2",
@@ -421,41 +424,135 @@ describe("deleteArtifactFamily", () => {
   });
 });
 
-describe("deleteArtifactFamilies", () => {
-  it("skips a file that is already gone and deletes the rest", async () => {
-    const rows = new Map([
-      ["a", { id: "a", rootArtifactId: null, storageKey: "blob-a", botId: "bot-1" }],
-      ["b", { id: "b", rootArtifactId: null, storageKey: "blob-b", botId: "bot-1" }],
-    ]);
-    const deleteRow = async ({ where }: { where: { id: string } }) => void rows.delete(where.id);
-    const prisma = {
-      artifact: {
-        findFirst: vi.fn(
-          async ({ where }: { where: { id: string } }) => rows.get(where.id) ?? null,
-        ),
-        findMany: vi.fn(async ({ where }: { where: { OR: Array<{ id?: string }> } }) => {
-          const row = rows.get(where.OR[0]?.id ?? "");
-          return row ? [row] : [];
-        }),
-        delete: vi.fn(deleteRow),
+// A bot with one shared chat, read before an upload's bytes are stored.
+const sharedBotPrisma = {
+  bot: { findFirst: async () => ({ conversationMode: "shared" }) },
+} as unknown as PrismaClient;
+
+describe("withMarkupRenderSlot", () => {
+  it("lets an aborted waiter leave the queue without taking or losing a slot", async () => {
+    const release: Array<() => void> = [];
+    const held = Array.from({ length: 4 }, () =>
+      withMarkupRenderSlot(() => new Promise<void>((resolve) => release.push(resolve))),
+    );
+    const abort = new AbortController();
+    const ran = vi.fn();
+    const abandoned = withMarkupRenderSlot(async () => ran(), abort.signal);
+    const waiting = withMarkupRenderSlot(async () => "next");
+    abort.abort(new Error("gone"));
+    await expect(abandoned).rejects.toThrow("gone");
+    release[0]!();
+    await expect(waiting).resolves.toBe("next");
+    expect(ran).not.toHaveBeenCalled();
+    for (const done of release.slice(1)) done();
+    await Promise.all(held);
+    await expect(withMarkupRenderSlot(async () => "free")).resolves.toBe("free");
+  });
+});
+
+describe("markUpArtifact", () => {
+  const original = {
+    id: "photo",
+    name: "beach photo.png",
+    mimeType: "image/png",
+    storageKey: "blob-photo",
+  };
+  // A white 1x1 PNG.
+  const picture = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+    "base64",
+  );
+  function setup(
+    row: object | null,
+    maxUploadSizeBytes?: number,
+    maxAttachmentsPerMessage?: number,
+  ) {
+    const reachedStorage = new Error("reached storage");
+    const findFirst = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row);
+    const get = vi.fn(async () => picture);
+    const put = vi.fn().mockRejectedValue(reachedStorage);
+    const deps = {
+      prisma: {
+        artifact: { findFirst },
+        bot: { findFirst: async () => ({ conversationMode: "shared" }) },
+      } as unknown as PrismaClient,
+      artifacts: { get, put } as unknown as ArtifactStore,
+      maxUploadSizeBytes,
+      maxAttachmentsPerMessage,
+    };
+    const markUp = () =>
+      markUpArtifact(deps, actor, {
+        botId: "bot-1",
+        artifactId: "photo",
+        marks: [{ kind: "pin", at: [0.5, 0.5] }],
+        clientNonce: "nonce",
+      });
+    return { markUp, findFirst, get, put, reachedStorage };
+  }
+  it("stores a marked copy beside the picture in this chat, which stays as it was", async () => {
+    const { markUp, findFirst, put, reachedStorage } = setup(original);
+    await expect(markUp()).rejects.toBe(reachedStorage);
+    expect(findFirst).toHaveBeenLastCalledWith({
+      where: {
+        id: "photo",
+        spaceId: "space-1",
+        botId: "bot-1",
+        groupId: null,
+        AND: [
+          { OR: [{ memberUserId: null }, { memberUserId: "user-1" }] },
+          {
+            OR: [
+              { botId: null },
+              {
+                bot: {
+                  OR: [
+                    { access: "space" },
+                    { userId: "user-1" },
+                    { members: { some: { userId: "user-1" } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
       },
-      $transaction: vi.fn(async (run: (tx: unknown) => Promise<void>) =>
-        run({
-          $queryRaw: vi.fn(async () => [{ id: "locked" }]),
-          artifact: { findFirst: vi.fn(async () => null), delete: vi.fn(deleteRow) },
-        }),
-      ),
-    } as unknown as PrismaClient;
-    const remove = vi.fn(async (_key: string) => undefined);
-
-    await expect(
-      deleteArtifactFamilies({ prisma, artifacts: { remove } as unknown as ArtifactStore }, actor, {
-        familyIds: ["a", "gone", "b", "a"],
-      }),
-    ).resolves.toEqual({ ok: true });
-
-    expect([...rows.keys()]).toEqual([]);
-    expect(remove.mock.calls.map(([key]) => key)).toEqual(["blob-a", "blob-b"]);
+    });
+    expect(put).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "beach photo-marked.png", mimeType: "image/png" }),
+      expect.anything(),
+    );
+  });
+  it("refuses a file that is not a picture, or one from another chat", async () => {
+    const notes = setup({ ...original, mimeType: "application/pdf" });
+    await expect(notes.markUp()).rejects.toThrow("Only a picture can be marked up.");
+    expect(notes.put).not.toHaveBeenCalled();
+    await expect(setup(null).markUp()).rejects.toBeInstanceOf(IsolationError);
+  });
+  it("keeps the marked copy within the deployment's upload limit", async () => {
+    // Neither a marked PNG nor a JPEG of the picture fits in 50 bytes.
+    const small = setup(original, 50);
+    await expect(small.markUp()).rejects.toThrow("This picture is too large to mark up.");
+    expect(small.put).not.toHaveBeenCalled();
+  });
+  it("stores nothing where a message holds one attachment, which could not carry both pictures", async () => {
+    const single = setup(original, undefined, 1);
+    await expect(single.markUp()).rejects.toThrow("one attachment per message");
+    expect(single.put).not.toHaveBeenCalled();
+  });
+  it("reads a picture only when its turn to be drawn comes, so those waiting hold none", async () => {
+    // Four are drawn at a time; these four are still reading theirs.
+    const read = deferred<typeof picture>();
+    const drawing = Array.from({ length: 4 }, () => setup(original));
+    for (const call of drawing) call.get.mockReturnValueOnce(read.promise);
+    const waiting = setup(original);
+    const calls = [...drawing, waiting].map((call) => call.markUp().catch(() => undefined));
+    await flush();
+    for (const call of drawing) expect(call.get).toHaveBeenCalledTimes(1);
+    expect(waiting.get).not.toHaveBeenCalled();
+    read.resolve(picture);
+    await Promise.all(calls);
+    expect(waiting.get).toHaveBeenCalledTimes(1);
+    expect(waiting.put).toHaveBeenCalled();
   });
 });
 
@@ -463,7 +560,7 @@ describe("configured artifact upload limit", () => {
   it("normalizes uploads before validation/storage", async () => {
     const reachedStorage = new Error("reached storage");
     const put = vi.fn().mockRejectedValue(reachedStorage);
-    const deps = { prisma: {} as PrismaClient, artifacts: { put } as unknown as ArtifactStore };
+    const deps = { prisma: sharedBotPrisma, artifacts: { put } as unknown as ArtifactStore };
     await expect(
       createOwnedArtifact(deps, actor, {
         botId: "bot-1",
@@ -511,7 +608,7 @@ describe("configured artifact upload limit", () => {
     const stored = new Error("reached storage");
     const put = vi.fn().mockRejectedValue(stored);
     const deps = {
-      prisma: {} as PrismaClient,
+      prisma: sharedBotPrisma,
       artifacts: { put } as unknown as ArtifactStore,
       maxUploadSizeBytes: 12 * 1024 * 1024,
     };
@@ -535,7 +632,7 @@ describe("storeInboundAttachment", () => {
     const put = vi.fn().mockRejectedValue(reachedStorage);
     const findFirst = vi.fn(async () => existing);
     const deps = {
-      prisma: { artifact: { findFirst } } as unknown as PrismaClient,
+      prisma: { artifact: { findFirst }, bot: sharedBotPrisma.bot } as unknown as PrismaClient,
       artifacts: { put } as unknown as ArtifactStore,
       maxUploadSizeBytes: 8,
       downloadBudget,
@@ -867,6 +964,7 @@ describe("storeInboundAttachment", () => {
     const deps = {
       prisma: {
         artifact: { findFirst: vi.fn().mockResolvedValue(null) },
+        bot: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
       } as unknown as PrismaClient,
       artifacts: { put: vi.fn().mockResolvedValue({ id: "store-1" }) } as unknown as ArtifactStore,
@@ -907,6 +1005,7 @@ describe("storeInboundAttachment", () => {
     const deps = {
       prisma: {
         artifact: { findFirst: vi.fn().mockResolvedValue(null) },
+        bot: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
       } as unknown as PrismaClient,
       artifacts: { put: vi.fn().mockResolvedValue({ id: "store-2" }) } as unknown as ArtifactStore,
@@ -943,6 +1042,7 @@ describe("storeInboundAttachment", () => {
     const deps = {
       prisma: {
         artifact: { findFirst: vi.fn().mockResolvedValue(null) },
+        bot: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
       } as unknown as PrismaClient,
       artifacts: { put: vi.fn().mockResolvedValue({ id: "store-2" }) } as unknown as ArtifactStore,
@@ -985,7 +1085,7 @@ describe("send attachment count", () => {
       const deps = { prisma, maxAttachmentsPerMessage };
       const ids = Array.from({ length: count }, (_, i) => `artifact-${i}`);
       return target === "bot"
-        ? resolveSendAttachments(deps, actor, "bot-1", ids)
+        ? resolveSendAttachments(deps, actor, "bot-1", ids, null)
         : resolveGroupSendAttachments(deps, actor, "group-1", ["bot-1"], ids);
     };
     for (const limit of [undefined, 1, 8, 100]) {
@@ -1079,5 +1179,40 @@ describe("listSpaceArtifacts cursor validation", () => {
       ),
     ).rejects.toBeInstanceOf(ArtifactListCursorError);
     expect(queryRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe("createOwnedArtifact replay across conversation mode switches", () => {
+  it("refuses a replayed nonce whose stored file belongs to the bot's other chat mode", async () => {
+    const prisma = {
+      bot: {
+        findFirst: vi.fn(async () => ({ conversationMode: "private" })),
+      },
+      artifact: {
+        findFirst: vi.fn(async () => ({
+          id: "art-shared",
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId: "bot-1",
+          groupId: null,
+          memberUserId: null,
+          clientNonce: "upload-nonce-1",
+        })),
+      },
+    } as unknown as PrismaClient;
+
+    await expect(
+      createOwnedArtifact(
+        { prisma, artifacts: { put: vi.fn(), remove: vi.fn() } as unknown as ArtifactStore },
+        actor,
+        {
+          botId: "bot-1",
+          name: "notes.txt",
+          mimeType: "text/plain",
+          contentBase64: Buffer.from("hello").toString("base64"),
+          clientNonce: "upload-nonce-1",
+        },
+      ),
+    ).rejects.toBeInstanceOf(ChatMovedError);
   });
 });

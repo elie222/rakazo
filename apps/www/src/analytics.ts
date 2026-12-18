@@ -1,4 +1,7 @@
-import { rememberSignupAttribution } from "@rakazo/core/signup-attribution";
+import {
+  rememberAnalyticsVisitorId,
+  rememberSignupAttribution,
+} from "@rakazo/core/signup-attribution";
 import { rememberPartnerVisit } from "./partner-link";
 
 rememberSignupAttribution(window);
@@ -14,6 +17,7 @@ if (posthogKey) {
       capture_pageview: "history_change",
       defaults: "2026-06-25",
       person_profiles: "identified_only",
+      loaded: (ph) => rememberAnalyticsVisitorId(window, ph.get_distinct_id()),
     });
   });
 }

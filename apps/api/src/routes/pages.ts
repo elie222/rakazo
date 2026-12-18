@@ -16,6 +16,8 @@ import {
   savePageReaderState,
 } from "../content/page-collaboration.js";
 import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
+import { pageRoutineRevision, pageRoutineTarget } from "../content/page-routine-action.js";
+import { followPageSource, pageSourceReader, storedPageBinding } from "../content/page-source.js";
 import {
   getPage,
   listPages,
@@ -24,7 +26,9 @@ import {
   renamePage,
   setPageVisibility,
 } from "../content/pages.js";
+import { manualRoutineInstructions } from "../routines/routines.js";
 import type { RouterContext } from "./context.js";
+import { HEARTBEAT, withHeartbeats } from "./shared.js";
 
 export function pagesRoutes(ctx: RouterContext) {
   const { deps, authed, codexCatalog } = ctx;
@@ -114,6 +118,30 @@ export function pagesRoutes(ctx: RouterContext) {
       remove: authed.pages.remove.handler(({ context, input }) =>
         removePage(pageDeps(), context.actor, input.pageId),
       ),
+      routineAction: authed.pages.routineAction.handler(async ({ context, input }) => {
+        const target = await pageRoutineTarget(deps.prisma, ctx.repos, context.actor, input);
+        // The skills the prompt names are part of what the viewer confirms.
+        const skills = await ctx.agentSkills.listWithContent(context.actor);
+        const { routine, threadId } = target;
+        const { prompt } = await manualRoutineInstructions(
+          deps.prisma,
+          context.actor,
+          target,
+          skills,
+        );
+        return { name: routine.name, revision: pageRoutineRevision(routine, threadId, prompt) };
+      }),
+      readSource: authed.pages.readSource.handler(({ context, input }) =>
+        pageSourceReader(deps)(context.actor, input),
+      ),
+      followSource: authed.pages.followSource.handler(async function* ({ context, input }) {
+        const frames = withHeartbeats(context, (signal) =>
+          followPageSource(storedPageBinding(deps.prisma), context.actor, input, signal),
+        );
+        for await (const frame of frames) {
+          yield frame === HEARTBEAT ? { type: "heartbeat" as const } : frame;
+        }
+      }),
       ask: authed.pages.ask.handler(async function* ({ context, input }) {
         yield* askFromPage(
           { ...deps, codexCatalog },

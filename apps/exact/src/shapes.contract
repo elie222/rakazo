@@ -117,6 +117,7 @@ shape BotModel
   shownKey: string
   defaultKey: string
   savedKey: string
+  pinnedRowKey: string
   groups: ModelGroup[]
   thinking: string
   thinkingTitle: string

@@ -120,7 +120,7 @@ component BotSettings
   // A pick that saves what the bot already stores is no change. The Space default's model and the
   // model's default level save as none, so the bot follows the default.
   action pickModel(key: string)
-    if not modelBusy and (key == model.defaultKey ? "" : key) != model.savedKey
+    if not modelBusy and key != model.pinnedRowKey and (key == model.defaultKey ? "" : key) != model.savedKey
       send modelSaved = saveBotModel(botId, key, model.defaultKey)
   action pickThinking(level: string)
     if not modelBusy and (level == model.defaultThinking ? "" : level) != model.savedThinking
@@ -272,9 +272,8 @@ component BotSettings
               SwitchRow(label="Allow cross-space bot communication", first=false,
                 checked=(switching == "crossSpace" ? switchingTo : bot.crossSpace), enabled=(not switchBusy),
                 native=shares, toggle=flip("crossSpace"), testId="bot-cross-space")
-            if bot.offers.includes("fleet")
-              SwitchRow(label="Manage other bots", first=false, checked=(switching == "fleet" ? switchingTo : bot.fleet),
-                enabled=(not switchBusy), native=shares, toggle=flip("fleet"), testId="bot-fleet")
+            SwitchRow(label="Manage other bots", first=false, checked=(switching == "fleet" ? switchingTo : bot.fleet),
+              enabled=(not switchBusy), native=shares, toggle=flip("fleet"), testId="bot-fleet")
           if modelError != "" and not modelBusy
             SettingsError(message=modelError, testId="bot-model-error")
           if deviceVoiceSettings.enabled and deviceVoiceError != ""

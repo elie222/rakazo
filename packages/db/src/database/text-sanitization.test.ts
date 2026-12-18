@@ -102,6 +102,28 @@ describe("sanitizeWriteArgs", () => {
     expect(Object.hasOwn(out.data.payload, "__proto__")).toBe(true);
   });
 
+  it("strips directional controls from name fields even when a sibling JSON key was repaired", () => {
+    const out = sanitizeWriteArgs("create", {
+      data: { payload: { "\uD800": "x", fromLabel: "Bob\u202E" } },
+    });
+    expect(out).toEqual({
+      data: { payload: { "\uFFFD": "x", fromLabel: "Bob" } },
+    });
+  });
+
+  it("keeps __proto__ as an own data property when its nested name field is sanitized", () => {
+    const payload = JSON.parse('{"bad\\u0000":1,"__proto__":{"fromLabel":"Bob\\u202E"}}');
+    const out = sanitizeWriteArgs("create", { data: { payload } }) as {
+      data: { payload: Record<string, unknown> };
+    };
+
+    expect(Object.getPrototypeOf(out.data.payload)).toBe(Object.prototype);
+    expect(Object.hasOwn(out.data.payload, "__proto__")).toBe(true);
+    expect(JSON.parse(JSON.stringify(out.data.payload))).toEqual(
+      JSON.parse('{"bad\\ufffd":1,"__proto__":{"fromLabel":"Bob"}}'),
+    );
+  });
+
   it("leaves reads alone", () => {
     const args = { where: { name: "a\0" } };
     expect(sanitizeWriteArgs("findFirst", args)).toBe(args);
