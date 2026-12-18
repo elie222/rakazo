@@ -33,6 +33,7 @@ import {
   Spinner,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -235,11 +236,15 @@ export function ArtifactsPage() {
   const tooManySelected = selectedShown.length > ARTIFACT_REMOVE_MANY_MAX;
   const removeMany = useSave({
     save: async (ids: string[], rpc) => {
-      await rpc.artifacts.removeMany({ artifactIds: ids });
-      await dropFromListing(new Set(ids));
+      const { readOnlyIds } = await rpc.artifacts.removeMany({ artifactIds: ids });
+      const removed = new Set(ids);
+      for (const id of readOnlyIds) removed.delete(id);
+      await dropFromListing(removed);
+      return readOnlyIds;
     },
     stale: [queries.artifacts.listSpace.key()],
-    onSaved: () => {
+    onSaved: (readOnlyIds) => {
+      if (readOnlyIds.length) toast.error(t`Read-only files were kept.`);
       setSelected(null);
       setConfirmingBulkDelete(false);
     },

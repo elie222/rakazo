@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   listSpace: vi.fn(),
   remove: vi.fn(),
   removeMany: vi.fn(),
+  notify: vi.fn(),
   listVersions: vi.fn(),
   getById: vi.fn(),
   copy: vi.fn(),
@@ -127,6 +128,7 @@ vi.mock("@rakazo/ui-web", () => {
     SelectItem: Container,
     SelectTrigger: Container,
     SelectValue: () => null,
+    toast: { error: api.notify },
     ToggleGroup: Container,
     ToggleGroupItem: Container,
     Tooltip: Container,
@@ -550,7 +552,7 @@ it("deletes only the selected artifacts the filters show, with one confirmation"
     ],
     nextCursor: null,
   });
-  api.removeMany.mockReset().mockResolvedValue({ ok: true });
+  api.removeMany.mockReset().mockResolvedValue({ readOnlyIds: ["artifact-1"] });
   const page = await renderArtifacts();
   const button = (label: string) =>
     [...page.container.querySelectorAll("button")].find((node) =>
@@ -575,8 +577,12 @@ it("deletes only the selected artifacts the filters show, with one confirmation"
     );
     const dialog = page.container.querySelector('[role="alertdialog"]');
     expect(dialog?.textContent).toContain("Delete 2 artifacts?");
+    api.listSpace.mockRejectedValue(new Error("offline"));
     await act(async () => dialog!.querySelector("button")!.click());
     await vi.waitFor(() => expect(page.container.querySelector('[role="alertdialog"]')).toBeNull());
+    expect(page.container.textContent).toContain("chart-1.png");
+    expect(page.container.textContent).not.toContain("chart-2.png");
+    expect(api.notify).toHaveBeenCalledOnce();
     expect(api.removeMany).toHaveBeenCalledTimes(1);
     expect(api.removeMany).toHaveBeenCalledWith({ artifactIds: ["artifact-1", "artifact-2"] });
   } finally {

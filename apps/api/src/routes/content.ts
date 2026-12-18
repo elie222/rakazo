@@ -134,21 +134,23 @@ export function contentRoutes(ctx: RouterContext) {
         return deleteArtifactFamily(deps, context.actor, { familyId: input.artifactId });
       }),
       removeMany: authed.artifacts.removeMany.handler(async ({ context, input }) => {
-        try {
-          for (const familyId of new Set(input.artifactIds)) {
-            try {
-              await deleteArtifactFamily(deps, context.actor, { familyId });
-            } catch (error) {
-              // Missing and inaccessible files must be indistinguishable.
-              if (!(error instanceof IsolationError)) throw error;
+        const readOnlyIds: string[] = [];
+        for (const familyId of new Set(input.artifactIds)) {
+          try {
+            await deleteArtifactFamily(deps, context.actor, { familyId });
+          } catch (error) {
+            // Missing and inaccessible files must be indistinguishable.
+            if (error instanceof IsolationError) continue;
+            if (error instanceof ClientError && error.kind === "FORBIDDEN") {
+              readOnlyIds.push(familyId);
+              continue;
             }
+            // Earlier files may already be gone and the success middleware will not run.
+            void deps.events?.publishSpaceChange?.(context.actor.spaceId, "artifacts");
+            throw error;
           }
-          return { ok: true as const };
-        } catch (error) {
-          // Earlier files may already be gone and the success middleware will not run.
-          void deps.events?.publishSpaceChange?.(context.actor.spaceId, "artifacts");
-          throw error;
         }
+        return { readOnlyIds };
       }),
     },
     usage: {

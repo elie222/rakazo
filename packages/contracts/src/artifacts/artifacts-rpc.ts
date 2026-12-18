@@ -160,10 +160,10 @@ export const artifactsRpc = {
       )
       .output(ArtifactSchema),
     remove: oc.input(z.object({ artifactId: Id })).output(z.object({ ok: z.literal(true) })),
-    /** Deletes each file with all its versions; one already gone is skipped. */
+    /** Deletes all versions of editable files. Only visible read-only files are reported. */
     removeMany: oc
       .input(z.object({ artifactIds: z.array(Id).min(1).max(ARTIFACT_REMOVE_MANY_MAX) }))
-      .output(z.object({ ok: z.literal(true) })),
+      .output(z.object({ readOnlyIds: z.array(Id) })),
   },
   /** Review pages the caller owns or has been granted access to. */
   pageReviews: {

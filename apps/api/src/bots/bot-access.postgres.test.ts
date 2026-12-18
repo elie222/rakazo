@@ -513,9 +513,14 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       ),
     ).rejects.toBeInstanceOf(IsolationError);
 
-    await as(carol).artifacts.removeMany({
-      artifactIds: [artifact.id, botlessArtifact.id, botlessArtifact.id],
+    await expect(as(carol).artifacts.removeMany({ artifactIds: [artifact.id] })).resolves.toEqual({
+      readOnlyIds: [],
     });
+    await expect(
+      as(bob).artifacts.removeMany({
+        artifactIds: [artifact.id, botlessArtifact.id, botlessArtifact.id],
+      }),
+    ).resolves.toEqual({ readOnlyIds: [artifact.id] });
     expect(await system.artifact.findUnique({ where: { id: artifact.id } })).not.toBeNull();
     expect(await system.artifact.findUnique({ where: { id: botlessArtifact.id } })).toBeNull();
 
