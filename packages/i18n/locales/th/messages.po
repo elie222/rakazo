@@ -6501,6 +6501,7 @@ msgstr "ส่งคำตอบไม่สำเร็จ"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/messages/ToolQuestionCard.tsx
+#: apps/web/src/lib/calls/call-session.ts
 msgid "Could not submit this answer"
 msgstr "ส่งคำตอบนี้ไม่สำเร็จ"
 
