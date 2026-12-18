@@ -60,7 +60,7 @@ import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
-import { MentionChip, SkillChip } from "../composer/composer-mentions";
+import { MentionChip, mentionChipSpacing, SkillChip } from "../composer/composer-mentions";
 import { PointSourceCard } from "../point-ask/point-ask-lazy";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
@@ -797,19 +797,24 @@ export const MessageView = memo(function MessageView({
                     onOpenPage={openPage}
                     renderText={
                       mentionTargets && block.text.includes("@")
-                        ? (text) =>
-                            splitMentionText(text, mentionTargets).map((part, index) =>
-                              part.target ? (
+                        ? (text) => {
+                            let end = 0;
+                            return splitMentionText(text, mentionTargets).map((part, index) => {
+                              const start = end;
+                              end += part.text.length;
+                              return part.target ? (
                                 <MentionChip
                                   key={index}
                                   sent
                                   mention={part.target}
                                   text={part.text}
+                                  spacing={mentionChipSpacing(text, start, end)}
                                 />
                               ) : (
                                 part.text
-                              ),
-                            )
+                              );
+                            });
+                          }
                         : undefined
                     }
                   >

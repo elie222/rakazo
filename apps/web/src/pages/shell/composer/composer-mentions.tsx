@@ -111,22 +111,31 @@ export function ComposerMentionHighlights({
         const binding = segment.binding;
         if (!binding) return <Fragment key={index}>{segment.text}</Fragment>;
         const mention = current.get(mentionChipKey(binding.mention)) ?? binding.mention;
-        // Every glyph stays where the textarea draws it, so nothing moves while a mention is typed,
-        // picked or loses its trailing space. The chip only bleeds into the space or field edge beside it.
-        const start =
-          binding.start === 0 || /\s/.test(text[binding.start - 1]!) ? "-ms-0.75 ps-0.75" : "";
-        const end =
-          binding.end === text.length || /\s/.test(text[binding.end]!) ? "-me-0.75 pe-0.75" : "";
         return (
           // Native IME text stays visible. Cover the raw token beneath the translucent chip.
           <span key={index} className={mask}>
-            <MentionChip mention={mention} text={segment.text} spacing={`${start} ${end}`} />
+            <MentionChip
+              mention={mention}
+              text={segment.text}
+              spacing={mentionChipSpacing(text, binding.start, binding.end)}
+            />
           </span>
         );
       })}
       {text.endsWith("\n") ? " " : null}
     </div>
   );
+}
+
+/**
+ * Every glyph stays where plain text draws it, so nothing moves while a mention is typed, picked or
+ * loses its trailing space, and a sent chip looks the same as in the composer. The chip only bleeds
+ * into the space or edge beside it.
+ */
+export function mentionChipSpacing(text: string, start: number, end: number) {
+  const before = start === 0 || /\s/.test(text[start - 1]!) ? "-ms-0.75 ps-0.75" : "";
+  const after = end === text.length || /\s/.test(text[end]!) ? "-me-0.75 pe-0.75" : "";
+  return `${before} ${after}`;
 }
 
 export function MentionChip({
@@ -138,18 +147,14 @@ export function MentionChip({
   mention: ComposerMention;
   text: string;
   sent?: boolean;
-  spacing?: string;
+  /** From mentionChipSpacing. */
+  spacing: string;
 }) {
   return (
     <span
       data-testid={sent ? "sent-mention" : "mention-chip"}
       data-mention-kind={mention.kind}
-      className={cn(
-        "rounded-full bg-accent ring-1 ring-accent",
-        sent
-          ? "box-decoration-clone mx-1 inline-flex items-start gap-1 px-1.5"
-          : `py-px ${spacing}`,
-      )}
+      className={cn("rounded-full bg-accent py-px ring-1 ring-accent", spacing)}
       style={
         mention.kind === "bot" && mention.color
           ? { color: resolvePersonaColorDef(mention.id, mention.color).hex }

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import {
   captureScreenshot,
@@ -251,6 +251,23 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(mention).toBeVisible();
 
   await composer.fill(`${await composer.inputValue()}gather sources.`);
+  await expect(mention).toBeVisible();
+  // How a chip sits among the words around it, so the sent chip can match the composer's.
+  const chipGeometry = (chip: Locator) =>
+    chip.evaluate((element) => {
+      let outer: Node = element;
+      while (!outer.nextSibling) outer = outer.parentNode!;
+      const range = document.createRange();
+      range.setStart(outer.nextSibling!, 1);
+      range.setEnd(outer.nextSibling!, 2);
+      const box = element.getBoundingClientRect();
+      return {
+        width: box.width,
+        height: box.height,
+        gap: range.getBoundingClientRect().x - box.right,
+      };
+    });
+  const composerChip = await chipGeometry(mention);
   await composer.press("Enter");
 
   await expect(page.getByTestId("transcript")).toContainText(/handled|on it|gather/i, {
@@ -259,6 +276,11 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const transcript = page.getByTestId("transcript");
   await expect(transcript.getByText("Researcher", { exact: true }).first()).toBeVisible();
   await expect(transcript.getByText("Research Writer", { exact: true }).first()).toBeVisible();
+  const sentChip = await chipGeometry(
+    transcript.getByTestId("sent-mention").filter({ hasText: "Researcher" }).first(),
+  );
+  for (const key of ["width", "height", "gap"] as const)
+    expect(Math.abs(sentChip[key] - composerChip[key]), key).toBeLessThan(0.5);
   const researcherMessage = transcript
     .locator("[data-message-id]")
     .filter({ has: page.getByText("Researcher", { exact: true }) })
