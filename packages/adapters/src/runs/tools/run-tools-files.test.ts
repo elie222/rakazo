@@ -270,9 +270,25 @@ describe("show_products", () => {
     });
   });
 
+  it("keeps linked stays without photos and drops listings with neither", async () => {
+    const stay = {
+      title: "Park Hotel",
+      isHotel: true,
+      href: "https://stay.example.test/park",
+      images: [],
+      variant: "May 12–15, two guests",
+    };
+    expect(await show([stay, { ...stay, href: "javascript:void(0)" }])).toEqual({ shown: 1 });
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [stay],
+    });
+  });
+
   it("refuses products when none is left with a safe photo", async () => {
     const result = await show([
       { title: "Kettle", images: ["http://shop.example.test/kettle.png"] },
+      { title: "Lamp", images: ["https://169.254.169.254/photo"] },
       { title: "Mug", images: ["https://user@shop.example.test/mug.png"] },
     ]);
     expect(result).toEqual({ error: expect.stringContaining("No product can be shown") });
