@@ -3022,12 +3022,6 @@ msgstr "Alamat email bot"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "Alamat email bot tidak diaktifkan di server ini."
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/RoutineEditor.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Bot event"
-msgstr "Event bot"
-
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "Bot sedang memantau, tidak bertindak"
@@ -13868,10 +13862,6 @@ msgstr "Hapus akses untuk {0}"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "Hapus akses?"
-
-#: apps/web/src/pages/routines/RoutineEditor.tsx
-msgid "Remove bot event"
-msgstr "Hapus event bot"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
