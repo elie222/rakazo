@@ -376,6 +376,7 @@ async function runTurn(
             }
           : null,
       ),
+      findUnique: vi.fn(async () => null),
     },
     messagingOutbound: {
       findMany: vi.fn(async ({ where }: { where: { idempotencyKey: { in: string[] } } }) =>
