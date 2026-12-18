@@ -10,11 +10,11 @@ import {
   routineCopy,
   routineDraftEndsAt,
   routineEndUpdate,
-  routineItemTrackingUpdate,
+  routinePreferenceUpdate,
   zonedDateTime,
 } from "@rakazo/core";
 import type { BotChatConnection } from "@rakazo/core/messaging-providers";
-import { botChatApps } from "@rakazo/core/messaging-providers";
+import { botChatApps, routineMessagingApp } from "@rakazo/core/messaging-providers";
 import { toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -47,6 +47,7 @@ export function useRoutineEditor({
   refreshThread,
   openGroup,
   setPanel,
+  messagingIdentities,
   chatConnections,
   messagingProviders,
 }: {
@@ -57,6 +58,7 @@ export function useRoutineEditor({
   /** The deployment's published inbound origin; unset means the app's own. */
   inboundOrigin?: string;
   /** The person's chat apps and the bots each reaches. */
+  messagingIdentities?: BotChatConnection[];
   chatConnections: BotChatConnection[];
   /** The chat apps this server receives now. */
   messagingProviders: string[];
@@ -216,6 +218,7 @@ export function useRoutineEditor({
           configured: active.webhookConfigured || Boolean(routineWebhookSecret),
         },
         githubPath: appBotInboundUrl(inboundOrigin, active.id, "github"),
+        messagingApp: routineMessagingApp(active.id, messagingIdentities),
         messageProviders: botChatApps(active.id, chatConnections, messagingProviders),
         saving: savingRoutine,
         running: runningRoutine,
@@ -342,7 +345,7 @@ export function useRoutineEditor({
                 // Sent only when edited: the server drops a removed trigger's condition itself.
                 ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
                 watch,
-                ...routineItemTrackingUpdate(routineDraft, targetRoutine),
+                ...routinePreferenceUpdate(routineDraft, targetRoutine),
                 ...(routineDraft.inChat !== targetRoutine.inChat
                   ? { inChat: routineDraft.inChat }
                   : {}),
@@ -378,6 +381,7 @@ export function useRoutineEditor({
                 eventFilters: conditions.filters,
                 watch,
                 inChat: routineDraft.inChat,
+                sendToMessagingApp: routineDraft.sendToMessagingApp,
                 rememberItems: routineDraft.rememberItems,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
                 ...routineModel,

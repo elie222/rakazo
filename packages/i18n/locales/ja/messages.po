@@ -2110,6 +2110,11 @@ msgstr "システム設定で、Rakazoに音声認識とマイクの使用を許
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "設定で音声認識を許可するか、文字起こしに対応した音声プロバイダを接続してください。"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "このボットの発言を許可"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "このページがバックグラウンドで接続済みのデータを読み取り、これらの値をホーム画面に表示することを許可しますか？"
@@ -6191,6 +6196,10 @@ msgstr "コンピューターの設定を保存できませんでした"
 msgid "Could not save group"
 msgstr "グループを保存できませんでした"
 
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "会議の設定を保存できませんでした"
+
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Could not save model"
@@ -8135,6 +8144,11 @@ msgstr "{0}を有効にする"
 msgid "Enable computer access in Live control settings."
 msgstr "ライブ操作の設定でコンピューターへのアクセスを有効にしてください。"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "ボットが参加する前に発言を有効にしてください。社内会議には組織のメンバーのみが招待されます。貼り付けたリンクは社外会議として扱われます。"
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "有効"
@@ -8539,6 +8553,11 @@ msgstr "外部"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "External conversation"
 msgstr "外部の会話"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "社外会議"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
@@ -9647,6 +9666,11 @@ msgstr "連携ドメイン"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "連携"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "社内会議"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -14692,6 +14716,7 @@ msgstr "チャットで実行"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
 msgid "Run now"
 msgstr "今すぐ実行"
 
@@ -17376,6 +17401,10 @@ msgstr "このファイルは有効なUTF-8テキストではありません。"
 msgid "This file is too large to import."
 msgstr "このファイルは大きすぎてインポートできません。"
 
+#: apps/mobile/app/artifact.tsx
+msgid "This file is too large to preview. Share it to open it in another app."
+msgstr "このファイルは大きすぎてプレビューできません。共有して別のアプリで開いてください。"
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -19161,6 +19190,7 @@ msgid "Yes"
 msgstr "はい"
 
 #: apps/mobile/components/thread/time-separator.tsx
+#: apps/mobile/lib/inbox/inbox.ts
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx

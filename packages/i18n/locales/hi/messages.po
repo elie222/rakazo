@@ -2110,6 +2110,11 @@ msgstr "सिस्टम सेटिंग्स में Rakazo को स�
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "सेटिंग्स में स्पीच रिकग्निशन की अनुमति दें, या ट्रांसक्राइब करने वाला आवाज़ प्रोवाइडर कनेक्ट करें।"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "इस बॉट को बोलने की अनुमति दें"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "क्या इस पेज को बैकग्राउंड में अपना कनेक्टेड डेटा पढ़ने और ये मान आपकी होम स्क्रीन पर दिखाने की अनुमति देनी है?"
@@ -6191,6 +6196,10 @@ msgstr "कंप्यूटर सेटिंग्स सहेजी नह
 msgid "Could not save group"
 msgstr "समूह सहेजा नहीं जा सका"
 
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "मीटिंग सेटिंग्स सहेजी नहीं जा सकीं"
+
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Could not save model"
@@ -8135,6 +8144,11 @@ msgstr "{0} सक्षम करें"
 msgid "Enable computer access in Live control settings."
 msgstr "Live कंट्रोल सेटिंग्स में कंप्यूटर एक्सेस चालू करें।"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "बॉट के शामिल होने से पहले बोलने की सुविधा चालू करें। आंतरिक मीटिंग में केवल आपके संगठन के सदस्यों को आमंत्रित किया जाता है। पेस्ट किए गए लिंक बाहरी माने जाते हैं।"
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "सक्षम किया गया"
@@ -8539,6 +8553,11 @@ msgstr "बाहरी"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "External conversation"
 msgstr "बाहरी बातचीत"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "बाहरी मीटिंग"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
@@ -9647,6 +9666,11 @@ msgstr "इंटीग्रेशन डोमेन"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "इंटीग्रेशन"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "आंतरिक मीटिंग"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -14692,6 +14716,7 @@ msgstr "चैट में चलाएँ"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
 msgid "Run now"
 msgstr "अभी चलाएँ"
 
@@ -17376,6 +17401,10 @@ msgstr "यह फ़ाइल मान्य UTF-8 टेक्स्ट न�
 msgid "This file is too large to import."
 msgstr "यह फ़ाइल इम्पोर्ट करने के लिए बहुत बड़ी है।"
 
+#: apps/mobile/app/artifact.tsx
+msgid "This file is too large to preview. Share it to open it in another app."
+msgstr "यह फ़ाइल प्रीव्यू के लिए बहुत बड़ी है। इसे किसी दूसरे ऐप में खोलने के लिए शेयर करें।"
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -19161,6 +19190,7 @@ msgid "Yes"
 msgstr "हाँ"
 
 #: apps/mobile/components/thread/time-separator.tsx
+#: apps/mobile/lib/inbox/inbox.ts
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx

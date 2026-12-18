@@ -176,6 +176,7 @@ type ScheduleCreateInput = {
   target?: { botId: string; threadId: string };
   name: string;
   prompt: string;
+  sendToMessagingApp?: boolean;
   inChat?: boolean;
   timezone?: string;
   schedule: Record<string, unknown>;
@@ -316,6 +317,7 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
         crons: eventsOnly ? [] : [resolved.cron],
         timezone,
         notify: true,
+        sendToMessagingApp: input.sendToMessagingApp,
         inChat: input.inChat ?? false,
         active: true,
         ...events,
@@ -391,6 +393,8 @@ export function scheduleCreateFields(args: Record<string, unknown>) {
   return {
     name: String(args.name ?? ""),
     prompt: String(args.prompt ?? ""),
+    sendToMessagingApp:
+      typeof args.sendToMessagingApp === "boolean" ? args.sendToMessagingApp : undefined,
     inChat: args.inChat === true,
     timezone: args.timezone ? String(args.timezone) : undefined,
     schedule: compactScheduleInput({ ...scheduleTimingArgs(args), watch: args.watch }),
@@ -455,6 +459,7 @@ async function createWatchFromTool(
     prompt: string;
     timezone?: string;
     schedule: Record<string, unknown>;
+    sendToMessagingApp?: boolean;
     events: RoutineEvents;
     endAt?: string;
     firstBotEarly?: boolean;
@@ -508,6 +513,7 @@ async function createWatchFromTool(
         crons: [],
         timezone,
         notify: true,
+        sendToMessagingApp: input.sendToMessagingApp,
         active: true,
         watch: { ...parsed.data, ...binding } as Prisma.InputJsonValue,
         ...input.events,
@@ -603,6 +609,7 @@ export async function listSchedulesFromTool(
       name: row.name,
       prompt: row.prompt,
       crons: row.crons,
+      sendToMessagingApp: row.sendToMessagingApp,
       inChat: row.inChat,
       active: row.active,
       ...(lastRunErrors.has(row.id) ? { lastRunError: lastRunErrors.get(row.id) } : {}),

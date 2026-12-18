@@ -2105,6 +2105,11 @@ msgstr "Дозвольте Rakazo використовувати розпізн�
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "Дозвольте розпізнавання мовлення в налаштуваннях або під'єднайте постачальника голосу, який транскрибує."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "Дозволити цьому боту говорити"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "Дозволити цій сторінці читати свої під'єднані дані у фоновому режимі й показувати ці значення на вашому головному екрані?"
@@ -6186,6 +6191,10 @@ msgstr "Не вдалося зберегти налаштування комп'�
 msgid "Could not save group"
 msgstr "Не вдалося зберегти групу"
 
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "Не вдалося зберегти налаштування зустрічей"
+
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Could not save model"
@@ -8130,6 +8139,11 @@ msgstr "Увімкнути {0}"
 msgid "Enable computer access in Live control settings."
 msgstr "Увімкніть доступ до комп'ютера в налаштуваннях керування Live."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "Увімкніть мовлення до того, як бот приєднається. На внутрішні зустрічі запрошують лише учасників вашої організації. Вставлені посилання вважаються зовнішніми."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "Увімкнено"
@@ -8534,6 +8548,11 @@ msgstr "Зовнішній"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "External conversation"
 msgstr "Зовнішня розмова"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "Зовнішні зустрічі"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
@@ -9642,6 +9661,11 @@ msgstr "Домен інтеграції"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "Інтеграції"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "Внутрішні зустрічі"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -14687,6 +14711,7 @@ msgstr "Запустити в чаті"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
 msgid "Run now"
 msgstr "Запустити зараз"
 
@@ -17371,6 +17396,10 @@ msgstr "Цей файл не є коректним текстом UTF-8."
 msgid "This file is too large to import."
 msgstr "Цей файл завеликий для імпорту."
 
+#: apps/mobile/app/artifact.tsx
+msgid "This file is too large to preview. Share it to open it in another app."
+msgstr "Цей файл завеликий для попереднього перегляду. Поділіться ним, щоб відкрити в іншому застосунку."
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -19156,6 +19185,7 @@ msgid "Yes"
 msgstr "Так"
 
 #: apps/mobile/components/thread/time-separator.tsx
+#: apps/mobile/lib/inbox/inbox.ts
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx

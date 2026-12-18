@@ -2104,6 +2104,11 @@ msgstr "Consenti a Rakazo di utilizzare il riconoscimento vocale e il microfono 
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "Consenti il riconoscimento vocale nelle Impostazioni oppure collega un provider vocale con trascrizione."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "Consenti a questo bot di parlare"
+
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
 msgstr "Consentire a questa pagina di leggere i dati collegati in background e mostrare questi valori nella schermata Home?"
@@ -6185,6 +6190,10 @@ msgstr "Impossibile salvare le impostazioni del computer"
 msgid "Could not save group"
 msgstr "Impossibile salvare il gruppo"
 
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "Impossibile salvare le impostazioni delle riunioni"
+
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Could not save model"
@@ -8129,6 +8138,11 @@ msgstr "Attiva {0}"
 msgid "Enable computer access in Live control settings."
 msgstr "Attiva l'accesso al computer nelle impostazioni di controllo Live."
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "Attiva la parola prima che il bot partecipi. Le riunioni interne invitano solo i membri della tua organizzazione. I link incollati sono considerati esterni."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "Attivato"
@@ -8533,6 +8547,11 @@ msgstr "Esterno"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "External conversation"
 msgstr "Conversazione esterna"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "Riunioni esterne"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
@@ -9641,6 +9660,11 @@ msgstr "Dominio integrazione"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "Integrazioni"
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "Riunioni interne"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -14686,6 +14710,7 @@ msgstr "Esegui nella chat"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
 msgid "Run now"
 msgstr "Esegui ora"
 
@@ -17370,6 +17395,10 @@ msgstr "Questo file non è un testo UTF-8 valido."
 msgid "This file is too large to import."
 msgstr "Questo file è troppo grande per essere importato."
 
+#: apps/mobile/app/artifact.tsx
+msgid "This file is too large to preview. Share it to open it in another app."
+msgstr "Questo file è troppo grande per essere visualizzato in anteprima. Condividilo per aprirlo in un'altra app."
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -19155,6 +19184,7 @@ msgid "Yes"
 msgstr "Sì"
 
 #: apps/mobile/components/thread/time-separator.tsx
+#: apps/mobile/lib/inbox/inbox.ts
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
