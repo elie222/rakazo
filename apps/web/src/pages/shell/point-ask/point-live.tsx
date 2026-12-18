@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LiveConsent } from "@rakazo/contracts";
+import type { ScreenApproval } from "@rakazo/contracts/voice-live";
 import { newClientId } from "@rakazo/core";
 import { Button, Input } from "@rakazo/ui-web";
 import { AudioLines, Keyboard, Mic, MicOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { LiveApproval, LiveVoiceClient } from "../../../lib/calls/live-voice-client";
+import type { LiveVoiceClient } from "../../../lib/calls/live-voice-client";
 import { approveLiveControl } from "../../../lib/calls/voice-consent";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { useQueryUserId } from "../../../lib/query/query";
@@ -44,7 +45,7 @@ export function PointLive({
   const [micReady, setMicReady] = useState(false);
   const [typing, setTyping] = useState(false);
   const [error, setError] = useState("");
-  const [approval, setApproval] = useState<LiveApproval>();
+  const [approval, setApproval] = useState<ScreenApproval>();
   const [microphoneError, setMicrophoneError] = useState("");
   const [caption, setCaption] = useState("");
   const [muted, setMuted] = useState(false);
@@ -250,9 +251,6 @@ export function PointLive({
                     ? t`Click ${approvalText(approval.control)}?`
                     : t`Replace the contents of ${approvalText(approval.control)} with “${approvalText(approval.value)}”?`}
               </p>
-              {approval.spokenCode && micReady && !muted && !microphoneError && (
-                <p className="text-muted-foreground">{t`Say “Allow ${approval.spokenCode}” or “Cancel action”`}</p>
-              )}
               <div className="flex justify-end gap-2">
                 <Button
                   size="sm"

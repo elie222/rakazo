@@ -23,8 +23,6 @@ const CUE_NOTE_S = 0.12;
 const AWAY_NOTES_HZ = [425, 320];
 const BACK_NOTES_HZ = [320, 425];
 
-export type LiveApproval = ScreenApproval & { spokenCode?: number };
-
 export interface LiveVoiceClient {
   decide?(id: string, allow: boolean): void;
   setMuted(muted: boolean): void;
@@ -36,7 +34,7 @@ interface LiveVoiceSessionHost {
   screen?: LiveScreenTarget;
   transcribe?: (pcm: Uint8Array) => Promise<string | null>;
   onTextAccepted?: (text: string) => void;
-  onApproval?: (action?: LiveApproval) => void;
+  onApproval?: (action?: ScreenApproval) => void;
   onApp?: (name: string) => void;
   onHighlight?: (label: string, window?: string) => void;
   botId?: string;
@@ -122,7 +120,7 @@ interface LiveVoiceClientOptions {
   screen?: LiveScreenTarget;
   transcribe?: (pcm: Uint8Array) => Promise<string | null>;
   onTextAccepted?: (text: string) => void;
-  onApproval?: (action?: LiveApproval) => void;
+  onApproval?: (action?: ScreenApproval) => void;
   onApp?: (name: string) => void;
   onHighlight?: (label: string, window?: string) => void;
   botId?: string;
@@ -232,8 +230,8 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   const utterance = transcribe ? liveUtterance() : undefined;
   let generation = 0;
   let recognizing = false;
-  let approval: LiveApproval | undefined;
-  const waiting: { pcm: Uint8Array; prompt?: LiveApproval }[] = [];
+  let approval: ScreenApproval | undefined;
+  const waiting: { pcm: Uint8Array; prompt?: ScreenApproval }[] = [];
 
   function decide(id: string, allow: boolean) {
     if (!ready || !options.screen || approval?.id !== id) return;
@@ -329,7 +327,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     node.start(startAt);
   };
 
-  async function recognize(pcm: Uint8Array, prompt?: LiveApproval) {
+  async function recognize(pcm: Uint8Array, prompt?: ScreenApproval) {
     if (!transcribe) return;
     // The Mac accepts one utterance at a time. Preserve short follow-ups, but
     // never let a stalled recognizer build up a backlog of delayed actions.
@@ -363,24 +361,22 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         teardown({});
         return;
       }
-      // Only the current on-screen request can consume a local spoken decision.
-      // Never send approval phrases to the model or apply one to a later request.
+      // A microphone cannot identify the speaker. Speech can cancel or redirect
+      // the current request, but only the on-screen control can approve it.
       const answer = text
         .trim()
         .toLowerCase()
         .replace(/[.!?]+$/, "");
       if (prompt && prompt !== approval) return;
-      if (
-        answer === "cancel action" ||
-        /^allow \d+$/.test(answer) ||
-        (prompt?.spokenCode && /^(?:allow\b|cancel$|yes$|no$|(?:a low|allah)\b|\d+$)/.test(answer))
-      ) {
-        if (prompt?.spokenCode && prompt === approval && !playingSources.size) {
-          if (answer === "cancel action") decide(prompt.id, false);
-          if (answer === `allow ${prompt.spokenCode}`) decide(prompt.id, true);
-        }
+      if (answer === "cancel action") {
+        if (prompt && !playingSources.size) decide(prompt.id, false);
         return;
       }
+      if (
+        /^allow \d+$/.test(answer) ||
+        (approval && /^(?:allow\b|cancel$|yes$|no$|approve$|\d+$)/.test(answer))
+      )
+        return;
       flushPlayback();
       options.onHighlight?.("");
       options.onCaption?.("user", text);
@@ -515,17 +511,8 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         options.onTextAccepted?.(msg.text);
         return;
       case "approval":
-        // A fresh number prevents a generic "yes" or an earlier recording from
-        // authorizing an unrelated click. Keep it out of shared screen context.
         utterance?.reset();
         approval = msg.action;
-        if (approval && transcribe && navigator.language?.startsWith("en")) {
-          const byte = new Uint8Array(1);
-          do {
-            crypto.getRandomValues(byte);
-          } while (byte[0]! < 10 || byte[0]! > 99);
-          approval = { ...approval, spokenCode: byte[0]! };
-        }
         options.onApproval?.(approval);
         return;
       case "ready":

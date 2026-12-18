@@ -15,9 +15,9 @@ it.each([
   "local overload",
   "local decision",
   "local decision replaced",
-  "local decision wrong code",
+  "local decision yes",
   "local decision cancel",
-  "local decision misheard",
+  "local decision allow once",
   "local decision correction",
 ])("handles Live microphone input on %s", async (end) => {
   vi.stubGlobal("window", { location: new URL("https://example.test") });
@@ -115,9 +115,7 @@ it.each([
     }
     if (end.startsWith("local decision")) {
       receive({ type: "approval", action: { id: "first", control: "Open" } });
-      const code = onApproval.mock.calls[0]![0].spokenCode;
-      expect(code).toBeGreaterThanOrEqual(10);
-      expect(code).toBeLessThanOrEqual(99);
+      expect(onApproval).toHaveBeenCalledWith({ id: "first", control: "Open" });
       speak();
       if (end.endsWith("replaced"))
         receive({ type: "approval", action: { id: "second", control: "Save" } });
@@ -133,18 +131,24 @@ it.each([
       }
       const cancel = end.endsWith("cancel");
       recognition.resolve(
-        end.endsWith("misheard")
-          ? "A low 42."
-          : cancel
-            ? "Cancel action."
-            : `Allow ${end.endsWith("wrong code") ? code + 1 : code}.`,
+        cancel || end.endsWith("replaced")
+          ? "Cancel action."
+          : end.endsWith("yes")
+            ? "Yes."
+            : end.endsWith("allow once")
+              ? "Allow once."
+              : "Allow 42.",
       );
       await flush();
       expect(send.mock.calls.map(([data]) => JSON.parse(data))).toEqual(
-        cancel || end === "local decision"
-          ? [{ type: "decision", id: "first", allow: !cancel }]
-          : [],
+        cancel ? [{ type: "decision", id: "first", allow: false }] : [],
       );
+      if (end === "local decision") {
+        client.decide?.("first", true);
+        expect(send.mock.calls.map(([data]) => JSON.parse(data))).toEqual([
+          { type: "decision", id: "first", allow: true },
+        ]);
+      }
       client.close();
       return;
     }
