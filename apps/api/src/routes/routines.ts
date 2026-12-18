@@ -488,6 +488,7 @@ export function routinesRoutes(ctx: RouterContext) {
           githubEnabled,
           messageProvider,
           emailSenders,
+          spaceEvents,
           watch,
         };
         const filterIssue =
@@ -533,6 +534,7 @@ export function routinesRoutes(ctx: RouterContext) {
             input.messageProvider !== undefined ||
             input.webhookEnabled !== undefined ||
             input.githubEnabled !== undefined ||
+            input.spaceEvents !== undefined ||
             input.emailSenders !== undefined)
         )
           await assertRoutineTriggers(
@@ -666,13 +668,7 @@ export function routinesRoutes(ctx: RouterContext) {
             crons,
             watch: keepsUnreadableWatch ? existing.watch : watch,
             nextRunAt,
-            events: hasRoutineEvents({
-              webhookEnabled,
-              githubEnabled,
-              messageProvider,
-              emailSenders,
-              spaceEvents,
-            }),
+            events: hasRoutineEvents(triggers),
           },
           {
             end: input.endsAt !== undefined && endChanged,

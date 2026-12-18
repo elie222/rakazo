@@ -55,13 +55,15 @@ export async function assertRoutineTriggers(
     webhookEnabled?: boolean;
     githubEnabled?: boolean;
     emailSenders?: string | null;
+    spaceEvents?: CreateRoutineInput["spaceEvents"];
   },
 ) {
   if (
     !triggers.messageProvider &&
     !triggers.webhookEnabled &&
     !triggers.githubEnabled &&
-    !triggers.emailSenders
+    !triggers.emailSenders &&
+    !triggers.spaceEvents?.length
   )
     return;
   const refusal = await inboundRoutineModelRefusal(prisma, owner, modelProvider);
