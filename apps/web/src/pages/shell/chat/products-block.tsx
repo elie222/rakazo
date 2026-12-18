@@ -8,8 +8,14 @@ import {
   useLinkPrompt,
 } from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
-import { productLinkHref, productPhotos, productRestockCard, productStoreName } from "@rakazo/core";
-import { Badge, Button } from "@rakazo/ui-web";
+import {
+  productBuyTarget,
+  productLinkHref,
+  productPhotos,
+  productRestockCard,
+  productStoreName,
+} from "@rakazo/core";
+import { Badge, Button, buttonVariants } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { BellIcon, ChevronLeftIcon, ChevronRightIcon, ImageIcon } from "lucide-react";
 import type { ReactNode, RefObject, UIEvent } from "react";
@@ -20,9 +26,12 @@ type RowEdges = { start: boolean; end: boolean; rtl: boolean };
 
 export function ProductsBlockView({
   items,
+  onBuy,
   onNotifyRestock,
 }: {
   items: readonly ProductItem[];
+  /** Offers to buy an item; absent where the reader cannot write in the chat. */
+  onBuy?: (item: ProductItem) => void;
   /** Offers to watch a sold-out item; absent where the reader cannot write in the chat. */
   onNotifyRestock?: (item: ProductItem) => void;
 }) {
@@ -90,6 +99,7 @@ export function ProductsBlockView({
               key={`${item.title}-${index}`}
               item={item}
               loads={loads}
+              onBuy={onBuy}
               onNotifyRestock={onNotifyRestock}
             />
           ))}
@@ -163,13 +173,18 @@ function ArrowButton({
 function ProductCard({
   item,
   loads,
+  onBuy,
   onNotifyRestock,
 }: {
   item: ProductItem;
   loads: (src: string) => boolean;
+  onBuy?: (item: ProductItem) => void;
   onNotifyRestock?: (item: ProductItem) => void;
 }) {
   const { t } = useLingui();
+  const { title } = item;
+  const order = productLinkHref(item.orderHref);
+  const buy = productBuyTarget(item) ? onBuy : undefined;
   const stock = productRestockCard(item);
   const badge = stock.outOfStockBadge ? t`Out of stock` : item.badge;
   const notify = stock.watchUrl ? onNotifyRestock : undefined;
@@ -255,6 +270,34 @@ function ProductCard({
           )}
         </div>
       </ProductLink>
+      {order ? (
+        <div className="px-4 pb-4">
+          <a
+            href={order}
+            target="_blank"
+            rel="noopener noreferrer"
+            // A row of cards holds several, so each names its product.
+            aria-label={t`View order for ${title}`}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            {t`View order`}
+          </a>
+        </div>
+      ) : (
+        buy && (
+          <div className="px-4 pb-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={t`Buy ${title}`}
+              onClick={() => buy(item)}
+            >
+              {t`Buy`}
+            </Button>
+          </div>
+        )
+      )}
       {notify && (
         <div className="px-4 pb-4">
           <Button type="button" variant="outline" size="sm" onClick={() => notify(item)}>

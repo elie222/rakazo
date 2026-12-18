@@ -32,6 +32,7 @@
     "./phone-call": "./src/phone-call.ts",
     "./plugin-catalog": "./src/plugin-catalog.ts",
     "./plugin-category-messages": "./src/plugin-category-messages.ts",
+    "./product-buy": "./src/products/product-buy.prompt.ts",
     "./organization-policy": "./src/organization-policy.ts",
     "./routine-approval": "./src/routine-approval.ts",
     "./routine-event": "./src/routine-event.ts",

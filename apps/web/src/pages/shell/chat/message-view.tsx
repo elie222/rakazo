@@ -20,6 +20,7 @@ import {
   otherAuthor,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
+import { productBuyText } from "@rakazo/i18n/product-buy";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
@@ -598,6 +599,10 @@ export const MessageView = memo(function MessageView({
               <ProductsBlockView
                 key={i}
                 items={block.items}
+                onBuy={(item) => {
+                  const text = productBuyText(item);
+                  if (text) offerComposerText(composerDraftKey(artifactTarget), text);
+                }}
                 onNotifyRestock={(item) => {
                   const text = restockNotifyText(item);
                   if (text) offerComposerText(composerDraftKey(artifactTarget), text);
