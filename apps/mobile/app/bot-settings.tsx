@@ -111,7 +111,6 @@ function BotSettings() {
     readAloud: boolean;
     dailyCheckIns: boolean;
     crossSpaceCommunication: boolean;
-    fleetManagement: boolean;
     replyMode: boolean;
   } | null>(null);
   const meQuery = useScreenQuery(rpcQuery("me"));
@@ -206,7 +205,6 @@ function BotSettings() {
           readAloud: next.autoSpeak,
           dailyCheckIns: next.dailyCheckIns === false,
           crossSpaceCommunication: next.crossSpaceCommunication === false,
-          fleetManagement: !next.fleetManagement,
           replyMode: next.replyMode === "messages",
         },
     );
@@ -776,11 +774,9 @@ function BotSettings() {
               </SettingsGroup>
             ) : null}
             {speech.rows}
-            {changed?.dailyCheckIns ||
-            changed?.crossSpaceCommunication ||
-            changed?.fleetManagement ? (
+            {bot ? (
               <SettingsGroup label={t`Permissions`}>
-                {changed.dailyCheckIns ? (
+                {changed?.dailyCheckIns ? (
                   <SettingsSwitch
                     label={t`Daily check-ins on unfinished work`}
                     value={dailyCheckIns.value}
@@ -792,7 +788,7 @@ function BotSettings() {
                     }}
                   />
                 ) : null}
-                {changed.crossSpaceCommunication ? (
+                {changed?.crossSpaceCommunication ? (
                   <SettingsSwitch
                     label={t`Allow cross-space bot communication`}
                     value={crossSpace.value}
@@ -804,18 +800,16 @@ function BotSettings() {
                     }}
                   />
                 ) : null}
-                {changed.fleetManagement ? (
-                  <SettingsSwitch
-                    label={t`Manage other bots`}
-                    onChange={(value) => {
-                      if (!botId) return;
-                      setError(null);
-                      fleet.set(value);
-                    }}
-                    value={fleet.value}
-                    disabled={saving.pending || !canEdit}
-                  />
-                ) : null}
+                <SettingsSwitch
+                  label={t`Manage other bots`}
+                  onChange={(value) => {
+                    if (!botId) return;
+                    setError(null);
+                    fleet.set(value);
+                  }}
+                  value={fleet.value}
+                  disabled={saving.pending || !canEdit}
+                />
               </SettingsGroup>
             ) : null}
             <View style={{ gap: 7 }}>
