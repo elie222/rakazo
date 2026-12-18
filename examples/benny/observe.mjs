@@ -37,9 +37,12 @@ export async function observe({ subscribe, discover, signal, onResult, ...option
       }
       if (dirty || signal.aborted) continue;
       const wait = pending ? delay : 300_000;
-      delay = pending ? Math.min(60_000, delay * 2) : 1000;
+      if (!pending) delay = 1000;
       await new Promise((resolve) => {
-        const timer = setTimeout(resolve, wait);
+        const timer = setTimeout(() => {
+          if (pending) delay = Math.min(60_000, delay * 2);
+          resolve();
+        }, wait);
         resume = () => {
           clearTimeout(timer);
           resolve();
