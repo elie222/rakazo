@@ -111,13 +111,7 @@ export function routinesRoutes(ctx: RouterContext) {
   async function assertRoutineConnectorsReady(
     actor: Actor,
     botId: string,
-    draft: {
-      name?: string;
-      prompt?: string;
-      messageProvider?: string | null;
-      watch?: RoutineWatch | null;
-      githubEnabled?: boolean;
-    },
+    draft: { messageProvider?: string | null; watch?: RoutineWatch | null },
     signal?: AbortSignal,
   ) {
     const check = await checkRoutineConnectors(deps, mcpOAuth, actor, botId, draft, signal);
@@ -497,21 +491,13 @@ export function routinesRoutes(ctx: RouterContext) {
         }
         const connectorFieldsChanged =
           (input.active === true && !existing.active) ||
-          input.prompt !== undefined ||
           input.messageProvider !== undefined ||
-          input.githubEnabled !== undefined ||
           input.watch !== undefined;
         if (existing.userId === context.actor.userId && active && connectorFieldsChanged) {
           await assertRoutineConnectorsReady(
             context.actor,
             bot.id,
-            {
-              name: input.name ?? existing.name,
-              prompt: input.prompt ?? existing.prompt,
-              messageProvider,
-              watch,
-              githubEnabled,
-            },
+            { messageProvider, watch },
             context.signal,
           );
         }

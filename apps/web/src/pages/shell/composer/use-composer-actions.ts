@@ -132,7 +132,6 @@ export function useComposerActions({
   const [replyTarget, setReplyTarget] = useState<ThreadMessage | null>(null);
   const [replyQuotes, setReplyQuotes] = useState<readonly ArmedQuote[]>(NO_QUOTES);
   const [sending, setSending] = useState(false);
-  // Handed once to the composer on screen, like a card's offer, so no later chat's draft gets it.
   const prefillRoutineSetup = useCallback(
     (focus: () => void) => {
       if (!activeId) return;

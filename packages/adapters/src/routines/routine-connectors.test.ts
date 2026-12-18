@@ -58,7 +58,7 @@ function makeDeps(
 }
 
 describe("checkRoutineConnectors", () => {
-  it("reports connected, pending, needs_reconnect, and missing states without false positives on generic words", async () => {
+  it("checks the apps a routine declares and ignores its instruction text", async () => {
     const deps = makeDeps({
       catalog: [
         {
@@ -118,15 +118,13 @@ describe("checkRoutineConnectors", () => {
         },
       ],
     });
-    const generic = await checkRoutineConnectors(deps, undefined, actor, "bot-1", {
-      name: "Daily",
-      prompt: "Check the inbox and close finished tasks.",
-    });
-    expect(generic).toEqual({ ready: true, connectors: [] });
+    const textOnly = await checkRoutineConnectors(deps, undefined, actor, "bot-1", {
+      prompt: "Check Gmail and post to Slack.",
+    } as never);
+    expect(textOnly).toEqual({ ready: true, connectors: [] });
 
     const result = await checkRoutineConnectors(deps, undefined, actor, "bot-1", {
-      name: "Daily sync",
-      prompt: "Check Gmail and Google Calendar, update Notion, and post to Slack.",
+      apps: ["gmail", "google-calendar", "slack", "notion"],
     });
     expect(result.ready).toBe(false);
     expect(result.connectors).toEqual([
@@ -218,7 +216,7 @@ describe("checkRoutineConnectors bot and trigger scope", () => {
     healthStatus: "ok",
     spaceId: "space-1",
   };
-  const linearRoutine = { name: "Issue triage", prompt: "Triage new Linear issues each morning" };
+  const linearRoutine = { apps: ["linear"] };
 
   it("counts an MCP app only when its server is on every bot or assigned to the routine's bot", async () => {
     const unassigned = await checkRoutineConnectors(
@@ -250,59 +248,6 @@ describe("checkRoutineConnectors bot and trigger scope", () => {
       linearRoutine,
     );
     expect(everyBot.ready).toBe(true);
-  });
-
-  it("does not ask for the GitHub app when GitHub's webhook starts the routine", async () => {
-    const routine = {
-      name: "GitHub notifications",
-      prompt: "Summarize each GitHub event I get",
-    };
-    const onWebhook = await checkRoutineConnectors(makeDeps(), undefined, actor, "bot-1", {
-      ...routine,
-      githubEnabled: true,
-    });
-    expect(onWebhook).toEqual({ ready: true, connectors: [] });
-
-    const onSchedule = await checkRoutineConnectors(makeDeps(), undefined, actor, "bot-1", routine);
-    expect(onSchedule.ready).toBe(false);
-    expect(onSchedule.connectors).toEqual([expect.objectContaining({ name: "GitHub" })]);
-  });
-
-  it.each([
-    "Add a triaged label to each new GitHub issue",
-    "Comment on each new pull request with a checklist",
-    "Close stale issues and tell me in Slack",
-    "When a release is published, open an issue to update the docs",
-    "Read each new issue and please label it as triaged",
-    "Automatically close stale pull requests",
-    "For each new GitHub issue, if it is spam then close it",
-    "If an issue has no label then add a needs-triage label and assign it to me",
-  ])("asks a webhook routine for GitHub when it acts there: %s", async (prompt) => {
-    const check = await checkRoutineConnectors(makeDeps(), undefined, actor, "bot-1", {
-      name: "Repo helper",
-      prompt,
-      githubEnabled: true,
-    });
-    expect(check.ready).toBe(false);
-    expect(check.connectors).toContainEqual(expect.objectContaining({ name: "GitHub" }));
-  });
-
-  it.each([
-    "Tell me when a pull request is merged or closed",
-    "Summarize new GitHub issues and their labels",
-    "Open a Linear issue for each new GitHub issue",
-    "Summarize GitHub pull request merge events",
-    "Tell me when they merge or close a pull request",
-    "Ping me after someone reviews and merges a pull request",
-    "List open issues and each push to main",
-    "Summarize each comment on new pull requests",
-  ])("does not ask a webhook routine for GitHub when it only reads events: %s", async (prompt) => {
-    const check = await checkRoutineConnectors(makeDeps(), undefined, actor, "bot-1", {
-      name: "Repo watcher",
-      prompt,
-      githubEnabled: true,
-    });
-    expect(check.connectors.map((c) => c.name)).not.toContain("GitHub");
   });
 });
 

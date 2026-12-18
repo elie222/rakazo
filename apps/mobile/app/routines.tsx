@@ -66,7 +66,7 @@ export default function Routines() {
               unstable_headerRightItems: () => [
                 {
                   type: "button" as const,
-                  label: t`Add routine`,
+                  label: t`New routine`,
                   icon: { type: "sfSymbol" as const, name: "plus" },
                   onPress: create,
                 },
@@ -75,7 +75,7 @@ export default function Routines() {
           : {
               headerRight: () => (
                 <GlassIconButton
-                  accessibilityLabel={t`Add routine`}
+                  accessibilityLabel={t`New routine`}
                   ios="plus"
                   android="add"
                   onPress={create}
@@ -117,7 +117,7 @@ export default function Routines() {
         <EmptyState
           message={t`Ask this Bot in chat to set up a routine.`}
           action={{
-            label: t`Add routine`,
+            label: t`New routine`,
             variant: "text",
             prominence: "secondary",
             onPress: create,

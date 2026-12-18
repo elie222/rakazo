@@ -1127,7 +1127,7 @@ describe("creator-only inbound event triggers", () => {
     expect(asMember).toMatchObject({ editable: true, canUseInboundTriggers: false });
   });
 
-  it("checks required connectors and blocks saving an active routine until connected or paused", async () => {
+  it("checks a routine's structured triggers and blocks saving it active until connected or paused", async () => {
     const stamp = new Date("2026-12-01T00:00:00Z");
     const baseRow = {
       id: "routine-1",
@@ -1198,38 +1198,24 @@ describe("creator-only inbound event triggers", () => {
       },
     );
 
-    await expect(
-      client.routines.create({
-        botId: "bot-1",
-        name: "Inbox brief",
-        prompt: "Summarize unread Gmail messages.",
-        crons: ["0 9 * * *"],
-        active: true,
-      }),
-    ).rejects.toMatchObject({
+    const draft = {
+      botId: "bot-1",
+      name: "Telegram brief",
+      prompt: "Summarize unread Gmail messages.",
+      messageProvider: "telegram",
+    };
+    await expect(client.routines.create({ ...draft, active: true })).rejects.toMatchObject({
       code: "BAD_REQUEST",
-      message: "Connect Gmail before saving this active routine.",
+      message: "Connect Telegram before saving this active routine.",
     });
     expect(save).not.toHaveBeenCalled();
 
-    await expect(
-      client.routines.create({
-        botId: "bot-1",
-        name: "Inbox brief",
-        prompt: "Summarize unread Gmail messages.",
-        crons: ["0 9 * * *"],
-        active: false,
-      }),
-    ).resolves.toMatchObject({ active: false });
+    await expect(client.routines.create({ ...draft, active: false })).resolves.toMatchObject({
+      active: false,
+    });
 
     await expect(
-      client.routines.update({
-        routineId: "routine-1",
-        prompt: "Check Linear issues every morning.",
-      }),
-    ).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-      message: "Connect Linear before saving this active routine.",
-    });
+      client.routines.update({ routineId: "routine-1", prompt: "Check Linear issues." }),
+    ).resolves.toMatchObject({ prompt: "Check Linear issues." });
   });
 });

@@ -268,7 +268,7 @@ describe("routine device availability", () => {
   it("pauses and explains when a phone usage routine wakes with no granted phone", async () => {
     const { prisma, tx, scheduledAt } = pendingTimerFixture(false, {
       name: "Evening screen time",
-      prompt: "Summarize my phone app usage today",
+      watch: { kind: "tool", tool: "phone_app_usage", everyMinutes: 60 },
     });
     const messageCreate = vi.fn(async () => ({ id: "msg-2", seq: 1 }));
     Object.assign(prisma, {

@@ -30,7 +30,6 @@ import { grantedPhones } from "../../devices/registry/paired-phones.js";
 import { routineRunModelPin } from "../../models/model-selection.js";
 import { protectedComputerLifecycleRefusal } from "../../providers/computer/desktop/desktop-command-guard.js";
 import { findPendingRoutineTick, routineTimerNonce } from "../../routines/routine-coalescing.js";
-
 import {
   deleteEndedRoutine,
   deleteSpentRoutine,
@@ -164,7 +163,6 @@ async function pauseIfDeviceUnavailable(
     userId: string;
     botId: string;
     name: string;
-    prompt: string;
     watch: unknown;
     computerPromptHash: string | null;
   },
@@ -173,10 +171,7 @@ async function pauseIfDeviceUnavailable(
 ): Promise<boolean> {
   const needsMac = Boolean(routine.computerPromptHash && deps.userDevices);
   const needsPhone =
-    (parseRoutineWatch(routine.watch)?.tool?.trim() === "phone_app_usage" ||
-      /\b(phone_app_usage|(?:phone|mobile|android)\s+(?:app\s+usage|screen\s*time))\b/i.test(
-        routine.prompt,
-      )) &&
+    parseRoutineWatch(routine.watch)?.tool?.trim() === "phone_app_usage" &&
     typeof deps.prisma.userDevice?.findMany === "function";
   let reason: string | null = null;
   if (needsMac && deps.userDevices) {
@@ -184,7 +179,6 @@ async function pauseIfDeviceUnavailable(
       "check connected computers before routine run",
       deps.userDevices.list(routine.userId),
     );
-    // A paired computer that is offline can't run the routine either.
     if (devices && !devices.some((device) => device.connected)) {
       reason = `Paused "${routine.name}" because your Mac isn't connected right now. Reconnect your computer in Rakazo and resume the routine when it's back online.`;
     }

@@ -484,12 +484,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const appliedPrefillRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!focused || !prefill || !prefillThreadId || appliedPrefillRef.current === prefill) return;
-    // The composer is keyed by the thread, so this is the one showing prefillThreadId.
     const handle = composer.composerRef.current;
     if (!handle) return;
     handle.insert(prefill);
     appliedPrefillRef.current = prefill;
-    // Used up, so the screen coming back does not add it to the draft again.
     router.setParams({ prefill: undefined });
   }, [focused, prefill, prefillThreadId, composer.composerRef, router]);
   useIncomingShareImport({

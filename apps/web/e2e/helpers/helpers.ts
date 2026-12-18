@@ -167,11 +167,6 @@ export async function openBotPanel(page: Page) {
   }).toPass({ timeout: 20_000 });
 }
 
-/**
- * Creates a routine via RPC and opens it in the routine editor. A routine needs a trigger to be
- * saved, so without `crons` it is made with a yearly schedule that the editor then removes,
- * leaving the editor with no trigger for the test to add one, as a new routine starts.
- */
 export async function openRoutineEditor(
   page: Page,
   botId: string,
@@ -180,7 +175,6 @@ export async function openRoutineEditor(
     prompt: string;
     crons: string[];
     active: boolean;
-    /** The schedule's remove button in the page's language. */
     removeScheduleLabel: string;
   }> = {},
 ) {
@@ -193,7 +187,7 @@ export async function openRoutineEditor(
     active: overrides.active ?? true,
   });
   await openBotPanel(page);
-  const row = page.getByRole("button", { name: new RegExp(name) });
+  const row = page.getByRole("button", { name });
   await expect(row).toBeVisible({ timeout: 10_000 });
   await row.click();
   if (!overrides.crons) {

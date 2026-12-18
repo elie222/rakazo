@@ -7,9 +7,6 @@ import type { McpSourcePreset, RoutineWatch } from "@rakazo/contracts";
 import {
   connectorKindFromToolName,
   deadlineSignal,
-  FEATURED_CONNECTOR_ALIASES,
-  FEATURED_CONNECTOR_IDS,
-  FEATURED_CONNECTOR_LABELS,
   featuredConnectorProvidersMatch,
   matchConnectedAppCatalog,
   matchFeaturedConnectorId,
@@ -30,12 +27,9 @@ import { appendPresetsOutsideCatalog, mcpPresetCatalogItems } from "../integrati
 import type { McpOAuthBroker } from "../mcp/mcp-oauth.js";
 
 type RoutineConnectorCheckInput = {
-  name?: string;
-  prompt?: string;
+  apps?: readonly string[];
   messageProvider?: string | null;
   watch?: RoutineWatch | null;
-  /** A GitHub repo webhook trigger, which delivers its events without a connected app. */
-  githubEnabled?: boolean;
 };
 
 type RoutineConnectorActor = {
@@ -68,92 +62,9 @@ type Requirement = {
 
 type CheckResult = { ready: boolean; connectors: Requirement[] };
 
-const KNOWN_APPS: readonly { slug: string; name: string; terms: readonly string[] }[] = [
-  ...FEATURED_CONNECTOR_IDS.map((id) => ({
-    slug: id,
-    name: FEATURED_CONNECTOR_LABELS[id],
-    terms: FEATURED_CONNECTOR_ALIASES[id],
-  })),
-  { slug: "github", name: "GitHub", terms: ["github"] },
-  { slug: "linear", name: "Linear", terms: ["linear"] },
-  { slug: "jira", name: "Jira", terms: ["jira"] },
-  { slug: "confluence", name: "Confluence", terms: ["confluence"] },
-  { slug: "google-docs", name: "Google Docs", terms: ["google docs"] },
-  { slug: "google-sheets", name: "Google Sheets", terms: ["google sheets"] },
-];
-
-/** Wording that changes something on GitHub, which its webhook alone cannot do. */
-const GITHUB_ACTION = new RegExp(
-  [
-    String.raw`\b(?:comment|reply) on\b`,
-    String.raw`\b(?:close|reopen|merge|approve|assign|lock|unlock)\b`,
-    String.raw`\blabel (?:it|them|each|every|all|new|the|this|that|these|those)\b`,
-    String.raw`\b(?:add|apply|remove|set)\b[^.\n]{0,40}\blabels?\b`,
-    String.raw`\brequest (?:a )?reviews?\b`,
-    String.raw`\bpush (?:to|a|the)\b`,
-    String.raw`\b(?:open|create|file|raise|update|edit)\b[^.\n]{0,40}\b(?:issues?|pull requests?|prs?|branch(?:es)?|releases?|comments?)\b`,
-  ].join("|"),
-  "gi",
-);
-
-/** Words an instruction's verb can follow inside its clause. */
-const INSTRUCTION_LEAD = new Set([
-  "and",
-  "then",
-  "to",
-  "please",
-  "also",
-  "just",
-  "should",
-  "must",
-  "will",
-  "can",
-  "always",
-  "automatically",
-  "immediately",
-]);
-
-/** Whether the routine asks to change something on GitHub rather than in another named app. */
-function actsOnGithub(text: string): boolean {
-  const otherTerms = KNOWN_APPS.filter((app) => !sameProvider(app.slug, "github")).flatMap(
-    (app) => app.terms,
-  );
-  for (const match of text.matchAll(GITHUB_ACTION)) {
-    const start = match.index ?? 0;
-    // An instruction starts its clause or follows a word like "and" or "please"; the same word
-    // after "each", "request" or "they" describes an incoming event instead.
-    const clause =
-      text
-        .slice(0, start)
-        .split(/[.,;:!?\n]/)
-        .at(-1)
-        ?.trim() ?? "";
-    const before = clause.split(/\s+/).at(-1)?.toLowerCase() ?? "";
-    if (clause && !INSTRUCTION_LEAD.has(before)) continue;
-    // "when they merge and close it" still describes the event, but "if it is spam then close
-    // it" asks for the action once its condition holds.
-    const condition = clause.split(/\bthen\b/i).at(-1) ?? "";
-    if (
-      before === "and" &&
-      /\b(?:when|whenever|after|once|if|before|until|while)\b/i.test(condition)
-    )
-      continue;
-    // The action's own object, up to where the sentence turns to something else.
-    const object =
-      text.slice(start, start + match[0].length + 30).split(/[.,;:\n]|\s(?:and|then)\s/i)[0] ?? "";
-    if (!otherTerms.some((term) => hasTerm(object, term))) return true;
-  }
-  return false;
-}
-
 const keyOf = (v: string) => matchFeaturedConnectorId(v) ?? normalizeConnectorKey(v);
 const sameProvider = (a: string, b: string) =>
   keyOf(a) === keyOf(b) || featuredConnectorProvidersMatch(a, b);
-const hasTerm = (text: string, term: string) =>
-  new RegExp(
-    `(?<![A-Za-z0-9@._/-])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_-])`,
-    "i",
-  ).test(text);
 
 async function checkMessaging(
   deps: Pick<CheckRoutineConnectorsDeps, "prisma" | "messaging">,
@@ -201,7 +112,6 @@ async function checkMessaging(
     : "missing";
 }
 
-/** Check whether every connector a routine's triggers or prompt names is connected. */
 export async function checkRoutineConnectors(
   deps: CheckRoutineConnectorsDeps,
   mcpOAuth: Pick<McpOAuthBroker, "summaryFor"> | undefined,
@@ -210,10 +120,9 @@ export async function checkRoutineConnectors(
   input: RoutineConnectorCheckInput,
   requestSignal?: AbortSignal,
 ): Promise<CheckResult> {
-  const text = [input.name?.trim(), input.prompt?.trim()].filter(Boolean).join("\n");
   const msg = input.messageProvider?.trim().toLowerCase();
   const watch = input.watch ?? null;
-  if (!text && !msg && watch?.kind !== "mcp" && watch?.kind !== "tool") {
+  if (!input.apps?.length && !msg && watch?.kind !== "mcp" && watch?.kind !== "tool") {
     return { ready: true, connectors: [] };
   }
 
@@ -287,7 +196,6 @@ export async function checkRoutineConnectors(
   ]);
 
   const assignedIds = new Set(assignments.map((r) => r.serverId));
-  // An MCP server only serves the routine's bot when it is on every bot or assigned to this one.
   const presetCatalog =
     hasMcp && hasInstalls && presets.length > 0
       ? await mcpPresetCatalogItems(
@@ -347,23 +255,24 @@ export async function checkRoutineConnectors(
         tool,
         allCatalog.map((c) => c.slug),
       );
-      if (kind && kind !== "mcp" && kind !== "installed") {
-        const app = KNOWN_APPS.find((a) => sameProvider(a.slug, kind));
-        if (app) checkApp(app.slug, app.name);
-      }
+      if (
+        kind !== "mcp" &&
+        kind !== "installed" &&
+        (allCatalog.some((c) => sameProvider(c.slug, kind)) ||
+          connections.some((r) => sameProvider(r.provider, kind)))
+      )
+        checkApp(kind);
     }
   }
 
-  function checkApp(slug: string, fallbackName: string) {
+  function checkApp(slug: string) {
     const key = `app:${keyOf(slug)}`;
     if (seen.has(key)) return;
-    const item =
-      matchConnectedAppCatalog(allCatalog, slug) ??
-      matchConnectedAppCatalog(allCatalog, fallbackName);
+    const item = matchConnectedAppCatalog(allCatalog, slug);
     const rows = connections.filter(
       (r) => sameProvider(r.provider, slug) && r.status !== "revoked",
     );
-    const name = item?.name ?? fallbackName;
+    const name = item?.name ?? slug;
     if (item?.connected || rows.some((r) => r.status === "connected")) {
       return push({ key, name, status: "connected" });
     }
@@ -375,17 +284,7 @@ export async function checkRoutineConnectors(
     push({ key, name, status, connectableViaAppTool: Boolean(item) });
   }
 
-  if (text) {
-    for (const app of KNOWN_APPS) {
-      // GitHub's webhook delivers its events without the app, but changing anything on GitHub
-      // still needs it, so a webhook routine asks for GitHub only when it acts there.
-      if (input.githubEnabled && sameProvider(app.slug, "github")) {
-        if (actsOnGithub(text)) checkApp(app.slug, app.name);
-        continue;
-      }
-      if (app.terms.some((term) => hasTerm(text, term))) checkApp(app.slug, app.name);
-    }
-  }
+  for (const app of input.apps ?? []) checkApp(app);
 
   return { ready: connectors.every((c) => c.status === "connected"), connectors };
 }

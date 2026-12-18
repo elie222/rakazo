@@ -18,7 +18,7 @@ export const FEATURED_CONNECTOR_LABELS: Record<FeaturedConnectorId, string> = {
   notion: "Notion",
 };
 
-export const FEATURED_CONNECTOR_ALIASES: Record<FeaturedConnectorId, readonly string[]> = {
+const FEATURED_ALIASES: Record<FeaturedConnectorId, readonly string[]> = {
   gmail: ["gmail", "googlemail", "google mail"],
   "google-calendar": ["googlecalendar", "google calendar", "google_calendar", "gcal"],
   "google-drive": ["googledrive", "google drive", "google_drive", "gdrive"],
@@ -45,9 +45,7 @@ export function matchFeaturedConnectorId(value: string): FeaturedConnectorId | n
   const normalized = normalizeConnectorKey(value);
   if (!normalized) return null;
   for (const id of FEATURED_CONNECTOR_IDS) {
-    if (
-      FEATURED_CONNECTOR_ALIASES[id].some((alias) => normalizeConnectorKey(alias) === normalized)
-    ) {
+    if (FEATURED_ALIASES[id].some((alias) => normalizeConnectorKey(alias) === normalized)) {
       return id;
     }
   }

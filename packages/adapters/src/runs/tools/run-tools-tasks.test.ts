@@ -325,13 +325,14 @@ describe("routine tools on a bot this bot manages", () => {
     expect(deleteMany).not.toHaveBeenCalled();
   });
 
-  it("refuses schedule_create and active schedule_update before saving when required connectors are missing, while allowing pause", async () => {
+  it("refuses schedule_create and active schedule_update before saving when a declared app is missing, while allowing pause", async () => {
     const { ctx, call, updateMany } = groupRun();
     const withConnectors = withoutGmail(ctx);
 
     const createRefused = await scheduleCreateRefusal(withConnectors, {
       name: "Inbox brief",
       prompt: "Summarize unread Gmail messages",
+      apps: ["gmail"],
       cron: "0 9 * * *",
       inChat: false,
     });
@@ -343,6 +344,7 @@ describe("routine tools on a bot this bot manages", () => {
       call("schedule_create", {
         name: "Inbox brief",
         prompt: "Summarize unread Gmail messages",
+        apps: ["gmail"],
         cron: "0 9 * * *",
         inChat: false,
       }),
@@ -353,6 +355,7 @@ describe("routine tools on a bot this bot manages", () => {
       bot_id: "other",
       routineId: "routine-peer",
       prompt: "Summarize unread Gmail messages",
+      apps: ["gmail"],
     });
     expect(updatePreviewRefused).toMatchObject({ error: expect.stringContaining("Gmail") });
 
@@ -362,7 +365,7 @@ describe("routine tools on a bot this bot manages", () => {
       call("schedule_update", {
         bot_id: "other",
         routineId: "routine-peer",
-        prompt: "Summarize unread Gmail messages",
+        apps: ["gmail"],
         active: false,
       }),
     );
@@ -372,28 +375,31 @@ describe("routine tools on a bot this bot manages", () => {
   it("lets a member resume another member's routine without checking their own accounts", async () => {
     const { ctx, call, updateMany } = groupRun();
     const withConnectors = withoutGmail(ctx);
-    // The owner's paused routine reads Gmail; the owner's accounts are what it runs with.
     const routine = withConnectors.deps.prisma.routine as unknown as {
       findFirst: (args: { where: Record<string, unknown> }) => Promise<Record<string, unknown>>;
     };
     const findFirst = routine.findFirst;
     routine.findFirst = async (args) => {
       const row = await findFirst(args);
-      return row?.id === "routine-colleague"
-        ? { ...row, prompt: "Summarize unread Gmail messages", active: false, nextRunAt: null }
-        : row;
+      return row?.id === "routine-colleague" ? { ...row, active: false, nextRunAt: null } : row;
     };
 
     const preview = await scheduleUpdatePreview(withConnectors, {
       bot_id: "other",
       routineId: "routine-colleague",
       active: true,
+      apps: ["gmail"],
     });
     expect(preview).not.toHaveProperty("error");
 
     const resumed = await taskTools.schedule_update!(
       withConnectors,
-      call("schedule_update", { bot_id: "other", routineId: "routine-colleague", active: true }),
+      call("schedule_update", {
+        bot_id: "other",
+        routineId: "routine-colleague",
+        active: true,
+        apps: ["gmail"],
+      }),
     );
     expect(resumed).toMatchObject({ ok: true, active: true });
     expect(updateMany).toHaveBeenCalled();

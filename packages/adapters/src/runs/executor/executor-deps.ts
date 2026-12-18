@@ -62,7 +62,6 @@ export interface ExecutorDeps {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
   };
-  /** MCP OAuth broker for verifying saved server credentials (e.g. routine connector checks). */
   mcpOAuth?: Pick<McpOAuthBroker, "summaryFor">;
   /** Built-in MCP presets this deployment can connect, offered alongside managed app catalogs. */
   mcpSourcePresets?: () => Promise<McpSourcePreset[]>;

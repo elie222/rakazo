@@ -53,8 +53,7 @@ function installPresetId(config: unknown): string | null {
  * Built-in MCP presets as catalog entries, marked connected when the user (or their organization)
  * already has a matching install or MCP server with a saved credential (any saved one for a preset
  * that needs no credential). Fixed-URL presets match by endpoint; editable-URL presets match by
- * default endpoint, saved preset id, or server name/slug. With `serverUsable`, an MCP server counts
- * only when it passes, such as when it is on one bot; an install serves every bot.
+ * default endpoint, saved preset id, or server name/slug.
  */
 export async function mcpPresetCatalogItems(
   prisma: Pick<PrismaClient, "capabilityInstall" | "mcpServer">,
