@@ -80,6 +80,15 @@ it("shows standalone handoff actions only while open and keeps mixed message act
   expect(container.querySelectorAll(actions)).toHaveLength(1);
   act(() => toggle.click());
   expect(row.querySelectorAll(actions)).toHaveLength(1);
+  // Like other bot messages, the rail sits beside the bubble and only shows on hover.
+  const rail = row.querySelector(actions)!;
+  expect(rail.parentElement?.firstElementChild?.textContent).toBe("Please review");
+  expect(rail.className).toContain("start-full");
+  expect(rail.className).toContain("group-hover/message:opacity-100");
+  // The open panel must not clip a rail that extends past a full-width bubble.
+  expect(row.querySelector("[data-handoff-body]")?.className).toContain(
+    "data-open:overflow-visible",
+  );
   act(() => toggle.click());
   expect(row.querySelector(actions)).toBeNull();
   expect(container.querySelectorAll(actions)).toHaveLength(1);
@@ -146,9 +155,9 @@ it("keeps the next sender header and recognizes mentions across case and roster 
   const only = container.querySelector('[data-message-id="only"]')!;
   expect(only.querySelector('[data-testid="message-hover-rail"]')).toBeNull();
   act(() => only.querySelector<HTMLButtonElement>('[data-slot="collapsible-trigger"]')!.click());
-  expect(
-    only.querySelector('[data-handoff-body] [data-testid="message-hover-rail"]'),
-  ).not.toBeNull();
+  const trigger = only.querySelector('[data-slot="collapsible-trigger"]')!;
+  expect(trigger.parentElement?.querySelector('[data-testid="message-hover-rail"]')).not.toBeNull();
+  expect(only.querySelector('[data-handoff-body] [data-testid="message-hover-rail"]')).toBeNull();
   expect(only.querySelector(".rk-chat-markdown")).toBeNull();
   const old = container.querySelector('[data-message-id="old"]')!;
   expect(findTextRanges(container, "Old Team")).toHaveLength(1);

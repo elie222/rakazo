@@ -45,7 +45,7 @@ import { useMessagePins } from "./message-pins";
 
 type MessageHoverActionsProps = {
   message: ThreadMessage;
-  side: "start" | "end" | "center";
+  side: "start" | "end";
   /** Names whose message this is, when the chat names speakers. */
   speakerName?: string;
   onReply: (message: ThreadMessage) => void;

@@ -271,7 +271,7 @@ export const MessageView = memo(function MessageView({
     peerReceipt || pointPanel ? null : (
       <MessageHoverActions
         message={message}
-        side={handoffOwnsActions ? "center" : message.role === "user" ? "start" : "end"}
+        side={message.role === "user" ? "start" : "end"}
         speakerName={speakerName ?? author?.name}
         onReply={onReply}
         onMarkUnread={onMarkUnread}
