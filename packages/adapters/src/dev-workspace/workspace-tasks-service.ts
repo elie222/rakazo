@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type {
   DevRecoveryAction,
@@ -14,13 +14,15 @@ import {
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { canViewBot, IsolationError, withLease } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import { assertLeaseHeld, canViewBot, heldLeases, IsolationError } from "@rakazo/db";
+import * as z from "zod";
 import {
   captureWorkspaceSnapshot,
   cleanBaseTreeDigest,
   ensureTaskWorktree,
-  removeTaskWorktree,
   resolveBaseCommit,
+  taskStateDirectory,
 } from "./workspace-git.js";
 import { resolveAuthorizedRepository } from "./workspace-security.js";
 import type { DevWorkspaceDeps, WorkspaceActor } from "./workspace-service-shared.js";
@@ -28,6 +30,7 @@ import {
   assertAuthorizedDevTask,
   assertSpaceWorkspaceAccess,
   captureBotPinnedSkills,
+  invalidatePendingTaskGrants,
   mapCandidate,
   mapCheck,
   mapFeedback,
@@ -38,9 +41,108 @@ import {
   parsePinnedSkills,
   parseTaskPreferences,
   resolveEffectiveModelForTask,
-  TASK_WRITER_LEASE_TTL_MS,
   taskWriterLeaseKey,
+  withTaskWriterLease,
 } from "./workspace-service-shared.js";
+
+const RecoveryReceiptSchema = z.object({
+  operationKey: z.string(),
+  action: z.enum(["capture_drift", "reset_to_base", "clear_interruption"]),
+  fromGeneration: z.number().int().positive(),
+  toGeneration: z.number().int().positive(),
+  completedAt: z.string(),
+});
+
+const RecoveryReceiptsFileSchema = z.record(z.string(), RecoveryReceiptSchema);
+
+type RecoveryReceipt = z.infer<typeof RecoveryReceiptSchema>;
+
+function recoveryReceiptsPath(stateDir: string, spaceId: string, taskId: string): string {
+  return path.join(taskStateDirectory(stateDir, spaceId, taskId), ".recovery-ops.json");
+}
+
+function readRecoveryReceipts(
+  stateDir: string,
+  spaceId: string,
+  taskId: string,
+): Record<string, RecoveryReceipt> {
+  const filePath = recoveryReceiptsPath(stateDir, spaceId, taskId);
+  if (!existsSync(filePath)) return {};
+  try {
+    const parsed = RecoveryReceiptsFileSchema.safeParse(JSON.parse(readFileSync(filePath, "utf8")));
+    return parsed.success ? parsed.data : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeRecoveryReceipt(
+  stateDir: string,
+  spaceId: string,
+  taskId: string,
+  receipt: RecoveryReceipt,
+): void {
+  const filePath = recoveryReceiptsPath(stateDir, spaceId, taskId);
+  const existing = readRecoveryReceipts(stateDir, spaceId, taskId);
+  existing[receipt.operationKey] = receipt;
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(tempPath, JSON.stringify(existing, null, 2), "utf8");
+  renameSync(tempPath, filePath);
+}
+
+function computeReconciledTaskStatus(input: {
+  currentStatus: string;
+  interrupted: boolean;
+  driftDetected: boolean;
+  hasActiveCandidate: boolean;
+  hasApprovedPlan: boolean;
+}): string {
+  if (input.interrupted) return "interrupted";
+  if (input.driftDetected) return "drifted";
+  if (input.currentStatus === "drifted") {
+    if (input.hasActiveCandidate) return "review";
+    if (input.hasApprovedPlan) return "ready";
+    return "planning";
+  }
+  return input.currentStatus;
+}
+
+function computeStatusAfterClearingInterruption(input: {
+  driftDetected: boolean;
+  hasActiveCandidate: boolean;
+  hasApprovedPlan: boolean;
+}): string {
+  if (input.driftDetected) return "drifted";
+  if (input.hasActiveCandidate) return "review";
+  if (input.hasApprovedPlan) return "ready";
+  return "planning";
+}
+
+async function reconcileOrphanedRunningChecks(
+  prisma: Pick<PrismaClient | Prisma.TransactionClient, "devTaskCheck">,
+  taskId: string,
+): Promise<void> {
+  const orphaned = await prisma.devTaskCheck.findMany({
+    where: { taskId, status: "running" },
+    select: { id: true, output: true },
+  });
+  if (orphaned.length === 0) return;
+  const now = new Date();
+  for (const check of orphaned) {
+    const nextOutput = check.output.trim()
+      ? `${check.output.trim()}\n[Check interrupted before completion]`
+      : "Check was interrupted before completion.";
+    await prisma.devTaskCheck.updateMany({
+      where: { id: check.id, status: "running" },
+      data: {
+        status: "interrupted",
+        finishedAt: now,
+        output: nextOutput,
+      },
+    });
+  }
+}
 
 export async function listDevTasks(
   deps: DevWorkspaceDeps,
@@ -69,16 +171,6 @@ export async function listDevTasks(
           archivedAt: true,
         },
       },
-      candidates: {
-        orderBy: { sequence: "desc" },
-        take: 1,
-        select: { id: true, changedFiles: true },
-      },
-      checks: {
-        orderBy: { createdAt: "desc" },
-        take: 1,
-        select: { candidateId: true, status: true },
-      },
       thread: {
         select: {
           runs: {
@@ -91,13 +183,43 @@ export async function listDevTasks(
     },
     orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
   });
+
+  const activeCandidateIds = rows
+    .map((row) => row.activeCandidateId)
+    .filter((id): id is string => Boolean(id));
+  const [activeCandidates, activeChecks] =
+    activeCandidateIds.length > 0
+      ? await Promise.all([
+          deps.prisma.devTaskCandidate.findMany({
+            where: { id: { in: activeCandidateIds }, spaceId: actor.spaceId },
+            select: { id: true, changedFiles: true },
+          }),
+          deps.prisma.devTaskCheck.findMany({
+            where: { candidateId: { in: activeCandidateIds }, spaceId: actor.spaceId },
+            orderBy: { createdAt: "desc" },
+            select: { candidateId: true, status: true },
+          }),
+        ])
+      : [[], []];
+
+  const candidateById = new Map(activeCandidates.map((candidate) => [candidate.id, candidate]));
+  const latestCheckByCandidateId = new Map<string, { candidateId: string; status: string }>();
+  for (const check of activeChecks) {
+    if (!latestCheckByCandidateId.has(check.candidateId)) {
+      latestCheckByCandidateId.set(check.candidateId, check);
+    }
+  }
+
   const summaries: DevTaskSummary[] = [];
   for (const row of rows) {
     if (!input.includeArchived && row.bot.archivedAt) continue;
     if (!(await canViewBot(deps.prisma, actor, row.botId))) continue;
-    const latestCandidate = row.candidates[0];
-    const latestCheck =
-      latestCandidate && row.checks[0]?.candidateId === latestCandidate.id ? row.checks[0] : null;
+    const activeCandidate = row.activeCandidateId
+      ? (candidateById.get(row.activeCandidateId) ?? null)
+      : null;
+    const latestCheck = activeCandidate
+      ? (latestCheckByCandidateId.get(activeCandidate.id) ?? null)
+      : null;
     summaries.push({
       id: row.id,
       spaceId: row.spaceId,
@@ -133,8 +255,8 @@ export async function listDevTasks(
       latestCheckStatus: latestCheck
         ? DevCheckStatusSchema.catch("failed").parse(latestCheck.status)
         : null,
-      changedFileCount: latestCandidate
-        ? parseCandidateFiles(latestCandidate.id, latestCandidate.changedFiles).length
+      changedFileCount: activeCandidate
+        ? parseCandidateFiles(activeCandidate.id, activeCandidate.changedFiles).length
         : 0,
       archivedAt: row.archivedAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
@@ -149,7 +271,16 @@ export async function reconcileTaskWorkspace(
   actor: WorkspaceActor,
   taskId: string,
 ): Promise<DevWorkspaceReconciliation> {
-  const task = await assertAuthorizedDevTask(deps.prisma, actor, taskId, { includeArchived: true });
+  const task = await assertAuthorizedDevTask(deps.prisma, actor, taskId, {
+    includeArchived: true,
+    authorizedRoots: deps.config.authorizedRoots,
+  });
+  const activeLeases = await heldLeases(deps.prisma, [taskWriterLeaseKey(task.id)]);
+  const writerLeaseHeld = activeLeases.has(taskWriterLeaseKey(task.id));
+  if (!writerLeaseHeld) {
+    await reconcileOrphanedRunningChecks(deps.prisma, task.id);
+  }
+
   const activeCandidate = task.activeCandidateId
     ? await deps.prisma.devTaskCandidate.findFirst({
         where: { id: task.activeCandidateId, taskId: task.id },
@@ -173,27 +304,29 @@ export async function reconcileTaskWorkspace(
       driftDetected = true;
     }
   }
-  const interrupted = Boolean(task.activeOperationKey || task.status === "interrupted");
+  const interrupted = Boolean(
+    (!writerLeaseHeld && task.activeOperationKey) || task.status === "interrupted",
+  );
   const interruptionReason =
     task.interruptionReason ??
-    (task.activeOperationKey
+    (!writerLeaseHeld && task.activeOperationKey
       ? `Previous workspace operation (${task.activeOperationKey}) ended before completion. Reconcile before writing again.`
       : driftDetected
         ? "Workspace files changed outside recorded task edits. Capture drift or reset before continuing."
         : null);
   const reconciledAt = new Date();
-  let nextStatus = task.status;
-  if (interrupted) {
-    nextStatus = "interrupted";
-  } else if (driftDetected) {
-    nextStatus = "drifted";
-  } else if (task.status === "drifted") {
-    nextStatus = activeCandidate ? "review" : task.approvedPlanVersion ? "ready" : "planning";
-  }
+  const nextStatus = computeReconciledTaskStatus({
+    currentStatus: task.status,
+    interrupted,
+    driftDetected,
+    hasActiveCandidate: Boolean(activeCandidate),
+    hasApprovedPlan: Boolean(task.approvedPlanVersion),
+  });
   if (
-    nextStatus !== task.status ||
-    interruptionReason !== task.interruptionReason ||
-    !task.lastReconciledAt
+    !writerLeaseHeld &&
+    (nextStatus !== task.status ||
+      interruptionReason !== task.interruptionReason ||
+      !task.lastReconciledAt)
   ) {
     await deps.prisma.devTask.update({
       where: { id: task.id },
@@ -220,7 +353,10 @@ export async function getDevTaskDetail(
   actor: WorkspaceActor,
   taskId: string,
 ): Promise<DevTaskDetail> {
-  const task = await assertAuthorizedDevTask(deps.prisma, actor, taskId, { includeArchived: true });
+  const task = await assertAuthorizedDevTask(deps.prisma, actor, taskId, {
+    includeArchived: true,
+    authorizedRoots: deps.config.authorizedRoots,
+  });
   const reconciliation = await reconcileTaskWorkspace(deps, actor, taskId);
   const [freshTask, plans, grants, candidates, feedback, checks, waitingRuns, effectiveModel] =
     await Promise.all([
@@ -253,10 +389,9 @@ export async function getDevTaskDetail(
       resolveEffectiveModelForTask(deps, task),
     ]);
   const mappedCandidates = candidates.map(mapCandidate);
-  const activeCandidate =
-    mappedCandidates.find((candidate) => candidate.id === freshTask.activeCandidateId) ??
-    mappedCandidates[0] ??
-    null;
+  const activeCandidate = freshTask.activeCandidateId
+    ? (mappedCandidates.find((candidate) => candidate.id === freshTask.activeCandidateId) ?? null)
+    : null;
   const mappedChecks = checks.map(mapCheck);
   const latestActiveCheck = activeCandidate
     ? (mappedChecks.find((check) => check.candidateId === activeCandidate.id) ?? null)
@@ -349,12 +484,14 @@ export async function createDevTask(
   });
   if (!bot) throw new IsolationError();
 
-  const baseRef = input.baseRef?.trim() || project.defaultBaseRef;
-  const baseCommit = await resolveBaseCommit(repo.canonicalPath, baseRef);
+  const explicitBaseRef = input.baseRef?.trim();
+  const baseRef = explicitBaseRef || project.defaultBaseRef;
+  const baseCommit = explicitBaseRef
+    ? await resolveBaseCommit(repo.canonicalPath, explicitBaseRef)
+    : await resolveBaseCommit(repo.canonicalPath, project.defaultBaseCommit);
   const pinnedSkills = await captureBotPinnedSkills(deps.prisma, actor, bot.id);
 
   const created = await deps.prisma.$transaction(async (tx) => {
-    // Dedicated task thread owned via devTaskBotId so direct chat uniqueness stays intact.
     const thread = await tx.thread.create({
       data: {
         spaceId: actor.spaceId,
@@ -404,7 +541,9 @@ export async function updateDevTask(
     taskPreferences?: TaskPreference[];
   },
 ): Promise<DevTaskDetail> {
-  const task = await assertAuthorizedDevTask(deps.prisma, actor, input.taskId);
+  const task = await assertAuthorizedDevTask(deps.prisma, actor, input.taskId, {
+    authorizedRoots: deps.config.authorizedRoots,
+  });
   if (
     (input.modelProvider !== undefined || input.modelId !== undefined) &&
     Boolean(input.modelProvider) !== Boolean(input.modelId)
@@ -432,7 +571,10 @@ export async function archiveDevTask(
   taskId: string,
   archived = true,
 ): Promise<DevTaskSummary> {
-  const task = await assertAuthorizedDevTask(deps.prisma, actor, taskId, { includeArchived: true });
+  const task = await assertAuthorizedDevTask(deps.prisma, actor, taskId, {
+    includeArchived: true,
+    authorizedRoots: deps.config.authorizedRoots,
+  });
   await deps.prisma.$transaction(async (tx) => {
     await tx.devTask.update({
       where: { id: task.id },
@@ -443,14 +585,7 @@ export async function archiveDevTask(
       },
     });
     if (archived) {
-      await tx.devPlanGrant.updateMany({
-        where: { taskId: task.id, status: "granted" },
-        data: {
-          status: "invalidated",
-          invalidatedAt: new Date(),
-          invalidationReason: "Task archived.",
-        },
-      });
+      await invalidatePendingTaskGrants(tx, task.id, "Task archived.");
     }
   });
   await deps.events?.publishSpaceChange?.(actor.spaceId, "projects");
@@ -469,140 +604,183 @@ export async function recoverTaskWorkspace(
     operationKey: string;
   },
 ): Promise<DevTaskDetail> {
-  await withLease(
-    deps.prisma,
-    taskWriterLeaseKey(input.taskId),
-    { ttlMs: TASK_WRITER_LEASE_TTL_MS },
-    async () => {
-      const task = await assertAuthorizedDevTask(deps.prisma, actor, input.taskId);
-      const repo = await resolveAuthorizedRepository(
-        deps.config.authorizedRoots,
-        task.project.repositoryKey,
+  await withTaskWriterLease(deps, input.taskId, async (lease) => {
+    const task = await assertAuthorizedDevTask(deps.prisma, actor, input.taskId, {
+      authorizedRoots: deps.config.authorizedRoots,
+    });
+    const repo = await resolveAuthorizedRepository(
+      deps.config.authorizedRoots,
+      task.project.repositoryKey,
+    );
+    const receipts = readRecoveryReceipts(deps.config.stateDir, task.spaceId, task.id);
+    const existingReceipt = receipts[input.operationKey];
+    if (existingReceipt && existingReceipt.action !== input.action) {
+      throw new ClientError(
+        "CONFLICT",
+        "Recovery operationKey was already used for a different recovery action.",
       );
-      if (input.action === "capture_drift") {
-        if (!task.workspacePath || !existsSync(path.join(task.workspacePath, ".git"))) {
-          throw new ClientError("CONFLICT", "No materialized workspace exists to capture.");
-        }
-        const replay = await deps.prisma.devTaskCandidate.findUnique({
-          where: { taskId_operationKey: { taskId: task.id, operationKey: input.operationKey } },
-        });
-        if (!replay) {
-          const snapshot = await captureWorkspaceSnapshot({
-            worktreePath: task.workspacePath,
-            baseCommit: task.baseCommit,
-          });
-          await deps.prisma.$transaction(async (tx) => {
-            await tx.$queryRaw`SELECT id FROM dev_tasks WHERE id = ${task.id} FOR UPDATE`;
-            const last = await tx.devTaskCandidate.findFirst({
-              where: { taskId: task.id },
-              orderBy: { sequence: "desc" },
-              select: { sequence: true },
-            });
-            const created = await tx.devTaskCandidate.create({
-              data: {
-                spaceId: task.spaceId,
-                taskId: task.id,
-                ownerUserId: task.ownerUserId,
-                sequence: (last?.sequence ?? 0) + 1,
-                workspaceGeneration: task.workspaceGeneration,
-                planVersion: task.activePlanVersion,
-                baseCommit: task.baseCommit,
-                treeDigest: snapshot.treeDigest,
-                patchText: snapshot.patchText,
-                changedFiles: snapshot.changedFiles,
-                summary: "Captured drifted workspace changes",
-                operationKey: input.operationKey,
-              },
-            });
-            await tx.devTask.update({
-              where: { id: task.id },
-              data: {
-                activeCandidateId: created.id,
-                activeOperationKey: null,
-                interruptionReason: null,
-                status: "review",
-                lastReconciledAt: new Date(),
-                version: { increment: 1 },
-              },
-            });
-          });
-        }
-      } else if (input.action === "reset_to_base") {
-        const oldPath = task.workspacePath;
-        const nextGeneration = task.workspaceGeneration + 1;
-        const nextPath = await ensureTaskWorktree({
-          stateDir: deps.config.stateDir,
-          spaceId: task.spaceId,
-          taskId: task.id,
-          generation: nextGeneration,
-          repoPath: repo.canonicalPath,
+    }
+
+    if (input.action === "capture_drift") {
+      if (!task.workspacePath || !existsSync(path.join(task.workspacePath, ".git"))) {
+        throw new ClientError("CONFLICT", "No materialized workspace exists to capture.");
+      }
+      const replay = await deps.prisma.devTaskCandidate.findUnique({
+        where: { taskId_operationKey: { taskId: task.id, operationKey: input.operationKey } },
+      });
+      if (!replay) {
+        const snapshot = await captureWorkspaceSnapshot({
+          worktreePath: task.workspacePath,
           baseCommit: task.baseCommit,
         });
         await deps.prisma.$transaction(async (tx) => {
-          await tx.devPlanGrant.updateMany({
-            where: { taskId: task.id, status: "granted" },
+          await assertLeaseHeld(tx, lease);
+          await tx.$queryRaw`SELECT id FROM dev_tasks WHERE id = ${task.id} FOR UPDATE`;
+          await reconcileOrphanedRunningChecks(tx, task.id);
+          const last = await tx.devTaskCandidate.findFirst({
+            where: { taskId: task.id },
+            orderBy: { sequence: "desc" },
+            select: { sequence: true },
+          });
+          const created = await tx.devTaskCandidate.create({
             data: {
-              status: "invalidated",
-              invalidatedAt: new Date(),
-              invalidationReason: `Workspace reset to generation ${nextGeneration}.`,
+              spaceId: task.spaceId,
+              taskId: task.id,
+              ownerUserId: task.ownerUserId,
+              sequence: (last?.sequence ?? 0) + 1,
+              workspaceGeneration: task.workspaceGeneration,
+              planVersion: task.activePlanVersion,
+              baseCommit: task.baseCommit,
+              treeDigest: snapshot.treeDigest,
+              patchText: snapshot.patchText,
+              changedFiles: snapshot.changedFiles,
+              summary: "Captured drifted workspace changes",
+              operationKey: input.operationKey,
             },
           });
           await tx.devTask.update({
             where: { id: task.id },
             data: {
-              workspacePath: nextPath,
-              workspaceGeneration: nextGeneration,
-              approvedPlanVersion: null,
-              approvedWorkspaceGeneration: null,
-              activeCandidateId: null,
+              activeCandidateId: created.id,
               activeOperationKey: null,
               interruptionReason: null,
-              status: "planning",
+              status: "review",
               lastReconciledAt: new Date(),
               version: { increment: 1 },
             },
           });
         });
-        if (oldPath && oldPath !== nextPath) {
-          await removeTaskWorktree(repo.canonicalPath, oldPath);
-        }
-      } else if (input.action === "clear_interruption") {
-        // Only clears interruption if workspace matches expected candidate digest; preserves drift!
-        const activeCandidate = task.activeCandidateId
-          ? await deps.prisma.devTaskCandidate.findFirst({
-              where: { id: task.activeCandidateId, taskId: task.id },
-            })
-          : null;
-        const expectedDigest = activeCandidate?.treeDigest ?? cleanBaseTreeDigest(task.baseCommit);
-        let drifted = false;
-        if (task.workspacePath && existsSync(path.join(task.workspacePath, ".git"))) {
-          const snap = await captureWorkspaceSnapshot({
-            worktreePath: task.workspacePath,
-            baseCommit: task.baseCommit,
-          });
-          drifted = snap.treeDigest !== expectedDigest;
-        }
-        await deps.prisma.devTask.update({
+        writeRecoveryReceipt(deps.config.stateDir, task.spaceId, task.id, {
+          operationKey: input.operationKey,
+          action: "capture_drift",
+          fromGeneration: task.workspaceGeneration,
+          toGeneration: task.workspaceGeneration,
+          completedAt: new Date().toISOString(),
+        });
+      }
+    } else if (input.action === "reset_to_base") {
+      const existingCandidateWithKey = await deps.prisma.devTaskCandidate.findUnique({
+        where: { taskId_operationKey: { taskId: task.id, operationKey: input.operationKey } },
+        select: { id: true },
+      });
+      if (existingCandidateWithKey) {
+        throw new ClientError(
+          "CONFLICT",
+          "Recovery operationKey was already used for a workspace candidate operation.",
+        );
+      }
+      if (existingReceipt && task.workspaceGeneration >= existingReceipt.toGeneration) {
+        return;
+      }
+      const nextGeneration = existingReceipt?.toGeneration ?? task.workspaceGeneration + 1;
+      const nextPath = await ensureTaskWorktree({
+        stateDir: deps.config.stateDir,
+        spaceId: task.spaceId,
+        taskId: task.id,
+        generation: nextGeneration,
+        repoPath: repo.canonicalPath,
+        baseCommit: task.baseCommit,
+      });
+      // Record the target generation before committing so a retry after crash cannot reset newer work.
+      writeRecoveryReceipt(deps.config.stateDir, task.spaceId, task.id, {
+        operationKey: input.operationKey,
+        action: "reset_to_base",
+        fromGeneration: task.workspaceGeneration,
+        toGeneration: nextGeneration,
+        completedAt: new Date().toISOString(),
+      });
+      await deps.prisma.$transaction(async (tx) => {
+        await assertLeaseHeld(tx, lease);
+        await tx.$queryRaw`SELECT id FROM dev_tasks WHERE id = ${task.id} FOR UPDATE`;
+        await invalidatePendingTaskGrants(
+          tx,
+          task.id,
+          `Workspace reset to generation ${nextGeneration}.`,
+        );
+        await reconcileOrphanedRunningChecks(tx, task.id);
+        await tx.devTask.update({
+          where: { id: task.id },
+          data: {
+            workspacePath: nextPath,
+            workspaceGeneration: nextGeneration,
+            approvedPlanVersion: null,
+            approvedWorkspaceGeneration: null,
+            activeCandidateId: null,
+            activeOperationKey: null,
+            interruptionReason: null,
+            status: "planning",
+            lastReconciledAt: new Date(),
+            version: { increment: 1 },
+          },
+        });
+      });
+    } else if (input.action === "clear_interruption") {
+      if (existingReceipt) return;
+      const activeCandidate = task.activeCandidateId
+        ? await deps.prisma.devTaskCandidate.findFirst({
+            where: { id: task.activeCandidateId, taskId: task.id },
+          })
+        : null;
+      const expectedDigest = activeCandidate?.treeDigest ?? cleanBaseTreeDigest(task.baseCommit);
+      let drifted = false;
+      if (task.workspacePath && existsSync(path.join(task.workspacePath, ".git"))) {
+        const snap = await captureWorkspaceSnapshot({
+          worktreePath: task.workspacePath,
+          baseCommit: task.baseCommit,
+        });
+        drifted = snap.treeDigest !== expectedDigest;
+      }
+      const nextStatus = computeStatusAfterClearingInterruption({
+        driftDetected: drifted,
+        hasActiveCandidate: Boolean(activeCandidate),
+        hasApprovedPlan: Boolean(task.approvedPlanVersion),
+      });
+      await deps.prisma.$transaction(async (tx) => {
+        await assertLeaseHeld(tx, lease);
+        await tx.$queryRaw`SELECT id FROM dev_tasks WHERE id = ${task.id} FOR UPDATE`;
+        await reconcileOrphanedRunningChecks(tx, task.id);
+        await tx.devTask.update({
           where: { id: task.id },
           data: {
             activeOperationKey: null,
             interruptionReason: drifted
               ? "Workspace files still differ from the last saved candidate. Capture drift or reset."
               : null,
-            status: drifted
-              ? "drifted"
-              : activeCandidate
-                ? "review"
-                : task.approvedPlanVersion
-                  ? "ready"
-                  : "planning",
+            status: nextStatus,
             lastReconciledAt: new Date(),
             version: { increment: 1 },
           },
         });
-      }
-    },
-  );
+      });
+      writeRecoveryReceipt(deps.config.stateDir, task.spaceId, task.id, {
+        operationKey: input.operationKey,
+        action: "clear_interruption",
+        fromGeneration: task.workspaceGeneration,
+        toGeneration: task.workspaceGeneration,
+        completedAt: new Date().toISOString(),
+      });
+    }
+  });
   await deps.events?.publishSpaceChange?.(actor.spaceId, "projects");
   return getDevTaskDetail(deps, actor, input.taskId);
 }

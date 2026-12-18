@@ -30,15 +30,26 @@ import {
   TaskPreferenceSchema,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { canViewBot, IsolationError, readJsonColumn } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import {
+  canViewBot,
+  IsolationError,
+  LeaseHeldError,
+  LeaseLostError,
+  readJsonColumn,
+  withLease,
+} from "@rakazo/db";
 import * as z from "zod";
+import { resolveAuthorizedRepository } from "./workspace-security.js";
 
 export type WorkspaceActor = Pick<Actor, "spaceId" | "userId">;
 
 export interface DevWorkspaceConfig {
   authorizedRoots: readonly string[];
   stateDir: string;
+  checkRunnerImage?: string;
+  checkTimeoutMs?: number;
+  leaseTtlMs?: number;
 }
 
 export interface DevWorkspaceDeps {
@@ -56,7 +67,7 @@ const PinnedSkillsSchema = z.array(PinnedTaskSkillSchema);
 const PlanStepsSchema = z.array(DevPlanStepSchema);
 const CandidateFilesSchema = z.array(DevCandidateFileSchema);
 
-export const TASK_WRITER_LEASE_TTL_MS = 30_000;
+const TASK_WRITER_LEASE_TTL_MS = 30_000;
 
 export function taskWriterLeaseKey(taskId: string): string {
   return `dev-task-writer:${taskId}`;
@@ -64,6 +75,35 @@ export function taskWriterLeaseKey(taskId: string): string {
 
 export function workspaceStateDir(dataDir: string, override?: string): string {
   return path.resolve(override?.trim() || path.join(dataDir, "dev-workspaces"));
+}
+
+export async function withTaskWriterLease<T>(
+  deps: DevWorkspaceDeps,
+  taskId: string,
+  work: (lease: HeldLease) => Promise<T>,
+): Promise<T> {
+  try {
+    return await withLease(
+      deps.prisma,
+      taskWriterLeaseKey(taskId),
+      { ttlMs: deps.config.leaseTtlMs ?? TASK_WRITER_LEASE_TTL_MS },
+      work,
+    );
+  } catch (error) {
+    if (error instanceof LeaseHeldError) {
+      throw new ClientError(
+        "CONFLICT",
+        "Another workspace operation is already in progress for this task. Retry once it finishes.",
+      );
+    }
+    if (error instanceof LeaseLostError) {
+      throw new ClientError(
+        "CONFLICT",
+        "Workspace writer lease expired before the operation completed. Reconcile before retrying.",
+      );
+    }
+    throw error;
+  }
 }
 
 export function parseProjectCheckCommands(
@@ -328,6 +368,21 @@ export function mapCheck(row: {
   };
 }
 
+export async function invalidatePendingTaskGrants(
+  prisma: Pick<PrismaClient | Prisma.TransactionClient, "devPlanGrant">,
+  taskId: string,
+  reason: string,
+): Promise<void> {
+  await prisma.devPlanGrant.updateMany({
+    where: { taskId, status: "granted" },
+    data: {
+      status: "invalidated",
+      invalidatedAt: new Date(),
+      invalidationReason: reason,
+    },
+  });
+}
+
 export async function assertSpaceWorkspaceAccess(
   prisma: PrismaClient,
   actor: WorkspaceActor,
@@ -352,7 +407,7 @@ export async function assertAuthorizedDevTask(
   prisma: PrismaClient,
   actor: WorkspaceActor,
   taskId: string,
-  options: { includeArchived?: boolean } = {},
+  options: { includeArchived?: boolean; authorizedRoots?: readonly string[] } = {},
 ) {
   await assertSpaceWorkspaceAccess(prisma, actor);
   const task = await prisma.devTask.findFirst({
@@ -380,15 +435,7 @@ export async function assertAuthorizedDevTask(
   if (!task) throw new IsolationError();
   const botAccessible = await canViewBot(prisma, actor, task.botId);
   if (!botAccessible || task.bot.archivedAt) {
-    // Revoked bot access invalidates pending grants for safety.
-    await prisma.devPlanGrant.updateMany({
-      where: { taskId: task.id, status: "granted" },
-      data: {
-        status: "invalidated",
-        invalidatedAt: new Date(),
-        invalidationReason: "Bot access revoked or bot archived.",
-      },
-    });
+    await invalidatePendingTaskGrants(prisma, task.id, "Bot access revoked or bot archived.");
     throw new IsolationError();
   }
   if (task.executorKind !== "native") {
@@ -396,6 +443,27 @@ export async function assertAuthorizedDevTask(
       "CONFLICT",
       `Task executor "${task.executorKind}" is not supported on the native execution path.`,
     );
+  }
+  if (options.authorizedRoots !== undefined) {
+    try {
+      const authorizedRepo = await resolveAuthorizedRepository(
+        options.authorizedRoots,
+        task.project.repositoryKey,
+      );
+      if (authorizedRepo.canonicalPath !== task.project.repositoryPath) {
+        throw new ClientError(
+          "FORBIDDEN",
+          `Repository "${task.project.repositoryKey}" no longer resolves to its authorized path.`,
+        );
+      }
+    } catch (error) {
+      await invalidatePendingTaskGrants(
+        prisma,
+        task.id,
+        "Repository root is no longer configured as authorized.",
+      );
+      throw error;
+    }
   }
   return task;
 }

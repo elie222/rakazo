@@ -8,9 +8,10 @@ import type {
 import { IsolationError, isUniqueViolation } from "@rakazo/db";
 import { resolveBaseCommit } from "./workspace-git.js";
 import {
+  detectAuthorizedChecksAtCommit,
   listAuthorizedRepositories,
+  resolveAuthorizedProjectChecks,
   resolveAuthorizedRepository,
-  validateProjectCheckCommand,
 } from "./workspace-security.js";
 import type { DevWorkspaceDeps, WorkspaceActor } from "./workspace-service-shared.js";
 import {
@@ -108,9 +109,9 @@ export async function createDevProject(
   const repo = await resolveAuthorizedRepository(deps.config.authorizedRoots, input.repositoryKey);
   const baseRef = input.defaultBaseRef?.trim() || repo.defaultBaseRef;
   const baseCommit = await resolveBaseCommit(repo.canonicalPath, baseRef);
-  const checkCommands = (input.checkCommands ?? repo.detectedChecks).map(
-    validateProjectCheckCommand,
-  );
+  const authorizedChecks = await detectAuthorizedChecksAtCommit(repo.canonicalPath, baseCommit);
+  const checkCommands = resolveAuthorizedProjectChecks(authorizedChecks, input.checkCommands);
+
   let created: Awaited<ReturnType<typeof deps.prisma.devProject.create>>;
   try {
     created = await deps.prisma.devProject.create({
@@ -127,29 +128,23 @@ export async function createDevProject(
       },
     });
   } catch (error) {
-    if (isUniqueViolation(error)) {
-      const existing = await deps.prisma.devProject.findUnique({
-        where: {
-          spaceId_repositoryKey: { spaceId: actor.spaceId, repositoryKey: repo.repositoryKey },
+    if (!isUniqueViolation(error)) throw error;
+    const existing = await deps.prisma.devProject.findUnique({
+      where: {
+        spaceId_repositoryKey: { spaceId: actor.spaceId, repositoryKey: repo.repositoryKey },
+      },
+    });
+    if (!existing) throw error;
+    if (existing.archivedAt !== null) {
+      created = await deps.prisma.devProject.update({
+        where: { id: existing.id },
+        data: {
+          repositoryPath: repo.canonicalPath,
+          archivedAt: null,
         },
       });
-      if (existing) {
-        created = await deps.prisma.devProject.update({
-          where: { id: existing.id },
-          data: {
-            name: input.name.trim(),
-            repositoryPath: repo.canonicalPath,
-            defaultBaseRef: baseRef,
-            defaultBaseCommit: baseCommit,
-            checkCommands,
-            archivedAt: null,
-          },
-        });
-      } else {
-        throw error;
-      }
     } else {
-      throw error;
+      created = existing;
     }
   }
   await deps.events?.publishSpaceChange?.(actor.spaceId, "projects");
@@ -175,20 +170,25 @@ export async function updateDevProject(
     deps.config.authorizedRoots,
     existing.repositoryKey,
   );
-  const nextBaseRef = input.defaultBaseRef?.trim() || existing.defaultBaseRef;
-  const nextBaseCommit = input.defaultBaseRef
+  const requestedBaseRef = input.defaultBaseRef?.trim();
+  const baseRefChanged = Boolean(requestedBaseRef && requestedBaseRef !== existing.defaultBaseRef);
+  const nextBaseRef = baseRefChanged ? requestedBaseRef! : existing.defaultBaseRef;
+  const nextBaseCommit = baseRefChanged
     ? await resolveBaseCommit(repo.canonicalPath, nextBaseRef)
     : existing.defaultBaseCommit;
-  const nextChecks = input.checkCommands
-    ? input.checkCommands.map(validateProjectCheckCommand)
-    : undefined;
+  let nextChecks: ProjectCheckCommand[] | undefined;
+  if (input.checkCommands) {
+    const authorizedChecks = await detectAuthorizedChecksAtCommit(
+      repo.canonicalPath,
+      nextBaseCommit,
+    );
+    nextChecks = resolveAuthorizedProjectChecks(authorizedChecks, input.checkCommands);
+  }
   const updated = await deps.prisma.devProject.update({
     where: { id: existing.id },
     data: {
       ...(input.name ? { name: input.name.trim() } : {}),
-      ...(input.defaultBaseRef
-        ? { defaultBaseRef: nextBaseRef, defaultBaseCommit: nextBaseCommit }
-        : {}),
+      ...(baseRefChanged ? { defaultBaseRef: nextBaseRef, defaultBaseCommit: nextBaseCommit } : {}),
       ...(nextChecks ? { checkCommands: nextChecks } : {}),
     },
   });
@@ -206,8 +206,11 @@ export async function promoteProjectPreference(
     where: { id: input.projectId, spaceId: actor.spaceId, archivedAt: null },
   });
   if (!existing) throw new IsolationError();
+  await resolveAuthorizedRepository(deps.config.authorizedRoots, existing.repositoryKey);
   if (input.sourceTaskId) {
-    const task = await assertAuthorizedDevTask(deps.prisma, actor, input.sourceTaskId);
+    const task = await assertAuthorizedDevTask(deps.prisma, actor, input.sourceTaskId, {
+      authorizedRoots: deps.config.authorizedRoots,
+    });
     if (task.projectId !== existing.id) throw new IsolationError();
   }
   const current = parseProjectPreferences(existing.id, existing.preferences);

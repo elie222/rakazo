@@ -1,11 +1,21 @@
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import type { Stats } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { AuthorizedRepository, ProjectCheckCommand } from "@rakazo/contracts";
 import { ClientError, redactSecrets } from "@rakazo/core";
 
 const execFileAsync = promisify(execFile);
+
+export const BUILTIN_PATCH_WHITESPACE_CHECK_NAME = "patch-whitespace";
+
+export const BUILTIN_PATCH_WHITESPACE_CHECK: ProjectCheckCommand = {
+  name: BUILTIN_PATCH_WHITESPACE_CHECK_NAME,
+  command: "builtin",
+  args: [BUILTIN_PATCH_WHITESPACE_CHECK_NAME],
+};
 
 const ALLOWED_CHECK_BINARIES: ReadonlySet<string> = new Set([
   "pnpm",
@@ -77,6 +87,61 @@ const CREDENTIAL_TEXT_PATTERNS: readonly RegExp[] = [
   /\b(Bearer\s+[A-Za-z0-9._-]{24,})\b/,
 ];
 
+const SAFE_GIT_CONFIG_ARGS: readonly string[] = [
+  "-c",
+  "core.hooksPath=/dev/null",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.pager=cat",
+  "-c",
+  "core.quotePath=false",
+  "-c",
+  "diff.noprefix=false",
+  "-c",
+  "diff.mnemonicPrefix=false",
+  "-c",
+  "diff.external=",
+  "-c",
+  "status.submoduleSummary=false",
+  "-c",
+  "submodule.recurse=false",
+  "-c",
+  "protocol.ext.allow=never",
+];
+
+const SHELL_METACHAR_PATTERN = /[;&|$`()><\r\n"'\\*?[\]{}~]/;
+
+export function safeGitEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+    HOME: os.tmpdir(),
+    XDG_CONFIG_HOME: "/dev/null",
+    LANG: "C.UTF-8",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_PAGER: "cat",
+    GIT_ASKPASS: "true",
+    GIT_LFS_SKIP_SMUDGE: "1",
+    ...(extra ?? {}),
+  };
+}
+
+export function safeGitArgs(
+  repoOrWorktreePath: string,
+  args: readonly string[],
+  options: { literalPathspecs?: boolean } = {},
+): string[] {
+  return [
+    ...(options.literalPathspecs ? ["--literal-pathspecs"] : []),
+    ...SAFE_GIT_CONFIG_ARGS,
+    "-C",
+    repoOrWorktreePath,
+    ...args,
+  ];
+}
+
 export function parseWorkspaceRootsFromEnv(rawValue: string | undefined): string[] {
   if (!rawValue?.trim()) return [];
   const entries = rawValue
@@ -103,7 +168,6 @@ export function isSensitiveRelativePath(relativePath: string): boolean {
   const baseName = segments.at(-1) ?? "";
   if (SECRET_FILE_BASENAMES.has(baseName)) return true;
   if (SECRET_FILE_PATTERNS.some((pattern) => pattern.test(baseName))) {
-    // Allow example env templates such as .env.example or .env.sample.
     if (/^\.env\.(example|sample|template)$/i.test(baseName)) return false;
     return true;
   }
@@ -137,6 +201,15 @@ export function normalizeRepoRelativePath(rawPath: string): string {
   return normalized;
 }
 
+function lstatIfPresent(targetPath: string): Stats | null {
+  try {
+    return lstatSync(targetPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 export function resolveContainedPath(
   workspaceRoot: string,
   relativePath: string,
@@ -148,36 +221,41 @@ export function resolveContainedPath(
   if (candidatePath !== canonicalRoot && !candidatePath.startsWith(`${canonicalRoot}${path.sep}`)) {
     throw new ClientError("FORBIDDEN", "Path escapes the task workspace boundary.");
   }
-  // Walk up to the nearest existing ancestor and verify its realpath stays inside canonicalRoot.
-  let probe = candidatePath;
-  while (!existsSync(probe)) {
-    const parent = path.dirname(probe);
-    if (parent === probe) break;
-    probe = parent;
-  }
-  if (existsSync(probe)) {
-    const canonicalProbe = realpathSync(probe);
-    if (
-      canonicalProbe !== canonicalRoot &&
-      !canonicalProbe.startsWith(`${canonicalRoot}${path.sep}`)
-    ) {
-      throw new ClientError("FORBIDDEN", "Symlink escapes the task workspace boundary.");
+
+  const segments = normalizedPath.split("/");
+  let currentPath = canonicalRoot;
+  for (let index = 0; index < segments.length; index += 1) {
+    currentPath = path.join(currentPath, segments[index]!);
+    const entryStat = lstatIfPresent(currentPath);
+    if (!entryStat) {
+      if (options.requireExists) {
+        throw new ClientError("NOT_FOUND", `File "${normalizedPath}" does not exist in workspace.`);
+      }
+      break;
     }
-  }
-  if (existsSync(candidatePath)) {
-    const stat = lstatSync(candidatePath);
-    if (stat.isSymbolicLink()) {
-      const targetReal = realpathSync(candidatePath);
-      if (targetReal !== canonicalRoot && !targetReal.startsWith(`${canonicalRoot}${path.sep}`)) {
-        throw new ClientError("FORBIDDEN", "Symlink escapes the task workspace boundary.");
+    if (entryStat.isSymbolicLink()) {
+      throw new ClientError(
+        "FORBIDDEN",
+        `Symlink traversal is not allowed in task workspaces ("${normalizedPath}").`,
+      );
+    }
+    const isLastSegment = index === segments.length - 1;
+    if (!isLastSegment && !entryStat.isDirectory()) {
+      throw new ClientError(
+        "BAD_REQUEST",
+        `Parent path component in "${normalizedPath}" is not a directory.`,
+      );
+    }
+    if (isLastSegment) {
+      if (!options.allowDirectory && entryStat.isDirectory()) {
+        throw new ClientError("BAD_REQUEST", `Path "${normalizedPath}" is a directory.`);
+      }
+      if (!entryStat.isDirectory() && !entryStat.isFile()) {
+        throw new ClientError("FORBIDDEN", `Path "${normalizedPath}" is not a regular file.`);
       }
     }
-    if (!options.allowDirectory && stat.isDirectory()) {
-      throw new ClientError("BAD_REQUEST", `Path "${normalizedPath}" is a directory.`);
-    }
-  } else if (options.requireExists) {
-    throw new ClientError("NOT_FOUND", `File "${normalizedPath}" does not exist in workspace.`);
   }
+
   return { normalizedPath, absolutePath: candidatePath };
 }
 
@@ -251,7 +329,20 @@ export function redactWorkspaceText(text: string, extraSecrets: readonly string[
   return redacted;
 }
 
+export function isBuiltinPatchWhitespaceCheck(check: ProjectCheckCommand): boolean {
+  return (
+    check.name.trim() === BUILTIN_PATCH_WHITESPACE_CHECK_NAME &&
+    check.command.trim() === "builtin" &&
+    check.args.length === 1 &&
+    check.args[0] === BUILTIN_PATCH_WHITESPACE_CHECK_NAME &&
+    !check.cwd
+  );
+}
+
 export function validateProjectCheckCommand(check: ProjectCheckCommand): ProjectCheckCommand {
+  if (isBuiltinPatchWhitespaceCheck(check)) {
+    return { ...BUILTIN_PATCH_WHITESPACE_CHECK };
+  }
   const name = check.name.trim();
   const command = check.command.trim();
   if (!name) throw new ClientError("BAD_REQUEST", "Check name is required.");
@@ -292,15 +383,48 @@ export function validateProjectCheckCommand(check: ProjectCheckCommand): Project
       );
     }
   }
-  if (check.cwd) {
-    normalizeRepoRelativePath(check.cwd);
-  }
+  const normalizedCwd = check.cwd ? normalizeRepoRelativePath(check.cwd) : undefined;
   return {
     name,
     command,
     args,
-    ...(check.cwd ? { cwd: normalizeRepoRelativePath(check.cwd) } : {}),
+    ...(normalizedCwd ? { cwd: normalizedCwd } : {}),
   };
+}
+
+function checkCommandsEqual(left: ProjectCheckCommand, right: ProjectCheckCommand): boolean {
+  if (left.name !== right.name) return false;
+  if (left.command !== right.command) return false;
+  if ((left.cwd ?? "") !== (right.cwd ?? "")) return false;
+  if (left.args.length !== right.args.length) return false;
+  return left.args.every((arg, index) => arg === right.args[index]);
+}
+
+export function resolveAuthorizedProjectChecks(
+  authorizedChecks: readonly ProjectCheckCommand[],
+  requestedChecks?: readonly ProjectCheckCommand[],
+): ProjectCheckCommand[] {
+  if (!requestedChecks) {
+    return authorizedChecks.map((check) => ({ ...check, args: [...check.args] }));
+  }
+  const seenNames = new Set<string>();
+  const resolved: ProjectCheckCommand[] = [];
+  for (const rawCheck of requestedChecks) {
+    const validated = validateProjectCheckCommand(rawCheck);
+    if (seenNames.has(validated.name)) {
+      throw new ClientError("BAD_REQUEST", `Duplicate check name "${validated.name}".`);
+    }
+    const allowedMatch = authorizedChecks.find((allowed) => checkCommandsEqual(allowed, validated));
+    if (!allowedMatch) {
+      throw new ClientError(
+        "FORBIDDEN",
+        `Custom check definition "${validated.name}" is not permitted. Only server-detected repository checks and the built-in "${BUILTIN_PATCH_WHITESPACE_CHECK_NAME}" check are allowed.`,
+      );
+    }
+    seenNames.add(validated.name);
+    resolved.push({ ...allowedMatch, args: [...allowedMatch.args] });
+  }
+  return resolved;
 }
 
 export function assertSafeGitRef(ref: string): string {
@@ -318,33 +442,93 @@ export function assertSafeGitRef(ref: string): string {
 }
 
 function isGitRepositoryDir(dirPath: string): boolean {
-  return existsSync(path.join(dirPath, ".git"));
+  return lstatIfPresent(path.join(dirPath, ".git")) !== null;
 }
 
-function detectSafePackageChecks(repoPath: string): ProjectCheckCommand[] {
-  const pkgPath = path.join(repoPath, "package.json");
-  if (!existsSync(pkgPath)) return [];
-  try {
-    const parsed = JSON.parse(readFileSync(pkgPath, "utf8")) as {
-      scripts?: Record<string, unknown>;
-    };
-    const scripts = parsed.scripts ?? {};
-    const preferred = ["test", "check", "typecheck", "lint", "checks"];
-    const detected: ProjectCheckCommand[] = [];
-    const runner = existsSync(path.join(repoPath, "pnpm-lock.yaml")) ? "pnpm" : "npm";
-    for (const scriptName of preferred) {
-      if (typeof scripts[scriptName] === "string" && scripts[scriptName].trim().length > 0) {
-        detected.push({
-          name: scriptName,
-          command: runner,
-          args: runner === "pnpm" ? ["run", scriptName] : ["run", scriptName],
-        });
-      }
+function parseDirectNodeTestScript(
+  scriptName: string,
+  scriptBody: string,
+): ProjectCheckCommand | null {
+  if (SHELL_METACHAR_PATTERN.test(scriptBody)) return null;
+  const tokens = scriptBody.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length < 3 || tokens[0] !== "node" || tokens[1] !== "--test") return null;
+  const testTargets: string[] = [];
+  for (const token of tokens.slice(2)) {
+    if (token.startsWith("-")) return null;
+    try {
+      testTargets.push(normalizeRepoRelativePath(token));
+    } catch {
+      return null;
     }
-    return detected;
-  } catch {
-    return [];
   }
+  return {
+    name: scriptName,
+    command: "node",
+    args: ["--test", ...testTargets],
+  };
+}
+
+async function readRegularBlobAtCommit(
+  repoPath: string,
+  commit: string,
+  fileName: string,
+): Promise<string | null> {
+  try {
+    const { stdout: treeOutput } = await execFileAsync(
+      "git",
+      safeGitArgs(repoPath, ["ls-tree", "-z", commit, "--", fileName], { literalPathspecs: true }),
+      { env: safeGitEnv(), timeout: 5_000, maxBuffer: 1024 * 1024 },
+    );
+    const entry = treeOutput.split("\0").find(Boolean);
+    if (!entry) return null;
+    const mode = entry.split(" ")[0];
+    if (mode !== "100644" && mode !== "100755") return null;
+    const { stdout } = await execFileAsync(
+      "git",
+      safeGitArgs(repoPath, ["show", `${commit}:${fileName}`]),
+      { env: safeGitEnv(), timeout: 5_000, maxBuffer: 1024 * 1024 },
+    );
+    return stdout;
+  } catch {
+    return null;
+  }
+}
+
+export async function detectAuthorizedChecksAtCommit(
+  repoPath: string,
+  commit: string,
+): Promise<ProjectCheckCommand[]> {
+  const detected: ProjectCheckCommand[] = [{ ...BUILTIN_PATCH_WHITESPACE_CHECK }];
+  const packageJsonText = await readRegularBlobAtCommit(repoPath, commit, "package.json");
+  if (!packageJsonText) return detected;
+
+  let scripts: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(packageJsonText) as { scripts?: Record<string, unknown> };
+    scripts = parsed.scripts ?? {};
+  } catch {
+    return detected;
+  }
+
+  const hasPnpmLock = (await readRegularBlobAtCommit(repoPath, commit, "pnpm-lock.yaml")) !== null;
+  const packageRunner = hasPnpmLock ? "pnpm" : "npm";
+  const preferredScripts = ["test", "check", "typecheck", "lint", "checks"];
+
+  for (const scriptName of preferredScripts) {
+    const scriptBody = scripts[scriptName];
+    if (typeof scriptBody !== "string" || scriptBody.trim().length === 0) continue;
+    const directNodeTest = parseDirectNodeTestScript(scriptName, scriptBody);
+    if (directNodeTest) {
+      detected.push(directNodeTest);
+    } else {
+      detected.push({
+        name: scriptName,
+        command: packageRunner,
+        args: ["run", scriptName],
+      });
+    }
+  }
+  return detected;
 }
 
 async function inspectGitRepository(
@@ -352,18 +536,11 @@ async function inspectGitRepository(
   repoPath: string,
 ): Promise<AuthorizedRepository | null> {
   try {
-    const env = {
-      PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
-      GIT_TERMINAL_PROMPT: "0",
-      GIT_CONFIG_NOSYSTEM: "1",
-    };
+    const env = safeGitEnv();
     const { stdout: headCommitRaw } = await execFileAsync(
       "git",
-      ["-C", repoPath, "rev-parse", "HEAD"],
-      {
-        env,
-        timeout: 5_000,
-      },
+      safeGitArgs(repoPath, ["rev-parse", "HEAD"]),
+      { env, timeout: 5_000 },
     );
     const headCommit = headCommitRaw.trim();
     if (!/^[0-9a-f]{40}$/i.test(headCommit)) return null;
@@ -371,19 +548,20 @@ async function inspectGitRepository(
     try {
       const { stdout: branchRaw } = await execFileAsync(
         "git",
-        ["-C", repoPath, "symbolic-ref", "--short", "HEAD"],
+        safeGitArgs(repoPath, ["symbolic-ref", "--short", "HEAD"]),
         { env, timeout: 5_000 },
       );
       if (branchRaw.trim()) defaultBaseRef = branchRaw.trim();
     } catch {
       defaultBaseRef = "HEAD";
     }
+    const detectedChecks = await detectAuthorizedChecksAtCommit(repoPath, headCommit);
     return {
       repositoryKey,
       displayName: path.basename(repoPath),
       defaultBaseRef,
       defaultBaseCommit: headCommit,
-      detectedChecks: detectSafePackageChecks(repoPath),
+      detectedChecks,
     };
   } catch {
     return null;
@@ -431,15 +609,15 @@ export async function listAuthorizedRepositories(
     for (const entry of entries) {
       if (entry.startsWith(".")) continue;
       const childPath = path.join(canonicalRoot, entry);
-      try {
-        const canonicalChild = realpathSync(childPath);
-        if (!canonicalChild.startsWith(`${canonicalRoot}${path.sep}`)) continue;
-        if (!isGitRepositoryDir(canonicalChild) || seenPaths.has(canonicalChild)) continue;
-        seenPaths.add(canonicalChild);
-        const key = makeUniqueKey(`${path.basename(canonicalRoot)}/${entry}`);
-        const inspected = await inspectGitRepository(key, canonicalChild);
-        if (inspected) results.push({ ...inspected, canonicalPath: canonicalChild });
-      } catch {}
+      const childStat = lstatIfPresent(childPath);
+      if (!childStat || childStat.isSymbolicLink() || !childStat.isDirectory()) continue;
+      const canonicalChild = realpathSync(childPath);
+      if (!canonicalChild.startsWith(`${canonicalRoot}${path.sep}`)) continue;
+      if (!isGitRepositoryDir(canonicalChild) || seenPaths.has(canonicalChild)) continue;
+      seenPaths.add(canonicalChild);
+      const key = makeUniqueKey(`${path.basename(canonicalRoot)}/${entry}`);
+      const inspected = await inspectGitRepository(key, canonicalChild);
+      if (inspected) results.push({ ...inspected, canonicalPath: canonicalChild });
     }
   }
   return results;
