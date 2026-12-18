@@ -11,6 +11,7 @@ import {
   apnsVoipConfig,
   autoReviewMinConfidence,
   deploymentLabsFromEnv,
+  digitalOceanActionGatewayTokenFromEnv,
   inboundOrigin,
   liveModelCatalogEnabled,
   mcpStdioOptionsFromEnv,
@@ -176,6 +177,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   /** Mail to bots' addresses, posted by a relay; off unless the domain and secret are both set. */
   inboundEmail?: { domain: string; secret: string };
   /** Billing turns on only when all three are set; self-hosted installs leave them unset. */
+  storeBillingConfig?: string;
   stripeSecretKey: string | undefined;
   stripeWebhookSecret: string | undefined;
   stripePriceId: string | undefined;
@@ -459,7 +461,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     pipedreamProjectId: optional(source.PIPEDREAM_PROJECT_ID),
     pipedreamEnvironment:
       source.PIPEDREAM_ENVIRONMENT === "production" ? "production" : "development",
-    digitaloceanActionGatewayToken: optional(source.DIGITALOCEAN_ACTION_GATEWAY_TOKEN),
+    digitaloceanActionGatewayToken: digitalOceanActionGatewayTokenFromEnv(source),
     expoAccessToken: optional(source.EXPO_ACCESS_TOKEN),
     apnsVoip: apnsVoipConfig(source),
     smtpUrl: optional(source.SMTP_URL),
@@ -469,6 +471,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     emailFrom: optional(source.EMAIL_FROM),
     emailReplyTo: optional(source.EMAIL_REPLY_TO),
     inboundEmail: inboundEmailFromEnv(source),
+    storeBillingConfig: optional(source.STORE_BILLING_CONFIG),
     stripeSecretKey: optional(source.STRIPE_SECRET_KEY),
     stripeWebhookSecret: optional(source.STRIPE_WEBHOOK_SECRET),
     stripePriceId: optional(source.STRIPE_PRICE_ID),

@@ -78,6 +78,17 @@ for (const width of [1280, 375, 320]) {
           .toBeGreaterThan(0);
         await captureScreenshot(page, testInfo, `products-carousel-next-${width}-${theme}`);
 
+        // An item with a link offers to buy it; an ordered item opens its order instead.
+        await expect(cards.first().getByRole("button", { name: "Buy" })).toBeVisible();
+        const ordered = cards.filter({ hasText: "Pocket thermos" });
+        await ordered.evaluate((element) =>
+          element.scrollIntoView({ inline: "center", block: "nearest" }),
+        );
+        await expect(ordered.getByRole("link", { name: "View order" })).toBeVisible();
+        await expect(ordered.getByRole("button", { name: "Buy" })).toHaveCount(0);
+        expect(await cards.evaluateAll(overflowing)).toBe(0);
+        await captureScreenshot(page, testInfo, `products-carousel-order-${width}-${theme}`);
+
         // A photo that fails to load leaves the store's letter in its place.
         const broken = cards.last();
         await broken.evaluate((element) =>
@@ -89,3 +100,16 @@ for (const width of [1280, 375, 320]) {
     }
   });
 }
+
+test("hotel cards offer booking without a cart when listings have no photos", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/e2e/fixtures/gallery.html?scenario=rich&theme=dark");
+  const hotels = page.getByRole("list", { name: "Products" }).filter({ hasText: "Harbor House" });
+  await hotels.scrollIntoViewIfNeeded();
+  await expect(hotels.getByRole("button", { name: "Book Harbor House" })).toBeVisible();
+  await expect(hotels.getByRole("button", { name: /cart/i })).toHaveCount(0);
+  await expect(hotels.locator("img").first()).toHaveJSProperty("complete", true);
+  expect(await hotels.getByRole("listitem").evaluateAll(overflowing)).toBe(0);
+  await captureScreenshot(page, testInfo, "hotel-cards-1280-dark");
+});

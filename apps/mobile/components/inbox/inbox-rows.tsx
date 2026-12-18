@@ -69,7 +69,7 @@ export function ConversationRow({
   preview: string;
   time: string;
   avatar: ReactNode;
-  unread?: boolean;
+  unread: boolean;
   onPress: () => void;
   onLongPress?: () => void;
   actions?: InboxRowAction[];
@@ -113,7 +113,11 @@ export function ConversationRow({
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
           <View style={styles.titleRow}>
-            <Text style={styles.name} numberOfLines={1} ellipsizeMode="tail">
+            <Text
+              style={[styles.name, unread && styles.unreadName]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
               {title}
             </Text>
             {origin ? (
@@ -345,10 +349,7 @@ export const PinnedTiles = memo(function PinnedTiles({
                 )}
                 <View style={styles.pinnedNameRow}>
                   {unread ? <View accessibilityElementsHidden style={styles.unreadDot} /> : null}
-                  <Text
-                    style={[styles.pinnedName, unread && styles.pinnedUnread]}
-                    numberOfLines={1}
-                  >
+                  <Text style={[styles.pinnedName, unread && styles.unreadName]} numberOfLines={1}>
                     {name}
                   </Text>
                 </View>

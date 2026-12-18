@@ -14,6 +14,7 @@ import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
 import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import { InviteDialog } from "../organization-dialogs";
+import { ChatCartButton } from "./chat-cart";
 import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazyOverlay(() =>
@@ -99,6 +100,7 @@ export function ChatHeader({
         <div />
       )}
       <div className="flex items-center justify-self-end gap-2">
+        <ChatCartButton />
         {!inGroup && active ? (
           <MeetingsControl
             key={active.id}

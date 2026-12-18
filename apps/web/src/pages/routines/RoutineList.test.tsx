@@ -55,12 +55,37 @@ afterEach(async () => {
 });
 
 async function render(props: Partial<ComponentProps<typeof RoutineList>>) {
-  const handlers = { onCreate: vi.fn(), onEdit: vi.fn(), onStop: vi.fn(), onToggle: vi.fn() };
+  const handlers = {
+    onCreate: vi.fn(),
+    onEdit: vi.fn(),
+    onRun: vi.fn(),
+    onStop: vi.fn(),
+    onToggle: vi.fn(),
+  };
   await act(async () => {
     root.render(<RoutineList routines={[]} loaded {...handlers} {...props} />);
   });
   return handlers;
 }
+
+it.each([false, true])(
+  "runs the chosen routine without opening or toggling it (preview: %s)",
+  async (preview) => {
+    const paused = { ...routine(2), active: false };
+    const { onRun, onEdit, onToggle, onStop } = await render({
+      routines: [routine(1), paused],
+      runningRoutineId: "routine-1",
+      preview,
+    });
+    const actions = container.querySelectorAll<HTMLButtonElement>('[aria-label="Run now"]');
+    expect(actions).toHaveLength(1);
+    await act(async () => actions[0]?.click());
+    expect(onRun).toHaveBeenCalledExactlyOnceWith(paused);
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(onStop).not.toHaveBeenCalled();
+  },
+);
 
 it("turns a routine off from its row's switch", async () => {
   const first = routine(1);

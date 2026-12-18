@@ -219,6 +219,7 @@ export function openGoogleRealtimeSession(
           if (screen && !partyTranscript && !interrupted) emit({ type: "speech_started" });
           if (screen) emit({ type: "speech_partial", delta: content.inputTranscription.text });
           partyTranscript += content.inputTranscription.text;
+          request.onCaption?.("party", partyTranscript);
         }
         // A typed correction fetches its window before sending the replacement turn.
         // Keep accepting microphone input, but discard playback from the superseded reply.
@@ -227,6 +228,7 @@ export function openGoogleRealtimeSession(
         if (content.outputTranscription?.text) {
           flushTranscript("party");
           agentTranscript += content.outputTranscription.text;
+          request.onCaption?.("agent", agentTranscript);
         }
         for (const part of content.modelTurn?.parts ?? []) {
           if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) {

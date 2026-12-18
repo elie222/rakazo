@@ -149,6 +149,13 @@ export default function OrganizationSettings() {
               })
             }
           />
+          <SettingsRow
+            key="activity"
+            accessibilityRole="button"
+            title={t`Activity log`}
+            chevron="right"
+            onPress={() => router.push("/organization/activity")}
+          />
           {canManageOrganizationMembers(current) ? (
             <SettingsRow
               key="models"

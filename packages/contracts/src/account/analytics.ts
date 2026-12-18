@@ -125,6 +125,8 @@ export const AnalyticsOnboardingChecklistInput = z
   })
   .strict();
 const AnalyticsBotCreateOrigin = z.enum(["custom", "template", "duplicate", "import"]);
+/** Where a routine was made: the routines page, a bot, or the first bot in its first days. */
+const AnalyticsRoutineOrigin = z.enum(["page", "bot", "first_bot"]);
 const AnalyticsRoutineTriggerKind = z.enum([
   "schedule",
   "webhook",
@@ -250,6 +252,7 @@ export type LifecycleEmailKind = z.infer<typeof LifecycleEmailKind>;
 
 export const AnalyticsEvent = z.discriminatedUnion("name", [
   SignupAttribution.extend({ name: z.literal("account_created") }).strict(),
+  z.object({ name: z.literal("trial_model_picker_assigned") }).strict(),
   z.object({ name: z.literal("signed_in") }).strict(),
   z.object({ name: DesktopSsoEvent }).strict(),
   AnalyticsVoiceTimingInput.extend({ name: z.literal("voice_timing") }),
@@ -278,6 +281,7 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
     .object({
       name: z.literal("routine_created"),
       triggerKind: AnalyticsRoutineTriggerKind,
+      origin: AnalyticsRoutineOrigin,
     })
     .strict(),
   z.object({ name: z.literal("routine_toggled"), active: z.boolean() }).strict(),

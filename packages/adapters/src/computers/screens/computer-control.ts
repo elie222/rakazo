@@ -5,6 +5,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { recordComputerRunEnd } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
+import { isAbandonedLifecycleClaim } from "../computer-execution-lease.js";
 import { isSandboxGoneError } from "../sandbox/sandbox-errors.js";
 import { toComputerRef } from "./computer-support.js";
 
@@ -149,18 +150,24 @@ export function controlExpiryContext(computer: {
   };
 }
 
-/** Start owns the spent lease until the guest can revoke it, including during boot reclaim. */
+/**
+ * Start owns the spent lease until the guest can revoke it, including during boot reclaim.
+ * A restart that aborts after parking control leaves it on a suspending row; only an abandoned
+ * claim may be taken over, while a live suspending claim keeps its parked lease. A failed
+ * teardown during Reset leaves a parked lease on an error row for the retry to resume or replace.
+ */
 export function revokeOnResume(computer: {
   state: string;
   controlHolder: string;
   controlLeaseExpiresAt: Date | null;
+  updatedAt?: Date | null;
 }): boolean {
-  return (
-    computer.controlLeaseExpiresAt?.getTime() === 0 &&
-    (computer.state === "booting" ||
-      (computer.controlHolder === "none" &&
-        (computer.state === "stopped" || computer.state === "suspended")))
-  );
+  if (computer.controlLeaseExpiresAt?.getTime() !== 0) return false;
+  if (computer.state === "booting") return true;
+  if (computer.controlHolder !== "none") return false;
+  if (computer.state === "stopped" || computer.state === "suspended" || computer.state === "error")
+    return true;
+  return computer.state === "suspending" && isAbandonedLifecycleClaim(computer.updatedAt);
 }
 
 /** Ends a lease its page stopped renewing; a renewed one is checked again when it would lapse. */
@@ -172,7 +179,7 @@ export async function expireComputerControl(
 ): Promise<boolean> {
   const computer = await deps.prisma.computer.findUnique({ where: { id: computerId } });
   if (!computer || computer.controlLeaseId !== leaseId) return false;
-  // A repair carries the parked lease through destruction. Even a no-op expiry
+  // A repair or reclaim carries the parked lease through destruction. Even a no-op expiry
   // would advance updatedAt and invalidate the repair or Start claim.
   if (
     revokeOnResume(computer) ||

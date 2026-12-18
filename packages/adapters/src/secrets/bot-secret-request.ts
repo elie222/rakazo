@@ -20,6 +20,10 @@ import {
   normalizeSecretDestination,
   UNUSABLE_CREDENTIAL,
 } from "./bot-secret-destination.js";
+import {
+  SECRET_PAGE_GET_ONLY_NOTE,
+  SECRET_PAGE_READ_ON_NOTE,
+} from "./bot-secret-request.prompt.js";
 import type { BotSecretScope, VaultItemUse } from "./vault/vault-access.js";
 import { usableVaultFields } from "./vault/vault-access.js";
 import { apiKeyRedactionForms } from "./vault/vault-redaction.js";
@@ -215,8 +219,13 @@ export async function requestWithBotSecret(input: {
   allowPrivateEndpoint?: boolean;
   registerRedactions?: (values: string[]) => void;
   recordUse?: (item: VaultItemUse, site: string) => Promise<void>;
+  /** Writes the redacted body to a file on the bot's computer; absent when the run can't. */
+  saveFile?: (path: string, text: string) => Promise<void>;
 }): Promise<unknown> {
   const request = SecretHttpRequest.parse(input.request);
+  if (request.saveTo !== undefined && !input.saveFile) {
+    return { error: "saveTo needs this bot's computer and write_file; nothing was sent." };
+  }
   const row = await input.prisma.vaultCredential.findFirst({
     where: { ...(await usableVaultFields(input.prisma, input.scope)), name: request.name },
   });
@@ -308,6 +317,18 @@ export async function requestWithBotSecret(input: {
       redactions,
     ) as Record<string, unknown>;
     const safe = typeof redacted === "string" ? redacted : JSON.stringify(redacted);
+    if (request.saveTo !== undefined) {
+      const saved = await input.saveFile!(request.saveTo, safe).then(
+        () => true,
+        () => false,
+      );
+      return saved
+        ? { status: response.status, ...paging, savedTo: request.saveTo, totalChars: safe.length }
+        : {
+            status: response.status,
+            error: "The request was sent, but its response could not be saved to that path.",
+          };
+    }
     const whole = { status: response.status, ...paging, body: redacted, truncated: false };
     if (
       request.offset === 0 &&
@@ -329,11 +350,8 @@ export async function requestWithBotSecret(input: {
         truncated,
         ...(truncated
           ? request.method === "GET"
-            ? {
-                nextOffset: end,
-                note: `Part of the response; repeat this request with offset ${end} to read on.`,
-              }
-            : { note: "Part of the response; only a GET can be read on." }
+            ? { nextOffset: end, note: SECRET_PAGE_READ_ON_NOTE }
+            : { note: SECRET_PAGE_GET_ONLY_NOTE }
           : {}),
       };
     };

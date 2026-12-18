@@ -259,7 +259,7 @@ type MemoryArchiveDocument = {
 };
 
 /**
- * Formats archived memory entries for read_memory_archive, optionally filtered by keywords.
+ * Formats archived memory entries for recall_memory, optionally filtered by keywords.
  * Archived entries are kept out of the prompt so they are never mistaken for active rules.
  */
 export function readMemoryArchiveEntries(

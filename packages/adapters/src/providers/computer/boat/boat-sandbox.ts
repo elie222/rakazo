@@ -27,6 +27,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import {
   SandboxCwdMissingError,
+  SandboxUnavailableError,
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
 } from "@rakazo/adapter-kit";
@@ -93,6 +94,7 @@ import {
   BOAT_TTL_SECONDS,
   BoatLifecycle,
   boatSizeError,
+  boatStopInProgress,
   logRecovery,
   pollDelay,
   RUNNABLE_STATES,
@@ -312,6 +314,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         throw boatSizeError(failure);
       });
     }
+    await recordUnreferencedMachine(this.machines, {
+      provider: "boat",
+      machineId: created.sandbox.id,
+      homeKey: request.botId,
+    });
     return {
       ...this.ref(created.sandbox.id, request.botId, true),
       size: boatComputerSize(created.sandbox.type),
@@ -645,7 +652,14 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
           ]),
         },
       );
-      return RUNNABLE_STATES.has(sandbox.state);
+      if (!RUNNABLE_STATES.has(sandbox.state)) return false;
+      // The guest answers commands, but Boat still retries its stop; reuse is uncertain.
+      if (boatStopInProgress(sandbox)) {
+        throw new SandboxUnavailableError({
+          cause: new Error(`Boat ${this.id(computer)} has a stop in progress`),
+        });
+      }
+      return true;
     } catch (error) {
       if (isSandboxGoneError(error)) return false;
       throw error;
