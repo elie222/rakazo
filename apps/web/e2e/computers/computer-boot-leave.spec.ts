@@ -125,7 +125,15 @@ test("the preview shows progress while a running computer's screen connects", as
   expect(restartRequests).toBe(0);
 
   holdScreen = false;
-  await Promise.all(heldScreens.map((route) => route.fallback()));
+  await Promise.all(heldScreens.map((route) => route.fulfill({ json: { json: { url: null } } })));
+  await expect(preview.getByRole("alert")).toContainText("Screen not connected");
+  await captureScreenshot(page, testInfo, "computer-disconnected");
+  await preview.getByRole("button", { name: "Computer actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Force restart computer" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Restore last save" })).toBeVisible();
+  await captureScreenshot(page, testInfo, "computer-recovery-menu");
+  await page.keyboard.press("Escape");
+  await preview.getByRole("button", { name: "Reconnect" }).click();
   await expect(preview.locator("iframe")).toHaveAttribute("src", screenUrl);
 
   await preview.hover();
