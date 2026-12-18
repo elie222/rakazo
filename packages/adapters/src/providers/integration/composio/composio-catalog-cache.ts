@@ -39,16 +39,21 @@ export function createToolkitDirectoryCache(opts?: { ttlMs?: number; now?: () =>
   const now = opts?.now ?? Date.now;
   let entry: { items: ToolkitDirectoryEntry[]; fetchedAt: number } | undefined;
   let inflight: Promise<ToolkitDirectoryEntry[]> | undefined;
+  let generation = 0;
 
   async function load(loader: () => Promise<ToolkitDirectoryEntry[]>) {
-    inflight ??= loader()
-      .then((items) => {
-        entry = { items, fetchedAt: now() };
-        return items;
-      })
-      .finally(() => {
-        inflight = undefined;
-      });
+    if (!inflight) {
+      const gen = generation;
+      const pending = loader()
+        .then((items) => {
+          if (gen === generation) entry = { items, fetchedAt: now() };
+          return items;
+        })
+        .finally(() => {
+          if (inflight === pending) inflight = undefined;
+        });
+      inflight = pending;
+    }
     return inflight;
   }
 
@@ -66,7 +71,9 @@ export function createToolkitDirectoryCache(opts?: { ttlMs?: number; now?: () =>
       return entry.items;
     },
     invalidate() {
+      generation += 1;
       entry = undefined;
+      inflight = undefined;
     },
   };
 }

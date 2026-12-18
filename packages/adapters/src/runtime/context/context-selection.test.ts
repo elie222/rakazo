@@ -529,6 +529,15 @@ describe("bounded context selection", () => {
     const cut = shorten({ ...page, nextOffset: 8_500 });
     expect(text.startsWith(cut.body)).toBe(true);
     expect(cut.nextOffset).toBe(500 + cut.body.length);
+    // Loaded by find_tool, it runs as use_tool and is cut the same way.
+    expect(
+      JSON.parse(
+        shortenToolResultText(JSON.stringify({ ...page, nextOffset: 8_500 }), 2_000, {
+          name: "use_tool",
+          arguments: { name: "secret_request", arguments: {} },
+        }),
+      ),
+    ).toEqual(cut);
     // The last page, cut, still says where its unread end starts.
     expect(shorten(page).nextOffset).toBe(500 + shorten(page).body.length);
     // A whole response becomes its first page; a POST one cannot be read on.

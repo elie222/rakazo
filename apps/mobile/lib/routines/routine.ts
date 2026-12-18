@@ -1,25 +1,17 @@
 import { ph, t } from "@lingui/core/macro";
-import type { Routine, RoutineEventTrigger, RoutineSpaceEvent } from "@rakazo/contracts";
+import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { formatCron, formatRoutineEnd } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { dateLocaleForUi, getActiveUiLocale } from "../i18n/i18n";
 
 /** Triggers set up on web. Mobile lists them and can remove them; of these it adds only a webhook. */
-export type RoutineWebTrigger =
-  | "webhookEnabled"
-  | "githubEnabled"
-  | "messageProvider"
-  | "watch"
-  | "spaceEvents";
+export type RoutineWebTrigger = "webhookEnabled" | "githubEnabled" | "messageProvider" | "watch";
 
 /** The routine's web-only triggers with their names, in the order the routine lists them. */
 export function routineWebTriggers(
   routine: Pick<Routine, RoutineWebTrigger>,
-): Array<
-  | { key: Exclude<RoutineWebTrigger, "spaceEvents">; label: string }
-  | { key: "spaceEvents"; label: string; event: RoutineSpaceEvent }
-> {
+): Array<{ key: RoutineWebTrigger; label: string }> {
   return [
     ...(routine.webhookEnabled ? [{ key: "webhookEnabled" as const, label: t`Webhook` }] : []),
     ...(routine.githubEnabled ? [{ key: "githubEnabled" as const, label: t`Git event` }] : []),
@@ -32,11 +24,6 @@ export function routineWebTriggers(
         ]
       : []),
     ...(routine.watch ? [{ key: "watch" as const, label: t`When something changes` }] : []),
-    ...(routine.spaceEvents ?? []).map((event) => ({
-      key: "spaceEvents" as const,
-      label: t`Bot event`,
-      event,
-    })),
   ];
 }
 
@@ -65,7 +52,6 @@ export function routineTriggerNames(routine: Routine): string[] {
     ...named(["webhookEnabled", "githubEnabled", "messageProvider"]),
     ...(routine.emailSenders ? [narrowed(t`When an email arrives`, "email")] : []),
     ...named(["watch"]),
-    ...new Set(named(["spaceEvents"])),
   ];
 }
 

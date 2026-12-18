@@ -16,7 +16,6 @@ import {
   isRunWorking,
   isThreadSnapshotEvent,
   leaveThreadWindow,
-  messageUnreadFor,
   needsThreadSnapshotAfterEvent,
   reconcileRefreshedThread,
   reduceThreadSnapshot,
@@ -87,9 +86,6 @@ export function useThreadSync({
   searchParamsRef,
   refreshBots,
   notifyBrowserForEvent,
-  markBotReadIfVisible,
-  markGroupReadOnReply,
-  meId,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
@@ -106,10 +102,6 @@ export function useThreadSync({
   searchParamsRef: RefObject<URLSearchParams>;
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   notifyBrowserForEvent: ReturnType<typeof useBrowserNotifications>["notifyBrowserForEvent"];
-  markBotReadIfVisible: (botId: string) => void;
-  markGroupReadOnReply: (groupId: string) => void;
-  /** The signed-in person: another member's message is new to them, their own is not. */
-  meId: string | undefined;
 }) {
   const {
     snapshot,
@@ -605,7 +597,6 @@ export function useThreadSync({
           if (blocks.some((block) => block.kind === "child_bot")) {
             void sidebarRefresh.invalidate().catch(() => undefined);
           }
-          if (messageUnreadFor(event.payload, meId)) markBotReadIfVisible(active.id);
         }
         if (needsThreadSnapshotAfterEvent(event) || event.type === "skill.teaching.stopped") {
           // waiting_input: reconcile ask cards if a stale post-send refresh raced SSE.
@@ -648,7 +639,7 @@ export function useThreadSync({
         } else cacheLatestThread(threadKey, left);
       }
     };
-  }, [active?.id, active?.threadId, markBotReadIfVisible, notifyBrowserForEvent, meId, rpc]);
+  }, [active?.id, active?.threadId, notifyBrowserForEvent, rpc]);
 
   useEffect(() => {
     if (!groupId || !activeGroup) return;
@@ -719,9 +710,6 @@ export function useThreadSync({
           true,
           groupId,
         );
-        if (event.type === "thread.message.created" && messageUnreadFor(event.payload, meId)) {
-          markGroupReadOnReply(groupId);
-        }
         if (event.type === "thread.message.created") {
           relistPagesForBlocks(
             queries,
@@ -759,7 +747,7 @@ export function useThreadSync({
         cacheLatestThread(threadKey, left);
       }
     };
-  }, [activeGroup?.id, groupId, notifyBrowserForEvent, markGroupReadOnReply, meId, rpc]);
+  }, [activeGroup?.id, groupId, notifyBrowserForEvent, rpc]);
 
   // Memoized children take these, so they stay referentially stable across renders.
   const refreshThreadRef = useRef(refreshThread);

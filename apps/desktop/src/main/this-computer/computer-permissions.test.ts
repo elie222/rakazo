@@ -46,7 +46,7 @@ describe("computer permission setup", () => {
     expect(deps.showSetup).not.toHaveBeenCalled();
   });
 
-  it("requests both missing permissions before the guide, and can open Settings then restart", async () => {
+  it("does not reopen the guide on return when permissions are still missing", async () => {
     const actions = ["settings", "restart"] as const;
     const showSetup = vi.fn(async () => actions[showSetup.mock.calls.length - 1]!);
     const { deps, prepare } = setup({ showSetup });
@@ -57,7 +57,8 @@ describe("computer permission setup", () => {
       showSetup.mock.invocationCallOrder[0]!,
     );
     expect(deps.openSettings).toHaveBeenCalledOnce();
-    expect(deps.restart).toHaveBeenCalledOnce();
+    expect(deps.showSetup).toHaveBeenCalledOnce();
+    expect(deps.restart).not.toHaveBeenCalled();
   });
 
   it("rechecks grants from the initial OS prompt before showing the first guide", async () => {

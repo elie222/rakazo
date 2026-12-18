@@ -34,6 +34,7 @@ import {
   withRecoveryHint,
   withSharedAccessHint,
 } from "./composio-connector.js";
+import { composioTagsDeclareRead } from "./composio-reads.js";
 
 it("lists active accounts once for an owner-scoped identity lookup", async () => {
   const activeRefs = vi.fn(async () => ["account-a", "account-b"]);
@@ -381,6 +382,16 @@ describe("composio app tools", () => {
     await expect(connector.resolveCall(call("GMAIL_FORBIDDEN"), context([gmail]))).rejects.toThrow(
       "Forbidden",
     );
+  });
+});
+
+describe("composio effect tags", () => {
+  it("reads only an action tagged read-only and nothing that changes data", () => {
+    expect(composioTagsDeclareRead(["readOnlyHint", "openWorldHint"])).toBe(true);
+    expect(composioTagsDeclareRead(["readOnlyHint", "destructiveHint"])).toBe(false);
+    expect(composioTagsDeclareRead(["readOnlyHint", "updateHint"])).toBe(false);
+    expect(composioTagsDeclareRead(["openWorldHint"])).toBe(false);
+    expect(composioTagsDeclareRead(undefined)).toBe(false);
   });
 });
 

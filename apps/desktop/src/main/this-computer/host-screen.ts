@@ -11,7 +11,7 @@ import {
 } from "@rakazo/adapters/agent-desktop-host-screen";
 import type { CuaHostScreenOptions } from "@rakazo/adapters/cua-host-screen";
 import { createCuaHostScreen, cuaDriverConnector } from "@rakazo/adapters/cua-host-screen";
-import type { HostScreen, HostScreenScope } from "@rakazo/adapters/host-screen";
+import type { HostScreen, HostScreenScope, ScreenDestination } from "@rakazo/adapters/host-screen";
 import { EXPIRED_LIVE_GRANT_MESSAGE, HostScreenError } from "@rakazo/adapters/host-screen";
 
 export const SCREEN_LOCKED_MESSAGE =
@@ -177,7 +177,12 @@ export type LiveWindowTarget = {
   appId: string;
   pid: number;
   signal: AbortSignal;
+  session?: (
+    signal: AbortSignal,
+    switchTo?: ScreenDestination,
+  ) => Promise<{ app: string; name: string } | undefined>;
   application?: HostScreenScope["application"];
+  fill?: HostScreenScope["fill"];
 };
 
 /** Screen control for this Mac or Windows PC, or undefined on other platforms. */
@@ -234,11 +239,18 @@ export function createDesktopHostScreen(options: {
         ...scope,
         pid: target.pid,
         application: target.application,
+        fill: target.session ? target.fill : undefined,
         signal: AbortSignal.any([scope.signal, target.signal]),
       },
     };
   }
   return {
+    async liveSession(grant, signal, switchTo) {
+      unlocked();
+      const target = options.liveTarget?.(grant);
+      if (!target?.session || target.signal.aborted) return;
+      return target.session(signal, switchTo);
+    },
     hasLiveGrant(grant, app) {
       return !options.locked() && !!liveTarget(grant, app);
     },
@@ -254,7 +266,8 @@ export function createDesktopHostScreen(options: {
     observe: async (scope, app, observeOptions) => {
       unlocked();
       const target = selected(scope, app);
-      return screen.observe(target.scope, target.app, observeOptions);
+      const view = await screen.observe(target.scope, target.app, observeOptions);
+      return target.scope.fill ? { ...view, canFill: true } : view;
     },
     act: async (scope, app, actions) => {
       unlocked();

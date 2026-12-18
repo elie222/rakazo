@@ -319,14 +319,3 @@ it("edits a restock watch's page and variant and shows what its last check saw",
   expect(host.textContent).not.toContain("Fields to compare");
   expect(watchFromDraft(latestDraft.watch!)).toHaveProperty("watch.variant", "Blue / M");
 });
-
-it("keeps bot event filters on edits and removes only the selected subscription", async () => {
-  const first = { botId: "bot-2", topic: "server.disk.measured", where: { status: ["full"] } };
-  const second = { botId: "bot-3", topic: "server.disk.measured" };
-  await render({ ...routine, crons: [], spaceEvents: [first, second] });
-  await typeName("Alerts");
-  expect(latestDraft.spaceEvents).toEqual([first, second]);
-  const remove = host.querySelector<HTMLButtonElement>('button[aria-label="Remove bot event"]');
-  await act(async () => remove!.click());
-  expect(latestDraft.spaceEvents).toEqual([second]);
-});

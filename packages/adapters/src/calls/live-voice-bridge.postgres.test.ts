@@ -101,11 +101,13 @@ postgres("live voice bridge (PostgreSQL)", () => {
     delegates,
     recent = false,
     resume = false,
+    standalone = false,
     called,
   }: {
     delegates: boolean;
     recent?: boolean;
     resume?: boolean;
+    standalone?: boolean;
     called?: BotCall;
   }) {
     const { prisma, fixture } = db;
@@ -189,7 +191,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
     }
     let session: FakeSession | undefined;
     let caller = { userId, spaceId } as Actor;
-    let allowed = true;
+    let allowed = !standalone;
     const bridge = new LiveVoiceBridge({
       prisma,
       events,
@@ -206,9 +208,10 @@ postgres("live voice bridge (PostgreSQL)", () => {
     const http = createServer();
     http.on("upgrade", bridge.handleUpgrade);
     await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    const target = standalone ? "screen=1" : `botId=${botId}`;
     const open = (query: string) => {
       const socket = new WebSocket(
-        `ws://127.0.0.1:${(http.address() as AddressInfo).port}/api/voice/live?botId=${botId}&callId=call-1&language=pl-PL${query}`,
+        `ws://127.0.0.1:${(http.address() as AddressInfo).port}/api/voice/live?${target}&callId=call-1&language=pl-PL${query}`,
       );
       const got: LiveVoiceServerMessage[] = [];
       socket.on("message", (raw) => got.push(JSON.parse(raw.toString())));
@@ -220,7 +223,9 @@ postgres("live voice bridge (PostgreSQL)", () => {
       client.terminate();
       await new Promise<void>((resolve) => http.close(() => resolve()));
     });
-    await vi.waitFor(() => expect(toClient.map(({ type }) => type)).toContain("ready"));
+    await vi.waitFor(() =>
+      expect(toClient.map(({ type }) => type)).toContain(standalone ? "select_screen" : "ready"),
+    );
 
     const runs = () =>
       fixture(() =>
@@ -404,6 +409,19 @@ postgres("live voice bridge (PostgreSQL)", () => {
       expect(session.appended.map((a) => a.respond)).toEqual(delegates ? [] : [false]);
     },
   );
+
+  it("starts standalone screen selection without chat access and rejects a missing grant", async () => {
+    const { client, session, chat, toClient } = await connect({
+      delegates: false,
+      standalone: true,
+    });
+    expect(session.request.delegation).toBeUndefined();
+    const ended = once(client, "close");
+    client.send(JSON.stringify({ type: "screen", target: { app: "Calculator" } }));
+    await ended;
+    expect(toClient.some((message) => message.type === "ready")).toBe(false);
+    expect(await chat()).toEqual([]);
+  });
 
   it("tells a delegating model the user's date, time and zone outside its instructions", async () => {
     const { session } = await connect({ delegates: true });
