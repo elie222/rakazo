@@ -689,6 +689,21 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     expect(saved.json).toEqual([expect.objectContaining({ id: loginId, botIds: [bot.id] })]);
   });
 
+  it("deduplicates a batch and keeps valid invitations when another recipient is a member", async () => {
+    const owner = await person("owner");
+    const recipient = await person("recipient");
+    const input = {
+      organizationId: owner.organizationId,
+      emails: [owner.email, recipient.email, recipient.email.toUpperCase()],
+    };
+    expect(
+      (await call(recipient.actor, "organizations/invitations/createMany", input)).status,
+    ).toBe(404);
+    const response = await call(owner.actor, "organizations/invitations/createMany", input);
+    expect(response.json).toEqual({ failed: [owner.email], manual: [] });
+    expect(sent.filter((message) => message.to === recipient.email)).toHaveLength(1);
+  });
+
   it("emails an invitation the invited address alone can accept, once", async () => {
     const owner = await person("owner");
     const invitee = await person("invitee");
