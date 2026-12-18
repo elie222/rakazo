@@ -94,7 +94,7 @@ export type MessageRowActions = {
   jump: (messageId: string) => void;
   dismissChoice: (messageId: string, question: string) => void;
   openPeerChat: (peer: { peerBotId: string; peerBotName: string }) => void;
-  layout: (messageId: string, y: number, index: number) => void;
+  layout: (messageId: string, y: number, index: number, height?: number) => void;
 };
 
 type MessageRowProps = {
@@ -205,7 +205,12 @@ export const MessageRow = memo(function MessageRow({
     () =>
       enableJump
         ? (event: LayoutChangeEvent) =>
-            actions.layout(message.id, event.nativeEvent.layout.y, index)
+            actions.layout(
+              message.id,
+              event.nativeEvent.layout.y,
+              index,
+              event.nativeEvent.layout.height,
+            )
         : undefined,
     [actions, message.id, enableJump, index],
   );

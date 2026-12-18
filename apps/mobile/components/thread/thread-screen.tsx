@@ -602,6 +602,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       send("threads/skipImage", { ...(groupId ? { groupId } : { botId }), ...input }),
     onFailed: (error) => Alert.alert(imageSkipFailedLabel(), errorText(error, t`Try again.`)),
   });
+  const pinnedRowLayoutRef = useRef<
+    ((messageId: string, y: number, height: number) => void) | null
+  >(null);
   const rowActions = useLatestRowActions({
     skipImage: skipImage.run,
     helperToggle: scroll.helperToggle,
@@ -656,7 +659,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         },
       });
     },
-    layout: scroll.layoutJumpRow,
+    layout: (id, y, index, height) => {
+      scroll.layoutJumpRow(id, y, index);
+      pinnedRowLayoutRef.current?.(id, y, height ?? 0);
+    },
   });
 
   const activeReadBoundary = readBoundary?.visit === readVisit.current.visit ? readBoundary : null;
@@ -708,6 +714,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   );
   const unreadJump = useUnreadJump({
     readBoundary: resolvedReadBoundary,
+    rawFirstUnreadMessageId: activeReadBoundary?.firstUnreadMessageId,
     visit: readVisit.current.visit,
     threadKey,
     userId,
@@ -729,6 +736,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     scrollToLiveIndex: scroll.scrollToLiveIndex,
     applyMessageJump,
   });
+  pinnedRowLayoutRef.current = unreadJump.onPinnedRowLayout;
 
   const workingBots =
     !inGroup && titleBot && isRunWorking(currentBotStatus) && !hasLiveProgress
@@ -833,6 +841,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               }
               viewabilityConfig={unreadJump.viewabilityConfig}
               onViewableItemsChanged={unreadJump.onViewableItemsChanged}
+              onPinnedViewportChange={unreadJump.onPinnedViewportChange}
             />
           </NewestPageCards.Provider>
           {headerHeight > 0 ? (

@@ -53,6 +53,7 @@ export function ThreadMessageList({
   unreadJumpPill,
   viewabilityConfig,
   onViewableItemsChanged,
+  onPinnedViewportChange,
 }: {
   scroll: ThreadListScroll;
   pinnedListHandlers: ReturnType<typeof useThreadPaging>["pinnedListHandlers"];
@@ -79,6 +80,7 @@ export function ThreadMessageList({
   unreadJumpPill?: ReactNode;
   viewabilityConfig?: ListViewabilityConfig;
   onViewableItemsChanged?: (info: { viewableItems: ListViewToken[] }) => void;
+  onPinnedViewportChange?: (offset: number, viewportHeight: number) => void;
 }) {
   const tokens = mobileTokens();
   const { showPinnedPage, pinnedTarget, pinnedNewerCursor, behavior, state } = scroll;
@@ -97,18 +99,39 @@ export function ThreadMessageList({
     () => threadMediaViewport(() => helperViewport.current),
     [helperViewport],
   );
+  const pinnedViewportRef = useRef({ offset: 0, height: 0 });
+  const previousPinnedSurfaceRef = useRef({ showPinnedPage, pinnedSurfaceKey });
+  if (
+    previousPinnedSurfaceRef.current.showPinnedPage !== showPinnedPage ||
+    previousPinnedSurfaceRef.current.pinnedSurfaceKey !== pinnedSurfaceKey
+  ) {
+    previousPinnedSurfaceRef.current = { showPinnedPage, pinnedSurfaceKey };
+    pinnedViewportRef.current = { offset: 0, height: 0 };
+  }
   const listHandlers = showPinnedPage ? pinnedListHandlers : scroll.liveListHandlers;
   const mediaHandlers = {
     onLayout(event: Parameters<typeof listHandlers.onLayout>[0]) {
-      listHandlers.onLayout(event);
+      listHandlers.onLayout?.(event);
+      if (showPinnedPage) {
+        const nextHeight = event.nativeEvent.layout.height;
+        pinnedViewportRef.current.height = nextHeight;
+        onPinnedViewportChange?.(pinnedViewportRef.current.offset, nextHeight);
+      }
       mediaViewport.requestRefresh();
     },
     onContentSizeChange(width: number, height: number) {
-      listHandlers.onContentSizeChange(width, height);
+      listHandlers.onContentSizeChange?.(width, height);
       mediaViewport.requestRefresh();
     },
     onScroll(event: Parameters<typeof listHandlers.onScroll>[0]) {
-      listHandlers.onScroll(event);
+      listHandlers.onScroll?.(event);
+      if (showPinnedPage) {
+        const nextOffset = event.nativeEvent.contentOffset.y;
+        const nextHeight =
+          event.nativeEvent.layoutMeasurement?.height || pinnedViewportRef.current.height;
+        pinnedViewportRef.current = { offset: nextOffset, height: nextHeight };
+        onPinnedViewportChange?.(nextOffset, nextHeight);
+      }
       mediaViewport.requestRefresh();
     },
   };

@@ -40,6 +40,7 @@ const EMPTY_IDS: ReadonlySet<string> = new Set();
  */
 export function useUnreadJump({
   readBoundary,
+  rawFirstUnreadMessageId,
   visit,
   threadKey,
   userId,
@@ -58,6 +59,7 @@ export function useUnreadJump({
   applyMessageJump,
 }: {
   readBoundary: ReadBoundary | null;
+  rawFirstUnreadMessageId?: string | null;
   visit: number;
   threadKey: string | undefined;
   userId: string;
@@ -125,6 +127,8 @@ export function useUnreadJump({
     ids: EMPTY_IDS,
   }));
   const viewabilityRef = useRef<ViewabilitySnapshot>({ signature: null, keys: new Set() });
+  const pinnedRowBoundsRef = useRef<Map<string, { top: number; bottom: number }>>(new Map());
+  const pinnedViewportRef = useRef<{ offset: number; height: number }>({ offset: 0, height: 0 });
   const liveItemsRef = useRef(liveItems);
   liveItemsRef.current = liveItems;
   const visitRef = useRef(visit);
@@ -132,21 +136,14 @@ export function useUnreadJump({
   const crossPagePendingRef = useRef(false);
   const previousTransitionRef = useRef({ threadKey, showingSaved, viewingJumpedWindow });
 
-  const recordSeenDivider = useCallback((targetVisit: number, messageId: string) => {
-    setSeenDividers((previous) => {
-      if (previous.visit === targetVisit && previous.ids.has(messageId)) return previous;
-      const next = previous.visit === targetVisit ? new Set(previous.ids) : new Set<string>();
-      next.add(messageId);
-      return { visit: targetVisit, ids: next };
-    });
-  }, []);
-
   const latest = {
     visit,
     listSignature,
     showingSaved,
     viewingJumpedWindow,
     unreadDividerId,
+    activeFirstUnreadId: activeBoundary?.firstUnreadMessageId,
+    rawFirstUnreadId: rawFirstUnreadMessageId,
     dividerItemKey,
     liveItemKeys,
     dismissed,
@@ -156,8 +153,72 @@ export function useUnreadJump({
   const latestRef = useRef(latest);
   latestRef.current = latest;
 
+  const recordSeenDivider = useCallback((targetVisit: number, messageId: string) => {
+    const current = latestRef.current;
+    const extraRawId =
+      current.activeFirstUnreadId === messageId &&
+      typeof current.rawFirstUnreadId === "string" &&
+      current.rawFirstUnreadId !== messageId
+        ? current.rawFirstUnreadId
+        : null;
+    setSeenDividers((previous) => {
+      const hasMain = previous.visit === targetVisit && previous.ids.has(messageId);
+      const hasRaw =
+        !extraRawId || (previous.visit === targetVisit && previous.ids.has(extraRawId));
+      if (hasMain && hasRaw) return previous;
+      const next = previous.visit === targetVisit ? new Set(previous.ids) : new Set<string>();
+      next.add(messageId);
+      if (extraRawId) next.add(extraRawId);
+      return { visit: targetVisit, ids: next };
+    });
+  }, []);
+
+  const checkPinnedDividerVisible = useCallback(() => {
+    const current = latestRef.current;
+    if (
+      !current.viewingJumpedWindow ||
+      current.showingSaved ||
+      current.dismissed ||
+      current.unreadDividerId === null
+    ) {
+      return;
+    }
+    const { offset, height } = pinnedViewportRef.current;
+    if (height <= 0) return;
+    const bounds = pinnedRowBoundsRef.current.get(current.unreadDividerId);
+    if (!bounds) return;
+    if (bounds.bottom > offset && bounds.top < offset + height) {
+      recordSeenDivider(current.visit, current.unreadDividerId);
+    }
+  }, [recordSeenDivider]);
+
+  const onPinnedRowLayout = useCallback(
+    (messageId: string, y: number, height: number) => {
+      if (!latestRef.current.viewingJumpedWindow) return;
+      if (!Number.isFinite(y) || !Number.isFinite(height) || height <= 0) return;
+      pinnedRowBoundsRef.current.set(messageId, { top: y, bottom: y + height });
+      checkPinnedDividerVisible();
+    },
+    [checkPinnedDividerVisible],
+  );
+
+  const onPinnedViewportChange = useCallback(
+    (offset: number, viewportHeight: number) => {
+      if (!latestRef.current.viewingJumpedWindow) return;
+      if (!Number.isFinite(offset) || !Number.isFinite(viewportHeight)) return;
+      pinnedViewportRef.current = {
+        offset,
+        height: viewportHeight > 0 ? viewportHeight : pinnedViewportRef.current.height,
+      };
+      checkPinnedDividerVisible();
+    },
+    [checkPinnedDividerVisible],
+  );
+
   useLayoutEffect(() => {
     crossPagePendingRef.current = false;
+    pinnedRowBoundsRef.current.clear();
+    pinnedViewportRef.current = { offset: 0, height: 0 };
   }, [threadKey, visit]);
 
   useLayoutEffect(() => {
@@ -166,6 +227,8 @@ export function useUnreadJump({
     if (previous.threadKey !== threadKey || previous.viewingJumpedWindow !== viewingJumpedWindow) {
       setViewportReady(false);
       viewabilityRef.current = { signature: null, keys: new Set() };
+      pinnedRowBoundsRef.current.clear();
+      pinnedViewportRef.current = { offset: 0, height: 0 };
       return;
     }
     if (viewingJumpedWindow) {
@@ -247,6 +310,14 @@ export function useUnreadJump({
     if (confirmedHighlightedTarget && confirmedHighlightedTarget !== confirmedPinnedTarget) {
       toRecord.push(confirmedHighlightedTarget);
     }
+    if (
+      typeof rawFirstUnreadMessageId === "string" &&
+      activeBoundary?.firstUnreadMessageId &&
+      toRecord.includes(activeBoundary.firstUnreadMessageId) &&
+      !toRecord.includes(rawFirstUnreadMessageId)
+    ) {
+      toRecord.push(rawFirstUnreadMessageId);
+    }
     if (toRecord.length === 0) return;
     setLandedTargets((previous) => {
       if (previous.visit === visit && toRecord.every((id) => previous.ids.has(id))) return previous;
@@ -254,7 +325,14 @@ export function useUnreadJump({
       for (const id of toRecord) next.add(id);
       return { visit, ids: next };
     });
-  }, [showingSaved, visit, confirmedPinnedTarget, confirmedHighlightedTarget]);
+  }, [
+    showingSaved,
+    visit,
+    confirmedPinnedTarget,
+    confirmedHighlightedTarget,
+    activeBoundary?.firstUnreadMessageId,
+    rawFirstUnreadMessageId,
+  ]);
 
   useEffect(() => {
     if (!showingSaved && !dismissed && dividerVisibleInCurrentList && unreadDividerId !== null) {
@@ -268,6 +346,10 @@ export function useUnreadJump({
     recordSeenDivider,
     visit,
   ]);
+
+  useEffect(() => {
+    checkPinnedDividerVisible();
+  }, [checkPinnedDividerVisible, unreadDividerId, viewingJumpedWindow, showingSaved, visit]);
 
   const seenIds = seenDividers.visit === visit ? seenDividers.ids : EMPTY_IDS;
   const landedIds = landedTargets.visit === visit ? landedTargets.ids : EMPTY_IDS;
@@ -337,5 +419,12 @@ export function useUnreadJump({
     );
   }, [applyMessageJump, botId, groupId, onDismiss, pill, scrollToLiveIndex]);
 
-  return { pill, viewabilityConfig, onViewableItemsChanged, onPress };
+  return {
+    pill,
+    viewabilityConfig,
+    onViewableItemsChanged,
+    onPinnedRowLayout,
+    onPinnedViewportChange,
+    onPress,
+  };
 }

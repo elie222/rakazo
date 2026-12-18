@@ -694,4 +694,115 @@ describe("mobile unread jump", () => {
       act(() => root.unmount());
     }
   });
+
+  it("tracks pinned ScrollView divider visibility via row layout + viewport scroll and preserves folded child_bot raw id parity", () => {
+    const root = createRoot(container);
+    const tail = [msg("m150", 150), msg("m160", 160), msg("m200", 200)];
+    const jumped = [msg("m100", 100, "user"), msg("m101", 101), msg("m160", 160)];
+    const foldedJumped = [msg("m100", 100, "user"), msg("m102", 102), msg("m160", 160)];
+    let jump!: ReturnType<typeof useUnreadJump>;
+    function Probe({
+      visit,
+      readBoundary,
+      rawFirstUnreadMessageId,
+      viewingJumpedWindow,
+      messages,
+      pinnedTarget = null,
+    }: {
+      visit: number;
+      readBoundary: ReadBoundary | null;
+      rawFirstUnreadMessageId?: string | null;
+      viewingJumpedWindow: boolean;
+      messages: MobileMessage[];
+      pinnedTarget?: string | null;
+    }) {
+      jump = useUnreadJump(
+        jumpBase({
+          readBoundary,
+          rawFirstUnreadMessageId,
+          visit,
+          visibleMessages: messages,
+          liveItems: groupVoiceChats(messages).reverse(),
+          olderCursor: viewingJumpedWindow ? 100 : 150,
+          viewingJumpedWindow,
+          pinnedTargetMessageId: pinnedTarget,
+          dismissed: false,
+          onDismiss: vi.fn(),
+        }),
+      );
+      return null;
+    }
+    const render = (props: Parameters<typeof Probe>[0]) =>
+      act(() => root.render(createElement(Probe, props)));
+    try {
+      // (a) Divider outside pinned viewport does NOT dismiss on return to latest.
+      const v1Boundary: ReadBoundary = { visit: 1, seq: 100, firstUnreadMessageId: "m101" };
+      render({
+        visit: 1,
+        readBoundary: v1Boundary,
+        viewingJumpedWindow: true,
+        messages: jumped,
+        pinnedTarget: "m160",
+      });
+      act(() => {
+        jump.onPinnedRowLayout("m101", 100, 60);
+        jump.onPinnedRowLayout("m160", 900, 60);
+        jump.onPinnedViewportChange(700, 400);
+      });
+      render({
+        visit: 1,
+        readBoundary: v1Boundary,
+        viewingJumpedWindow: false,
+        messages: tail,
+      });
+      expect(jump.pill).toEqual({ visible: true, mode: "cross-page", targetMessageId: "m101" });
+
+      // (b) Scrolling pinned ScrollView back over divider #101 keeps pill dismissed on return to latest.
+      const v2Boundary: ReadBoundary = { visit: 2, seq: 100, firstUnreadMessageId: "m101" };
+      render({
+        visit: 2,
+        readBoundary: v2Boundary,
+        viewingJumpedWindow: true,
+        messages: jumped,
+        pinnedTarget: "m160",
+      });
+      act(() => {
+        jump.onPinnedRowLayout("m101", 100, 60);
+        jump.onPinnedViewportChange(700, 400);
+        jump.onPinnedViewportChange(80, 400);
+      });
+      render({
+        visit: 2,
+        readBoundary: v2Boundary,
+        viewingJumpedWindow: false,
+        messages: tail,
+      });
+      expect(jump.pill.visible).toBe(false);
+
+      // (c) Folded child_bot announcement raw id ("m101" -> host "m102"): viewing host inside
+      // pinned window also suppresses the raw id once returning to latest evicts fold maps.
+      render({
+        visit: 3,
+        readBoundary: { visit: 3, seq: 100, firstUnreadMessageId: "m102" },
+        rawFirstUnreadMessageId: "m101",
+        viewingJumpedWindow: true,
+        messages: foldedJumped,
+        pinnedTarget: "m160",
+      });
+      act(() => {
+        jump.onPinnedRowLayout("m102", 120, 60);
+        jump.onPinnedViewportChange(100, 400);
+      });
+      render({
+        visit: 3,
+        readBoundary: { visit: 3, seq: 100, firstUnreadMessageId: "m101" },
+        rawFirstUnreadMessageId: "m101",
+        viewingJumpedWindow: false,
+        messages: tail,
+      });
+      expect(jump.pill.visible).toBe(false);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
 });

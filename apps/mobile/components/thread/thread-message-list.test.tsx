@@ -262,3 +262,34 @@ it("renders the unread jump pill slot and forwards stable viewability callbacks 
   expect(nextCallback).toHaveBeenCalledWith(update);
   await act(async () => root.unmount());
 });
+
+it("forwards pinned ScrollView layout and scroll viewport bounds to onPinnedViewportChange", async () => {
+  const root = createRoot(container);
+  const onPinnedViewportChange = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(ThreadMessageList, listProps({ showPinnedPage: true, onPinnedViewportChange })),
+    ),
+  );
+  const onLayout = native.scroll?.onLayout as (event: {
+    nativeEvent: { layout: { height: number } };
+  }) => void;
+  const onScroll = native.scroll?.onScroll as (event: {
+    nativeEvent: { contentOffset: { y: number }; layoutMeasurement?: { height: number } };
+  }) => void;
+
+  onLayout({ nativeEvent: { layout: { height: 500 } } });
+  onScroll({
+    nativeEvent: { contentOffset: { y: 120 }, layoutMeasurement: { height: 500 } },
+  });
+  onScroll({
+    nativeEvent: { contentOffset: { y: 40 }, layoutMeasurement: { height: 0 } },
+  });
+
+  expect(onPinnedViewportChange.mock.calls).toEqual([
+    [0, 500],
+    [120, 500],
+    [40, 500],
+  ]);
+  await act(async () => root.unmount());
+});
