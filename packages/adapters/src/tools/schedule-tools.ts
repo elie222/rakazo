@@ -177,8 +177,8 @@ type ScheduleCreateInput = {
   on?: unknown;
   endAt?: string;
   endTimezone?: string;
-  /** Made from the first bot's routine offer rather than any other ask. */
-  fromFirstOffer?: boolean;
+  /** Made in a person's own turn with their first bot in its first days (see firstBotEarlyTurn). */
+  firstBotEarly?: boolean;
 };
 
 /** Run the same checks before approval and again against the actual target at creation. */
@@ -357,7 +357,7 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
     deps.analytics,
     input.userId,
     row,
-    input.fromFirstOffer ? "first_offer" : "bot",
+    input.firstBotEarly ? "first_bot" : "bot",
   );
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await postRoutineNotice(deps, {
@@ -450,7 +450,7 @@ async function createWatchFromTool(
     schedule: Record<string, unknown>;
     events: RoutineEvents;
     endAt?: string;
-    fromFirstOffer?: boolean;
+    firstBotEarly?: boolean;
   },
 ) {
   const parsed = scheduleWatch(input.schedule);
@@ -544,7 +544,7 @@ async function createWatchFromTool(
     deps.analytics,
     input.userId,
     row,
-    input.fromFirstOffer ? "first_offer" : "bot",
+    input.firstBotEarly ? "first_bot" : "bot",
   );
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await postRoutineNotice(deps, {

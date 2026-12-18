@@ -125,8 +125,8 @@ export const AnalyticsOnboardingChecklistInput = z
   })
   .strict();
 const AnalyticsBotCreateOrigin = z.enum(["custom", "template", "duplicate", "import"]);
-/** Where a routine was made: the routines page, a bot's tool, or the first bot's routine offer. */
-const AnalyticsRoutineOrigin = z.enum(["page", "bot", "first_offer"]);
+/** Where a routine was made: the routines page, a bot, or the first bot in its first days. */
+const AnalyticsRoutineOrigin = z.enum(["page", "bot", "first_bot"]);
 const AnalyticsRoutineTriggerKind = z.enum([
   "schedule",
   "webhook",

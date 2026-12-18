@@ -13,7 +13,7 @@ import {
   desktopGuardRefusalMessage,
   protectedComputerLifecycleRefusal,
 } from "../../providers/computer/desktop/desktop-command-guard.js";
-import { firstRoutineOfferOpen } from "../../routines/first-routine-offer.js";
+import { firstBotEarlyTurn } from "../../routines/first-routine-offer.js";
 import { findRoutinesTarget } from "../../routines/routine-target.js";
 import {
   addScratchpadItemFromTool,
@@ -268,7 +268,7 @@ export const taskTools: ToolHandlers = {
       threadId: thread.id,
       memberUserId: ctx.privateMemberUserId,
       ...scheduleCreateFields(args),
-      fromFirstOffer: await firstRoutineOfferOpen(deps, {
+      firstBotEarly: await firstBotEarlyTurn(deps, {
         bot,
         userId: run.userId,
         trigger: run.trigger,
