@@ -5272,7 +5272,14 @@ describe("MCP file arguments", () => {
           name: "write",
           inputSchema: {
             type: "object",
-            properties: { path: { type: "string" }, content: { type: "string" } },
+            properties: {
+              path: { type: "string" },
+              content: {
+                type: "string",
+                contentEncoding: "base64",
+                pattern: "^[A-Za-z0-9+/]*={0,2}$",
+              },
+            },
             required: ["path", "content"],
           },
         },

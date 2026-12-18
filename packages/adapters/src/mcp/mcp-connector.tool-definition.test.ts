@@ -100,3 +100,22 @@ it("lets the model name only the tool's string arguments", () => {
   expect(offered.required).toEqual(["content", "count"]);
   expect(offered.properties?.[FILE_ARGUMENTS]).toMatchObject({ items: { enum: ["content"] } });
 });
+
+it("lets a limited string argument take a path, and offers no argument with fixed values", () => {
+  const encoded = { type: "string", contentEncoding: "base64", pattern: "^[A-Za-z0-9+/]*={0,2}$" };
+  const schema = {
+    type: "object" as const,
+    properties: {
+      content: encoded,
+      note: { type: "string" },
+      mode: { type: "string", enum: ["a"] },
+    },
+  };
+  expect(fileArgumentNames(schema)).toEqual(["content", "note"]);
+  const offered = withFileArguments(schema);
+  expect(offered.properties?.content).toEqual({
+    anyOf: [encoded, expect.objectContaining({ type: "string" })],
+  });
+  expect(offered.properties?.note).toEqual({ type: "string" });
+  expect(offered.properties?.mode).toEqual({ type: "string", enum: ["a"] });
+});
