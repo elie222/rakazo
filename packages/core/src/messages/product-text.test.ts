@@ -5,9 +5,9 @@ import {
   productPhotos,
   productRestockCard,
   productStoreName,
-  productTextLines,
   restockWatchUrl,
-} from "./product-text.js";
+} from "./product-card.js";
+import { productTextLines } from "./product-text.js";
 
 describe("productTextLines", () => {
   it("names a sold-out item's variant and says it is out of stock", () => {
