@@ -22,6 +22,7 @@ import {
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
   messageBlockForArtifact,
+  productPhotoUrl,
   productTextLines,
   redactSecrets,
   selectableMessageText,
@@ -556,7 +557,9 @@ export const fileTools: ToolHandlers = {
           href: orderHref?.trim() && !order ? undefined : safeUrl(href),
           orderHref: order,
           isHotel,
-          images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
+          images: [
+            ...new Set(images.filter(productPhotoUrl).flatMap((image) => safeUrl(image) ?? [])),
+          ],
           rating: safeNumber(rating),
           reviews: safeNumber(reviews),
           inStock,

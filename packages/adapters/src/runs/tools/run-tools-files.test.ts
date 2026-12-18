@@ -288,6 +288,7 @@ describe("show_products", () => {
   it("refuses products when none is left with a safe photo", async () => {
     const result = await show([
       { title: "Kettle", images: ["http://shop.example.test/kettle.png"] },
+      { title: "Lamp", images: ["https://169.254.169.254/photo"] },
       { title: "Mug", images: ["https://user@shop.example.test/mug.png"] },
     ]);
     expect(result).toEqual({ error: expect.stringContaining("No product can be shown") });

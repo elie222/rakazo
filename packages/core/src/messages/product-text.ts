@@ -1,5 +1,10 @@
 import type { MessageBlock, ProductItem } from "@rakazo/contracts";
-import { isRoutineWatchHttpsUrl, ProductsBlock } from "@rakazo/contracts";
+import {
+  isBlockedHostname,
+  isRoutineWatchHttpsUrl,
+  normalizeHost,
+  ProductsBlock,
+} from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { stripDirectionalControls } from "./text-safety.js";
 
@@ -55,9 +60,17 @@ export function productStoreName({ store, href }: Pick<ProductItem, "store" | "h
 /** The link a card may open: a credential-free HTTPS address, whatever a stored block holds. */
 export const productLinkHref = (href: string | undefined) => cloudAgentHttpsUrl(href);
 
+/** Reject local names and non-public literals before passing photos to the device. */
+export function productPhotoUrl(src: string): string | undefined {
+  if (!cloudAgentHttpsUrl(src)) return undefined;
+  const host = normalizeHost(new URL(src).hostname);
+  if (isBlockedHostname(host) || (!host.includes(".") && !host.includes(":"))) return undefined;
+  return src;
+}
+
 /** The photos a card may load: a stored or imported block can hold any address. */
 export const productPhotos = (item: Pick<ProductItem, "images">) =>
-  item.images.filter((src) => cloudAgentHttpsUrl(src));
+  item.images.filter(productPhotoUrl);
 
 /**
  * The one-line listing details and exact link for a purchase draft, or nothing for an ordered,

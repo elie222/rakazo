@@ -353,6 +353,9 @@ describe("keyless HTTP web provider", () => {
     for (const image of [
       "http://shop.example.test/photo",
       "https://user@shop.example.test/photo",
+      "//192.168.1.1/photo",
+      "https://printer.local/photo",
+      "https://[::1]/photo",
       "data:image/png,abc",
     ]) {
       expect(await listing(image)).not.toHaveProperty("previewImageUrl");

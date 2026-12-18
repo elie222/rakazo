@@ -8,7 +8,7 @@ import type {
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
 import { WebProviderBusyError } from "@rakazo/adapter-kit";
-import { cloudAgentHttpsUrl } from "@rakazo/core";
+import { productPhotoUrl } from "@rakazo/core";
 import { isToolImage } from "../../../media/tool-result-image.js";
 import {
   clampMaxChars,
@@ -212,8 +212,7 @@ export async function extractReadableText(
       .querySelector('meta[property="og:image"]')
       ?.getAttribute("content")
       ?.trim();
-    const preview =
-      image && URL.canParse(image, url) && cloudAgentHttpsUrl(new URL(image, url).href);
+    const preview = image && URL.canParse(image, url) && productPhotoUrl(new URL(image, url).href);
     const article = new Readability(document, {
       maxElemsToParse: MAX_READABILITY_ELEMENTS,
       serializer: (node) => node as Element,

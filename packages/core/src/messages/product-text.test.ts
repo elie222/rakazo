@@ -72,6 +72,10 @@ describe("productPhotos", () => {
       productPhotos({
         images: [
           "http://images.example.test/a.png",
+          "https://0x7f000001/photo",
+          "https://[::ffff:10.0.0.1]/photo",
+          "https://files.internal./photo",
+          "https://printer/photo",
           "data:image/png;base64,AAAA",
           "https://images.example.test/b.png",
         ],
