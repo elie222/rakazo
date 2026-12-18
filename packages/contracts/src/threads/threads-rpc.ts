@@ -126,6 +126,9 @@ export const threadsRpc = {
       )
       .output(z.object({ accepted: z.boolean() })),
     pins: oc.input(threadTarget).output(z.array(PinnedMessageSchema)),
+    createReplyPage: oc
+      .input(threadTarget.safeExtend({ messageId: Id }))
+      .output(z.object({ pageId: Id })),
     setPin: oc
       .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
       .output(z.object({ ok: z.literal(true) })),
