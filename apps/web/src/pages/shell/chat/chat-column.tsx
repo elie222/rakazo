@@ -1,11 +1,14 @@
 import type { ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
+import type { CartComposer } from "../../../lib/composer/cart-composer";
+import { CartComposerContext } from "../../../lib/composer/cart-composer";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import type { PointAsk } from "../point-ask/use-point-ask";
+import { ChatCartProvider } from "./chat-cart";
 import { ChatFindOverlay } from "./chat-find-overlay";
 import { SearchClosedHandoffs } from "./handoff-search";
 import { MessagePinsProvider } from "./message-pins";
@@ -20,6 +23,7 @@ export function ChatColumn({
   onCloseFind,
   header,
   pinTarget,
+  cartThreadId,
   onJumpToMessage,
   children,
   composer,
@@ -34,12 +38,14 @@ export function ChatColumn({
   onCloseFind: () => void;
   header: ReactNode;
   pinTarget?: ChatTarget;
+  cartThreadId?: string;
   onJumpToMessage?: (messageId: string) => void;
   children: ReactNode;
   composer: ReactNode;
   pointAsk?: PointAsk | null;
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
+  const cartComposer = useRef<CartComposer | null>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
   const [searching, setSearching] = useState(false);
   if (searching && (!findOpen || pointAsk)) setSearching(false);
@@ -97,17 +103,26 @@ export function ChatColumn({
           </div>
         ) : null}
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
-          {header}
-          <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
-            <SearchClosedHandoffs
-              value={searching || (!desktopBridge() && "onbeforematch" in document && "browser")}
-            >
-              {children}
-            </SearchClosedHandoffs>
-          </AttachmentPlaybackPausedContext>
+          <ChatCartProvider
+            key={cartThreadId}
+            target={pinTarget}
+            threadId={cartThreadId}
+            composer={cartComposer}
+          >
+            {header}
+            <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
+              <SearchClosedHandoffs
+                value={searching || (!desktopBridge() && "onbeforematch" in document && "browser")}
+              >
+                {children}
+              </SearchClosedHandoffs>
+            </AttachmentPlaybackPausedContext>
+          </ChatCartProvider>
         </MessagePinsProvider>
       </div>
-      <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      <CartComposerContext value={cartComposer}>
+        <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      </CartComposerContext>
     </main>
   );
 }
