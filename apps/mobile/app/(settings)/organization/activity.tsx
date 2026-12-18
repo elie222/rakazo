@@ -3,7 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { AuditEventFilter } from "@rakazo/contracts";
 import { AUDIT_OUTCOMES } from "@rakazo/contracts";
 import type { AuditFilterDraft } from "@rakazo/core";
-import { auditFilter } from "@rakazo/core";
+import { auditFilter, localDateKey } from "@rakazo/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useIsFocused } from "expo-router";
 import { useState } from "react";
@@ -17,7 +17,6 @@ import {
 import { LoadFailure } from "../../../components/ui/load-failure";
 import { errorText } from "../../../lib/api/user-error";
 import { useSideInsets } from "../../../lib/layout/side-insets";
-import { dayOfLocalDate } from "../../../lib/native/calendar-day";
 import { queryClient, rpcQuery } from "../../../lib/query/query";
 import { shareAuditExport } from "../../../lib/spaces/audit-export";
 import { activeOrganization, useOrganizations } from "../../../lib/spaces/organizations";
@@ -124,7 +123,7 @@ function ActivityPage() {
                   key={key}
                   title={title}
                   value={t`Any date`}
-                  onPress={() => change(dayOfLocalDate(new Date()))}
+                  onPress={() => change(localDateKey(new Date()))}
                 />
               );
             })
