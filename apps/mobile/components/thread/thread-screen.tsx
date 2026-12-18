@@ -2,6 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import {
+  activeThreadRuns,
   buildComposerMentionOptions,
   chatUserBubbleColors,
   isRunWaitingOnUser,
@@ -20,6 +21,7 @@ import { cronLabels } from "@rakazo/i18n/cron";
 import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
 import { replyPageDescription } from "@rakazo/i18n/page-review";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
+import { workingFallback } from "@rakazo/i18n/working-label";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -366,7 +368,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   useEffect(() => {
     if (focused && retryLabel) announceToScreenReader(retryLabel);
   }, [focused, retryLabel]);
-  const workingRoutine = workingRoutineName(snap?.activeRuns ?? (snap?.run ? [snap.run] : []));
+  const workingRuns = activeThreadRuns(snap ?? null).filter((run) => isRunWorking(run.status));
+  const workingRoutine = workingRoutineName(workingRuns);
   const userBubble = useMemo(
     () => (!inGroup && titleBot ? chatUserBubbleColors(titleBot.color, titleBot.id) : undefined),
     [inGroup, titleBot?.color, titleBot?.id],
@@ -698,15 +701,13 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         : [];
   const workingFooter = (
     <ThreadWorkingFooter
+      startedAt={workingRuns.length === 1 ? workingRuns[0]?.startedAt : undefined}
       bots={workingBots.map((bot) => ({
         ...bot,
         composing: composingBots.split(",").includes(bot.id),
       }))}
       atBottom={!scroll.state.detached}
-      label={
-        activityLine ??
-        (workingRoutine ? t`Running ${ph({ name: workingRoutine })}…` : t`Thinking…`)
-      }
+      label={activityLine ?? workingFallback(snap?.messages ?? [], workingRoutine)}
     />
   );
 
