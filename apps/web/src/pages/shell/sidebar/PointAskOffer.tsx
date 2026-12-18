@@ -125,7 +125,8 @@ function Offer({
     },
   });
   const unavailable = conflict || (saved?.shortcut && !saved.registered);
-  const permissions = unavailable ? undefined : saved?.permissions;
+  const permissions =
+    !unavailable && saved?.setup === "permissions" ? saved.permissions : undefined;
   const ready = open && permissions?.accessibility && permissions.screen;
   const finish = change.run;
   useEffect(() => {

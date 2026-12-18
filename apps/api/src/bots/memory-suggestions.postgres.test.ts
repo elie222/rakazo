@@ -208,7 +208,6 @@ describe.skipIf(!enabled)("team learnings suggested from private chats (API, Pos
         prisma: db,
         events: { publishChatAlert } as never,
         notifications: { send } as never,
-        jobs: { enqueue: vi.fn() } as never,
       },
       { spaceId, botId, proposerUserId: carol, content: "Deploys go out on Tuesdays." },
     );

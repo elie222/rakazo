@@ -118,7 +118,7 @@ vi.mock("../../lib/api/session", () => ({
   },
 }));
 vi.mock("../../lib/native/native", () => ({
-  useMobileTokens: () => ({}),
+  useMobileTokens: () => ({ foreground: "#000000" }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));

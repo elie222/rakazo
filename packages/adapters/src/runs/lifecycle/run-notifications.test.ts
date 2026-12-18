@@ -1,4 +1,4 @@
-import type { BackgroundJob, NotificationMessage } from "@rakazo/adapter-kit";
+import type { NotificationMessage } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { notifyMemberMessage, notifyRun } from "./run-notifications.js";
@@ -9,9 +9,9 @@ vi.mock("../../notifications/notification-identity.js", () => ({
 // Each person's own unread count: Ada has 2 unread chats, Bea 5.
 const snoozing = vi.hoisted(() => new Set<string>());
 vi.mock("@rakazo/db", () => ({
+  runAsSystem: (_reason: string, action: () => unknown) => action(),
   countUnreadInboxChats: async (_: unknown, { userId }: { userId: string }) =>
     userId === "user-1" ? 2 : 5,
-  contentEncryptionOf: () => undefined,
   membersSnoozing: async (_: unknown, _threadId: string, userIds: string[]) =>
     new Set(userIds.filter((userId) => snoozing.has(userId))),
 }));
@@ -43,9 +43,7 @@ function deps({
   const send = vi.fn(
     async (_notice: NotificationMessage, _context: { userId: string }) => undefined,
   );
-  const enqueue = vi.fn(async (_job: BackgroundJob) => undefined);
   const value = {
-    jobs: { enqueue },
     prisma: {
       spaceMember: {
         findMany: async ({ where }: { where: { spaceId: string } }) =>
@@ -70,10 +68,37 @@ function deps({
     events: { publishChatAlert: publish },
     notifications: { send },
   } as unknown as ExecutorDeps;
-  return { value, publish, send, enqueue };
+  return { value, publish, send };
 }
 
 describe("notifyRun chat alerts", () => {
+  it("checks each phone recipient against the saved reply after the live alert", async () => {
+    const { value, send } = deps({ members: ["user-1", "user-2"] });
+    const findFirst = vi
+      .fn()
+      .mockResolvedValueOnce({ seq: 4, thread: { reads: [{ lastReadSeq: 4 }] } })
+      .mockResolvedValueOnce({ seq: 4, thread: { reads: [{ lastReadSeq: 3 }] } })
+      .mockResolvedValueOnce({ seq: 4, thread: { reads: [] } })
+      .mockResolvedValueOnce(null);
+    Object.assign(value.prisma, { message: { findFirst } });
+    vi.useFakeTimers();
+    try {
+      await notifyRun(value, run, { ...message, messageId: "reply" });
+      expect(findFirst).not.toHaveBeenCalled();
+      const [first, second] = send.mock.calls.map(([notice]) => notice.skipPhonePush);
+      const decision = first?.();
+      vi.advanceTimersByTime(1499);
+      expect(findFirst).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(decision).resolves.toBe(true);
+      await expect(second?.()).resolves.toBe(false);
+      await expect(second?.()).resolves.toBe(false);
+      await expect(second?.()).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("publishes the alert for open apps alongside the push", async () => {
     const { value, publish, send } = deps();
     await notifyRun(value, run, message);
@@ -125,21 +150,16 @@ describe("notifyRun chat alerts", () => {
     expect(publish).toHaveBeenCalledOnce();
   });
 
-  it("holds a reply's push until it may have been read; team-chat pushes go at once", async () => {
+  it("omits messageId on pushes for external team-chat threads while keeping it for direct chats", async () => {
     const direct = deps();
     await notifyRun(direct.value, run, { ...message, messageId: "msg-1" });
-    expect(direct.send).not.toHaveBeenCalled();
-    expect(direct.publish).toHaveBeenCalledOnce();
-    expect(direct.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "push.chat",
-        payload: expect.objectContaining({ userId: "user-1", messageId: "msg-1" }),
-      }),
+    expect(direct.send).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: "msg-1" }),
+      expect.anything(),
     );
 
     const teamChat = deps({ externalConversationId: "ext-conv-1" });
     await notifyRun(teamChat.value, run, { ...message, messageId: "msg-2" });
-    expect(teamChat.enqueue).not.toHaveBeenCalled();
     const sent = teamChat.send.mock.calls[0]?.[0];
     expect(sent).toBeDefined();
     expect(sent).not.toHaveProperty("messageId");

@@ -108,7 +108,7 @@ export const memoryTools: ConnectorTool[] = [
   {
     name: "send_email",
     description:
-      "Send plain-text email from your own address to your owner's verified address or an operator-approved recipient. If external replies are enabled, you can also reply to the authenticated sender of an incoming email received in the last 30 days. Pass its id as inReplyTo to keep the thread; the subject defaults to Re: its subject. Every To and CC recipient, including failed attempts, counts against the account's rolling 24-hour allowance, initially ten deliveries shared by all its bots. Replies come back to your inbox. Write as yourself, never as your owner. Never put passwords or codes in an email.",
+      "Send email from your own address to your owner's verified address or an operator-approved recipient. If external replies are enabled, you can also reply to the authenticated sender of an incoming email received in the last 30 days. Pass its id as inReplyTo to keep the thread; the subject defaults to Re: its subject. Every To and CC recipient, including failed attempts, counts against the account's rolling 24-hour allowance, initially ten deliveries shared by all its bots. Replies come back to your inbox. Write as yourself, never as your owner. Never put passwords or codes in an email.",
     inputSchema: {
       type: "object",
       properties: {
@@ -119,7 +119,11 @@ export const memoryTools: ConnectorTool[] = [
         },
         cc: { type: "array", items: { type: "string" } },
         subject: { type: "string" },
-        text: { type: "string", description: "The plain-text body." },
+        text: { type: "string", description: "The body." },
+        markdown: {
+          type: "boolean",
+          description: "Render Markdown in text. No images.",
+        },
         inReplyTo: { type: "string", description: "The id of an email in your inbox to answer." },
       },
       required: ["to", "text"],
@@ -236,7 +240,7 @@ export const memoryTools: ConnectorTool[] = [
   {
     name: "recall_memory",
     description:
-      "Look up current saved facts with a short phrase. Set past only to read ended arrangements, never current rules.",
+      "Search current notes by phrase. Check the exact subject and detail, especially for a weakMatch. For past arrangements set past=true to search the archive instead.",
     inputSchema: {
       type: "object",
       properties: {

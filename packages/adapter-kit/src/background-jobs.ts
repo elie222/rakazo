@@ -189,15 +189,6 @@ export interface BackgroundJobPayloads {
   "media.poll": { jobId: string };
   /** Read an Expo push receipt; the token is identified by its digest, never stored. */
   "push.receipt": { userId: string; ticketId: string; tokenDigest: string };
-  /** A reply's push to one person, dropped if they read past `messageId`; `notice` is sealed. */
-  "push.chat": {
-    spaceId: string;
-    userId: string;
-    threadId: string;
-    messageId: string;
-    alertPublishedAt?: string;
-    notice: string;
-  };
   /**
    * One lifecycle mail to an organization's owner, re-checked when it fires. The API writes the
    * message when it schedules: only it holds the templates and the key that signs the
@@ -480,14 +471,6 @@ const payloadSchemas = {
     userId: z.string().min(1),
     ticketId: z.string().min(1),
     tokenDigest: z.string().min(1),
-  }),
-  "push.chat": z.object({
-    spaceId: z.string().min(1),
-    userId: z.string().min(1),
-    threadId: z.string().min(1),
-    messageId: z.string().min(1),
-    alertPublishedAt: z.string().optional(),
-    notice: z.string().min(1),
   }),
   "email.lifecycle": lifecycleEmailPayload,
 } satisfies { [Name in BackgroundJobName]: z.ZodType<BackgroundJobPayloads[Name]> };

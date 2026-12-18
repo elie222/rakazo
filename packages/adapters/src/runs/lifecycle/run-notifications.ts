@@ -1,6 +1,7 @@
 import type { NotificationMessage } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
+  abortableDelay,
   BACKGROUND_HELPER_TRIGGER,
   displayName,
   isBackgroundRunTrigger,
@@ -11,6 +12,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  countUnreadInboxChats,
   ensureMemberThread,
   isOwnerRole,
   isPrivateBot,
@@ -20,7 +22,6 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { memorySuggestionNotice } from "../../memory/memory-suggestions.prompt.js";
-import { holdChatPush, holdsChatPush, sendChatPush } from "../../notifications/chat-push.js";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { messageBlocksText } from "../assembly/run-replies.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -189,7 +190,7 @@ export async function notifyRun(
  * reply. Nothing goes to the person who wrote it, or anywhere when the chat is muted.
  */
 export async function notifyMemberMessage(
-  deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications" | "jobs">,
+  deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
   input: {
     spaceId: string;
     threadId: string;
@@ -273,7 +274,7 @@ export async function notifyMemberMessage(
  * finding or making them bypasses row security.
  */
 export async function notifyMemorySuggestion(
-  deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications" | "jobs">,
+  deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
   input: { spaceId: string; botId: string; proposerUserId: string; content: string },
 ) {
   if (!deps.notifications && !deps.events.publishChatAlert) return;
@@ -334,7 +335,7 @@ async function spaceMemberIds(prisma: PrismaClient, spaceId: string): Promise<st
 
 /** Alerts open apps and pushes to each recipient's devices, with their own unread count. */
 async function deliverChatNotice(
-  deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications" | "jobs">,
+  deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
   input: {
     spaceId: string;
     recipients: string[];
@@ -349,7 +350,9 @@ async function deliverChatNotice(
   // Team-chat runs live on an external conversation thread; the mobile push route opens the bot's
   // own chat, where this message ID cannot be resolved.
   const { messageId: _externalMessageId, ...withoutMessageId } = input.message;
-  const message = input.externalConversationId ? withoutMessageId : input.message;
+  const message: NotificationMessage = input.externalConversationId
+    ? withoutMessageId
+    : input.message;
   // News in a chat waits for whoever snoozed it. Questions, takeovers and failures still reach
   // the person whose run it is: the chat is hidden, so this is how they would hear of it.
   const snoozing =
@@ -375,26 +378,60 @@ async function deliverChatNotice(
     }));
   const notifications = deps.notifications;
   if (!notifications || !recipients.length) return;
-  const sender = bot && (await notificationIdentity(bot));
-  const push = {
-    ...message,
-    ...(sender ? { sender } : {}),
-    ...notificationChat(message.kind, groupId, input.externalConversationId),
-  };
-  const deliver = ({ userId, alertPublishedAt }: (typeof recipients)[number]) => {
-    const recipient = { spaceId, userId };
-    const notice = { ...push, alertPublishedAt };
-    return (
-      holdsChatPush(notice)
-        ? holdChatPush(deps, notice, recipient)
-        : sendChatPush({ prisma: deps.prisma, notifications }, notice, recipient)
-    ).then(
-      () => undefined,
-      (error: unknown) => {
-        getLogger().error("run notification", error);
-        return { error };
-      },
+  // One deadline across recipient batches. A later reply cannot postpone this one.
+  const readBy = Date.now() + 1500;
+  const replyId = message.kind === "completion" && message.runId ? message.messageId : undefined;
+  async function skipPhonePush(replyId: string, userId: string) {
+    const remaining = readBy - Date.now();
+    if (remaining > 0) await abortableDelay(remaining);
+    // Each recipient owns their read position, even when someone else started the run.
+    const reply = await runAsSystem("check whether a push recipient saw the reply", () =>
+      deps.prisma.message.findFirst({
+        where: { id: replyId, threadId: message.threadId, thread: { spaceId } },
+        select: {
+          seq: true,
+          thread: {
+            select: { reads: { where: { userId }, select: { lastReadSeq: true } } },
+          },
+        },
+      }),
     );
+    return !reply || (reply.thread.reads[0]?.lastReadSeq ?? -1) >= reply.seq;
+  }
+  const sender = bot && (await notificationIdentity(bot));
+  const deliver = async ({ userId, alertPublishedAt }: (typeof recipients)[number]) => {
+    // The icon shows what the inbox shows: unread chats across the user's Spaces. Without a
+    // count the push leaves the badge as it is.
+    const badge = await countUnreadInboxChats(deps.prisma, { spaceId, userId }).catch((error) => {
+      getLogger().error("unread chat count", error);
+      return undefined;
+    });
+    return notifications
+      .send(
+        {
+          ...message,
+          alertPublishedAt,
+          skipPhonePush: replyId ? () => skipPhonePush(replyId, userId) : undefined,
+          ...(sender ? { sender } : {}),
+          ...notificationChat(message.kind, groupId, input.externalConversationId),
+          ...(badge === undefined ? {} : { badge }),
+        },
+        {
+          operationId: "notify",
+          traceId: message.botId,
+          spaceId,
+          userId,
+          botId: message.botId,
+          signal: new AbortController().signal,
+        },
+      )
+      .then(
+        () => undefined,
+        (error: unknown) => {
+          getLogger().error("run notification", error);
+          return { error };
+        },
+      );
   };
   // A few members at a time, so a large Space does not take the whole connection pool at once.
   const failures: Array<{ error: unknown } | undefined> = [];

@@ -20,7 +20,20 @@ export interface VoiceModelInfo {
 }
 
 /** Provider evidence only; no transcript, audio or credentials. */
+export interface LiveVoiceUsage {
+  model: string;
+  estimatedMicros: number;
+  inputAudioTokens: number;
+  inputTextTokens: number;
+  inputImageTokens: number;
+  cachedTokens: number;
+  outputAudioTokens: number;
+  outputTextTokens: number;
+  transcriptionMicros: number;
+}
+
 export interface VoiceUsage {
+  live?: LiveVoiceUsage;
   model: string;
   unit: "characters" | "seconds" | "tokens";
   units: number;
@@ -120,6 +133,8 @@ export interface RealtimeVoiceSessionRequest {
    * per-call facts, such as the current time, outside that stable text.
    */
   delegation?: { instructions: string; context?: string };
+  /** Replace the current display line. Previews never represent a completed utterance. */
+  onCaption?: (speaker: "party" | "agent", text: string) => void;
   /** Called for each event, in order. */
   onEvent: (event: RealtimeVoiceEvent) => void;
   signal?: AbortSignal;
@@ -127,6 +142,8 @@ export interface RealtimeVoiceSessionRequest {
 
 /** A live speech-to-speech session with a realtime model. */
 export interface RealtimeVoiceSession {
+  /** Available after close when the provider reported priced turns. */
+  liveUsage?(): LiveVoiceUsage | undefined;
   /** The model sends `delegation` events, and takes any number of results for each. */
   readonly delegates?: boolean;
   /** Base64 audio in the session's `audioFormat` from the caller. Returns false if dropped. */

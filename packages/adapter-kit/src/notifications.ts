@@ -1,5 +1,4 @@
 import type { ChatAlert } from "@rakazo/contracts";
-import type { BackgroundJob, BackgroundJobPayloads } from "./background-jobs.js";
 
 export interface NotificationMessage {
   /**
@@ -10,6 +9,8 @@ export interface NotificationMessage {
   sender?: { botId: string; name: string; avatar?: string; avatarLarge?: string };
   /** Resolves to the start of a successful live broadcast, or null if push must cover it. */
   alertPublishedAt?: Promise<Date | null>;
+  /** Checked only for registered phones, before validating their sessions. */
+  skipPhonePush?: () => Promise<boolean>;
   kind: ChatAlert["kind"];
   title: string;
   body: string;
@@ -41,20 +42,12 @@ export interface TransactionalEmail {
   headers?: Record<string, string>;
 }
 
-/** One held push per chat and person: a newer reply replaces the one still waiting. */
-export function chatPushJobKey(threadId: string, userId: string): string {
-  return `push.chat:${threadId}:${userId}`;
-}
-
-export function chatPushJob(
-  payload: BackgroundJobPayloads["push.chat"],
-  availableAt: Date,
-): BackgroundJob {
-  return {
-    name: "push.chat",
-    payload,
-    availableAt,
-    replaceKey: chatPushJobKey(payload.threadId, payload.userId),
-    maxAttempts: 3,
-  };
-}
+export type IncomingCallNotification = {
+  callId: string;
+  botId: string;
+  botName: string;
+  expiresAt: string;
+  spaceId?: string;
+  /** Stops a ring that is still going on Android devices for a call settled elsewhere. */
+  ended?: true;
+};

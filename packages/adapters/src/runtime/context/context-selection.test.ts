@@ -516,6 +516,37 @@ describe("bounded context selection", () => {
     expect(read).toContain("Earlier result shortened after you read it");
     expect(read).not.toContain("unavailable");
   });
+  it("cuts an unread secret_request body to its start and moves nextOffset past what is kept", () => {
+    const text = "a".repeat(4_000) + "b".repeat(4_000);
+    const page = { status: 200, body: text, offset: 500, totalChars: 9_000, truncated: true };
+    const shorten = (result: object, args?: object) =>
+      JSON.parse(
+        shortenToolResultText(JSON.stringify(result), 2_000, {
+          name: "secret_request",
+          arguments: args,
+        }),
+      );
+    const cut = shorten({ ...page, nextOffset: 8_500 });
+    expect(text.startsWith(cut.body)).toBe(true);
+    expect(cut.nextOffset).toBe(500 + cut.body.length);
+    // Loaded by find_tool, it runs as use_tool and is cut the same way.
+    expect(
+      JSON.parse(
+        shortenToolResultText(JSON.stringify({ ...page, nextOffset: 8_500 }), 2_000, {
+          name: "use_tool",
+          arguments: { name: "secret_request", arguments: {} },
+        }),
+      ),
+    ).toEqual(cut);
+    // The last page, cut, still says where its unread end starts.
+    expect(shorten(page).nextOffset).toBe(500 + shorten(page).body.length);
+    // A whole response becomes its first page; a POST one cannot be read on.
+    const whole = { status: 200, body: { items: [text] }, truncated: false };
+    const first = shorten(whole);
+    expect(JSON.stringify(whole.body).startsWith(first.body)).toBe(true);
+    expect(first).toMatchObject({ offset: 0, nextOffset: first.body.length, truncated: true });
+    expect(shorten(whole, { method: "POST" })).not.toHaveProperty("nextOffset");
+  });
   it("keeps history snapshot topic and outcome within whole Unicode characters", () => {
     const payload = {
       untrusted: true,

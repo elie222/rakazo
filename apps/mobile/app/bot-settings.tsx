@@ -33,6 +33,7 @@ import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { BotSharing } from "../components/bots/bot-sharing";
+import { useMeetingSpeechSettings } from "../components/bots/meeting-speech-settings";
 import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
@@ -147,6 +148,7 @@ function BotSettings() {
   const notify = useNotifyOnFinish(botId, bot?.notifyOnFinish ?? true, (failure) =>
     setError(errorText(failure)),
   );
+  const speech = useMeetingSpeechSettings(botId, bot, saveFailed);
   const dailyCheckIns = useBotSetting(botId, "dailyCheckIns", bot?.dailyCheckIns ?? true, {
     onFailed: saveFailed,
   });
@@ -172,6 +174,7 @@ function BotSettings() {
   const settingsSaving =
     nameSetting.pending ||
     notify.pending ||
+    speech.pending ||
     dailyCheckIns.pending ||
     crossSpace.pending ||
     fleet.pending ||
@@ -250,7 +253,7 @@ function BotSettings() {
     const connectChoice = connectChoices.find((choice) => choice.key === key);
     if (connectChoice) {
       const href = connectableCliHref(connectChoice, {
-        needsModel: me?.needsModel,
+        needsModel: me?.needsModel || me?.starterCredits,
         credentialCount: credentials.length,
       });
       if (href) router.push(href);
@@ -772,6 +775,7 @@ function BotSettings() {
                 />
               </SettingsGroup>
             ) : null}
+            {speech.rows}
             {changed?.dailyCheckIns ||
             changed?.crossSpaceCommunication ||
             changed?.fleetManagement ? (

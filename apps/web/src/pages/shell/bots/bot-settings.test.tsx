@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLabs } from "../../../lib/bootstrap";
 import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 
+const updateSpeech = vi.fn(async (_input: unknown) => ({}));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     // No earlier versions of the computer's files to restore.
@@ -37,6 +38,7 @@ vi.mock("../../../lib/query/rpc", () => {
       browserEgress: vi.fn(async () => ({ available: false, setting: null })),
       emailAddress: vi.fn(async () => null),
       get: vi.fn(async () => bot),
+      update: (input: unknown) => updateSpeech(input),
     },
   };
   return {
@@ -204,6 +206,24 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
   });
   await act(flush);
 }
+
+it("changes meeting speech independently without overwriting the other audience", async () => {
+  const { rpc } = await import("../../../lib/query/rpc");
+  vi.mocked(rpc.bots.get).mockResolvedValueOnce({
+    ...bot,
+    meetingVoiceAvailable: true,
+    speakInInternalMeetings: true,
+    speakInExternalMeetings: false,
+  });
+  await renderSettings(async () => undefined);
+  const external = container.querySelector<HTMLButtonElement>('[id$="-external-speech"]');
+  expect(container.querySelector('[id$="-internal-speech"]')?.getAttribute("aria-checked")).toBe(
+    "true",
+  );
+  expect(external?.getAttribute("aria-checked")).toBe("false");
+  await act(async () => external?.click());
+  expect(updateSpeech).toHaveBeenCalledWith({ botId: bot.id, speakInExternalMeetings: true });
+});
 
 describe("BotSettings rarely changed settings", () => {
   const rows = [

@@ -39,12 +39,13 @@ export class LiveConversation {
   constructor(
     private readonly onEvent: RealtimeVoiceSessionRequest["onEvent"],
     /** The service says when the caller's turn is over, with `partyTurnEnded`. */
-    options: { partyTurnsEnd?: boolean } = {},
+    options: { partyTurnsEnd?: boolean; onCaption?: RealtimeVoiceSessionRequest["onCaption"] } = {},
   ) {
     this.transcript = new LiveTranscript(
       (speaker, text, relayed) =>
         onEvent({ type: "transcript", speaker, text, ...(relayed ? { relayed } : {}) }),
       options.partyTurnsEnd,
+      options.onCaption,
     );
   }
 

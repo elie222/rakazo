@@ -8,11 +8,26 @@ silently replaced with an operator-paid one. Device speech continues to run on t
 Turn-based call sessions send a recognized utterance through the normal thread/run path, then speak
 its reply. When `DEPLOYMENT_VOICE` uses a realtime-capable provider (`google`, `openai`, `xai`, or
 an [opted-in compatible server](#self-hosted-realtime-calls)),
-sets `"allowUnmeteredUsage": true`, and prices `pricing.transcribe` in `"seconds"`, web and desktop
+sets `"allowUnmeteredUsage": true`, and has a live price, app
 calls can also open live speech-to-speech sessions over `/api/voice/live` (capped to
-`maxRequestMicros / microsPerUnit`, at most 10 minutes, and settled by elapsed seconds). Reasoning
+`maxRequestMicros / microsPerUnit`, at most 10 minutes). Reasoning
 keeps its selected connection and funding source, tools and approvals. Speech costs are operator
 costs; this path never touches model-credit balances.
+
+## Live pricing
+
+The server reserves the live session separately from recorded transcription. Google, OpenAI
+and xAI have built-in rates for their default live models. To set a different reservation
+or duration estimate, add `pricing.live` next to `pricing.transcribe`. Use the live model ID,
+`unit` of `seconds`, a rate in microdollars per second, a maximum reservation, a source and a version.
+A fallback uses its own pricing block.
+
+For Gemini 2.5 Flash Native Audio and GPT Realtime 2.1 (including Mini), the server uses
+reported token breakdowns to estimate the session cost. This includes separately reported
+thinking or transcription usage. Screen sessions using a separate transcription model, unknown
+models and sessions without usable counts can use the live duration estimate. The reservation
+limits admission and duration. Token charges can exceed it and count against the next admission.
+The resulting estimates are separate from invoice reconciliation.
 
 ## Configure
 
@@ -107,8 +122,22 @@ model IDs with ones your server accepts.
 This opens `wss://speech.example/v1/realtime?model=local-live` with the main server's key.
 The server receives call audio, instructions and tools, and must accept `session.update`,
 24 kHz PCM audio, server voice activity detection and the configured voice and transcription
-model. A separate `sttBaseUrl` and `sttApiKey` apply only to recorded clips. Live usage uses the
-transcription rate in seconds and is recorded against the realtime model.
+model. A separate `sttBaseUrl` and `sttApiKey` apply only to recorded clips.
+Supply a matching `pricing.live` entry for custom realtime servers. Older configurations with only a transcription rate keep recorded speech available and need this entry to resume live calls. For example, merge
+this field into the pricing object and replace the sample rate with the operator's rate.
+
+```json
+{
+  "live": {
+    "model": "local-live",
+    "unit": "seconds",
+    "microsPerUnit": 500,
+    "maxRequestMicros": 300000,
+    "source": "https://pricing.example/live",
+    "version": "example-v1"
+  }
+}
+```
 
 Omit `realtimeModel` for servers that only implement HTTP speech and transcription. Personal
 Self-hosted connections keep using turn-based calls. The native OpenAI provider keeps its own
@@ -195,3 +224,16 @@ retain their reservations. The connected session settles by elapsed time.
 A caller can decline a backup and still call. An established call stays on one service.
 Screen sharing, personal connections, dictation and read-aloud keep their existing routing.
 Omit the list or set it to `[]` to disable backups.
+
+### Google live call models
+
+For a personal Google connection, pick Gemini Live 1 or Gemini Live Duplex 1 in web voice settings.
+Existing connections keep their default. For deployment voice, set `connection.realtimeModel` to
+`gemini-live-1` or `gemini-live-duplex-1` and set `pricing.live.model` to the same value.
+Supply the per-second estimate and request cap described above. These models use duration estimates.
+Allow outbound WebSockets to `generativelanguage.googleapis.com`. Duplex needs the Live Interactions
+endpoint at `/v1beta/interactions/live`. It keeps listening while speaking and bills connected time,
+including silence. Budget separately for thinking and tool tokens. Duplex cannot accept mid-call
+text instructions, so follow-up updates after a tool has answered stay in chat. Choose Gemini Live 1
+for calls that need spoken follow-ups or a bot-initiated greeting.
+Screen control uses the standard Google live model and its rate under the configured request cap.
