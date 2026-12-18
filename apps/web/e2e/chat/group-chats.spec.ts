@@ -250,7 +250,9 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(composer).toHaveCSS("color", "rgba(0, 0, 0, 0)");
   await expect(mention).toBeVisible();
 
-  await composer.fill(`${await composer.inputValue()}gather sources.`);
+  // Typing keeps the picked chips; filling the field would replace them with plain text.
+  await composer.press("ControlOrMeta+End");
+  await composer.pressSequentially("gather sources.");
   await expect(mention).toBeVisible();
   // How a chip sits among the words around it, so the sent chip can match the composer's.
   const chipGeometry = (chip: Locator) =>
