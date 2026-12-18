@@ -538,10 +538,11 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     const read = () => system.run.findUniqueOrThrow({ where: { id: run.id } });
     try {
       const first = await claimRun(deps, run, "worker");
+      const bot = await system.bot.findUniqueOrThrow({ where: { id: run.botId } });
       const due = new Date(Date.now() + 7200000);
-      expect(await requeueInterruptedRun(deps, run.id, "worker", first!.fence, due, run)).toBe(
-        true,
-      );
+      expect(
+        await requeueInterruptedRun(deps, run.id, "worker", first!.fence, due, { ...run, bot }),
+      ).toBe(true);
       await jobs.enqueue(runContinueJob(run.id));
       await resumeQuotaWait(deps, { ...identity, userId: randomUUID() }, run.botId);
       expect((await read()).wakeAt).toEqual(due);
@@ -552,6 +553,36 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
       expect((await claimRun(deps, await read(), "next"))?.fence).toBeGreaterThan(first!.fence);
     } finally {
       await starter.stop();
+      await system.run.update({ where: { id: run.id }, data: { status: "completed" } });
+    }
+  });
+
+  it("resumes immediately if the sender switched models while saving the turn", async () => {
+    const run = await createRun();
+    const bot = await system.bot.findUniqueOrThrow({ where: { id: run.botId } });
+    const enqueue = vi.fn(async () => undefined);
+    const deps = {
+      prisma: system,
+      jobs: { enqueue },
+      events: createThreadEvents(system),
+    } as unknown as ExecutorDeps;
+    try {
+      const first = await claimRun(deps, run, "worker");
+      await system.bot.update({ where: { id: bot.id }, data: { modelId: "replacement" } });
+      await resumeQuotaWait(deps, identity, bot.id);
+      const due = new Date(Date.now() + 7_200_000);
+      expect(
+        await requeueInterruptedRun(deps, run.id, "worker", first!.fence, due, { ...run, bot }),
+      ).toBe(true);
+      const ready = await system.run.findUniqueOrThrow({ where: { id: run.id } });
+      expect(ready.checkpoint).toBeNull();
+      expect(ready.wakeAt!.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(await system.event.count({ where: { runId: run.id, type: "thread.progress" } })).toBe(
+        0,
+      );
+      expect((await claimRun(deps, ready, "next"))?.fence).toBeGreaterThan(first!.fence);
+    } finally {
+      await system.bot.update({ where: { id: bot.id }, data: { modelId: bot.modelId } });
       await system.run.update({ where: { id: run.id }, data: { status: "completed" } });
     }
   });

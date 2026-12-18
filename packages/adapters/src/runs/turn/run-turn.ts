@@ -505,7 +505,7 @@ async function handBackBetweenSteps(
         workerId,
         fence,
         retryAt ? new Date(retryAt) : undefined,
-        retryAt ? ctx.run : undefined,
+        retryAt ? { threadId: ctx.thread.id, bot: ctx.bot } : undefined,
       );
       return ctx.state.lease.handedBack;
     })(),
