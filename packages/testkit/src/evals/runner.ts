@@ -286,6 +286,8 @@ export async function runTrial(
           endpoint: hostedApps[index]!.endpoint,
           secret: hostedApps[index]!.token,
         });
+      for (const content of scenario.skills ?? [])
+        await rpc(app, cookie, "agentSkills/create", { content });
       for (const provider of scenario.connections ?? ["GMAIL", "CRM", "GITHUB"])
         await rpc(app, cookie, "connections/begin", {
           connectorId: "composio",

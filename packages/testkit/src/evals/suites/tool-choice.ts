@@ -151,6 +151,8 @@ export const ToolChoiceCaseSchema = z
       .array(z.object({ name: z.string().min(1), description: z.string() }).strict())
       .min(1)
       .optional(),
+    /** SKILL.md files the user added before the first turn. */
+    skills: z.array(z.string().min(1)).min(1).optional(),
     /** The owner connected a wallet (the offline emulator), so purchase tools are offered. */
     wallet: z.literal(true).optional(),
     /**
@@ -625,6 +627,7 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
       ? { routine: { prompt: parsed.prompt, name: from.routine } }
       : {}),
     ...(parsed.teammates ? { teammates: parsed.teammates } : {}),
+    ...(parsed.skills ? { skills: parsed.skills } : {}),
     ...(parsed.wallet ? { wallet: true as const } : {}),
     ...(parsed.site ? { site: parsed.site } : {}),
     ...(parsed.botEmail ? { botEmail: true as const } : {}),

@@ -2,6 +2,7 @@ import type { SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
   ClientError,
+  curatedSkillDescription,
   findSkillByName,
   isSkillReadOnly,
   mergeBuiltinSkills,
@@ -46,6 +47,7 @@ type AgentSkillRow = {
   content: string;
   source: string;
   organizationId?: string | null;
+  install?: { source: string } | null;
 };
 
 function asSource(value: string): SkillSource {
@@ -58,7 +60,7 @@ function toRecord(row: AgentSkillRow): SkillRecord & { id: string } {
   return {
     id: row.id,
     name: row.name,
-    description: row.description,
+    description: curatedSkillDescription(row.install?.source) ?? row.description,
     content: row.content,
     source,
     ...(row.organizationId ? { organization: true } : {}),
@@ -214,6 +216,7 @@ async function listVisibleSkillRecords(
       ...(await visibleSkillListQuery(prisma, owner)),
       // Reference files are read one at a time through skill_read, never with the catalog.
       omit: { files: true },
+      include: { install: { select: { source: true } } },
     }),
     hiddenBuiltinSkillNames(prisma, owner.userId),
   ]);
