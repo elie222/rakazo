@@ -70,6 +70,16 @@ export const NL_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "De update kon niet worden voltooid. Probeer het later opnieuw.",
   "Could not reach the update server.": "De updateserver is niet bereikbaar.",
+  "your voice provider": "je spraakdienst",
+  "Allow {provider} to control apps when you start Live?":
+    "Mag {provider} apps bedienen wanneer je Livebediening start?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} ontvangt je opdrachten als tekst en kan de inhoud van apps lezen, de apps bedienen en afbeeldingen van hun vensters zien. Je audio blijft op deze Mac, tenzij je lokale transcriptie uitschakelt. Je kunt deze toestemming intrekken in de instellingen voor Livebediening.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} ontvangt je audio en kan de apps die je Livebediening laat openen bedienen, de inhoud ervan lezen en afbeeldingen van hun vensters zien. Je kunt deze toestemming intrekken in de instellingen voor Livebediening.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Livebediening begint met {app} en kan tussen apps schakelen. {provider} ontvangt je audio, de tekst in de vensters en afbeeldingen van de appvensters. Dit geldt ook voor toekomstige sessies met Livebediening op dit apparaat. Je kunt deze toestemming intrekken in de instellingen voor Livebediening.",
+  "Allow and start Live": "Toestaan en Livebediening starten",
   "Let your voice provider read and control {app} while you talk?":
     "Mag je spraakdienst tijdens het gesprek de inhoud van {app} lezen en de app bedienen?",
   "It will receive your audio and window text, and may see images of the whole app window.":

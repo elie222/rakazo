@@ -75,6 +75,16 @@ export const RU_MESSAGES: Record<string, string> = {
     "Разрешить поставщику голосовых услуг читать содержимое приложения {app} и управлять им во время разговора?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Поставщик получит аудио и текст из окна и может увидеть снимки всего окна приложения.",
+  "Allow and start Live": "Разрешить и запустить Live",
+  "Allow {provider} to control apps when you start Live?":
+    "Разрешить сервису {provider} управлять приложениями при запуске Live?",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live начинает работу с {app} и может переключаться между приложениями. Сервис {provider} получает ваш звук, текст из окон и снимки окон приложений. Разрешение действует и для будущих сеансов Live на этом устройстве. Разрешение можно отозвать в настройках управления в реальном времени.",
+  "your voice provider": "ваш голосовой сервис",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "Сервис {provider} получает ваш звук, может читать содержимое приложений, которые вы просите Live открыть, управлять ими и видеть снимки их окон. Разрешение можно отозвать в настройках управления в реальном времени.",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "Сервис {provider} получает ваши команды в виде текста, может читать содержимое приложений, управлять ими и видеть снимки их окон. Звук остаётся на этом Mac, пока вы не отключите локальное распознавание речи. Разрешение можно отозвать в настройках управления в реальном времени.",
   "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
     "Разрешить голосовому сервису читать содержимое приложений, на которые вы переключаетесь в этом сеансе, и управлять ими, начиная с {app}?",
   "Live control": "Управление в реальном времени",

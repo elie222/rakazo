@@ -70,6 +70,16 @@ export const DE_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Das Update konnte nicht abgeschlossen werden. Versuche es später erneut.",
   "Could not reach the update server.": "Der Update-Server ist nicht erreichbar.",
+  "your voice provider": "dein Sprachdienst",
+  "Allow {provider} to control apps when you start Live?":
+    "Darf {provider} Apps steuern, wenn du Live startest?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} erhält deine Befehle als Text und kann App-Inhalte lesen, Apps steuern und Bilder ihrer Fenster sehen. Deine Audiodaten bleiben auf diesem Mac, solange du die lokale Transkription nicht ausschaltest. Du kannst diese Erlaubnis in den Einstellungen für die Live-Steuerung widerrufen.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} erhält deine Audiodaten und kann die Apps steuern, die du von Live öffnen lässt, ihre Inhalte lesen und Bilder ihrer Fenster sehen. Du kannst diese Erlaubnis in den Einstellungen für die Live-Steuerung widerrufen.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live startet mit {app} und kann zwischen Apps wechseln. {provider} erhält deine Audiodaten, den Fenstertext und Bilder der App-Fenster. Das gilt auch für künftige Live-Sitzungen auf diesem Gerät. Du kannst diese Erlaubnis in den Einstellungen für die Live-Steuerung widerrufen.",
+  "Allow and start Live": "Erlauben und Live starten",
   "Let your voice provider read and control {app} while you talk?":
     "Darf dein Sprachdienst während des Gesprächs den Inhalt von {app} lesen und die App steuern?",
   "It will receive your audio and window text, and may see images of the whole app window.":

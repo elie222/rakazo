@@ -73,6 +73,16 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
     "是否允许语音服务提供商在本次会话中读取和控制你切换到的应用，从 {app} 开始？",
   "Live control": "实时控制",
   "Click the app you want to control by voice.": "点击要用语音控制的应用。",
+  "your voice provider": "你的语音服务提供商",
+  "Allow {provider} to control apps when you start Live?":
+    "允许 {provider} 在你启动实时控制时控制应用吗？",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} 会收到文本形式的指令，可以读取应用内容、控制应用并查看应用窗口的图像。除非你关闭本地转录，否则音频不会离开这台 Mac。你可以在“实时控制”设置中撤销此授权。",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} 会收到你的音频，可以读取你要求实时控制打开的应用的内容、控制这些应用并查看其窗口图像。你可以在“实时控制”设置中撤销此授权。",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "实时控制从 {app} 开始，并可切换到其他应用。{provider} 会收到你的音频、窗口中的文本和应用窗口的图像。此授权也适用于这台设备上以后的实时控制会话。你可以在“实时控制”设置中撤销此授权。",
+  "Allow and start Live": "允许并启动实时控制",
   "Start live control": "开始实时控制",
   "Allow local computer access?": "允许访问本地电脑？",
   "Allow bots to use this computer?": "允许 Bot 使用这台电脑？",

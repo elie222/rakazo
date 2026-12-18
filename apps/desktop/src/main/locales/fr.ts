@@ -71,6 +71,16 @@ export const FR_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Impossible de terminer la mise à jour. Réessayez plus tard.",
   "Could not reach the update server.": "Impossible de joindre le serveur de mises à jour.",
+  "your voice provider": "votre fournisseur vocal",
+  "Allow {provider} to control apps when you start Live?":
+    "Autoriser {provider} à contrôler les applications au démarrage du contrôle en direct ?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} reçoit vos commandes sous forme de texte, peut lire le contenu des applications, les contrôler et voir des images de leurs fenêtres. Votre audio reste sur ce Mac, sauf si vous désactivez la transcription locale. Vous pouvez révoquer cette autorisation dans les paramètres du contrôle en direct.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} reçoit votre audio et peut lire le contenu des applications que vous demandez au contrôle en direct d’ouvrir, les contrôler et voir des images de leurs fenêtres. Vous pouvez révoquer cette autorisation dans les paramètres du contrôle en direct.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Le contrôle en direct démarre dans {app} et peut passer d’une application à une autre. {provider} reçoit votre audio, le texte des fenêtres et des images des fenêtres des applications. Cette autorisation s’applique aussi aux futures sessions de contrôle en direct sur cet appareil. Vous pouvez révoquer cette autorisation dans les paramètres du contrôle en direct.",
+  "Allow and start Live": "Autoriser et démarrer le contrôle en direct",
   "Let your voice provider read and control {app} while you talk?":
     "Autoriser votre fournisseur de services vocaux à lire le contenu de {app} et à contrôler l’application pendant que vous parlez ?",
   "It will receive your audio and window text, and may see images of the whole app window.":

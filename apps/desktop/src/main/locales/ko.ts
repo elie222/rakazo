@@ -78,6 +78,16 @@ export const KO_MESSAGES: Record<string, string> = {
     "이 세션에서 음성 제공업체가 {app}부터 전환하는 앱을 읽고 제어하도록 허용할까요?",
   "Live control": "실시간 제어",
   "Click the app you want to control by voice.": "음성으로 제어할 앱을 클릭하세요.",
+  "your voice provider": "음성 서비스 제공업체",
+  "Allow {provider} to control apps when you start Live?":
+    "실시간 제어를 시작할 때 {provider}에서 앱을 제어하도록 허용할까요?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider}에 명령이 텍스트로 전송됩니다. 제공업체는 앱의 내용을 읽고 앱을 제어할 수 있으며 앱 창의 이미지도 볼 수 있습니다. 기기 내 음성 인식을 끄지 않는 한 음성은 이 Mac 외부로 전송되지 않습니다. 실시간 제어 설정에서 이 권한을 취소할 수 있습니다.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider}에 음성이 전송됩니다. 제공업체는 실시간 제어에서 열어 달라고 요청한 앱의 내용을 읽고 앱을 제어할 수 있으며 앱 창의 이미지도 볼 수 있습니다. 실시간 제어 설정에서 이 권한을 취소할 수 있습니다.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "실시간 제어는 {app}에서 시작하며 다른 앱으로 전환할 수 있습니다. {provider}에 음성, 창의 텍스트, 앱 창의 이미지가 전송됩니다. 이 권한은 이 기기에서 앞으로 시작하는 실시간 제어 세션에도 적용됩니다. 실시간 제어 설정에서 이 권한을 취소할 수 있습니다.",
+  "Allow and start Live": "허용하고 실시간 제어 시작",
   "Start live control": "실시간 제어 시작",
   "Allow local computer access?": "로컬 컴퓨터 접근을 허용할까요?",
   "Allow bots to use this computer?": "봇이 이 컴퓨터를 사용하도록 허용할까요?",

@@ -70,6 +70,16 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Não foi possível concluir a atualização. Tente novamente mais tarde.",
   "Could not reach the update server.": "Não foi possível acessar o servidor de atualizações.",
+  "your voice provider": "seu provedor de voz",
+  "Allow {provider} to control apps when you start Live?":
+    "Permitir que {provider} controle aplicativos ao iniciar o controle ao vivo?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} recebe seus comandos em texto e pode ler o conteúdo dos aplicativos, controlá-los e ver imagens das janelas. O áudio permanece neste Mac, a menos que você desative a transcrição local. Você pode revogar essa permissão nas configurações de Controle ao vivo.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} recebe seu áudio e pode ler o conteúdo dos aplicativos que você pedir ao controle ao vivo para abrir, controlá-los e ver imagens das janelas. Você pode revogar essa permissão nas configurações de Controle ao vivo.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "O controle ao vivo começa com {app} e pode alternar entre aplicativos. {provider} recebe seu áudio, o texto das janelas e imagens das janelas dos aplicativos. Isso também se aplica às próximas sessões de controle ao vivo neste dispositivo. Você pode revogar essa permissão nas configurações de Controle ao vivo.",
+  "Allow and start Live": "Permitir e iniciar o controle ao vivo",
   "Let your voice provider read and control {app} while you talk?":
     "Permitir que seu provedor de voz leia o conteúdo de {app} e controle o aplicativo enquanto você fala?",
   "It will receive your audio and window text, and may see images of the whole app window.":

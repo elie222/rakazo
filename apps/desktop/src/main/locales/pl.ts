@@ -76,6 +76,16 @@ export const PL_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Nie udało się połączyć z serwerem aktualizacji.",
 
   // Computer access
+  "your voice provider": "Twój dostawca usług głosowych",
+  "Allow {provider} to control apps when you start Live?":
+    "Czy zezwolić usłudze {provider} na sterowanie aplikacjami po uruchomieniu sterowania na żywo?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} otrzymuje Twoje polecenia w formie tekstu i może odczytywać treść aplikacji, sterować nimi i przeglądać obrazy ich okien. Dźwięk pozostaje na tym Macu, chyba że wyłączysz lokalną transkrypcję. Możesz cofnąć tę zgodę w ustawieniach sterowania na żywo.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} otrzymuje dźwięk z mikrofonu i może odczytywać treść aplikacji otwieranych na Twoje polecenie w trybie sterowania na żywo, sterować nimi i przeglądać obrazy ich okien. Możesz cofnąć tę zgodę w ustawieniach sterowania na żywo.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Sterowanie na żywo rozpoczyna się w aplikacji {app} i umożliwia przełączanie się między aplikacjami. {provider} otrzymuje dźwięk z mikrofonu, tekst z okien i obrazy okien aplikacji. Dotyczy to też przyszłych sesji sterowania na żywo na tym urządzeniu. Możesz cofnąć tę zgodę w ustawieniach sterowania na żywo.",
+  "Allow and start Live": "Zezwól i uruchom sterowanie na żywo",
   "Let your voice provider read and control {app} while you talk?":
     "Czy zezwolić dostawcy usług głosowych na odczyt treści i sterowanie aplikacją {app} podczas rozmowy?",
   "It will receive your audio and window text, and may see images of the whole app window.":
