@@ -15,7 +15,10 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsRow } from "../settings/settings-group";
 
 /** The one repair a bot's computer offers, and only while that computer is broken. */
-export function useComputerMaintenanceRows(botId: string | undefined): ReactElement[] {
+export function useComputerMaintenanceRows(
+  botId: string | undefined,
+  canEdit: boolean,
+): ReactElement[] {
   const { t } = useLingui();
   // The bot's own Space, the one selected when its settings opened, whatever is selected later.
   const [spaceId] = useState(() => selectedSpaceId() ?? undefined);
@@ -47,7 +50,7 @@ export function useComputerMaintenanceRows(botId: string | undefined): ReactElem
     },
     stale: [statusRead.queryKey],
   });
-  const until = computer?.awakeUntil;
+  const until = canEdit ? computer?.awakeUntil : undefined;
   useTimeout(
     () => {
       void refetch();

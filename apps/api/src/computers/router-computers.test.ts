@@ -450,6 +450,21 @@ describe("computer terminal and file transfer", () => {
     return { sandbox, prisma, deps, call };
   }
 
+  it.each(["space", "selected"])("denies timed holds to a %s bot viewer", async (access) => {
+    const { sandbox, call, prisma } = setup({ kind: "e2b", ownConnection: true });
+    Object.assign(sandbox, { billsWhileRunning: () => true });
+    const viewer = { role: "user" };
+    Object.assign(prisma, { botMember: { findFirst: async () => viewer } });
+    Object.assign((await prisma.bot.findFirst())!, {
+      userId: "another-user",
+      access,
+      spaceRole: "user",
+      members: access === "selected" ? [viewer] : [],
+    });
+    expect((await call("keepAwake", { computerId: "computer-1", hours: 4 })).status).toBe(403);
+    expect(prisma.computer.updateMany).not.toHaveBeenCalled();
+  });
+
   it("bounds a timed hold to the running computer and refuses a stale request", async () => {
     const { sandbox, call, prisma } = setup({
       kind: "e2b",

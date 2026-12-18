@@ -43,6 +43,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  assertCanChangeBot,
   createRepos,
   IsolationError,
   PrivateChatComputerOffError,
@@ -645,7 +646,9 @@ export async function setComputerWake(
   actor: Actor,
   input: { botId: string; computerId: string; hours: AwakeHours },
 ) {
-  const { computer } = await getComputerBot(deps, actor, input.botId);
+  const bot = await getComputerBot(deps, actor, input.botId);
+  await assertCanChangeBot(deps.prisma, actor, bot);
+  const { computer } = bot;
   if (!computer || computer.id !== input.computerId) throw new IsolationError();
   assertNotAnotherPersonsControl(computer, actor);
   if (!computer.providerRef || !deps.sandbox.billsWhileRunning?.(computer))

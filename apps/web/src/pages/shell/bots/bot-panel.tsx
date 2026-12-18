@@ -777,7 +777,7 @@ export function BotSettings({
                 onChange={(checked) => setComputerMode(checked ? "dedicated" : "team")}
               />
               {/* Read only once the settings are open: listing versions reads object storage. */}
-              {settingsOpen ? <ComputerAwake botId={bot.id} /> : null}
+              {settingsOpen && canEdit ? <ComputerAwake botId={bot.id} /> : null}
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
               {settingsOpen ? <BrowserRoutingSetting key={bot.id} botId={bot.id} /> : null}
               {changed.readAloud ? (

@@ -131,7 +131,8 @@ function BotSettings() {
   const [error, setError] = useState<string | null>(null);
   const shownError =
     error ?? (botQuery.error && !bot ? errorText(botQuery.error, t`Could not load bot`) : null);
-  const computerMaintenanceRows = useComputerMaintenanceRows(botId);
+  const canEdit = bot?.canEdit ?? true;
+  const computerMaintenanceRows = useComputerMaintenanceRows(botId, canEdit);
   const computerHomeVersionRows = useComputerHomeVersionRows(botId);
   const [deviceVoiceEnabled, setDeviceVoiceEnabled] = useState(false);
   const [voices, setVoices] = useState<Voice[]>([]);
@@ -530,7 +531,6 @@ function BotSettings() {
     voiceRowContent
   );
 
-  const canEdit = bot?.canEdit ?? true;
   const visibleModelChoices =
     canEdit && connectChoices.length ? [...modelChoices, ...connectChoices] : modelChoices;
   return (
