@@ -7,6 +7,7 @@ import {
   modelConnectionVoiceSecret,
   parseModelConnectionVoiceSecret,
   resolveVoiceKey,
+  voiceCallModelSecret,
 } from "./voice-model-connection.js";
 
 const scope = { userId: "user-1", spaceId: "space-1" };
@@ -168,6 +169,19 @@ describe("resolveVoiceKey", () => {
 describe("parseModelConnectionVoiceSecret", () => {
   it("reads the link, including one saved before a connection could be chosen", () => {
     expect(parseModelConnectionVoiceSecret(modelConnectionVoiceSecret("model-1"))).toEqual({
+      credentialId: "model-1",
+    });
+    expect(
+      parseModelConnectionVoiceSecret(modelConnectionVoiceSecret("model-1", "openai-codex")),
+    ).toEqual({
+      provider: "openai-codex",
+      credentialId: "model-1",
+    });
+    expect(
+      voiceCallModelSecret("openai", modelConnectionVoiceSecret("model-1", "openai-codex")),
+    ).toEqual({
+      modelProvider: "openai-codex",
+      realtimeModel: "gpt-live-chatgpt",
       credentialId: "model-1",
     });
     // Rows saved by the first release hold exactly this string.

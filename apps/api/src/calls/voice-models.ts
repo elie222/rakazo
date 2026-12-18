@@ -6,6 +6,7 @@ import {
   voiceProviderHasModelScopedVoices,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope, VoiceCredential } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import {
   findModelCredential,
   findVoicePreference,
@@ -61,6 +62,13 @@ export async function updateVoiceRealtimeModel(
     throw new VoiceAccountError(
       undefined,
       `Connect ${voiceConnectionName(modelProvider)} in Models settings first.`,
+    );
+  }
+  const loaded = await loadVoiceCredential(deps, actor, input.provider, input.scope, input.signal);
+  if (loaded?.realtimeOnly && modelProvider !== loaded.modelProvider) {
+    throw new ClientError(
+      "BAD_REQUEST",
+      `Add an API key for ${voiceConnectionName(input.provider)} in Voice settings to use this call model.`,
     );
   }
   return saveVoiceModel(

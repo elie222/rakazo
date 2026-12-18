@@ -14,6 +14,7 @@ export function VoiceModelConnectionActions({
   target,
   choices,
   signInLabel,
+  signInProvider,
   linked,
   disabled,
   onChoose,
@@ -23,6 +24,7 @@ export function VoiceModelConnectionActions({
   target: SettingsTarget;
   choices: NonNullable<VoiceCatalogEntry["modelConnections"]>;
   signInLabel?: string;
+  signInProvider?: string;
   linked: boolean;
   disabled: boolean;
   onChoose: (credentialId: string) => Promise<boolean>;
@@ -43,7 +45,7 @@ export function VoiceModelConnectionActions({
     // A second tap while the screen opens must not replace its request.
     if (signInRequest.current) return;
     const requestId = openModelConnection({
-      provider,
+      provider: signInProvider ?? provider,
       credentialId: null,
       makeDefault: false,
       target,

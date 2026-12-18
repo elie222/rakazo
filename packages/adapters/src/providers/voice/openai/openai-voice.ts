@@ -31,7 +31,11 @@ import {
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
-import { CHATGPT_LIVE_CHOICE, openChatGptLiveSession } from "./chatgpt-live.js";
+import {
+  CHATGPT_LIVE_CHOICE,
+  openChatGptLiveSession,
+  verifyChatGptLiveToken,
+} from "./chatgpt-live.js";
 import { OPENAI_LIVE_CHOICE, openOpenAILiveSession } from "./openai-live.js";
 import { OPENAI_REALTIME_MODEL, openOpenAIRealtimeSession } from "./openai-realtime.js";
 
@@ -40,6 +44,12 @@ const TTS_MODEL = "gpt-4o-mini-tts";
 const STT_MODEL = "gpt-4o-mini-transcribe";
 
 export class OpenAIVoiceProvider implements VoiceProvider {
+  private readonly realtimeModel?: string;
+
+  constructor(options: { realtimeModel?: string } = {}) {
+    this.realtimeModel = options.realtimeModel;
+  }
+
   describe(): AdapterDescriptor<VoiceCapabilities> {
     return {
       id: "openai",
@@ -50,6 +60,9 @@ export class OpenAIVoiceProvider implements VoiceProvider {
   }
 
   async verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult> {
+    if (this.realtimeModel === CHATGPT_LIVE_CHOICE) {
+      return verifyChatGptLiveToken(apiKey);
+    }
     return verifyVoiceHttpGet({
       url: `${API}/models`,
       headers: { authorization: `Bearer ${apiKey}` },
@@ -195,5 +208,5 @@ export const openaiVoice: VoiceProviderDefinition = {
       },
     ],
   },
-  create: () => new OpenAIVoiceProvider(),
+  create: (options) => new OpenAIVoiceProvider(options),
 };

@@ -48,6 +48,24 @@ const signInRefused = () =>
     "ChatGPT didn't accept the sign-in. Sign in with ChatGPT again in Models settings.",
   );
 
+/** Checks that a ChatGPT sign-in token carries an account id before saving a live-only link. */
+export function verifyChatGptLiveToken(
+  apiKey: string,
+): { ok: true } | { ok: false; code: "VOICE_KEY_REJECTED"; message: string } {
+  const accountId = oauthCredentialAccountId({
+    type: "oauth",
+    access: apiKey,
+    refresh: "",
+    expires: 0,
+  });
+  if (accountId) return { ok: true };
+  return {
+    ok: false,
+    code: "VOICE_KEY_REJECTED",
+    message: signInRefused().message,
+  };
+}
+
 function callRefusal(status: number): Error {
   if (status === 401) return signInRefused();
   if (status === 429) {

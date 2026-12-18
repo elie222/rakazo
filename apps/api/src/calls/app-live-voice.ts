@@ -83,7 +83,11 @@ export async function openInAppRealtime(
             { prisma: deps.prisma, secretStore: deps.secrets },
             { userId: actor.userId, spaceId: actor.spaceId },
             modelProvider,
-            { signal: request.signal },
+            {
+              credentialId:
+                loaded.modelProvider === modelProvider ? loaded.modelCredentialId : undefined,
+              signal: request.signal,
+            },
           ),
         )
       : undefined;

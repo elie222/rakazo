@@ -74,7 +74,12 @@ export function voiceConnectionForm(input: {
   entry:
     | Pick<
         VoiceCatalogEntry,
-        "id" | "keyless" | "serverEndpoint" | "modelConnections" | "modelSignIn"
+        | "id"
+        | "keyless"
+        | "serverEndpoint"
+        | "modelConnections"
+        | "modelSignIn"
+        | "modelSignInProvider"
       >
     | undefined;
   credential:
@@ -91,6 +96,7 @@ export function voiceConnectionForm(input: {
   minKeyLength: number;
   modelConnections: { id: string; label: string }[];
   modelSignIn: string | undefined;
+  modelSignInProvider: string | undefined;
 } {
   const typedKey = input.apiKey.trim();
   const serverEndpoint = input.entry?.serverEndpoint ?? Boolean(input.credential?.endpoint);
@@ -114,6 +120,7 @@ export function voiceConnectionForm(input: {
     minKeyLength,
     modelConnections,
     modelSignIn: choices.length ? undefined : input.entry?.modelSignIn,
+    modelSignInProvider: choices.length ? undefined : input.entry?.modelSignInProvider,
   };
 }
 
