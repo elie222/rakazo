@@ -115,7 +115,9 @@ async function chat(
   }
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(createElement(Harness)));
+  const focus = vi.fn();
   sender.composerRef.current = {
+    focus,
     snapshot: () => ({
       promptText: draft,
       mentions: [],
@@ -144,6 +146,7 @@ async function chat(
   };
   return {
     sender: () => sender,
+    focus,
     root,
     sent,
     snapRef,
@@ -339,6 +342,21 @@ it("forgets the page once the user clears its reply from the composer", async ()
   await act(async () => cleared.sender().composerRef.current?.addReply("now"));
   expect(await cleared.sent()).toMatchObject({ replyToMessageId: "m1", fromPage: true });
   await act(async () => cleared.root.unmount());
+});
+
+it("focuses the draft each time Reply is chosen, but not when dismissed", async () => {
+  const message = said("m1", "hello");
+  const view = await chat([message]);
+  try {
+    await act(async () => view.sender().replyToMessage(message as never));
+    expect(view.focus).toHaveBeenCalledTimes(1);
+    await act(async () => view.sender().replyToMessage(message as never));
+    expect(view.focus).toHaveBeenCalledTimes(2);
+    await act(async () => view.sender().replyToMessage(null));
+    expect(view.focus).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => view.root.unmount());
+  }
 });
 
 it("drops a picked reply and quotes when the bot moves this person to its other chat", async () => {

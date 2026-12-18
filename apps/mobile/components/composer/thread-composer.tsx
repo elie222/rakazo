@@ -66,6 +66,7 @@ type NativeEdit = {
 };
 
 export type ThreadComposerHandle = {
+  focus: () => void;
   snapshot: (appendReply?: string) => ComposerSnapshot;
   reset: () => void;
   insert: (text: string) => void;
@@ -246,6 +247,7 @@ export function ThreadComposer({
     return current ? `${current} ${text}` : text;
   }
   useImperativeHandle(ref, () => ({
+    focus: () => inputRef.current?.focus(),
     snapshot: (appendReply) => {
       const text = appendReply === undefined ? draftRef.current : withReply(appendReply);
       return {

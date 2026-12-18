@@ -13,6 +13,7 @@ import {
   botMessageContext,
   displayName,
   HELPER_RESULT_TRIGGER,
+  isRunWaitingOnUser,
   plainTextFromMarkdown,
   truncatePlainText,
 } from "@rakazo/core";
@@ -23,6 +24,7 @@ import {
   safeIsSpaceOwner,
   visibleBotSql,
   visibleBotWhere,
+  waitingCardMessages,
 } from "@rakazo/db";
 
 const RECENT_LIMIT = 20;
@@ -134,6 +136,8 @@ export async function listSpaceRuns(
       sourceMessage: { select: { blocks: true } },
       thread: {
         select: {
+          externalConversationId: true,
+          reads: { where: { userId: actor.userId }, select: { lastReadSeq: true, unread: true } },
           groupId: true,
           group: { select: { name: true } },
         },
@@ -145,7 +149,19 @@ export async function listSpaceRuns(
         : [{ completedAt: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
   });
 
-  return rows.map((row) => ({
+  const cards = await waitingCardMessages(
+    prisma,
+    rows.filter((row) => !row.thread.externalConversationId && row.thread.reads[0]?.unread),
+  );
+  // Later unread replies must not bring a question the member already read back to the top.
+  const actionable = rows.filter((row) => {
+    if (!isRunWaitingOnUser(row.status)) return true;
+    const card = cards.get(row.id);
+    const read = row.thread.reads[0];
+    return card && read && card.seq > read.lastReadSeq;
+  });
+  return actionable.map((row) => ({
+    waitingMessageId: cards.get(row.id)?.id,
     runId: row.id,
     botId: row.botId,
     botName: row.bot.name,

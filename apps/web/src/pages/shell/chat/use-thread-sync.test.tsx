@@ -76,9 +76,6 @@ function syncInput({
     searchParamsRef: ref(new URLSearchParams()),
     refreshBots,
     notifyBrowserForEvent: vi.fn(),
-    markBotReadIfVisible: vi.fn(),
-    markGroupReadOnReply: vi.fn(),
-    meId: "user-1",
   } as unknown as Parameters<typeof useThreadSync>[0];
 }
 
@@ -217,44 +214,50 @@ it.each([false, true])(
   },
 );
 
-it("reads the group snapshot when a retry is queued", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const snapshot = {
-    threadId: "thread-1",
-    groupId: "group-1",
-    cursor: 1,
-    messages: [],
-    run: null,
-  } as unknown as ThreadSnapshot;
-  const queued = { ...snapshot, cursor: 2 };
-  const get = vi.fn(async () => queued);
-  const commitSnapshot = vi.fn();
-  const input = syncInput({ inGroup: true, get, commitSnapshot });
-  function Probe() {
-    useThreadSync(input);
-    return null;
-  }
-  const root = createRoot(document.createElement("div"));
-  await act(async () => root.render(createElement(Probe)));
-  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
-  await act(async () => {
-    subscription.onEvent(
-      {
-        id: "event-2",
-        type: "thread.meta",
-        threadId: snapshot.threadId,
-        spaceId: "space-1",
-        botId: "bot-1",
-        seq: 2,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        payload: { retryQueued: true },
-      },
-      snapshot,
-    );
-  });
-  expect(commitSnapshot).toHaveBeenCalledWith(queued);
-  act(() => root.unmount());
-});
+it.each([
+  { type: "thread.meta", payload: { retryQueued: true } },
+  { type: "thread.message.created", payload: { messageId: "post", role: "bot" } },
+] as const)(
+  "reads the group snapshot for $type without a saved message sequence",
+  async ({ type, payload }) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const snapshot = {
+      threadId: "thread-1",
+      groupId: "group-1",
+      cursor: 1,
+      messages: [],
+      run: null,
+    } as unknown as ThreadSnapshot;
+    const refreshed = { ...snapshot, cursor: 2 };
+    const get = vi.fn(async () => refreshed);
+    const commitSnapshot = vi.fn();
+    const input = syncInput({ inGroup: true, get, commitSnapshot });
+    function Probe() {
+      useThreadSync(input);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+    await act(async () => {
+      subscription.onEvent(
+        {
+          id: "event-2",
+          type,
+          threadId: snapshot.threadId,
+          spaceId: "space-1",
+          botId: "bot-1",
+          seq: 2,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          payload,
+        },
+        snapshot,
+      );
+    });
+    expect(commitSnapshot).toHaveBeenCalledWith(refreshed);
+    act(() => root.unmount());
+  },
+);
 
 it.each([false, true])(
   "refreshes a group computer unless this tab initiated it: %s",
