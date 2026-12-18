@@ -197,9 +197,7 @@ export function useRoutineEditor({
         await refreshThread(routine.botId);
       }
     } catch (error) {
-      if (activeBotId.current === routine.botId) {
-        onError(errorText(error, t`Could not run routine`));
-      }
+      onError(errorText(error, t`Could not run routine`));
     } finally {
       routineRunPending.current = false;
       setRunningRoutine(false);
@@ -455,7 +453,9 @@ export function useRoutineEditor({
         onTestRun: () => {
           if (!editingRoutine) return;
           setRoutineError(null);
-          return runRoutine(editingRoutine, setRoutineError);
+          return runRoutine(editingRoutine, (message) => {
+            if (activeBotId.current === editingRoutine.botId) setRoutineError(message);
+          });
         },
         onDelete: () => {
           if (editingRoutine) {

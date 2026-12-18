@@ -315,12 +315,14 @@ it("shares a pending Run now request between the list and the editor", async () 
   expect(editor.runFromList).toBeDefined();
 });
 
-it("reports a failed list run without opening the editor and allows a retry", async () => {
+it("reports a failed list run even after switching chats and allows a retry", async () => {
   const notify = vi.spyOn(toast, "error");
   try {
     testRun.mockRejectedValueOnce(new Error("Routine unavailable"));
     await act(async () => {
-      await editor.runFromList!(routine);
+      const pending = editor.runFromList!(routine);
+      activeBotId.current = "bot-2";
+      await pending;
     });
     expect(notify).toHaveBeenCalledOnce();
     expect(editor.editingRoutine).toBeNull();
