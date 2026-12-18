@@ -3311,6 +3311,14 @@ msgstr "การโทรต้องมีการถอดเสียง"
 msgid "Calls, dictation, and replies read aloud."
 msgstr "การโทร การพิมพ์ด้วยเสียง และการอ่านข้อความตอบออกเสียง"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, known tokens: {tokens}"
+msgstr "การเรียกใช้: {calls}, โทเคนที่ทราบ: {tokens}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, tokens: {tokens}"
+msgstr "การเรียกใช้: {calls}, โทเคน: {tokens}"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Camera"
@@ -3438,6 +3446,7 @@ msgstr "อ่านรูปภาพไม่ได้"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/pages/PageAppButton.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -4189,15 +4198,15 @@ msgstr "รหัสจาก {host}"
 msgid "Coffee"
 msgstr "กาแฟ"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Collapse {0}"
-msgstr "ยุบ {0}"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Collapse {name}"
 msgstr "ยุบ {name}"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Collapse {title}"
+msgstr "ยุบ {title}"
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -6110,6 +6119,11 @@ msgstr "บันทึกบอทไม่สำเร็จ"
 msgid "Could not save browser routing"
 msgstr "บันทึกเส้นทางเบราว์เซอร์ไม่สำเร็จ"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not save budget"
+msgstr "ไม่สามารถบันทึกงบประมาณได้"
+
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not save computer settings"
 msgstr "บันทึกการตั้งค่าคอมพิวเตอร์ไม่สำเร็จ"
@@ -6957,6 +6971,14 @@ msgstr "เครดิต"
 msgid "Credits ($)"
 msgstr "เครดิต ($)"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, budget: {limit}"
+msgstr "เครดิต: {spent}, งบประมาณ: {limit}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, held: {held}, budget: {limit}"
+msgstr "เครดิต: {spent}, กันไว้: {held}, งบประมาณ: {limit}"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
@@ -7781,8 +7803,10 @@ msgstr "ดาวน์เกรดเมื่อต่ออายุ"
 msgid "Download"
 msgstr "ดาวน์โหลด"
 
+#. placeholder {0}: image.name
 #. placeholder {0}: props.name
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
+#: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Download {0}"
 msgstr "ดาวน์โหลด {0}"
 
@@ -7880,6 +7904,11 @@ msgstr "แก้ไข"
 #: apps/mobile/app/bot-settings.tsx
 msgid "Edit avatar"
 msgstr "แก้ไขอวตาร"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Edit budget"
+msgstr "แก้ไขงบประมาณ"
 
 #. placeholder {0}: quote.text
 #: apps/mobile/components/thread/thread-composer-dock.tsx
@@ -8098,6 +8127,11 @@ msgstr "ป้อนรหัสผ่าน"
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "ป้อน URL ของเซิร์ฟเวอร์"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Enter a USD amount with up to two decimal places."
+msgstr "ป้อนจำนวนเงินเป็น USD ที่มีทศนิยมไม่เกินสองตำแหน่ง"
 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
@@ -8322,15 +8356,15 @@ msgstr "ไม่รวม"
 msgid "Expand"
 msgstr "ขยาย"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Expand {0}"
-msgstr "ขยาย {0}"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Expand {name}"
 msgstr "ขยาย {name}"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Expand {title}"
+msgstr "ขยาย {title}"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Expand table"
@@ -10496,6 +10530,10 @@ msgstr "เซิร์ฟเวอร์ MCP"
 msgid "MCP servers that use it"
 msgstr "เซิร์ฟเวอร์ MCP ที่ใช้ไคลเอนต์นี้"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Measured: {measured}, estimated: {estimated}"
+msgstr "วัดได้: {measured}, ประมาณการ: {estimated}"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
 msgid "Medium"
@@ -10868,6 +10906,11 @@ msgstr "เดือน"
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "รายเดือน"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Monthly credit budget (USD)"
+msgstr "งบประมาณเครดิตรายเดือน (USD)"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -11476,6 +11519,10 @@ msgstr "ไม่มีการเชื่อมต่อที่บันท
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "No items yet."
 msgstr "ยังไม่มีรายการ"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "No limit"
+msgstr "ไม่จำกัด"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
@@ -12133,11 +12180,6 @@ msgstr "เฉพาะคุณ"
 msgid "Open"
 msgstr "เปิด"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Open {0}"
-msgstr "เปิด {0}"
-
 #. placeholder {0}: new URL(server).host
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open {0} in a new window"
@@ -12156,6 +12198,7 @@ msgstr "เปิด {host}"
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/mobile/components/messages/message-text-card.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Open {name}"
 msgstr "เปิด {name}"
 
@@ -13830,6 +13873,11 @@ msgstr "นำสิทธิ์เข้าถึงออกไหม"
 msgid "Remove bot event"
 msgstr "ลบเหตุการณ์ของบอท"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Remove budget"
+msgstr "ลบงบประมาณ"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "นำทริกเกอร์การเปลี่ยนแปลงออก"
@@ -14675,6 +14723,11 @@ msgstr "บันทึกสิทธิ์การเข้าถึง"
 msgid "Save and sign in"
 msgstr "บันทึกและเข้าสู่ระบบ"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Save budget"
+msgstr "บันทึกงบประมาณ"
+
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Save mine"
 msgstr "บันทึกเวอร์ชันของฉัน"
@@ -15371,6 +15424,10 @@ msgstr "การตั้งค่า"
 msgid "Settings for {0}"
 msgstr "การตั้งค่าสำหรับ {0}"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
+msgid "Settings for {name}"
+msgstr "การตั้งค่าสำหรับ {name}"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/app/(settings)/spaces.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
@@ -15542,6 +15599,7 @@ msgstr "แชร์บนเซิร์ฟเวอร์นี้"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Shared with guests"
 msgstr "แชร์กับผู้เยี่ยมชมอยู่"
 
@@ -17893,6 +17951,10 @@ msgstr "เลิกปักหมุดจากแถบด้านข้า
 msgid "Unpin message"
 msgstr "ยกเลิกการปักหมุดข้อความ"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Unpriced calls: {unpriced}"
+msgstr "การเรียกใช้ที่ไม่มีราคา: {unpriced}"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "ยังไม่ได้อ่าน"
@@ -18099,6 +18161,16 @@ msgstr "การใช้งาน"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
 msgstr "การใช้งานตามช่วงเวลา"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Usage this month (UTC)"
+msgstr "การใช้งานเดือนนี้ (UTC)"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "USD (blank for no limit)"
+msgstr "USD (เว้นว่างไว้หากไม่จำกัด)"
 
 #. Switches the saved timezone to this device's, e.g. 'Use Pacific/Auckland'
 #. placeholder {0}: deviceTimezone.replaceAll("_", " ")
