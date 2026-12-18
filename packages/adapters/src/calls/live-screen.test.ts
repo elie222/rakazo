@@ -1262,3 +1262,116 @@ it("abandons an unfinished screen read for the final app, ignoring earlier parti
   ]);
   expect(onApp).toHaveBeenCalledExactlyOnceWith("Notes");
 });
+
+it("compares items with fresh targets and moves between apps in one request", async () => {
+  const { session, context, devices, view, approval, requests } = fixture(
+    false,
+    undefined,
+    undefined,
+    vi.fn(),
+  );
+  const initial = {
+    ...view,
+    guideWindow: "42",
+    tree: '- [1] AXButton "First"\n- [2] AXButton "Second"',
+  };
+  devices.request = async function* <T>(_owner: string, request: HostComputerRequest) {
+    requests.push(request);
+    if (request.method === "screenSession")
+      yield { app: request.switchTo, name: request.switchTo } as T;
+    else if (request.method === "screenObserve") yield initial as T;
+    else if (request.method === "screenAct") {
+      const first = request.snapshot === initial.snapshot;
+      yield {
+        completed: 1,
+        observation: {
+          ...initial,
+          snapshot: first ? "next" : "last",
+          tree:
+            '- [2] AXButton "Delete"\n- [7] AXButton "Second"\n' +
+            (first ? "Price 32" : "Price 28"),
+        },
+      } as T;
+    }
+  };
+  session.begin();
+  await context.promise;
+  session.transcript("Compare both offers, check Mail, then go back to Notes.");
+  const plan = { kind: "inspect", elements: [1, 2], revision: 1 };
+  expect(await session.tool(plan, false)).toBeUndefined();
+  const reading = session.tool(plan, true);
+  await flush();
+  const decision = approval.mock.calls[0]?.[0];
+  expect(decision.control).toBe('"First" → "Second"');
+  session.decide(decision.id, true);
+  expect(JSON.parse((await reading)!)).toMatchObject({
+    completed: 2,
+    stopped: false,
+    observations: [
+      { revision: 2, tree: expect.stringContaining("Price 32") },
+      { revision: 3, tree: expect.stringContaining("Price 28") },
+    ],
+  });
+  expect(requests.at(-1)).toMatchObject({
+    snapshot: "next",
+    actions: [{ kind: "click", element: 7 }],
+  });
+  for (const [app, revision] of [
+    ["Mail", 3],
+    ["Notes", 4],
+  ] as const) {
+    const switching = session.tool({ kind: "switch", app, revision }, true);
+    const prompt = approval.mock.calls.at(-1)?.[0];
+    expect(prompt.control).toBe(app);
+    session.decide(prompt.id, true);
+    expect(JSON.parse((await switching)!)).toMatchObject({ app, revision: revision + 1 });
+  }
+});
+
+it.each(["duplicate", "role", "window", "interrupted", "declined"])(
+  "stops an inspection on %s",
+  async (reason) => {
+    const { session, context, devices, view, approval, requests } = fixture(
+      false,
+      undefined,
+      undefined,
+      vi.fn(),
+    );
+    const initial = {
+      ...view,
+      guideWindow: "42",
+      tree: '- [1] AXButton "First"\n- [2] AXButton "Second"',
+    };
+    devices.request = async function* <T>(_owner: string, request: HostComputerRequest) {
+      if (request.method === "screenObserve") yield initial as T;
+      else {
+        requests.push(request);
+        if (reason === "interrupted") session.begin();
+        yield {
+          completed: 1,
+          observation: {
+            ...initial,
+            guideWindow: reason === "window" ? "43" : "42",
+            tree:
+              reason === "duplicate"
+                ? `${initial.tree}\n- [3] AXButton "SECOND"`
+                : reason === "role"
+                  ? '- [2] AXCheckBox "Second"'
+                  : initial.tree,
+          },
+        } as T;
+      }
+    };
+    session.begin();
+    await context.promise;
+    const plan = { kind: "inspect", elements: [1, 2], revision: 1 };
+    const reading = session.tool(plan, true);
+    await flush();
+    session.decide(approval.mock.calls[0]?.[0].id, reason !== "declined");
+    const result = await reading;
+    if (reason === "declined") expect(await session.tool(plan, true)).toBeUndefined();
+    else if (reason === "interrupted") expect(result).toBeUndefined();
+    else expect(JSON.parse(result!)).toMatchObject({ completed: 1, stopped: true });
+    expect(requests).toHaveLength(reason === "declined" ? 0 : 1);
+  },
+);
