@@ -94,10 +94,11 @@ it("dismisses an aborted speech request's disclosure without a grant", async () 
   setup();
   const controller = new AbortController();
   const checking = ensureVoiceConsent("space-a", undefined, controller.signal);
-  const rejected = expect(checking).rejects.toThrow();
+  const reason = new Error("caller aborted");
+  const rejected = expect(checking).rejects.toThrow("caller aborted");
   await flush();
   expect(pendingVoiceConsent()).not.toBeNull();
-  controller.abort();
+  controller.abort(reason);
   await rejected;
   expect(pendingVoiceConsent()).toBeNull();
   expect(api.allow).not.toHaveBeenCalled();
