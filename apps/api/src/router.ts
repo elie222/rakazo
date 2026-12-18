@@ -214,6 +214,8 @@ export interface RouterDeps {
     workspaceRoots?: string[];
     /** Directory where per-task isolated Git worktrees are materialized. */
     workspaceStateDir?: string;
+    /** Optional local Docker image for isolated repository checks (disabled when unset). */
+    workspaceCheckImage?: string;
     phoneCallsEnabled?: boolean;
     /** Desktop apps can get notifications while closed. */
     desktopPushEnabled?: boolean;
@@ -303,6 +305,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     deploymentLabs: env.deploymentLabs,
     workspaceRoots: env.workspaceRoots,
     workspaceStateDir: env.workspaceStateDir,
+    workspaceCheckImage: env.workspaceCheckImage,
     deploymentVoice: env.deploymentVoice,
     phoneCallsEnabled: env.phoneCallsEnabled,
     desktopPushEnabled: Boolean(env.apnsVoip),
