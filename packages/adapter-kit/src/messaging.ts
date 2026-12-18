@@ -122,6 +122,8 @@ export interface MessagingInboundMessage {
   installationId?: string;
   installationSpaceId?: string;
   installationBotId?: string;
+  /** Present on user-owned personal connections; limits linking and intake to that owner. */
+  installationUserId?: string;
   /** Stable conversation key within the workspace (channel id, DM key, …). */
   conversationKey?: string;
   /** How this message should engage the team-chat bot. */

@@ -15,8 +15,9 @@ import {
 } from "@rakazo/db";
 import * as z from "zod";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
+import { enqueueRunsNeedingContinue } from "./send-receipt.js";
 import type { ThreadTarget } from "./thread-target.js";
-import { enqueueRunsNeedingContinue, lockAndLoadGroupMembers } from "./thread-target.js";
+import { lockAndLoadGroupMembers } from "./thread-target.js";
 
 class StaleRetryError extends ClientError {
   constructor() {

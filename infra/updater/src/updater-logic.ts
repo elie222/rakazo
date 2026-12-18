@@ -218,6 +218,30 @@ export function scheduledImageEnvironment(
   };
 }
 
+/** A background run that stopped before any step, kept so `/state` can show why. */
+export function refusedRecord(
+  request: { repoUrl: string; branch: string },
+  startedAt: string,
+  error: unknown,
+): ServerUpdateRun {
+  return {
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    ok: false,
+    fromCommit: null,
+    toCommit: null,
+    fromTag: null,
+    toTag: null,
+    strategy: null,
+    repoUrl: request.repoUrl,
+    branch: request.branch,
+    restart: "not-required",
+    restartAdvice: "",
+    error: error instanceof Error ? error.message : String(error),
+    steps: [],
+  };
+}
+
 export function upToDateRecord(
   request: { repoUrl: string; branch: string },
   tag: string,

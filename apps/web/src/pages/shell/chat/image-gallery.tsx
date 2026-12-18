@@ -66,6 +66,7 @@ export function MessageImageRow({ images }: { images: GalleryImage[] }) {
         return (
           <button
             key={`${galleryImageKey(image)}-${position}`}
+            data-message-attachment
             type="button"
             aria-label={
               counts

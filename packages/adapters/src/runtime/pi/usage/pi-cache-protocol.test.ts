@@ -3,7 +3,11 @@ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messag
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { describe, expect, it, vi } from "vitest";
-import { requestedPiCacheWriteRetention, resolvePiCacheRetention } from "./pi-cache-retention.js";
+import {
+  requestedPiCacheWriteRetention,
+  resolvePiCacheRetention,
+  turnRetentionMs,
+} from "./pi-cache-retention.js";
 import { observedPiStream } from "./pi-usage.js";
 
 const model: Model<Api> = {
@@ -233,6 +237,21 @@ describe("installed Pi cache protocol controls", () => {
       ),
     ).toThrow("Unsupported");
   });
+  it("predicts only known cache windows, giving connection settings priority", () => {
+    const anthropic = { ...model, api: "anthropic-messages" as const };
+    const explicit = { ...model, compat: { supportsExplicitPromptCacheMode: true } };
+    expect(turnRetentionMs(anthropic)).toBe(300_000);
+    expect(turnRetentionMs(anthropic, { scope: "connection", retentionMode: "long" })).toBe(
+      3_600_000,
+    );
+    expect(turnRetentionMs(explicit)).toBe(1_800_000);
+    expect(turnRetentionMs(model)).toBeUndefined();
+    expect(turnRetentionMs(explicit, { scope: "connection", retentionMs: 9000 })).toBe(9000);
+    expect(
+      turnRetentionMs(explicit, { scope: "connection", retentionMode: "none", retentionMs: 9000 }),
+    ).toBe(0);
+  });
+
   it("omits Anthropic cache markers for none and requests one hour for long", async () => {
     const anthropic = { ...model, api: "anthropic-messages" as const };
     expect(JSON.stringify(await outgoing(anthropicMessagesApi(), anthropic, "none"))).not.toContain(

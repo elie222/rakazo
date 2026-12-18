@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ORPCError } from "@orpc/client";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { ServerUpdateStatus } from "@rakazo/contracts";
 import { Button, SectionHeading } from "@rakazo/ui-web";
@@ -24,21 +25,30 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
     ...queries.updater.status.queryOptions(),
     enabled,
     retry: false,
+    // An admin who fixes the host elsewhere comes back to see whether it worked.
+    refetchOnWindowFocus: "always",
   });
 
   const [waiting, setWaiting] = useState(false);
-  const [staleOffer, setStaleOffer] = useState(false);
-  const [updateBaseline, setUpdateBaseline] = useState<{ priorFinishedAt: string | null } | null>(
-    null,
-  );
+  const [updateBaseline, setUpdateBaseline] = useState<{
+    priorFinishedAt: string | null;
+    revision: string | null;
+  } | null>(null);
   const [pollTick, setPollTick] = useState<object>(() => ({}));
 
   const available = status.data?.available === true;
   const running = status.data?.running === true;
   const inProgress = waiting || running;
 
+  const plan = queries.updater.check.queryOptions();
   const check = useQuery({
-    ...queries.updater.check.queryOptions(),
+    ...plan,
+    queryKey: [
+      ...plan.queryKey,
+      status.data?.currentTag,
+      status.data?.revision,
+      status.data?.lastRun?.finishedAt,
+    ],
     enabled: enabled && available && !inProgress,
     retry: false,
   });
@@ -46,8 +56,10 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
   const apply = useMutation({
     ...queries.updater.apply.mutationOptions(),
     onSuccess: () => {
-      setUpdateBaseline({ priorFinishedAt: status.data?.lastRun?.finishedAt ?? null });
-      setStaleOffer(true);
+      setUpdateBaseline({
+        priorFinishedAt: status.data?.lastRun?.finishedAt ?? null,
+        revision: status.data?.revision ?? null,
+      });
       setWaiting(true);
       setPollTick({});
     },
@@ -62,11 +74,8 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
     const finishedAt = data.lastRun?.finishedAt ?? null;
     if (finishedAt && finishedAt !== updateBaseline.priorFinishedAt) {
       setWaiting(false);
-      void check.refetch().then((result) => {
-        if (!result.isError) setStaleOffer(false);
-      });
     }
-  }, [waiting, updateBaseline, status.data, check.refetch]);
+  }, [waiting, updateBaseline, status.data]);
 
   useTimeout(
     () => {
@@ -78,18 +87,29 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
     pollTick,
   );
 
-  if (!available && !waiting) return null;
+  // Only the updater's own refusal is shown: a network failure, including the API restarting
+  // during an update, keeps the section as it was.
+  const statusError =
+    !inProgress && status.error instanceof ORPCError && status.error.code === "BAD_REQUEST"
+      ? status.error
+      : null;
+  if (!available && !waiting && !statusError) return null;
 
   const releaseLabel = formatReleaseTag(status.data?.currentTag ?? null);
   const updateAvailable = Boolean(
-    !staleOffer && !check.isFetching && check.data && !check.data.upToDate,
+    !check.isError && !check.isFetching && check.data && !check.data.upToDate,
   );
   const lastRun = status.data?.lastRun ?? null;
   const completedNow =
     !inProgress &&
     updateBaseline !== null &&
-    lastRun?.finishedAt !== null &&
-    lastRun?.finishedAt !== updateBaseline.priorFinishedAt;
+    lastRun?.finishedAt != null &&
+    lastRun.finishedAt !== updateBaseline.priorFinishedAt;
+  // A later scheduled check can replace lastRun before the first read from the new API.
+  const revisionChanged =
+    updateBaseline?.revision &&
+    status.data?.revision &&
+    status.data.revision !== updateBaseline.revision;
   const failedRun = !inProgress && lastRun && !lastRun.ok ? lastRun : null;
 
   return (
@@ -100,83 +120,88 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
       <SectionHeading variant="heading">
         <Trans>Server update</Trans>
       </SectionHeading>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3 text-body text-muted-foreground">
-          {releaseLabel ? <span>{releaseLabel}</span> : null}
-          <span role="status">
+      {statusError ? (
+        <ErrorNotice
+          error={errorDetails(statusError, t`Could not read the server update status`)}
+          className="mt-3"
+        />
+      ) : (
+        <>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-baseline gap-3 text-body text-muted-foreground">
+              {releaseLabel ? <span>{releaseLabel}</span> : null}
+              <span role="status">
+                {inProgress ? (
+                  <Trans>Updating server…</Trans>
+                ) : check.isFetching ? (
+                  <Trans>Checking…</Trans>
+                ) : updateAvailable ? (
+                  <Trans>Update available</Trans>
+                ) : !check.isError && check.data?.upToDate ? (
+                  <Trans>Up to date</Trans>
+                ) : null}
+              </span>
+            </div>
             {inProgress ? (
-              <Trans>Updating server…</Trans>
-            ) : check.isFetching ? (
-              <Trans>Checking…</Trans>
+              <Button variant="default" disabled>
+                <Trans>Updating…</Trans>
+              </Button>
             ) : updateAvailable ? (
-              <Trans>Update available</Trans>
-            ) : !staleOffer && check.data?.upToDate ? (
-              <Trans>Up to date</Trans>
-            ) : null}
-          </span>
-        </div>
-        {inProgress ? (
-          <Button variant="default" disabled>
-            <Trans>Updating…</Trans>
-          </Button>
-        ) : updateAvailable ? (
-          <Button
-            variant="default"
-            disabled={apply.isPending}
-            onClick={() => apply.mutate(undefined)}
-          >
-            <Trans>Update server</Trans>
-          </Button>
-        ) : (
-          <Button
-            variant="outline"
-            disabled={check.isFetching}
-            onClick={() =>
-              void check.refetch().then((result) => {
-                if (!result.isError) setStaleOffer(false);
-              })
-            }
-          >
-            <Trans>Check for updates</Trans>
-          </Button>
-        )}
-      </div>
-      {completedNow && lastRun?.ok ? (
-        <Notice tone="success" className="mt-3 items-center justify-between">
-          <span>
-            <Trans>Server updated. Reload to use the new version.</Trans>
-          </span>{" "}
-          <Button
-            variant="outline"
-            size="sm"
-            className="ml-2"
-            onClick={() => window.location.reload()}
-          >
-            <Trans>Reload</Trans>
-          </Button>
-        </Notice>
-      ) : null}
-      {apply.isError ? (
-        <ErrorNotice
-          error={errorDetails(apply.error, t`Could not start the server update`)}
-          className="mt-3"
-        />
-      ) : null}
-      {check.isError && !inProgress ? (
-        <ErrorNotice
-          error={errorDetails(check.error, t`Could not check for updates`)}
-          className="mt-3"
-        />
-      ) : null}
-      {failedRun ? (
-        <ErrorNotice
-          error={{
-            message: failedRun.restartAdvice || failedRun.error || t`Server update failed`,
-            helpUrl: undefined,
-          }}
-          className="mt-3"
-        />
-      ) : null}
+              <Button
+                variant="default"
+                disabled={apply.isPending}
+                onClick={() => apply.mutate(undefined)}
+              >
+                <Trans>Update server</Trans>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                disabled={check.isFetching}
+                onClick={() => void check.refetch()}
+              >
+                <Trans>Check for updates</Trans>
+              </Button>
+            )}
+          </div>
+          {completedNow && (lastRun?.ok || revisionChanged) ? (
+            <Notice tone="success" className="mt-3 items-center justify-between">
+              <span>
+                <Trans>Server updated. Reload to use the new version.</Trans>
+              </span>{" "}
+              <Button
+                variant="outline"
+                size="sm"
+                className="ml-2"
+                onClick={() => window.location.reload()}
+              >
+                <Trans>Reload</Trans>
+              </Button>
+            </Notice>
+          ) : null}
+          {apply.isError ? (
+            <ErrorNotice
+              error={errorDetails(apply.error, t`Could not start the server update`)}
+              className="mt-3"
+            />
+          ) : null}
+          {check.isError && !inProgress ? (
+            <ErrorNotice
+              error={errorDetails(check.error, t`Could not check for updates`)}
+              className="mt-3"
+            />
+          ) : null}
+          {failedRun ? (
+            <ErrorNotice
+              error={{
+                message: failedRun.restartAdvice || failedRun.error || t`Server update failed`,
+                helpUrl: undefined,
+              }}
+              className="mt-3"
+            />
+          ) : null}
+        </>
+      )}
     </section>
   );
 }

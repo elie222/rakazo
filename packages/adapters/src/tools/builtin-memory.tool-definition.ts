@@ -235,13 +235,14 @@ export const memoryTools: ConnectorTool[] = [
   },
   {
     name: "recall_memory",
-    description: "Semantically search this bot's durable memory for facts relevant to a query.",
+    description:
+      "Search current notes by phrase. Check the exact subject and detail, especially for a weakMatch. For past arrangements set past=true to search the archive instead.",
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string" },
+        query: { type: "string", maxLength: 500 },
+        past: { type: "boolean" },
       },
-      required: ["query"],
     },
   },
   {

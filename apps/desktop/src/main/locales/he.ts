@@ -5,6 +5,7 @@ export const HE_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "ביטול הגישה למחשב המקומי",
   "Change Rakazo Server…": "החלפת שרת Rakazo…",
   "Switch Server": "החלפת שרת",
+  "Open Server in New Window": "פתיחת שרת בחלון חדש",
   "Add Server…": "הוספת שרת…",
   "Hide {name}": "הסתרת {name}",
   "Hide Others": "הסתרת אחרים",
@@ -67,6 +68,11 @@ export const HE_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "לא ניתן היה להשלים את העדכון. כדאי לנסות שוב מאוחר יותר.",
   "Could not reach the update server.": "לא ניתן היה להתחבר לשרת העדכונים.",
+  "Let your voice provider read and control {app} while you talk?":
+    "לאפשר לספק השירות הקולי לקרוא את התוכן של {app} ולשלוט ביישום במהלך השיחה?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "הספק יקבל את השמע שלך ואת הטקסט שבחלון, וייתכן שיוכל לראות תמונות של חלון היישום כולו.",
+  "Start live control": "התחלת שליטה בזמן אמת",
   "Allow local computer access?": "לאפשר גישה למחשב המקומי?",
   "Allow bots to use this computer?": "לאפשר לבוטים להשתמש במחשב הזה?",
   "Let a bot browse through this computer?": "לאפשר לבוט לגלוש באינטרנט דרך המחשב הזה?",
@@ -139,8 +145,6 @@ export const HE_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "לא ניתן היה להגיע לכתובת הזו.",
   "A connection attempt is already running.": "כבר מתבצע ניסיון חיבור.",
   "Could not open that server. {detail}": "לא ניתן היה לפתוח את השרת הזה. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "לא ניתן היה להתחבר מחדש לשרת השמור. {detail}",
   "The server page did not become ready.": "דף השרת לא הגיע למצב מוכן.",
   "Page failed to load.": "טעינת הדף נכשלה.",
   "Renderer stopped ({reason}).": "תהליך העיבוד נעצר ({reason}).",
@@ -182,6 +186,8 @@ export const HE_MESSAGES: Record<string, string> = {
     "שירותי Rakazo לא הופעלו. יש לעיין בפלט שלמטה ולנסות שוב.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "ה-Stack הופעל, אבל אפליקציית האינטרנט לא הגיבה. יש לנסות שוב ולעיין בפלט שלמטה.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "יש לוודא שניתן לקרוא את קובץ ‎.env‎ של ה-Stack המקומי במחשב ושגודלו אינו עולה על ‎4 MiB‎, ואז לנסות שוב.",
   "Could not prepare the local stack. Retry.":
     "לא ניתן היה להכין את ה-Stack המקומי. כדאי לנסות שוב.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -253,4 +259,62 @@ export const HE_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "לאפשר ל-{name} להציג התראות?",
   "{name} was removed.": "{name} הוסר.",
   "Move to Trash": "העבר לפח",
+  "Share calendar names?": "לשתף את שמות לוחות השנה?",
+  "Share reminder list names?": "לשתף את שמות רשימות התזכורות?",
+  "Read calendar events?": "לקרוא אירועים מהיומן?",
+  "Add calendar event?": "להוסיף אירוע ליומן?",
+  Add: "הוספה",
+  "All day": "כל היום",
+  "Repeats every {interval} day(s)": "חוזר כל {interval} ימים",
+  "Repeats every {interval} week(s)": "חוזר כל {interval} שבועות",
+  "{count} occurrences": "{count} מופעים",
+  "Read reminders?": "לקרוא תזכורות?",
+  "Add reminder?": "להוסיף תזכורת?",
+  "Complete reminder?": "לסמן תזכורת כהושלמה?",
+  Complete: "סימון כהושלם",
+  "Search notes?": "לחפש בפתקים?",
+  "Read note?": "לקרוא את הפתק?",
+  "Add note?": "להוסיף פתק?",
+  "Read your messages?": "לקרוא את ההודעות שלך?",
+  "All conversations": "כל השיחות",
+  "Send this message?": "לשלוח את ההודעה הזו?",
+  Send: "שליחה",
+  "Search contacts?": "לחפש באנשי הקשר?",
+  "Search Mail?": "לחפש ב-Mail?",
+  Inbox: "דואר נכנס",
+  Sent: "דואר שנשלח",
+  "Read email?": "לקרוא דוא״ל?",
+  "To: {addresses}": "אל: {addresses}",
+  "Cc: {addresses}": "עותק: {addresses}",
+  "Create email draft?": "ליצור טיוטת דוא״ל?",
+  Create: "יצירה",
+  "Share your location?": "לשתף את המיקום שלך?",
+  Share: "שיתוף",
+  "Can't read this part of the screen.": "לא ניתן לקרוא את החלק הזה של המסך.",
+  "Click something to ask about it, or drag to select an area.":
+    "אפשר ללחוץ על פריט כדי לשאול עליו או לגרור כדי לבחור אזור.",
+  "Drag the app into the list and turn it on.": "יש לגרור את היישום לרשימה ולהפעיל את המתג שלו.",
+  "Return to Rakazo": "חזרה ל-Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "התכונה ״הצבעה ושאלה״ פועלת באפליקציות אחרות. יש להזיז את חלון Rakazo הצידה.",
+  "Can't tell which window is on top here.": "לא ניתן לדעת איזה חלון נמצא למעלה כאן.",
+  "Password fields can't be picked.": "לא ניתן לבחור שדות סיסמה.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "בחירה אינה זמינה בשולחן העבודה הזה. יש להקיש Enter כדי לשאול בלי לבחור.",
+  "Point and Ask": "הצבעה ושאלה",
+  "Region of {app}": "אזור מתוך {app}",
+  Screen: "מסך",
+  "Screen region": "אזור במסך",
+  "This looks like a password or key, so it can't be picked.":
+    "זה נראה כמו סיסמה או מפתח, לכן לא ניתן לבחור בו.",
+  "This window is private, so it can't be picked.": "החלון הזה פרטי, לכן לא ניתן לבחור בו.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "כדי לבחור אזור, יש לאשר את Rakazo בהגדרות מערכת > פרטיות ואבטחה > הקלטת מסך.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "כדי לבחור, יש לאשר את Rakazo בהגדרות מערכת > פרטיות ואבטחה > נגישות.",
+  "Turn on accessibility support to pick.": "יש להפעיל תמיכה בנגישות כדי לבחור.",
+  "Can’t reach Rakazo Cloud": "לא ניתן להתחבר אל Rakazo Cloud",
+  "Can’t reach {host}": "לא ניתן להתחבר אל {host}",
+  "Reconnecting…": "מתחבר מחדש…",
+  "Switch server": "החלפת שרת",
 };

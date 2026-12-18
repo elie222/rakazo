@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   createForOrganization: vi.fn(),
   test: vi.fn(),
   tools: vi.fn(),
+  organizationTools: vi.fn(),
   update: vi.fn(),
   agents: vi.fn(),
   addAccount: vi.fn(),
@@ -72,6 +73,7 @@ vi.mock("@rakazo/ui-web", async () => {
   const container = ({ children }: { children: ReactNode }) => createElement("div", null, children);
   return Object.fromEntries([
     ["BotAvatar", () => null],
+    ["cn", (...classes: unknown[]) => classes.filter(Boolean).join(" ")],
     ...[
       "AlertDialog",
       "AlertDialogContent",
@@ -94,6 +96,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "FieldGroup",
       "FieldLabel",
       "FieldTitle",
+      "FormActions",
       "SectionHeading",
       "Spinner",
       "Tabs",
@@ -263,6 +266,91 @@ function oauthServer(id: string) {
     headerKeys: [],
   } as unknown as McpServer;
 }
+
+async function clickToolButton(host: HTMLElement, label: string) {
+  const button = await vi.waitFor(() => {
+    const found = [...host.querySelectorAll("button")].find((item) => item.textContent === label);
+    expect(found).toBeDefined();
+    return found!;
+  });
+  await act(async () => button.click());
+}
+
+it("keeps newly listed tools off when editing organization access", async () => {
+  mocks.list.mockReset().mockResolvedValue([
+    {
+      ...oauthServer("tracker"),
+      slug: "tracker",
+      organization: true,
+      manageable: true,
+      organizationTools: ["resume"],
+      revision: 3,
+      health: { status: "ok", toolCount: 2 },
+    },
+  ]);
+  mocks.tools.mockResolvedValue([
+    { name: "resume", description: "Resume" },
+    { name: "new_action", description: "New action", approvalKey: "mcp__tracker__new_action" },
+  ]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    await clickToolButton(host, "Tool permissions");
+    await clickToolButton(host, "Edit organization access");
+    expect(host.querySelector("#organization-tool-1")?.getAttribute("aria-pressed")).toBe("false");
+    expect(host.querySelector("#organization-tool-0")?.getAttribute("aria-pressed")).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("refreshes a stale revision and can deny every tool while the shared server is offline", async () => {
+  const shared = {
+    ...oauthServer("tracker"),
+    slug: "tracker",
+    organization: true,
+    manageable: true,
+    organizationTools: null,
+    revision: 3,
+    health: { status: "error", toolCount: null },
+  };
+  mocks.list
+    .mockReset()
+    .mockResolvedValueOnce([shared])
+    .mockResolvedValue([{ ...shared, revision: 4 }]);
+  mocks.tools.mockClear();
+  mocks.organizationTools
+    .mockReset()
+    .mockRejectedValueOnce(Object.assign(new Error("Changed"), { code: "CONFLICT" }))
+    .mockResolvedValue({ ok: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    await clickToolButton(host, "Tool permissions");
+    for (const retry of [false, true]) {
+      if (retry) {
+        await vi.waitFor(() => expect(host.querySelector('[role="status"]')).not.toBeNull());
+        expect(host.querySelector("#organization-all-tools")?.getAttribute("aria-pressed")).toBe(
+          "false",
+        );
+        await clickToolButton(host, "Save organization access");
+        expect(mocks.organizationTools).toHaveBeenCalledOnce();
+        await clickToolButton(host, "Cancel");
+      }
+      await clickToolButton(host, "Edit organization access");
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>("#organization-all-tools")!.click(),
+      );
+      await clickToolButton(host, "Save organization access");
+    }
+    await vi.waitFor(() => expect(host.querySelector("#organization-all-tools")).toBeNull());
+    expect(mocks.tools).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 
 it("disconnecting also empties the server's own sign-in browser", async () => {
   const clear = vi.fn().mockResolvedValue(undefined);

@@ -5,6 +5,7 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Revogar Acesso ao Computador Local",
   "Change Rakazo Server…": "Trocar Servidor do Rakazo…",
   "Switch Server": "Alternar Servidor",
+  "Open Server in New Window": "Abrir servidor em uma nova janela",
   "Add Server…": "Adicionar Servidor…",
   "Hide {name}": "Ocultar {name}",
   "Hide Others": "Ocultar Outros",
@@ -69,6 +70,11 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Não foi possível concluir a atualização. Tente novamente mais tarde.",
   "Could not reach the update server.": "Não foi possível acessar o servidor de atualizações.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Permitir que seu provedor de voz leia o conteúdo de {app} e controle o aplicativo enquanto você fala?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Ele receberá seu áudio e o texto da janela e poderá ver imagens de toda a janela do aplicativo.",
+  "Start live control": "Iniciar controle ao vivo",
   "Allow local computer access?": "Permitir acesso ao computador local?",
   "Allow bots to use this computer?": "Permitir que os bots usem este computador?",
   "Let a bot browse through this computer?":
@@ -145,8 +151,6 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Não foi possível acessar esse endereço.",
   "A connection attempt is already running.": "Já há uma tentativa de conexão em andamento.",
   "Could not open that server. {detail}": "Não foi possível abrir esse servidor. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Não foi possível reconectar ao servidor salvo. {detail}",
   "The server page did not become ready.": "A página do servidor não ficou pronta.",
   "Page failed to load.": "Não foi possível carregar a página.",
   "Renderer stopped ({reason}).": "O renderizador parou ({reason}).",
@@ -189,6 +193,8 @@ export const PT_BR_MESSAGES: Record<string, string> = {
     "Os serviços do Rakazo não iniciaram. Confira a saída abaixo e tente novamente.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "A stack iniciou, mas o app web não respondeu. Tente novamente e confira a saída abaixo.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Verifique se o arquivo .env da stack local do aplicativo para computador pode ser lido e tem no máximo 4 MiB. Depois, tente novamente.",
   "Could not prepare the local stack. Retry.":
     "Não foi possível preparar a stack local. Tente novamente.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -261,4 +267,64 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Permitir que {name} mostre notificações?",
   "{name} was removed.": "{name} foi removido.",
   "Move to Trash": "Mover para o Lixo",
+  "Share calendar names?": "Compartilhar nomes dos calendários?",
+  "Share reminder list names?": "Compartilhar nomes das listas de lembretes?",
+  "Read calendar events?": "Ler eventos da agenda?",
+  "Add calendar event?": "Adicionar evento à agenda?",
+  Add: "Adicionar",
+  "All day": "Dia inteiro",
+  "Repeats every {interval} day(s)": "Repete a cada {interval} dia(s)",
+  "Repeats every {interval} week(s)": "Repete a cada {interval} semana(s)",
+  "{count} occurrences": "{count} ocorrências",
+  "Read reminders?": "Ler lembretes?",
+  "Add reminder?": "Adicionar lembrete?",
+  "Complete reminder?": "Concluir lembrete?",
+  Complete: "Concluir",
+  "Search notes?": "Pesquisar nas notas?",
+  "Read note?": "Ler nota?",
+  "Add note?": "Adicionar nota?",
+  "Read your messages?": "Ler suas mensagens?",
+  "All conversations": "Todas as conversas",
+  "Send this message?": "Enviar esta mensagem?",
+  Send: "Enviar",
+  "Search contacts?": "Pesquisar nos contatos?",
+  "Search Mail?": "Pesquisar no Mail?",
+  Inbox: "Caixa de entrada",
+  Sent: "Enviados",
+  "Read email?": "Ler e-mail?",
+  "To: {addresses}": "Para: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
+  "Create email draft?": "Criar rascunho de e-mail?",
+  Create: "Criar",
+  "Share your location?": "Compartilhar sua localização?",
+  Share: "Compartilhar",
+  "Can't read this part of the screen.": "Não é possível ler esta parte da tela.",
+  "Click something to ask about it, or drag to select an area.":
+    "Clique em algo para perguntar sobre isso ou arraste para selecionar uma área.",
+  "Drag the app into the list and turn it on.": "Arraste o app para a lista e ative-o.",
+  "Return to Rakazo": "Voltar ao Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "“Apontar e perguntar” funciona em outros aplicativos. Mova a janela do Rakazo para o lado.",
+  "Can't tell which window is on top here.":
+    "Não é possível saber qual janela está na frente aqui.",
+  "Password fields can't be picked.": "Campos de senha não podem ser selecionados.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Não é possível selecionar nesta área de trabalho. Pressione Enter para perguntar sem selecionar.",
+  "Point and Ask": "Apontar e perguntar",
+  "Region of {app}": "Região de {app}",
+  Screen: "Tela",
+  "Screen region": "Região da tela",
+  "This looks like a password or key, so it can't be picked.":
+    "Isso parece uma senha ou chave, então não pode ser selecionado.",
+  "This window is private, so it can't be picked.":
+    "Esta janela é privada, então não pode ser selecionada.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Para selecionar uma região, permita o Rakazo em Ajustes do Sistema > Privacidade e Segurança > Gravação de Tela.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Para selecionar, permita o Rakazo em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade.",
+  "Turn on accessibility support to pick.": "Ative o suporte de acessibilidade para selecionar.",
+  "Can’t reach Rakazo Cloud": "Não foi possível conectar ao Rakazo Cloud",
+  "Can’t reach {host}": "Não foi possível conectar a {host}",
+  "Reconnecting…": "Reconectando…",
+  "Switch server": "Trocar servidor",
 };

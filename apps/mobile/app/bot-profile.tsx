@@ -49,11 +49,11 @@ function BotProfileScreen() {
   const name = displayName(bot?.name ?? nameParam, t`Bot`);
   const { routines } = useBotRoutines(botId);
   const me = useScreenQuery(rpcQuery("me")).data;
-  const actions = useBotProfileActions(
-    botId,
-    name,
-    Boolean(me?.templateSharingEnabled && bot?.ownerId === me.userId),
-  );
+  const actions = useBotProfileActions(botId, name, {
+    shareable: Boolean(me?.templateSharingEnabled && bot?.ownerId === me.userId),
+    canManageAccess: bot?.canManageAccess ?? true,
+    canClear: bot?.conversationMode === "private" || (bot?.canEdit ?? true),
+  });
   // The chat list's Silence notifications saves the same setting.
   const notify = useNotifyOnFinish(botId, bot?.notifyOnFinish ?? true, (error) =>
     Alert.alert(t`Could not update notifications`, errorText(error, t`Try again.`)),
@@ -157,7 +157,7 @@ function BotProfileScreen() {
           }
           onPress={() => router.push({ pathname: "/artifacts", params: { botId } })}
         />
-        {bot?.meetingsEnabled ? (
+        {bot ? (
           <SettingsRow
             key="meetings"
             accessibilityRole="button"

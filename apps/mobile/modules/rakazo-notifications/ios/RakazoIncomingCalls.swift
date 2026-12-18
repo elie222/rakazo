@@ -3,6 +3,7 @@ import CallKit
 import PushKit
 import AVFAudio
 import Security
+import WidgetKit
 
 /// Created at application launch, before the JavaScript bridge exists.
 public class RakazoCallsSubscriber: ExpoAppDelegateSubscriber {
@@ -28,6 +29,11 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
   private var token: String?
   private var active: UUID?
   private var accepted: Set<UUID> = []
+  /** Whether CallKit has handed this app the audio session; a call has no sound before that. */
+  private var audioActive = false
+  private var audioWaiters: [(id: UUID, resume: () -> Void)] = []
+  /** Mute actions the app itself asked for, which it must not be told about. */
+  private var appMutes: Set<UUID> = []
   private lazy var session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
 
   override init() {
@@ -107,8 +113,8 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
     // Answered in the app, which has already joined.
     if accepted.remove(action.callUUID) != nil { return }
     // Answered from the system UI, possibly on the lock screen. Fulfilled now so CallKit never
-    // times the answer out; the app joins once it is opened (and unlocked), which needs the
-    // user's SecureStore session. The ring deadline still ends a call the app never joins.
+    // times the answer out. A cold launch may need to wait for unlock to read the session.
+    // The ring deadline still ends a call the app never joins.
     pending.append(call.merging(["action": "answer"]) { _, new in new })
     NotificationCenter.default.post(name: Self.changed, object: nil)
     // A URL alone cannot answer: only the pending native action grants that intent.
@@ -123,6 +129,24 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
     end(action.callUUID, reason: .remoteEnded)
     action.fulfill()
   }
+  /// The mute button of the system call screen, or of headphones.
+  func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
+    if appMutes.remove(action.uuid) == nil, let call = calls[action.callUUID] {
+      pending.append(call.merging(["action": action.isMuted ? "mute" : "unmute"]) { _, new in new })
+      NotificationCenter.default.post(name: Self.changed, object: nil)
+    }
+    action.fulfill()
+  }
+  /// Shows a mute made in the app on the system call screen.
+  func setMuted(_ callId: String, muted: Bool) {
+    guard let id = UUID(uuidString: callId), active == id else { return }
+    let action = CXSetMutedCallAction(call: id, muted: muted)
+    appMutes.insert(action.uuid)
+    CXCallController().request(CXTransaction(action: action)) { error in
+      guard error != nil else { return }
+      DispatchQueue.main.async { self.appMutes.remove(action.uuid) }
+    }
+  }
   func provider(_ provider: CXProvider, timedOutPerforming action: CXAction) {
     if let call = action as? CXCallAction { end(call.callUUID, reason: .failed) }
   }
@@ -132,7 +156,25 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
     NotificationCenter.default.post(name: Self.changed, object: nil)
   }
   func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
+    audioActive = true
+    resumeAudioWaiters { _ in true }
     NotificationCenter.default.post(name: Self.changed, object: nil)
+  }
+  func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+    audioActive = false
+  }
+  /// Resumes once the app may start the call's sound: when CallKit gives it the audio session, or
+  /// at once for a call CallKit does not hold. A session that never comes is left to the start to
+  /// fail on, so the call ends with a reason instead of hanging.
+  func whenAudioReady(_ callId: String, resume: @escaping () -> Void) {
+    guard !audioActive, let id = UUID(uuidString: callId), calls[id] != nil else { resume(); return }
+    audioWaiters.append((id, resume))
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self.resumeAudioWaiters { $0 == id } }
+  }
+  private func resumeAudioWaiters(where ready: (UUID) -> Bool) {
+    let resumed = audioWaiters.filter { ready($0.id) }
+    audioWaiters.removeAll { ready($0.id) }
+    resumed.forEach { $0.resume() }
   }
   func finishAnswer(_ callId: String, success: Bool) {
     guard let id = UUID(uuidString: callId) else { return }
@@ -165,6 +207,7 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
     accepted.remove(id)
     joined.remove(id)
     if active == id { active = nil }
+    resumeAudioWaiters { $0 == id }
     provider.reportCall(with: id, endedAt: Date(), reason: reason)
   }
   private static let credentialKey = "rakazo.incoming-session"
@@ -186,9 +229,8 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
     pending.removeAll()
   }
   func state() -> [String: Any] {
-    let canAnswer = UIApplication.shared.applicationState == .active
-    let actions = pending.filter { $0["action"] != "answer" || canAnswer }
-    pending.removeAll { $0["action"] != "answer" || canAnswer }
+    let actions = pending
+    pending = []
     return ["token": token ?? "", "actions": actions, "ringing": calls.filter { $0.key != active }.map { $0.value }]
   }
 
@@ -266,6 +308,40 @@ public class RakazoNotificationsModule: Module {
       if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
       self.observer = nil
     }
+    Function("pageWidgetId") { (pageId: String) -> String? in
+      PageWidgetStore.all().first { $0.pageId == pageId }?.appId
+    }
+    Function("pageWidgetSpace") { (pageId: String) -> String? in
+      PageWidgetStore.all().first { $0.pageId == pageId }?.spaceId
+    }
+    AsyncFunction("updatePageWidget") { (pageId: String, spaceId: String, endpoint: String) async throws -> String? in
+      guard var page = PageWidgetStore.all().first(where: { $0.pageId == pageId && $0.spaceId == spaceId }),
+            let url = URL(string: endpoint),
+            page.endpoint.absoluteString.split(separator: "?").first == endpoint.split(separator: "?").first
+      else { return nil }
+      page.endpoint = url
+      do {
+        page.reading = try await page.refresh()
+      } catch URLError.userAuthenticationRequired {
+        return nil
+      }
+      guard page.reading != nil else { throw URLError(.badServerResponse) }
+      return String(decoding: try JSONEncoder().encode(page), as: UTF8.self)
+    }
+    AsyncFunction("preparePageWidget") { (json: String) async throws -> String in
+      var page = try JSONDecoder().decode(PageInstallation.self, from: Data(json.utf8))
+      guard let reading = try await page.refresh() else { throw URLError(.userAuthenticationRequired) }
+      page.reading = reading
+      return String(decoding: try JSONEncoder().encode(page), as: UTF8.self)
+    }
+    Function("savePageWidget") { (pageId: String, json: String?) in
+      try PageWidgetStore.save(pageId, json: json)
+    }
+    Function("clearPageWidgets") { PageWidgetStore.clear() }
+    Function("setHomeBots") { (json: String?) in
+      guard #available(iOS 18.0, *) else { return }
+      HomeBotsStore.shared.save(json)
+    }
     Function("invalidateWatchChat") { (kind: String, spaceId: String?) in
       NotificationCenter.default.post(
         name: Notification.Name("RakazoWatchChatChanged"), object: kind,
@@ -275,6 +351,10 @@ public class RakazoNotificationsModule: Module {
     AsyncFunction("incomingState") { () -> [String: Any] in IncomingCalls.shared.state() }.runOnQueue(.main)
     AsyncFunction("reportIncomingCall") { (call: [String: String]) in IncomingCalls.shared.report(call) }.runOnQueue(.main)
     AsyncFunction("finishAnswer") { (id: String, success: Bool) in IncomingCalls.shared.finishAnswer(id, success: success) }.runOnQueue(.main)
+    AsyncFunction("callAudioReady") { (id: String, promise: Promise) in
+      IncomingCalls.shared.whenAudioReady(id) { promise.resolve(nil) }
+    }.runOnQueue(.main)
+    AsyncFunction("setCallMuted") { (id: String, muted: Bool) in IncomingCalls.shared.setMuted(id, muted: muted) }.runOnQueue(.main)
     AsyncFunction("endIncomingCall") { (id: String) in
       if let uuid = UUID(uuidString: id) { IncomingCalls.shared.end(uuid, reason: .remoteEnded) }
     }.runOnQueue(.main)

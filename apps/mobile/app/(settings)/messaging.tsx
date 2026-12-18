@@ -58,6 +58,7 @@ export default function MessagingSettings() {
     formRead(rpcQuery("messaging/channels/list")),
     formRead(rpcQuery("messaging/connections/list")),
     formRead(rpcQuery("spaces/list")),
+    formRead(rpcQuery("messaging/personal/list")),
   ] as const;
   const reads = [
     useScreenQuery(definitions[0]),
@@ -66,9 +67,17 @@ export default function MessagingSettings() {
     useScreenQuery(definitions[3]),
     useScreenQuery(definitions[4]),
     useScreenQuery(definitions[5]),
+    useScreenQuery(definitions[6]),
   ] as const;
-  const [botsRead, statusRead, installationsRead, channelsRead, connectionsRead, spacesRead] =
-    reads;
+  const [
+    botsRead,
+    statusRead,
+    installationsRead,
+    channelsRead,
+    connectionsRead,
+    spacesRead,
+    personalRead,
+  ] = reads;
   // Shown together once every read this visit has answered, as one load.
   const loaded = reads.every((read) => read.isFetchedAfterMount && read.data);
   const bots = (loaded && botsRead.data) || [];
@@ -78,6 +87,8 @@ export default function MessagingSettings() {
     installations: [],
     bots: [],
   };
+  const personalConnections = (loaded && personalRead.data?.connections) || [];
+  const personalAvailable = Boolean(loaded && personalRead.data?.available);
   const channels = (loaded && channelsRead.data) || [];
   const connections = (loaded && connectionsRead.data) || [];
   const rooms = (loaded && spacesRead.data?.current.externalConversations) || [];
@@ -374,9 +385,9 @@ export default function MessagingSettings() {
     ];
   };
   /** The code to send, right under the row that asked for it. */
-  const linkCode = (row: string) => {
+  const linkCode = (row: string, addressOverride?: string) => {
     if (!link || link.row !== row || Date.parse(link.expiresAt) <= Date.now()) return null;
-    const address = status?.addresses?.[link.provider];
+    const address = addressOverride ?? status?.addresses?.[link.provider];
     const app = messagingProviderName(link.provider);
     const url = address ? messagingLinkUrl(link.provider, address, link.code) : null;
     const isTelegram = isTelegramProvider(link.provider);
@@ -651,6 +662,49 @@ export default function MessagingSettings() {
             linkCode(`app:${provider}`),
           ];
         })}
+        {personalConnections.map((connection) => [
+          <SettingsRow
+            key={connection.id}
+            title={messagingProviderName(connection.provider)}
+            detail={[connection.phoneNumber, connection.botName ?? botName(connection.botId)]
+              .filter(Boolean)
+              .join(", ")}
+            trailing={rowMenu(
+              connection.provider,
+              [{ id: "link-phone", title: t`Link phone`, image: "link" }],
+              (id) => {
+                if (id === "link-phone") {
+                  startLink(`personal:${connection.id}`, connection.provider, connection.botId);
+                }
+              },
+              {
+                title: t`Disconnect`,
+                run: (send) => send("messaging/personal/remove", { id: connection.id }),
+              },
+            )}
+          />,
+          linkCode(`personal:${connection.id}`, connection.phoneNumber),
+        ])}
+        {personalAvailable &&
+        personalConnections.length === 0 &&
+        linkProviders.length === 0 &&
+        !showSlack ? (
+          <SettingsRow
+            key="personal-linq-web"
+            title={t`WhatsApp & iMessage`}
+            detail={t`Connect your own free Linq account in the web or desktop app.`}
+          />
+        ) : null}
+        {status?.setupApps?.length ? (
+          <SettingsRow
+            title={status.setupApps.join(", ")}
+            detail={
+              status.canManageDeployment
+                ? t`Set up server chat apps in the web or desktop app.`
+                : t`Ask your server operator to enable these apps.`
+            }
+          />
+        ) : null}
         {otherIdentities.map((identity) => identityRow(identity))}
       </SettingsGroup>
       <SettingsGroup label={t`Conversations`}>
@@ -667,7 +721,7 @@ export default function MessagingSettings() {
         {otherConnections.map((connection) => (
           <SettingsRow
             key={connection.id}
-            title={`${connection.peerOwnerLabel}'s ${connection.peerBotName}`}
+            title={t`${ph({ owner: connection.peerOwnerLabel })}'s ${ph({ peer: connection.peerBotName })}`}
             value={connection.status === "pending" ? t`Pending` : undefined}
             trailing={
               connection.status === "approved"

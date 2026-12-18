@@ -10,10 +10,11 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 - Configure providers and models through the shared connection settings and standard protocol capabilities, never provider- or model-specific environment variables.
 - A/B tests: register in `packages/contracts/src/experiments.ts` (first variant is the control), read with `experiments.variant(key, subjectId)`, tag judged events with `experiments.tags(...)`. They run only when `EXPERIMENTS` lists the key.
 - Lifecycle email wording never lives here, only keys and `{placeholders}` (`packages/auth/src/email-copy/email-keys.ts`).
+- In-product changelog (`packages/core/src/changelog/product-changelog.ts`): never add entries unasked; for a major user-facing feature, ask whether to add it and follow the `product-changelog` skill.
 
 ## UI
 
-- Use the `ui-design` skill for any UI work. Admin-only UI lives only on `/admin` pages.
+- Use the `ui-design` skill for any UI work.
 - Start by asking what can be removed. Show advanced capability only when relevant; no explainer text that repeats the interface. Minimal never means unexplained: a newcomer can tell what each control acts on, a picker carries a label, one job uses one kind of control, and no raw id reaches the screen. Order lists by what matters most to users.
 - On mobile use native controls (Expo UI SwiftUI, native header items, menus, alerts, pickers, switches) wherever they exist.
 
@@ -26,7 +27,6 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 - A refusal the caller caused is a domain error extending `ClientError` from `@rakazo/core`; let it propagate.
 - Treat auth, secrets, sandbox boundaries, host commands and integrations as security-sensitive.
 - Model-facing text lives in `*.prompt.ts` and `*.tool-definition.ts` (`docs/prompts.md`). A prompt change is a general improvement, concise, and adds nothing per-run to the cached prefix. Say in the PR whether you ran an eval (`pnpm test:evals:compare`).
-- Judge natural-language output with an LLM and a versioned rubric, never keywords.
 
 ## Code and tests
 

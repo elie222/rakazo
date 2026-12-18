@@ -8,7 +8,9 @@ import type {
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  SandboxDestroyOptions,
   SandboxProvider,
+  SandboxStopResult,
   ScreenRequest,
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
@@ -18,7 +20,11 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RemoteDiskAgentHomeStore } from "../../storage/home-remote-disk.js";
 import { cancelComputerRunWork, probeBackgroundWork, providerKeepsHome } from "../computer-idle.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
-import { isSandboxGoneError } from "./sandbox-errors.js";
+import {
+  isSandboxGoneError,
+  isSandboxPausedError,
+  isSandboxUnsafeStopError,
+} from "./sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox-kind-capabilities.js";
 
 const MOUNT_TIMEOUT_MS = 120_000;
@@ -158,6 +164,12 @@ export class RemoteDiskSandbox implements SandboxProvider {
   readonly isRunning?: SandboxProvider["isRunning"];
   readonly isStopped?: SandboxProvider["isStopped"];
   readonly deleteMachine?: SandboxProvider["deleteMachine"];
+  readonly resolveDevSandboxConnection?: SandboxProvider["resolveDevSandboxConnection"];
+  readonly createDevSandbox?: SandboxProvider["createDevSandbox"];
+  readonly execDevSandbox?: SandboxProvider["execDevSandbox"];
+  readonly deleteDevSandbox?: SandboxProvider["deleteDevSandbox"];
+  readonly saveDevTemplate?: SandboxProvider["saveDevTemplate"];
+  readonly deleteDevTemplate?: SandboxProvider["deleteDevTemplate"];
 
   constructor(
     private readonly inner: SandboxProvider,
@@ -185,6 +197,26 @@ export class RemoteDiskSandbox implements SandboxProvider {
     }
     if (inner.deleteMachine) {
       this.deleteMachine = (machine, signal) => inner.deleteMachine!(machine, signal);
+    }
+    if (inner.resolveDevSandboxConnection) {
+      this.resolveDevSandboxConnection = (userId) => inner.resolveDevSandboxConnection!(userId);
+    }
+    if (inner.createDevSandbox) {
+      this.createDevSandbox = (request, context) => inner.createDevSandbox!(request, context);
+    }
+    if (inner.execDevSandbox) {
+      this.execDevSandbox = (sandbox, request, context) =>
+        inner.execDevSandbox!(sandbox, request, context);
+    }
+    if (inner.deleteDevSandbox) {
+      this.deleteDevSandbox = (sandbox, signal) => inner.deleteDevSandbox!(sandbox, signal);
+    }
+    if (inner.saveDevTemplate) {
+      this.saveDevTemplate = (sandbox, templateRef, context) =>
+        inner.saveDevTemplate!(sandbox, templateRef, context);
+    }
+    if (inner.deleteDevTemplate) {
+      this.deleteDevTemplate = (template, signal) => inner.deleteDevTemplate!(template, signal);
     }
   }
 
@@ -221,6 +253,10 @@ export class RemoteDiskSandbox implements SandboxProvider {
       return this.isMounted(computer, context);
     }
     return this.inner.hasMountedHome?.(computer, context) ?? false;
+  }
+
+  async storageCap(computer: ComputerRef, context: AdapterContext) {
+    return this.inner.storageCap?.(computer, context);
   }
 
   async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
@@ -400,24 +436,37 @@ export class RemoteDiskSandbox implements SandboxProvider {
     computer: ComputerRef,
     context: AdapterContext,
     options?: { discardUnsaved?: boolean },
-  ): Promise<void> {
+  ): Promise<SandboxStopResult> {
     const inGuest = canMountInGuest(computer.kind);
     const record = inGuest ? await this.home.loadDisk(computer.botId) : undefined;
     const tokenToRevoke = record?.mountTokenId ?? undefined;
     let unmounted = false;
-
-    if (inGuest && tokenToRevoke && !options?.discardUnsaved) {
-      // Never run unmount commands against an already-stopped/sleeping VM (which could wake it)
-      // or an unmounted guest whose local workspace is still live.
-      const awake = await this.isSandboxAwake(computer, context);
-      if (awake && (await this.isMountedForTeardown(computer, context))) {
-        await this.unmountWorkspace(computer, context, false);
-        unmounted = true;
-      }
-    }
+    let deferRevoke = false;
+    let result: SandboxStopResult;
 
     try {
-      await this.inner.stop(computer, context, options);
+      if (inGuest && tokenToRevoke && !options?.discardUnsaved) {
+        // Never run unmount commands against an already-stopped/sleeping VM (which could wake it)
+        // or an unmounted guest whose local workspace is still live.
+        const awake = await this.isSandboxAwake(computer, context, true);
+        // A sleeping guest can still have buffered writes. Keep its credential through
+        // resume, until a normal awake stop can flush and unmount it. No timeout
+        // can establish that those writes reached the disk.
+        deferRevoke = !awake;
+        try {
+          if (awake && (await this.isMountedForTeardown(computer, context))) {
+            await this.unmountWorkspace(computer, context, false);
+            unmounted = true;
+          }
+        } catch (error) {
+          // The guest can fall asleep between the probe and the flush.
+          if (!isSandboxPausedError(error)) throw error;
+          deferRevoke = true;
+        }
+      }
+
+      result = await this.inner.stop(computer, context, options);
+      if (deferRevoke) return "paused";
     } catch (error) {
       // If the sandbox is already gone at the provider, still revoke its captured mount token.
       if (inGuest && tokenToRevoke && isSandboxGoneError(error)) {
@@ -457,12 +506,17 @@ export class RemoteDiskSandbox implements SandboxProvider {
         ),
       );
     }
+    return result;
+  }
+
+  async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal) {
+    await this.inner.assertDestroyConnection?.(computer, signal);
   }
 
   async destroy(
     computer: ComputerRef,
     context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
+    options?: SandboxDestroyOptions,
   ): Promise<void> {
     const inGuest = canMountInGuest(computer.kind);
     const record = inGuest ? await this.home.loadDisk(computer.botId) : undefined;
@@ -603,11 +657,16 @@ export class RemoteDiskSandbox implements SandboxProvider {
     }
   }
 
-  private async isSandboxAwake(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
+  private async isSandboxAwake(
+    computer: ComputerRef,
+    context: AdapterContext,
+    reportGone = false,
+  ): Promise<boolean> {
     if (this.inner.isStopped) {
       try {
         if (await this.inner.isStopped(computer, context)) return false;
-      } catch {
+      } catch (error) {
+        if (reportGone && isSandboxGoneError(error)) throw error;
         // Fall through to isRunning or assume awake so a live VM still flushes.
       }
     }
@@ -650,7 +709,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
         result.stderr.trim() || `remote disk mount probe failed (exit ${result.exitCode})`,
       );
     } catch (error) {
-      if (isSandboxGoneError(error)) throw error;
+      if (guestUnavailable(error)) throw error;
       primaryError = error;
     }
 
@@ -691,7 +750,8 @@ export class RemoteDiskSandbox implements SandboxProvider {
       );
       const found = result.stdout.trim();
       return result.exitCode === 0 && found.startsWith("/") ? found : undefined;
-    } catch {
+    } catch (error) {
+      if (guestUnavailable(error)) throw error;
       return undefined;
     }
   }
@@ -735,7 +795,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
         result.stderr.trim() || `failed to resolve workspace path (exit ${result.exitCode})`,
       );
     } catch (error) {
-      if (isSandboxGoneError(error)) throw error;
+      if (guestUnavailable(error)) throw error;
       primaryError = error;
     }
     const fallbackPath = await this.findFuseWorkspacePath(computer, context);
@@ -799,6 +859,13 @@ export class RemoteDiskSandbox implements SandboxProvider {
     }
     return { exitCode, stdout, stderr };
   }
+}
+
+// A different working directory cannot help when the guest itself is unavailable.
+function guestUnavailable(error: unknown) {
+  return (
+    isSandboxGoneError(error) || isSandboxPausedError(error) || isSandboxUnsafeStopError(error)
+  );
 }
 
 function canMountInGuest(kind: string): boolean {

@@ -7,6 +7,7 @@ import MeetingsScreen from "../../app/meetings";
 
 type Meetings = {
   enabled: boolean;
+  setupRequired?: "provider" | "space";
   meetings: {
     id: string;
     platform: string;
@@ -31,9 +32,21 @@ const mocks = vi.hoisted(() => ({
   actions: new Map<string, () => void>(),
 }));
 
+vi.mock("./recording-device", () => ({
+  mobileMeetingDevice: vi.fn(),
+  useRecordingAccount: () => 0,
+}));
+vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
+vi.mock("../calls/call-session", () => ({ useCallActive: () => false }));
 vi.mock("@rakazo/contracts", () => ({ canLeaveMeeting: () => false }));
 vi.mock("@rakazo/core", () => ({ showCalendarStatusRetry: () => mocks.calendarRetry }));
+vi.mock("../platform/open-url", () => ({ openExternalUrl: vi.fn() }));
 vi.mock("@rakazo/i18n/meeting", () => ({
+  meetingSetup: () => ({
+    title: "Join by link",
+    description: "Setup needed",
+    url: "https://example.com/setup",
+  }),
   meetingPlatformLabel: () => "Example meeting",
   meetingStatusLabel: () => "Finished",
   meetingTime: () => "10:00",
@@ -187,6 +200,15 @@ it("does not offer first-read retry for cached data or a join failure", () => {
   mocks.leaveError = new Error("Leave failed");
   expect(render()).toContain('role="alert">Leave failed');
   expect(mocks.actions.has("Retry")).toBe(false);
+});
+
+it("offers setup instead of accepting links until joins are enabled", () => {
+  mocks.list.data = { enabled: false, setupRequired: "provider", meetings: [] };
+  expect(render()).toContain("Setup guide");
+  expect(mocks.actions.has("Join meeting")).toBe(false);
+  mocks.list.data.enabled = true;
+  expect(render()).toContain("Join meeting");
+  expect(mocks.actions.has("Setup guide")).toBe(false);
 });
 
 it("keeps unavailable state and calendar retry separate from the meetings retry", () => {

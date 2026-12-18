@@ -339,6 +339,9 @@ describe("deleteArtifactFamily", () => {
       ),
     ).resolves.toEqual({ ok: true });
 
+    expect(client.prisma.artifact.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ take: 2 }),
+    );
     expect(client.calls).toEqual([
       "remove:blob-v2",
       "delete:v2",
@@ -495,7 +498,23 @@ describe("markUpArtifact", () => {
         spaceId: "space-1",
         botId: "bot-1",
         groupId: null,
-        AND: [{ OR: [{ memberUserId: null }, { memberUserId: "user-1" }] }],
+        AND: [
+          { OR: [{ memberUserId: null }, { memberUserId: "user-1" }] },
+          {
+            OR: [
+              { botId: null },
+              {
+                bot: {
+                  OR: [
+                    { access: "space" },
+                    { userId: "user-1" },
+                    { members: { some: { userId: "user-1" } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
       },
     });
     expect(put).toHaveBeenCalledWith(
