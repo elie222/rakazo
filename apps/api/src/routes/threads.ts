@@ -49,10 +49,10 @@ import {
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
 import {
+  addThreadCartItem,
   assertCartCheckoutTarget,
   clearThreadCart,
   listThreadCart,
-  setThreadCartItem,
 } from "../threads/thread-cart.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
@@ -273,10 +273,10 @@ export function threadsRoutes(ctx: RouterContext) {
           await assertCartCheckoutTarget(deps.prisma, context.actor, target, input.checkout);
         return listThreadCart(deps.prisma, target.threadId);
       }),
-      setCartItem: authed.threads.setCartItem.handler(async ({ context, input }) => {
+      addCartItem: authed.threads.addCartItem.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         assertShownThread(target, input.expectedThreadId);
-        await setThreadCartItem(deps.prisma, target.threadId, input);
+        await addThreadCartItem(deps.prisma, target.threadId, input);
         return { ok: true };
       }),
       clearCart: authed.threads.clearCart.handler(async ({ context, input }) => {

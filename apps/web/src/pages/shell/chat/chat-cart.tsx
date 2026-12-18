@@ -33,7 +33,7 @@ const ChatCartContext = createContext<{
   open: boolean;
   setOpen: (open: boolean) => void;
   checkout?: (items: readonly CartItem[]) => void;
-  clear?: () => void;
+  clear?: (only: string[]) => void;
 } | null>(null);
 
 export function ChatCartProvider({
@@ -72,12 +72,12 @@ export function ChatCartProvider({
   if (open && !data?.length) setOpen(false);
   const failed = t`Could not update the cart`;
   const save = useSave<CartInput>({
-    save: (item, rpc) => rpc.threads.setCartItem({ ...input, ...item }),
+    save: ({ messageId, index }, rpc) => rpc.threads.addCartItem({ ...input, messageId, index }),
     stale: [read.queryKey],
     failed,
   });
-  const clear = useSave({
-    save: (_, rpc) => rpc.threads.clearCart(input),
+  const clear = useSave<string[]>({
+    save: (only, rpc) => rpc.threads.clearCart({ ...input, only }),
     stale: [read.queryKey],
     failed,
   });
@@ -112,10 +112,16 @@ export function ChatCartProvider({
     return {
       items,
       entry: (messageId: string, index: number) => entries.get(`${messageId}:${index}`),
-      setItem: writable ? (input: CartInput) => actions.current.save(input) : undefined,
+      setItem: writable
+        ? (input: CartInput) => {
+            if (input.inCart) return actions.current.save(input);
+            const entry = entries.get(`${input.messageId}:${input.index}`);
+            if (entry) actions.current.clear([entry.entryId]);
+          }
+        : undefined,
       open,
       setOpen,
-      clear: writable ? () => actions.current.clear() : undefined,
+      clear: writable ? (only: string[]) => actions.current.clear(only) : undefined,
       checkout: writable
         ? (shown: readonly CartItem[]) => actions.current.checkout(shown)
         : undefined,

@@ -132,20 +132,18 @@ export const threadsRpc = {
     cart: oc
       .input(cartTarget.safeExtend({ checkout: z.object({ botId: Id.optional() }).optional() }))
       .output(z.array(CartItemSchema)),
-    setCartItem: oc
+    addCartItem: oc
       .input(
         cartTarget.safeExtend({
           messageId: Id,
           index: z.number().int().nonnegative(),
-          inCart: z.boolean(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
     clearCart: oc
       .input(
         cartTarget.safeExtend({
-          /** Only these additions, the ones a checkout handed off; omitted empties the cart. */
-          only: z.array(Id).max(50).optional(),
+          only: z.array(Id).min(1).max(50),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),

@@ -51,7 +51,11 @@ export function useThreadCart({
     save: async (action, send) => {
       if (live.current?.visit !== visit) return;
       if ("inCart" in action) {
-        await send("threads/setCartItem", { ...input, ...action });
+        await send("threads/addCartItem", {
+          ...input,
+          messageId: action.messageId,
+          index: action.index,
+        });
         return;
       }
       let only: string[];

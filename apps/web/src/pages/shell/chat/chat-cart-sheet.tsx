@@ -29,21 +29,16 @@ export function ChatCartSheet({ onClose }: { onClose: () => void }) {
             <CartRow
               key={entry.entryId}
               item={entry.item}
-              onRemove={
-                cart.setItem
-                  ? () =>
-                      cart.setItem?.({
-                        messageId: entry.messageId,
-                        index: entry.index,
-                        inCart: false,
-                      })
-                  : undefined
-              }
+              onRemove={cart.clear ? () => cart.clear?.([entry.entryId]) : undefined}
             />
           ))}
         </CartList>
         <SheetFooter className="flex-row justify-end border-t border-border">
-          <Button variant="ghost" disabled={!cart.clear} onClick={() => cart.clear?.()}>
+          <Button
+            variant="ghost"
+            disabled={!cart.clear}
+            onClick={() => cart.clear?.(cart.items.map(({ entryId }) => entryId))}
+          >
             <Trans>Clear</Trans>
           </Button>
           <Button

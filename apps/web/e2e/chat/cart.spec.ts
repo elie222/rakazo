@@ -44,17 +44,16 @@ for (const theme of ["light", "dark"] as const) {
     // The server keeps the cart on that message; this keeps it for the card the test made up.
     let cart: Array<{ index: number; entryId: string }> = [];
     let nextId = 0;
-    await page.route(/\/rpc\/threads\/(cart|setCartItem|clearCart)$/, async (route) => {
+    await page.route(/\/rpc\/threads\/(cart|addCartItem|clearCart)$/, async (route) => {
       const procedure = new URL(route.request().url()).pathname.split("/").at(-1);
       const input = route.request().postDataJSON()?.json ?? {};
       expect(input.expectedThreadId).toBeTruthy();
-      if (procedure === "setCartItem") {
-        if (!input.inCart) cart = cart.filter(({ index }) => index !== input.index);
-        else if (!cart.some(({ index }) => index === input.index))
+      if (procedure === "addCartItem") {
+        if (!cart.some(({ index }) => index === input.index))
           cart.push({ index: input.index, entryId: `entry-${++nextId}` });
       }
       if (procedure === "clearCart")
-        cart = input.only ? cart.filter(({ entryId }) => !input.only.includes(entryId)) : [];
+        cart = cart.filter(({ entryId }) => !input.only.includes(entryId));
       await route.fulfill({
         json: {
           json:
@@ -102,6 +101,15 @@ for (const theme of ["light", "dark"] as const) {
     await expect(cartButton).toHaveAccessibleName("Cart (1)");
     await expect(sheet).toBeHidden();
     await cartButton.click();
+    // Another member replaces the same product before the sheet receives the update.
+    const replacement = { index: 0, entryId: `entry-${++nextId}` };
+    cart = [replacement, { index: 1, entryId: `entry-${++nextId}` }];
+    const removed = page.waitForResponse(/\/rpc\/threads\/clearCart$/);
+    await sheet.getByRole("button", { name: "Remove Trail tumbler from cart" }).click();
+    await removed;
+    expect(cart).toContainEqual(replacement);
+    await expect(cartButton).toHaveAccessibleName("Cart (2)");
+    await expect(sheet.getByRole("button", { name: "Clear", exact: true })).toBeEnabled();
     await sheet.getByRole("button", { name: "Clear", exact: true }).click();
     await expect(cartButton).toBeHidden();
     await page.getByRole("button", { name: "Add Metro travel mug to cart" }).click();

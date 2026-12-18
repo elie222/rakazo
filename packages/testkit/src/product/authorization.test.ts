@@ -622,16 +622,18 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/setPin", { botId: "missing-bot", messageId: "missing-message", pinned: true }],
       ["threads/cart", { botId: "missing-bot", expectedThreadId: "missing-thread" }],
       [
-        "threads/setCartItem",
+        "threads/addCartItem",
         {
           botId: "missing-bot",
           expectedThreadId: "missing-thread",
           messageId: "missing-message",
           index: 0,
-          inCart: true,
         },
       ],
-      ["threads/clearCart", { botId: "missing-bot", expectedThreadId: "missing-thread" }],
+      [
+        "threads/clearCart",
+        { only: ["entry"], botId: "missing-bot", expectedThreadId: "missing-thread" },
+      ],
       ["threads/subscribe", { botId: "missing-bot", cursor: -1 }],
       ["threads/send", { botId: "missing-bot", text: "Nope" }],
       [
@@ -1114,11 +1116,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
           ],
         },
       });
-      await rpc(app, cookie, "threads/setCartItem", {
+      await rpc(app, cookie, "threads/addCartItem", {
         ...target,
         messageId: card.id,
         index: 0,
-        inCart: true,
       });
       return card.id;
     };
@@ -1130,8 +1131,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const messageId = await add(current, "Private cart");
     for (const [path, input] of [
       ["threads/cart", shared],
-      ["threads/setCartItem", { ...shared, messageId, index: 0, inCart: false }],
-      ["threads/clearCart", shared],
+      ["threads/addCartItem", { ...shared, messageId, index: 0 }],
+      ["threads/clearCart", { ...shared, only: ["entry"] }],
     ] as const) {
       expect((await raw(app, cookie, path, input)).status, path).toBe(409);
     }
@@ -1261,16 +1262,18 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/setPin", { botId: ownerBot.id, messageId: "missing-message", pinned: true }],
       ["threads/cart", { botId: ownerBot.id, expectedThreadId: ownerThread.id }],
       [
-        "threads/setCartItem",
+        "threads/addCartItem",
         {
           botId: ownerBot.id,
           expectedThreadId: ownerThread.id,
           messageId: "missing-message",
           index: 0,
-          inCart: true,
         },
       ],
-      ["threads/clearCart", { botId: ownerBot.id, expectedThreadId: ownerThread.id }],
+      [
+        "threads/clearCart",
+        { only: ["entry"], botId: ownerBot.id, expectedThreadId: ownerThread.id },
+      ],
       ["threads/subscribe", { botId: ownerBot.id, cursor: -1 }],
       ["threads/send", { botId: ownerBot.id, text: "intruder message" }],
       ["threads/send", { botId: ownerBot.id, artifactIds: [ownerArtifact.id] }],

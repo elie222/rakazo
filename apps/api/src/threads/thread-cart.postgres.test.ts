@@ -9,10 +9,10 @@ import {
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  addThreadCartItem,
   assertCartCheckoutTarget,
   clearThreadCart,
   listThreadCart,
-  setThreadCartItem,
 } from "./thread-cart.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -77,24 +77,29 @@ describe.skipIf(!enabled)("chat cart (PostgreSQL)", () => {
     });
 
     await runAsTenant({ spaceId, userId }, async () => {
-      await setThreadCartItem(prisma, threadId, { messageId: cards.id, index: 2, inCart: true });
-      await setThreadCartItem(prisma, threadId, { messageId: cards.id, index: 0, inCart: true });
+      await addThreadCartItem(prisma, threadId, { messageId: cards.id, index: 2 });
+      await addThreadCartItem(prisma, threadId, { messageId: cards.id, index: 0 });
       await expect(
-        setThreadCartItem(prisma, threadId, { messageId: cards.id, index: 3, inCart: true }),
+        addThreadCartItem(prisma, threadId, { messageId: cards.id, index: 3 }),
       ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
       expect((await listThreadCart(prisma, threadId)).map((entry) => entry.item.title)).toEqual([
         "Tea",
         "Mug",
       ]);
 
-      await setThreadCartItem(prisma, threadId, { messageId: cards.id, index: 2, inCart: false });
+      const [tea] = await listThreadCart(prisma, threadId);
+      await clearThreadCart(prisma, threadId, [tea!.entryId]);
       expect((await listThreadCart(prisma, threadId)).map((entry) => entry.index)).toEqual([0]);
 
-      await setThreadCartItem(prisma, threadId, { messageId: cards.id, index: 1, inCart: true });
+      await addThreadCartItem(prisma, threadId, { messageId: cards.id, index: 1 });
       const [mug] = await listThreadCart(prisma, threadId);
       await clearThreadCart(prisma, threadId, [mug!.entryId]);
       expect((await listThreadCart(prisma, threadId)).map((entry) => entry.index)).toEqual([1]);
-      await clearThreadCart(prisma, threadId);
+      await clearThreadCart(
+        prisma,
+        threadId,
+        (await listThreadCart(prisma, threadId)).map((entry) => entry.entryId),
+      );
       await expect(listThreadCart(prisma, threadId)).resolves.toEqual([]);
     });
   });
@@ -133,7 +138,7 @@ describe.skipIf(!enabled)("chat cart (PostgreSQL)", () => {
 
     await runAsTenant({ spaceId, userId }, async () => {
       await expect(listThreadCart(prisma, threadId)).resolves.toEqual([]);
-      await setThreadCartItem(prisma, threadId, { messageId: stale.id, index: 1, inCart: true });
+      await addThreadCartItem(prisma, threadId, { messageId: stale.id, index: 1 });
       expect((await listThreadCart(prisma, threadId)).map((entry) => entry.index)).toEqual([1]);
       // The indexed message time is fresh but its entries have independent retention.
       const [fresh] = await listThreadCart(prisma, threadId);
@@ -148,7 +153,7 @@ describe.skipIf(!enabled)("chat cart (PostgreSQL)", () => {
       });
       expect(await listThreadCart(prisma, threadId)).toEqual([fresh]);
       await expect(
-        setThreadCartItem(prisma, threadId, { messageId: foreign.id, index: 0, inCart: true }),
+        addThreadCartItem(prisma, threadId, { messageId: foreign.id, index: 0 }),
       ).rejects.toMatchObject({ kind: "NOT_FOUND" });
     });
   });
@@ -164,12 +169,11 @@ describe.skipIf(!enabled)("chat cart (PostgreSQL)", () => {
       },
     });
     await runAsTenant({ spaceId, userId }, async () => {
-      const set = (inCart: boolean) =>
-        setThreadCartItem(prisma, threadId, { messageId, index: 0, inCart });
-      await set(true);
+      const add = () => addThreadCartItem(prisma, threadId, { messageId, index: 0 });
+      await add();
       const [shown] = await listThreadCart(prisma, threadId);
-      await set(false);
-      await set(true);
+      await clearThreadCart(prisma, threadId, [shown!.entryId]);
+      await add();
       await clearThreadCart(prisma, threadId, [shown!.entryId]);
       const [current] = await listThreadCart(prisma, threadId);
       expect(current).toMatchObject({ messageId, index: 0 });

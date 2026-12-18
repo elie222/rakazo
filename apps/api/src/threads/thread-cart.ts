@@ -96,10 +96,10 @@ export async function assertCartCheckoutTarget(
   }
 }
 
-export async function setThreadCartItem(
+export async function addThreadCartItem(
   prisma: PrismaClient,
   threadId: string,
-  input: { messageId: string; index: number; inCart: boolean },
+  input: { messageId: string; index: number },
 ) {
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
@@ -110,13 +110,6 @@ export async function setThreadCartItem(
     if (!row || (await withoutPeerRunMessages(tx, [row])).length === 0)
       throw new ClientError("NOT_FOUND", "Message not found.");
     const current = entries(row, after);
-    if (!input.inCart) {
-      await tx.message.update({
-        where,
-        data: entryData(current.filter(({ index }) => index !== input.index)),
-      });
-      return;
-    }
     const item = productItems(row)[input.index];
     if (!item || !productBuyTarget(item))
       throw new ClientError("BAD_REQUEST", "This item can't be added to the cart.");
@@ -130,16 +123,9 @@ export async function setThreadCartItem(
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }
 
-export async function clearThreadCart(prisma: PrismaClient, threadId: string, only?: string[]) {
+export async function clearThreadCart(prisma: PrismaClient, threadId: string, only: string[]) {
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
-    if (!only) {
-      await tx.message.updateMany({
-        where: { threadId, cartedAt: { not: null } },
-        data: entryData([]),
-      });
-      return;
-    }
     const after = Date.now() - retentionMs;
     const removed = new Set(only);
     const rows = await tx.message.findMany({
