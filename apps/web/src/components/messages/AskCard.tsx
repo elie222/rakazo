@@ -200,7 +200,6 @@ function PromptAskCard({
   const [error, setError] = useState<string | null>(null);
   const submitting = pendingAction !== null;
   const answered = block.status === "answered" || acceptedAnswer !== undefined;
-  const answeredQuestion = answered && isQuestionAskBlock(block);
   const displayedAnswer = block.status === "answered" ? block.answer : acceptedAnswer;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
   // The import option opens the importer instead of answering, so it has no place once answered.
@@ -412,10 +411,7 @@ function PromptAskCard({
               : undefined
       }
       size={routineUpdate ? "md" : approvalActions && !block.instructionUpdate ? "lg" : "xl"}
-      className={cn(
-        "@container",
-        answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
-      )}
+      className="@container"
     >
       <div className="flex items-start gap-2">
         <div
