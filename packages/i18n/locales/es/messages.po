@@ -2182,6 +2182,11 @@ msgstr "Ya guardado"
 msgid "Also on"
 msgstr "También en"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Also send replies to {messagingApp}"
+msgstr "Enviar también las respuestas a {messagingApp}"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "Always act"
@@ -12166,6 +12171,7 @@ msgstr "Falló la conexión OAuth"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: packages/i18n/src/routine-approval.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "Desactivado"
@@ -12187,6 +12193,10 @@ msgstr "Comentarios anteriores"
 #: apps/mobile/app/(settings)/organization/activity.tsx
 msgid "Older events"
 msgstr "Eventos anteriores"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "On"
+msgstr "Activado"
 
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
@@ -15389,6 +15399,10 @@ msgstr "Enviar a revisión"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "Enviar grabación"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "Send replies to linked messaging app"
+msgstr "Enviar respuestas a la app de mensajería vinculada"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
