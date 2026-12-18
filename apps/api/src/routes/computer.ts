@@ -956,19 +956,7 @@ export function computerRoutes(ctx: RouterContext) {
                 : {}),
             },
           });
-          await touchRunningComputer(
-            { sandbox: deps.sandbox, jobs: deps.jobs },
-            {
-              id: bot.computer.id,
-              homeKey: bot.computer.homeKey,
-              providerRef: bot.computer.providerRef,
-              kind: bot.computer.kind,
-              runningSince: bot.computer.runningSince,
-              controlHolder: bot.computer.controlHolder,
-              controlLeaseId: bot.computer.controlLeaseId,
-              controlLeaseExpiresAt: bot.computer.controlLeaseExpiresAt,
-            },
-          ).catch(() => undefined);
+          await touchRunningComputer(deps, bot.computer).catch(() => undefined);
         }
         return { ok: true as const };
       }),

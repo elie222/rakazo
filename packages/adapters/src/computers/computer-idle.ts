@@ -387,25 +387,25 @@ export function rateLimitEnds(error: unknown): Date | undefined {
 }
 
 export async function touchRunningComputer(
-  deps: { sandbox: SandboxProvider; jobs: JobPublisher },
-  computer: {
+  deps: { prisma: PrismaClient; sandbox: SandboxProvider; jobs: JobPublisher },
+  computer: Parameters<typeof toComputerRef>[0] & {
     id: string;
-    homeKey: string;
-    providerRef: string;
-    kind: string;
-    runningSince?: Date | null;
-    controlHolder?: string;
-    controlLeaseId?: string | null;
-    controlLeaseExpiresAt?: Date | null;
+    spaceId: string;
+    ownConnection?: boolean;
+    runningSince: Date | null;
   },
 ): Promise<void> {
   // Past the passive limit, check for actual input or other holds before extending.
-  if (activeLimitReached(deps.sandbox, toComputerRef(computer), computer.runningSince)) {
+  const ref = toComputerRef(computer);
+  if (
+    activeLimitReached(deps.sandbox, ref, computer.runningSince) ||
+    (await sandboxAllowanceUsedUp(deps, computer))
+  ) {
     scheduleComputerSleep(deps.jobs, computer.id, new Date(Date.now()));
     return;
   }
   scheduleComputerSleep(deps.jobs, computer.id);
-  await deps.sandbox.keepAlive?.(toComputerRef(computer));
+  await deps.sandbox.keepAlive?.(ref);
 }
 
 export async function sleepComputerIfIdle(

@@ -2410,35 +2410,48 @@ describe("Team Computer wake", () => {
     }
   }
 
-  it("keeps an already running guest alive across its original deadline on reuse", async () => {
-    const { FakeBoatApi, fakeBoatProvider } = await import(
-      "../providers/computer/boat/boat-sandbox.test-support.js"
-    );
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      const api = new FakeBoatApi();
-      const { sandbox } = await api.create({ createSandboxRequest: { ttlSeconds: 7200 } });
-      const harness = wakeHarness(
-        "running",
-        undefined,
-        {},
-        {
-          kind: "boat",
-          providerRef: sandbox.id,
-          scope: "dedicated",
-          runningSince: new Date(),
-        },
+  it.each([false, true])(
+    "renews a running guest only within allowance or on its own connection (own: %s)",
+    async (ownConnection) => {
+      const { FakeBoatApi, fakeBoatProvider } = await import(
+        "../providers/computer/boat/boat-sandbox.test-support.js"
       );
-      harness.sandbox = fakeBoatProvider(api);
-      const start = Date.now();
-      vi.setSystemTime(start + 91 * 60_000);
-      await boot(harness);
-      vi.setSystemTime(start + 121 * 60_000);
-      expect((await api.get({ sandboxId: sandbox.id })).sandbox.state).toBe("ready");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const api = new FakeBoatApi();
+        const { sandbox } = await api.create({ createSandboxRequest: { ttlSeconds: 7200 } });
+        const harness = wakeHarness(
+          "running",
+          undefined,
+          {},
+          {
+            kind: "boat",
+            providerRef: sandbox.id,
+            ownConnection,
+            scope: "dedicated",
+            runningSince: new Date(),
+          },
+        );
+        harness.sandbox = fakeBoatProvider(api);
+        const start = Date.now();
+        vi.setSystemTime(start + 91 * 60_000);
+        const usage = spentAllowance(harness);
+        if (!ownConnection) {
+          await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
+          expect((await api.get({ sandboxId: sandbox.id })).sandbox.archiveAfter).toEqual(
+            sandbox.archiveAfter,
+          );
+          usage.mockResolvedValue([]);
+        }
+        const ref = await boot(harness);
+        expect(ref.ownConnection).toBe(ownConnection);
+        vi.setSystemTime(start + 121 * 60_000);
+        expect((await api.get({ sandboxId: sandbox.id })).sandbox.state).toBe("ready");
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("does not prepare a guest returned after another Team start has reclaimed it", async () => {
     const harness = wakeHarness("stopped");
@@ -2692,9 +2705,8 @@ describe("Team Computer wake", () => {
     },
   );
 
-  it("does not start a billed computer once its organization spent the month's allowance", async () => {
-    const harness = wakeHarness("stopped");
-    Object.assign(harness.sandbox, { billsWhileRunning: () => true });
+  function spentAllowance(harness: ReturnType<typeof wakeHarness>) {
+    const usage = vi.fn().mockResolvedValue([{ kind: "e2b", hours: 100 }]);
     Object.assign(harness.prisma, {
       space: { findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-1" }) },
       deploymentSettings: { findUnique: vi.fn().mockResolvedValue({ modelCreditsEnabled: true }) },
@@ -2707,12 +2719,17 @@ describe("Team Computer wake", () => {
       computerAllowanceGrant: {
         aggregate: vi.fn().mockResolvedValue({ _sum: { amountCents: null } }),
       },
-      // $10 of a $50 plan, at the default $0.10 an hour.
-      $queryRaw: vi.fn().mockResolvedValue([{ kind: "e2b", hours: 100 }]),
+      $queryRaw: usage,
     });
 
-    await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
+    return usage;
+  }
 
+  it("does not start a billed computer once its organization spent the month's allowance", async () => {
+    const harness = wakeHarness("stopped");
+    Object.assign(harness.sandbox, { billsWhileRunning: () => true });
+    spentAllowance(harness);
+    await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
     expect(harness.prisma.computer.updateMany).not.toHaveBeenCalled();
     expect(harness.sandbox.provision).not.toHaveBeenCalled();
   });
@@ -2726,21 +2743,7 @@ describe("Team Computer wake", () => {
       ownConnection: vi.fn().mockResolvedValue(true),
       destroy: vi.fn().mockResolvedValue(undefined),
     });
-    Object.assign(harness.prisma, {
-      space: { findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-1" }) },
-      deploymentSettings: { findUnique: vi.fn().mockResolvedValue({ modelCreditsEnabled: true }) },
-      organization: {
-        findUnique: vi.fn().mockResolvedValue({
-          modelCredits: { mode: "credits" },
-          billing: { creditAmountCents: 5000 },
-        }),
-      },
-      computerAllowanceGrant: {
-        aggregate: vi.fn().mockResolvedValue({ _sum: { amountCents: null } }),
-      },
-      $queryRaw: vi.fn().mockResolvedValue([{ kind: "e2b", hours: 100 }]),
-    });
-
+    spentAllowance(harness);
     await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
 
     expect(harness.sandbox.provision).toHaveBeenCalledOnce();

@@ -225,7 +225,14 @@ export async function provisionComputer(
     !existing.restorePending &&
     deps.sandbox.isRunning
   ) {
-    const ref: ComputerRef = { ...toComputerRef(existing), startSize: size, trial };
+    // The execution probe can renew the current provider deadline before reconnect.
+    if (await sandboxAllowanceUsedUp(deps, existing)) throw new SandboxAllowanceUsedError();
+    const ref: ComputerRef = {
+      ...toComputerRef(existing),
+      ownConnection: existing.ownConnection,
+      startSize: size,
+      trial,
+    };
     const checking = performance.now();
     const running = await confirmedRunning(deps.sandbox, ref, context);
     providerReadyMs += performance.now() - checking;

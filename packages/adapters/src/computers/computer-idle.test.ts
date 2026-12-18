@@ -1863,6 +1863,19 @@ describe("monthly computer allowance", () => {
     vi.unstubAllEnvs();
   });
 
+  it("does not renew a viewer's billed computer after the allowance is spent", async () => {
+    const harness = idleHarness({
+      billsWhileRunning: true,
+      runningSince: new Date(now),
+      computerHours: 37.5,
+    });
+    await touchRunningComputer(harness.deps, harness.computer);
+    expect(harness.sandbox.keepAlive).not.toHaveBeenCalled();
+    expect(harness.jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ availableAt: new Date(now) }),
+    );
+  });
+
   it("saves and stops a computer once the month's allowance is spent, and says so once", async () => {
     // $5 at the default $0.20 an hour.
     const harness = idleHarness({

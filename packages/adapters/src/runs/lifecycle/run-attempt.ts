@@ -1,4 +1,4 @@
-import type { AgentContextStrategy } from "@rakazo/adapter-kit";
+import type { AgentContextStrategy, ComputerRef } from "@rakazo/adapter-kit";
 import type { RunStatus } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isTerminal } from "@rakazo/core";
 import {
@@ -27,6 +27,7 @@ import {
   renewComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
 import { runComputerTarget } from "../../computers/member-computers.js";
+import { sandboxAllowanceUsedUp } from "../../computers/sandbox/sandbox-allowance.js";
 import { lateRoutineRunDueAt } from "../../routines/routine-lateness.js";
 import type {
   RunComputerUseState,
@@ -340,6 +341,16 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const runningHelpers = new Map<string, RunningHelper>();
   const settleHelpers = () => settleRunningHelpers(deps, run, runningHelpers);
 
+  const renewProvider = async (ref: ComputerRef) => {
+    if (await sandboxAllowanceUsedUp(deps, { ...ref, spaceId: run.spaceId })) return;
+    if (
+      lease.valid &&
+      !lease.completed &&
+      !computerRenewalPaused &&
+      computerUse.screenRelease?.computer === ref
+    )
+      await deps.sandbox.keepAlive?.(ref);
+  };
   let lastProviderHeartbeat = Date.now();
   let computerRenewalPaused = false;
   let computerRenewals = Promise.resolve();
@@ -371,7 +382,7 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
             lease.renewedAt - lastProviderHeartbeat >= 10 * 60_000
           ) {
             lastProviderHeartbeat = lease.renewedAt;
-            void bestEffort("extend executing computer", deps.sandbox.keepAlive?.(ref));
+            void bestEffort("extend executing computer", renewProvider(ref));
           }
           return;
         }
