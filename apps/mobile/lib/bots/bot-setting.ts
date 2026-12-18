@@ -10,6 +10,8 @@ type BotSettingKey =
   | "name"
   | "notifyOnFinish"
   | "dailyCheckIns"
+  | "speakInInternalMeetings"
+  | "speakInExternalMeetings"
   | "crossSpaceCommunication"
   | "fleetManagement"
   | "replyMode"

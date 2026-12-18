@@ -21,7 +21,7 @@ import {
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
-import { PinnedMessageSchema } from "./thread-message.js";
+import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
 import {
   threadSendInput,
   threadSendOutput,
@@ -63,6 +63,7 @@ const answersOrDismisses = (input: CardAnswer) =>
 const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });
+const cartTarget = threadTarget.safeExtend({ expectedThreadId: Id });
 
 export const threadsRpc = {
   threads: {
@@ -127,6 +128,24 @@ export const threadsRpc = {
     pins: oc.input(threadTarget).output(z.array(PinnedMessageSchema)),
     setPin: oc
       .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
+      .output(z.object({ ok: z.literal(true) })),
+    cart: oc
+      .input(cartTarget.safeExtend({ checkout: z.object({ botId: Id.optional() }).optional() }))
+      .output(z.array(CartItemSchema)),
+    addCartItem: oc
+      .input(
+        cartTarget.safeExtend({
+          messageId: Id,
+          index: z.number().int().nonnegative(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
+    clearCart: oc
+      .input(
+        cartTarget.safeExtend({
+          only: z.array(Id).min(1).max(50),
+        }),
+      )
       .output(z.object({ ok: z.literal(true) })),
     react: oc
       .input(
@@ -311,9 +330,17 @@ export const threadsRpc = {
               .string()
               .regex(/^[a-fA-F0-9]{64,200}$/)
               .optional(),
+            voipAppId: z
+              .string()
+              .max(255)
+              .regex(/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/)
+              .optional(),
           })
           .refine((value) =>
             Boolean(value.expoToken || (value.platform === "ios" && value.voipToken)),
+          )
+          .refine(
+            (value) => !value.voipAppId || (value.platform === "ios" && Boolean(value.voipToken)),
           ),
       )
       .output(z.object({ ok: z.literal(true) })),

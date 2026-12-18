@@ -13,6 +13,7 @@ import {
   desktopGuardRefusalMessage,
   protectedComputerLifecycleRefusal,
 } from "../../providers/computer/desktop/desktop-command-guard.js";
+import { firstBotEarlyTurn } from "../../routines/first-routine-offer.js";
 import { findRoutinesTarget } from "../../routines/routine-target.js";
 import {
   addScratchpadItemFromTool,
@@ -267,6 +268,12 @@ export const taskTools: ToolHandlers = {
       threadId: thread.id,
       memberUserId: ctx.privateMemberUserId,
       ...scheduleCreateFields(args),
+      firstBotEarly: await firstBotEarlyTurn(deps, {
+        bot,
+        userId: run.userId,
+        trigger: run.trigger,
+        ownerStartedRun: ctx.source.ownerStartedRun,
+      }),
     });
     return call.finish(created);
   },
@@ -421,6 +428,8 @@ function scheduleUpdateInput(args: Record<string, unknown>) {
     name: isScheduleValueProvided(args.name) ? String(args.name) : undefined,
     prompt: isScheduleValueProvided(args.prompt) ? String(args.prompt) : undefined,
     promptEdits: textEditsGiven(args.promptEdits) ? args.promptEdits : undefined,
+    sendToMessagingApp:
+      typeof args.sendToMessagingApp === "boolean" ? args.sendToMessagingApp : undefined,
     inChat: typeof args.inChat === "boolean" ? args.inChat : undefined,
     active: typeof args.active === "boolean" ? args.active : undefined,
     timezone: isScheduleValueProvided(args.timezone) ? String(args.timezone) : undefined,

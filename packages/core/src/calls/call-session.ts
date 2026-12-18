@@ -2,7 +2,6 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { abortableDelay } from "../primitives/async.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { isRunWorking } from "../runs/run-state.js";
-import { spokenDecision } from "./speech-text.js";
 
 /** One line of a call's transcript. */
 export type CallExchange = { role: "user" | "bot"; text: string };
@@ -174,8 +173,7 @@ export function callTurn(thread: CallThread | null, text: string): CallTurn {
     return { kind: "approve_on_screen", messageId: ask.message.id, runId: ask.runId };
   }
   if (ask) {
-    const answer = spokenDecision(text) ?? text;
-    return { kind: "answer", messageId: ask.message.id, runId: ask.runId, answer };
+    return { kind: "answer", messageId: ask.message.id, runId: ask.runId, answer: text };
   }
   return isRunWorking(thread?.run?.status) ? { kind: "follow_up" } : { kind: "send" };
 }

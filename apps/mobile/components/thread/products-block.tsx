@@ -1,4 +1,4 @@
-import { plural } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
   markRemoteImageLoaded,
@@ -8,7 +8,14 @@ import {
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
 import type { ProductItem } from "@rakazo/contracts";
-import { productLinkHref, productPhotos, productRestockCard, productStoreName } from "@rakazo/core";
+import {
+  productBuyTarget,
+  productLinkHref,
+  productPhotos,
+  productRestockCard,
+  productStoreName,
+} from "@rakazo/core";
+import { productBuyText } from "@rakazo/i18n/product-buy";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
@@ -30,6 +37,7 @@ import { useMobileTokens } from "../../lib/native/native";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import type { MessageActionProps } from "./message-bubble";
+import { ThreadCartContext } from "./thread-cart-context";
 
 const CARD_GAP = 12;
 const CARD_MAX_WIDTH = 280;
@@ -39,14 +47,23 @@ export function ProductsBlockView({
   items,
   actionProps,
   target,
+  cart: { messageId, offset },
 }: {
   items: readonly ProductItem[];
   actionProps: MessageActionProps;
-  /** The chat whose composer a sold-out item's restock watch is offered to. */
+  /** The chat whose composer an item's purchase or a sold-out item's restock watch is offered to. */
   target: { botId: string } | { groupId: string };
+  cart: { messageId: string; offset: number };
 }) {
   const { t } = useLingui();
   const readOnly = useThreadReadOnly();
+  const cartItems = useContext(ThreadCartContext);
+  const onBuy = readOnly
+    ? undefined
+    : (item: ProductItem) => {
+        const text = productBuyText(item);
+        if (text) offerComposerText("botId" in target ? target.botId : target.groupId, text);
+      };
   const onNotifyRestock = readOnly
     ? undefined
     : (item: ProductItem) => {
@@ -88,18 +105,28 @@ export function ProductsBlockView({
         style={{ marginEnd: -bleed }}
         contentContainerStyle={[styles.strip, { paddingEnd: bleed }]}
       >
-        {items.map((item, index) => (
-          <ProductCard
-            key={`${item.title}-${index}`}
-            item={item}
-            width={cardWidth}
-            actionProps={actionProps}
-            onNotifyRestock={onNotifyRestock}
-            tokens={tokens}
-            loads={loads}
-            onFail={(src) => setFailed((current) => new Set(current).add(src))}
-          />
-        ))}
+        {items.map((item, index) => {
+          const entryId = cartItems?.entryId(messageId, offset + index);
+          return (
+            <ProductCard
+              key={`${item.title}-${index}`}
+              item={item}
+              width={cardWidth}
+              actionProps={actionProps}
+              onNotifyRestock={onNotifyRestock}
+              tokens={tokens}
+              loads={loads}
+              onFail={(src) => setFailed((current) => new Set(current).add(src))}
+              onBuy={entryId && onBuy ? () => cartItems?.buy?.(entryId) : onBuy}
+              buyDisabled={Boolean(entryId && !cartItems?.buy)}
+              inCart={cartItems ? Boolean(entryId) : undefined}
+              onCart={
+                cartItems?.set &&
+                ((inCart) => cartItems.set?.({ messageId, index: offset + index, inCart }))
+              }
+            />
+          );
+        })}
       </ScrollView>
       {held.length > 0 && (
         <NativeActionButton
@@ -125,6 +152,10 @@ function ProductCard({
   tokens,
   loads,
   onFail,
+  onBuy,
+  buyDisabled,
+  inCart,
+  onCart,
 }: {
   item: ProductItem;
   width: number;
@@ -133,10 +164,18 @@ function ProductCard({
   tokens: ColorTokens;
   loads: (src: string) => boolean;
   onFail: (src: string) => void;
+  onBuy?: (item: ProductItem) => void;
+  buyDisabled: boolean;
+  /** Absent where the chat has no cart. */
+  inCart?: boolean;
+  onCart?: (inCart: boolean) => void;
 }) {
+  const { t } = useLingui();
+  const open = useNativeLinkConfirm();
+  const order = productLinkHref(item.orderHref);
+  const buy = productBuyTarget(item) ? onBuy : undefined;
   // Swiping between a product's photos would fight the swipe between products, so the card shows
   // the first photo that loads.
-  const { t } = useLingui();
   const photo = productPhotos(item).find(loads);
   const stock = productRestockCard(item);
   const badge = stock.outOfStockBadge ? t`Out of stock` : item.badge;
@@ -199,13 +238,51 @@ function ProductCard({
           )}
         </View>
       </ProductLink>
+      {order ? (
+        <NativeActionButton
+          label={t`View order`}
+          // A row of cards holds several, so each names its product.
+          accessibilityLabel={t`View order for ${ph({ title: item.title })}`}
+          prominence="secondary"
+          size="compact"
+          onPress={() => open(order)}
+          style={styles.action}
+        />
+      ) : (
+        buy && (
+          <View style={styles.actions}>
+            <NativeActionButton
+              label={t`Buy`}
+              accessibilityLabel={t`Buy ${ph({ title: item.title })}`}
+              prominence="secondary"
+              size="compact"
+              disabled={buyDisabled}
+              onPress={() => buy(item)}
+            />
+            {inCart !== undefined && (
+              <NativeActionButton
+                label={inCart ? t`In cart` : t`Add to cart`}
+                accessibilityLabel={
+                  inCart
+                    ? t`Remove ${ph({ title: item.title })} from cart`
+                    : t`Add ${ph({ title: item.title })} to cart`
+                }
+                prominence="secondary"
+                size="compact"
+                disabled={!onCart}
+                onPress={() => onCart?.(!inCart)}
+              />
+            )}
+          </View>
+        )
+      )}
       {notify && (
         <NativeActionButton
           label={t`Notify me`}
           prominence="secondary"
           size="compact"
           onPress={() => notify(item)}
-          style={styles.notify}
+          style={styles.action}
         />
       )}
     </View>
@@ -319,7 +396,14 @@ const styles = StyleSheet.create({
   showPhotos: { marginTop: 8 },
   card: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   link: { flexGrow: 1 },
-  notify: { alignSelf: "flex-start", marginHorizontal: 16, marginBottom: 16 },
+  action: { alignSelf: "flex-start", marginHorizontal: 16, marginBottom: 16 },
+  actions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 16,
+  },
   photo: { alignItems: "center", justifyContent: "center", padding: 12 },
   photoImage: { width: "100%", height: "100%" },
   badge: {

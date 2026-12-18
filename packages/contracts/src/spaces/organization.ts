@@ -6,8 +6,24 @@ import { PersonSchema } from "./person.js";
 export const OrganizationRoleSchema = z.enum(["owner", "admin", "member"]);
 export type OrganizationRole = z.infer<typeof OrganizationRoleSchema>;
 
+export const MonthlyCreditBudgetSchema = z.number().int().min(0).max(2_147_483_647).nullable();
+
 export const OrganizationMemberSchema = PersonSchema.extend({
   role: OrganizationRoleSchema,
+  monthlyUsage: z
+    .object({
+      editable: z.boolean(),
+      calls: z.number(),
+      tokens: z.number(),
+      missingTokens: z.number(),
+      measuredUsd: z.number(),
+      estimatedUsd: z.number(),
+      unpriced: z.number(),
+      settledUsd: z.number(),
+      reservedUsd: z.number(),
+      budgetCents: MonthlyCreditBudgetSchema,
+    })
+    .optional(),
   /** Only managers see guests, who belong to individual Spaces. */
   guest: z.boolean().optional(),
   /** Whether the viewer may remove them: never the owner or themselves. */
@@ -78,3 +94,11 @@ export const OrganizationListSchema = z.object({
   ),
 });
 export type OrganizationList = z.infer<typeof OrganizationListSchema>;
+
+/** Blank removes a limit. Invalid input must never remove it. */
+export function parseCreditBudget(text: string): number | null | undefined {
+  const value = text.trim().replace(",", ".");
+  if (!value) return null;
+  if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return undefined;
+  return MonthlyCreditBudgetSchema.safeParse(Math.round(Number(value) * 100)).data;
+}

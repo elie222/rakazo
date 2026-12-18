@@ -281,7 +281,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.1.13
-        version: 2.1.13(hono@4.13.24)
+        version: 2.1.13(hono@4.13.27)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7)
@@ -322,8 +322,8 @@ importers:
         specifier: 0.8.3
         version: 0.8.3(patch_hash=714376135bb621edb5604ee53e6831513d435a7f1e01bc481fac77a61ac4e14d)
       hono:
-        specifier: 4.13.24
-        version: 4.13.24
+        specifier: 4.13.27
+        version: 4.13.27
       mermaid:
         specifier: 11.17.2
         version: 11.17.2
@@ -526,6 +526,9 @@ importers:
       expo-haptics:
         specifier: 58.0.8
         version: 58.0.8(expo@58.1.2)
+      expo-iap:
+        specifier: 6.7.3
+        version: 6.7.3(expo@58.1.2)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       expo-image-manipulator:
         specifier: 58.0.16
         version: 58.0.16(expo@58.1.2)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
@@ -934,7 +937,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.1.13
-        version: 2.1.13(hono@4.13.24)
+        version: 2.1.13(hono@4.13.27)
       '@rakazo/core':
         specifier: workspace:*
         version: link:../../../packages/core
@@ -945,8 +948,8 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(patch_hash=403e430f65af44de0d8ed7b581ae29cdd3430136633fc357769a9d8a0ce50810)(supports-color@8.1.1)
       hono:
-        specifier: 4.13.24
-        version: 4.13.24
+        specifier: 4.13.27
+        version: 4.13.27
       tsx:
         specifier: 4.23.16
         version: 4.23.16
@@ -968,7 +971,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.1.13
-        version: 2.1.13(hono@4.13.24)
+        version: 2.1.13(hono@4.13.27)
       '@rakazo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -979,8 +982,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/logging
       hono:
-        specifier: 4.13.24
-        version: 4.13.24
+        specifier: 4.13.27
+        version: 4.13.27
       tsx:
         specifier: 4.23.16
         version: 4.23.16
@@ -1183,7 +1186,7 @@ importers:
         version: 8.2.1
       mppx:
         specifier: 0.23.5
-        version: 0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(express@5.3.0(supports-color@8.1.1))(hono@4.13.24)(typescript@7.0.2)(viem@2.58.13)
+        version: 0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(express@5.3.0(supports-color@8.1.1))(hono@4.13.27)(typescript@7.0.2)(viem@2.58.13)
       nodemailer:
         specifier: 10.6.7
         version: 10.6.7
@@ -1452,6 +1455,9 @@ importers:
       fflate:
         specifier: 0.8.3
         version: 0.8.3(patch_hash=714376135bb621edb5604ee53e6831513d435a7f1e01bc481fac77a61ac4e14d)
+      hast-util-to-html:
+        specifier: 9.0.7
+        version: 9.0.7
       hast-util-to-text:
         specifier: 4.0.5
         version: 4.0.5
@@ -1461,6 +1467,9 @@ importers:
       mdast-util-to-hast:
         specifier: 13.2.2
         version: 13.2.2
+      remark-breaks:
+        specifier: 4.0.0
+        version: 4.0.0
       remark-gfm:
         specifier: 4.0.1
         version: 4.0.1(supports-color@8.1.1)
@@ -1483,6 +1492,9 @@ importers:
       '@types/d3-dsv':
         specifier: 3.0.7
         version: 3.0.7
+      '@types/hast':
+        specifier: 3.0.5
+        version: 3.0.5
       fast-check:
         specifier: 4.10.2
         version: 4.10.2
@@ -1564,8 +1576,8 @@ importers:
         specifier: 11.27.0
         version: 11.27.0
       hono:
-        specifier: 4.13.24
-        version: 4.13.24
+        specifier: 4.13.27
+        version: 4.13.27
     devDependencies:
       fast-check:
         specifier: 4.10.2
@@ -1640,7 +1652,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.1.13
-        version: 2.1.13(hono@4.13.24)
+        version: 2.1.13(hono@4.13.27)
       '@lingui/core':
         specifier: 6.13.0
         version: 6.13.0(@babel/core@7.29.13(supports-color@8.1.1))
@@ -9237,6 +9249,20 @@ packages:
     peerDependencies:
       expo: '*'
 
+  expo-iap@6.7.3:
+    resolution: {integrity: sha512-DLzsRRZXw+bTEn2lsD67bUaY+bX5EjlIooh9jcfSzI3PGEooaJWcAwVHzXqHGo+oDkqXVQ+8naUAqoCoOz6KeQ==}
+    peerDependencies:
+      '@amazon-devices/keplerscript-appstore-iap-lib': ~2.13.0
+      '@amazon-devices/package-manager-lib': ~1.0.1767254401
+      expo: '*'
+      react: 19.3.1
+      react-native: '*'
+    peerDependenciesMeta:
+      '@amazon-devices/keplerscript-appstore-iap-lib':
+        optional: true
+      '@amazon-devices/package-manager-lib':
+        optional: true
+
   expo-image-loader@58.0.3:
     resolution: {integrity: sha512-zlHudxC8OObyqCHmvdxJqURI7886KJ0cUJyn7R/a8FOD9fP837xKDN+u4SIt7XsSSVPNXzMd4Y7mN0pmup8NGA==}
     peerDependencies:
@@ -9955,8 +9981,8 @@ packages:
     resolution: {integrity: sha512-eSmmWE5bZTK2Nou4g0AI3zZ9rswp7GRKoKXS1BLUkvPviOqs4YTN1djQIqrXy9k5gEtdLPy86JjRwsNM9tnDcA==}
     engines: {node: '>=0.10.0'}
 
-  hono@4.13.24:
-    resolution: {integrity: sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==}
+  hono@4.13.27:
+    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
     engines: {node: '>=16.9.0'}
 
   hosted-git-info@4.1.0:
@@ -17022,9 +17048,9 @@ snapshots:
 
   '@hexagon/base64@1.1.28': {}
 
-  '@hono/node-server@2.1.13(hono@4.13.24)':
+  '@hono/node-server@2.1.13(hono@4.13.27)':
     dependencies:
-      hono: 4.13.24
+      hono: 4.13.27
 
   '@iarna/toml@2.2.5': {}
 
@@ -17551,7 +17577,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.1.13(hono@4.13.24)
+      '@hono/node-server': 2.1.13(hono@4.13.27)
       ajv: 8.20.0
       ajv-formats: 3.0.1
       content-type: 1.0.5
@@ -17561,7 +17587,7 @@ snapshots:
       eventsource-parser: 3.1.1
       express: 5.3.0(supports-color@8.1.1)
       express-rate-limit: 8.6.2(express@5.3.0(supports-color@8.1.1))(supports-color@8.1.1)
-      hono: 4.13.24
+      hono: 4.13.27
       jose: 6.2.8
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
@@ -22912,6 +22938,12 @@ snapshots:
     dependencies:
       expo: 58.1.2(b1a98e2f79eafc0cb9b91628f0300b02)
 
+  expo-iap@6.7.3(expo@58.1.2)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1):
+    dependencies:
+      expo: 58.1.2(b1a98e2f79eafc0cb9b91628f0300b02)
+      react: 19.3.1
+      react-native: 0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1)
+
   expo-image-loader@58.0.3(expo@58.1.2):
     dependencies:
       expo: 58.1.2(b1a98e2f79eafc0cb9b91628f0300b02)
@@ -23797,7 +23829,7 @@ snapshots:
     dependencies:
       parse-passwd: 1.0.0
 
-  hono@4.13.24: {}
+  hono@4.13.27: {}
 
   hosted-git-info@4.1.0:
     dependencies:
@@ -25407,7 +25439,7 @@ snapshots:
 
   moo@0.5.3: {}
 
-  mppx@0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(express@5.3.0(supports-color@8.1.1))(hono@4.13.24)(typescript@7.0.2)(viem@2.58.13):
+  mppx@0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(express@5.3.0(supports-color@8.1.1))(hono@4.13.27)(typescript@7.0.2)(viem@2.58.13):
     dependencies:
       ox: 0.14.65(typescript@7.0.2)(zod@4.6.7)
       structured-headers: 2.1.1
@@ -25416,7 +25448,7 @@ snapshots:
     optionalDependencies:
       '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7)
       express: 5.3.0(supports-color@8.1.1)
-      hono: 4.13.24
+      hono: 4.13.27
     transitivePeerDependencies:
       - typescript
 
@@ -28023,7 +28055,7 @@ snapshots:
       ox: 0.16.4(typescript@7.0.2)(zod@4.6.7)
       ws: 8.23.2
     optionalDependencies:
-      mppx: 0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(express@5.3.0(supports-color@8.1.1))(hono@4.13.24)(typescript@7.0.2)(viem@2.58.13)
+      mppx: 0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(express@5.3.0(supports-color@8.1.1))(hono@4.13.27)(typescript@7.0.2)(viem@2.58.13)
       typescript: 7.0.2
     transitivePeerDependencies:
       - bufferutil

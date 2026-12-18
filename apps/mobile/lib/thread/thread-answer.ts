@@ -1,4 +1,5 @@
 import type { LoginFieldInput, RpcInput } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { MobileMessage } from "../api/mobile-types";
 import { hapticSuccess } from "../native/haptics";
 
@@ -33,18 +34,33 @@ export async function answerThreadMessage(
 ) {
   if (readOnly || (!botId && !groupId) || !message.runId) return;
   markRead();
-  await rpc("threads/answer", {
-    ...(groupId ? { groupId } : { botId }),
-    runId: message.runId,
-    messageId: message.id,
-    answer,
-    ...(fields ? { fields: [...fields] } : {}),
-    ...(remember === false ? { remember } : {}),
-    ...(dismiss ? { dismiss: true as const } : {}),
-  });
+  try {
+    await rpc("threads/answer", {
+      ...(groupId ? { groupId } : { botId }),
+      runId: message.runId,
+      messageId: message.id,
+      answer,
+      ...(fields ? { fields: [...fields] } : {}),
+      ...(remember === false ? { remember } : {}),
+      ...(dismiss ? { dismiss: true as const } : {}),
+    });
+  } catch (error) {
+    // The run may have stopped waiting while the sheet was open. Reconcile the card
+    // without replaying the credentials or treating a conflict as a successful save.
+    if (
+      fields &&
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "CONFLICT" &&
+      isCurrentTarget(botId, groupId)
+    ) {
+      await bestEffort("refresh thread after answer", refresh());
+    }
+    throw error;
+  }
   // The answer is saved once the server accepts it; a failed refresh only delays the card.
   if (isCurrentTarget(botId, groupId)) {
     if (isFocused()) hapticSuccess();
-    await refresh().catch(() => undefined);
+    await bestEffort("refresh thread after answer", refresh());
   }
 }

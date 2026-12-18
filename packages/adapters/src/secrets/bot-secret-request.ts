@@ -20,6 +20,10 @@ import {
   normalizeSecretDestination,
   UNUSABLE_CREDENTIAL,
 } from "./bot-secret-destination.js";
+import {
+  SECRET_PAGE_GET_ONLY_NOTE,
+  SECRET_PAGE_READ_ON_NOTE,
+} from "./bot-secret-request.prompt.js";
 import type { BotSecretScope, VaultItemUse } from "./vault/vault-access.js";
 import { usableVaultFields } from "./vault/vault-access.js";
 import { apiKeyRedactionForms } from "./vault/vault-redaction.js";
@@ -346,11 +350,8 @@ export async function requestWithBotSecret(input: {
         truncated,
         ...(truncated
           ? request.method === "GET"
-            ? {
-                nextOffset: end,
-                note: `Part of the response; repeat this request with offset ${end} to read on.`,
-              }
-            : { note: "Part of the response; only a GET can be read on." }
+            ? { nextOffset: end, note: SECRET_PAGE_READ_ON_NOTE }
+            : { note: SECRET_PAGE_GET_ONLY_NOTE }
           : {}),
       };
     };
