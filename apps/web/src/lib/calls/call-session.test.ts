@@ -815,7 +815,7 @@ describe("call session", () => {
     );
   });
 
-  it("shows only the caller's approval and retires it when the chat updates", async () => {
+  it("speaks the reply to a pending approval tapped before the caller speaks", async () => {
     vi.stubGlobal("window", { addEventListener: () => undefined });
     try {
       syncCallIdentity("me");
@@ -831,9 +831,9 @@ describe("call session", () => {
       await feed.refresh();
       const approval = getSnapshot()?.approval;
       expect(approval?.block.approvalEffectId).toBe("effect-1");
-      await heard("allow");
-      expect(answer).not.toHaveBeenCalled();
-      await answerCallApproval(approval!, "allow");
+      const submitted = deferred<{ ok: true }>();
+      answer.mockReturnValueOnce(submitted.promise);
+      const tap = answerCallApproval(approval!, "allow");
       expect(answer).toHaveBeenCalledExactlyOnceWith({
         botId: "call-bot",
         expectedThreadId: "thread-1",
@@ -848,6 +848,14 @@ describe("call session", () => {
       expect(getSnapshot()?.approval).toBeUndefined();
       await expect(answerCallApproval(approval!, "deny")).rejects.toThrow();
       expect(answer).toHaveBeenCalledOnce();
+      getThread.mockResolvedValue(snapshot([answered(card), botMessage("after", "Fetched it.")]));
+      await feed.refresh();
+      submitted.resolve({ ok: true });
+      await tap;
+      expect(speak).toHaveBeenCalledExactlyOnceWith(
+        "Fetched it.",
+        expect.objectContaining({ messageId: "after" }),
+      );
     } finally {
       forgetSignedInUser();
       vi.unstubAllGlobals();

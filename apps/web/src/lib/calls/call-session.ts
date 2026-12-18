@@ -640,17 +640,24 @@ function speakFarewell(payload: Record<string, unknown>) {
 export async function answerCallApproval(approval: CallApproval, answer: string) {
   if (!identity || state?.approval !== approval) throw new Error(t`Could not submit this answer`);
   const { botId } = state;
+  const { runId, messageId } = approval;
+  const { approvalEffectId } = approval.block;
+  const previous = { callId, approvalRunId, awaitingReply };
+  // The feed can deliver the reply before the tap returns, even before the caller speaks.
+  spokenMessageIds.add(messageId);
+  approvalRunId = runId;
+  awaitingReply = true;
   const request = callThread.run((expectedThreadId) =>
-    rpc.threads.answer({
-      botId,
-      expectedThreadId,
-      runId: approval.runId,
-      messageId: approval.messageId,
-      approvalEffectId: approval.block.approvalEffectId,
-      answer,
-    }),
+    rpc.threads.answer({ botId, expectedThreadId, runId, messageId, approvalEffectId, answer }),
   );
-  await request.finally(callSends.track(callId, request));
+  try {
+    await request.finally(callSends.track(callId, request));
+  } catch (error) {
+    if (callId === previous.callId && approvalRunId === runId && awaitingReply) {
+      ({ approvalRunId, awaitingReply } = previous);
+    }
+    throw error;
+  }
 }
 
 function commit(next: ThreadSnapshot | null) {
