@@ -141,21 +141,51 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
 
   const composer = page.getByRole("combobox", { name: "Message Draft team" });
   const wordSpacing = await composer.evaluate((field) => getComputedStyle(field).wordSpacing);
+  // Where the drawn draft shows the first letter after its nth @, chip or not.
+  const nameX = (nth: number) =>
+    composer.evaluate((field, nth) => {
+      const mirror = field.parentElement!.querySelector<HTMLElement>("[inert]")!;
+      let offset = -1;
+      for (let i = 0; i <= nth; i++) offset = mirror.textContent!.indexOf("@", offset + 1);
+      offset += 1;
+      const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node as Text;
+        if (offset < text.length) {
+          const range = document.createRange();
+          range.setStart(text, offset);
+          range.setEnd(text, offset + 1);
+          return range.getBoundingClientRect().x;
+        }
+        offset -= text.length;
+      }
+      throw new Error(`No name after @ ${nth}`);
+    }, nth);
+  // Typing, picking and deleting the space after a mention must not move the name.
+  const expectStableName = async (nth: number, typed: number) =>
+    expect(Math.abs((await nameX(nth)) - typed)).toBeLessThan(0.5);
   await composer.fill("@Res");
   await captureScreenshot(page, testInfo, "group-mention-picker");
+  const leadingTyped = await nameX(0);
   await page.getByRole("option", { name: "@Research Writer", exact: true }).click();
   const leading = page.getByTestId("mention-chip").filter({ hasText: "Research Writer" });
   await expect(leading).toBeVisible();
-  await expect(leading).toHaveCSS("margin-inline-start", "0px");
-  await expect(leading).toHaveCSS("padding-inline-start", "6px");
-  await expect(leading).toHaveCSS("padding-inline-end", "3px");
-  await expect(composer).toHaveCSS("text-indent", "6px");
-  await composer.pressSequentially("turn the sources into a draft. @Res");
+  await expectStableName(0, leadingTyped);
+  await composer.press("Backspace");
+  await expect(composer).toHaveValue("@Research Writer");
+  await expect(leading).toBeVisible();
+  await expectStableName(0, leadingTyped);
+  await composer.pressSequentially(" turn the sources into a draft. @Res");
+  const inlineTyped = await nameX(1);
   await page.getByRole("option", { name: "@Researcher", exact: true }).click();
   const mention = page.getByTestId("mention-chip").filter({ hasText: "Researcher" });
   await expect(mention).toBeVisible();
-  await expect(mention).toHaveCSS("padding-inline-start", "6px");
-  await expect(mention).toHaveCSS("padding-inline-end", "6px");
+  await expectStableName(1, inlineTyped);
+  await composer.press("Backspace");
+  await expect(mention).toBeVisible();
+  await expectStableName(1, inlineTyped);
+  await composer.pressSequentially(" ");
+  await expectStableName(0, leadingTyped);
   await expect(composer).toHaveCSS("word-spacing", wordSpacing);
   await expect(mention).toHaveCSS("word-spacing", wordSpacing);
   await captureScreenshot(page, testInfo, "group-inline-mentions");
@@ -165,7 +195,6 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
     const mirror = chip.closest<HTMLElement>("[inert]")!;
     const plain = mirror.cloneNode(false) as HTMLElement;
     plain.textContent = mirror.textContent;
-    plain.style.textIndent = "6px";
     mirror.after(plain);
     const width = mirror.style.width;
     const end = (node: Node) => {

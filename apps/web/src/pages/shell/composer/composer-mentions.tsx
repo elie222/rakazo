@@ -135,21 +135,11 @@ export function ComposerMentionHighlights({
         const binding = segment.binding;
         if (!binding) return <Fragment key={index}>{segment.text}</Fragment>;
         const mention = current.get(mentionChipKey(binding.mention)) ?? binding.mention;
-        // Split padding between the adjacent space and the invisible @ slot so prose keeps its native spacing.
-        // A leading chip has its own space reserved by the textarea's first-line indent.
-        const start =
-          binding.start === 0
-            ? "ps-1.5"
-            : text[binding.start - 1] === " "
-              ? "-ms-0.75 ps-1.5 [&>span]:-ms-0.75"
-              : "";
-        // A wrapped name must balance its trailing padding on the last line, away from @.
+        // Every glyph stays where the textarea draws it, so nothing moves while a mention is typed,
+        // picked or loses its trailing space. The chip only bleeds into the space or field edge beside it.
+        const start = binding.start === 0 || /\s/.test(text[binding.start - 1]!) ? "-ms-0.75 ps-0.75" : "";
         const end =
-          text[binding.end] !== " "
-            ? ""
-            : segment.text.includes(" ")
-              ? "-me-0.75 pe-0.75"
-              : "-me-0.75 pe-1.5 [&>span]:-me-0.75";
+          binding.end === text.length || /\s/.test(text[binding.end]!) ? "-me-0.75 pe-0.75" : "";
         return (
           // Native IME text stays visible. Cover the raw token beneath the translucent chip.
           <span key={index} className={mask}>
@@ -165,7 +155,7 @@ export function ComposerMentionHighlights({
             >
               <span className="relative text-transparent">
                 @
-                <span className="absolute inset-0 grid place-items-center -translate-x-0.5 rtl:translate-x-0.5">
+                <span className="absolute inset-0 grid place-items-center">
                   <MentionCardIcon mention={mention} />
                 </span>
               </span>
