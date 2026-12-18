@@ -491,7 +491,15 @@ export function liveScreenSession(input: {
         signal,
         () => view,
         (control) => confirm(control, undefined, signal),
-        (element) => performAction({ kind: "click", element }, signal),
+        (element) =>
+          performAction({ kind: "click", element }, signal).catch((error: unknown) => {
+            if (signal.aborted || refusal(error)) throw error;
+            getLogger().warn("live_screen.request_failed", {
+              action: "inspect",
+              reason: failureReason(error),
+            });
+            return undefined;
+          }),
       );
     }
     if (action.kind !== "observe") {

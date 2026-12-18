@@ -88,7 +88,7 @@ function inspectionTargets(tree: string, elements: number[]) {
     if (
       matches.length !== 1 ||
       !item?.label?.trim() ||
-      !["Button", "Tab", "Row", "ListItem"].includes(item.role) ||
+      !["button", "tab", "row", "listitem"].includes(item.role.toLowerCase()) ||
       /["→\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(item.label)
     )
       return;
@@ -113,6 +113,12 @@ function resolveInspection(
     rows.filter((row) => row.element === item.element).length === 1
   )
     return item.element;
+}
+
+// Snapshot-local numbers can change without changing the page. Everything
+// else, including surrounding text, is part of the approved context.
+function inspectionContext(tree: string) {
+  return tree.replace(/^( *- )\[\d+\] /gm, "$1[] ");
 }
 
 const inspection = z.strictObject({
@@ -144,6 +150,10 @@ export async function inspectControls(
   const batch = inspectionTargets(initial.tree, plan.data.elements);
   if (!batch) return SCREEN_REPLIES.ambiguous;
   if (!(await confirm(batch.control))) return signal.aborted ? undefined : SCREEN_REPLIES.declined;
+  const context = inspectionContext(initial.tree);
+  let grouped = true;
+  let completed = 0;
+  let error: string | undefined;
   const observations = [];
   let size = 0;
   for (const target of batch.targets) {
@@ -152,15 +162,28 @@ export async function inspectControls(
     if (!view?.snapshot || !view.treeComplete || view.guideWindow !== initial.guideWindow) break;
     const id = resolveInspection(controlRows(view.tree), target);
     if (id === undefined) break;
+    if (grouped && inspectionContext(view.tree) !== context) grouped = false;
+    if (!grouped && !(await confirm(target.label))) {
+      signal.throwIfAborted();
+      error = SCREEN_REPLIES.declined;
+      break;
+    }
+    signal.throwIfAborted();
     const result = await click(id);
     signal.throwIfAborted();
-    if (result?.completed !== 1 || result.error || !result.view) return SCREEN_REPLIES.unavailable;
+    // The driver can acknowledge the click even if its follow-up read times out.
+    if (result?.completed === 1) completed++;
+    if (result?.completed !== 1 || result.error || !result.view) {
+      error = SCREEN_REPLIES.unavailable;
+      break;
+    }
     observations.push({ label: target.label, ...result.view });
     size += result.view.tree.length;
     if (size >= HOST_SCREEN_MAX_TREE_CHARS) break;
   }
   return JSON.stringify({
-    completed: observations.length,
+    completed,
+    error,
     observations,
     stopped: observations.length !== batch.targets.length,
   });

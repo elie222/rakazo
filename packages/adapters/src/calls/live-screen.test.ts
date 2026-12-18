@@ -1304,6 +1304,12 @@ it("compares items with fresh targets and moves between apps in one request", as
   const decision = approval.mock.calls[0]?.[0];
   expect(decision.control).toBe('"First" → "Second"');
   session.decide(decision.id, true);
+  await flush();
+  // A new page has a different first control but still has a "Second" button.
+  expect(requests.filter((r) => r.method === "screenAct")).toHaveLength(1);
+  const replacement = approval.mock.calls.at(-1)?.[0];
+  expect(replacement.control).toBe("Second");
+  session.decide(replacement.id, true);
   expect(JSON.parse((await reading)!)).toMatchObject({
     completed: 2,
     stopped: false,
@@ -1375,3 +1381,48 @@ it.each(["duplicate", "role", "window", "interrupted", "declined"])(
     expect(requests).toHaveLength(reason === "declined" ? 0 : 1);
   },
 );
+
+it.each([
+  { completed: 1, error: undefined },
+  { completed: 0, error: "driver error" },
+  { completed: 1, error: "read failed" },
+])("preserves Windows inspection progress when the second read fails (%o)", async (failure) => {
+  const { session, context, devices, view, approval, requests } = fixture(
+    false,
+    undefined,
+    undefined,
+    vi.fn(),
+  );
+  const initial = {
+    ...view,
+    guideWindow: "Offers",
+    tree: '- [1] button "North"\n- [2] tab "South"\n- [3] listitem "East"',
+  };
+  devices.request = async function* <T>(_owner: string, request: HostComputerRequest) {
+    if (request.method === "screenObserve") yield initial as T;
+    else {
+      requests.push(request);
+      if (requests.length === 1)
+        yield {
+          completed: 1,
+          observation: { ...initial, snapshot: "next", tree: initial.tree.replace("[2]", "[7]") },
+        } as T;
+      else yield failure as T;
+    }
+  };
+  session.begin();
+  await context.promise;
+  const reading = session.tool({ kind: "inspect", elements: [1, 2, 3], revision: 1 }, true);
+  await flush();
+  session.decide(approval.mock.calls[0]?.[0].id, true);
+  expect(JSON.parse((await reading)!)).toMatchObject({
+    stopped: true,
+    completed: 1 + failure.completed,
+    error: expect.any(String),
+    observations: [
+      { label: "North", revision: 2, tree: expect.stringContaining('[7] tab "South"') },
+    ],
+  });
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toMatchObject({ snapshot: "next", actions: [{ kind: "click", element: 7 }] });
+});
