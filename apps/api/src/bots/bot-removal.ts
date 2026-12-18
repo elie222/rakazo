@@ -28,6 +28,7 @@ export function createBotRemoval(deps: RouterDeps, repos: ReturnType<typeof crea
     return destroyBot(
       {
         prisma: deps.prisma,
+        events: deps.events,
         sandbox: deps.sandbox,
         home: deps.home,
         jobs: deps.jobs,
@@ -59,7 +60,7 @@ export function createBotRemoval(deps: RouterDeps, repos: ReturnType<typeof crea
  * retired in the switch's transaction with a backup job each, and deleted after it commits.
  */
 export function memberComputersOnModeSwitch(
-  deps: Pick<RouterDeps, "prisma" | "sandbox" | "home" | "jobs" | "dataDir">,
+  deps: Pick<RouterDeps, "prisma" | "events" | "sandbox" | "home" | "jobs" | "dataDir">,
   actor: Actor,
   input: { botId: string; conversationMode?: string },
 ) {

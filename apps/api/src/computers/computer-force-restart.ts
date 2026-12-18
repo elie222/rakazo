@@ -8,6 +8,7 @@ import {
   isAbandonedLifecycleClaim,
   isSandboxGoneError,
   rateLimitEnds,
+  sandboxKindCapabilities,
   scheduleComputerSleep,
   toComputerRef,
 } from "@rakazo/adapters";
@@ -22,6 +23,7 @@ import {
 import {
   computerServesBot,
   expireComputerExecutionLeases,
+  holdsLocalComputerMemory,
   IsolationError,
   recordComputerRunEnd,
   runsOnComputer,
@@ -136,6 +138,15 @@ export async function restartComputer(
   }
   // Check before interrupting the guest. Boot checks again in case the allowance changed.
   await assertComputerStartAllowance(deps, computer);
+  // This row may not name the local VM that holds its memory. Recording a stop would release that
+  // memory, so start instead: it removes the orphan on its host, or refuses on any other.
+  if (
+    holdsLocalComputerMemory(
+      computer,
+      sandboxKindCapabilities(computer.kind).localResources === true,
+    )
+  )
+    return bootNow();
   // Advance past the observed stamp so a second claim from the same read cannot also match,
   // even when the clock is still in that millisecond or behind the stored stamp.
   const claimStamp = new Date(Math.max(Date.now(), previousStamp.getTime() + 1));

@@ -14,6 +14,7 @@ import {
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { deploymentModelChangesScope } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -1035,6 +1036,19 @@ describe("sandbox idle", () => {
     );
   });
 
+  it("signals a local suspension across Spaces even without a bot thread", async () => {
+    const harness = idleHarness();
+    harness.computer.kind = "local-vm";
+    harness.prisma.bot.findMany.mockResolvedValue([]);
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(harness.computer.state).toBe("suspended");
+    expect(harness.events.append).not.toHaveBeenCalled();
+    expect(harness.events.publishSpaceChange).toHaveBeenCalledWith(
+      deploymentModelChangesScope,
+      "computerUpdates",
+    );
+  });
+
   it("still suspends when the usage write fails", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
@@ -1139,6 +1153,7 @@ describe("sandbox idle", () => {
 
       expect(harness.computer.state).toBe("suspending");
       expect(harness.events.append).not.toHaveBeenCalled();
+      expect(harness.events.publishSpaceChange).not.toHaveBeenCalled();
     },
   );
 });
@@ -2368,7 +2383,11 @@ function idleHarness(
     computerRun: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     $executeRaw: vi.fn().mockResolvedValue(1),
     bot: {
-      findMany: vi.fn().mockResolvedValue([{ id: "bot", thread: { id: "thread" } }]),
+      findMany: vi.fn(
+        async (): Promise<Array<{ id: string; thread: { id: string } | null }>> => [
+          { id: "bot", thread: { id: "thread" } },
+        ],
+      ),
     },
   };
   const sandbox = {
@@ -2425,6 +2444,7 @@ function idleHarness(
     append: vi.fn().mockResolvedValue({}),
     notify: vi.fn().mockResolvedValue(undefined),
     draftRecordingsOfLease: vi.fn().mockResolvedValue([]),
+    publishSpaceChange: vi.fn().mockResolvedValue(undefined),
   };
   return {
     computer,

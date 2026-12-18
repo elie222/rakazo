@@ -257,7 +257,7 @@ describe("computer control leases", () => {
     const computer = {
       id: "computer-1",
       homeKey: "bot-1",
-      kind: "docker",
+      kind: "local-vm",
       providerRef: "provider-1",
     };
     const context = {
@@ -268,7 +268,14 @@ describe("computer control leases", () => {
       signal: new AbortController().signal,
     };
 
-    await revokeScreenControl({ prisma, sandbox }, computer, context, "lease-1");
+    const publishSpaceChange = vi.fn();
+    await revokeScreenControl(
+      { prisma, sandbox, events: { publishSpaceChange } },
+      computer,
+      context,
+      "lease-1",
+    );
+    expect(publishSpaceChange).toHaveBeenCalledWith(context.spaceId, "computerUpdates");
 
     expect(setScreenControl).toHaveBeenCalledWith(
       expect.objectContaining({ providerRef: "provider-1" }),

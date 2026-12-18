@@ -9,7 +9,6 @@ import type {
 import { computerControlExpireJobKey, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import {
   applyTeachingDesktopInput,
-  ComputerScreenUnavailableError,
   checkpointAndStopComputer,
   computerUpdateView,
   controlLeaseExpiresAt,
@@ -30,6 +29,7 @@ import {
   sandboxKindCapabilities,
   scheduleComputerSleep,
   screenLeaseIdForRun,
+  signalComputerStop,
   sleepDeferReason,
   toComputerRef,
   touchRunningComputer,
@@ -79,6 +79,7 @@ import {
   holdsComputerControl,
   holdsExpectedComputerControl,
   keepComputerAwake,
+  legacyLocalMemoryClaim,
   otherActiveRunOnComputer,
   recordUnavailableSandbox,
   releaseComputerControl,
@@ -90,6 +91,8 @@ import {
 } from "../computers/computer-control.js";
 import { restartComputer } from "../computers/computer-force-restart.js";
 import { scrollPoint } from "../computers/computer-input.js";
+import { connectScreenWithLocalDeadline } from "../computers/screen-deadline.js";
+import { computerLocalResourceRoutes } from "./computer-local-resources.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 
@@ -252,12 +255,31 @@ export function computerRoutes(ctx: RouterContext) {
         assertNotAnotherPersonsControl(bot.computer, context.actor);
         // A repeated Stop must not turn an unsafe guest back into an auto-startable one.
         if (bot.computer.state === "quarantined") {
-          if (bot.computer.providerRef)
+          const { id, kind, state, providerRef, localMemoryGb, updatedAt } = bot.computer;
+          if (providerRef) {
             await deps.sandbox.stop(
               toComputerRef(bot.computer),
               computerContext(context.actor, bot.id, "stop"),
             );
+            if (localMemoryGb != null && sandboxKindCapabilities(kind).localResources) {
+              const released = await deps.prisma.computer.updateMany({
+                where: { id, kind, state, providerRef, localMemoryGb, updatedAt },
+                data: { localMemoryGb: null },
+              });
+              if (released.count === 1) await signalComputerStop(deps.events, bot.computer);
+            }
+          }
           return computerStatus(deps, context.actor, input.botId);
+        }
+        // Only a local start can find an orphan left before the VM reference was saved.
+        if (
+          bot.computer.state === "error" &&
+          bot.computer.localMemoryGb != null &&
+          (!bot.computer.providerRef || !sandboxKindCapabilities(bot.computer.kind).localResources)
+        ) {
+          throw new ORPCError("CONFLICT", {
+            message: "Start the computer on its local host to finish cleaning up the previous VM.",
+          });
         }
         const controlLeaseId = bot.computer.controlLeaseId;
         const now = new Date();
@@ -269,12 +291,13 @@ export function computerRoutes(ctx: RouterContext) {
             state: { equals: bot.computer.state, notIn: ["booting", "suspending", "quarantined"] },
             providerRef: bot.computer.providerRef,
             kind: bot.computer.kind,
+            localMemoryGb: bot.computer.localMemoryGb,
             maintenanceId: null,
             executionLeases: {
               none: { botId: { not: bot.id }, expiresAt: { gt: now } },
             },
           },
-          data: { state: "suspending" },
+          data: { state: "suspending", ...legacyLocalMemoryClaim(deps, bot.computer) },
         });
         if (claimed.count !== 1) {
           throw new ORPCError("CONFLICT", {
@@ -342,6 +365,10 @@ export function computerRoutes(ctx: RouterContext) {
             gone || paused ? "gone" : "stopped",
           );
           await endTeachingWithLease(deps, context.actor.spaceId, controlLeaseId);
+          await signalComputerStop(deps.events, {
+            kind: bot.computer.kind,
+            spaceId: context.actor.spaceId,
+          });
         } catch (error) {
           // A failed save, or a stop the provider put off, leaves the computer up: hand it back
           // to idle sleep and metering instead of hiding it as an error.
@@ -835,23 +862,30 @@ export function computerRoutes(ctx: RouterContext) {
           input.controlLeaseId,
         );
         const interactive = holder && !input.viewOnly;
-        const session = await deps.sandbox
-          .connectScreen(
-            await wakeableComputerRef(deps.prisma, computer),
-            {
-              view: "stream",
-              interactive,
-              controlToken: interactive ? (computer.controlLeaseId ?? undefined) : undefined,
-            },
-            await computerScreenContext(deps.prisma, context.actor, computer.id, bot.id, "screen"),
-          )
-          .catch(async (error: unknown) => {
-            if (error instanceof ComputerScreenUnavailableError) {
-              throw new ClientError("CONFLICT", error.message);
-            }
-            await recordFailure(context.actor, bot.id, computer, error);
-            return null;
-          });
+        const screenContext = await computerScreenContext(
+          deps.prisma,
+          context.actor,
+          computer.id,
+          bot.id,
+          "screen",
+        );
+        const { session, screenTimeoutSeconds } = await connectScreenWithLocalDeadline({
+          prisma: deps.prisma,
+          sizing: deps.sandbox.describe?.("primary").capabilities?.localSizing,
+          computer,
+          signal: context.signal,
+          connect: async (signal) =>
+            deps.sandbox.connectScreen(
+              await wakeableComputerRef(deps.prisma, computer),
+              {
+                view: "stream",
+                interactive,
+                controlToken: interactive ? (computer.controlLeaseId ?? undefined) : undefined,
+              },
+              signal ? { ...screenContext, signal } : screenContext,
+            ),
+          onError: (error) => recordFailure(context.actor, bot.id, computer, error),
+        });
         if (!session?.url) return { url: null };
         if (!input.preview) scheduleComputerSleep(deps.jobs, bot.computer.id);
         const viewUrl = withViewOnly(session.url, !interactive);
@@ -884,6 +918,7 @@ export function computerRoutes(ctx: RouterContext) {
         return {
           url,
           externalUrl,
+          ...(screenTimeoutSeconds === undefined ? {} : { screenTimeoutSeconds }),
           // The view is part of what a screen shows: taking or releasing control changes it.
           ...(session.singleUseSignIn
             ? {
@@ -894,6 +929,7 @@ export function computerRoutes(ctx: RouterContext) {
             : {}),
         };
       }),
+      ...computerLocalResourceRoutes(ctx),
       preview: authed.computer.preview.handler(async ({ context, input }) => {
         const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;

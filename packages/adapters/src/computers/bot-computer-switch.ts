@@ -15,19 +15,22 @@ import {
   botAccessOf,
   expireComputerExecutionLeases,
   hasActiveComputerControl,
+  holdsLocalComputerMemory,
   IsolationError,
   isRecordNotFound,
   recordComputerRunEnd,
 } from "@rakazo/db";
 import { toComputerRef } from "./computer-lifecycle.js";
+import { signalComputerStop } from "./computer-status-events.js";
 import { checkpointAndStopComputer } from "./computer-workspace.js";
+import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { endTeachingWithLease } from "./screens/computer-control.js";
 
 export type BotComputerSwitchDeps = {
   prisma: PrismaClient;
   home: AgentHomeStore;
   sandbox: SandboxProvider;
-  events: Pick<ThreadEvents, "draftRecordingsOfLease">;
+  events: Pick<ThreadEvents, "draftRecordingsOfLease" | "publishSpaceChange">;
   repos: Pick<ReturnType<typeof createRepos>, "getBot" | "setBotComputer">;
 };
 
@@ -77,7 +80,19 @@ export async function switchBotComputer(
     if (bot.computer.controlBotId === bot.id && hasActiveComputerControl(bot.computer)) {
       throw new ClientError("BAD_REQUEST", "Release the computer first");
     }
-    if (bot.computer.scope === "dedicated" && bot.computer.providerRef) {
+    // A failed local cleanup keeps its memory reservation until the provider confirms removal.
+    // Leaving its row untouched avoids releasing that claim on a mode switch.
+    const unresolvedLocalReservation =
+      bot.computer.state !== "running" &&
+      holdsLocalComputerMemory(
+        bot.computer,
+        sandboxKindCapabilities(bot.computer.kind).localResources === true,
+      );
+    if (
+      bot.computer.scope === "dedicated" &&
+      bot.computer.providerRef &&
+      !unresolvedLocalReservation
+    ) {
       const context = createAdapterContext(actor, bot.id, "computer.switch");
       const ref = toComputerRef(bot.computer);
       const reason =
@@ -88,8 +103,10 @@ export async function switchBotComputer(
         computerId: bot.computer.id,
         botId: bot.id,
       });
-      await deps.prisma.computer.update({
-        where: { id: bot.computer.id },
+      const { id, state, kind, providerRef } = bot.computer;
+      // A start can win while this switch waits. Marking its new machine stopped would orphan it.
+      const stopped = await deps.prisma.computer.updateMany({
+        where: { id, state, kind, providerRef },
         data:
           reason === "stopped"
             ? stoppedComputer({ machine: "kept", control: "release" })
@@ -98,8 +115,13 @@ export async function switchBotComputer(
                 ...controlAfterPause(bot.computer.controlLeaseId),
               },
       });
+      if (stopped.count !== 1) {
+        await deps.prisma.computer.findUniqueOrThrow({ where: { id }, select: { id: true } });
+        throw new ClientError("CONFLICT", "The computer is busy; try again in a moment.");
+      }
       if (reason) await recordComputerRunEnd(deps.prisma, bot.computer, reason);
       await endTeachingWithLease(deps, actor.spaceId, bot.computer.controlLeaseId);
+      if (reason) await signalComputerStop(deps.events, bot.computer);
     }
     return { bot: await deps.repos.setBotComputer(actor, bot.id, mode), switched: true };
   } catch (error) {

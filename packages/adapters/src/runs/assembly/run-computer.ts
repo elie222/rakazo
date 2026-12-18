@@ -1,6 +1,8 @@
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import {
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_HOST_SWITCH_ERROR,
+  COMPUTER_MEMORY_LIMIT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
@@ -12,6 +14,8 @@ import { ComputerRecoveryRequiredError } from "../../computers/computer-lifecycl
 import { isSandboxDamagedError } from "../../computers/sandbox/sandbox-errors.js";
 
 const COMPUTER_RUN_ERRORS = new Set([
+  COMPUTER_HOST_SWITCH_ERROR,
+  COMPUTER_MEMORY_LIMIT_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_UNRESPONSIVE_ERROR,

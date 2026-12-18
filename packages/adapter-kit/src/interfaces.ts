@@ -35,6 +35,7 @@ import type {
   ConfigureBrowserEgress,
   ControlLeaseRef,
   DevSandboxProviderMethods,
+  LocalVmProvisionOptions,
   PortableFile,
   ProcessEvent,
   RemoteDiskCapabilities,
@@ -136,7 +137,7 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   billsWhileRunning?(computer: Pick<ComputerRef, "kind">): boolean;
   /** Whether the provider running this computer keeps its disk when it stops. */
   keepsHome?(computer: ComputerRef): Promise<boolean>;
-  describe(): AdapterDescriptor<SandboxCapabilities>;
+  describe(source?: "primary"): AdapterDescriptor<SandboxCapabilities>;
   /** Workspace directory operations for hosts without the standard Unix command tools. */
   workspaceDirectories?(
     computer: ComputerRef,
@@ -161,6 +162,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
       homePath: string;
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
+      /** The provider checked for this start. Refuse a change before creating a guest. */
+      expectedProvisionKind?: string;
       /**
        * When the saved workspace a replacement would restore was read from the computer. A
        * provider that can only bring `providerRef` back from an older snapshot of its own
@@ -181,7 +184,7 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
        */
       timezone?: string;
       language?: string;
-    },
+    } & LocalVmProvisionOptions,
     context: AdapterContext,
   ): Promise<ComputerRef>;
   /**

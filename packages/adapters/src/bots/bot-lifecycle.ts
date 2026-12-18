@@ -1,12 +1,17 @@
 import type {
+  AdapterContext,
   AgentHomeStore,
   ArtifactStore,
   JobPublisher,
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { runAsSystemInTransaction } from "@rakazo/db";
+import { stoppedComputer } from "@rakazo/core";
+import type { Computer, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import { recordComputerRunEnd, runAsSystemInTransaction } from "@rakazo/db";
+import { signalComputerStop } from "../computers/computer-status-events.js";
+import { checkpointAndStopComputer } from "../computers/computer-workspace.js";
+import { toComputerRef } from "../computers/screens/computer-support.js";
 import type { MeetingCalendarService } from "../meetings/calendar/calendar-service.js";
 import type { MeetingService } from "../meetings/meeting-service.js";
 import type { MemoryProviderResolver } from "../memory/memory-provider-factory.js";
@@ -78,4 +83,20 @@ export async function releaseCalendarAutoJoin(
       replaceKey: `meeting-calendar:retire:${connectionId}:${botId}`,
     })),
   );
+}
+
+export async function stopArchivedComputer(
+  deps: BotLifecycleDeps,
+  computer: Computer,
+  context: AdapterContext,
+) {
+  const reason = await checkpointAndStopComputer(deps, computer, toComputerRef(computer), context);
+  const stopped = await deps.prisma.computer.updateMany({
+    where: { id: computer.id, state: "running", providerRef: computer.providerRef },
+    data: stoppedComputer({ machine: "kept", control: "keep" }),
+  });
+  if (stopped.count) {
+    await recordComputerRunEnd(deps.prisma, computer, reason);
+    await signalComputerStop(deps.events, computer);
+  }
 }

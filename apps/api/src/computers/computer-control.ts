@@ -27,6 +27,7 @@ import {
   scheduleComputerControlExpiry,
   scheduleComputerSleep,
   screenLeaseIdForRun,
+  signalComputerStop,
 } from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
@@ -42,6 +43,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   createRepos,
   IsolationError,
+  localComputerMemoryChargeGb,
   PrivateChatComputerOffError,
   recordComputerRunEnd,
   runsOnComputer,
@@ -125,6 +127,28 @@ export async function getComputerBot(
 ) {
   const bot = await createRepos(deps.prisma).getBot(actor, botId);
   return memberComputerFor(deps.prisma, bot, actor.userId, options);
+}
+
+/**
+ * Keeps a legacy running local VM's provider-rounded charge on its suspending claim, so a failed
+ * or interrupted stop that ends in error or quarantine still reserves its memory.
+ */
+export function legacyLocalMemoryClaim(
+  deps: Pick<RouterDeps, "sandbox">,
+  computer: { state: string; kind: string; localMemoryGb: number | null },
+): { localMemoryGb?: number } {
+  if (
+    computer.state !== "running" ||
+    computer.localMemoryGb != null ||
+    !sandboxKindCapabilities(computer.kind).localResources
+  )
+    return {};
+  return {
+    localMemoryGb: localComputerMemoryChargeGb(
+      null,
+      deps.sandbox.describe?.("primary").capabilities?.localSizing?.memoryGb,
+    ),
+  };
 }
 
 export async function computerStatus(
@@ -456,6 +480,7 @@ export async function recordUnavailableSandbox(
   computer: {
     id: string;
     homeKey: string;
+    kind: string;
     providerRef: string | null;
     runningSince?: Date | null;
     spaceId: string;
@@ -489,6 +514,7 @@ export async function recordUnavailableSandbox(
       },
     });
     if (!paused.count) return "stale";
+    await signalComputerStop(deps.events, computer);
     await recordComputerRunEnd(deps.prisma, computer, "gone");
     await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
     return "recorded";
@@ -500,6 +526,7 @@ export async function recordUnavailableSandbox(
     data: stoppedComputer({ machine: "gone", control: "keep" }),
   });
   if (!cleared.count) return "stale";
+  await signalComputerStop(deps.events, computer);
   await recordComputerRunEnd(deps.prisma, computer, "gone");
   return "recorded";
 }
