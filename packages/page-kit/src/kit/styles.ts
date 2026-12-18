@@ -157,11 +157,8 @@ body{font-size:1rem}
 .rk-segmented button:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:2px}
 .rk-chart{display:flex;flex-direction:column;gap:.75rem;min-width:0}
 .rk-chart svg{display:block;width:100%;overflow:visible}
-.rk-line{fill:none;stroke:var(--rk-series,var(--rk-c1));stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.rk-line-dot{fill:var(--rk-series,var(--rk-c1))}
 .rk-line-value{fill:var(--foreground);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
-.rk-line-secondary{fill:none;stroke:var(--rk-other);stroke-width:1.25;stroke-dasharray:3 3;stroke-linejoin:round}
-.rk-line-area{fill:var(--rk-c1);fill-opacity:var(--rk-area)}
+.rk-line-area{fill-opacity:var(--rk-area)}
 .rk-annotation line{stroke:var(--rk-line-strong)}
 .rk-annotation circle{stroke:var(--background);stroke-width:1.5}
 .rk-annotation text{fill:var(--rk-secondary);font-size:12px;paint-order:stroke;stroke:var(--background);stroke-width:3px;stroke-linejoin:round}

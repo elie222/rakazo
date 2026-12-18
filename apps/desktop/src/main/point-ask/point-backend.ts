@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import type { HostScreenScope } from "@rakazo/adapters/host-screen";
+import type { HostScreenScope, ScreenDestination } from "@rakazo/adapters/host-screen";
 import { deadlineSignal, isPrivateSurface, sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { app, screen } from "electron";
@@ -35,8 +35,14 @@ export type CoveredWindow = {
 
 export type PointBackend = {
   available?: boolean;
+  switchApp?(
+    name: ScreenDestination,
+    signal: AbortSignal,
+  ): Promise<{ pid: number; appId: string; name: string } | undefined>;
   application?: HostScreenScope["application"];
+  fill?: HostScreenScope["fill"];
   hit(point: Point, signal: AbortSignal): Promise<RawHit>;
+  focusedApp?(signal: AbortSignal): Promise<RawHit>;
   windowsIn(rect: Rect, signal: AbortSignal): Promise<CoveredWindow[] | null>;
   highlight?(
     pid: number,
@@ -156,6 +162,27 @@ export function helperBackend(helper: LineHelper, scale: ScreenScale | null): Po
   const toDevice = (point: Point) => (scale ? scale.toDevice(point) : point);
   const place = (rect: Rect) => (scale ? scale.fromDeviceRect(rect) : rect);
   return {
+    async switchApp(name, signal) {
+      const reply = await helper.request(
+        typeof name === "string"
+          ? { op: "switchApp", name }
+          : { op: "openMaps", route: name.route },
+        signal,
+      );
+      if (
+        reply.status !== "ok" ||
+        !finite(reply.pid) ||
+        !Number.isSafeInteger(reply.pid) ||
+        reply.pid <= 0 ||
+        typeof reply.appId !== "string" ||
+        !reply.appId ||
+        typeof reply.app !== "string" ||
+        !reply.app ||
+        isPrivateSurface({ appId: reply.appId, title: "" })
+      )
+        return;
+      return { pid: reply.pid, appId: reply.appId, name: reply.app };
+    },
     async highlight(pid, label, signal, window) {
       const reply = await helper.request({ op: "highlight", pid, label, window }, signal);
       const frame = reply.status === "ok" && readRect(reply.frame);
@@ -176,6 +203,19 @@ export function helperBackend(helper: LineHelper, scale: ScreenScale | null): Po
     ...(scale
       ? {}
       : {
+          async fill(
+            pid: number,
+            window: number,
+            label: string,
+            value: string,
+            signal: AbortSignal,
+          ) {
+            const reply = await helper.request({ op: "fill", pid, window, label, value }, signal);
+            return reply.status === "ok";
+          },
+          async focusedApp(signal: AbortSignal) {
+            return readHelperHit(await helper.request({ op: "focusedApp" }, signal), place);
+          },
           async application(pid: number, signal: AbortSignal) {
             const reply = await helper.request({ op: "application", pid }, signal);
             if (
@@ -459,6 +499,9 @@ export function createLineHelper(start: () => ChildProcessWithoutNullStreams) {
         const line = JSON.stringify({ ...message, id });
         const onAbort = () => {
           if (!pending.has(id)) return;
+          // Dropping a late reply is enough for reads. A queued write must
+          // not run after Stop or a switch to another app.
+          if (message.op === "fill") return stop();
           reject(new Error("aborted"));
           const stuck = setTimeout(() => {
             if (pending.has(id)) stop();

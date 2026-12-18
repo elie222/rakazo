@@ -17,6 +17,7 @@ import {
 } from "../../calls/voice.js";
 import type { DeploymentVoice } from "../../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../../voice/deployment-consent.js";
+import { meetingSpeechAllowed } from "./app-meeting-media.js";
 import { MEETING_SAMPLE_RATE, meetingAudioWav } from "./meeting-audio.js";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
 import { meetingTone } from "./meeting-media.test-support.js";
@@ -114,6 +115,19 @@ function fixture(modelText: string) {
 }
 
 describe("live meeting voice", () => {
+  it("checks the corresponding speech permission across all copies of a call", () => {
+    const internal = { internalMeeting: true };
+    const external = { internalMeeting: false };
+    for (const speakInInternalMeetings of [true, false]) {
+      for (const speakInExternalMeetings of [true, false]) {
+        const bot = { speakInInternalMeetings, speakInExternalMeetings };
+        expect(meetingSpeechAllowed(bot, [internal, internal])).toBe(speakInInternalMeetings);
+        for (const bookings of [[], [external], [internal, external]]) {
+          expect(meetingSpeechAllowed(bot, bookings)).toBe(speakInExternalMeetings);
+        }
+      }
+    }
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(transcribeVoice).mockResolvedValue({ text: "Atlas, when is the demo?" });

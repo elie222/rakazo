@@ -95,6 +95,7 @@ export const InstructionVersionSchema = z.object({
 });
 
 export const BotSchema = z.object({
+  meetingVoiceAvailable: z.boolean().optional(),
   meetingsEnabled: z.boolean().optional(),
   id: Id,
   spaceId: Id,
@@ -129,6 +130,8 @@ export const BotSchema = z.object({
   createdAt: z.string(),
   voiceId: z.string().nullable(),
   autoSpeak: z.boolean(),
+  speakInInternalMeetings: z.boolean().optional(),
+  speakInExternalMeetings: z.boolean().optional(),
   modelProvider: z.string().nullable(),
   modelId: z.string().nullable(),
   /** The connection the model runs on, when its owner picked one. */
@@ -262,6 +265,8 @@ export const UpdateBotInput = z
     sectionId: Id.nullable().optional(),
     voiceId: z.string().max(120).nullable().optional(),
     autoSpeak: z.boolean().optional(),
+    speakInInternalMeetings: z.boolean().optional(),
+    speakInExternalMeetings: z.boolean().optional(),
     modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
     modelId: z.string().trim().min(1).max(200).nullable().optional(),
     /** The connection to run the model on; a model change without it clears the pin. */

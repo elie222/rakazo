@@ -1326,6 +1326,7 @@ msgstr "Chiave segreta di accesso"
 msgid "Access token (optional)"
 msgstr "Token di accesso (facoltativo)"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Accessibility"
 msgstr "Accessibilità"
@@ -2011,6 +2012,10 @@ msgstr "Consenti l'accesso"
 msgid "Allow all current and future tools"
 msgstr "Consenti tutti gli strumenti attuali e futuri"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Allow clicks and typing."
+msgstr "Consenti clic e digitazione."
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Allow cross-space bot communication"
@@ -2028,6 +2033,14 @@ msgstr "Consenti ogni sito"
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Allow in this space"
 msgstr "Consenti in questo spazio"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Allow Live and bots to use this computer"
+msgstr "Consenti a Live e ai bot di usare questo computer"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Allow Live to see your screen. Restart the app after granting access."
+msgstr "Consenti a Live di vedere lo schermo. Riavvia l'app dopo aver concesso l'accesso."
 
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Allow microphone access in your device or browser settings."
@@ -2090,6 +2103,11 @@ msgstr "Consenti a Rakazo di utilizzare il riconoscimento vocale e il microfono 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "Consenti il riconoscimento vocale nelle Impostazioni oppure collega un provider vocale con trascrizione."
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Allow this bot to speak"
+msgstr "Consenti a questo bot di parlare"
 
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
@@ -2157,6 +2175,11 @@ msgstr "Già salvato"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Also on"
 msgstr "Anche su"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Also send replies to {messagingApp}"
+msgstr "Invia le risposte anche a {messagingApp}"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -3775,6 +3798,10 @@ msgstr "Verifica aggiornamenti"
 msgid "Check in."
 msgstr "Fai un controllo."
 
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Check that live calls are ready in Voice settings."
+msgstr "Controlla che le chiamate live siano pronte nelle impostazioni Voce."
+
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Check the MCP event arguments"
 msgstr "Controlla gli argomenti dell'evento MCP"
@@ -3900,10 +3927,6 @@ msgstr "Scegli un valore"
 msgid "Choose a voice for calls"
 msgstr "Scegli una voce per le chiamate"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Choose a voice provider that supports live calls."
-msgstr "Scegli un provider vocale che supporti le chiamate in tempo reale."
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
 msgstr "Scegli un evento"
@@ -3947,8 +3970,8 @@ msgid "Choose how to use Rakazo"
 msgstr "Scegli come usare Rakazo"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Choose Point and Ask from the Rakazo tray icon."
-msgstr "Scegli Indica e chiedi dall'icona di Rakazo nell'area di notifica."
+msgid "Choose provider"
+msgstr "Scegli il provider"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Choose Same network to pair a phone on trusted Wi-Fi over plain HTTP."
@@ -4070,10 +4093,6 @@ msgstr "Cancellazione…"
 msgid "Click {0}?"
 msgstr "Fare clic su {0}?"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Click the Rakazo icon near the clock and choose Point and Ask."
-msgstr "Fai clic sull'icona di Rakazo vicino all'orologio e scegli Indica e chiedi."
-
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
@@ -4116,6 +4135,7 @@ msgstr "Segreto client (facoltativo)"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 #: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Close"
 msgstr "Chiudi"
@@ -4347,6 +4367,10 @@ msgstr "Computer"
 msgid "Computer access"
 msgstr "Accesso al computer"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "Azioni del computer"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4393,9 +4417,9 @@ msgstr "Il computer è arrestato"
 msgid "Computer keyboard"
 msgstr "Tastiera del computer"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Computer settings"
-msgstr "Impostazioni computer"
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "Computer riavviato, ma non è stato possibile aggiornare lo schermo. Riconnettiti per riprovare."
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -4682,6 +4706,8 @@ msgstr "Connessione allo schermo…"
 #: apps/web/src/pages/plugins/source-form.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Connecting…"
 msgstr "Connessione…"
 
@@ -4800,9 +4826,9 @@ msgstr "Continua con passkey"
 msgid "Control"
 msgstr "Controllo"
 
-#: apps/web/src/pages/shell/point-ask/point-live.tsx
-msgid "Controlling {app}"
-msgstr "Controllo di {app}"
+#: apps/web/src/pages/settings/settings-nav.ts
+msgid "Control apps by voice with Live, or select part of the screen with Point and Ask."
+msgstr "Controlla le app con la voce usando Live, oppure seleziona una parte dello schermo con Point and Ask."
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -5175,8 +5201,6 @@ msgid "Could not connect this voice provider"
 msgstr "Impossibile connettere questo provider vocale"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "Impossibile connettersi allo schermo del computer"
 
@@ -6082,6 +6106,10 @@ msgstr "Impossibile riordinare i bot"
 msgid "Could not reset password"
 msgstr "Impossibile reimpostare la password"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "Impossibile riavviare il computer"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Could not restore bot"
@@ -6176,6 +6204,10 @@ msgstr "Impossibile salvare le impostazioni del computer"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "Impossibile salvare il gruppo"
+
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Could not save meeting settings"
+msgstr "Impossibile salvare le impostazioni delle riunioni"
 
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
@@ -6469,6 +6501,7 @@ msgstr "Impossibile inviare la risposta"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/messages/ToolQuestionCard.tsx
+#: apps/web/src/lib/calls/call-session.ts
 msgid "Could not submit this answer"
 msgstr "Impossibile inviare questa risposta"
 
@@ -6679,6 +6712,10 @@ msgstr "Impossibile eliminare l’etichetta"
 msgid "Couldn't finish setup. Try again."
 msgstr "Impossibile completare la configurazione. Riprova."
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Couldn’t forget Live approval."
+msgstr "Impossibile revocare l'approvazione di Live."
+
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Couldn't install this app. Try again."
 msgstr "Impossibile installare questa app. Riprova."
@@ -6737,6 +6774,10 @@ msgstr "Impossibile caricare il tuo portafoglio"
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Couldn't open {app}. Send the code manually."
 msgstr "Impossibile aprire {app}. Invia il codice manualmente."
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Couldn’t open System Settings."
+msgstr "Impossibile aprire Impostazioni di Sistema."
 
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
@@ -8109,6 +8150,15 @@ msgstr "Attiva"
 msgid "Enable {0}"
 msgstr "Attiva {0}"
 
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Enable computer access in Live control settings."
+msgstr "Attiva l'accesso al computer nelle impostazioni di controllo Live."
+
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Enable speech before the bot joins. Internal meetings invite only members of your organization. Pasted links count as external."
+msgstr "Attiva la parola prima che il bot partecipi. Le riunioni interne invitano solo i membri della tua organizzazione. I link incollati sono considerati esterni."
+
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enabled"
 msgstr "Attivato"
@@ -8514,6 +8564,11 @@ msgstr "Esterno"
 msgid "External conversation"
 msgstr "Conversazione esterna"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "External meetings"
+msgstr "Riunioni esterne"
+
 #: packages/i18n/src/thinking-level.ts
 msgid "Extra high"
 msgstr "Molto alto"
@@ -8709,10 +8764,6 @@ msgstr "Completato."
 msgid "Finishing MCP connection…"
 msgstr "Completamento connessione MCP…"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "First ask your bot to read the app in a private chat. Then pick one control and choose Live."
-msgstr "Prima chiedi al tuo bot di leggere l'app in una chat privata. Poi scegli un controllo e seleziona Live."
-
 #: packages/i18n/src/app-icon.ts
 msgid "Flower"
 msgstr "Fiore"
@@ -8741,6 +8792,26 @@ msgstr "Segue il bot"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "Segue il modello principale"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "Forza riavvio"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "Forza il riavvio del computer"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "Forzare il riavvio del computer?"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Forget"
+msgstr "Revoca"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Forget to stop Live and ask again next time."
+msgstr "Revoca per fermare Live e chiedere di nuovo la prossima volta."
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9618,6 +9689,11 @@ msgstr "Dominio integrazione"
 msgid "Integrations"
 msgstr "Integrazioni"
 
+#: apps/mobile/components/bots/meeting-speech-settings.tsx
+#: apps/web/src/pages/shell/bots/meeting-speech-settings.tsx
+msgid "Internal meetings"
+msgstr "Riunioni interne"
+
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
 msgid "Interval"
@@ -9857,7 +9933,7 @@ msgid "Key options"
 msgstr "Opzioni chiave"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Keyboard shortcut"
 msgstr "Scorciatoia da tastiera"
 
@@ -10098,6 +10174,7 @@ msgid "Listed in Bot templates."
 msgstr "Pubblicato in Modelli di bot."
 
 #: apps/web/src/components/call/CallCard.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Listening"
 msgstr "In ascolto"
 
@@ -10110,7 +10187,11 @@ msgid "Live"
 msgstr "Live"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-#: apps/web/src/pages/settings/settings-search.ts
+msgid "Live approval on this device"
+msgstr "Approvazione di Live su questo dispositivo"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Live control"
 msgstr "Controllo in tempo reale"
 
@@ -10730,7 +10811,7 @@ msgstr "Menziona funzionalità di OpenClaw"
 msgid "Mentions: {mentions}"
 msgstr "Menzioni: {mentions}"
 
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Menu bar"
 msgstr "Barra dei menu"
 
@@ -10831,6 +10912,10 @@ msgstr "Messaggi, file, istruzioni dei bot, memorie e contenuti delle app colleg
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Messaging"
 msgstr "Messaggistica"
+
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Mic off"
+msgstr "Microfono spento"
 
 #: apps/web/src/lib/calls/call-session.ts
 #: apps/web/src/lib/calls/dictation.ts
@@ -12102,6 +12187,8 @@ msgid "OAuth connection failed"
 msgstr "Connessione OAuth non riuscita"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: packages/i18n/src/routine-approval.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "Disattivato"
@@ -12123,6 +12210,10 @@ msgstr "Commenti meno recenti"
 #: apps/mobile/app/(settings)/organization/activity.tsx
 msgid "Older events"
 msgstr "Eventi meno recenti"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "On"
+msgstr "Attivato"
 
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
@@ -12158,6 +12249,10 @@ msgstr "Sul computer, apri Impostazioni → Computer e telefoni. Attiva Accesso 
 #: apps/mobile/lib/pages/page-widget.tsx
 msgid "On your Home Screen, touch and hold, then choose Edit → Add Widget → Rakazo → Page. Edit the widget to select this page."
 msgstr "Nella schermata Home, tieni premuto, poi scegli Modifica → Aggiungi widget → Rakazo → Pagina. Modifica il widget per selezionare questa pagina."
+
+#: apps/web/src/lib/calls/live-voice-client.ts
+msgid "On-device transcription is unavailable. Check your Mac’s speech language or turn off local transcription in Live control."
+msgstr "La trascrizione sul dispositivo non è disponibile. Controlla la lingua di dettatura del Mac oppure disattiva la trascrizione locale nel controllo Live."
 
 #: packages/i18n/src/cron.ts
 msgid "One-time"
@@ -12289,6 +12384,10 @@ msgstr "Apri una issue su GitHub"
 msgid "Open a GitHub issue or email {SUPPORT_EMAIL}."
 msgstr "Apri una issue su GitHub o scrivi a {SUPPORT_EMAIL}."
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Open Accessibility"
+msgstr "Apri Accessibilità"
+
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
 msgid "Open admin"
 msgstr "Apri amministrazione"
@@ -12375,6 +12474,10 @@ msgstr "Apri foto {0} di {1}"
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "Apri Rakazo"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Open Screen Recording"
+msgstr "Apri Registrazione schermo"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Open settings"
@@ -13107,12 +13210,16 @@ msgid "Plugins"
 msgstr "Plugin"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Point and Ask"
 msgstr "Indica e chiedi"
 
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Point and Ask needs a private chat. For voice control, choose Live control from the Rakazo menu."
+msgstr "Point and Ask richiede una chat privata. Per il controllo vocale, scegli Controllo Live dal menu di Rakazo."
+
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Point Ask"
 msgstr "Indica e chiedi"
 
@@ -13510,6 +13617,10 @@ msgstr "Letture"
 #: apps/web/src/pages/shell/bots/import-status.ts
 msgid "Ready"
 msgstr "Pronto"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Realtime voice"
+msgstr "Voce in tempo reale"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
@@ -14331,6 +14442,14 @@ msgstr "Riavvia server"
 msgid "Restart to update"
 msgstr "Riavvia per aggiornare"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "Il riavvio interrompe il lavoro e fa perdere le modifiche non salvate. Se il computer non è più disponibile, è possibile ripristinare solo l'ultimo spazio di lavoro salvato."
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "Riavvio in corso…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14363,7 +14482,7 @@ msgstr "Ripristina gruppi ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "Ripristina ultimo salvataggio"
@@ -14632,6 +14751,7 @@ msgstr "Esegui nella chat"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
 msgid "Run now"
 msgstr "Esegui ora"
 
@@ -15015,16 +15135,14 @@ msgid "Scopes (optional)"
 msgstr "Ambiti (facoltativo)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "Schermo non connesso"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Screen Recording"
 msgstr "Registrazione schermo"
-
-#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
-msgid "Screen selections need a private chat. Click a bot’s name in Rakazo, then choose Settings → Conversations → Private per member."
-msgstr "Le selezioni dello schermo richiedono una chat privata. Fai clic sul nome di un bot in Rakazo, poi scegli Impostazioni → Conversazioni → Privato per membro."
 
 #: apps/mobile/app/search.tsx
 #: apps/mobile/components/inbox/inbox-header.tsx
@@ -15307,6 +15425,10 @@ msgstr "Invia per revisione"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "Invia registrazione"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "Send replies to linked messaging app"
+msgstr "Invia le risposte all'app di messaggistica collegata"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
@@ -15700,6 +15822,10 @@ msgstr "Condivide nome, descrizione, istruzioni, routine e skill. Chat, memoria,
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Short texts"
 msgstr "Messaggi brevi"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Shortcut action"
+msgstr "Azione della scorciatoia"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Shortcut keys"
@@ -16267,6 +16393,7 @@ msgid "Speak message"
 msgstr "Leggi messaggio"
 
 #: apps/web/src/components/call/CallCard.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Speaking"
 msgstr "Lettura in corso"
 
@@ -16286,6 +16413,10 @@ msgstr "Mittente specifico"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 msgid "Speech model"
 msgstr "Modello vocale"
+
+#: apps/web/src/lib/calls/live-voice-client.ts
+msgid "Speech recognition fell behind. Restart Live to use the microphone again."
+msgstr "Il riconoscimento vocale è andato in ritardo. Riavvia Live per usare di nuovo il microfono."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -16398,6 +16529,10 @@ msgstr "Avviato con {count}m di ritardo"
 #: packages/i18n/src/run-status.ts
 msgid "Starting"
 msgstr "Avvio in corso"
+
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Starting microphone…"
+msgstr "Avvio del microfono…"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -16652,6 +16787,11 @@ msgstr "Cambia modello"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
 msgstr "Cambia server, accesso effettuato come {0}"
+
+#. placeholder {0}: approvalText(approval.control)
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Switch to {0}?"
+msgstr "Passare a {0}?"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Switch to {account}"
@@ -17131,6 +17271,7 @@ msgstr "Ragionamento: {thinkingLabel} ({name})"
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Thinking…"
 msgstr "Sta pensando…"
@@ -17299,6 +17440,10 @@ msgstr "Questo file non è un testo UTF-8 valido."
 #: packages/i18n/src/vault.ts
 msgid "This file is too large to import."
 msgstr "Questo file è troppo grande per essere importato."
+
+#: apps/mobile/app/artifact.tsx
+msgid "This file is too large to preview. Share it to open it in another app."
+msgstr "Questo file è troppo grande per essere visualizzato in anteprima. Condividilo per aprirlo in un'altra app."
 
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
@@ -17631,10 +17776,6 @@ msgstr "A {0}"
 msgid "To add"
 msgstr "Da aggiungere"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "To control an app by voice, let bots use this computer."
-msgstr "Per controllare un'app con la voce, consenti ai bot di usare questo computer."
-
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "To do"
@@ -17745,6 +17886,10 @@ msgstr "Totale"
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "Tieni traccia di contatti, trattative, progetti ed elenchi personalizzati che i tuoi bot mantengono aggiornati"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Transcribe Live commands on this Mac"
+msgstr "Trascrivi i comandi di Live su questo Mac"
+
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 #: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
@@ -17807,7 +17952,7 @@ msgstr "Le trascrizioni sono condivise con questo Spazio."
 msgid "Transport"
 msgstr "Trasporto"
 
-#: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Tray"
 msgstr "Area di notifica"
 
@@ -18048,6 +18193,7 @@ msgstr "Rimuovi messaggio fissato"
 msgid "Unpriced calls: {unpriced}"
 msgstr "Chiamate senza prezzo: {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "non letti"
@@ -18663,10 +18809,6 @@ msgstr "Provider vocale"
 msgid "Voice request timed out."
 msgstr "Richiesta vocale scaduta."
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Voice settings"
-msgstr "Impostazioni voce"
-
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Voice settings changed. Try again."
 msgstr "Le impostazioni voce sono cambiate. Riprova."
@@ -18891,6 +19033,10 @@ msgstr "Quando arriva un'email"
 msgid "When bots check with you before acting."
 msgstr "Quando i bot chiedono conferma prima di agire."
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "When enabled, audio stays on this Mac. Your voice provider receives text and screen context."
+msgstr "Se attivo, l'audio resta su questo Mac. Il tuo provider vocale riceve testo e contesto dello schermo."
+
 #: apps/mobile/app/bot-settings.tsx
 msgid "When it finishes or needs input"
 msgstr "Quando finisce o richiede un input"
@@ -19085,6 +19231,7 @@ msgid "Yes"
 msgstr "Sì"
 
 #: apps/mobile/components/thread/time-separator.tsx
+#: apps/mobile/lib/inbox/inbox.ts
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx

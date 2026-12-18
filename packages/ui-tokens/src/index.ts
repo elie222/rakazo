@@ -409,6 +409,20 @@ export const pageKitPalette = {
   },
 } as const;
 
+/** Default chart marks for Pages, chat and exported plots. */
+export const chartStyle = {
+  series: [
+    pageKitPalette.light.c1,
+    pageKitPalette.light.c2,
+    pageKitPalette.light.c3,
+    pageKitPalette.light.c4,
+    pageKitPalette.light.c5,
+  ],
+  lineWidth: 2,
+  columnRadius: 6,
+  tickSize: 12,
+} as const;
+
 /** The ink of a drawn bot's eyes, the same on every body colour and in both themes. */
 export const botEyeColor = "#101014";
 

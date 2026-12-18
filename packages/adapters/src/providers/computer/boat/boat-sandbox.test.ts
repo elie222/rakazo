@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type * as TimersPromises from "node:timers/promises";
-import type { FileUrlResponse, SandboxStateEnum } from "@boatdev/sdk";
+import type { FileUrlResponse, SandboxStateEnum, StopOperation } from "@boatdev/sdk";
 import { FetchError, ResponseError } from "@boatdev/sdk";
 import type { ComputerRef, PortableFile, StreamedPortableFile } from "@rakazo/adapter-kit";
 import {
@@ -1735,7 +1735,7 @@ describe("BoatSandboxProvider", () => {
         response.sandbox.lastSnapshotAttemptAt = attemptedAt;
         response.sandbox.stop = {
           id: "stop-1",
-          status: "pending",
+          status: response.sandbox.state === "ready" ? "superseded" : "pending",
           requestedAt: firstAttempt,
           lastAttemptAt: attemptedAt,
           endedAt: null,
@@ -1912,6 +1912,40 @@ describe("BoatSandboxProvider", () => {
       }
     });
   });
+
+  it.each(["pending", "failing"] as const)(
+    "waits for a %s stop before reusing a ready sandbox",
+    async (status) => {
+      const api = new FakeBoatApi();
+      const read = vi.spyOn(api, "get");
+      const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+      const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+      const ready = await api.get({ sandboxId: computer.id });
+      const stop: StopOperation = {
+        id: "stop-1",
+        status,
+        requestedAt: new Date(),
+        lastAttemptAt: new Date(),
+        endedAt: null,
+        error: null,
+      };
+      const stopping = { ...ready, sandbox: { ...ready.sandbox, stop } };
+      read.mockResolvedValueOnce(stopping);
+      await expect(provider.isRunning(computer, context)).rejects.toBeInstanceOf(
+        SandboxUnavailableError,
+      );
+
+      // The stop completes while reconnect waits. Reusing the answering guest would skip resume.
+      read.mockResolvedValueOnce(stopping);
+      api.setState(computer.id, "archived");
+      await expect(reconnect(provider, computer)).resolves.toMatchObject({
+        providerRef: computer.providerRef,
+        fresh: false,
+        started: true,
+      });
+      expect(api.state(computer.id)).toBe("ready");
+    },
+  );
 
   describe("a sandbox Boat already stopped", () => {
     it("is reported running only while it can run, without being started", async () => {
@@ -4103,5 +4137,53 @@ describe("Boat computer snapshot", () => {
 
     expect(api.state(computer.providerRef)).toBeUndefined();
     await expect(provider.deleteMachine(machine, signal)).resolves.toBeUndefined();
+  });
+});
+
+describe("Boat unreferenced machines", () => {
+  it("records a new sandbox for its computer until the computer stores it", async () => {
+    const api = new FakeBoatApi();
+    const records = new MachineRecords();
+    const provider = new BoatSandboxProvider(
+      { apiKey: "test-key", unreferencedMachines: records },
+      api,
+    );
+
+    const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+
+    const [recorded] = records.dueIn();
+    expect(recorded).toMatchObject({
+      provider: "boat",
+      machineId: computer.providerRef,
+      homeKey: "bot-a",
+    });
+    // Not due while the start that made it may still be storing it.
+    expect(recorded?.dueInMs).toBeGreaterThan(15 * 60_000);
+  });
+
+  it("does not record a sandbox it reconnects to", async () => {
+    const api = new FakeBoatApi();
+    const computer = await new BoatSandboxProvider({ apiKey: "test-key" }, api).provision(
+      { botId: "bot-a", homePath: "/unused" },
+      context,
+    );
+    const records = new MachineRecords();
+    const provider = new BoatSandboxProvider(
+      { apiKey: "test-key", unreferencedMachines: records },
+      api,
+    );
+
+    const reused = await provider.provision(
+      {
+        botId: "bot-a",
+        homePath: "/unused",
+        providerRef: computer.providerRef,
+        providerKind: "boat",
+      },
+      context,
+    );
+
+    expect(reused).toMatchObject({ providerRef: computer.providerRef, fresh: false });
+    expect(records.due.size).toBe(0);
   });
 });

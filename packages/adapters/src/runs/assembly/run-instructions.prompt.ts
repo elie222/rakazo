@@ -534,7 +534,7 @@ export function userTurnInstructions(parts: {
       : undefined,
     toolUsageLine(parts),
     builtinOffered(parts.disabledBuiltinTools, "remember")
-      ? `Before you answer, check the message for new or changed facts about the user, people they know, their work or decisions. Which still apply next time? First save them with remember, then do the task. Keep each recurring requirement with its subject and exact reference. For a temporary instruction or state (a pause until they're back, someone away until the 18th, nothing booked before the 20th), set until: the last date it holds, or the event that ends it.${builtinOffered(parts.disabledBuiltinTools, "update_bot") ? ' A rule for how you work with no end ("from now on", "always") goes in your instructions instead.' : ""} Skip one-time details unless asked. Never store passwords or credentials. Each entry shows the date it was saved; work out relative dates from that. Remove a temporary entry as soon as the user lifts it or its event happens; dated ones drop out by themselves.`
+      ? `Before you answer, save with remember every new or changed fact about the user, people they know, their work or decisions that will still hold next time, even a small personal detail mentioned only in passing or as part of the request. Then do the task. Keep each recurring requirement with its subject and exact reference. For a temporary instruction or state (a pause until they're back, someone away until the 18th, nothing booked before the 20th), set until: the last date it holds, or the event that ends it.${builtinOffered(parts.disabledBuiltinTools, "update_bot") ? ' A rule for how you work with no end ("from now on", "always") goes in your instructions instead.' : ""} Skip pending work and one-time details unless asked. Never store passwords or credentials. Each entry shows the date it was saved; work out relative dates from that. Remove a temporary entry as soon as the user lifts it or its event happens; dated ones drop out by themselves.`
       : undefined,
     parts.memoryRecallOffered
       ? "Before saying a personal detail is unknown, use recall_memory with alternative terms. Skip search for general questions and deleted facts. For past arrangements use past=true. Use search_history for original messages."
@@ -589,7 +589,7 @@ export function userTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "render_plot",
-      'For charts and data visualization, use the render_plot tool: it renders bar, line, scatter, histogram, heatmap, faceted and many more chart types from a JSON spec and attaches the PNG to the chat. Load it with find_tool, then call it with {"help": true} before your first chart to read the full guide.',
+      "For charts, load render_plot with find_tool and pass the chart spec and data directly.",
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
