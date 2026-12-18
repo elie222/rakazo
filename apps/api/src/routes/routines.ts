@@ -3,10 +3,8 @@ import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import {
   botsWithEventRoutines,
   captureRoutineCreated,
-  checkRoutineConnectors,
   eventFiltersAfterUpdate,
   firstWatchCheck,
-  formatMissingConnectorsMessage,
   hasRoutineEvents,
   isMcpEventRetryable,
   listAgentSkillRecords,
@@ -114,22 +112,7 @@ async function readMcpEvents<T>(read: () => Promise<T>): Promise<T> {
 }
 
 export function routinesRoutes(ctx: RouterContext) {
-  const { deps, repos, announceRoutine, codexCatalog, agentSkills, mcpOAuth, authed } = ctx;
-
-  async function assertRoutineConnectorsReady(
-    actor: Actor,
-    botId: string,
-    draft: { messageProvider?: string | null; watch?: RoutineWatch | null },
-    signal?: AbortSignal,
-  ) {
-    const check = await checkRoutineConnectors(deps, mcpOAuth, actor, botId, draft, signal);
-    if (!check.ready) {
-      throw new ClientError(
-        "BAD_REQUEST",
-        formatMissingConnectorsMessage(check.connectors.filter((c) => c.status !== "connected")),
-      );
-    }
-  }
+  const { deps, repos, announceRoutine, codexCatalog, agentSkills, authed } = ctx;
 
   async function validateWatch(
     watch: RoutineWatch,
@@ -377,9 +360,6 @@ export function routinesRoutes(ctx: RouterContext) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
-        if (input.active) {
-          await assertRoutineConnectorsReady(context.actor, bot.id, input, context.signal);
-        }
         const data = routineRowData(
           context.actor,
           input,
@@ -500,18 +480,6 @@ export function routinesRoutes(ctx: RouterContext) {
             : input.thinkingLevel;
         if (modelChanged) {
           await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
-        }
-        const connectorFieldsChanged =
-          (input.active === true && !existing.active) ||
-          input.messageProvider !== undefined ||
-          input.watch !== undefined;
-        if (existing.userId === context.actor.userId && active && connectorFieldsChanged) {
-          await assertRoutineConnectorsReady(
-            context.actor,
-            bot.id,
-            { messageProvider, watch },
-            context.signal,
-          );
         }
         // A stored watch that no longer reads is still the routine's trigger until it is replaced.
         const keepsUnreadableWatch = input.watch === undefined && existing.watch != null && !watch;

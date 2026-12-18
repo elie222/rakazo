@@ -167,40 +167,6 @@ export async function openBotPanel(page: Page) {
   }).toPass({ timeout: 20_000 });
 }
 
-export async function openRoutineEditor(
-  page: Page,
-  botId: string,
-  overrides: Partial<{
-    name: string;
-    prompt: string;
-    crons: string[];
-    active: boolean;
-    removeScheduleLabel: string;
-  }> = {},
-) {
-  const name = overrides.name ?? "Draft routine";
-  const created = await rpc<{ id: string }>(page, "routines/create", {
-    botId,
-    name,
-    prompt: overrides.prompt ?? "Check status",
-    crons: overrides.crons ?? ["0 0 1 1 *"],
-    active: overrides.active ?? true,
-  });
-  await openBotPanel(page);
-  const row = page.getByRole("button", { name });
-  await expect(row).toBeVisible({ timeout: 10_000 });
-  await row.click();
-  if (!overrides.crons) {
-    const remove = page.getByTestId("side-panel").getByRole("button", {
-      name: overrides.removeScheduleLabel ?? "Remove schedule",
-      exact: true,
-    });
-    await remove.click();
-    await expect(remove).toHaveCount(0);
-  }
-  return created;
-}
-
 /** Opens the bot panel and unfolds its Settings (model, switches, instructions, memory). */
 export async function openBotSettings(page: Page) {
   await openBotPanel(page);

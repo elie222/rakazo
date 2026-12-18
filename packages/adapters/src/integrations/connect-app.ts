@@ -56,7 +56,6 @@ export async function mcpPresetCatalogItems(
   prisma: PresetDb,
   scope: { spaceId: string; userId: string },
   presets: readonly McpSourcePreset[],
-  serverUsable?: (server: { id: string; allBots: boolean }) => boolean,
 ): Promise<ConnectorCatalogItem[]> {
   if (presets.length === 0) return [];
   const [installsAllowed, serversAllowed, policy] = await Promise.all([
@@ -71,7 +70,7 @@ export async function mcpPresetCatalogItems(
     }),
     prisma.mcpServer.findMany({
       where: { ...serversAllowed, endpoint: { not: null } },
-      select: { id: true, allBots: true, endpoint: true, secretId: true, name: true, slug: true },
+      select: { endpoint: true, secretId: true, name: true, slug: true },
     }),
   ]);
   const saved = [
@@ -82,15 +81,13 @@ export async function mcpPresetCatalogItems(
       nameKey: null as string | null,
       slugKey: null as string | null,
     })),
-    ...servers
-      .filter((row) => !serverUsable || serverUsable(row))
-      .map((row) => ({
-        url: normalizeMcpEndpoint(row.endpoint),
-        secretId: row.secretId,
-        presetId: null as string | null,
-        nameKey: row.name ? presetKey(row.name) : null,
-        slugKey: row.slug ? presetKey(row.slug) : null,
-      })),
+    ...servers.map((row) => ({
+      url: normalizeMcpEndpoint(row.endpoint),
+      secretId: row.secretId,
+      presetId: null as string | null,
+      nameKey: row.name ? presetKey(row.name) : null,
+      slugKey: row.slug ? presetKey(row.slug) : null,
+    })),
   ];
   const eligibleRows = (noAuth: boolean) =>
     noAuth ? saved : saved.filter((row) => Boolean(row.secretId));

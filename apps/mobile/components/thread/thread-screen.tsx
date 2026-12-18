@@ -84,7 +84,6 @@ import { useThreadSnapshot } from "../../lib/thread/thread-history";
 import { useThreadMentionCatalog } from "../../lib/thread/thread-mention-catalog";
 import { botDisplayName } from "../../lib/thread/thread-message-text";
 import { useThreadPaging } from "../../lib/thread/thread-paging";
-import { threadPrefillTarget } from "../../lib/thread/thread-prefill";
 import { useThreadRead } from "../../lib/thread/thread-read";
 import { useThreadSelection } from "../../lib/thread/thread-selection";
 import { threadGroupMembers } from "../../lib/thread/thread-snapshot";
@@ -160,7 +159,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     messageId,
     threadId,
     readOnly: readOnlyParam,
-    prefill,
   } = useLocalSearchParams<{
     botId?: string;
     groupId?: string;
@@ -168,7 +166,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     messageId?: string;
     threadId?: string;
     readOnly?: string;
-    prefill?: string;
   }>();
   const readOnly = readOnlyParam === "1";
   const requestedThreadId = typeof threadId === "string" && threadId ? threadId : undefined;
@@ -485,24 +482,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { replyTarget, replyToMessage, replyQuotes, quoteTarget, setQuoteTarget } = composer;
   // A reply tapped on one of this chat's pages, full screen, lands in the composer unsent.
   useFocusEffect(composer.receivePageReply);
-  const prefillThreadId = threadPrefillTarget({
-    prefill,
-    readOnly,
-    botId,
-    snapshot: snap,
-    showingSaved,
-    loadFailed: Boolean(error),
-    shownThreadId,
-  });
-  const appliedPrefillRef = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!focused || !prefill || !prefillThreadId || appliedPrefillRef.current === prefill) return;
-    const handle = composer.composerRef.current;
-    if (!handle) return;
-    handle.insert(prefill);
-    appliedPrefillRef.current = prefill;
-    router.setParams({ prefill: undefined });
-  }, [focused, prefill, prefillThreadId, composer.composerRef, router]);
   useIncomingShareImport({
     attachments,
     composerRef: composer.composerRef,

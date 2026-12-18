@@ -1,8 +1,10 @@
+import { useLingui } from "@lingui/react/macro";
 import type { Bot, Routine, ThreadSnapshot } from "@rakazo/contracts";
-import { isActive } from "@rakazo/core";
+import { composerDraftKey, isActive } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ComponentProps, RefObject } from "react";
 import { useRef } from "react";
+import { offerComposerText } from "../../lib/composer/composer-draft";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc } from "../../lib/query/rpc";
@@ -20,7 +22,7 @@ export function useRoutineList({
   inGroup,
   activeBotId,
   refreshThread,
-  createRoutine,
+  focusComposer,
   startRoutine,
   stopRun,
   setSendError,
@@ -32,11 +34,12 @@ export function useRoutineList({
   inGroup: boolean;
   activeBotId: RefObject<string | undefined>;
   refreshThread: (botId: string) => Promise<ThreadSnapshot>;
-  createRoutine?: () => void;
+  focusComposer: () => void;
   startRoutine: (routine?: Routine) => void;
   stopRun: () => Promise<unknown>;
   setSendError: (error: string | null) => void;
 }): Omit<ComponentProps<typeof RoutineList>, "preview"> {
+  const { t } = useLingui();
   // Until this visit's read lands, a bot shows the routines and skills it had last time.
   const cachedRoutines =
     inGroup || !active || thread.routinesBotId === active.id
@@ -59,7 +62,11 @@ export function useRoutineList({
       snapshot?.run && isActive(snapshot.run.status)
         ? (snapshot.run.routineId ?? undefined)
         : undefined,
-    onCreate: () => (createRoutine ? createRoutine() : startRoutine()),
+    onCreate: () => {
+      if (!active) return;
+      offerComposerText(composerDraftKey({ botId: active.id }), t`Set up a routine to `);
+      focusComposer();
+    },
     onEdit: startRoutine,
     onStop: () => void stopRun(),
     onToggle: (routine, on) => {

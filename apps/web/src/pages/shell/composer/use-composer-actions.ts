@@ -23,7 +23,6 @@ import {
   attachmentsForThread,
   canRetryRun,
   chatThreadKey,
-  composerDraftKey,
   foldPeerReplies,
   inferAttachmentMimeType,
   isImageInputConfirmation,
@@ -39,7 +38,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
 import {
   chatWasDeleted,
-  offerComposerText,
   setComposerUnsavedWork,
   syncDraftDeletions,
 } from "../../../lib/composer/composer-draft";
@@ -144,14 +142,6 @@ export function useComposerActions({
   const [sendingThreads, setSendingThreads] =
     useState<ReadonlyMap<string, readonly string[]>>(NO_SENDS);
   const [stoppingThreads, setStoppingThreads] = useState<ReadonlySet<string>>(NO_IDS);
-  const prefillRoutineSetup = useCallback(
-    (focus: () => void) => {
-      if (!activeId) return;
-      offerComposerText(composerDraftKey({ botId: activeId }), t`Set up a routine to `);
-      focus();
-    },
-    [activeId, t],
-  );
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
   const activeThreadKey = inGroup ? groupId : activeId;
   const sendingAttachmentIds = activeThreadKey ? sendingThreads.get(activeThreadKey) : undefined;
@@ -984,6 +974,5 @@ export function useComposerActions({
     dismissComposerError,
     retryRun: runRetryable && !retrySave.pending && !sending && !stopping ? retryRun : undefined,
     startFocusPrompt,
-    prefillRoutineSetup,
   };
 }

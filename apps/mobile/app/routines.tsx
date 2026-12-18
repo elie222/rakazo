@@ -10,9 +10,16 @@ import { EmptyState } from "../components/ui/empty-state";
 import { LoadFailure } from "../components/ui/load-failure";
 import { LoadingIndicator } from "../components/ui/loading-indicator";
 import { errorText } from "../lib/api/user-error";
+import {
+  composerDraftScope,
+  readComposerDraft,
+  writeComposerDraft,
+} from "../lib/composer/composer-draft";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useThemedStyles } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
+import { accountRpcQuery, rpcQuery } from "../lib/query/query";
+import { useScreenQuery } from "../lib/query/screen-query";
 import { deviceTimeZone } from "../lib/routines/routine";
 import {
   loadBotRoutines,
@@ -28,6 +35,10 @@ export default function Routines() {
   const styles = useThemedStyles(createStyles);
   const { botId = "", name } = useLocalSearchParams<{ botId?: string; name?: string }>();
   const { routines, error } = useBotRoutines(botId);
+  const userId = useScreenQuery(accountRpcQuery("me"), { onForeground: false }).data?.userId;
+  const bot = useScreenQuery(rpcQuery("bots/list"), { onForeground: false }).data?.find(
+    (item) => item.id === botId,
+  );
   const [deleting, setDeleting] = useState(false);
 
   async function remove(routine: Routine) {
@@ -53,11 +64,13 @@ export default function Routines() {
     );
   }
 
-  const create = () =>
-    router.push({
-      pathname: "/thread",
-      params: { botId, name: name ?? t`Bot`, prefill: t`Set up a routine to ` },
-    });
+  const create = () => {
+    if (!userId || !bot) return;
+    const scope = composerDraftScope(userId, botId, undefined, bot.threadId);
+    if (scope && !readComposerDraft(scope)?.text.trim())
+      writeComposerDraft(scope, t`Set up a routine to `, []);
+    router.push({ pathname: "/thread", params: { botId, name: name ?? t`Bot` } });
+  };
   const header = (
     <Stack.Screen
       options={

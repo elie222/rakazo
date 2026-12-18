@@ -9,7 +9,6 @@ import {
   completeOnboarding,
   openBotPanel,
   openEmailSignIn,
-  openRoutineEditor,
   realSandboxTimeout,
   rpc,
   signup,
@@ -102,15 +101,17 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   });
   await captureScreenshot(page, testInfo, "09a-computer-takeover-skipped");
 
-  await openRoutineEditor(page, activeBotId(page), {
-    name: "Monday briefing",
-    prompt: "write a file in your home called notes/result.txt that says routine-ok",
-  });
+  await openBotPanel(page);
+  await page.getByTestId("routine-create-button").click();
+  await page.getByLabel("Name").fill("Monday briefing");
+  await page
+    .getByLabel("Instruction")
+    .fill("write a file in your home called notes/result.txt that says routine-ok");
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "On a schedule" }).hover();
   await page.getByRole("menuitem", { name: "Every day", exact: true }).click();
   const savedRoutine = page.waitForResponse(
-    (response) => response.url().includes("/rpc/routines/update") && response.ok(),
+    (response) => response.url().includes("/rpc/routines/create") && response.ok(),
   );
   await page.getByRole("button", { name: "Save" }).click();
   await savedRoutine;

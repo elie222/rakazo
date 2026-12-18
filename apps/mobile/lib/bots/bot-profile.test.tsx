@@ -81,6 +81,16 @@ const routinesChanged = () =>
     ]);
   });
 
+const draft = vi.hoisted(() => ({ write: vi.fn() }));
+vi.mock("../composer/composer-draft", () => ({
+  composerDraftScope: (userId: string, botId: string, _group: undefined, threadId: string) => ({
+    userId,
+    botId,
+    threadId,
+  }),
+  readComposerDraft: () => ({ text: "", bindings: [] }),
+  writeComposerDraft: draft.write,
+}));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../api/api", () => ({
@@ -368,6 +378,8 @@ function profileRpc(
 ) {
   rpc.mockImplementation((procedure: string, input: never) => {
     if (procedure === "bots/get") return bot();
+    if (procedure === "bots/list") return [fixtureBot];
+    if (procedure === "me") return { userId: "user-1" };
     if (procedure === "routines/list") return routines();
     if (procedure === "bots/update") return update(input);
     if (procedure === "routines/update") return updateRoutine(input);
@@ -830,9 +842,14 @@ describe("routines screen", () => {
     expect(container.querySelector("progress")).toBeNull();
     expect(container.textContent).toBe("Ask this Bot in chat to set up a routine.New routine");
     rowFor("New routine")!.click();
+    expect(draft.write).toHaveBeenCalledWith(
+      { userId: "user-1", botId: "bot-fixture", threadId: "thread-fixture" },
+      "Set up a routine to ",
+      [],
+    );
     expect(push).toHaveBeenCalledWith({
       pathname: "/thread",
-      params: { botId: "bot-fixture", name: "Fixture", prefill: "Set up a routine to " },
+      params: { botId: "bot-fixture", name: "Fixture" },
     });
   });
 

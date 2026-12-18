@@ -516,7 +516,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     inGroup,
     activeBotId,
     refreshThread,
-    createRoutine: () => composer.prefillRoutineSetup(focusComposer),
+    focusComposer,
     startRoutine,
     stopRun,
     setSendError: composer.setSendError,
