@@ -6,9 +6,10 @@ import type { ThreadTarget } from "./thread-target.js";
 
 /** A chat reply hands the screen back to the bot whose run it steers, in a group as in a DM. */
 export function takeoverReleaser(deps: RouterDeps, actor: Actor, target: ThreadTarget) {
+  if (target.kind === "devTask") return async () => undefined;
   return async (runId: string) => {
     const botId =
-      target.kind === "bot" || target.kind === "devTask"
+      target.kind === "bot"
         ? target.botId
         : (
             await deps.prisma.run.findUnique({

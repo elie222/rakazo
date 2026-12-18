@@ -51,6 +51,7 @@ import {
   resolveAutoReviewChecker,
 } from "../../approvals/auto-review.js";
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
+import { DEV_WORKSPACE_ALL_TOOL_NAMES } from "../../dev-workspace/dev-workspace.tool-definition.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
@@ -156,7 +157,8 @@ export async function gateToolCall(
   let { connectorCall } = request;
   const { replayEffectToolName } = request;
   let { args, effectRequest } = request;
-  const viaConnector = !BUILTIN_AGENT_TOOL_NAMES.has(name);
+  const viaConnector =
+    !BUILTIN_AGENT_TOOL_NAMES.has(name) && !DEV_WORKSPACE_ALL_TOOL_NAMES.has(name);
   // Declared effect of the operation this call dispatches (installed API method and
   // flag). Install config is immutable per route resource, so it cannot drift before
   // execute; a catalog call uses the tool it was just resolved to.

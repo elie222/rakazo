@@ -102,7 +102,7 @@ export async function selectRunTools(
               (sourceMessage && mayBeChannelMessage(sourceMessage)),
           ),
       );
-  // Groups use their own roster. Owner-computer routines and dev tasks cannot read or message other bots.
+  // Groups use their own roster. Owner-computer routines cannot read or message other bots.
   const teammates =
     conversationThread.groupId || ownerComputerRoutine || isDevTaskRun
       ? []
@@ -226,7 +226,7 @@ export async function selectRunTools(
     clientNonce: run.clientNonce,
   });
   // Connector and MCP results are other services' text, which a routine with its owner's computer
-  // or an isolated development task never reads.
+  // never reads.
   const exposedConnectorTools =
     ownerComputerRoutine || isDevTaskRun
       ? []

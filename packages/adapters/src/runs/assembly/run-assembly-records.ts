@@ -346,24 +346,38 @@ export async function loadRunRecords(
   }
   // Team chat reaches people besides the owner, so their runs get a group channel's limits.
   const conversationThread = origin?.thread ?? thread;
-  const devTaskRecord = await deps.prisma.devTask.findUnique({
-    where: { threadId: conversationThread.id },
-    include: {
-      project: true,
-      plans: { orderBy: { version: "desc" }, take: 1 },
-    },
-  });
+  const devTaskRecord =
+    typeof deps.prisma.devTask?.findUnique === "function"
+      ? await deps.prisma.devTask.findUnique({
+          where: { threadId: conversationThread.id },
+          include: {
+            project: true,
+            plans: { orderBy: { version: "desc" }, take: 1 },
+          },
+        })
+      : null;
+  if (conversationThread.devTaskBotId && !devTaskRecord) {
+    throw new RunOriginUnauthorizedError();
+  }
   if (devTaskRecord) {
-    const devTaskBotAllowed = await canViewBot(
-      deps.prisma,
-      { spaceId: run.spaceId, userId: run.userId },
-      devTaskRecord.botId,
-    );
-    const devTaskSpacePolicy = await deps.prisma.spacePolicy.findUnique({
-      where: { spaceId: run.spaceId },
-      select: { allowDevWorkspaces: true },
-    });
+    const [devTaskMember, devTaskBotAllowed, devTaskSpacePolicy] = await Promise.all([
+      typeof deps.prisma.spaceMember?.findUnique === "function"
+        ? deps.prisma.spaceMember.findUnique({
+            where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
+            select: { userId: true },
+          })
+        : Promise.resolve({ userId: run.userId }),
+      canViewBot(deps.prisma, { spaceId: run.spaceId, userId: run.userId }, devTaskRecord.botId),
+      deps.prisma.spacePolicy.findUnique({
+        where: { spaceId: run.spaceId },
+        select: { allowDevWorkspaces: true },
+      }),
+    ]);
     if (
+      !devTaskMember ||
+      bot.archivedAt !== null ||
+      conversationThread.devTaskBotId !== devTaskRecord.botId ||
+      conversationThread.memberUserId !== run.userId ||
       devTaskRecord.spaceId !== run.spaceId ||
       devTaskRecord.ownerUserId !== run.userId ||
       devTaskRecord.botId !== run.botId ||
@@ -436,9 +450,9 @@ export async function loadRunRecords(
     ...runLoginRedactions,
     ...runCodeRedactions,
   );
-  const agentEnvironmentInstruction = formatAgentEnvironmentInstruction(
-    initialBotCommandEnvironment,
-  );
+  const agentEnvironmentInstruction = devTaskRecord
+    ? undefined
+    : formatAgentEnvironmentInstruction(initialBotCommandEnvironment);
   // For a Linux shell, which goes through the credential proxy when the vault gives this bot one.
   const shellProxyInstruction =
     credentialProxy &&
@@ -475,13 +489,14 @@ export async function loadRunRecords(
       : Promise.resolve(null),
     privateMemberOfRun(deps.prisma, run, thread),
   ]);
-  const memberComputer = privateMemberUserId
-    ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
-    : undefined;
+  const memberComputer =
+    privateMemberUserId && !devTaskRecord
+      ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
+      : undefined;
   return {
     privateMemberUserId,
     devTask: devTaskRecord,
-    // A private bot's shared computer is off for every chat; development tasks never mount the shared computer.
+    // A private bot's shared computer is off for every chat; a private chat's run gets its member's own.
     computerOff:
       Boolean(devTaskRecord) ||
       (!memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot))),
@@ -504,9 +519,11 @@ export async function loadRunRecords(
     main,
     settings,
     configuredMemory,
-    // A member's private skills reach only their own private chat.
+    // A member's private skills reach only their own private chat (and private-bot dev tasks).
     savedSkills: savedSkills.filter(
-      (skill) => !skill.memberUserId || skill.memberUserId === privateMemberUserId,
+      (skill) =>
+        !skill.memberUserId ||
+        (skill.memberUserId === privateMemberUserId && (!devTaskRecord || isPrivateBot(bot))),
     ),
     agentSkills,
     nonOwnerChatRun,
@@ -579,7 +596,7 @@ export async function connectRun(
   const memoryScope = configuredMemory
     ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
     : null;
-  // The outside memory connection has no per-reply-thread or per-dev-task boundary.
+  // The outside memory connection has no per-reply-thread boundary.
   const semanticMemory: SemanticMemoryProvider | null =
     privateMemberUserId || parts.records.isolatedHistory || parts.records.devTask
       ? null

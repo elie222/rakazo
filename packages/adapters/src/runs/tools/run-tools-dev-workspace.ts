@@ -1,6 +1,9 @@
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import * as z from "zod";
-import { DEV_TASK_HELPER_WRITE_DISABLED_REASON } from "../../dev-workspace/dev-workspace.prompt.js";
+import {
+  DEV_TASK_HELPER_WRITE_DISABLED_REASON,
+  DEV_TASK_PLAN_SAVED_NOTE,
+} from "../../dev-workspace/dev-workspace.prompt.js";
 import {
   WORKSPACE_DELETE_FILE_TOOL,
   WORKSPACE_LIST_FILES_TOOL,
@@ -261,7 +264,7 @@ export const devWorkspaceTools: ToolHandlers = {
         ok: true,
         planVersion: plan.version,
         status: plan.status,
-        note: "Plan saved as draft. Wait for the user to approve this plan revision before editing files.",
+        note: DEV_TASK_PLAN_SAVED_NOTE,
       });
     } catch (error) {
       return call.finish({ error: errorMessage(error) });
