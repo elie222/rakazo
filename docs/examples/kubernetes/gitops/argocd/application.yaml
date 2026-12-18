@@ -5,7 +5,7 @@ metadata:
   name: rakazo
   namespace: argocd
 spec:
-  project: default
+  project: rakazo
   source:
     repoURL: https://git.example.com/you/your-config.git
     targetRevision: main

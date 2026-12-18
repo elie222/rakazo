@@ -44,12 +44,15 @@ restart the Pods that read it: restart the API, worker and web Deployments yours
 
 ## Install
 
-**Argo CD.** Set `repoURL` in `gitops/argocd/application.yaml` and apply that file. The project must
-allow cluster-scoped resources and the `rakazo`, `rakazo-sandboxes` and `kube-system` namespaces: the
-example creates an admission policy, and a Service next to Traefik.
+**Argo CD.** Set `repoURL` in `gitops/argocd/project.yaml` and `gitops/argocd/application.yaml`, then
+apply both. The project lets the application create only the kinds and namespaces the example uses,
+including an admission policy and a Service next to Traefik in `kube-system`. Add your secret
+manifest's kind to it. Anyone who can push to the repository can change what the sync applies, so
+limit who can.
 
 **Flux.** Include `gitops/flux/kustomizations.yaml` in what your cluster syncs. It expects a
-`GitRepository` named `flux-system`, and the same access as above.
+`GitRepository` named `flux-system`. To limit what it may create, set `serviceAccountName` on the
+three Kustomizations to an account allowed only the kinds in `gitops/argocd/project.yaml`.
 
 When the first sync is healthy, sign in as the owner. Then delete the `../../base/bootstrap` line
 from `gitops/app/kustomization.yaml` and commit. Do this before any upgrade: a finished Job cannot
@@ -80,11 +83,11 @@ the database. Argo CD replaces a failed migration Job when it retries, so save i
 Do not push another release while a migration runs: Flux replaces a changed Job, which stops the
 running one.
 
-To go back, set the app digest and `CURRENT` to the older release, but leave `PREVIOUS` on the newer
-computer image until its worker has stopped. Do not simply revert the upgrade commit, which drops
-that image from the allowed list while the newer worker may still be running computers. Going back
-does not undo migrations, and running an older release's migration Job against a newer database has
-not been tested: restore the backup if it fails.
+To go back, copy the newer `CURRENT` computer image into `PREVIOUS`, then set the app digest and
+`CURRENT` to the older release. The newer worker can then still start computers until it has
+stopped. Do not simply revert the upgrade commit, which drops the newer image from the allowed list.
+Going back does not undo migrations, and running an older release's migration Job against a newer
+database has not been tested: restore the backup if it fails.
 
 A stopping worker finishes its running turns and jobs first, for up to 50 minutes, and the new
 worker starts only after that. The sync shows as progressing until then.
