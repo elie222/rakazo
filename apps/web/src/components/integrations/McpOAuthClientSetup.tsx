@@ -22,6 +22,7 @@ export function McpOAuthClientSetup({
   card,
   authorizationServer,
   onSaved,
+  onClientSaved,
   onCancel,
 }: {
   server: McpServer;
@@ -29,6 +30,7 @@ export function McpOAuthClientSetup({
   card?: RpcInput<"mcp/servers/connect">["card"];
   authorizationServer?: string | null;
   onSaved: () => Promise<unknown>;
+  onClientSaved?: () => Promise<unknown>;
   onCancel?: () => void;
 }) {
   const { t } = useLingui();
@@ -51,7 +53,11 @@ export function McpOAuthClientSetup({
       client,
     ) => {
       return saveClient(input, {
-        update: (edit) => client.mcp.servers.update(edit),
+        update: async (edit) => {
+          const saved = await client.mcp.servers.update(edit);
+          await onClientSaved?.();
+          return saved;
+        },
         signIn: (signal) =>
           connectMcpOauth(server.id, input.spaceId, card, {
             signal,

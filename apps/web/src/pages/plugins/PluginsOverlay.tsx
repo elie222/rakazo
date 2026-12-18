@@ -381,11 +381,9 @@ export function PluginsOverlay({
       if (savedForOauth) {
         await refresh().catch(() => undefined);
         if (action !== sourceAction.current) return;
-        setOauthError(
-          errorCode(err) === MCP_OAUTH_CLIENT_REQUIRED
-            ? t`This server needs an OAuth client ID. Add one in Manage MCP servers.`
-            : errorText(err, t`Could not complete OAuth`),
-        );
+        // The server's row says it needs a client and takes one.
+        if (errorCode(err) !== MCP_OAUTH_CLIENT_REQUIRED)
+          setOauthError(errorText(err, t`Could not complete OAuth`));
         return;
       }
       if (action === sourceAction.current)
