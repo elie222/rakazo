@@ -18198,6 +18198,7 @@ msgstr "Bericht losmaken"
 msgid "Unpriced calls: {unpriced}"
 msgstr "Aanroepen zonder prijs: {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "ongelezen"

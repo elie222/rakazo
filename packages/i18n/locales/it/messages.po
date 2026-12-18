@@ -18192,6 +18192,7 @@ msgstr "Rimuovi messaggio fissato"
 msgid "Unpriced calls: {unpriced}"
 msgstr "Chiamate senza prezzo: {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "non letti"
