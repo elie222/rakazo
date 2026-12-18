@@ -31,6 +31,7 @@ vi.mock("../../lib/pages/artifact-open", () => ({
   decodeArtifactBase64: (source: string) => new TextEncoder().encode(atob(source)),
   downloadArtifactBytes: vi.fn(),
 }));
+vi.mock("../../components/files/FileSharePopover", () => ({ FileSharePopover: () => null }));
 vi.mock("../../lib/locale/relative-time", () => ({ formatRelativeTime: () => "just now" }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,

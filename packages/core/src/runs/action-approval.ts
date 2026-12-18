@@ -107,6 +107,10 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   "user_computer_act",
   "feedback",
   "send_email",
+  // Hands anyone holding the link a file, so it asks like a sent email does.
+  "share_file_link",
+  // Ends a link anyone may already be using, so a run the owner is not watching cannot drop it quietly.
+  "stop_file_link",
   "create_space",
   "set_child_bot_model",
 ]);
@@ -340,6 +344,8 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "get_current_location",
   // Only confirms what the bot itself sent.
   "send_email",
+  "share_file_link",
+  "stop_file_link",
   "connect_app",
   // Only confirms the bot's own address.
   "claim_email_address",

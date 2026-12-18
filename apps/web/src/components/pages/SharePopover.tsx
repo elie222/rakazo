@@ -234,7 +234,7 @@ export function SharePopover({
 }
 
 /** The link, selected, for when the browser would not copy it: the user copies it by hand. */
-export function ManualCopy({ url }: { url: string }) {
+export function ManualCopy({ url, label }: { url: string; label?: string }) {
   const { t } = useLingui();
   const id = useId();
   return (
@@ -246,7 +246,7 @@ export function ManualCopy({ url }: { url: string }) {
         id={id}
         readOnly
         value={url}
-        aria-label={t`Page link`}
+        aria-label={label ?? t`Page link`}
         autoFocus
         onFocus={(event) => event.currentTarget.select()}
         className="text-body-sm"

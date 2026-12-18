@@ -17,6 +17,7 @@ import { FIND_TOOL, USE_TOOL } from "./bridge-tool-names.js";
 import { collectionToolDefinitions } from "./builtin-collections.tool-definition.js";
 import { computerTools } from "./builtin-computer.tool-definition.js";
 import { conversationTools } from "./builtin-conversation.tool-definition.js";
+import { spaceFileTools } from "./builtin-files.tool-definition.js";
 import { fleetTools } from "./builtin-fleet.tool-definition.js";
 import { memoryTools } from "./builtin-memory.tool-definition.js";
 import { serviceTools } from "./builtin-services.tool-definition.js";
@@ -57,6 +58,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   readUsageTool,
   ...macAppTools,
   ...fleetTools,
+  ...spaceFileTools,
 ];
 
 export { FIND_TOOL, USE_TOOL };

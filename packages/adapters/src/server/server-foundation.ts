@@ -268,6 +268,7 @@ export async function createMeetingServices(input: {
   prisma: PrismaClient;
   jobs: JobPublisher;
   events: ThreadEvents;
+  secrets?: SecretStore;
   /** `encryptionKey` seals the accounts of password sign-in calendars. */
   env: { webOrigin: string; encryptionKey: string };
 }) {
@@ -282,6 +283,7 @@ export async function createMeetingServices(input: {
     prisma,
     jobs,
     events,
+    secrets: input.secrets,
     provider,
     spaceIds: provider && configuredMeetingSpaces(provider),
     buildJoin: media?.buildJoin,

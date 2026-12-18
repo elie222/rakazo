@@ -40,6 +40,7 @@ import {
   attachFileWithScreenshot,
   shellDescription,
 } from "../../tools/builtin-computer.tool-definition.js";
+import { SPACE_FILE_TOOL_NAMES } from "../../tools/builtin-files.tool-definition.js";
 import { searchHistoryThisChat } from "../../tools/builtin-memory.tool-definition.js";
 import { scheduleCreateWithTeammates } from "../../tools/builtin-work.tool-definition.js";
 import { uniquifyInstalledToolName } from "../../tools/lazy-tool-catalog.js";
@@ -101,6 +102,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "web_fetch",
   "browser_snapshot",
   "list_secrets",
+  "list_space_files",
   "cloud_agent_status",
   "purchase_status",
 ]);
@@ -121,6 +123,9 @@ const OWN_PROMPT_ONLY_TOOLS: ReadonlySet<string> = new Set([
 
 /** The bot's own inbox, offered only in its owner's runs outside groups and channels. */
 const EMAIL_INBOX_TOOL_NAMES = new Set(["read_email", "delete_email"]);
+
+/** A public download link. Offered only when this process can build the URL. */
+const FILE_LINK_TOOL_NAMES: ReadonlySet<string> = new Set(["share_file_link", "stop_file_link"]);
 
 /** Offered only when the collections lab is enabled. */
 const COLLECTION_TOOL_NAMES = new Set(["collections", "save_collection"]);
@@ -311,6 +316,8 @@ export function selectBuiltinToolsForRun(options: {
   emailClaimable?: boolean;
   /** The inbox may be read and this server can send email. */
   emailSend?: boolean;
+  /** False when this process has no web origin, so a public download link cannot be made. */
+  fileLinks?: boolean;
 }) {
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
   const ownerStartedRun = isOwnerStartedRun(
@@ -408,6 +415,11 @@ export function selectBuiltinToolsForRun(options: {
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&
       ((emailMailbox && options.emailSend) || tool.name !== "send_email") &&
       (emailClaimOffered || tool.name !== "claim_email_address") &&
+      // Without a web origin the call cannot build a URL, so it must not ask for approval.
+      (options.fileLinks !== false || !FILE_LINK_TOOL_NAMES.has(tool.name)) &&
+      // Another person in a chat app could be reading, and this Space's files are not theirs.
+      (!options.messagingChannelRun ||
+        !(SPACE_FILE_TOOL_NAMES as readonly string[]).includes(tool.name)) &&
       (options.userComputer || tool.name !== "user_computer_shell") &&
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&
@@ -557,6 +569,7 @@ export const COMPUTER_TOOL_NAMES: ReadonlySet<string> = new Set([
   "attach_file",
   "render_plot",
   "request_takeover",
+  "open_space_file",
 ]);
 
 export function filterPageBrowserTools<T extends { name: string }>(

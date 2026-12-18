@@ -57,6 +57,7 @@ import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { FileSharePopover } from "../../components/files/FileSharePopover";
 import { IconTooltip } from "../../components/IconTooltip";
 import { VideoPreview } from "../../components/messages/ArtifactFileCard";
 import { PdfViewer } from "../../components/messages/PdfViewer";
@@ -213,7 +214,6 @@ export function ArtifactsPage() {
         pageParams: current?.pageParams ?? [],
       }));
     },
-    // Listings for other bots may hold it too.
     stale: [queries.artifacts.listSpace.key()],
     onSaved: (_removed, artifact) => {
       if (artifactId === artifact.id) navigate("/app/artifacts");
@@ -223,7 +223,6 @@ export function ArtifactsPage() {
 
   const serverFilterActive = activeBotId !== null || madeByBots;
   const filtersActive = serverFilterActive || clientFilterActive;
-  // Nothing to narrow down yet, so the page stays a clean empty state.
   const showFilters = serverFilterActive || (items !== null && (items.length > 0 || !!nextCursor));
 
   function clearFilters() {
@@ -999,6 +998,7 @@ function PreviewPane({
               text={copyFailedText}
               label={t`Copy ${state.artifact.name}`}
             />
+            <FileSharePopover artifactId={artifactId} name={state.artifact.name} />
             <Button
               variant="outline"
               size="sm"

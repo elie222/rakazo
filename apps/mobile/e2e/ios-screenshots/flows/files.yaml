@@ -70,3 +70,10 @@ name: Files
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 08-media-actions
+- tapOn: "Download link"
+- extendedWaitUntil:
+    visible: "Who can download"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 09-file-share

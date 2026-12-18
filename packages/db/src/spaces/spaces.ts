@@ -7,7 +7,6 @@ import {
   waitForWorkspaceSetup,
 } from "../account/bootstrap-user.js";
 import type { PageShareSecret } from "../artifacts/page-shares.js";
-import { deletePageShareSecrets } from "../artifacts/page-shares.js";
 import { GUEST_ROLE, isOwnerRole, ownedOrganizationId } from "../billing/billing.js";
 import { releasePendingSpacePayments } from "../billing/spending.js";
 import type { DeletedDevSandboxTemplate } from "../computers/dev-sandbox-templates.js";
@@ -18,6 +17,7 @@ import type { HeldLease } from "../database/leases.js";
 import { assertLeaseHeld } from "../database/leases.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { deleteScopeShareSecrets } from "../files/artifact-shares.js";
 import { pageImageStorageKeys } from "../pages/page-images.js";
 
 /** Per member, per organization: one person cannot fan out unbounded boundaries. */
@@ -610,7 +610,7 @@ export async function deleteClaimedSpaceForMember(
         // Content creation is blocked while claimed, so this only trips when teardown
         // was cut short; a retry finishes it.
         if (remainingBots > 0 || provisioned > 0) throw new SpaceDeletionInProgressError();
-        const pageShareSecrets = await deletePageShareSecrets(tx, { spaceId: input.spaceId });
+        const pageShareSecrets = await deleteScopeShareSecrets(tx, { spaceId: input.spaceId });
         const pageImageKeys = await pageImageStorageKeys(tx, { spaceId: input.spaceId });
         await rehomeMemberItems(tx, input.spaceId);
         await releasePendingSpacePayments(tx, input.spaceId);
@@ -947,9 +947,11 @@ export async function deleteClaimedSpace(
         // Teardown was cut short; deleting again finishes it.
         if (remainingBots > 0 || remainingComputers > 0) throw new SpaceDeletionInProgressError();
         await rehomeMemberItems(tx, spaceId);
-        // The page links' tokens go with the Space; the caller removes them from the store.
+        // The page and file links' tokens go with the Space; the caller removes them from the store.
         const pageShareSecrets = await tx.secret.findMany({
-          where: { pageShare: { is: { spaceId } } },
+          where: {
+            OR: [{ pageShare: { is: { spaceId } } }, { artifactShare: { is: { spaceId } } }],
+          },
           select: { id: true, ciphertext: true },
         });
         const pageImageKeys = await pageImageStorageKeys(tx, { spaceId });

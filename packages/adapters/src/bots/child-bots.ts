@@ -30,6 +30,7 @@ import {
   createRepos,
   createThreadMessageInTransaction,
   deletePageShareSecrets,
+  deleteScopeShareSecrets,
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
@@ -39,6 +40,7 @@ import {
   runAsSystem,
   runAsSystemInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  takeArtifactFiles,
   teamComputerUserId,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -504,18 +506,15 @@ export async function destroyBot(
               select: { id: true, historyCompactionGeneration: true },
             })
           : null;
-      // Members' private files are hidden from whoever removes the bot, but go with it too.
-      const botArtifacts = await runAsSystemInTransaction(tx, "bot removal files", async () => {
-        const where = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
-        const rows = await tx.artifact.findMany({ where, select: { storageKey: true } });
-        await tx.artifact.deleteMany({ where });
-        return rows;
-      });
-      // Like its files, the bot's own pages and their links go with it; group pages stay.
-      const botPages = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
-      const pageShareSecrets = await deletePageShareSecrets(tx, botPages);
-      const pageImageKeys = await pageImageStorageKeys(tx, botPages);
-      await tx.page.deleteMany({ where: botPages });
+      const botFiles = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
+      const { botArtifacts, fileShareSecrets } = await runAsSystemInTransaction(
+        tx,
+        "bot removal files",
+        () => takeArtifactFiles(tx, botFiles),
+      );
+      const pageShareSecrets = fileShareSecrets.concat(await deletePageShareSecrets(tx, botFiles));
+      const pageImageKeys = await pageImageStorageKeys(tx, botFiles);
+      await tx.page.deleteMany({ where: botFiles });
       const groupCleanup = await detachBotFromGroups(tx, bot.id);
       // Membership can have ended earlier; recorded runs still name every surviving group
       // whose learned sessions belong to this bot, until the bot's cascade removes those runs.
@@ -794,7 +793,7 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
       })
     : [];
   const pageShareSecrets = dissolvedGroupIds.length
-    ? await deletePageShareSecrets(tx, { groupId: { in: dissolvedGroupIds } })
+    ? await deleteScopeShareSecrets(tx, { groupId: { in: dissolvedGroupIds } })
     : [];
   const pageImageKeys = dissolvedGroupIds.length
     ? await pageImageStorageKeys(tx, { groupId: { in: dissolvedGroupIds } })
