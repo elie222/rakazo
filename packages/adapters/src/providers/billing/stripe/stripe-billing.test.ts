@@ -219,6 +219,25 @@ describe("Stripe billing HTTP boundary", () => {
     expect(wire.subscriptions.map((s) => s.items.data[0]!.quantity)).toEqual([7, 1]);
   });
 
+  it("checks the seat writer again before retrying a transient failure", async () => {
+    const { wire, provider } = setup((wire) => async (input, init) => {
+      if (new URL(String(input)).pathname.startsWith("/v1/subscription_items/"))
+        wire.failures.push({ status: 503, message: "Try again" });
+      return wire.fetch(input, init);
+    });
+    const { customerId } = await provider.createCustomer(owner);
+    await seedHistory(wire, provider, customerId, ["active"]);
+    const lost = new Error("Lease lost");
+    const beforeWrite = vi
+      .fn<() => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(lost);
+    await expect(provider.updateSeats(customerId, 7, beforeWrite)).rejects.toBe(lost);
+    expect(wire.requests.filter((r) => r.path.startsWith("/v1/subscription_items/"))).toHaveLength(
+      1,
+    );
+  });
+
   const writes = {
     seats: (provider: StripeBillingProvider, customerId: string) =>
       provider.updateSeats(customerId, 7),
@@ -453,6 +472,19 @@ describe("Stripe billing HTTP boundary", () => {
       failures: [{ status: 429, message: "Too many requests" }],
       attempts: 2,
       sleeps: [500],
+      ok: true,
+    },
+    {
+      name: "caps a Retry-After HTTP date at the same limit as seconds",
+      failures: [
+        {
+          status: 429,
+          message: "slow",
+          headers: { "Retry-After": "Thu, 01 Jan 2099 00:00:00 GMT" },
+        },
+      ],
+      attempts: 2,
+      sleeps: [5000],
       ok: true,
     },
     {

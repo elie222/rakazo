@@ -32,6 +32,104 @@ type PresetRow = [id: string, name: string, url: string, site: string, descripti
 /** Services that sign the person in themselves, most widely used first. */
 const SIGN_IN_PRESETS: PresetRow[] = [
   [
+    "meta-ads",
+    "Meta Ads",
+    "https://mcp.facebook.com/ads",
+    "https://meta.com",
+    "Manage Meta ad campaigns, audiences, and performance",
+  ],
+  [
+    "whatsapp-business",
+    "WhatsApp Business",
+    "https://mcp.facebook.com/whatsapp_business_tools",
+    "https://business.whatsapp.com",
+    "Manage WhatsApp Business accounts, templates, and messages",
+  ],
+  [
+    "meta-developer-tools",
+    "Meta Developer Tools",
+    "https://mcp.facebook.com/devtools",
+    "https://developers.facebook.com",
+    "Manage Meta apps, webhooks, and developer docs",
+  ],
+  [
+    "google-search-console",
+    "Google Search Console",
+    "https://searchconsole.googleapis.com/mcp",
+    "https://search.google.com",
+    "Query search performance and site data",
+  ],
+  [
+    "google-analytics",
+    "Google Analytics",
+    "https://analyticsdata.googleapis.com/mcp/v1",
+    "https://analytics.google.com",
+    "Query GA4 reports and realtime analytics",
+  ],
+  [
+    "google-bigquery",
+    "BigQuery",
+    "https://bigquery.googleapis.com/mcp",
+    "https://cloud.google.com",
+    "Explore datasets and run SQL queries",
+  ],
+  [
+    "google-maps",
+    "Google Maps",
+    "https://mapstools.googleapis.com/mcp",
+    "https://maps.google.com",
+    "Search places, routes, and weather",
+  ],
+  [
+    "figma",
+    "Figma",
+    "https://mcp.figma.com/mcp",
+    "https://figma.com",
+    "Inspect designs, components, and variables",
+  ],
+  [
+    "vercel",
+    "Vercel",
+    "https://mcp.vercel.com",
+    "https://vercel.com",
+    "Manage projects, deployments, and logs",
+  ],
+  [
+    "gitlab",
+    "GitLab",
+    "https://gitlab.com/api/v4/mcp",
+    "https://gitlab.com",
+    "Manage repositories, issues, and merge requests",
+  ],
+  [
+    "intercom",
+    "Intercom",
+    "https://mcp.intercom.com/mcp",
+    "https://intercom.com",
+    "Search conversations, contacts, and help articles",
+  ],
+  [
+    "dropbox",
+    "Dropbox",
+    "https://mcp.dropbox.com/mcp",
+    "https://dropbox.com",
+    "Search and manage files and folders",
+  ],
+  [
+    "mailchimp",
+    "Mailchimp",
+    "https://mcp.mailchimp.com/mcp",
+    "https://mailchimp.com",
+    "Manage audiences, campaigns, and reports",
+  ],
+  [
+    "square",
+    "Square",
+    "https://mcp.squareup.com/mcp",
+    "https://squareup.com",
+    "Manage payments, catalog, and orders",
+  ],
+  [
     "atlassian",
     "Atlassian",
     "https://mcp.atlassian.com/v1/mcp",
@@ -296,6 +394,55 @@ const SIGN_IN_PRESETS: PresetRow[] = [
     "Query SERP, keyword, backlink, and SEO data",
   ],
   [
+    "semrush",
+    "Semrush",
+    "https://mcp.semrush.com/v1/mcp",
+    "https://semrush.com",
+    "Query SEO, keyword, and domain analytics",
+  ],
+  [
+    "ahrefs",
+    "Ahrefs",
+    "https://api.ahrefs.com/mcp/mcp",
+    "https://ahrefs.com",
+    "Query backlinks, keywords, and site audits",
+  ],
+  [
+    "gong",
+    "Gong",
+    "https://mcp.gong.io/mcp",
+    "https://gong.io",
+    "Search sales calls and transcripts",
+  ],
+  [
+    "resend",
+    "Resend",
+    "https://mcp.resend.com/mcp",
+    "https://resend.com",
+    "Send emails and manage domains and audiences",
+  ],
+  [
+    "launchdarkly",
+    "LaunchDarkly",
+    "https://mcp.launchdarkly.com/mcp",
+    "https://launchdarkly.com",
+    "Manage feature flags and experiments",
+  ],
+  [
+    "honeycomb",
+    "Honeycomb",
+    "https://mcp.honeycomb.io/mcp",
+    "https://honeycomb.io",
+    "Query traces, events, and SLOs",
+  ],
+  [
+    "digitalocean",
+    "DigitalOcean",
+    "https://mcp.digitalocean.com/mcp",
+    "https://digitalocean.com",
+    "Manage droplets, apps, and databases",
+  ],
+  [
     "inbox-zero",
     "Inbox Zero",
     "https://www.getinboxzero.com/mcp",
@@ -382,6 +529,8 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
   google("google-docs", "Google Docs", "docs", "Read and edit documents"),
   google("google-sheets", "Google Sheets", "sheets", "Read and edit spreadsheets"),
   google("google-slides", "Google Slides", "slides", "Read and edit presentations"),
+  google("google-tasks", "Google Tasks", "tasks", "Manage task lists and to-dos"),
+  google("google-chat", "Google Chat", "chat", "Read and send Google Chat messages"),
   {
     id: "slack",
     name: "Slack",
@@ -505,27 +654,34 @@ function normalizedPresetUrl(raw: string): string | null {
   }
 }
 
-const presetSiteByEndpoint = new Map<string, string>();
-const presetLogoByEndpoint = new Map<string, string>();
+const presetByEndpoint = new Map<string, SourcePreset>();
 for (const preset of MCP_SOURCE_PRESETS) {
   for (const candidate of [preset.url, preset.defaultUrl]) {
     const key = candidate ? normalizedPresetUrl(candidate) : null;
-    if (!key) continue;
-    if (preset.site && !presetSiteByEndpoint.has(key)) presetSiteByEndpoint.set(key, preset.site);
-    if (preset.logo && !presetLogoByEndpoint.has(key)) presetLogoByEndpoint.set(key, preset.logo);
+    if (key && !presetByEndpoint.has(key)) presetByEndpoint.set(key, preset);
   }
+}
+
+/** Built-in MCP preset whose URL matches `endpoint`. */
+export function mcpPresetForEndpoint(endpoint?: string | null): McpSourcePreset | undefined {
+  if (!endpoint) return undefined;
+  const key = normalizedPresetUrl(endpoint);
+  const preset = key ? presetByEndpoint.get(key) : undefined;
+  if (!preset) return undefined;
+  const { signInOrigins: _, replacedBy: __, ...publicPreset } = preset;
+  return publicPreset;
 }
 
 /** Homepage URL for a known MCP preset endpoint, so icons fall back to the brand's favicon. */
 export function mcpPresetSite(endpoint?: string | null): string | undefined {
   if (!endpoint) return undefined;
   const key = normalizedPresetUrl(endpoint);
-  return key ? presetSiteByEndpoint.get(key) : undefined;
+  return key ? presetByEndpoint.get(key)?.site : undefined;
 }
 
 /** Bundled artwork for a known MCP preset endpoint, when one ships with the app. */
 export function mcpPresetLogo(endpoint?: string | null): string | undefined {
   if (!endpoint) return undefined;
   const key = normalizedPresetUrl(endpoint);
-  return key ? presetLogoByEndpoint.get(key) : undefined;
+  return key ? presetByEndpoint.get(key)?.logo : undefined;
 }

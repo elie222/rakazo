@@ -1,5 +1,5 @@
 import type { App, BrowserWindow } from "electron";
-import { desktop } from "../desktop-state.js";
+import { desktop, POINT_ASK_ARGUMENT } from "../desktop-state.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
 import type { ParsedDeepLink, ParsedMcpOAuthLink, ParsedSsoLink } from "./deep-link.js";
 import {
@@ -51,6 +51,8 @@ export function registerDeepLinkHandlers(
 ) {
   let pending = extractDeepLinkFromArgv(initialArgv);
   let startupReady = false;
+  let ask = initialArgv.includes(POINT_ASK_ARGUMENT);
+  let pointAsk: (() => void) | undefined;
 
   // The browser was in front; nothing of the link waits for a window, so the handover is immediate.
   function returnSso(link: ParsedSsoLink) {
@@ -105,7 +107,13 @@ export function registerDeepLinkHandlers(
     applyPending();
   }
 
+  function activatePointAsk() {
+    if (pointAsk) pointAsk();
+    else ask = true;
+  }
+
   app.on("second-instance", (_event, argv) => {
+    if (argv.includes(POINT_ASK_ARGUMENT)) return activatePointAsk();
     const sso = extractSsoLinkFromArgv(argv);
     if (sso !== null) returnSso(sso);
     else {
@@ -133,15 +141,19 @@ export function registerDeepLinkHandlers(
     receive(link);
   });
   return {
+    activatePointAsk,
     applyPending,
     registerActivate() {
       app.on("activate", () => {
         if (!desktop.quitting && !revealWindow() && !isOpening()) reopen();
       });
     },
-    finishStartup() {
+    finishStartup(activate?: () => void) {
       startupReady = true;
+      pointAsk = activate;
       applyPending();
+      if (ask) pointAsk?.();
+      ask = false;
     },
   };
 }

@@ -10,6 +10,11 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./illustrated-avatar": {
+      "types": "./src/avatars/illustrated-avatar.ts",
+      "development": "./src/avatars/illustrated-avatar.ts",
+      "default": "./src/avatars/illustrated-avatar.ts"
+    },
     "./user-device-client": {
       "types": "./src/devices/user-device-client.ts",
       "development": "./src/devices/user-device-client.ts",
@@ -69,6 +74,11 @@
       "types": "./src/agent-import/index.ts",
       "development": "./src/agent-import/index.ts",
       "default": "./src/agent-import/index.ts"
+    },
+    "./credentials": {
+      "types": "./src/agent-import/credentials.ts",
+      "development": "./src/agent-import/credentials.ts",
+      "default": "./src/agent-import/credentials.ts"
     },
     "./agent-import-document": {
       "types": "./src/agent-import/document.ts",
@@ -255,6 +265,11 @@
       "development": "./src/calls/voice-response.ts",
       "default": "./src/calls/voice-response.ts"
     },
+    "./reconcile-prefetch": {
+      "types": "./src/threads/reconcile-prefetch.ts",
+      "development": "./src/threads/reconcile-prefetch.ts",
+      "default": "./src/threads/reconcile-prefetch.ts"
+    },
     "./thread-cards": {
       "types": "./src/threads/thread-cards.ts",
       "development": "./src/threads/thread-cards.ts",
@@ -434,18 +449,18 @@
     "@observablehq/plot": "0.6.19",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
-    "@tanstack/query-core": "5.107.1",
+    "@tanstack/query-core": "5.108.7",
     "croner": "10.0.1",
     "d3-dsv": "3.0.2",
     "dotenv": "17.4.2",
     "fflate": "0.8.3",
-    "hast-util-to-text": "4.0.3",
+    "hast-util-to-text": "4.0.5",
     "json5": "2.2.3",
-    "mdast-util-to-hast": "13.2.1",
+    "mdast-util-to-hast": "13.2.2",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
-    "tldts": "7.4.19",
-    "unicode-segmenter": "0.17.1",
+    "tldts": "7.6.9",
+    "unicode-segmenter": "0.17.3",
     "unified": "11.0.5",
     "yaml": "2.9.1"
   },
@@ -453,6 +468,6 @@
     "@types/d3-dsv": "3.0.7",
     "fast-check": "4.10.2",
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

@@ -3,9 +3,11 @@ import { resolveBotWorkspacePath } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
 import type { Actor, ExportManifest } from "@rakazo/contracts";
 import {
+  AGENT_IMPORT_MAX_FILES,
   GROK_BOT_EXPORT_MAX_LENGTH,
   Id,
   RAKAZO_EXPORT_MAX_BYTES,
+  RakazoBotImportSchema,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
@@ -16,12 +18,14 @@ import {
   rakazoBotExportPaths,
   readRakazoBotExport,
 } from "@rakazo/core";
+import { restoredAvatarColor } from "@rakazo/core/illustrated-avatar";
 import type { PrismaClient } from "@rakazo/db";
 import {
   accountDeactivated,
   createRepos,
   IsolationError,
   isPrivateBot,
+  Prisma,
   parseComputerMode,
   requireMembership,
   routineActorVisibleWhere,
@@ -32,8 +36,9 @@ import type { Hono } from "hono";
 import * as z from "zod";
 import { zipStream } from "../account/account-export.js";
 import { actorFromMembership } from "../auth/request-session.js";
+import { exportBatches, exportBudget } from "../http/export-budget.js";
 import { requestBodyLimit } from "../http/request-body-limit.js";
-import { loadAllMessages } from "../threads/thread-message-pages.js";
+import { exportMessagePages } from "../threads/thread-message-pages.js";
 
 const EXPORT_MESSAGE_PAGE_SIZE = 500;
 
@@ -41,7 +46,11 @@ type ExportDeps = { prisma: PrismaClient; home: Pick<AgentHomeStore, "exportHome
 type ExportedBot = Awaited<ReturnType<ReturnType<typeof createRepos>["getBot"]>>;
 
 /** A bot that would not fit in one export file the import takes. */
-class BotExportTooLargeError extends Error {}
+class BotExportTooLargeError extends ClientError {
+  constructor() {
+    super("UNPROCESSABLE_CONTENT", "Too large to export", "not_exported");
+  }
+}
 
 /** Bots a check pass found too large to export, by name, for the person to untick. */
 class BotsNotExportedError extends ClientError {
@@ -54,14 +63,26 @@ class BotsNotExportedError extends ClientError {
 
 /**
  * A bot's Export: its setup, memory, routines, own workspace files and chat history. With
- * `maxFileBytes`, a workspace file larger than that is never read and refuses the bot.
+ * `maxBytes`, a workspace file larger than that is never read and refuses the bot.
  */
 export async function exportBotManifest(
   deps: ExportDeps,
   actor: Actor,
   bot: ExportedBot,
-  { signal, maxFileBytes }: { signal?: AbortSignal; maxFileBytes?: number } = {},
+  { signal, maxBytes = RAKAZO_EXPORT_MAX_BYTES }: { signal?: AbortSignal; maxBytes?: number } = {},
 ): Promise<ExportManifest> {
+  return (await buildBotExport(deps, actor, bot, signal, maxBytes)).manifest;
+}
+
+async function buildBotExport(
+  deps: ExportDeps,
+  actor: Actor,
+  bot: ExportedBot,
+  signal: AbortSignal | undefined,
+  maxBytes: number,
+) {
+  signal?.throwIfAborted();
+  if (maxBytes <= 0) throw new BotExportTooLargeError();
   if (!bot.thread || !bot.computer) throw new IsolationError();
   const homeKey = bot.computer.homeKey;
   const computerMode = parseComputerMode(bot.computer.scope);
@@ -73,48 +94,123 @@ export async function exportBotManifest(
     userId: actor.userId,
     signal: signal ?? new AbortController().signal,
   };
-  const [memory, routines, files, history] = await Promise.all([
-    deps.prisma.memoryDocument.findMany({ where }),
-    deps.prisma.routine.findMany({
-      where: { ...where, AND: [routineActorVisibleWhere(actor.userId)] },
-      select: { name: true, prompt: true, crons: true, timezone: true },
-    }),
-    (async () => {
-      if (isPrivateBot(bot)) return [];
-      const exported: ExportManifest["files"] = [];
-      const directory = resolveBotWorkspacePath(computerMode, bot.id, "");
-      // Root dotfiles contain computer state rather than portable bot files.
-      for await (const file of deps.home.exportHome(homeKey, exportContext, {
-        directory,
-        skipHidden: true,
-        ...(maxFileBytes !== undefined && {
-          maxFileBytes,
-          onOversizedFile: () => {
-            throw new BotExportTooLargeError();
-          },
-        }),
-      })) {
-        exported.push(exportFile(file.path, file.content));
-      }
-      return exported;
-    })(),
-    loadAllMessages(deps.prisma, bot.thread.id, EXPORT_MESSAGE_PAGE_SIZE),
-  ]);
-  return {
+  const budget = exportBudget(maxBytes, () => new BotExportTooLargeError());
+  const memory = await exportRows(
+    (after, take) => deps.prisma.$queryRaw<ExportSize[]>`
+      SELECT id, octet_length(content) + octet_length(path) AS bytes FROM memory_documents
+      WHERE "spaceId" = ${actor.spaceId} AND "botId" = ${bot.id}
+      ${after === undefined ? Prisma.empty : Prisma.sql`AND id > ${after}`}
+      ORDER BY id LIMIT ${take}`,
+    (ids) =>
+      deps.prisma.memoryDocument.findMany({
+        where: { ...where, id: { in: ids } },
+        orderBy: { id: "asc" },
+        select: { path: true, content: true },
+      }),
+    budget.spend,
+    signal,
+  );
+  const routines = await exportRows(
+    (after, take) => deps.prisma.$queryRaw<ExportSize[]>`
+      SELECT id, octet_length(prompt) + octet_length(name) + octet_length(crons::text) + octet_length(timezone) AS bytes FROM routines
+      WHERE "spaceId" = ${actor.spaceId} AND "botId" = ${bot.id}
+      ${after === undefined ? Prisma.empty : Prisma.sql`AND id > ${after}`}
+      ORDER BY id LIMIT ${take}`,
+    (ids) =>
+      deps.prisma.routine.findMany({
+        where: { ...where, id: { in: ids }, AND: [routineActorVisibleWhere(actor.userId)] },
+        orderBy: { id: "asc" },
+        select: { name: true, prompt: true, crons: true, timezone: true },
+      }),
+    budget.spend,
+    signal,
+  );
+  const setup = {
     version: 1 as const,
     exportedAt: new Date().toISOString(),
     bot: {
       name: bot.name,
       description: bot.description,
       instructions: bot.instructions,
-      color: bot.color,
+      color: restoredAvatarColor(bot),
       avatarSet: resolveBotAvatarSet(bot.avatarSet),
     },
-    memory: memory.map((m) => ({ path: m.path, content: m.content })),
+    memory,
     routines,
+  };
+  // The import sends only these fields. Files and history can only add leftOut markers.
+  const projection = RakazoBotImportSchema.safeParse({ ...setup, leftOut: [] });
+  if (!projection.success || JSON.stringify(projection.data).length > GROK_BOT_EXPORT_MAX_LENGTH) {
+    throw new BotExportTooLargeError();
+  }
+  const files: ExportManifest["files"] = [];
+  if (!isPrivateBot(bot)) {
+    const directory = resolveBotWorkspacePath(computerMode, bot.id, "");
+    for await (const file of deps.home.exportHome(homeKey, exportContext, {
+      directory,
+      skipHidden: true,
+      get maxFileBytes() {
+        return budget.remaining;
+      },
+      onOversizedFile: () => {
+        throw new BotExportTooLargeError();
+      },
+    })) {
+      signal?.throwIfAborted();
+      const entry = exportFile(file.path, file.content);
+      budget.spend(entry);
+      files.push(entry);
+    }
+  }
+  const pages = [];
+  for await (const page of exportMessagePages(
+    deps.prisma,
+    bot.thread.id,
+    EXPORT_MESSAGE_PAGE_SIZE,
+    { format: "manifest", signal },
+  )) {
+    for (const message of page) budget.spend(message);
+    pages.push(page);
+  }
+  const history = pages.reverse().flat();
+  signal?.throwIfAborted();
+  const manifest: ExportManifest = {
+    ...setup,
     files,
     history,
   };
+  const data = exportJson(manifest);
+  if (data.length > maxBytes || !importable(data)) throw new BotExportTooLargeError();
+  return { manifest, data };
+}
+
+type ExportSize = { id: string; bytes: number };
+
+async function exportRows<T>(
+  sizes: (after: string | undefined, take: number) => Promise<ExportSize[]>,
+  read: (ids: string[]) => Promise<T[]>,
+  spend: (row: unknown) => void,
+  signal?: AbortSignal,
+) {
+  const rows: T[] = [];
+  const take = 256;
+  let after: string | undefined;
+  for (;;) {
+    signal?.throwIfAborted();
+    const page = await sizes(after, take);
+    signal?.throwIfAborted();
+    for (const batch of exportBatches(page)) {
+      const entries = await read(batch.map(({ id }) => id));
+      signal?.throwIfAborted();
+      for (const row of entries) {
+        if (rows.length >= AGENT_IMPORT_MAX_FILES) throw new BotExportTooLargeError();
+        spend(row);
+        rows.push(row);
+      }
+    }
+    if (page.length < take) return rows;
+    after = page.at(-1)!.id;
+  }
 }
 
 /** Valid UTF-8 stays readable text; anything else is base64 so the bytes survive the JSON. */
@@ -192,13 +288,13 @@ async function* botExports(
     const overhead = ZIP_ENTRY_OVERHEAD_BYTES + 2 * encoder.encode(path).length;
     let data: Uint8Array;
     try {
-      const manifest = await exportBotManifest(deps, actor, bot, {
+      ({ data } = await buildBotExport(
+        deps,
+        actor,
+        bot,
         signal,
-        maxFileBytes: RAKAZO_EXPORT_MAX_BYTES,
-      });
-      data = exportJson(manifest);
-      // Checked by the import's own rules, so it never refuses what was exported.
-      if (data.length + overhead > room || !importable(data)) throw new BotExportTooLargeError();
+        Math.min(RAKAZO_EXPORT_MAX_BYTES, room - overhead),
+      ));
     } catch (error) {
       signal.throwIfAborted();
       if (!(error instanceof BotExportTooLargeError)) throw error;

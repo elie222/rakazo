@@ -264,6 +264,28 @@ it("hides SSO in password recovery", async () => {
   expect(host.textContent).not.toContain("Continue with Example");
 });
 
+it("cancels desktop browser sign-in when switching to email in the same window", async () => {
+  const cancel = vi.fn();
+  const unsubscribe = vi.fn();
+  window.rakazoDesktop = {
+    sso: {
+      prepare: async () => ({ nonce: "attempt", challenge: "challenge" }),
+      onComplete: () => unsubscribe,
+      cancel,
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({ ...capabilities, passwordAuth: true });
+  vi.mocked(authClient.signIn.social).mockReturnValue(new Promise(() => undefined));
+  await render("in", "/sign-in");
+  await act(async () => button("Continue with Example").click());
+  await act(async () => button("Continue with Example").click());
+  expect(authClient.signIn.social).toHaveBeenCalledOnce();
+  expect(cancel).not.toHaveBeenCalled();
+  await act(async () => button("Continue with email").click());
+  expect(cancel).toHaveBeenCalledExactlyOnceWith("attempt");
+  expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
 it("selects a non-redirecting SSO request on desktop", async () => {
   vi.spyOn(window, "open").mockReturnValue({ close: vi.fn() } as unknown as Window);
   window.rakazoDesktop = {} as NonNullable<Window["rakazoDesktop"]>;

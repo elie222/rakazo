@@ -103,7 +103,7 @@ export function openThreadWindow<
   const messages = mergeMessagesBySeq(latest.messages, applyImageSkips(latest, page.messages));
   return {
     snapshot: { ...latest, messages, olderCursor: page.olderCursor },
-    newerCursor: newerGapCursor(messages, newestSeq(page.messages)),
+    newerCursor: newerGapCursor(messages, newestMessageSeq(page.messages)),
   };
 }
 
@@ -141,7 +141,7 @@ export function appendNewerThreadPage<
   coveredThroughSeq?: number | null,
 ): ThreadWindow<TSnapshot> {
   if (snapshot.threadId !== page.threadId) return { snapshot, newerCursor };
-  const newest = newestSeq(page.messages);
+  const newest = newestMessageSeq(page.messages);
   const messages =
     newest !== null && newest > newerCursor
       ? mergeMessagesBySeq(snapshot.messages, applyImageSkips(snapshot, page.messages))
@@ -236,7 +236,7 @@ function overlappingPageCoverage(
   return newest;
 }
 
-function newestSeq(messages: readonly MessageIdentity[]): number | null {
+export function newestMessageSeq(messages: readonly MessageIdentity[]): number | null {
   return messages.reduce<number | null>(
     (newest, message) =>
       isDurableMessage(message) && typeof message.seq === "number"
@@ -295,7 +295,7 @@ function historyConnects(
   recent: readonly MessageIdentity[],
 ): boolean {
   const firstRecentSeq = oldestSeq(recent);
-  const lastPreviousSeq = newestSeq(previous);
+  const lastPreviousSeq = newestMessageSeq(previous);
   return (
     firstRecentSeq !== null && lastPreviousSeq !== null && lastPreviousSeq >= firstRecentSeq - 1
   );

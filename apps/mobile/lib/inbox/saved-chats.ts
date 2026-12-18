@@ -1,4 +1,4 @@
-import { displayIdentityResult, identitySource } from "@rakazo/core";
+import { displayIdentityResult, identitySource, readWhenSpaceAvailable } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import { Directory, File, Paths } from "expo-file-system";
 import { currentApiBase, selectedSpaceId } from "../api/api";
@@ -34,7 +34,7 @@ export type SavedInbox = {
 };
 
 export const SAVED_CHAT_MESSAGES = 100;
-export const SAVED_CHATS = 40;
+export const SAVED_CHATS = 200;
 export const SAVED_INBOXES = 10;
 const LEGACY_ROOT = "saved-chats-v1";
 const ROOT = "saved-chats-v2";
@@ -131,6 +131,7 @@ export function writeSavedInbox(
           parentBotId,
           notifyOnFinish,
           threadId,
+          conversationMode,
           updatedAt,
         }) =>
           ({
@@ -147,6 +148,7 @@ export function writeSavedInbox(
             parentBotId,
             notifyOnFinish,
             threadId,
+            conversationMode,
             updatedAt,
           }) as MobileBot,
       ),
@@ -227,10 +229,12 @@ async function withSessionNamespace(scope: VerifiedScope): Promise<SavedChatsSco
   }
 }
 
-export async function liveSavedChatsScope(): Promise<SavedChatsScope | null> {
+export async function liveSavedChatsScope(signal?: AbortSignal): Promise<SavedChatsScope | null> {
+  const session = currentSessionGeneration();
   const saved = await savedChatsScope();
   if (saved) return saved;
-  const verified = await verifiedScope().catch(() => null);
+  const read = async () => (session === currentSessionGeneration() ? verifiedScope() : null);
+  const verified = await (signal ? readWhenSpaceAvailable(read, signal) : read()).catch(() => null);
   return verified ? withSessionNamespace(verified) : null;
 }
 

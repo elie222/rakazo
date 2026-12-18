@@ -8,8 +8,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { voiceWorkInProgress } from "../../lib/calls/call-activity";
 import { callAutoLanguage } from "../../lib/calls/call-language-preference";
-import type { CallState } from "../../lib/calls/call-session";
 import { getSnapshot, isLeavingSession, startCall } from "../../lib/calls/call-session";
+import type { CallState } from "../../lib/calls/call-state";
 import { rpc } from "../../lib/query/rpc";
 import { IncomingCall } from "./IncomingCall";
 
@@ -29,7 +29,12 @@ vi.mock("../../lib/calls/call-session", () => ({
 }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: {
-    threads: { answerCall: vi.fn(), endCall: vi.fn() },
+    threads: {
+      answerCall: vi.fn(),
+      confirmCallAnswer: vi.fn(),
+      endCall: vi.fn(),
+      releaseCallAnswer: vi.fn(),
+    },
     notifications: { declineIncomingCall: vi.fn() },
   },
   selectedSpaceId: () => "space-1",
@@ -288,6 +293,41 @@ it("starts the call in the language mode chosen while it was being answered", as
   } finally {
     callAutoLanguage.set(false);
   }
+});
+
+it("tells the server whether an answered live call went on", async () => {
+  const answerKey = "3f0f3f0e-0d5c-4c52-9a53-0d7a4a3b9c11";
+  vi.mocked(rpc.threads.answerCall).mockResolvedValue({
+    opening: "Ready?",
+    reason: "Review",
+    answerKey,
+  });
+  act(() =>
+    root.render(
+      <IncomingCall
+        ready
+        realtime
+        realtimeOnly
+        bots={[bot("call-1", start + 45_000)]}
+        onAnswered={vi.fn()}
+      />,
+    ),
+  );
+  const answer = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Answer",
+  )!;
+  await act(async () => answer.click());
+  const started = vi.mocked(startCall).mock.calls[0]![0];
+  expect(started).toMatchObject({ realtime: true, realtimeOnly: true });
+  const told = [
+    { botId: "bot-1", callId: "call-1", answerKey },
+    { context: { spaceId: "space-1" } },
+  ];
+  started.answered!.settle!(false);
+  expect(rpc.threads.releaseCallAnswer).toHaveBeenCalledWith(...told);
+  expect(rpc.threads.confirmCallAnswer).not.toHaveBeenCalled();
+  started.answered!.settle!(true);
+  expect(rpc.threads.confirmCallAnswer).toHaveBeenCalledWith(...told);
 });
 
 it("sends nothing for an answer that lands while the page reloads for another session", async () => {

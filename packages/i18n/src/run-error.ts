@@ -1,5 +1,10 @@
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import type { RunErrorTranslator } from "@rakazo/core";
+
+export function modelRetryLabel() {
+  return t`Retrying the model request…`;
+}
 
 /** Static descriptors keep shared run-error messages in Lingui extraction. */
 export const translateRunError: RunErrorTranslator = (message, values) => {
