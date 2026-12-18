@@ -3,6 +3,7 @@ import type { CodexLiveCatalog } from "@rakazo/adapters";
 import { verifyModelServesAgents } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ModelConnectInputSchema, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { modelConnectErrorKind } from "./model-connect-analytics.js";
@@ -157,7 +158,8 @@ describe("failed connection messages", () => {
         ),
       );
       const failure = await verify({ apiKey }).catch((error: unknown) => error);
-      expect(failure).toMatchObject({ code: "BAD_REQUEST" });
+      expect(failure).toBeInstanceOf(ClientError);
+      expect(failure).toMatchObject({ kind: "BAD_REQUEST" });
       expect(modelConnectErrorKind(failure)).toBe(kind);
     },
   );

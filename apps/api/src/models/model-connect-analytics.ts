@@ -136,7 +136,7 @@ export function modelConnectProperties(
 }
 
 export function modelConnectErrorKind(error: unknown): AnalyticsErrorKind {
-  if (error instanceof Error && error.cause instanceof ModelCheckError) return error.cause.kind;
+  if (error instanceof ModelCheckError) return error.probeKind;
   const message = error instanceof Error ? error.message : "";
   if (message === MODEL_KEY_REJECTED_ERROR || message === GOOGLE_KEY_AUTHENTICATION_ERROR)
     return "auth";

@@ -1,6 +1,6 @@
 import type { AgentRunModel } from "@rakazo/adapter-kit";
 import type { RunErrorKind } from "@rakazo/contracts";
-import { MODEL_REQUEST_LIMIT_ERROR, normalizeRunError } from "@rakazo/core";
+import { ClientError, MODEL_REQUEST_LIMIT_ERROR, normalizeRunError } from "@rakazo/core";
 import { withChatCompletionsCompatibility } from "../runtime/chat-completions-compat.js";
 import { resolveRuntimeModel } from "../runtime/pi/pi-runtime-models.js";
 import { reliableModelStream } from "../runtime/pi/stream/pi-runtime-stream.js";
@@ -8,12 +8,12 @@ import { withCloudflareAuth } from "./endpoints/cloudflare-ai-gateway.js";
 import { MODEL_CONNECT_CHECK_CONTEXT } from "./model-connect-check.prompt.js";
 
 /** Keep the provider classification alongside the safe summary, without the provider response. */
-export class ModelCheckError extends Error {
+export class ModelCheckError extends ClientError {
   constructor(
-    readonly kind: RunErrorKind,
+    readonly probeKind: RunErrorKind,
     message: string,
   ) {
-    super(message);
+    super("BAD_REQUEST", message);
   }
 }
 
