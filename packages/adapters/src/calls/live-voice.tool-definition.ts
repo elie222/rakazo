@@ -48,11 +48,16 @@ export function liveScreenTool(standalone: boolean): RealtimeVoiceTool {
             "click",
             "set",
             "scroll",
-            ...(standalone ? ["switch"] : []),
+            ...(standalone ? ["switch", "inspect"] : []),
           ],
         },
         revision: { type: "integer" },
-        ...(standalone ? { app: { type: "string" } } : {}),
+        ...(standalone
+          ? {
+              app: { type: "string" },
+              elements: { type: "array", items: { type: "integer" }, minItems: 2, maxItems: 8 },
+            }
+          : {}),
         query: { type: "string" },
         label: { type: "string" },
         element: { type: "integer" },

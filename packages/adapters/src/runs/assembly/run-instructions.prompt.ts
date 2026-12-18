@@ -199,6 +199,9 @@ export function persistentComputerInstruction(options: {
   return `You have a persistent sandbox${capabilities}. This backend does not provide model-visible graphical control.${toolSentence}`;
 }
 
+export const RESUMABLE_SERVICES_INSTRUCTION =
+  "Idle sleep can end processes. Only when asked to restart a service on resume, enable it with systemd as the guest user and verify it. Keep its files in the workspace. A service cannot run while the computer sleeps.";
+
 export function dockerComputerToolInstruction(
   computerKind: string,
   disabled?: ReadonlySet<string>,
@@ -552,7 +555,7 @@ export function userTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "suggest_approval_rule",
-      "When the user asks you to stop or start asking before an action, or never to use a tool or site again, offer that rule with suggest_approval_rule, not an instruction or memory; nothing changes until they approve its card.",
+      "When the user asks you to stop or start asking before an action, or never to use a tool or site again for any purpose, offer that rule with suggest_approval_rule, not an instruction or memory; nothing changes until they approve its card. Avoiding a research source is a work preference, not an access ban. Save standing source preferences in your instructions without extending them to other uses.",
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,

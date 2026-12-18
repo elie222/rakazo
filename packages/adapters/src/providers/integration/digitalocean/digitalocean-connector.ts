@@ -51,6 +51,17 @@ export interface DigitalOceanEnvironmentValues {
   encryptionKey: string;
 }
 
+/** Action Gateway's own token when set, else the deployment's one DigitalOcean token. */
+export function digitalOceanActionGatewayTokenFromEnv(
+  source: NodeJS.ProcessEnv,
+): string | undefined {
+  return (
+    source.DIGITALOCEAN_ACTION_GATEWAY_TOKEN?.trim() ||
+    source.DIGITALOCEAN_TOKEN?.trim() ||
+    undefined
+  );
+}
+
 export function digitalOceanConfigFromEnv(
   values: DigitalOceanEnvironmentValues,
 ): DigitalOceanConnectorConfig {

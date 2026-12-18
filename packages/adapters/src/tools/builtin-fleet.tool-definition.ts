@@ -526,7 +526,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "suggest_approval_rule",
     description:
-      "Only when the user asks, propose one approval rule change for exactly one tool or site. Use find_tool to check unfamiliar names. For app catalog actions, direct the user to the app's permissions in Settings. Nothing changes until they approve the card. Ask them to review it.",
+      "Only when the user asks, propose one approval rule change for exactly one tool or site. Never use for research source preferences. Use find_tool to check unfamiliar names. For app catalog actions, direct the user to the app's permissions in Settings. Nothing changes until they approve the card. Ask them to review it.",
     inputSchema: {
       type: "object",
       properties: {

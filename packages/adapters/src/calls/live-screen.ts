@@ -51,12 +51,14 @@ import {
 import { lastDeviceValue, screenApprovalId } from "../runs/tools/run-tools-user-computer.js";
 import {
   controlRows,
+  inspectControls,
   requestedControl,
   requestedFill,
   spokenLabel,
 } from "./live-screen-controls.js";
 import { SCREEN_REPLIES } from "./live-voice.prompt.js";
 
+const MAX_TURN_CALLS = 24;
 const WINDOW_TIMEOUT_MESSAGE = "Live window request timed out.";
 
 // The desktop transport serializes errors. Only restore known user-facing refusals.
@@ -260,6 +262,7 @@ export function liveScreenSession(input: {
       const cancel = () => finish(false);
       function finish(allow: boolean) {
         signal.removeEventListener("abort", cancel);
+        if (!allow && !turn.aborted) remainingCalls = -1;
         decision = undefined;
         input.approval();
         resolve(allow);
@@ -272,10 +275,16 @@ export function liveScreenSession(input: {
   let started = 0;
   let acted = false;
   let switched = false;
+  let lastDestination = "";
+  let remainingCalls = MAX_TURN_CALLS;
   let partial = "";
   let previewed = false;
 
-  type Operation = z.infer<typeof command> | "refresh" | { kind: "highlight"; label: string };
+  type Operation =
+    | { kind: "inspect"; raw: Record<string, unknown> }
+    | z.infer<typeof command>
+    | "refresh"
+    | { kind: "highlight"; label: string };
 
   // A partial transcript may change. Only point at a uniquely named control, never act.
   function preview(delta: string) {
@@ -476,6 +485,23 @@ export function liveScreenSession(input: {
       }
       return JSON.stringify({ error: SCREEN_REPLIES.outdated, ...modelView(cached) });
     }
+    if (action.kind === "inspect") {
+      return inspectControls(
+        action.raw,
+        signal,
+        () => view,
+        (control) => confirm(control, undefined, signal),
+        (element) =>
+          performAction({ kind: "click", element }, signal).catch((error: unknown) => {
+            if (signal.aborted || refusal(error)) throw error;
+            getLogger().warn("live_screen.request_failed", {
+              action: "inspect",
+              reason: failureReason(error),
+            });
+            return undefined;
+          }),
+      );
+    }
     if (action.kind !== "observe") {
       const result = await performAction(action, signal);
       return result ? JSON.stringify(result) : SCREEN_REPLIES.unavailable;
@@ -672,6 +698,7 @@ export function liveScreenSession(input: {
       !input.onApp ||
       !input.onDirect ||
       !current ||
+      remainingCalls < 0 ||
       !finalText ||
       pending ||
       (busy && !decision) ||
@@ -787,6 +814,8 @@ export function liveScreenSession(input: {
       busy = false;
       acted = false;
       switched = false;
+      lastDestination = "";
+      remainingCalls = MAX_TURN_CALLS;
       refreshed = false;
       requestText = "";
       partial = "";
@@ -828,6 +857,8 @@ export function liveScreenSession(input: {
         input.signal,
         ...(cancellation ? [cancellation] : []),
       ]);
+      if (input.onApp && remainingCalls-- <= 0)
+        return remainingCalls === -1 ? SCREEN_REPLIES.limit : undefined;
       const { revision: requested, ...raw } = args;
       if (pending) {
         if (!currentResponse) return;
@@ -836,7 +867,6 @@ export function liveScreenSession(input: {
       }
       if (
         input.onApp &&
-        !switched &&
         raw.kind === "switch" &&
         currentResponse &&
         requested === revision &&
@@ -846,15 +876,18 @@ export function liveScreenSession(input: {
         !/[\p{Cc}\p{Cf}]/u.test(raw.app)
       ) {
         const name = raw.app.trim();
+        if (lastDestination === name.toLowerCase()) return;
         const matches = () =>
-          requestText === `switch to ${name.toLowerCase()}` ||
-          requestText === `open ${name.toLowerCase()}` ||
-          requestText === `go to ${name.toLowerCase()}`;
+          !switched &&
+          (requestText === `switch to ${name.toLowerCase()}` ||
+            requestText === `open ${name.toLowerCase()}` ||
+            requestText === `go to ${name.toLowerCase()}`);
         busy = true;
         try {
           // Re-selecting the current grant needs only a fresh observation.
           if (name.toLowerCase() === app.toLowerCase()) {
             switched = true;
+            lastDestination = name.toLowerCase();
             return await run({ kind: "observe" }, signal);
           }
           if (!matches() && !(await confirm(name, undefined, signal, matches, true)))
@@ -866,6 +899,7 @@ export function liveScreenSession(input: {
           const next = await desktopApp(signal, name);
           if (signal.aborted) return;
           if (!next) return SCREEN_REPLIES.switchFailed;
+          lastDestination = name.toLowerCase();
           app = next.app;
           selection = undefined;
           input.onApp(next.name);
@@ -903,6 +937,15 @@ export function liveScreenSession(input: {
         controlRows(view.tree).some((row) => row.label === raw.label)
       ) {
         return run({ kind: "highlight", label: raw.label }, signal);
+      }
+      if (raw.kind === "inspect") {
+        if (!currentResponse || !input.onApp) return;
+        busy = true;
+        try {
+          return await run({ kind: "inspect", raw }, signal);
+        } finally {
+          if (current === turn) busy = false;
+        }
       }
       const parsed = command.safeParse(raw);
       if (!parsed.success) return SCREEN_REPLIES.stale;

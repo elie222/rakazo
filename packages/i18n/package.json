@@ -40,6 +40,7 @@
     "./routine-event": "./src/routine-event.ts",
     "./routine-event-messages": "./src/routine-event-messages.ts",
     "./run-error": "./src/run-error.ts",
+    "./working-label": "./src/chat/working-label.ts",
     "./run-status": "./src/run-status.ts",
     "./restock-notify": "./src/restock-notify.ts",
     "./server-admin": "./src/account/server-admin.ts",
