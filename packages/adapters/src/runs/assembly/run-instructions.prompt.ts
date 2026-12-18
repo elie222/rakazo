@@ -589,7 +589,7 @@ export function userTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "render_plot",
-      'For charts and data visualization, use the render_plot tool: it renders bar, line, scatter, histogram, heatmap, faceted and many more chart types from a JSON spec and attaches the PNG to the chat. Load it with find_tool, then call it with {"help": true} before your first chart to read the full guide.',
+      "For charts, load render_plot with find_tool and pass the chart spec and data directly.",
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
