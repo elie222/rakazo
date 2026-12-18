@@ -64,7 +64,11 @@ import { throwIfVoiceRateLimited, voiceHttpError } from "../voice/http-errors.js
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
 import { includedBotVoice, loadBotVoiceId } from "./bot-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
-import { linkedVoiceModelProvider, voiceLinkOf } from "./voice-model-connection.js";
+import {
+  linkedVoiceModelProvider,
+  voiceCredentialDetails,
+  voiceLinkOf,
+} from "./voice-model-connection.js";
 
 export interface VoiceDeps {
   prisma: PrismaClient;
@@ -108,20 +112,26 @@ export function voiceContext(
 }
 
 export function toVoiceStatus(
-  cred: { provider: string; voiceId: string; realtimeModel?: string | null } | null,
+  cred: {
+    provider: string;
+    voiceId: string;
+    realtimeModel?: string | null;
+    realtimeOnly?: boolean;
+  } | null,
   included?: Awaited<ReturnType<typeof includedVoice>>,
 ): VoiceStatus {
   const active =
     cred ?? (included?.synthesize || included?.transcribe ? included.deployment : null);
   const entry = active ? voiceCatalogEntry(active.provider) : undefined;
+  const liveOnly = Boolean(
+    cred && (cred.realtimeOnly || voiceCallModelProvider(cred.provider, cred.realtimeModel)),
+  );
   const status: VoiceStatus = {
     configured: Boolean(active),
     ready: Boolean(active?.voiceId),
-    transcribe: Boolean(entry?.transcribe),
+    transcribe: Boolean(entry?.transcribe) && !cred?.realtimeOnly,
     realtime: Boolean(entry?.realtime),
-    ...(cred && voiceCallModelProvider(cred.provider, cred.realtimeModel)
-      ? { realtimeOnly: true }
-      : {}),
+    ...(liveOnly ? { realtimeOnly: true } : {}),
     provider: active?.provider ?? null,
     voiceId: active?.voiceId ?? "",
   };
@@ -155,7 +165,7 @@ export function toVoiceCredential(row: {
     speechModel: row.speechModel ?? "",
     ...(row.realtimeModel ? { realtimeModel: row.realtimeModel } : {}),
     ...(row.realtimeOnly ? { realtimeOnly: true } : {}),
-    transcribe: Boolean(entry?.transcribe),
+    transcribe: Boolean(entry?.transcribe) && !row.realtimeOnly,
     endpoint: row.server?.endpoint ?? "",
     sttEndpoint: row.server?.sttEndpoint ?? "",
     ttsModel: row.server?.ttsModel ?? "",
@@ -293,12 +303,19 @@ export async function includedVoice(
   };
 }
 
-/** Status must not decrypt a user's saved connection just to advertise capabilities. */
+/** Status avoids decrypting saved keys; only a call-model selection checks whether a key is absent. */
 export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?: SettingsScope) {
   const cred = await findDefaultVoiceCredential(deps.prisma, actor, scope);
   if (!cred) return toVoiceStatus(null, await includedVoice(deps, actor, scope));
+  const [detail] = voiceCallModelProvider(cred.provider, cred.realtimeModel)
+    ? await voiceCredentialDetails(deps, actor, [cred]).catch(() => [undefined])
+    : [];
   const allowance = scope === "account" ? includedVoice(deps, actor, scope) : undefined;
-  return toVoiceStatus(cred, await bestEffort("check included voice allowance", allowance));
+  const realtimeOnly = Boolean(detail && "realtimeOnly" in detail && detail.realtimeOnly);
+  return toVoiceStatus(
+    realtimeOnly ? { ...cred, realtimeOnly: true } : cred,
+    await bestEffort("check included voice allowance", allowance),
+  );
 }
 
 export async function loadDefaultVoiceCredential(
@@ -424,7 +441,7 @@ export async function loadVoiceCredential(
       ),
   );
   return {
-    cred,
+    cred: callModelLink ? { ...cred, realtimeModel: callModelLink.realtimeModel } : cred,
     apiKey,
     linked,
     realtimeOnly: Boolean(callModelLink),
@@ -617,6 +634,30 @@ export async function persistVoiceCredential(
           );
         } else {
           await selectVoicePreference(tx, target, credential.id, selectedVoiceId, speechModel);
+        }
+        if (existing && callModel) {
+          // The replaced secret is account-wide, so every Space overriding voice must also use
+          // the call model backed by the link instead of keeping an API-key-only call model.
+          const linkedWhere = { userId: actor.userId, credentialId: existing.id };
+          if (target.scope === "space") {
+            await tx.userVoicePreference.updateMany({
+              where: linkedWhere,
+              data: { realtimeModel: callModel },
+            });
+          }
+          await runAsSystemInTransaction(
+            tx,
+            "move a voice connection's other Spaces onto its linked call model",
+            () =>
+              tx.spaceVoicePreference.updateMany({
+                where: {
+                  ...linkedWhere,
+                  spaceMember: { settingOverrides: { some: { setting: "voice" } } },
+                  ...(target.scope === "space" ? { spaceId: { not: actor.spaceId } } : {}),
+                },
+                data: { realtimeModel: callModel },
+              }),
+          );
         }
         if (existing && choicesChanged) {
           // The credential is account-wide but the account and each Space that overrides

@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openInAppRealtime } from "./app-live-voice.js";
 import type { VoiceDeps } from "./voice.js";
 import {
+  effectiveVoiceStatus,
+  loadDefaultVoiceCredential,
   mountVoiceHttpRoutes,
   persistVoiceCredential,
   synthesizeVoice,
@@ -673,6 +675,52 @@ describe("persistVoiceCredential through a model connection", () => {
     await expect(
       transcribeInboundVoice(deps, actor, { audio: new Uint8Array([1, 2]), mimeType: "audio/ogg" }),
     ).resolves.toBeNull();
+    await expect(effectiveVoiceStatus(deps, actor)).resolves.toMatchObject({
+      provider: "openai",
+      realtime: true,
+      realtimeOnly: true,
+      transcribe: false,
+    });
+  });
+
+  it("derives the linked ChatGPT call model even when a Space override kept an older call model", async () => {
+    const signIn = adapters.serializeModelSecret({
+      kind: "oauth",
+      credential: {
+        type: "oauth",
+        access: "chatgpt-access-token",
+        refresh: "chatgpt-refresh",
+        expires: Date.now() + 60 * 60_000,
+      },
+    });
+    const codexCred = {
+      ...xaiModelCredential,
+      id: "codex-1",
+      provider: "openai-codex",
+      secretId: "codex-secret",
+    };
+    const deps = modelConnectionDeps(
+      {
+        "voice-secret": adapters.modelConnectionVoiceSecret("codex-1", "openai-codex"),
+        "codex-secret": signIn,
+      },
+      {
+        spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue({ setting: "voice" }) },
+        spaceVoicePreference: {
+          findFirst: vi.fn().mockResolvedValue({
+            isDefault: true,
+            voiceId: "cove",
+            speechModel: null,
+            realtimeModel: "gpt-live",
+            credential: { id: "cred-1", provider: "openai", secretId: "voice-secret" },
+          }),
+        },
+      },
+      [codexCred],
+    ) as unknown as VoiceDeps;
+    const loaded = await loadDefaultVoiceCredential(deps, actor);
+    expect(loaded?.realtimeOnly).toBe(true);
+    expect(loaded?.cred.realtimeModel).toBe("gpt-live-chatgpt");
   });
 });
 
