@@ -862,9 +862,15 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "skill_draft") {
             return (
               <div key={`${i}:${block.skillId}`} className="flex justify-start">
-                <Suspense fallback={null}>
-                  <SkillDraftCard block={block} onRefresh={onRefresh} onAddRoutine={onAddRoutine} />
-                </Suspense>
+                <ErrorBoundary fallback={<SectionLoadFailed />}>
+                  <Suspense fallback={null}>
+                    <SkillDraftCard
+                      block={block}
+                      onRefresh={onRefresh}
+                      onAddRoutine={onAddRoutine}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
               </div>
             );
           }
