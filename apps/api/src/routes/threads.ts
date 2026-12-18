@@ -209,6 +209,7 @@ export function threadsRoutes(ctx: RouterContext) {
         runId: input.runId,
         messageId: input.messageId,
         answeredByUserId: actor.userId,
+        approvalEffectId: input.approvalEffectId,
         answer: input.answer,
         clientNonce: input.clientNonce,
         fields: input.fields,
