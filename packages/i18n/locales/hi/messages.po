@@ -3028,12 +3028,6 @@ msgstr "बॉट के ईमेल पते"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "इस सर्वर पर बॉट के ईमेल पते चालू नहीं हैं।"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/RoutineEditor.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Bot event"
-msgstr "बॉट इवेंट"
-
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "बॉट देख रहा है, कार्रवाई नहीं कर रहा"
@@ -13874,10 +13868,6 @@ msgstr "{0} का एक्सेस हटाएँ"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "एक्सेस हटाएँ?"
-
-#: apps/web/src/pages/routines/RoutineEditor.tsx
-msgid "Remove bot event"
-msgstr "बॉट इवेंट हटाएँ"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
