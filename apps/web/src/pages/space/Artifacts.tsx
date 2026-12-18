@@ -234,6 +234,8 @@ export function ArtifactsPage() {
   const selectedShown = selected
     ? (filteredItems ?? []).filter((item) => selected.has(item.id))
     : [];
+  const allShownSelected =
+    selectedShown.length > 0 && selectedShown.length === filteredItems?.length;
   const tooManySelected = selectedShown.length > ARTIFACT_REMOVE_MANY_MAX;
   const removeMany = useSave({
     save: async (ids: string[], rpc) => {
@@ -261,10 +263,7 @@ export function ArtifactsPage() {
   const serverFilterActive = activeBotId !== null || madeByBots;
   const filtersActive = serverFilterActive || clientFilterActive;
   // Nothing to narrow down yet, so the page stays a clean empty state.
-  const showFilters =
-    serverFilterActive ||
-    selected !== null ||
-    (items !== null && (items.length > 0 || !!nextCursor));
+  const showFilters = serverFilterActive || (items !== null && (items.length > 0 || !!nextCursor));
 
   function clearFilters() {
     setSearchQuery("");
@@ -287,106 +286,129 @@ export function ArtifactsPage() {
     <div className="flex h-full min-w-0 flex-col bg-background text-foreground/90">
       <header className="app-drag flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3">
         {desktopBridge() ? <WindowChrome /> : null}
-        <div className="flex min-w-fit flex-1 items-center gap-1">
-          <IconTooltip label={t`Back`}>
-            <Link
-              to="/app"
-              aria-label={t`Back`}
-              className={buttonVariants({
-                variant: "ghost",
-                size: "icon",
-                className: "app-no-drag text-muted-foreground",
-              })}
-            >
-              <ChevronLeft />
-            </Link>
-          </IconTooltip>
-          <h1 className="font-medium text-foreground">
-            <Trans>Artifacts</Trans>
-          </h1>
-        </div>
-        {showFilters ? (
-          <div className="app-no-drag flex flex-wrap items-center gap-2">
-            <SearchToggle query={searchQuery} onQueryChange={setSearchQuery} />
-            {bots.length > 1 ? (
-              <BotFilter bots={bots} value={activeBotId} onValueChange={setActiveBotId} />
-            ) : null}
-            <OptionSelect
-              aria-label={t`Filter by date`}
-              className="w-fit"
-              value={dateFilter}
-              onValueChange={setDateFilter}
-              options={[
-                { value: "all", label: t`All time` },
-                { value: "today", label: t`Today` },
-                { value: "week", label: t`This week` },
-                { value: "month", label: t`This month` },
-              ]}
-            />
-            <OptionSelect
-              aria-label={t`Filter by who made it`}
-              className="w-fit"
-              value={madeByBots ? "bots" : "all"}
-              onValueChange={(value) => setMadeByBots(value === "bots")}
-              options={[
-                { value: "all", label: t`All files` },
-                { value: "bots", label: t`Made by bots` },
-              ]}
-            />
-            {!artifactId && (selected || filteredItems?.length) ? (
-              <Button variant="outline" onClick={() => setSelected(selected ? null : new Set())}>
-                {selected ? <Trans>Cancel</Trans> : <Trans>Select</Trans>}
+        {selected && !artifactId ? (
+          <>
+            <div className="flex flex-1">
+              <Button className="app-no-drag" variant="ghost" onClick={() => setSelected(null)}>
+                <Trans>Cancel</Trans>
               </Button>
-            ) : null}
-            {!artifactId ? (
-              <ToggleGroup
-                value={[viewMode]}
-                onValueChange={([next]) => {
-                  if (next) viewModePreference.set(next as ViewMode);
-                }}
-                spacing={1}
-                className="h-8 rounded-lg border border-input p-0.5"
+            </div>
+            <h1 aria-live="polite" className="font-medium tabular-nums">
+              <Trans>{selectedShown.length} selected</Trans>
+            </h1>
+            <div className="app-no-drag flex flex-1 items-center justify-end gap-1">
+              <Button
+                variant="ghost"
+                disabled={!filteredItems?.length}
+                onClick={() =>
+                  setSelected(
+                    allShownSelected ? new Set() : new Set(filteredItems?.map((item) => item.id)),
+                  )
+                }
               >
-                <IconTooltip label={t`Card view`}>
-                  <ToggleGroupItem
-                    value="grid"
-                    aria-label={t`Card view`}
-                    className="aspect-square h-full w-auto min-w-0 rounded-md px-0 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+                {allShownSelected ? <Trans>Deselect all</Trans> : <Trans>Select all shown</Trans>}
+              </Button>
+              <IconTooltip label={t`Delete selected artifacts`}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-destructive hover:text-destructive"
+                  aria-label={t`Delete (${selectedShown.length})`}
+                  disabled={!selectedShown.length}
+                  onClick={() => setConfirmingBulkDelete(true)}
+                >
+                  <Trash2 />
+                </Button>
+              </IconTooltip>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex min-w-fit flex-1 items-center gap-1">
+              <IconTooltip label={t`Back`}>
+                <Link
+                  to="/app"
+                  aria-label={t`Back`}
+                  className={buttonVariants({
+                    variant: "ghost",
+                    size: "icon",
+                    className: "app-no-drag text-muted-foreground",
+                  })}
+                >
+                  <ChevronLeft />
+                </Link>
+              </IconTooltip>
+              <h1 className="font-medium text-foreground">
+                <Trans>Artifacts</Trans>
+              </h1>
+            </div>
+            {showFilters ? (
+              <div className="app-no-drag flex flex-wrap items-center gap-2">
+                <SearchToggle query={searchQuery} onQueryChange={setSearchQuery} />
+                {bots.length > 1 ? (
+                  <BotFilter bots={bots} value={activeBotId} onValueChange={setActiveBotId} />
+                ) : null}
+                <OptionSelect
+                  aria-label={t`Filter by date`}
+                  className="w-fit"
+                  value={dateFilter}
+                  onValueChange={setDateFilter}
+                  options={[
+                    { value: "all", label: t`All time` },
+                    { value: "today", label: t`Today` },
+                    { value: "week", label: t`This week` },
+                    { value: "month", label: t`This month` },
+                  ]}
+                />
+                <OptionSelect
+                  aria-label={t`Filter by who made it`}
+                  className="w-fit"
+                  value={madeByBots ? "bots" : "all"}
+                  onValueChange={(value) => setMadeByBots(value === "bots")}
+                  options={[
+                    { value: "all", label: t`All files` },
+                    { value: "bots", label: t`Made by bots` },
+                  ]}
+                />
+                {!artifactId && filteredItems?.length ? (
+                  <Button variant="outline" onClick={() => setSelected(new Set())}>
+                    <Trans>Select</Trans>
+                  </Button>
+                ) : null}
+                {!artifactId ? (
+                  <ToggleGroup
+                    value={[viewMode]}
+                    onValueChange={([next]) => {
+                      if (next) viewModePreference.set(next as ViewMode);
+                    }}
+                    spacing={1}
+                    className="h-8 rounded-lg border border-input p-0.5"
                   >
-                    <LayoutGrid className="size-3.5" />
-                  </ToggleGroupItem>
-                </IconTooltip>
-                <IconTooltip label={t`List view`}>
-                  <ToggleGroupItem
-                    value="list"
-                    aria-label={t`List view`}
-                    className="aspect-square h-full w-auto min-w-0 rounded-md px-0 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground"
-                  >
-                    <List className="size-3.5" />
-                  </ToggleGroupItem>
-                </IconTooltip>
-              </ToggleGroup>
+                    <IconTooltip label={t`Card view`}>
+                      <ToggleGroupItem
+                        value="grid"
+                        aria-label={t`Card view`}
+                        className="aspect-square h-full w-auto min-w-0 rounded-md px-0 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+                      >
+                        <LayoutGrid className="size-3.5" />
+                      </ToggleGroupItem>
+                    </IconTooltip>
+                    <IconTooltip label={t`List view`}>
+                      <ToggleGroupItem
+                        value="list"
+                        aria-label={t`List view`}
+                        className="aspect-square h-full w-auto min-w-0 rounded-md px-0 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+                      >
+                        <List className="size-3.5" />
+                      </ToggleGroupItem>
+                    </IconTooltip>
+                  </ToggleGroup>
+                ) : null}
+              </div>
             ) : null}
-          </div>
-        ) : null}
+          </>
+        )}
       </header>
-
-      {selected && !artifactId && filteredItems?.length ? (
-        <SelectionBar
-          shown={filteredItems}
-          selectedCount={selectedShown.length}
-          onSelectAll={(all) => {
-            // Files a filter hides keep their checkbox state.
-            const next = new Set(selected);
-            for (const item of filteredItems) {
-              if (all) next.add(item.id);
-              else next.delete(item.id);
-            }
-            setSelected(next);
-          }}
-          onDelete={() => setConfirmingBulkDelete(true)}
-        />
-      ) : null}
       {refreshError ? (
         <p role="alert" className="px-6 py-2 text-body text-destructive">
           {refreshError}
@@ -487,41 +509,6 @@ export function ArtifactsPage() {
           ) : null}
         </ConfirmDialog>
       ) : null}
-    </div>
-  );
-}
-
-function SelectionBar({
-  shown,
-  selectedCount,
-  onSelectAll,
-  onDelete,
-}: {
-  shown: ArtifactSummary[];
-  selectedCount: number;
-  onSelectAll: (all: boolean) => void;
-  onDelete: () => void;
-}) {
-  const shownCount = shown.length;
-  return (
-    <div className="flex items-center gap-3 border-b border-border px-6 py-2">
-      <Label className="gap-3 font-normal text-body text-foreground">
-        <Checkbox
-          checked={selectedCount === shownCount}
-          indeterminate={selectedCount > 0 && selectedCount < shownCount}
-          onCheckedChange={onSelectAll}
-        />
-        <Trans>Select all shown ({shownCount})</Trans>
-      </Label>
-      <Button
-        variant="destructive-secondary"
-        className="ms-auto"
-        disabled={selectedCount === 0}
-        onClick={onDelete}
-      >
-        <Trash2 strokeWidth={1.9} />
-        <Trans>Delete ({selectedCount})</Trans>
-      </Button>
     </div>
   );
 }
@@ -900,6 +887,7 @@ function ArtifactTile({
     >
       {children(
         <Checkbox
+          className="size-5 rounded-full border-muted-foreground/50"
           aria-label={t`Select ${artifact.name}`}
           checked={selection.checked}
           onCheckedChange={selection.onCheckedChange}
@@ -958,19 +946,15 @@ function ArtifactCard({
         artifact={artifact}
         selection={selection}
         className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 text-foreground hover:bg-accent/40"
-        // The card fill is opaque and the accent translucent, so a fill would lighten it.
-        selectedClassName="border-primary"
+        selectedClassName="border-primary bg-primary/10 hover:bg-primary/10 dark:bg-primary/15 dark:hover:bg-primary/15"
       >
         {(checkbox) => (
           <>
             <div className="flex items-start justify-between">
-              <span className="flex items-center gap-3">
-                {checkbox}
-                <span className="grid h-9 w-9 place-items-center rounded-md bg-accent text-accent-foreground">
-                  <ArtifactMimeIcon mimeType={artifact.mimeType} />
-                </span>
+              <span className="grid h-9 w-9 place-items-center rounded-md bg-accent text-accent-foreground">
+                <ArtifactMimeIcon mimeType={artifact.mimeType} />
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 {artifact.versionCount > 1 ? (
                   <span className="rounded-md bg-muted px-2 py-1 text-caption font-semibold text-muted-foreground">
                     {`v${artifact.version}`}
@@ -979,6 +963,7 @@ function ArtifactCard({
                 <span className="rounded-md bg-muted px-2 py-1 text-caption font-semibold text-muted-foreground">
                   {artifactTypeLabel(artifact.mimeType)}
                 </span>
+                {checkbox}
               </div>
             </div>
             <div className="min-w-0">
@@ -1043,8 +1028,8 @@ function ArtifactRow({
       >
         {(checkbox) => (
           <>
+            {checkbox ? <span className="absolute end-4 top-3.5">{checkbox}</span> : null}
             <div className="flex items-center gap-2">
-              {checkbox}
               <span className="grid h-6 w-6 shrink-0 place-items-center rounded-[7px] bg-accent text-accent-foreground">
                 <ArtifactMimeIcon mimeType={artifact.mimeType} small />
               </span>
@@ -1056,21 +1041,11 @@ function ArtifactRow({
               ) : null}
             </div>
             {artifact.description ? (
-              <div
-                className={cn(
-                  checkbox ? "ps-14" : "ps-8",
-                  "text-body-sm leading-snug text-muted-foreground",
-                )}
-              >
+              <div className="ps-8 text-body-sm leading-snug text-muted-foreground">
                 {artifact.description}
               </div>
             ) : null}
-            <div
-              className={cn(
-                "flex items-center gap-1.5 text-label text-muted-foreground",
-                checkbox ? "ps-14" : "ps-8",
-              )}
-            >
+            <div className="flex items-center gap-1.5 ps-8 text-label text-muted-foreground">
               {bot ? (
                 <>
                   <BotAvatar

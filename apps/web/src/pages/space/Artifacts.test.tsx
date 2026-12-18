@@ -552,32 +552,22 @@ it("deletes only the selected artifacts the filters show, with one confirmation"
       node.textContent?.startsWith(label),
     );
   try {
+    await act(async () =>
+      page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click(),
+    );
+    await act(async () => typeSearch(page.container, "chart"));
     await act(async () => button("Select")!.click());
+    expect(
+      page.container.querySelector<HTMLButtonElement>('button[aria-label="Delete (0)"]')?.disabled,
+    ).toBe(true);
+    await act(async () => button("Select all shown")!.click());
+    expect(page.container.textContent).toContain("2 selected");
+    await act(async () => button("Deselect all")!.click());
+    expect(page.container.textContent).toContain("0 selected");
+    await act(async () => button("Select all shown")!.click());
     await act(async () =>
-      page.container
-        .querySelector<HTMLInputElement>('input[aria-label="Select notes.md"]')!
-        .click(),
+      page.container.querySelector<HTMLButtonElement>('button[aria-label="Delete (2)"]')!.click(),
     );
-    await act(async () => {
-      page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
-    });
-    await act(async () => typeSearch(page.container, "no match"));
-    expect(button("Cancel")).toBeDefined();
-    await act(async () => typeSearch(page.container, "chart"));
-    expect(button("Delete (0)")?.disabled).toBe(true);
-    await act(async () =>
-      page.container
-        .querySelector<HTMLInputElement>("label:has(> input:not([aria-label])) input")!
-        .click(),
-    );
-    // The file the search hid stays selected.
-    await act(async () => typeSearch(page.container, ""));
-    expect(button("Delete (3)")).toBeDefined();
-    await act(async () => {
-      page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]')?.click();
-    });
-    await act(async () => typeSearch(page.container, "chart"));
-    await act(async () => button("Delete (2)")!.click());
     const dialog = page.container.querySelector('[role="alertdialog"]');
     expect(dialog?.textContent).toContain("Delete 2 artifacts?");
     await act(async () => dialog!.querySelector("button")!.click());
@@ -609,7 +599,9 @@ it("reads the list again when a bulk delete fails part way", async () => {
         .querySelector<HTMLInputElement>('input[aria-label="Select chart-1.png"]')!
         .click(),
     );
-    await act(async () => button("Delete (1)")!.click());
+    await act(async () =>
+      page.container.querySelector<HTMLButtonElement>('button[aria-label="Delete (1)"]')!.click(),
+    );
     api.listSpace.mockResolvedValue({
       items: [artifact("chart-2.png", "artifact-2")],
       nextCursor: null,
