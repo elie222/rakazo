@@ -18,6 +18,7 @@ import {
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
+import { replyPageDescription } from "@rakazo/i18n/page-review";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -579,12 +580,23 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     save: () => refresh(),
     onFailed: (err) => setFetchError(errorText(err)),
   });
+  const replyPage = useSave({
+    save: (messageId: string, send) =>
+      send("threads/createReplyPage", { ...(groupId ? { groupId } : { botId }), messageId }),
+    onSaved: ({ pageId }) => router.push({ pathname: "/page-share", params: { pageId } }),
+    onFailed: (error) => Alert.alert(t`Could not create page`, errorText(error, t`Try again.`)),
+  });
   const skipImage = useSave<{ messageId: string; artifactId: string }>({
     save: (input, send) =>
       send("threads/skipImage", { ...(groupId ? { groupId } : { botId }), ...input }),
     onFailed: (error) => Alert.alert(imageSkipFailedLabel(), errorText(error, t`Try again.`)),
   });
   const rowActions = useLatestRowActions({
+    sharePage: (id, hasChart) =>
+      Alert.alert(t`Create a private page?`, replyPageDescription(hasChart), [
+        { text: t`Cancel`, style: "cancel" },
+        { text: t`Create page`, onPress: () => replyPage.run(id) },
+      ]),
     skipImage: skipImage.run,
     helperToggle: scroll.helperToggle,
     reply: replyToMessage,

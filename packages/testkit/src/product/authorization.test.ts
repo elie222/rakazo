@@ -619,6 +619,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/messages", { botId: "missing-bot", before: 1 }],
       ["threads/exportMarkdown", { botId: "missing-bot" }],
       ["threads/pins", { botId: "missing-bot" }],
+      ["threads/createReplyPage", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/setPin", { botId: "missing-bot", messageId: "missing-message", pinned: true }],
       ["threads/cart", { botId: "missing-bot", expectedThreadId: "missing-thread" }],
       [
@@ -1262,6 +1263,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/messages", { botId: ownerBot.id, before: 1 }],
       ["threads/exportMarkdown", { botId: ownerBot.id }],
       ["threads/pins", { botId: ownerBot.id }],
+      ["threads/createReplyPage", { botId: ownerBot.id, messageId: "missing-message" }],
       ["threads/setPin", { botId: ownerBot.id, messageId: "missing-message", pinned: true }],
       ["threads/cart", { botId: ownerBot.id, expectedThreadId: ownerThread.id }],
       [
