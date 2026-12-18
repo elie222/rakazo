@@ -503,6 +503,13 @@ const OPEN_PRESETS: PresetRow[] = [
     "https://cloudflare.com",
     "Search Cloudflare documentation",
   ],
+  [
+    "health-vietnam",
+    "Health Vietnam",
+    "https://healthvietnam.com/mcp",
+    "https://healthvietnam.com",
+    "Search bilingual clinical guides and run WHO Asia-Pacific health calculators",
+  ],
 ];
 
 const google = (id: string, name: string, app: string, description: string): SourcePreset => {
