@@ -14,8 +14,8 @@ import {
   findModelCredential,
   findModelCredentialById,
   GUEST_ROLE,
-  modelCredentialProviderFilter,
   organizationForMember,
+  personalModelIn,
 } from "@rakazo/db";
 import {
   assertPersonalCliAvailable,
@@ -294,7 +294,7 @@ export async function modelCredentialAuthKindsForSpace(
   const hosted = hostedProvider && managedProviders.includes(hostedProvider);
   // Start with connections so a concurrent detach can only leave an empty list of preferences.
   const accountRows = await prisma.userModelCredential.findMany({
-    where: { userId: scope.userId },
+    where: personalModelIn(scope),
     select: {
       id: true,
       provider: true,
@@ -749,7 +749,7 @@ export async function findConnectedModelCredential(
   };
   if (preferred.enabledModelIds?.includes(id)) return selected;
   const credentials = await prisma.userModelCredential.findMany({
-    where: { userId: actor.userId, provider },
+    where: { ...personalModelIn(actor), provider },
     orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
   });
   const candidates = [];
@@ -1312,7 +1312,7 @@ export function pinnedModelCredentialError(
 
 /**
  * A server key is available only to a funded organization and only for its configured provider.
- * A personal connection takes precedence over hosted credits in every funding mode.
+ * An allowed personal key takes precedence over hosted credits in every funding mode.
  */
 export async function hasHostedModelCredits(
   prisma: PrismaClient,
@@ -1350,7 +1350,7 @@ export async function hasHostedModelCredits(
   if (credits?.mode !== "credits" && (!credits || credits.balanceMicros <= 0n)) return false;
   if (allowPersonal) return true;
   return !(await prisma.userModelCredential.findFirst({
-    where: { userId: scope.userId, provider: modelCredentialProviderFilter(provider) },
+    where: personalModelIn(scope, provider),
     select: { id: true },
   }));
 }

@@ -39,7 +39,9 @@ function decodeDiffPath(raw: string): string {
         else bytes.push(...new TextEncoder().encode(esc ?? ""));
         continue;
       }
-      bytes.push(...new TextEncoder().encode(inner[i]!));
+      const cp = inner.codePointAt(i)!;
+      bytes.push(...new TextEncoder().encode(String.fromCodePoint(cp)));
+      if (cp > 0xffff) i += 1;
     }
     path = new TextDecoder("utf-8").decode(new Uint8Array(bytes));
   }

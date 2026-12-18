@@ -68,7 +68,7 @@ describe("notifications.subscribe", () => {
       yield;
       roster.resolve();
       await flush();
-      yield;
+      yield "chat" as const;
     });
     const client = createRouterClient(
       createRouter({
@@ -81,7 +81,7 @@ describe("notifications.subscribe", () => {
       const iterator = (await client.notifications.subscribe())[Symbol.asyncIterator]();
       expect((await iterator.next()).value).toEqual({ type: "roster" });
       expect((await iterator.next()).value).toEqual({ type: "alert", alert });
-      expect((await iterator.next()).value).toEqual({ type: "roster" });
+      expect((await iterator.next()).value).toEqual({ type: "roster", chatOnly: true });
       expect(followRosterChanges).toHaveBeenCalledWith(actor.userId, expect.any(AbortSignal));
     } finally {
       controller.abort();

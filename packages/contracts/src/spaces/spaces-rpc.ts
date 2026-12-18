@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { ComputerBrowserSchema } from "../computers/computer.js";
 import { Id } from "../ids.js";
 import { organizationVaultRpc } from "../integrations/organization-vault.js";
 import { groupId } from "../rpc/inputs.js";
@@ -28,7 +29,9 @@ const organizationName = spaceName;
 export const spacesRpc = {
   spaces: {
     list: oc
-      .input(z.object({ avatarFiles: z.boolean().optional() }).optional())
+      .input(
+        z.object({ avatarFiles: z.boolean().optional(), inbox: z.boolean().optional() }).optional(),
+      )
       .output(SpaceNavigationSchema),
     create: oc.input(z.object({ name: spaceName })).output(SpaceSchema),
     rename: oc
@@ -39,6 +42,9 @@ export const spacesRpc = {
       .output(z.object({ ok: z.literal(true), activeSpaceId: Id })),
     members: {
       list: oc.input(z.object({ spaceId: Id })).output(SpaceMembersSchema),
+      setEnrollment: oc
+        .input(z.object({ spaceId: Id, spaceName, enabled: z.boolean() }))
+        .output(z.object({ ok: z.literal(true) })),
       /** Owner only. Adds someone already in the Space's organization. */
       add: oc
         .input(z.object({ spaceId: Id, userId: Id }))
@@ -71,6 +77,16 @@ export const spacesRpc = {
     },
   },
   organizations: {
+    integrations: oc.output(
+      z.array(
+        z.object({
+          kind: z.enum(["app", "mcp"]),
+          name: z.string().nullable(),
+          connectedMembers: z.number().int().nonnegative(),
+          shared: z.number().int().nonnegative(),
+        }),
+      ),
+    ),
     vault: organizationVaultRpc,
     list: oc.output(OrganizationListSchema),
     setPolicy: oc
@@ -149,6 +165,23 @@ export const spacesRpc = {
   },
   /** Which account settings the bound Space overrides for the member. */
   spaceSettings: {
+    browser: oc.output(
+      z
+        .object({
+          current: ComputerBrowserSchema.nullable(),
+          choices: z.array(
+            z.object({
+              id: ComputerBrowserSchema,
+              name: z.string(),
+              experimental: z.boolean().optional(),
+            }),
+          ),
+        })
+        .nullable(),
+    ),
+    setBrowser: oc
+      .input(z.object({ browser: ComputerBrowserSchema.nullable() }))
+      .output(z.object({ ok: z.literal(true) })),
     overrides: oc.output(z.array(SpaceSettingSchema)),
     /** Customizing copies the account's settings into the Space; ending it drops the copy. */
     setOverride: oc

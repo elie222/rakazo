@@ -156,9 +156,7 @@ export default function OrganizationMembersScreen() {
   function confirmRemove(member: OrganizationMember, label: string) {
     Alert.alert(
       t`Remove ${ph({ name: label })}?`,
-      member.guest
-        ? t`They lose access to every space in this organization.`
-        : t`Spaces only they use pass to you.`,
+      t`They lose access to all spaces in this organization. Any spaces they own pass to another member or to you.`,
       [
         { text: t`Cancel`, style: "cancel" },
         {

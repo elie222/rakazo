@@ -11,6 +11,12 @@ function charges(organizationId: string, now: Date) {
   return { organizationId, callId: { not: null }, createdAt: month(now) };
 }
 
+export class MemberBudgetPermissionError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "Only the owner can change this budget");
+  }
+}
+
 class MemberBudgetExceededError extends ClientError {
   constructor() {
     super(

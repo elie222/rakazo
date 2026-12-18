@@ -13,9 +13,24 @@ You can also just tell it: "remember that invoices go to the finance folder".
 A bot keeps its notes short, one fact per line. When something changes, it rewrites the old note
 instead of adding a second one, and it deletes notes that no longer hold. Ended notes stay in a
 memory archive outside everyday memory, which the bot can look up when you ask about past
-arrangements. It keeps at most 4 KB of
-notes in `MEMORY.md` (a self-hosted server can raise this with `RAKAZO_BOT_MEMORY_MAX_KB`), merging
-or removing notes to make room. You can still add more by hand.
+arrangements.
+
+By default a bot can save 16,000 characters per memory document. It aims to include
+4,000 characters from each memory index in a turn. It keeps the opening notes, selects
+entries that match the request and favors recent entries when matches tie. Handwritten
+lines without a saved date stay visible subject to the overall prompt size limit. For
+existing self-hosted installations an explicit `RAKAZO_BOT_MEMORY_MAX_KB` still sets
+both limits in kilobytes. Existing notes stay stored even if a limit is lowered.
+The bot can still make edits that keep the same size or shrink the document. Further
+growth requires making room first. The default overall memory prompt cap is 32 KiB.
+
+The bot uses `recall_memory` to look up saved facts outside the current selection.
+It can choose several search terms. Keyword lookup works without any extra setup.
+[Optional embeddings](./self-host-models.md#optional-memory-embeddings) combine
+matches by meaning with keyword hits. An external memory provider can add its own results.
+For past arrangements the same tool reads the archive separately. Searching the original
+messages is a different operation with its own access controls. A changing note or an
+entry moving to the archive does not change the system instructions or the list of tools.
 
 To see what a bot remembers, click its name at the top of the chat and open **Memory**. Each note can
 be edited, downloaded or deleted. In the mobile app, the notes are in the bot's chat settings, where

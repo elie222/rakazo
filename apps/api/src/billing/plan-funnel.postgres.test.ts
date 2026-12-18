@@ -134,6 +134,7 @@ dbTests("plan choice funnel", () => {
       { name: "checkout_opened", plan: "credits", interval: "month", amountCents: 2000 },
       { name: "checkout_opened", ...terms },
       { name: "subscription_started", ...terms, billingCustomerId: customer, trial: true },
+      { name: "model_credit_granted" },
       { name: "subscription_first_paid", ...terms, billingCustomerId: customer },
       {
         name: "trial_ended",
@@ -148,6 +149,7 @@ dbTests("plan choice funnel", () => {
       undefined,
       undefined,
       subscriptionId,
+      undefined,
       organizationId,
       subscriptionId,
     ]);
@@ -211,6 +213,7 @@ dbTests("plan choice funnel", () => {
     };
     expect(events.slice(before).filter((event) => event.name !== "checkout_opened")).toEqual([
       { name: "subscription_started", ...terms, trial: true },
+      { name: "model_credit_granted" },
       { name: "trial_ended", ...terms, converted: false, outcome: "payment_failed" },
       { name: "subscription_first_paid", ...terms, paymentDateEstimated: true },
       { name: "payment_recovered", ...terms },

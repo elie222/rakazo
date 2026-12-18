@@ -28,17 +28,19 @@ import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
 import { calendarTool } from "../../personal-calendar/run-calendar-tool.js";
+import { macAppTool } from "../../personal-calendar/run-mac-app-tool.js";
 import {
   replayRoutineItemResult,
   runRoutineItemsTool,
 } from "../../routines/items/routine-items.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
+import { macAppTools } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
-import { refusal, refusalCode } from "../turn/tool-refusal.js";
+import { locationInputRefusal, refusal, refusalCode } from "../turn/tool-refusal.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
 import { gateToolCall } from "./run-tool-gate.js";
@@ -138,6 +140,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
       return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data));
     },
   ],
+  ...macAppTools.map(({ name }) => [name, macAppTool] as const),
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 
@@ -355,6 +358,9 @@ async function dispatchTool(
   if (IMAGE_RETURNING_COMPUTER_TOOLS.has(name) && !ctx.computer.acceptsImages) {
     return refuse(refusal("model_cannot_see_images", MODEL_CANNOT_SEE_MESSAGE));
   }
+  // Even read-only discovery and search can send their arguments to another service.
+  const blocked = locationInputRefusal(ctx, args);
+  if (blocked) return refuse(blocked);
   const request = await resolveToolRequest(ctx, name, args, executionId);
   if ("error" in request) return refuse(request);
   // A catalog call resolves to a connector tool after the checks above; one named like a local
@@ -367,7 +373,7 @@ async function dispatchTool(
   }
   const refused = await prepareToolRequest(ctx, request);
   if (refused) return refuse(refused, request.name);
-  if (await credentialProxySignUpHeld(ctx, request.name)) {
+  if (await credentialProxySignUpHeld(ctx, request)) {
     request.heldForApproval = true;
     request.ignoresAllowRules = true;
   }

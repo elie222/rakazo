@@ -76,6 +76,11 @@ export const ES_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "No se pudo conectar con el servidor de actualizaciones.",
 
   // Computer access
+  "Let your voice provider read and control {app} while you talk?":
+    "¿Permitir que tu proveedor de voz lea el contenido de {app} y controle la aplicación mientras hablas?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Recibirá tu audio y el texto de la ventana y podrá ver imágenes de toda la ventana de la aplicación.",
+  "Start live control": "Iniciar control en vivo",
   "Allow local computer access?": "¿Permitir el acceso a la computadora local?",
   "Allow bots to use this computer?": "¿Permitir que los bots usen esta computadora?",
   "Let a bot browse through this computer?":
@@ -159,8 +164,6 @@ export const ES_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "No se pudo acceder a esa dirección.",
   "A connection attempt is already running.": "Ya hay un intento de conexión en curso.",
   "Could not open that server. {detail}": "No se pudo abrir ese servidor. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "No se pudo volver a conectar con el servidor guardado. {detail}",
   "The server page did not become ready.": "La página del servidor no llegó a estar lista.",
   "Page failed to load.": "No se pudo cargar la página.",
   "Renderer stopped ({reason}).": "El renderizador se detuvo ({reason}).",
@@ -279,7 +282,44 @@ export const ES_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "¿Permitir que {name} muestre notificaciones?",
   "{name} was removed.": "{name} se eliminó.",
   "Move to Trash": "Trasladar a la papelera",
+  "Share calendar names?": "¿Compartir nombres de calendarios?",
+  "Share reminder list names?": "¿Compartir nombres de listas de recordatorios?",
+  "Read calendar events?": "¿Leer eventos del calendario?",
+  "Add calendar event?": "¿Agregar evento al calendario?",
+  Add: "Agregar",
+  "All day": "Todo el día",
+  "Repeats every {interval} day(s)": "Se repite cada {interval} día(s)",
+  "Repeats every {interval} week(s)": "Se repite cada {interval} semana(s)",
+  "{count} occurrences": "{count} repeticiones",
+  "Read reminders?": "¿Leer recordatorios?",
+  "Add reminder?": "¿Agregar recordatorio?",
+  "Complete reminder?": "¿Completar recordatorio?",
+  Complete: "Completar",
+  "Search notes?": "¿Buscar en notas?",
+  "Read note?": "¿Leer nota?",
+  "Add note?": "¿Agregar nota?",
+  "Read your messages?": "¿Leer tus mensajes?",
+  "All conversations": "Todas las conversaciones",
+  "Send this message?": "¿Enviar este mensaje?",
+  Send: "Enviar",
+  "Search contacts?": "¿Buscar en los contactos?",
+  "Search Mail?": "¿Buscar en Mail?",
+  Inbox: "Bandeja de entrada",
+  Sent: "Enviados",
+  "Read email?": "¿Leer correo?",
+  "To: {addresses}": "Para: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
+  "Create email draft?": "¿Crear borrador de correo?",
+  Create: "Crear",
+  "Share your location?": "¿Compartir tu ubicación?",
+  Share: "Compartir",
   "Can't read this part of the screen.": "No se puede leer esta parte de la pantalla.",
+  "Click something to ask about it, or drag to select an area.":
+    "Haz clic en algo para preguntar sobre ello o arrastra para seleccionar un área.",
+  "Drag the app into the list and turn it on.": "Arrastra la app a la lista y actívala.",
+  "Return to Rakazo": "Volver a Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "«Señalar y preguntar» funciona en otras aplicaciones. Mueve la ventana de Rakazo a un lado.",
   "Can't tell which window is on top here.": "No se puede saber qué ventana está delante aquí.",
   "Password fields can't be picked.": "Los campos de contraseña no se pueden seleccionar.",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":
@@ -298,4 +338,8 @@ export const ES_MESSAGES: Record<string, string> = {
     "Para seleccionar, permite Rakazo en Ajustes del Sistema > Privacidad y seguridad > Accesibilidad.",
   "Turn on accessibility support to pick.":
     "Activa la compatibilidad con accesibilidad para seleccionar.",
+  "Can’t reach Rakazo Cloud": "No se puede conectar con Rakazo Cloud",
+  "Can’t reach {host}": "No se puede conectar con {host}",
+  "Reconnecting…": "Reconectando…",
+  "Switch server": "Cambiar servidor",
 };

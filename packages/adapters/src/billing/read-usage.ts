@@ -1,4 +1,4 @@
-import type { UsageBreakdown } from "@rakazo/contracts";
+import type { UsageBreakdown, UsageFigure } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { readRoutineRunHealth, readUsageBreakdown, usageWindowStart } from "@rakazo/db";
 import type { RunSource } from "../runs/assembly/run-context.js";
@@ -12,6 +12,14 @@ const ROUTINES = 20;
 
 type Args = ReturnType<typeof readUsageArgs.parse>;
 type Costed = { costUsd: number | null };
+type PartlyKnown = { partial?: UsageFigure[] };
+
+const costView = (row: Costed & PartlyKnown) => ({
+  cost_usd: row.costUsd,
+  ...(row.partial?.includes("costUsd") && { cost_partial: true }),
+});
+const tokensPartial = (row: PartlyKnown) =>
+  row.partial?.includes("totalTokens") && { tokens_partial: true };
 
 /** Largest known cost first; an unknown cost is never ranked as if it were zero. */
 const byCost = (a: Costed, b: Costed) =>
@@ -99,6 +107,7 @@ type RoutineView = {
   failures: number;
   slowest_run_seconds: number | null;
   cost_usd: number | null;
+  cost_partial?: boolean;
 };
 
 /** Every routine either source knows: one with spend but no run of its own still shows. */
@@ -115,7 +124,7 @@ function routineViews(
     failures: routine.failures,
     slowest_run_seconds: routine.slowestMs === null ? null : Math.round(routine.slowestMs / 1_000),
     // A routine whose runs recorded no model calls spent nothing.
-    cost_usd: spend.has(routine.routineId) ? spend.get(routine.routineId)!.costUsd : 0,
+    ...costView(spend.get(routine.routineId) ?? { costUsd: 0 }),
   }));
   const shown = new Set(health.routines.map((routine) => routine.routineId));
   for (const [id, routine] of spend) {
@@ -125,7 +134,7 @@ function routineViews(
       runs: 0,
       failures: 0,
       slowest_run_seconds: null,
-      cost_usd: routine.costUsd,
+      ...costView(routine),
     });
   }
   return {
@@ -146,7 +155,8 @@ function usageView(
     model: row.model,
     calls: row.modelCalls,
     total_tokens: row.totalTokens,
-    cost_usd: row.costUsd,
+    ...tokensPartial(row),
+    ...costView(row),
   });
   const routines = routineViews(usage, health);
   return {
@@ -157,15 +167,19 @@ function usageView(
       calls: totals.modelCalls,
       input_tokens: totals.inputTokens,
       output_tokens: totals.outputTokens,
-      ...(totals.tokensPartial && { tokens_partial: true }),
-      cost_usd: totals.costUsd,
+      total_tokens: totals.totalTokens,
+      ...tokensPartial(totals),
+      ...(totals.partial?.includes("inputTokens") && { input_tokens_partial: true }),
+      ...(totals.partial?.includes("outputTokens") && { output_tokens_partial: true }),
+      ...costView(totals),
       unpriced_calls: totals.unpricedCalls ?? 0,
     },
     daily: usage.overTime.map((point) => ({
       date: point.date,
       calls: point.modelCalls,
       total_tokens: point.totalTokens,
-      cost_usd: point.costUsd,
+      ...tokensPartial(point),
+      ...costView(point),
     })),
     top_models_by_calls: [...usage.models]
       .sort((a, b) => b.modelCalls - a.modelCalls)
@@ -180,7 +194,7 @@ function usageView(
         name: row.name,
         ...(row.deleted && { deleted: true }),
         calls: row.modelCalls,
-        cost_usd: row.costUsd,
+        ...costView(row),
       })),
     routines: routines.routines,
     routines_complete: routines.complete,

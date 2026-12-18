@@ -142,12 +142,15 @@ export async function threadSnapshot(
           pickPrimaryPrivateActiveRun(activeRuns) ??
           (newestTerminal?.status === "failed" ? newestTerminal : null);
         const liveRuns = activeRuns.filter((run) => run.trigger !== "bot_message");
-        const liveEvents = await loadLiveEvents(tx, target.threadId, liveRuns);
+        const [liveEvents, helperQuestionRuns] = await Promise.all([
+          loadLiveEvents(tx, target.threadId, liveRuns),
+          loadPendingToolQuestionHelperRuns(tx, target.threadId, messagePage.messages, activeRuns),
+        ]);
         return {
           messagePage,
           last,
           run: currentRun ? await mapRunWithRetryEligibility(tx, currentRun, viewerId) : null,
-          activeRuns,
+          activeRuns: [...activeRuns, ...helperQuestionRuns],
           liveEvents,
           shared,
           computer,
@@ -216,11 +219,15 @@ export async function threadSnapshot(
           LIMIT 1`,
         botRunStatuses(tx, target.memberBotIds),
       ]);
-      const liveEvents = await loadLiveEvents(tx, target.threadId, activeRuns);
+      const [liveEvents, helperQuestionRuns] = await Promise.all([
+        loadLiveEvents(tx, target.threadId, activeRuns),
+        loadPendingToolQuestionHelperRuns(tx, target.threadId, messagePage.messages, activeRuns),
+      ]);
       return {
         messagePage,
         last,
         activeRuns,
+        helperQuestionRuns,
         latestTerminal: terminalRun && {
           id: terminalRun.id,
           createdAt: terminalRun.createdAt.toISOString(),
@@ -241,7 +248,8 @@ export async function threadSnapshot(
     },
     { timeout: 15_000, maxWait: 5_000 },
   );
-  const activeRuns = core.activeRuns.map(mapRun);
+  const primaryActiveRuns = core.activeRuns.map(mapRun);
+  const activeRuns = [...primaryActiveRuns, ...core.helperQuestionRuns.map(mapRun)];
   return {
     groupId: target.groupId,
     groupName: target.groupName,
@@ -253,10 +261,44 @@ export async function threadSnapshot(
     cursor: core.last?.seq ?? -1,
     messages: messagesWithLiveEvents(core.messagePage.messages, core.liveEvents, core.activeRuns),
     olderCursor: core.messagePage.olderCursor,
-    run: groupRunHeadline(activeRuns, core.failedRun),
+    run: groupRunHeadline(primaryActiveRuns, core.failedRun),
     latestTerminal: core.latestTerminal,
     activeRuns,
   };
+}
+
+/**
+ * Running background helpers that posted a pending tool_question card in this thread. Included in
+ * activeRuns so the card is answerable, without promoting the helper to the thread's primary run.
+ */
+function loadPendingToolQuestionHelperRuns(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  messages: ThreadSnapshot["messages"],
+  activeRuns: readonly { id: string }[],
+) {
+  const known = new Set(activeRuns.map((run) => run.id));
+  const missingIds = [
+    ...new Set(
+      messages.flatMap((message) =>
+        message.runId &&
+        !known.has(message.runId) &&
+        message.blocks.some((block) => block.kind === "tool_question" && block.status === "pending")
+          ? [message.runId]
+          : [],
+      ),
+    ),
+  ];
+  if (missingIds.length === 0) return Promise.resolve([]);
+  return tx.run.findMany({
+    where: {
+      id: { in: missingIds },
+      trigger: BACKGROUND_HELPER_TRIGGER,
+      status: "running",
+      sourceMessage: { threadId },
+    },
+    include: { routine: { select: { name: true } } },
+  });
 }
 
 /** Private threads prioritize takeover, then live work, while pending cards stay active. */

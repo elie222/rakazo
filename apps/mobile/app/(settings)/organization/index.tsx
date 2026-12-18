@@ -149,6 +149,13 @@ export default function OrganizationSettings() {
               })
             }
           />
+          <SettingsRow
+            key="activity"
+            accessibilityRole="button"
+            title={t`Activity log`}
+            chevron="right"
+            onPress={() => router.push("/organization/activity")}
+          />
           {canManageOrganizationMembers(current) ? (
             <SettingsRow
               key="models"
@@ -163,9 +170,23 @@ export default function OrganizationSettings() {
               }
             />
           ) : null}
+          {canManageOrganizationMembers(current) ? (
+            <SettingsRow
+              key="integrations"
+              title={t`Integrations`}
+              accessibilityRole="button"
+              chevron="right"
+              onPress={() =>
+                router.push({
+                  pathname: "/organization/integrations",
+                  params: { organizationId: current.id },
+                })
+              }
+            />
+          ) : null}
         </SettingsGroup>
         {current.policy && canManageOrganizationMembers(current) ? (
-          <SettingsGroup label={t`Policies`} accessibilityLabel={t`Policies`}>
+          <SettingsGroup label={t`Policies`}>
             {organizationPolicyRows(current.policy).map(({ key, label, allowed }) => (
               <SettingsSwitch
                 key={key}
