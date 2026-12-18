@@ -2,7 +2,7 @@ export { useAppConnectAccount, useOAuthClientSignIn } from "./app-connect-accoun
 export { usePageRoutineConfirmation } from "./page-routine-action.js";
 
 import type { ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
-import { listSearch, voiceChatDuration } from "@rakazo/core";
+import { formatCompactDuration, listSearch, voiceChatDuration } from "@rakazo/core";
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 
 /**
@@ -28,6 +28,14 @@ export function useNow(ms: number | null): number {
     return () => clearInterval(timer);
   }, [ms]);
   return now;
+}
+
+/** A run can predate this screen, and the working line can disappear while text streams. */
+export function useRunElapsed(startedAt?: string | null) {
+  const now = useNow(startedAt ? 1000 : null);
+  if (!startedAt) return null;
+  const seconds = Math.floor((now - Date.parse(startedAt)) / 1000);
+  return seconds >= 5 ? formatCompactDuration(seconds * 1000) : null;
 }
 
 export interface CallClock {

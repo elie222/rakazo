@@ -25,6 +25,7 @@ import {
   voiceChatHoldsMessage,
 } from "@rakazo/core";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
+import { workingFallback } from "@rakazo/i18n/working-label";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowDown, Reply } from "lucide-react";
@@ -100,6 +101,7 @@ export const Transcript = memo(function Transcript({
   running,
   workingBots,
   workingRoutine,
+  workingStartedAt,
   userBubble,
   onCallBack,
   onLoadOlder,
@@ -149,6 +151,7 @@ export const Transcript = memo(function Transcript({
   running: boolean;
   workingBots: GroupAvatarMember[];
   workingRoutine?: string;
+  workingStartedAt?: string | null;
   /** Your bubbles take the bot's color in its own chat. */
   userBubble?: { background: string; foreground: string };
   /** Calls the bot back from a missed call in the transcript. */
@@ -361,8 +364,7 @@ export const Transcript = memo(function Transcript({
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;
   const activityLine = retrying ? modelRetryLabel() : activity?.text.trim() || undefined;
-  const workingLabel =
-    activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
+  const workingLabel = activityLine ?? workingFallback(messages, workingRoutine);
   const [quoteDraft, setQuoteDraft] = useState<{
     message: ThreadMessage;
     text: string;
@@ -955,7 +957,11 @@ export const Transcript = memo(function Transcript({
                 messages={messages}
               />
             ) : (
-              <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+              <ActiveBotGlyph
+                bots={workingBots}
+                label={workingLabel}
+                startedAt={workingStartedAt}
+              />
             )
           ) : null}
         </div>
