@@ -1402,6 +1402,11 @@ msgstr "Accounts"
 msgid "action"
 msgstr "action"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "Action"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1449,10 +1454,17 @@ msgstr "Active: {name}"
 msgid "Activity"
 msgstr "Activity"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "Activity log"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "Actor"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1886,7 +1898,9 @@ msgid "AI usage this month"
 msgstr "AI usage this month"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2280,6 +2294,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "Any"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "Any date"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "Any model, with your own key"
@@ -2386,7 +2404,9 @@ msgstr "Appearance: {label}"
 msgid "Applies on next start."
 msgstr "Applies on next start."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "Apply"
@@ -3952,8 +3972,10 @@ msgstr "Claude subscription"
 msgid "Clean up"
 msgstr "Clean up"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -5391,6 +5413,7 @@ msgstr "Could not export audio. The recording is still here."
 msgid "Could not export chat"
 msgstr "Could not export chat"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "Could not export the log."
@@ -7406,7 +7429,9 @@ msgstr "Deleting…"
 msgid "Deletion code"
 msgstr "Deletion code"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "Denied"
@@ -7875,6 +7900,11 @@ msgstr "Edit credentials"
 msgid "Edit entry"
 msgstr "Edit entry"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "Edit filters"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -8335,6 +8365,7 @@ msgstr "Expires {expiry}"
 msgid "Expiry"
 msgstr "Expiry"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8433,6 +8464,11 @@ msgstr "Failed to stop"
 msgid "Failed."
 msgstr "Failed."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "Failure"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8503,6 +8539,8 @@ msgstr "Filter by who made it"
 msgid "Filter tasks"
 msgstr "Filter tasks"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "Filters"
@@ -8633,6 +8671,8 @@ msgstr "Friday"
 msgid "Friend, X, search…"
 msgstr "Friend, X, search…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -11237,6 +11277,10 @@ msgstr "New task"
 msgid "New variable"
 msgstr "New variable"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "Newer events"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "Newest comments"
@@ -11445,6 +11489,11 @@ msgstr "No matching artifacts on this page."
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "No matching bots"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "No matching events"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11926,6 +11975,10 @@ msgstr "OK, switching to {name}."
 msgid "Older comments"
 msgstr "Older comments"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "Older events"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "On a call with {name}"
@@ -12378,6 +12431,11 @@ msgstr "Other model…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "Out of stock"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "Outcome"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -16335,6 +16393,11 @@ msgstr "Subscription connected."
 msgid "Subscription required"
 msgstr "Subscription required"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "Success"
+
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 msgid "Suggestions"
@@ -17319,6 +17382,11 @@ msgstr "Thought"
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Thread"
 msgstr "Thread"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "Through"
 
 #: packages/i18n/src/cron.ts
 msgid "Thursday"

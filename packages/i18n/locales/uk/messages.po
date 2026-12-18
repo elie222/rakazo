@@ -1397,6 +1397,11 @@ msgstr "Облікові записи"
 msgid "action"
 msgstr "дія"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "Дія"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1444,10 +1449,17 @@ msgstr "Активний: {name}"
 msgid "Activity"
 msgstr "Активність"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "Журнал активності"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "Виконавець"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1881,7 +1893,9 @@ msgid "AI usage this month"
 msgstr "Використання AI цього місяця"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2275,6 +2289,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "Будь-який"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "Будь-яка дата"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "Будь-яка модель із вашим ключем"
@@ -2381,7 +2399,9 @@ msgstr "Вигляд: {label}"
 msgid "Applies on next start."
 msgstr "Застосується з наступного запуску."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "Застосувати"
@@ -3947,8 +3967,10 @@ msgstr "Підписка Claude"
 msgid "Clean up"
 msgstr "Прибрати"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -5386,6 +5408,7 @@ msgstr "Не вдалося експортувати аудіо. Запис за
 msgid "Could not export chat"
 msgstr "Не вдалося експортувати чат"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "Не вдалося експортувати журнал."
@@ -7401,7 +7424,9 @@ msgstr "Видаляємо…"
 msgid "Deletion code"
 msgstr "Код видалення"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "Відмовлено"
@@ -7870,6 +7895,11 @@ msgstr "Редагувати облікові дані"
 msgid "Edit entry"
 msgstr "Редагувати подію"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "Редагувати фільтри"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -8330,6 +8360,7 @@ msgstr "Діє до {expiry}"
 msgid "Expiry"
 msgstr "Термін дії"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8428,6 +8459,11 @@ msgstr "Не вдалося зупинити"
 msgid "Failed."
 msgstr "Не вдалося."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "Помилка"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8498,6 +8534,8 @@ msgstr "Фільтрувати за автором"
 msgid "Filter tasks"
 msgstr "Фільтр завдань"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "Фільтри"
@@ -8628,6 +8666,8 @@ msgstr "П'ятниця"
 msgid "Friend, X, search…"
 msgstr "Друг, X, пошук…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -11232,6 +11272,10 @@ msgstr "Нове завдання"
 msgid "New variable"
 msgstr "Нова змінна"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "Новіші події"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "Найновіші коментарі"
@@ -11440,6 +11484,11 @@ msgstr "На цій сторінці немає відповідних арте�
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "Немає відповідних ботів"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "Немає відповідних подій"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11921,6 +11970,10 @@ msgstr "Гаразд, перемикаюся на {name}."
 msgid "Older comments"
 msgstr "Давніші коментарі"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "Старіші події"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "На виклику з {name}"
@@ -12373,6 +12426,11 @@ msgstr "Інша модель…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "Немає в наявності"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "Результат"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -16330,6 +16388,11 @@ msgstr "Підписку під'єднано."
 msgid "Subscription required"
 msgstr "Потрібна підписка"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "Успіх"
+
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 msgid "Suggestions"
@@ -17314,6 +17377,11 @@ msgstr "Обдумано"
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Thread"
 msgstr "Гілка"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "До"
 
 #: packages/i18n/src/cron.ts
 msgid "Thursday"

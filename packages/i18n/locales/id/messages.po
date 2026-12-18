@@ -1396,6 +1396,11 @@ msgstr "Akun"
 msgid "action"
 msgstr "tindakan"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "Tindakan"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1443,10 +1448,17 @@ msgstr "Aktif: {name}"
 msgid "Activity"
 msgstr "Aktivitas"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "Log aktivitas"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "Pelaku"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1880,7 +1892,9 @@ msgid "AI usage this month"
 msgstr "Penggunaan AI bulan ini"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2274,6 +2288,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "Apa saja"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "Tanggal apa pun"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "Model apa saja, dengan kunci Anda sendiri"
@@ -2380,7 +2398,9 @@ msgstr "Tampilan: {label}"
 msgid "Applies on next start."
 msgstr "Diterapkan saat mulai berikutnya."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "Terapkan"
@@ -3946,8 +3966,10 @@ msgstr "Langganan Claude"
 msgid "Clean up"
 msgstr "Bersihkan"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -5385,6 +5407,7 @@ msgstr "Tidak dapat mengekspor audio. Rekaman masih ada di sini."
 msgid "Could not export chat"
 msgstr "Tidak dapat mengekspor obrolan"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "Tidak dapat mengekspor log."
@@ -7400,7 +7423,9 @@ msgstr "Menghapus…"
 msgid "Deletion code"
 msgstr "Kode penghapusan"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "Ditolak"
@@ -7869,6 +7894,11 @@ msgstr "Edit kredensial"
 msgid "Edit entry"
 msgstr "Edit entri"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "Ubah filter"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -8329,6 +8359,7 @@ msgstr "Kedaluwarsa {expiry}"
 msgid "Expiry"
 msgstr "Masa berlaku"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8427,6 +8458,11 @@ msgstr "Gagal menghentikan"
 msgid "Failed."
 msgstr "Gagal."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "Gagal"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8497,6 +8533,8 @@ msgstr "Filter menurut pembuat"
 msgid "Filter tasks"
 msgstr "Filter tugas"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "Filter"
@@ -8627,6 +8665,8 @@ msgstr "Jumat"
 msgid "Friend, X, search…"
 msgstr "Teman, X, pencarian…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -11231,6 +11271,10 @@ msgstr "Tugas baru"
 msgid "New variable"
 msgstr "Variabel baru"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "Event lebih baru"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "Komentar terbaru"
@@ -11439,6 +11483,11 @@ msgstr "Tidak ada artefak yang cocok di halaman ini."
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "Tidak ada bot yang cocok"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "Tidak ada event yang cocok"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11920,6 +11969,10 @@ msgstr "Oke, beralih ke {name}."
 msgid "Older comments"
 msgstr "Komentar lama"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "Event lebih lama"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "Dalam panggilan dengan {name}"
@@ -12372,6 +12425,11 @@ msgstr "Model lainnya…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "Stok habis"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "Hasil"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -16329,6 +16387,11 @@ msgstr "Langganan terhubung."
 msgid "Subscription required"
 msgstr "Langganan diperlukan"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "Berhasil"
+
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 msgid "Suggestions"
@@ -17313,6 +17376,11 @@ msgstr "Selesai berpikir"
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Thread"
 msgstr "Utas"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "Sampai"
 
 #: packages/i18n/src/cron.ts
 msgid "Thursday"

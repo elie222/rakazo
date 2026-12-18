@@ -1402,6 +1402,11 @@ msgstr "खाते"
 msgid "action"
 msgstr "कार्रवाई"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "कार्रवाई"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1449,10 +1454,17 @@ msgstr "सक्रिय: {name}"
 msgid "Activity"
 msgstr "गतिविधि"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "गतिविधि लॉग"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "कर्ता"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1886,7 +1898,9 @@ msgid "AI usage this month"
 msgstr "इस महीने AI उपयोग"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2280,6 +2294,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "कोई भी"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "कोई भी तारीख"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "कोई भी मॉडल, अपनी कुंजी के साथ"
@@ -2386,7 +2404,9 @@ msgstr "रूप-रंग: {label}"
 msgid "Applies on next start."
 msgstr "अगली बार शुरू होने पर लागू होगा।"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "लागू करें"
@@ -3952,8 +3972,10 @@ msgstr "Claude सब्सक्रिप्शन"
 msgid "Clean up"
 msgstr "साफ़ करें"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -5391,6 +5413,7 @@ msgstr "ऑडियो एक्सपोर्ट नहीं हो सक�
 msgid "Could not export chat"
 msgstr "चैट एक्सपोर्ट नहीं हो सकी"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "लॉग एक्सपोर्ट नहीं हो सका।"
@@ -7406,7 +7429,9 @@ msgstr "डिलीट किया जा रहा है…"
 msgid "Deletion code"
 msgstr "हटाने का कोड"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "अस्वीकृत"
@@ -7875,6 +7900,11 @@ msgstr "क्रेडेंशियल संपादित करें"
 msgid "Edit entry"
 msgstr "इवेंट में बदलाव करें"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "फ़िल्टर संपादित करें"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -8335,6 +8365,7 @@ msgstr "{expiry} को समाप्त"
 msgid "Expiry"
 msgstr "समाप्ति तिथि"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8433,6 +8464,11 @@ msgstr "रोकने में विफल"
 msgid "Failed."
 msgstr "विफल।"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "विफल"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8503,6 +8539,8 @@ msgstr "किसने बनाया, उसके अनुसार फ़�
 msgid "Filter tasks"
 msgstr "टास्क फ़िल्टर करें"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "फ़िल्टर"
@@ -8633,6 +8671,8 @@ msgstr "शुक्रवार"
 msgid "Friend, X, search…"
 msgstr "दोस्त, X, सर्च…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -11237,6 +11277,10 @@ msgstr "नया टास्क"
 msgid "New variable"
 msgstr "नया वेरिएबल"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "नए इवेंट"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "नवीनतम टिप्पणियाँ"
@@ -11445,6 +11489,11 @@ msgstr "इस पेज पर कोई मेल खाता आर्टि
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "कोई मेल खाता बॉट नहीं"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "कोई मेल खाता इवेंट नहीं"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11926,6 +11975,10 @@ msgstr "ठीक है, {name} पर स्विच कर रहे है�
 msgid "Older comments"
 msgstr "पुरानी टिप्पणियाँ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "पुराने इवेंट"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "{name} के साथ कॉल पर"
@@ -12378,6 +12431,11 @@ msgstr "अन्य मॉडल…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "स्टॉक में नहीं"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "परिणाम"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -16335,6 +16393,11 @@ msgstr "सब्सक्रिप्शन कनेक्ट हो गया
 msgid "Subscription required"
 msgstr "सब्सक्रिप्शन आवश्यक"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "सफल"
+
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 msgid "Suggestions"
@@ -17319,6 +17382,11 @@ msgstr "सोचा"
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Thread"
 msgstr "थ्रेड"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "तक"
 
 #: packages/i18n/src/cron.ts
 msgid "Thursday"

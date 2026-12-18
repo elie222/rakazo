@@ -1396,6 +1396,11 @@ msgstr "บัญชี"
 msgid "action"
 msgstr "การดำเนินการ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "การดำเนินการ"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1443,10 +1448,17 @@ msgstr "เปิดใช้งาน: {name}"
 msgid "Activity"
 msgstr "กิจกรรม"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "บันทึกกิจกรรม"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "ผู้ดำเนินการ"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1880,7 +1892,9 @@ msgid "AI usage this month"
 msgstr "การใช้งาน AI เดือนนี้"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2274,6 +2288,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "ใดก็ได้"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "ทุกวันที่"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "ใช้โมเดลใดก็ได้ ด้วย key ของคุณเอง"
@@ -2380,7 +2398,9 @@ msgstr "รูปลักษณ์: {label}"
 msgid "Applies on next start."
 msgstr "มีผลเมื่อเริ่มครั้งถัดไป"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "นำไปใช้"
@@ -3946,8 +3966,10 @@ msgstr "การสมัครใช้งาน Claude"
 msgid "Clean up"
 msgstr "ทำความสะอาด"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -5385,6 +5407,7 @@ msgstr "ส่งออกเสียงไม่สำเร็จ การ�
 msgid "Could not export chat"
 msgstr "ส่งออกแชทไม่สำเร็จ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "ส่งออกบันทึกไม่สำเร็จ"
@@ -7400,7 +7423,9 @@ msgstr "กำลังลบ…"
 msgid "Deletion code"
 msgstr "รหัสยืนยันการลบ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "ปฏิเสธแล้ว"
@@ -7869,6 +7894,11 @@ msgstr "แก้ไขข้อมูลรับรอง"
 msgid "Edit entry"
 msgstr "แก้ไขรายการ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "แก้ไขตัวกรอง"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -8329,6 +8359,7 @@ msgstr "หมดอายุ {expiry}"
 msgid "Expiry"
 msgstr "วันหมดอายุ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8427,6 +8458,11 @@ msgstr "หยุดไม่สำเร็จ"
 msgid "Failed."
 msgstr "ล้มเหลว"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "ล้มเหลว"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8497,6 +8533,8 @@ msgstr "กรองตามผู้สร้าง"
 msgid "Filter tasks"
 msgstr "กรองงาน"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "ตัวกรอง"
@@ -8627,6 +8665,8 @@ msgstr "วันศุกร์"
 msgid "Friend, X, search…"
 msgstr "เพื่อน, X, การค้นหา…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -11231,6 +11271,10 @@ msgstr "งานใหม่"
 msgid "New variable"
 msgstr "ตัวแปรใหม่"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "เหตุการณ์ที่ใหม่กว่า"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "ความคิดเห็นล่าสุด"
@@ -11439,6 +11483,11 @@ msgstr "ไม่มีอาร์ติแฟกต์ที่ตรงกั
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "ไม่มีบอทที่ตรงกัน"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "ไม่พบเหตุการณ์ที่ตรงกัน"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11920,6 +11969,10 @@ msgstr "ตกลง สลับไปที่ {name}"
 msgid "Older comments"
 msgstr "ความคิดเห็นก่อนหน้า"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "เหตุการณ์ที่เก่ากว่า"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "กำลังโทรคุยกับ {name}"
@@ -12372,6 +12425,11 @@ msgstr "โมเดลอื่น…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "สินค้าหมด"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "ผลลัพธ์"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -16329,6 +16387,11 @@ msgstr "เชื่อมต่อการสมัครใช้งานแ
 msgid "Subscription required"
 msgstr "ต้องสมัครใช้งาน"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "สำเร็จ"
+
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 msgid "Suggestions"
@@ -17313,6 +17376,11 @@ msgstr "คิดแล้ว"
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Thread"
 msgstr "เธรด"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "ถึง"
 
 #: packages/i18n/src/cron.ts
 msgid "Thursday"
