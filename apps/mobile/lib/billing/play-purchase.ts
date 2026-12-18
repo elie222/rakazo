@@ -1,7 +1,6 @@
 import type { ByokInterval } from "@rakazo/contracts";
 import { GOOGLE_PLAY_OWN_KEY } from "@rakazo/contracts";
 import type { SubscriptionOffer } from "expo-iap";
-import { androidInstallSource } from "../platform/install-source";
 import type { SaveSend } from "../query/query";
 
 const { productId, basePlans, trialOfferId } = GOOGLE_PLAY_OWN_KEY;
@@ -43,7 +42,6 @@ export function playOffer(
 }
 
 export async function playOffers(trialAvailable: boolean) {
-  if ((await androidInstallSource()) !== "play") return null;
   const { requireOptionalNativeModule } = await import("expo-modules-core");
   if (!requireOptionalNativeModule("ExpoIap")) return null;
   const iap = await import("expo-iap");

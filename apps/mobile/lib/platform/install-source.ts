@@ -8,8 +8,3 @@ export async function androidInstallSource(): Promise<"play" | "apk" | null> {
   }>("RakazoInstallSource");
   return (await bestEffort("read Android install source", native?.getInstallSource())) ?? null;
 }
-
-/** Only a known sideloaded APK can use web checkout on Android. */
-export async function sellsPlans(os: string): Promise<boolean> {
-  return os !== "android" || (await androidInstallSource()) === "apk";
-}
