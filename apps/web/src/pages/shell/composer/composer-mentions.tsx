@@ -137,7 +137,8 @@ export function ComposerMentionHighlights({
         const mention = current.get(mentionChipKey(binding.mention)) ?? binding.mention;
         // Every glyph stays where the textarea draws it, so nothing moves while a mention is typed,
         // picked or loses its trailing space. The chip only bleeds into the space or field edge beside it.
-        const start = binding.start === 0 || /\s/.test(text[binding.start - 1]!) ? "-ms-0.75 ps-0.75" : "";
+        const start =
+          binding.start === 0 || /\s/.test(text[binding.start - 1]!) ? "-ms-0.75 ps-0.75" : "";
         const end =
           binding.end === text.length || /\s/.test(text[binding.end]!) ? "-me-0.75 pe-0.75" : "";
         return (
