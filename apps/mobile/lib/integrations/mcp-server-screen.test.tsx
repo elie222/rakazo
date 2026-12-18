@@ -217,6 +217,7 @@ beforeEach(() => {
         { id: "bot-2", name: "Scout", archivedAt: null },
         { id: "bot-old", name: "Retired", archivedAt: "2026-10-01T00:00:00.000Z" },
       ];
+    if (path === "spaces/list" || path === "organizations/list") return [];
     if (path === "mcp/assignments/all") return [];
     if (path === "mcp/servers/tools")
       return [
@@ -279,6 +280,8 @@ const writes = () =>
         ![
           "mcp/servers/list",
           "bots/list",
+          "spaces/list",
+          "organizations/list",
           "mcp/assignments/all",
           "approvalRules/effective",
         ].includes(path),

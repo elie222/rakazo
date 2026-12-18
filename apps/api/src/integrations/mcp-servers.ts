@@ -97,6 +97,8 @@ export function mcpServerDto(
     accountOfId?: string | null;
     allSpaces?: boolean;
     availableIn?: Array<{ spaceId: string }>;
+    inChosenSpaces?: boolean;
+    organizationSpaces?: Array<{ spaceId: string }>;
     allBots?: boolean;
     enabled: boolean;
     verbatimResults?: boolean;
@@ -152,11 +154,14 @@ export function mcpServerDto(
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
     health: mcpServerHealthDto(row, oauth.defaultClient),
-    availability: spaceAvailability({
-      ...row,
-      spaceId: row.spaceId ?? viewer.spaceId,
-      allSpaces: row.allSpaces ?? false,
-    }),
+    availability:
+      organizationId === null
+        ? spaceAvailability({
+            ...row,
+            spaceId: row.spaceId ?? viewer.spaceId,
+            allSpaces: row.allSpaces ?? false,
+          })
+        : organizationAvailability(row, viewer.spaceId),
     allBots: row.allBots ?? false,
     organization: organizationId !== null,
     ...(organizationId && manageable
@@ -175,6 +180,21 @@ export function mcpServerDto(
     manageable,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+/** Where an organization's server is: every Space of it, or the Spaces its admins chose. */
+function organizationAvailability(
+  row: { inChosenSpaces?: boolean; organizationSpaces?: Array<{ spaceId: string }> },
+  viewerSpaceId: string,
+): SpaceAvailability {
+  const chosen = row.inChosenSpaces
+    ? (row.organizationSpaces ?? []).map((entry) => entry.spaceId)
+    : [];
+  // A member reads the server only in a Space it reaches, so the viewer's is one of them.
+  return {
+    allSpaces: !row.inChosenSpaces,
+    spaceIds: chosen.length ? chosen : [viewerSpaceId],
   };
 }
 

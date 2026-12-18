@@ -13,6 +13,7 @@ import {
   mcpHeaderEditValid,
   mcpServerTakesAccounts,
   mcpToolAccess,
+  organizationOfSpace,
   remoteMcpServerChanged,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
@@ -38,6 +39,7 @@ import {
   SettingsSwitch,
 } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { SpaceAvailabilityPicker } from "../../components/settings/space-availability";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { selectedSpaceId } from "../../lib/api/api";
@@ -75,6 +77,12 @@ function McpServerScreen({ id }: { id: string }) {
   const me = useScreenQuery(rpcQuery("me"), { enabled: !chosenSpaceId, onForeground: false });
   const actingSpaceId = chosenSpaceId ?? me.data?.spaceId;
   const server = servers.data?.find((item) => item.id === id) ?? null;
+  // Only an admin looking at the organization's server chooses among its Spaces.
+  const organizations = useScreenQuery(rpcQuery("organizations/list"), {
+    enabled: Boolean(server?.organization && server.manageable),
+    onForeground: false,
+  });
+  const organization = organizationOfSpace(organizations.data?.organizations ?? [], actingSpaceId);
   // An older API leaves `manageable` out, and every server it lists is the member's own.
   const manageable = server?.manageable !== false;
   const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
@@ -409,6 +417,15 @@ function McpServerScreen({ id }: { id: string }) {
                 />
               </SettingsGroup>
             </>
+          ) : null}
+          {ready && manageable && server.organization ? (
+            <SpaceAvailabilityPicker
+              kind="mcpServer"
+              id={server.id}
+              availability={server.availability}
+              within={organization?.spaceIds ?? []}
+              stale={[serversRead.queryKey]}
+            />
           ) : null}
           {/* An organization's server reaches every agent, so who can use it is not a choice. */}
           {ready && manageable && !server.organization ? (

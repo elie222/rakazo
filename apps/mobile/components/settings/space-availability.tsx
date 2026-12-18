@@ -29,17 +29,21 @@ export function SpaceAvailabilityPicker({
   kind,
   id,
   availability,
+  within,
   stale,
 }: {
   kind: AvailabilityKind;
   id: string;
   availability?: SpaceAvailability;
+  /** Offer only these spaces, such as an organization's for its own item. */
+  within?: readonly string[];
   /** The reads that show this item's availability. */
   stale: readonly QueryKey[];
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
-  const spaces = useOwnSpaces();
+  const own = useOwnSpaces();
+  const spaces = within ? own.filter((space) => within.includes(space.id)) : own;
   const saveFailure = (failure: Error) =>
     errorText(failure, t`Could not change where this is available`);
   // A refused choice, such as a name already used in another space, says why; choosing again retries.
