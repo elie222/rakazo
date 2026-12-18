@@ -1117,7 +1117,7 @@ model SpacePolicy {
   /// `app:<slug>`, `mcp:<server id>` or `capability:<install id>`.
   allowedTools      String[] @default([])
   /// When false, development workspace projects and tasks are disabled in this Space.
-  allowDevWorkspaces Boolean @default(true)
+  allowDevWorkspaces Boolean @default(false)
   updatedAt         DateTime @updatedAt
 
   @@map("space_policies")

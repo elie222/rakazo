@@ -374,7 +374,7 @@ export async function loadRunRecords(
       devTaskRecord.project.archivedAt !== null ||
       devTaskRecord.executorKind !== "native" ||
       !devTaskBotAllowed ||
-      (devTaskSpacePolicy && !devTaskSpacePolicy.allowDevWorkspaces)
+      !devTaskSpacePolicy?.allowDevWorkspaces
     ) {
       await deps.prisma.devPlanGrant.updateMany({
         where: { taskId: devTaskRecord.id, status: "granted" },

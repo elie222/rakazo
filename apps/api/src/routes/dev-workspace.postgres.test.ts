@@ -160,6 +160,7 @@ describePostgres(
             createdByUserId: owner.id,
           },
         });
+        await system.spacePolicy.create({ data: { spaceId: space.id, allowDevWorkspaces: true } });
         await system.member.createMany({
           data: [
             {

@@ -36,7 +36,7 @@ export async function getDevWorkspaceCapabilities(
     }),
   ]);
   if (!membership) throw new IsolationError();
-  const spaceAllowed = policy ? policy.allowDevWorkspaces : true;
+  const spaceAllowed = policy?.allowDevWorkspaces === true;
   const authorized = spaceAllowed
     ? await listAuthorizedRepositories(deps.config.authorizedRoots)
     : [];

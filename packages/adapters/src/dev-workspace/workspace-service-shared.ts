@@ -410,7 +410,7 @@ export async function assertSpaceWorkspaceAccess(
     }),
   ]);
   if (!membership) throw new IsolationError();
-  if (policy && !policy.allowDevWorkspaces) {
+  if (!policy?.allowDevWorkspaces) {
     throw new ClientError("FORBIDDEN", "Development workspaces are disabled by this Space policy.");
   }
 }

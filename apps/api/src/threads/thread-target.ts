@@ -188,7 +188,7 @@ export async function resolveThreadTarget(
         select: { allowDevWorkspaces: true },
       }),
     ]);
-    if (!membership || (policy && !policy.allowDevWorkspaces)) throw new IsolationError();
+    if (!membership || !policy?.allowDevWorkspaces) throw new IsolationError();
     const devTask = await prisma.devTask.findFirst({
       where: {
         id: input.devTaskId,

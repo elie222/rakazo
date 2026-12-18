@@ -80,6 +80,7 @@ export function ProjectsPage() {
   });
   const projectsQuery = useQuery({
     ...queries.devWorkspace.projects.list.queryOptions({ input: {} }),
+    enabled: capabilitiesQuery.data?.spaceAllowed === true,
     refetchOnWindowFocus: "always",
   });
   const botsQuery = useQuery(queries.bots.list.queryOptions());

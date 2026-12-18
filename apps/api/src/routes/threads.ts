@@ -311,9 +311,7 @@ export function threadsRoutes(ctx: RouterContext) {
                         select: { allowDevWorkspaces: true },
                       }),
                     ]);
-                    return Boolean(
-                      botVisible && activeTask && (!policy || policy.allowDevWorkspaces),
-                    );
+                    return Boolean(botVisible && activeTask && policy?.allowDevWorkspaces === true);
                   });
                 }
               : baseStillAuthorized;

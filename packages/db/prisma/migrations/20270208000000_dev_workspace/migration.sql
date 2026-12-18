@@ -1,6 +1,6 @@
 -- Additive schema for the Hybrid development workspace.
 ALTER TABLE "space_policies"
-    ADD COLUMN "allowDevWorkspaces" BOOLEAN NOT NULL DEFAULT true;
+    ADD COLUMN "allowDevWorkspaces" BOOLEAN NOT NULL DEFAULT false;
 
 ALTER TABLE "threads" ADD COLUMN "devTaskBotId" TEXT;
 ALTER TABLE "threads" ADD CONSTRAINT "threads_devTaskBotId_fkey" FOREIGN KEY ("devTaskBotId") REFERENCES "bots"("id") ON DELETE CASCADE ON UPDATE CASCADE NOT VALID;

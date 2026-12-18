@@ -24,6 +24,7 @@ import {
 } from "./plugin-review.js";
 import { signupSurveyAnalyticsBackfillCommand } from "./signup-survey-analytics-backfill.js";
 import { spacePauseCommand, spaceResumeCommand, spaceStatusCommand } from "./space-pause.js";
+import { spaceProjectsCommand } from "./space-projects.js";
 import { webhooksCheckCommand, webhooksUnpublishCommand } from "./webhooks-commands.js";
 
 export const ADMIN_COMMANDS: readonly AdminCommand[] = [
@@ -48,6 +49,7 @@ export const ADMIN_COMMANDS: readonly AdminCommand[] = [
   pluginReviewCommand,
   signupSurveyAnalyticsBackfillCommand,
   spacePauseCommand,
+  spaceProjectsCommand,
   spaceResumeCommand,
   spaceStatusCommand,
   webhooksCheckCommand,
