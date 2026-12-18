@@ -24,6 +24,8 @@ import {
   lockAccountApprovals,
   lockApprovalRule,
   lockSpaceSettings,
+  OrganizationApprovalError,
+  organizationPolicyForSpace,
   readEffectiveApprovalRules,
   removeApprovalRule,
   saveApprovalRule,
@@ -211,6 +213,11 @@ export async function prepareApprovalRuleSuggestion(
   )
     return { error: `${tool} asks every time, so a rule cannot allow it. Leave it as it is.` };
   const scope = { userId: run.userId, spaceId: run.spaceId };
+  if (
+    effect === "always_allow" &&
+    !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals
+  )
+    return { error: new OrganizationApprovalError("permanent approvals").message };
   const { target, rules, preference } = await readEffectiveApprovalRules(deps.prisma, scope);
   const shown = rulesFor(rules, matchKind, names);
   const label = approvalRuleLabel({ effect: effect ?? "deny", matchKind, matchValue });
@@ -300,6 +307,7 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
         for (const rule of current) await removeApprovalRule(tx, scope, rule.id, undefined, target);
     });
   } catch (error) {
+    if (error instanceof OrganizationApprovalError) return call.finish({ error: error.message });
     if (error instanceof ClientError && error.code === APPROVAL_RULES_CHANGED)
       return call.finish({
         error: "The user's approval settings changed after the card was shown. Nothing was saved.",

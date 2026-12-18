@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
+import type { Artifact } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
@@ -8,6 +9,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ArtifactDetail from "../../app/artifact";
 import { clearQueries } from "../query/query";
+import { readArtifactDetail } from "./artifact-detail-file";
+import { artifactContentRead } from "./artifact-detail-read";
 
 i18n.loadAndActivate({ locale: "en", messages: {} });
 
@@ -25,12 +28,16 @@ const state = vi.hoisted(() => ({
   download: vi.fn(),
   getArtifact: vi.fn(),
   listVersions: vi.fn(),
+  downloadBytes: vi.fn(),
+  spaceId: "test-space",
   mimeType: "text/plain",
   fileUri: "file:///test",
   fileExists: true,
+  fileSize: 4,
   options: {} as { headerRight?: () => ReactNode; title?: string },
 }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+vi.mock("expo-file-system", () => ({ FileMode: {} }));
 vi.mock("../inbox/activity", () => ({ formatActivityRelativeTime: () => "now" }));
 vi.mock("../notifications/live-notifications", () => ({}));
 vi.mock("expo-router", () => ({
@@ -49,7 +56,7 @@ vi.mock("../api/roster-signals", () => ({
 }));
 vi.mock("../api/api", () => ({
   currentApiBase: () => "https://fixture.example",
-  selectedSpaceId: () => "test-space",
+  selectedSpaceId: () => state.spaceId,
   captureApiRequestContext: async () => ({
     apiBase: "https://fixture.example",
     sessionGeneration: 0,
@@ -114,13 +121,17 @@ vi.mock("../../components/media/artifact-media-pager", () => ({
   },
 }));
 vi.mock("./artifact-open", () => ({
-  writeArtifactCacheFile: () => ({
+  artifactDetailFile: () => ({
+    create: () => {},
+    writeSync: () => {},
     text: async () => "text",
     uri: state.fileUri,
     exists: state.fileExists,
+    size: state.fileSize,
   }),
   shareLocalFile: vi.fn(),
 }));
+vi.mock("./artifact-bytes", () => ({ downloadArtifactBytes: state.downloadBytes }));
 vi.mock("./artifact-download", () => ({ downloadArtifactToDevice: state.download }));
 vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => 0 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
@@ -158,6 +169,7 @@ beforeEach(() => {
   state.remove.mockReset();
   state.download.mockReset();
   state.getArtifact.mockReset();
+  state.downloadBytes.mockReset().mockResolvedValue(false);
   state.listVersions.mockReset().mockImplementation(async (id: string) => [{ id }]);
   state.getArtifact.mockImplementation(async (id: string) => ({
     id,
@@ -165,9 +177,11 @@ beforeEach(() => {
     mimeType: state.mimeType,
     contentBase64: "",
   }));
+  state.spaceId = "test-space";
   state.mimeType = "text/plain";
   state.fileUri = "file:///test";
   state.fileExists = true;
+  state.fileSize = 4;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -397,4 +411,42 @@ it("hides a removed artifact and disables actions from a previously opened menu"
   await act(async () => actions.find((action) => action.text === "Download")!.onPress());
   expect(state.getArtifact).toHaveBeenCalledOnce();
   expect(state.download).not.toHaveBeenCalled();
+});
+
+it("streams a listed file instead of reading it through the RPC", async () => {
+  state.listVersions.mockResolvedValue([{ id: "a", name: "a", mimeType: "application/pdf" }]);
+  state.downloadBytes.mockResolvedValue(true);
+  await render();
+  expect(state.downloadBytes).toHaveBeenCalledOnce();
+  expect(state.getArtifact).not.toHaveBeenCalled();
+});
+
+it("reads a listed file through the RPC when the server cannot stream it", async () => {
+  state.listVersions.mockResolvedValue([{ id: "a", name: "a", mimeType: "application/pdf" }]);
+  await render();
+  expect(state.downloadBytes).toHaveBeenCalledOnce();
+  expect(state.getArtifact).toHaveBeenCalledOnce();
+});
+
+it("does not stream a file for a Space that is no longer selected", async () => {
+  const read = artifactContentRead("a");
+  const request = { signal: new AbortController().signal } as Parameters<typeof read.queryFn>[0];
+  const listed = { id: "a", mimeType: "application/pdf" } as Artifact;
+  state.downloadBytes.mockImplementation(async (_context, _id, _file, { assertCurrent }) => {
+    assertCurrent();
+    state.spaceId = "other-space";
+    assertCurrent();
+    return true;
+  });
+  await expect(readArtifactDetail(read, request, listed)).rejects.toThrow("Something went wrong");
+  expect(state.downloadBytes).toHaveBeenCalledOnce();
+  await expect(readArtifactDetail(read, request, listed)).rejects.toThrow("Something went wrong");
+  expect(state.downloadBytes).toHaveBeenCalledOnce();
+});
+
+it("says a page too large to preview can be shared instead", async () => {
+  state.mimeType = "text/html";
+  state.fileSize = 10 * 1024 * 1024 + 1;
+  await render();
+  expect(container.textContent).toContain("too large to preview");
 });

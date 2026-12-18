@@ -84,7 +84,13 @@ const transcript = z.object({
 
 export const meetingsRpc = {
   meetings: {
-    list: oc.input(bot).output(z.object({ enabled: z.boolean(), meetings: z.array(meeting) })),
+    list: oc.input(bot).output(
+      z.object({
+        enabled: z.boolean(),
+        setupRequired: z.enum(["provider", "space"]).optional(),
+        meetings: z.array(meeting),
+      }),
+    ),
     join: oc
       .input(
         bot.extend({ url: z.string().min(1).max(2048), shareTranscript: z.boolean().optional() }),

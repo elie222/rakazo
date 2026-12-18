@@ -21,11 +21,13 @@ const state = vi.hoisted(() => ({
   space: "personal",
   /** Whether the browser's storage accepts a newly selected space. */
   storageWritable: true,
+  labs: [] as string[],
   take: vi.fn(),
   prime: vi.fn(),
   applyAccount: vi.fn(),
 }));
 vi.mock("../../../lib/bootstrap", () => ({
+  getLabs: () => state.labs,
   takeInitialBootstrap: state.take,
   applyAccountCapabilities: state.applyAccount,
   primeSpaceBootstrap: state.prime,
@@ -57,6 +59,7 @@ let server: Record<string, { bots: string[]; groups: string[] }>;
 let root: Root;
 let shell: {
   me: Me | null | undefined;
+  setBootstrapMe: (update: (prev: Me | null | undefined) => Me | null | undefined) => void;
   signals: RosterSignals;
   refreshBots: () => Promise<void>;
   navigate: NavigateFunction;
@@ -66,6 +69,8 @@ let shell: {
 let spaceLoads: Array<{ finish: () => void; fail: () => void }>;
 /** While set, roster re-reads wait for it before answering. */
 let rosterHeld: Promise<void> | undefined;
+/** While set, account re-reads wait for it before answering. */
+let meHeld: Promise<void> | undefined;
 /** The page other than the shell that is on screen. */
 let pageShown: string | undefined;
 
@@ -100,7 +105,10 @@ function rpcOf(spaceId: string) {
     },
     bots: { listArchived: async () => [] },
     groups: { listArchived: async () => [] },
-    me: async () => bootstrapOf(spaceId).me,
+    me: async () => {
+      if (meHeld) await meHeld;
+      return bootstrapOf(spaceId).me;
+    },
   } as unknown as ReturnType<typeof createSpaceRpc>;
 }
 
@@ -156,6 +164,7 @@ function SpaceShell() {
   }, [openSpaceChat]);
   shell = {
     me: roster.bootstrapMe,
+    setBootstrapMe: roster.setBootstrapMe,
     signals,
     refreshBots: roster.refreshBots,
     navigate,
@@ -268,6 +277,13 @@ function holdRoster() {
   return held.resolve;
 }
 
+/** Holds account re-reads back; the returned function lets them answer. */
+function holdMe() {
+  const held = deferred();
+  meHeld = held.promise;
+  return held.resolve;
+}
+
 /** Opens `path` with its first load held back; the returned function answers it. */
 async function openHoldingFirstLoad(path: string) {
   const answer = deferred<AppBootstrap>();
@@ -293,12 +309,15 @@ beforeEach(() => {
   vi.useFakeTimers();
   state.space = "personal";
   state.storageWritable = true;
+  state.labs = [];
+  state.applyAccount.mockReset();
   server = {
     personal: { bots: ["home", "errands"], groups: [] },
     work: { bots: ["sales", "support"], groups: ["standup"] },
   };
   spaceLoads = [];
   rosterHeld = undefined;
+  meHeld = undefined;
   pageShown = undefined;
   state.take.mockImplementation(async (botId?: string, groupId?: string) =>
     bootstrapOf(state.space, botId, groupId),
@@ -557,6 +576,128 @@ describe("another page under /app whose code is still loading", () => {
     await rosterSignal();
     expect(window.location.pathname).toBe("/app/home");
   });
+});
+
+describe("an enabled workspace app whose page is opening", () => {
+  async function openCalendarHoldingFirstLoad() {
+    const firstLoad = deferred<AppBootstrap>();
+    state.take.mockReturnValueOnce(firstLoad.promise);
+    // While Labs loads, /app/calendar matches /app/:botId and opens the shell on a bot named calendar.
+    await open("/app/calendar");
+    expect(state.take).toHaveBeenCalledWith("calendar", undefined);
+    // Bootstrap applies the account's Labs before its promise resolves.
+    state.labs = ["calendar"];
+    return () =>
+      act(async () => {
+        firstLoad.resolve(bootstrapOf("personal", "calendar"));
+        await vi.advanceTimersByTimeAsync(50);
+      });
+  }
+
+  it("stays on Calendar when the first load resolves as Calendar opens", async () => {
+    const answerFirstLoad = await openCalendarHoldingFirstLoad();
+    await answerFirstLoad();
+    expect(window.location.pathname).toBe("/app/calendar");
+  });
+
+  it("stays on Calendar when a roster re-read answers before the first load", async () => {
+    const answerFirstLoad = await openCalendarHoldingFirstLoad();
+    const answerRoster = holdRoster();
+    const refresh = shell.refreshBots();
+    await act(async () => {
+      answerRoster();
+      await refresh;
+    });
+    expect(window.location.pathname).toBe("/app/calendar");
+    await answerFirstLoad();
+    expect(window.location.pathname).toBe("/app/calendar");
+  });
+
+  it("stays on a nested Collections page opened while a roster re-read is pending", async () => {
+    await open("/app/home");
+    state.labs = ["collections"];
+    const answerRoster = holdRoster();
+    const refresh = shell.refreshBots();
+    act(() => void shell.navigate("/app/collections/abc"));
+    expect(window.location.pathname).toBe("/app/collections/abc");
+    await act(async () => {
+      answerRoster();
+      await refresh;
+    });
+    expect(window.location.pathname).toBe("/app/collections/abc");
+  });
+});
+
+describe("a failed first load on an enabled workspace app", () => {
+  async function failCalendarFirstLoad() {
+    state.take.mockRejectedValueOnce(new Error("offline"));
+    const answerMe = holdMe();
+    await open("/app/calendar");
+    // The roster re-read the failed load started answers while the account read still waits.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    return answerMe;
+  }
+
+  it("stays on Calendar while the delayed account read enables it", async () => {
+    // The account read applies the account's Labs when it answers.
+    state.applyAccount.mockImplementationOnce(() => {
+      state.labs = ["calendar"];
+    });
+    const answerMe = await failCalendarFirstLoad();
+    expect(state.applyAccount).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/app/calendar");
+    await act(async () => {
+      answerMe();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(state.applyAccount).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe("/app/calendar");
+  });
+
+  it("falls back to the first chat when the recovered account leaves Calendar off", async () => {
+    const answerMe = await failCalendarFirstLoad();
+    expect(state.applyAccount).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/app/calendar");
+    await act(async () => {
+      answerMe();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(state.applyAccount).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe("/app/home");
+  });
+
+  it.each([
+    { enabled: true, path: "/app/calendar" },
+    { enabled: false, path: "/app/home" },
+  ])(
+    "uses the settings save before the late account read (Calendar enabled: $enabled)",
+    async ({ enabled, path }) => {
+      const answerMe = await failCalendarFirstLoad();
+      const nextMe: Me = {
+        ...bootstrapOf("personal").me,
+        timezone: "Europe/Paris",
+        labs: enabled ? ["calendar"] : [],
+      };
+      state.applyAccount.mockImplementationOnce((me: Me) => {
+        state.labs = me.labs;
+      });
+      await act(async () => {
+        shell.setBootstrapMe((prev) => (prev ? { ...prev, timezone: nextMe.timezone } : nextMe));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(window.location.pathname).toBe(path);
+      // The late read must neither override the settings save nor decide the route again.
+      await act(async () => {
+        answerMe();
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(state.applyAccount).toHaveBeenCalledExactlyOnceWith(nextMe);
+      expect(window.location.pathname).toBe(path);
+      expect(shell.me).toEqual(nextMe);
+    },
+  );
 });
 
 describe("a re-read that answers as the user opens another chat", () => {

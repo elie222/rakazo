@@ -487,7 +487,7 @@ test "The Mac designer draft survives a save in another chat" on macos
 test "A matching-photo save failure retries on the same designer" on web
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","botAvatarSet":"organic"}}
   answer fetch "https://rakazo.test/rpc/botAvatars/generation" with 200 {"json":{"available":true}}
-  answer source createAvatarDesigner with {"id":"designer","error":"Could not save the photo request. Try again."}
+  answer source createAvatarDesigner with {"id":"designer","requestId":"","error":"Could not save the photo request. Try again."}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"

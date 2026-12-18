@@ -1,11 +1,10 @@
 import type { Space } from "@rakazo/contracts";
 import { DESKTOP_RECENT_BOTS_LIMIT } from "@rakazo/contracts";
-import { chatSnoozed, notificationAvatarSource } from "@rakazo/core";
+import { chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { desktopBridge } from "../../../lib/platform/desktop";
-import { rasterizeAvatar } from "../../../lib/platform/notification-icon";
 
 export function useDesktopRecentBots(
   spaces: readonly Pick<Space, "bots">[],
@@ -44,27 +43,27 @@ export function useDesktopRecentBots(
   useEffect(() => {
     if (!tray || !userId) return;
     let cancelled = false;
+    const previousIcons = icons.current;
     const nextIcons = new Map<string, Promise<string | undefined>>();
+    const renderer = recent.length
+      ? bestEffort("load tray artwork", import("../../../lib/platform/notification-icon.js"))
+      : undefined;
     const rows = recent.map(async (bot) => {
-      const avatar = notificationAvatarSource(bot);
-      // Keep the native menu independent of network loads. Photo avatars use the bot's
-      // generated silhouette here, so a slow image never holds up a menu update.
-      const source = avatar.startsWith("data:image/svg+xml,")
-        ? avatar
-        : notificationAvatarSource({ ...bot, color: "" });
-      const image =
-        nextIcons.get(source) ?? icons.current.get(source) ?? rasterizeAvatar(source, 32);
-      nextIcons.set(source, image);
-      return { id: bot.id, name: bot.name, unread: bot.unread, icon: await image };
+      const artwork = await renderer;
+      const icon = await artwork?.trayIcon(bot, previousIcons, nextIcons);
+      return { id: bot.id, name: bot.name, unread: bot.unread, icon };
     });
     icons.current = nextIcons;
-    void Promise.all(rows).then((bots) => {
-      if (cancelled) return;
-      const snapshot = JSON.stringify(bots);
-      if (lastSent.current === snapshot) return;
-      lastSent.current = snapshot;
-      void bestEffort("update desktop recent bots", tray.setRecentBots(bots));
-    });
+    void bestEffort(
+      "render desktop tray avatars",
+      Promise.all(rows).then((bots) => {
+        if (cancelled) return;
+        const snapshot = JSON.stringify(bots);
+        if (lastSent.current === snapshot) return;
+        lastSent.current = snapshot;
+        void bestEffort("update desktop recent bots", tray.setRecentBots(bots));
+      }),
+    );
     return () => {
       cancelled = true;
     };

@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob } from "@rakazo/adapter-kit";
-import { ONCE_ROUTINE_CRON } from "@rakazo/core";
+import { ONCE_ROUTINE_CRON, stuckWorkStatusMessage } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   appendEvent,
   asSystem,
   createDb,
+  createThreadMessage,
   provisionMessagingIdentity,
   runAsSystem,
 } from "@rakazo/db";
@@ -415,4 +416,85 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
       clock.mockRestore();
     }
   });
+  it.each([false, true])(
+    "replaces an unanswered question only when no other tick is running (sibling: %s)",
+    async (sibling) => {
+      const { routine, create } = await fixture();
+      const dueAt = new Date(Date.now() - 1_000);
+      const waiting = await system.$transaction((tx) =>
+        create(tx, routineTimerNonce(routine.id, "earlier")),
+      );
+      await system.run.update({
+        where: { id: waiting.id },
+        data: { status: "waiting_input", updatedAt: new Date(dueAt.getTime() - 60_000) },
+      });
+      if (sibling) {
+        const other = await system.$transaction((tx) =>
+          create(tx, routineTimerNonce(routine.id, "other")),
+        );
+        await system.run.update({ where: { id: other.id }, data: { status: "running" } });
+      }
+      await system.routine.update({ where: { id: routine.id }, data: { nextRunAt: dueAt } });
+      let wake = "";
+      await createThreadMessage(system, {
+        threadId: identity.threadId,
+        role: "user",
+        authorUserId: identity.userId,
+        blocks: [{ kind: "text", text: "Hello" }],
+        clientNonce: `stuck-expired:${waiting.id}`,
+      });
+      const enqueue = async (job: BackgroundJob) => {
+        if (job.name === "routine.wakeup") wake = job.payload.scheduledFor;
+      };
+      const executor = createRunExecutor({
+        prisma: system,
+        jobs: {
+          enqueue,
+          enqueueIn: async (_tx: unknown, job: BackgroundJob) => enqueue(job),
+          cancel: async () => undefined,
+        },
+        events: {
+          append: (input: Parameters<typeof appendEvent>[1]) => appendEvent(system, input),
+          notify: async () => {
+            expect(wake).toBeTruthy();
+            // A schedule edit replaces the queued wake after the transaction commits.
+            await system.routine.update({
+              where: { id: routine.id },
+              data: { nextRunAt: new Date(dueAt.getTime() + 86400001) },
+            });
+            wake = "edited";
+          },
+        },
+      } as unknown as Parameters<typeof createRunExecutor>[0]);
+
+      // A page action can hold a foreign-key reference while it waits for the routine.
+      await system.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${identity.threadId} FOR KEY SHARE`;
+        await executor.wakeRoutine(routine.id, dueAt.toISOString());
+      });
+
+      if (sibling) {
+        expect(await system.run.count({ where: { routineId: routine.id } })).toBe(2);
+        expect(await system.run.findUnique({ where: { id: waiting.id } })).toMatchObject({
+          status: "waiting_input",
+        });
+        return;
+      }
+      expect(wake).toBe("edited");
+      expect(await system.run.findUnique({ where: { id: waiting.id } })).toMatchObject({
+        status: "cancelled",
+        error: stuckWorkStatusMessage("waiting_input"),
+      });
+      expect(
+        await system.run.findUnique({
+          where: {
+            spaceId_clientNonce: {
+              spaceId: identity.spaceId,
+              clientNonce: routineTimerNonce(routine.id, dueAt.toISOString()),
+            },
+          },
+        }),
+      ).toMatchObject({ status: "queued" });
+    },
+  );
 });

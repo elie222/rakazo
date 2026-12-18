@@ -1,6 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
-import { ClientError, followStream } from "@rakazo/core";
+import {
+  addDaysLocal,
+  ClientError,
+  entryDayKeys,
+  entryLastDay,
+  followStream,
+  localDateKey,
+  monthGridDays,
+  startOfDayLocal,
+} from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -44,13 +53,6 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import { AskBotButton } from "../../components/spaces/AskBotButton";
-import {
-  addDaysLocal,
-  entryDayKeys,
-  localDateKey,
-  monthGridDays,
-  startOfDayLocal,
-} from "../../components/views/record-format";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -61,20 +63,17 @@ import { useAppRail } from "../shell/app-rail";
 
 type CalendarMode = "month" | "agenda";
 
-const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-
 function toLocalDateTimeInput(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${localDateKey(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function toLocalDateInput(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return localDateKey(date);
 }
 
 function parseLocalInputToIso(value: string, allDay: boolean): string | null {
@@ -83,8 +82,14 @@ function parseLocalInputToIso(value: string, allDay: boolean): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function formatEntryTime(entry: CalendarEntry): string {
-  if (entry.allDay) return "All day";
+/** The end field names the last day of an all-day entry; the saved end is the midnight after it. */
+function parseEndInputToIso(value: string, allDay: boolean): string | null {
+  const iso = parseLocalInputToIso(value, allDay);
+  return iso && allDay ? addDaysLocal(new Date(iso), 1).toISOString() : iso;
+}
+
+function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
+  if (entry.allDay) return allDayLabel;
   const start = new Date(entry.startsAt);
   const startLabel = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   if (!entry.endsAt) return startLabel;
@@ -122,7 +127,7 @@ function entryDotClasses(entry: CalendarEntry): string {
 }
 
 export function CalendarPage() {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const rail = useAppRail();
   const workspaceApps = useWorkspaceApps();
   const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
@@ -203,7 +208,7 @@ export function CalendarPage() {
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
-        {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
+        {desktopBridge() ? <WindowChrome besideRail={rail} /> : null}
         <div className="flex min-w-fit flex-1 items-center gap-1">
           <IconTooltip label={t`Back`}>
             <Link
@@ -301,9 +306,12 @@ export function CalendarPage() {
         ) : mode === "month" ? (
           <div className="flex min-h-0 flex-1 flex-col bg-background">
             <div className="grid shrink-0 grid-cols-7 border-b border-border bg-muted/30">
-              {WEEKDAY_LABELS.map((day) => (
-                <div key={day} className="px-2.5 py-2 text-label font-medium text-muted-foreground">
-                  {day}
+              {range.days.slice(0, 7).map((day) => (
+                <div
+                  key={day.getDay()}
+                  className="px-2.5 py-2 text-label font-medium text-muted-foreground"
+                >
+                  {i18n.date(day, { weekday: "short" })}
                 </div>
               ))}
             </div>
@@ -417,7 +425,7 @@ export function CalendarPage() {
                                 : t`Entry`}
                           </Badge>
                           <span className="text-body-sm tabular-nums text-muted-foreground">
-                            {formatEntryTime(entry)}
+                            {formatEntryTime(entry, t`All day`)}
                           </span>
                         </div>
                       </button>
@@ -467,11 +475,20 @@ function CreateCalendarEntryDialog({
   const [endsAt, setEndsAt] = useState("");
   const [notes, setNotes] = useState("");
 
+  useEffect(() => {
+    if (!open) return;
+    setTitle("");
+    setAllDay(false);
+    setStartsAt(toLocalDateTimeInput(new Date().toISOString()));
+    setEndsAt("");
+    setNotes("");
+  }, [open]);
+
   const create = useSave({
     save: async (_: undefined, client) => {
       const startIso = parseLocalInputToIso(startsAt, allDay);
       if (!startIso) throw new ClientError("BAD_REQUEST", t`Choose a valid start date`);
-      const endIso = endsAt ? parseLocalInputToIso(endsAt, allDay) : null;
+      const endIso = endsAt ? parseEndInputToIso(endsAt, allDay) : null;
       if (endsAt && !endIso) throw new ClientError("BAD_REQUEST", t`Choose a valid end date`);
       await client.calendar.createEntry({
         title: title.trim(),
@@ -485,8 +502,6 @@ function CreateCalendarEntryDialog({
     failed: t`Could not create entry`,
     onSaved: () => {
       toast.success(t`Saved`);
-      setTitle("");
-      setNotes("");
       onOpenChange(false);
       onSaved();
     },
@@ -557,6 +572,7 @@ function CreateCalendarEntryDialog({
               <Input
                 id="cal-new-end"
                 type={allDay ? "date" : "datetime-local"}
+                min={startsAt}
                 value={endsAt}
                 onChange={(e) => setEndsAt(e.target.value)}
               />
@@ -599,6 +615,11 @@ function CalendarEntryDetailDialog({
   onChanged: () => void;
 }) {
   const { t } = useLingui();
+  const statusLabels: Record<CalendarEntryStatus, string> = {
+    planned: t`Planned`,
+    done: t`Done`,
+    cancelled: t`Cancelled`,
+  };
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [title, setTitle] = useState(entry.title);
@@ -609,7 +630,7 @@ function CalendarEntryDetailDialog({
   const [endsAt, setEndsAt] = useState(() =>
     entry.endsAt
       ? entry.allDay
-        ? toLocalDateInput(entry.endsAt)
+        ? localDateKey(entryLastDay(entry.startsAt, entry.endsAt))
         : toLocalDateTimeInput(entry.endsAt)
       : "",
   );
@@ -621,7 +642,7 @@ function CalendarEntryDetailDialog({
       if (!entry.recordId) return;
       const startIso = parseLocalInputToIso(startsAt, allDay);
       if (!startIso) throw new ClientError("BAD_REQUEST", t`Choose a valid start date`);
-      const endIso = endsAt ? parseLocalInputToIso(endsAt, allDay) : null;
+      const endIso = endsAt ? parseEndInputToIso(endsAt, allDay) : null;
       if (endsAt && !endIso) throw new ClientError("BAD_REQUEST", t`Choose a valid end date`);
       await client.calendar.updateEntry({
         recordId: entry.recordId,
@@ -671,8 +692,10 @@ function CalendarEntryDetailDialog({
                     year: "numeric",
                   })}
                 </span>
-                <span>{formatEntryTime(entry)}</span>
-                {entry.status ? <Badge variant="secondary">{entry.status}</Badge> : null}
+                <span>{formatEntryTime(entry, t`All day`)}</span>
+                {entry.status ? (
+                  <Badge variant="secondary">{statusLabels[entry.status]}</Badge>
+                ) : null}
               </div>
 
               {entry.notes ? (
@@ -739,11 +762,10 @@ function CalendarEntryDetailDialog({
                     id="cal-edit-status"
                     value={status}
                     onValueChange={(value) => value && setStatus(value)}
-                    options={[
-                      { value: "planned", label: t`Planned` },
-                      { value: "done", label: t`Done` },
-                      { value: "cancelled", label: t`Cancelled` },
-                    ]}
+                    options={Object.entries(statusLabels).map(([value, label]) => ({
+                      value: value as CalendarEntryStatus,
+                      label,
+                    }))}
                   />
                 </Field>
                 <Field orientation="horizontal">
@@ -782,6 +804,7 @@ function CalendarEntryDetailDialog({
                   <Input
                     id="cal-edit-end"
                     type={allDay ? "date" : "datetime-local"}
+                    min={startsAt}
                     value={endsAt}
                     onChange={(e) => setEndsAt(e.target.value)}
                   />

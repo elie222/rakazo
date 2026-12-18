@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 const VOICE_CATALOG_TTL_MS = 2 * 60_000;
 const VOICE_CATALOG_MAX_ENTRIES = 64;
 const VOICE_CATALOG_MAX_BYTES = 4 * 1024 * 1024;
@@ -9,12 +7,6 @@ export function createVoiceCatalogCache(ttlMs = VOICE_CATALOG_TTL_MS) {
   const inFlight = new Map<string, Promise<unknown>>();
   let totalBytes = 0;
 
-  function cacheKey(parts: readonly (string | undefined)[]) {
-    const hash = createHash("sha256");
-    for (const part of parts) hash.update(`${part ?? ""}\0`);
-    return hash.digest("hex");
-  }
-
   function remove(key: string) {
     const existing = entries.get(key);
     if (!existing) return;
@@ -23,10 +15,11 @@ export function createVoiceCatalogCache(ttlMs = VOICE_CATALOG_TTL_MS) {
   }
 
   async function get<T>(
-    parts: readonly (string | undefined)[],
+    parts: readonly (string | undefined)[] | null,
     load: () => Promise<T>,
   ): Promise<T> {
-    const key = cacheKey(parts);
+    if (!parts) return load();
+    const key = JSON.stringify(parts);
     const now = Date.now();
     const cached = entries.get(key);
     if (cached && cached.expiresAt > now) {
@@ -39,6 +32,7 @@ export function createVoiceCatalogCache(ttlMs = VOICE_CATALOG_TTL_MS) {
     if (pending) return pending as Promise<T>;
     const promise = load()
       .then((value) => {
+        if (inFlight.get(key) !== promise) return value;
         const bytes = Buffer.byteLength(JSON.stringify(value) ?? "");
         if (bytes <= VOICE_CATALOG_MAX_BYTES) {
           remove(key);
@@ -57,13 +51,14 @@ export function createVoiceCatalogCache(ttlMs = VOICE_CATALOG_TTL_MS) {
         return value;
       })
       .finally(() => {
-        inFlight.delete(key);
+        if (inFlight.get(key) === promise) inFlight.delete(key);
       });
     inFlight.set(key, promise);
     return promise;
   }
 
   function clear() {
+    inFlight.clear();
     entries.clear();
     totalBytes = 0;
   }

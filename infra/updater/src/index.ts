@@ -19,6 +19,7 @@ import {
   IMAGE_TAG_ENV,
   imageRef,
   isGitCommit,
+  isValidImageTag,
   normalizeUpdateBranch,
   OFFICIAL_REPO_URL,
   OFFICIAL_SERVER_IMAGE,
@@ -47,8 +48,10 @@ import {
   COMPUTER_TAG_ENV,
   cacheComputerImage,
   cacheRuntimeBaseline,
+  DEPLOYED_MIGRATIONS_ENV,
   PREVIOUS_COMPUTER_TAG_ENV,
   pruneUpdateImages,
+  readDeployedMigrations,
   readManualComputer,
   readRollbackComputer,
   readScheduledComputer,
@@ -63,6 +66,7 @@ import type { UpdaterConfig } from "./updater-logic.js";
 import {
   missingSecretAssignments,
   readTagState,
+  refusedRecord,
   resolveUpdaterConfig,
   scheduledImageEnvironment,
   UpdateRefused,
@@ -159,7 +163,7 @@ export function createUpdaterApp(
           };
         }
         if (request.channel === "main") {
-          const commit = await resolveRemoteHead(request);
+          const commit = await resolvePublishedBuild(request);
           const imageTag = commitImageTag(commit);
           const computer = await readManualComputer(config, envContents, imageTag, run);
           return {
@@ -200,27 +204,12 @@ export function createUpdaterApp(
       if (c.req.query("async") === "1") {
         if (running) throw new UpdateRefused("An update is already running.");
         running = true;
+        const startedAt = new Date().toISOString();
         const job = apply(request)
           .catch((error) => {
-            const message = error instanceof Error ? error.message : String(error);
-            options.logger?.error("background update failed", { error: message });
-            const now = new Date().toISOString();
-            rememberRun({
-              startedAt: now,
-              finishedAt: now,
-              ok: false,
-              fromCommit: null,
-              toCommit: null,
-              fromTag: null,
-              toTag: null,
-              strategy: null,
-              repoUrl: request.repoUrl,
-              branch: request.branch,
-              restart: "not-required",
-              restartAdvice: message,
-              error: message,
-              steps: [],
-            });
+            const record = refusedRecord(request, startedAt, error);
+            options.logger?.error("background update failed", { error: record.error });
+            rememberRun(record);
           })
           .finally(() => {
             running = false;
@@ -250,15 +239,25 @@ export function createUpdaterApp(
     // In-process entry point: scheduled work cannot weaken its safeguards or choose a fork.
     applyScheduledUpdate: () =>
       withRunLock(async () => {
-        if (config.autoUpdateDisabledReason)
-          throw new UpdateRefused(config.autoUpdateDisabledReason);
-        if (config.image !== OFFICIAL_SERVER_IMAGE) {
-          throw new UpdateRefused("Scheduled updates require the official stable release image.");
+        const request = {
+          repoUrl: OFFICIAL_REPO_URL,
+          branch: "main",
+          official: true,
+          channel: "stable",
+        } as const;
+        const startedAt = new Date().toISOString();
+        try {
+          if (config.autoUpdateDisabledReason)
+            throw new UpdateRefused(config.autoUpdateDisabledReason);
+          if (config.image !== OFFICIAL_SERVER_IMAGE) {
+            throw new UpdateRefused("Scheduled updates require the official stable release image.");
+          }
+          return await apply(request, true);
+        } catch (error) {
+          // No one is watching a scheduled run, so /admin reads its failure from lastRun.
+          rememberRun(refusedRecord(request, startedAt, error));
+          throw error;
         }
-        return apply(
-          { repoUrl: OFFICIAL_REPO_URL, branch: "main", official: true, channel: "stable" },
-          true,
-        );
       }),
   });
 
@@ -421,6 +420,31 @@ export function createUpdaterApp(
     };
   }
 
+  /** Main images publish on a separate cadence. Pin the snapshot instead of pulling a moving tag. */
+  async function resolvePublishedBuild(request: UpdateRequest) {
+    if (request.branch !== "main") return resolveRemoteHead(request);
+    const inspected = await run(
+      "docker",
+      [
+        "buildx",
+        "imagetools",
+        "inspect",
+        imageRef(config.image, "edge"),
+        "--format",
+        '{{range .Image}}{{or (index .Config.Labels "org.opencontainers.image.revision") "missing"}}{{println}}{{end}}',
+      ],
+      { cwd: config.deployDir, timeoutMs: STEP_TIMEOUT_MS.remote ?? DEFAULT_TIMEOUT_MS },
+    );
+    const revisions = new Set(inspected.stdout.trim().split(/\s+/));
+    const [commit] = revisions;
+    if (!inspected.ok || revisions.size !== 1 || !commit || !isGitCommit(commit)) {
+      throw new UpdateRefused(
+        "Could not verify the published main snapshot. Check the edge image in the registry.",
+      );
+    }
+    return commit.toLowerCase();
+  }
+
   /** The branch head on the remote, read without fetching, so a plan does not mutate the checkout. */
   async function resolveRemoteHead(request: { repoUrl: string; branch: string }) {
     const ref = `refs/heads/${request.branch}`;
@@ -460,6 +484,7 @@ export function createUpdaterApp(
     let fromCommit = checkout.commit;
     let computerTags: ComputerTagChange | undefined;
     let computerCurrent = true;
+    let runningImages: string[] | undefined;
 
     if (decision.strategy === "build") {
       if (!checkout.present) {
@@ -489,7 +514,7 @@ export function createUpdaterApp(
     let releaseTag: string | null = null;
     if (decision.strategy === "pull") {
       if (!scheduled && request.channel === "main") {
-        const commit = await resolveRemoteHead(request);
+        const commit = await resolvePublishedBuild(request);
         const imageTag = commitImageTag(commit);
         const computer = await readManualComputer(config, envContents, imageTag, run);
         computerTags = computer?.tags;
@@ -515,6 +540,7 @@ export function createUpdaterApp(
             runtime.baseline.tag !== target.imageTag &&
             (computer?.uniform ?? true);
           computerTags = computer?.tags;
+          runningImages = [...new Set(runtime.services.map((service) => service.imageId))];
           const current =
             runtime.uniform &&
             runtime.services.every((service) => service.commit === target.commit);
@@ -566,6 +592,7 @@ export function createUpdaterApp(
       await execute({
         request,
         recoveryAllowed,
+        runningImages,
         imageEnvironment,
         computerTags,
         strategy: decision.strategy,
@@ -630,10 +657,12 @@ export function createUpdaterApp(
    * leaves the deployment's `.env` pointing at an image the host does not have.
    */
   async function execute(input: {
-    request: { repoUrl: string; branch: string };
+    request: { repoUrl: string; branch: string; channel?: UpdateRequest["channel"] };
     strategy: "pull" | "build";
     recoveryAllowed?: boolean;
     imageEnvironment?: Record<string, string>;
+    /** Images of the running application containers, when the caller has verified them. */
+    runningImages?: readonly string[];
     computerTags?: ComputerTagChange;
     fromTag: string;
     originalPreviousTag: string | null;
@@ -757,10 +786,33 @@ export function createUpdaterApp(
         ...(input.computerTags ? { [COMPUTER_TAG_ENV]: input.computerTags.toTag } : {}),
       };
       if (record.toCommit !== null) composeEnv.GIT_SHA = record.toCommit;
+      // Without the list, a retry after a failed or rolled-back update could apply a deferred drop
+      // a release still running needs.
+      const deployedMigrations = await readDeployedMigrations(
+        config,
+        input.runningImages ??
+          (isValidImageTag(input.fromTag) ? [imageRef(config.image, input.fromTag)] : []),
+        run,
+      );
+      if (deployedMigrations === undefined) {
+        options.logger?.warn("could not list the running release's migrations", {
+          "updater.from_tag": input.fromTag,
+        });
+      } else {
+        composeEnv[DEPLOYED_MIGRATIONS_ENV] = deployedMigrations;
+      }
 
       for (const step of composeSteps) {
         if (!(await runStep(record, step, composeEnv))) {
-          const primaryError = record.error ?? `${step.label} failed.`;
+          const missingMainImage =
+            step.id === "pull" &&
+            input.request.channel === "main" &&
+            /manifest unknown|failed to resolve reference "[^"\n]+": (?:\S+: )?not found\b/i.test(
+              record.steps.at(-1)?.output ?? "",
+            );
+          const primaryError = missingMainImage
+            ? "An image for the selected main build is unavailable. It may still be publishing."
+            : (record.error ?? `${step.label} failed.`);
           // The failed revision may have changed Compose or files it references. The old image
           // must be recreated from the old checkout, using the same configured Compose target.
           const checkoutRestored = await restoreCheckout();
@@ -795,7 +847,11 @@ export function createUpdaterApp(
               ? `${primaryError} The updater restored the previously running ${input.fromTag} image${envRestored ? " and its environment pin" : ", but could not restore the environment pin"}. Read the failed step output before retrying.`
               : `${primaryError} Automatic recovery to ${input.fromTag} ${checkoutRestored ? "also failed" : "was skipped because the previous checkout could not be restored"}${envRestored ? "" : ", and the environment pin could not be restored"}. The runtime may contain a mix of versions; use the recorded commands to recover it manually.`;
           } else {
-            record.restartAdvice = `${primaryError} No service was recreated${envRestored ? ", and the prior environment pin was restored" : ", but the prior environment pin could not be restored"}. Read the failed step output before retrying.`;
+            const nextStep =
+              missingMainImage && envRestored
+                ? "Try again in a few minutes."
+                : "Read the failed step output before retrying.";
+            record.restartAdvice = `${primaryError} No service was recreated${envRestored ? ", and the prior environment pin was restored" : ", but the prior environment pin could not be restored"}. ${nextStep}`;
           }
           record.error = primaryError;
           return record;

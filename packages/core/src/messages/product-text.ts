@@ -1,7 +1,16 @@
-import type { ProductItem } from "@rakazo/contracts";
+import type { MessageBlock, ProductItem } from "@rakazo/contracts";
 import { isRoutineWatchHttpsUrl, ProductsBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { stripDirectionalControls } from "./text-safety.js";
+
+export function messageProductItems(blocks: readonly MessageBlock[]): ProductItem[] {
+  return blocks.flatMap((block) => (block.kind === "products" ? block.items : []));
+}
+
+/** Cart positions count every product in the message, including those in preceding blocks. */
+export function productOffset(blocks: readonly MessageBlock[], blockIndex: number) {
+  return messageProductItems(blocks.slice(0, blockIndex)).length;
+}
 
 /**
  * A product field as text-only readers show it: one line, directional controls dropped. Joiners
@@ -15,8 +24,8 @@ export const flatProductText = (value: string | undefined) =>
   undefined;
 
 /**
- * A products block as plain lines (title, variant, price, stock, store, link), one per item, for
- * text-only readers, so a sold-out item never reads as one to buy.
+ * A products block as plain lines (title, variant, price, stock, store, link, order link), one per
+ * item, for text-only readers, so a sold-out item never reads as one to buy.
  */
 export function productTextLines(block: unknown, { links = true } = {}): string[] {
   const parsed = ProductsBlock.safeParse(block);
@@ -30,8 +39,9 @@ export function productTextLines(block: unknown, { links = true } = {}): string[
       .join(", ");
     const store = flatProductText(item.store);
     const href = links ? flatProductText(item.href) : undefined;
+    const order = links ? flatProductText(item.orderHref) : undefined;
     return [
-      `${title}${variant ? ` (${variant})` : ""}${details ? `: ${details}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}`,
+      `${title}${variant ? ` (${variant})` : ""}${details ? `: ${details}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}${order ? ` (order: ${order})` : ""}`,
     ];
   });
 }
@@ -48,6 +58,25 @@ export const productLinkHref = (href: string | undefined) => cloudAgentHttpsUrl(
 /** The photos a card may load: a stored or imported block can hold any address. */
 export const productPhotos = (item: Pick<ProductItem, "images">) =>
   item.images.filter((src) => cloudAgentHttpsUrl(src));
+
+/**
+ * The one-line listing details and exact link for a purchase draft, or nothing for an ordered,
+ * sold-out or unlinked item.
+ */
+export function productBuyTarget(
+  item: Pick<ProductItem, "title" | "variant" | "price" | "href" | "orderHref" | "inStock">,
+) {
+  const url = productLinkHref(item.href);
+  const title = flatProductText(item.title);
+  if (item.orderHref || item.inStock === false || !url || !title) return undefined;
+  // A stored link can hold spaces and line breaks the browser drops when it opens it.
+  return {
+    title,
+    variant: flatProductText(item.variant),
+    price: flatProductText(item.price),
+    url: new URL(url).href,
+  };
+}
 
 /** The longest address a watch takes; see RoutineWatch.url. */
 const WATCH_URL_MAX = 2_000;

@@ -70,7 +70,7 @@ export const organizationSources: Pick<
         name: member.name || member.email,
         email: member.email,
         initial: initial(member.name || member.email),
-        role: member.role,
+        role: member.guest ? "guest" : member.role,
         manageable: member.manageable,
         roleChangeable: member.roleChangeable,
       })),

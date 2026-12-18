@@ -1,0 +1,310 @@
+import { getLogger } from "@rakazo/logging";
+import ICAL from "ical.js";
+
+/** One occurrence of a calendar object, before it is given a provider event ID. */
+export interface ICalOccurrence {
+  uid: string;
+  /** The occurrence's original start (RECURRENCE-ID) in UTC, or null for a one-off event. */
+  recurrenceId: string | null;
+  recurring: boolean;
+  title: string;
+  startsAt: Date;
+  endsAt: Date;
+  meetingUrl: string | null;
+  cancelled: boolean;
+  declined: boolean;
+}
+
+interface ICalWindow {
+  from: Date;
+  through: Date;
+  timeZone?: string;
+  lookupSlot?: string;
+  budget?: { remaining: number };
+  onIncomplete?: () => void;
+}
+
+/** Recognizes a supported meeting link in free text. Returns the link as written. */
+type MeetingLinkMatcher = (candidate: string) => boolean;
+
+export function recurrenceBudget() {
+  return { remaining: 20_000 };
+}
+const MAX_CALENDAR_OBJECT_CHARS = 1024 * 1024;
+const URL_PATTERN = /https:\/\/[^\s<>"'\\]+/giu;
+// Calendars often move a single occurrence of a series by up to a few days.
+const MOVED_OCCURRENCE_MARGIN_MS = 7 * 24 * 60 * 60_000;
+
+function zoneOffsetMs(utc: number, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  }).formatToParts(new Date(utc));
+  const part = (type: string) => Number(parts.find((item) => item.type === type)?.value);
+  const local = Date.UTC(
+    part("year"),
+    part("month") - 1,
+    part("day"),
+    part("hour"),
+    part("minute"),
+    part("second"),
+  );
+  return local - Math.floor(utc / 1000) * 1000;
+}
+
+/**
+ * Some servers name an IANA zone in TZID without sending its VTIMEZONE. ical.js then reads
+ * the time as floating, so convert it with the runtime's zone data instead.
+ */
+function toUtc(time: ICAL.Time, calendarZone?: string): Date {
+  // ical.js keeps the unresolved TZID here; its typings omit it.
+  const tzid = (time as ICAL.Time & { timezone?: unknown }).timezone || calendarZone;
+  if (time.isDate || time.zone?.tzid !== "floating") return time.toJSDate();
+  if (typeof tzid !== "string" || !tzid) throw new Error("Floating calendar time has no zone.");
+  const wall = Date.UTC(time.year, time.month - 1, time.day, time.hour, time.minute, time.second);
+  // An unknown zone makes the object incomplete. Never guess the server’s local time.
+  // RFC 5545 uses the first instance of a repeated time and the pre-gap offset for missing times.
+  const before = zoneOffsetMs(wall - 86400000, tzid);
+  const candidate = wall - before;
+  const actual = zoneOffsetMs(candidate, tzid);
+  if (actual === before) return new Date(candidate);
+  const adjusted = wall - actual;
+  return new Date(zoneOffsetMs(adjusted, tzid) === actual ? adjusted : candidate);
+}
+
+function textValue(component: ICAL.Component, name: string): string {
+  const value = component.getFirstPropertyValue(name);
+  return typeof value === "string" ? value : "";
+}
+
+/** Finds the first supported meeting link in the fields calendar apps use for joining details. */
+function findMeetingUrl(component: ICAL.Component, matches: MeetingLinkMatcher) {
+  const fields = [
+    textValue(component, "url"),
+    ...component.getAllProperties("conference").map((property) => {
+      const value = property.getFirstValue();
+      return typeof value === "string" ? value : "";
+    }),
+    textValue(component, "x-google-conference"),
+  ];
+  for (const field of fields) {
+    const url = field.trim();
+    if (/^https:\/\/\S+$/iu.test(url) && matches(url)) return url;
+  }
+  for (const field of [textValue(component, "location"), textValue(component, "description")]) {
+    for (const [raw] of field.matchAll(URL_PATTERN)) {
+      const candidate = raw.replace(/[).,;:!?\]}>]+$/u, "");
+      if (matches(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+function declinedBy(component: ICAL.Component, emails: ReadonlySet<string>) {
+  if (!emails.size) return false;
+  return component.getAllProperties("attendee").some((attendee) => {
+    const value = attendee.getFirstValue();
+    if (typeof value !== "string") return false;
+    const email = value
+      .replace(/^mailto:/iu, "")
+      .trim()
+      .toLowerCase();
+    const status = attendee.getParameter("partstat");
+    return emails.has(email) && typeof status === "string" && status.toUpperCase() === "DECLINED";
+  });
+}
+
+function occurrence(
+  item: ICAL.Event,
+  startDate: ICAL.Time,
+  endDate: ICAL.Time,
+  recurrenceId: ICAL.Time | null,
+  recurring: boolean,
+  matches: MeetingLinkMatcher,
+  emails: ReadonlySet<string>,
+  timeZone?: string,
+): ICalOccurrence | null {
+  // All-day entries are not meetings a participant can join at a set time.
+  if (startDate.isDate) return null;
+  const component = item.component;
+  const status = textValue(component, "status").toUpperCase();
+  return {
+    uid: item.uid,
+    recurrenceId: recurrenceId ? toUtc(recurrenceId, timeZone).toISOString() : null,
+    recurring,
+    title: (item.summary ?? "").trim(),
+    startsAt: toUtc(startDate, timeZone),
+    endsAt: toUtc(endDate, timeZone),
+    meetingUrl: findMeetingUrl(component, matches),
+    cancelled: status === "CANCELLED",
+    declined: declinedBy(component, emails),
+  };
+}
+
+// For an unbounded, fixed hourly cadence, jump whole intervals without changing its phase.
+// Counted or filtered rules must still start at DTSTART.
+function hourlyStart(event: ICAL.Event, earliest: number) {
+  const rules = event.component.getAllProperties("rrule");
+  const rule = rules[0]?.getFirstValue();
+  if (
+    rules.length !== 1 ||
+    !(rule instanceof ICAL.Recur) ||
+    rule.freq !== "HOURLY" ||
+    rule.count ||
+    rule.until ||
+    Object.keys(rule.parts).length ||
+    event.startDate.zone.tzid !== "UTC"
+  )
+    return undefined;
+  const start = event.startDate.toJSDate().getTime();
+  const step = rule.interval * 3600000;
+  if (!(step > 0) || earliest <= start) return undefined;
+  return ICAL.Time.fromJSDate(new Date(start + Math.floor((earliest - start) / step) * step), true);
+}
+
+/**
+ * Expands the events in one calendar object into the occurrences that start in a window.
+ * Overridden occurrences (RECURRENCE-ID) replace the series' generated ones, and EXDATE
+ * removes them, following RFC 5545. Malformed objects yield nothing.
+ */
+export function expandCalendarObject(
+  text: string,
+  window: ICalWindow,
+  matches: MeetingLinkMatcher,
+  attendeeEmails: readonly string[] = [],
+): ICalOccurrence[] {
+  function incomplete(reason: string) {
+    window.onIncomplete?.();
+    getLogger().warn("meeting.calendar_series_incomplete", { reason });
+  }
+  if (text.length > MAX_CALENDAR_OBJECT_CHARS) {
+    incomplete("object_size");
+    return [];
+  }
+  let root: ICAL.Component;
+  try {
+    root = new ICAL.Component(ICAL.parse(text) as unknown[]);
+  } catch {
+    incomplete("parse");
+    return [];
+  }
+  const emails = new Set(attendeeEmails.map((email) => email.trim().toLowerCase()));
+  const vevents = root.getAllSubcomponents("vevent");
+  const byUid = new Map<string, { master?: ICAL.Component; exceptions: ICAL.Component[] }>();
+  for (const vevent of vevents) {
+    const uid = textValue(vevent, "uid");
+    if (!uid.trim()) {
+      incomplete("missing_uid");
+      continue;
+    }
+    const group = byUid.get(uid) ?? { exceptions: [] };
+    if (vevent.hasProperty("recurrence-id")) group.exceptions.push(vevent);
+    else group.master ??= vevent;
+    byUid.set(uid, group);
+  }
+
+  const results: ICalOccurrence[] = [];
+  const inWindow = (value: ICalOccurrence | null): value is ICalOccurrence =>
+    value !== null &&
+    (value.recurrenceId === window.lookupSlot ||
+      (value.startsAt >= window.from && value.startsAt <= window.through));
+
+  const budget = window.budget ?? recurrenceBudget();
+  for (const { master, exceptions } of byUid.values()) {
+    try {
+      if (!master) {
+        // An invitation to single occurrences arrives without its series.
+        for (const exception of exceptions) {
+          const event = new ICAL.Event(exception);
+          const found = occurrence(
+            event,
+            event.startDate,
+            event.endDate,
+            event.recurrenceId,
+            true,
+            matches,
+            emails,
+            window.timeZone,
+          );
+          if (inWindow(found)) results.push(found);
+        }
+        continue;
+      }
+      const event = new ICAL.Event(master, { exceptions });
+      if (!event.isRecurring()) {
+        const found = occurrence(
+          event,
+          event.startDate,
+          event.endDate,
+          null,
+          false,
+          matches,
+          emails,
+          window.timeZone,
+        );
+        if (inWindow(found)) results.push(found);
+        continue;
+      }
+
+      const stopAfter = window.through.getTime() + MOVED_OCCURRENCE_MARGIN_MS;
+      const earliest = window.from.getTime() - MOVED_OCCURRENCE_MARGIN_MS;
+      const iterator = event.iterator(hourlyStart(event, earliest));
+      // A moved occurrence is kept by where it now starts, so overrides whose original slot the
+      // scan below skips are read on their own.
+      const scannedSlots = new Set<number>();
+      while (budget.remaining > 0) {
+        budget.remaining--;
+        const next = iterator.next();
+        if (!next) break;
+        const original = toUtc(next, window.timeZone).getTime();
+        if (original > stopAfter) break;
+        if (original < earliest) continue;
+        scannedSlots.add(original);
+        const details = event.getOccurrenceDetails(next);
+        const found = occurrence(
+          details.item,
+          details.startDate,
+          details.endDate,
+          details.recurrenceId,
+          true,
+          matches,
+          emails,
+          window.timeZone,
+        );
+        if (inWindow(found)) results.push(found);
+      }
+      if (!budget.remaining) {
+        incomplete("scan_limit");
+        break;
+      }
+      for (const exception of exceptions) {
+        const moved = new ICAL.Event(exception);
+        if (
+          !moved.recurrenceId ||
+          scannedSlots.has(toUtc(moved.recurrenceId, window.timeZone).getTime())
+        )
+          continue;
+        const found = occurrence(
+          moved,
+          moved.startDate,
+          moved.endDate,
+          moved.recurrenceId,
+          true,
+          matches,
+          emails,
+          window.timeZone,
+        );
+        if (inWindow(found)) results.push(found);
+      }
+    } catch {
+      incomplete("expansion");
+    }
+  }
+  return results;
+}

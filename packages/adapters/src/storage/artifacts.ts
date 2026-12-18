@@ -26,8 +26,7 @@ const HEAD_BYTES = 512;
 const BOUNDED_READ_CHUNK = 64 * 1024;
 const LOCAL_ARTIFACT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** Refuses a location that would resolve outside the space's artifact directory. */
-function assertLocalArtifactLocation(spaceId: string, id: string) {
+export function assertLocalArtifactLocation(spaceId: string, id: string) {
   if (
     !LOCAL_ARTIFACT_ID.test(id) ||
     !spaceId ||
@@ -130,6 +129,7 @@ export class LocalArtifactStore implements ArtifactStore {
   async putStream(artifact: ArtifactStreamPut, context: AdapterContext) {
     context.signal.throwIfAborted();
     const id = randomUUID();
+    assertLocalArtifactLocation(context.spaceId, id);
     const dir = path.join(this.root, "artifacts", context.spaceId);
     await mkdir(dir, { recursive: true });
     const key = this.keys?.encryptWrites ? await this.keys.current(context.spaceId) : undefined;

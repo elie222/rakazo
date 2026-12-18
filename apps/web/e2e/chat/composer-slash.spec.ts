@@ -56,3 +56,34 @@ test("a slash skill picked mid-message keeps the words around it", async ({ page
   await expect(page.getByRole("button", { name: "Remove skill weekly-review" })).toBeVisible();
   await captureScreenshot(page, testInfo, "composer-slash-inline");
 });
+
+test("every slash pick adds another skill to the message", async ({ page }, testInfo) => {
+  await signup(page, `slash-several-${Date.now()}@rakazo.test`, "password12", "Slash Owner");
+  await completeOnboarding(page);
+  for (const name of ["weekly-review", "release-notes"]) {
+    await rpc(page, "agentSkills/create", {
+      content: [
+        "---",
+        `name: ${name}`,
+        `description: Steps for ${name}.`,
+        "---",
+        "",
+        "Steps.",
+      ].join("\n"),
+    });
+  }
+  await page.reload();
+  const composer = page.getByRole("combobox", { name: /^Message/ });
+  const option = (name: string) =>
+    page.getByTestId("slash-picker").getByRole("option", { name: `Skill ${name}`, exact: true });
+  await composer.fill("/week");
+  await expect(option("weekly-review")).toHaveAttribute("aria-selected", "true");
+  await composer.press("Enter");
+  await composer.fill("draft /rel");
+  await expect(option("release-notes")).toHaveAttribute("aria-selected", "true");
+  await composer.press("Enter");
+  await expect(composer).toHaveValue("draft ");
+  await expect(page.getByRole("button", { name: "Remove skill weekly-review" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove skill release-notes" })).toBeVisible();
+  await captureScreenshot(page, testInfo, "composer-slash-several");
+});

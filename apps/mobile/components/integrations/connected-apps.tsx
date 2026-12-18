@@ -2,6 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, McpServer, McpServerConnection } from "@rakazo/contracts";
 import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
+import { mcpPresetSite } from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
@@ -121,7 +122,12 @@ export function SavedServerRow({
         onPress={() => router.push({ pathname: "/mcp-server", params: { id: server.id } })}
         style={({ pressed }) => [styles.rowLink, pressed && styles.dimmed]}
       >
-        <ConnectorIcon name={server.name} logo={server.logo} size={LOGO_SIZE} />
+        <PluginIcon
+          name={server.name}
+          logo={server.logo}
+          site={mcpPresetSite(server.endpoint) ?? server.endpoint}
+          size={LOGO_SIZE}
+        />
         <View style={styles.grow}>
           <Text numberOfLines={1} style={styles.title}>
             {server.name}

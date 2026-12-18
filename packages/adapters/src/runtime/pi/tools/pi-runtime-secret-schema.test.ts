@@ -36,8 +36,8 @@ const sampleCredential = {
 describe("request_secret parameters", () => {
   it("tells the bot which login labels start visible, and that the user decides", () => {
     const { description } = toolNamed("request_secret");
-    expect(description).toContain("ID, phone, email or username starts visible");
-    expect(description).toContain("The user decides which fields are hidden");
+    expect(description).toContain("ID, phone, email or username start visible");
+    expect(description).toContain("the user decides which are hidden");
   });
 
   it("exposes credential on the destination branch the executor persists", () => {
@@ -56,14 +56,34 @@ describe("request_secret parameters", () => {
     expect(Object.keys(credential).sort()).toEqual(["auth", "name", "origin"]);
   });
 
-  it("tells the model what origin is for, since a command variable leaves it optional", () => {
+  it("tells the model which credential kinds can omit the origin", () => {
     const credentialBranch = oneOfBranches(requestSecretSchema()).find((branch) =>
       (branch.required ?? []).includes("credential"),
     );
     const origin = credentialBranch?.properties?.credential?.properties?.origin as
       | { description?: string }
       | undefined;
-    expect(origin?.description).toBeTruthy();
+    expect(origin?.description).toContain("Required unless auth is command, card or contact");
+  });
+
+  it.each([
+    { type: "header", details: { name: "X-API-Key" } },
+    { type: "basic", details: { username: "test-user" } },
+  ])("requires the $type credential metadata in the model-facing schema", ({ type, details }) => {
+    const args = { label: "Credential", purpose: "api_key", credential: sampleCredential };
+    const auth = { type, ...details };
+    const schema: Record<string, unknown> = JSON.parse(
+      JSON.stringify(parametersFor(toolNamed("request_secret"))),
+    );
+    expect(() =>
+      parseConnectorToolArgs(schema, {
+        ...args,
+        credential: { ...args.credential, auth: { type } },
+      }),
+    ).toThrow();
+    expect(
+      parseConnectorToolArgs(schema, { ...args, credential: { ...args.credential, auth } }),
+    ).toMatchObject({ credential: { auth } });
   });
 
   it("exposes connectionId on the mutually exclusive alternative branch", () => {

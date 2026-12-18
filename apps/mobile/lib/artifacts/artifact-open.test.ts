@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   token: "fake-token-a",
   getSize: vi.fn(),
   rpc: vi.fn(),
+  downloadBytes: vi.fn(),
 }));
 vi.mock("expo-file-system", () => {
   class Node {
@@ -46,7 +47,10 @@ vi.mock("expo-file-system", () => {
     text() {
       return Promise.resolve(this.textSync());
     }
-    copySync() {}
+    copySync(dest?: { uri: string }) {
+      const bytes = state.files.get(this.uri);
+      if (dest && bytes !== undefined) state.files.set(dest.uri, bytes);
+    }
   }
   class Directory extends Node {}
   return { File, Directory, Paths: { cache: { uri: "file:///cache" } } };
@@ -66,6 +70,7 @@ vi.mock("../api/session", () => ({
   currentSessionGeneration: () => state.generation,
   loadSessionToken: async () => state.token,
 }));
+vi.mock("./artifact-bytes", () => ({ downloadArtifactBytes: state.downloadBytes }));
 vi.mock("../api/api", () => ({
   rpc: state.rpc,
   currentApiBase: () => state.apiBase,
@@ -94,6 +99,8 @@ beforeEach(() => {
     .mockImplementation(async (proc: string) =>
       proc === "me" ? { userId: state.userId } : { contentBase64: "aGk=" },
     );
+  // An older server without the byte route, so these reads go through the RPC.
+  state.downloadBytes.mockReset().mockResolvedValue(false);
   state.getSize.mockReset().mockImplementation((_uri, success) => success(2000, 1000));
 });
 
@@ -112,6 +119,27 @@ describe("artifact preview caches", () => {
         },
       },
     );
+  });
+
+  it("streams bytes to disk without the RPC and reuses them after a restart", async () => {
+    state.downloadBytes.mockImplementation(async (_context, _id, file) => {
+      file.create();
+      file.writeSync("streamed");
+      return true;
+    });
+    let api = await load();
+    expect(await api.textMobileArtifact(target, "art-1", "text/plain")).toBe("streamed");
+    vi.resetModules();
+    api = await load();
+    expect(await api.textMobileArtifact(target, "art-1", "text/plain")).toBe("streamed");
+    expect(state.downloadBytes).toHaveBeenCalledOnce();
+    expect(state.downloadBytes).toHaveBeenCalledWith(
+      { apiBase: state.apiBase, headers: { authorization: "Bearer fake-token-a" } },
+      "art-1",
+      expect.anything(),
+      { target, assertCurrent: expect.any(Function) },
+    );
+    expect(artifactFetches()).toBe(0);
   });
 
   it("shares an in-flight download between a video preview and Share", async () => {
@@ -265,6 +293,19 @@ describe("artifact preview caches", () => {
     expect([...state.files.values()]).not.toContain("old-account");
   });
 
+  it("has a streamed download refuse bytes from a session that has ended", async () => {
+    const api = await load();
+    state.downloadBytes.mockImplementation(async (_context, _id, _file, { assertCurrent }) => {
+      assertCurrent();
+      state.generation += 1;
+      assertCurrent();
+      return true;
+    });
+    await expect(api.imageArtifactUri(target, "art-1", "image/png")).rejects.toThrow(
+      "Artifact session changed",
+    );
+  });
+
   it("retries failed sizing and failed downloads", async () => {
     const api = await load();
     state.getSize.mockImplementationOnce((_uri, _success, failure) => failure(new Error("decode")));
@@ -275,5 +316,59 @@ describe("artifact preview caches", () => {
     await expect(api.imageArtifactUri(target, "art-2", "image/png")).rejects.toThrow("offline");
     await api.imageArtifactUri(target, "art-2", "image/png");
     expect(artifactFetches()).toBe(3);
+  });
+
+  it("seeds uploaded image previews locally so chat renders without re-downloading", async () => {
+    const api = await load();
+    state.files.set("file:///picker/photo.jpg", "local-bytes");
+    const onUpdate = vi.fn();
+    const unsubscribe = api.subscribeImageArtifactPreview(
+      target,
+      "art-local",
+      "image/jpeg",
+      onUpdate,
+    );
+    const seeding = api.seedImageArtifactPreview(target, "art-local", "image/jpeg", {
+      previewUri: "file:///picker/photo.jpg",
+      contentBase64: "bG9jYWw=",
+      size: { width: 800, height: 600 },
+    });
+    // Available synchronously before the disk copy settles.
+    expect(api.peekImageArtifactPreview(target, "art-local", "image/jpeg")).toEqual({
+      uri: "file:///picker/photo.jpg",
+      size: { width: 800, height: 600 },
+    });
+    await seeding;
+    // Subscribers are notified when the temporary picker URI upgrades to the durable cache file.
+    const durable = api.peekImageArtifactPreview(target, "art-local", "image/jpeg");
+    expect(durable?.uri).not.toBe("file:///picker/photo.jpg");
+    expect(durable?.uri).toContain("artifact-previews");
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    const preview = await api.imageArtifactPreview(target, "art-local", "image/jpeg");
+    expect(preview.size).toEqual({ width: 800, height: 600 });
+    expect(artifactFetches()).toBe(0);
+    // A session change invalidates the synchronous preview cache.
+    state.generation += 1;
+    expect(api.peekImageArtifactPreview(target, "art-local", "image/jpeg")).toBeUndefined();
+  });
+
+  it("refuses to seed an uploaded photo into a different account's cache", async () => {
+    const api = await load();
+    state.files.set("file:///picker/old-account.jpg", "secret-bytes");
+    await api.seedImageArtifactPreview(target, "art-old", "image/jpeg", {
+      previewUri: "file:///picker/old-account.jpg",
+      contentBase64: "c2VjcmV0",
+      size: { width: 400, height: 300 },
+      expectedScope: {
+        apiBase: state.apiBase,
+        selectionId: null,
+        userId: "user-other",
+        cacheSession: "old-session",
+        generation: state.generation,
+      },
+    });
+    expect(api.peekImageArtifactPreview(target, "art-old", "image/jpeg")).toBeUndefined();
+    expect([...state.files.keys()].some((uri) => uri.includes("art-old"))).toBe(false);
   });
 });

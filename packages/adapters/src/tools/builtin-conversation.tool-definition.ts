@@ -11,7 +11,7 @@ import {
   SecretAskPurpose,
   SecretHttpRequest,
 } from "@rakazo/contracts";
-import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+import { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
 import { z } from "zod";
 import {
   SUGGEST_TEAM_LEARNING_CONTENT_DESCRIPTION,
@@ -79,11 +79,11 @@ let secretAskSurface:
 function secretAskToolSurface() {
   const allowPrivateHttpOrigins = allowPrivateHttpSecretOrigins();
   secretAskSurface ??= {
-    description: `Collect a credential in a masked field. Supply credential to save a named API credential for this bot and user at one ${
+    description: `Collect a credential in a masked field. credential saves a named credential for this bot and user at one ${
       allowPrivateHttpOrigins
-        ? "HTTPS origin, or an HTTP origin on a private LAN host"
+        ? "HTTPS origin, or, for API credentials only, a private LAN HTTP origin"
         : "HTTPS origin"
-    }, or connectionId for a one-use connector code. Credential names must start with a lowercase letter and use only lowercase letters, digits, hyphens, or underscores (max 64 characters). For a website login the user wants saved, use auth {type:"login"} with the HTTPS origin of the sign-in form's page or frame, and fields with the labels the site signs in with (default Username and Password); the card asks for each, and browser_act fill_secret types one by its label. The user decides which fields are hidden: a hidden field is typed only into a password field. A field whose label is an ID, phone, email or username starts visible on the card and any other starts hidden, so label each field by what the site calls it. If one is refused in another field, ask again with replace true so the user can make it visible. The user may choose not to save a login: the result then says saved false, the login works only until this run ends, and a later run must ask again, so never say it was saved. For a value this bot's shell commands need, use auth {type:"command"} with no origin; it is exported to them as an environment variable named after the credential in upper case with hyphens as underscores (netbird-setup-key becomes $NETBIRD_SETUP_KEY); browser_act fill_secret cannot type it, so never use it for a website sign-in. Use auth {type:"card"} for a payment card, which you see only as brand, last four and expiry, and {type:"contact"} for an address, phone or email named for who or where (home, mom); neither has an origin. Existing named credentials are reused unless replace is true, as is a site's saved login. A sign-in without a password, such as fields ["ID number","Phone"], still uses auth {type:"login"}; never ask for those in chat or on the screen. For a code the site texted or emailed somewhere you cannot read, use oneTimeCode {origin} with the page's HTTPS origin: you never see the code, browser_act fill_code types it, and a wrong or new code needs a new request. Never ask for a code in chat. For CAPTCHA, passkeys, or anything else that needs the live desktop, call request_takeover.`,
+    }; connectionId collects a one-use connector code. Names start with a lowercase letter and use lowercase letters, digits, hyphens or underscores (max 64). A website login the user wants saved, including one without a password such as ID number and Phone: auth {type:"login"}, the HTTPS origin of the sign-in form's page or frame, and fields with the labels the site uses (default Username and Password); browser_act fill_secret types each by its label. Fields labeled ID, phone, email or username start visible and the rest hidden, and the user decides which are hidden; a hidden field is typed only into a password field. If a text input refuses it, ask again with replace true and tell the user which field to mark visible. If the result says saved false, the login lasts only this run: never say it was saved. A value shell commands need: auth {type:"command"}, no origin, exported as the name in upper case with hyphens as underscores (netbird-setup-key becomes $NETBIRD_SETUP_KEY); fill_secret cannot type it. auth {type:"card"} is a payment card you see only as brand, last four and expiry; {type:"contact"} is an address, phone or email named for who or where (home, mom); neither has an origin. Saved credentials and logins are reused unless replace is true. A code the site sent where you cannot read it: oneTimeCode {origin}; you never see it, browser_act fill_code types it, and a rejected or new code needs a fresh request. Never ask for credentials or codes in chat or on the screen; CAPTCHA, passkeys and other live-desktop steps need request_takeover.`,
     inputSchema: {
       oneOf: [
         {
@@ -91,7 +91,7 @@ function secretAskToolSurface() {
           properties: {
             label: { type: "string" },
             purpose: { type: "string", enum: SecretAskPurpose.options },
-            // Input shape, so origin stays optional for a command variable.
+            // The input schema leaves origin optional for credentials that have no site.
             credential: z.toJSONSchema(
               botSecretDestinationSchema({ allowPrivateHttpOrigin: allowPrivateHttpOrigins }),
               { io: "input" },
@@ -129,7 +129,12 @@ function secretAskToolSurface() {
             purpose: { type: "string", enum: SecretAskPurpose.options },
             oneTimeCode: {
               type: "object",
-              properties: { origin: { type: "string" } },
+              properties: {
+                origin: {
+                  type: "string",
+                  description: "HTTPS origin of the page or frame asking for the code.",
+                },
+              },
               required: ["origin"],
               additionalProperties: false,
             },
@@ -148,7 +153,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask the user one short multiple-choice question with tappable options, then wait for their selection. Use this instead of listing two to four choices in text; they can still type their own. Put the content the user is deciding about, such as a draft email, in `detail`.",
+      "Ask the user one short multiple-choice question with tappable options; they can still type their own. Put context in `detail`. Never use this to preview or confirm an email, message, or other tool call — call that tool directly so its review card handles approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -169,7 +174,7 @@ export const conversationTools: ConnectorTool[] = [
     name: "message_user",
     // Read lazily: the cap comes from process.env, which may be filled after import.
     get description() {
-      return `Send a short message to the user in this chat now. Does not end your turn. Never send tool logs, thinking, or a play-by-play of your calls. HARD LIMIT: cut off silently at ${messageUserMaxLength()} characters, so never put a report or any long-form content here \u2014 it will arrive mangled and the user will never see the rest.`;
+      return `Send a short message to the user in this chat now; your turn continues. No tool logs, thinking or play-by-play. Cut off silently at ${messageUserMaxLength()} characters, so never put a report, final answer or other long content here.`;
     },
     get inputSchema() {
       return {
@@ -178,7 +183,7 @@ export const conversationTools: ConnectorTool[] = [
           message: {
             type: "string",
             maxLength: messageUserMaxLength(),
-            description: "Short message the user sees \u2014 longer text is silently truncated.",
+            description: "Longer text is silently truncated.",
           },
         },
         required: ["message"],
@@ -212,7 +217,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "secret_request",
     description:
-      "Make an authenticated HTTPS request using a saved credential name. The backend injects authentication only at its saved origin. Redirects are rejected; response echoes of the credential are redacted. Use normal request URLs and bodies without secret placeholders. A paged response returns its Link header as links (request links.next to read on) and paging headers such as x-next-page or x-total-count in headers; when an API pages by headers, build the next page's URL by that API's rules. A missing links.next alone does not mean the list is complete.",
+      "Make an authenticated HTTPS request using a saved credential name. The backend injects authentication only at its saved origin. Redirects are rejected; response echoes of the credential are redacted. Use normal request URLs and bodies without secret placeholders. A paged response returns its Link header as links (request links.next to read on) and paging headers such as x-next-page or x-total-count in headers; when an API pages by headers, build the next page's URL by that API's rules. A missing links.next alone does not mean the list is complete. A response longer than maxChars comes back in parts: body is then that part of the response text; repeat the request with offset set to nextOffset to read on. Each part sends the request again, so the response can change between parts, and only GET can read on. To keep or edit the whole body, set saveTo to a file path on your computer: the redacted body is written there and not returned.",
     inputSchema: z.toJSONSchema(SecretHttpRequest, { io: "input" }),
   },
   {
@@ -264,13 +269,13 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "show_products",
     description:
-      "Show product cards when the answer is a set of products to compare or buy. Use real product photos (images, best first) and links (href) from what you found. Each product needs at least one photo. Never invent prices. Set inStock: false for sold-out items. The cards show only these details, so say why you picked each one in your reply.",
+      "Show product cards when the answer is a set of products to compare or buy. Use real product photos (images, best first) and links (href) from what you found, linking the exact variant you mean. Each product needs at least one photo. Never invent prices. Set inStock: false for sold-out items. For an item already ordered, add the order's page as orderHref. The cards show only these details, so say why you picked each one in your reply.",
     inputSchema: z.toJSONSchema(ProductsInputSchema, { io: "input" }),
   },
   {
     name: "save_page",
     description:
-      'Save a page the user opens from the chat: a dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all) or full source; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
+      'Save a page the user opens from the chat: a Home Screen widget, dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all) or full source; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
     inputSchema: {
       type: "object",
       properties: {
@@ -322,7 +327,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "add_mcp_server",
     description:
-      "Connect a remote MCP tool server to this Space when the user asks you to add one and provides the details (URL, optional token/headers). The server is created immediately and an approval card appears in the chat; its tools reach you once the user approves it there. Do not invent endpoints; only use details the user provided. Local (stdio) servers can only be added by an admin in Settings.",
+      "Connect a remote MCP tool server to this Space when the user asks you to add one and provides the details (URL, optional token/headers) or find_tool returned a server. The server is created immediately and an approval card appears in the chat; its tools reach you once the user approves it there. Do not invent endpoints; only use details the user provided or find_tool returned. Local (stdio) servers can only be added by an admin in Settings.",
     inputSchema: {
       type: "object",
       properties: {
@@ -369,7 +374,9 @@ export const conversationTools: ConnectorTool[] = [
     name: "remember",
     // Read lazily: the limit comes from process.env, which may be filled after import.
     get description() {
-      return `Edit your memory; replace needs old_text and the new content. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${botMemoryMaxBytes() / 1024} KB limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
+      const { limit, unit } = botMemoryBudget();
+      const allowance = unit === "byte" ? `${limit / 1024} KB` : `${limit}-character`;
+      return `Save lasting facts before replying, including those given only to complete a task. Write one short fact per entry. To replace, supply old_text and new content. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Skip pending work, promises and one-time details. Keep lasting results such as where work was saved. Operations apply all or none, and the ${allowance} limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
     },
     inputSchema: z.toJSONSchema(RememberInputSchema, { io: "input" }),
   },

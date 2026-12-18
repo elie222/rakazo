@@ -6,7 +6,7 @@ import { DEFAULT_APP_ICON } from "@rakazo/contracts";
 import { requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
-import { app, BrowserWindow, Menu, nativeTheme, net, screen, session, shell } from "electron";
+import { app, BrowserWindow, Menu, nativeTheme, screen, session, shell } from "electron";
 import {
   mcpLoopbackRefusalFrom,
   mcpOAuthCallbackFrom,
@@ -15,11 +15,11 @@ import {
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import { t, withDetail } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
+import { macAppsHelperPath } from "../mac-apps/mac-apps-ipc.js";
 import { PAGE_APPS_ARGUMENT, pageAppsSupported } from "../page-apps/page-apps-support.js";
+import { installServerHeaders } from "../setup/server-request-headers.js";
 import {
-  probeFailureMessage,
   safeExternalUrl,
-  serverHeadersFor,
   servesBundledRenderer,
   sessionPartitionForServerUrl,
 } from "../setup/setup-config.js";
@@ -29,10 +29,26 @@ import {
   currentAppIcon,
   loadAppIcon,
 } from "../system/app-icon.js";
+import type { DesktopThemeTarget } from "../system/appearance.js";
+import {
+  abandonPendingAppearance,
+  appWindowUsesDarkColors,
+  bindPendingAppearanceSender,
+  clearAppearanceForSender,
+  commitPendingAppearance,
+  isSetupAppearanceForced,
+  pendingAppearanceSave,
+  preparePendingAppearance,
+  registerDesktopAppearance,
+  systemUsesDarkColors,
+} from "../system/appearance.js";
+import { DESKTOP_PUSH_BUILD } from "../system/desktop-push.js";
 import { reportDesktopError } from "../system/monitoring.js";
+import type { LocalSignup } from "../this-computer/local-signup.js";
 import { LAUNCH_CHECK_DELAY_MS } from "../updates/auto-update.js";
 import type { AppDocumentState } from "./app-document-state.js";
 import { waitForMountedAppDocument } from "./app-document-state.js";
+import type { AppTarget } from "./app-frame.js";
 import { contextMenuTemplate } from "./context-menu.js";
 import { historyTarget } from "./history-navigation.js";
 import {
@@ -43,6 +59,13 @@ import {
   isRendererAssetMiss,
 } from "./renderer-assets.js";
 import { installRendererRecovery } from "./renderer-recovery.js";
+import {
+  hasOtherServerWindow,
+  openServerUrls,
+  usesManagedRenderer,
+  warmWindows,
+  windowForServer,
+} from "./server-windows.js";
 import { SSO_BROWSER_ARGUMENT, ssoBrowserSupported } from "./sso-browser-support.js";
 import {
   mcpOAuthPartition,
@@ -59,14 +82,15 @@ import {
   parseSavedBackground,
   parseSavedWindowBounds,
   restorableWindowBounds,
+  serverSavedBackground,
   systemWindowBackground,
   warmWindowTtlMs,
 } from "./window-options.js";
 
-export const PROBE_TIMEOUT_MS = 8_000;
+export const PROBE_TIMEOUT_MS = 15_000;
 /** The server or the network refused the page; the setup window says so and the server logs its side. */
 export class ServerUnavailable extends Error {}
-const bundledRendererInstallations = new Set<string>();
+const bundledRendererInstallations = new Map<string, string>();
 const WARM_WINDOW_TTL_MS = warmWindowTtlMs(process.env.RAKAZO_WARM_WINDOW_TTL_MS);
 /** Test hook: how long a loaded page may take to mount the app before the server is rejected. */
 const appMountTimeout = Number(process.env.RAKAZO_APP_MOUNT_TIMEOUT_MS);
@@ -103,6 +127,64 @@ export async function startAppIcon(userDataDir: string) {
     ),
   );
 }
+const windowThemeColors = new WeakMap<
+  Pick<BrowserWindow, "setBackgroundColor">,
+  { color: string; darkMode: boolean; forcedBySetup: boolean }
+>();
+
+/** Recompute the live window's background after setup releases forced dark chrome. */
+export function refreshAppWindowBackground(theme?: DesktopThemeTarget) {
+  const win = desktop.mainWindow;
+  const url = win ? appWindowTargets.get(win) : undefined;
+  if (
+    !win ||
+    win.isDestroyed() ||
+    url === undefined ||
+    typeof win.setBackgroundColor !== "function"
+  ) {
+    return;
+  }
+  const targetOrigin = safeOrigin(url);
+  const darkMode = appWindowUsesDarkColors(theme);
+  const live = windowThemeColors.get(win);
+  if (live && (!live.forcedBySetup || live.darkMode === darkMode)) {
+    win.setBackgroundColor(live.color);
+    if (!isSetupAppearanceForced() && desktop.replacedAppWindow === null) {
+      saveWindowBackground(live.color, targetOrigin, theme);
+    }
+    return;
+  }
+  windowThemeColors.delete(win);
+  win.setBackgroundColor(
+    appWindowBackground(serverSavedBackground(lastPaintedBackground(), targetOrigin), darkMode),
+  );
+}
+
+/** Before any window opens, sync native frame theme and listen for renderer updates. */
+export async function startAppAppearance(userDataDir: string) {
+  await registerDesktopAppearance(userDataDir, nativeTheme, (error) =>
+    reportDesktopError(error, "desktop.startup"),
+  );
+}
+
+/** Promote the active pending window's appearance once an open or server switch commits. */
+export function commitAppAppearance(focused?: AppTarget) {
+  if (focused) {
+    preparePendingAppearance(focused.url, nativeTheme);
+    bindPendingAppearanceSender(focused.webContents);
+  }
+  return commitPendingAppearance(nativeTheme);
+}
+
+/** Restore appearance to the surviving window after an open or switch fails. */
+export function abandonAppAppearance(survivingSender: unknown | null) {
+  abandonPendingAppearance(survivingSender, nativeTheme);
+}
+
+/** In-flight appearance persistence promise to flush before quit, or null when idle. */
+export function pendingAppAppearanceSave() {
+  return pendingAppearanceSave();
+}
 /** The icon the person picked, else the development icon for unpackaged launches. */
 export function windowIcon() {
   const icon = currentAppIcon();
@@ -134,11 +216,29 @@ export async function resolveSessionForTarget(targetUrl: string) {
   if (partition === null) {
     return { partition: null, value: session.defaultSession };
   }
-  if (existsSync(legacyDefaultSessionFlag(partition))) {
-    return { partition: null, value: session.defaultSession };
-  }
   if (existsSync(isolatedPartitionFlag(partition))) {
     return { partition, value: session.fromPartition(partition) };
+  }
+  // Domain cookies and packaged protocol handlers belong to the whole session.
+  // Reserve the legacy profile for one server, including while a switch is pending.
+  const target = new URL(targetUrl);
+  const overlay = bundledRendererInstallations.get(`default:${target.protocol}`);
+  const legacyInUse = openServerUrls().some(
+    (url) =>
+      new URL(url).origin !== target.origin &&
+      windowForServer(url)?.webContents.session === session.defaultSession,
+  );
+  if (legacyInUse || (overlay && overlay !== target.origin)) {
+    // An abandoned open must not displace a legacy sign-in on the next launch.
+    return {
+      partition,
+      value: session.fromPartition(partition),
+      commitIsolation: () =>
+        writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8"),
+    };
+  }
+  if (existsSync(legacyDefaultSessionFlag(partition))) {
+    return { partition: null, value: session.defaultSession };
   }
   const origin = safeOrigin(targetUrl);
   if (origin !== null) {
@@ -214,7 +314,7 @@ export async function resolveSessionForTarget(targetUrl: string) {
 }
 /** Gets the showing window's session when available, without opening a profile probe window. */
 export function sessionLoading(url: string): Session {
-  const showing = desktop.mainWindow;
+  const showing = windowForServer(url) ?? desktop.mainWindow;
   if (showing !== null && !showing.isDestroyed() && appWindowTargets.get(showing) === url)
     return showing.webContents.session;
   const partition = sessionPartitionForServerUrl(url);
@@ -311,6 +411,39 @@ function saveBackground(saved: SavedBackground) {
     reportDesktopError(error, "desktop.startup");
   }
 }
+
+function saveWindowBackground(
+  color: string,
+  targetOrigin: string | null,
+  theme?: DesktopThemeTarget,
+) {
+  saveBackground({
+    color,
+    systemUsesDarkColors: systemUsesDarkColors(theme),
+    ...(targetOrigin === null ? {} : { origin: targetOrigin }),
+  });
+}
+
+/** Update live window background immediately, persisting only when setup is not forcing dark mode. */
+export function applyWindowThemeColor(
+  win: Pick<BrowserWindow, "setBackgroundColor">,
+  color: string | null | undefined,
+  persist: () => boolean,
+  targetOrigin: string | null,
+  theme: DesktopThemeTarget = nativeTheme,
+): void {
+  const background = paintedBackground(color);
+  if (background === null) return;
+  win.setBackgroundColor(background);
+  const forcedBySetup = isSetupAppearanceForced();
+  windowThemeColors.set(win, {
+    color: background,
+    darkMode: forcedBySetup || appWindowUsesDarkColors(theme),
+    forcedBySetup,
+  });
+  if (!persist() || forcedBySetup) return;
+  saveWindowBackground(background, targetOrigin, theme);
+}
 const SAVE_BOUNDS_DELAY_MS = 500;
 function windowBoundsFile() {
   return path.join(app.getPath("userData"), "window-bounds.json");
@@ -365,21 +498,39 @@ function rememberWindowBounds(win: BrowserWindow) {
 export function createWindow(
   url: string,
   partition: string | null,
-  options?: { waitForMount?: boolean },
+  options?: { waitForMount?: boolean; alongside?: boolean; signup?: LocalSignup },
 ) {
   markOnce("rk:main:window-create-start");
+  const hidden = desktop.launchHidden && desktop.mainWindow === null;
   const icon = windowIcon();
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
   const saved = savedWindowBounds();
+  if (options?.alongside && saved) {
+    // Leave the first window visible and keep the new title bar on the same display.
+    const area = screen.getDisplayMatching(saved).workArea;
+    saved.x = Math.max(area.x, Math.min(saved.x + 28, area.x + area.width - saved.width));
+    saved.y = Math.max(area.y, Math.min(saved.y + 28, area.y + area.height - saved.height));
+    saved.fullScreen = false;
+    saved.maximized = false;
+  }
+  const targetOrigin = safeOrigin(url);
+  preparePendingAppearance(url, nativeTheme);
   // What the preload offers depends on where the app runs, so main says so when it starts the window.
   const additionalArguments = [
+    ...(process.platform === "darwin" && existsSync(macAppsHelperPath())
+      ? ["--rakazo-mac-apps"]
+      : []),
+    ...(DESKTOP_PUSH_BUILD ? ["--rakazo-desktop-push"] : []),
     ...(pageAppsSupported() ? [PAGE_APPS_ARGUMENT] : []),
     ...(ssoBrowserSupported() ? [SSO_BROWSER_ARGUMENT] : []),
   ];
   const win = new BrowserWindow({
     ...browserWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
-    backgroundColor: appWindowBackground(lastPaintedBackground(), nativeTheme.shouldUseDarkColors),
+    backgroundColor: appWindowBackground(
+      serverSavedBackground(lastPaintedBackground(), targetOrigin),
+      appWindowUsesDarkColors(nativeTheme),
+    ),
     ...(saved === null
       ? {}
       : {
@@ -391,6 +542,7 @@ export function createWindow(
           ...(saved.fullScreen ? { fullscreen: true } : {}),
         }),
     ...(icon ? { icon } : {}),
+    ...(hidden ? { show: false } : {}),
     webPreferences: {
       preload: path.join(import.meta.dirname, "preload.cjs"),
       nodeIntegration: false,
@@ -403,22 +555,32 @@ export function createWindow(
       ...(additionalArguments.length > 0 ? { additionalArguments } : {}),
     },
   });
-  if (saved?.maximized === true && !saved.fullScreen) win.maximize();
+  if (saved?.maximized === true && !saved.fullScreen)
+    if (hidden) win.once("show", () => win.maximize());
+    else win.maximize();
+  const contents = win.webContents;
+  const removeHeaders = installServerHeaders(
+    contents.session,
+    desktop.currentSetup,
+    contents.id,
+    options?.signup,
+    process.platform === "darwin" ? targetOrigin : null,
+  );
+  if (removeHeaders) win.once("closed", removeHeaders);
+  bindPendingAppearanceSender(contents);
   // The page names its background in its theme-color meta tag, including an appearance picked
   // in settings; the window keeps it for resizes and opens in it next time.
-  win.webContents.on("did-change-theme-color", (_event, color) => {
-    const background = paintedBackground(color);
-    if (background === null) return;
-    win.setBackgroundColor(background);
-    saveBackground({ color: background, systemUsesDarkColors: nativeTheme.shouldUseDarkColors });
+  contents.on("did-change-theme-color", (_event, color) => {
+    applyWindowThemeColor(
+      win,
+      color,
+      () => desktop.mainWindow === win && desktop.replacedAppWindow === null,
+      targetOrigin,
+    );
   });
-  win.on("unresponsive", () =>
-    reportDesktopError(new Error("Renderer unresponsive"), "desktop.unresponsive"),
-  );
   desktop.mainWindow = win;
   appWindowTargets.set(win, url);
   rememberWindowBounds(win);
-  const targetOrigin = safeOrigin(url);
   // Intentional OAuth flows open the provider's authorize page via a named
   // window; give those and same-origin popups a normal frame. Everything else
   // opens in the system browser so a connected server cannot navigate us away.
@@ -518,13 +680,16 @@ export function createWindow(
     popup.webContents.on("will-redirect", (details) => capture(details));
     popup.webContents.on("will-navigate", (details) => capture(details));
   });
+  win.on("show", () => warmWindows.delete(win));
   win.on("close", (event) => {
     if (
       process.platform === "darwin" &&
       !desktop.quitting &&
+      !hasOtherServerWindow(win) &&
       process.env.RAKAZO_DISABLE_WARM_WINDOW !== "1"
     ) {
       event.preventDefault();
+      warmWindows.add(win);
       win.hide();
       clearTimeout(desktop.warmWindowTimer);
       desktop.warmWindowTimer = setTimeout(() => {
@@ -534,7 +699,9 @@ export function createWindow(
   });
   win.once("closed", () => {
     clearTimeout(desktop.warmWindowTimer);
+    windowThemeColors.delete(win);
     if (desktop.mainWindow === win) desktop.mainWindow = null;
+    clearAppearanceForSender(contents, nativeTheme);
   });
   markOnce("rk:main:window-created");
   if (win.isVisible()) markOnce("rk:main:window-shown");
@@ -562,32 +729,9 @@ export function createWindow(
   }
   return { loaded, win };
 }
-export async function probeDocument(url: string): Promise<ServerUnavailable | null> {
-  // Test/dev harnesses may load data: or file: documents; only probe real servers.
-  if (!url.startsWith("http://") && !url.startsWith("https://")) return null;
-  try {
-    const response = await net.fetch(url, {
-      method: "GET",
-      ...(desktop.currentSetup?.headers
-        ? { headers: serverHeadersFor(url, desktop.currentSetup) }
-        : {}),
-      redirect: "manual",
-      cache: "no-store",
-      credentials: "omit",
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-    });
-    // Allow 3xx (e.g. / → /login); reject hard HTTP errors before opening a window.
-    if (response.status >= 400) {
-      return withDetail(
-        new ServerUnavailable(`The server answered with HTTP ${response.status}.`),
-        t("The server answered with HTTP {status}.", { status: response.status }),
-      );
-    }
-    return null;
-  } catch (error) {
-    const detail = probeFailureMessage(error);
-    return withDetail(new ServerUnavailable(detail), detail);
-  }
+/** Connection checks precede window registration and must bypass all window header hooks. */
+export function serverProbeSession() {
+  return session.fromPartition("rakazo-server-probes");
 }
 /**
  * loadURL alone treats many HTTP error documents as success. Reject main-frame
@@ -765,16 +909,14 @@ export async function installBundledRenderer(
     const forward = () => {
       return targetSession.fetch(request, forwardedRendererRequestInit(request, webUrl.origin));
     };
-    // Mode can change on the same origin/session; only managed "new" keeps the overlay.
-    if (desktop.currentSetup?.mode !== "new") {
-      return forward();
-    }
     if (request.method !== "GET" && request.method !== "HEAD") {
       return forward();
     }
     const acceptsHtml = request.headers.get("accept")?.includes("text/html") ?? false;
     const candidates = bundledRendererCandidates(root, request.url, webUrl.origin, acceptsHtml);
     if (!candidates) return forward();
+    if (!usesManagedRenderer(webUrl.origin, !acceptsHtml && immutableRendererAsset(candidates[0]!)))
+      return forward();
     for (const file of candidates) {
       const cached = bundledAssetCache.get(file);
       if (cached) {
@@ -800,7 +942,7 @@ export async function installBundledRenderer(
     }
     return forward();
   });
-  bundledRendererInstallations.add(installationKey);
+  bundledRendererInstallations.set(installationKey, webUrl.origin);
   markOnce("rk:main:bundled-renderer-ready");
 }
 function oauthPopupWindowOptions(partition: string | null) {

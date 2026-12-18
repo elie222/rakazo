@@ -38,8 +38,17 @@ export function useShellSettings({
     if (settingsSpaceGone) setOverlay(null);
   }, [settingsSpaceGone]);
 
-  function openSettings(section: SettingsSection = "general", spaceId: string | null = null) {
-    setOverlay({ kind: "settings", section, spaceId });
+  function openSettings(
+    section: SettingsSection = "general",
+    spaceId: string | null = null,
+    provider: string | null = null,
+  ) {
+    setOverlay({
+      kind: "settings",
+      section,
+      spaceId,
+      ...(provider ? { provider } : {}),
+    });
   }
   // Space-scoped sections bind their own rpc client to this space, so another
   // space's settings open in place without switching the app or reloading.
@@ -65,6 +74,11 @@ export function useShellSettings({
   const openSettingsRef = useRef(openSettings);
   openSettingsRef.current = openSettings;
   useEffect(() => desktopBridge()?.settings?.onOpen(() => openSettingsRef.current("general")), []);
+
+  useEffect(
+    () => desktopBridge()?.settings?.onComputer?.(() => openSettingsRef.current("live")),
+    [],
+  );
 
   // An import's setup checklist re-checks on each thread refresh, so refresh once setup closes.
   const importSetupOpen = useRef(false);

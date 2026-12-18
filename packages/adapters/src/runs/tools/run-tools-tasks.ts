@@ -2,12 +2,18 @@ import { redactSecrets, textEditsGiven } from "@rakazo/core";
 import { isPrivateBot, routineVisibleWhere } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
+import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
+import {
+  isKnownSandboxKind,
+  supportedDevSandboxProviders,
+} from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { mcpEventToolError } from "../../mcp/events/event-client.js";
 import {
   desktopGuardApplies,
   desktopGuardRefusalMessage,
   protectedComputerLifecycleRefusal,
 } from "../../providers/computer/desktop/desktop-command-guard.js";
+import { firstBotEarlyTurn } from "../../routines/first-routine-offer.js";
 import { findRoutinesTarget } from "../../routines/routine-target.js";
 import {
   addScratchpadItemFromTool,
@@ -25,6 +31,7 @@ import {
   updateTicket,
 } from "../../tasks/ticket-tools.js";
 import { cardName } from "../../tools/fleet-tools.js";
+import { fitRoutineList, readRoutine } from "../../tools/routine-list-view.js";
 import type { ScheduleToolDeps } from "../../tools/schedule-tools.js";
 import {
   cancelScheduleFromTool,
@@ -261,6 +268,12 @@ export const taskTools: ToolHandlers = {
       threadId: thread.id,
       memberUserId: ctx.privateMemberUserId,
       ...scheduleCreateFields(args),
+      firstBotEarly: await firstBotEarlyTurn(deps, {
+        bot,
+        userId: run.userId,
+        trigger: run.trigger,
+        ownerStartedRun: ctx.source.ownerStartedRun,
+      }),
     });
     return call.finish(created);
   },
@@ -280,14 +293,24 @@ export const taskTools: ToolHandlers = {
   },
   async schedule_list(ctx, call) {
     const { deps, run } = ctx;
-    const target = await routinesTarget(ctx, call.name, call.args);
+    const { args } = call;
+    const target = await routinesTarget(ctx, call.name, args);
     if ("error" in target) return target;
-    return listSchedulesFromTool(deps, {
+    const routineId = isScheduleValueProvided(args.routineId) ? String(args.routineId).trim() : "";
+    const offset = isScheduleValueProvided(args.offset) ? Number(args.offset) : 0;
+    if (!Number.isInteger(offset) || offset < 0)
+      return { error: "offset must be a nonnegative integer." };
+    const listed = await listSchedulesFromTool(deps, {
       spaceId: run.spaceId,
       botId: target.botId,
       visible: await routineVisibilityFor(ctx, target.botId),
       ...(target.groupThreadId ? { groupThreadId: target.groupThreadId } : {}),
+      ...(routineId ? { routineId } : {}),
     });
+    if (routineId) return readRoutine(listed, offset);
+    if (offset > 0 && offset >= listed.routines.length)
+      return { error: "offset is past the end of the list." };
+    return fitRoutineList(listed, offset);
   },
   async schedule_cancel(ctx, call) {
     const { deps, run } = ctx;
@@ -307,7 +330,7 @@ export const taskTools: ToolHandlers = {
   async skill_read(ctx, call) {
     const { deps, run } = ctx;
     const { args } = call;
-    return skillReadFromTool(
+    const skill = await skillReadFromTool(
       deps.prisma,
       {
         spaceId: run.spaceId,
@@ -319,6 +342,16 @@ export const taskTools: ToolHandlers = {
         file: args.file ? String(args.file) : undefined,
       },
     );
+    if (skill.source !== "builtin" || skill.name !== "Rakazo") return skill;
+    const kind = ctx.computer.kind;
+    return {
+      ...skill,
+      currentRun: {
+        computerProvider: ctx.computer.available && isKnownSandboxKind(kind) ? kind : undefined,
+        supportedDevSandboxProviders,
+        sandboxToolAvailable: ctx.tools.builtins.some((tool) => tool.name === DEV_SANDBOX_TOOL),
+      },
+    };
   },
   async skill_create(ctx, call) {
     const { deps, run } = ctx;

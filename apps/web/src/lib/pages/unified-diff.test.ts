@@ -84,6 +84,13 @@ rename to "caf\\303\\251.txt"
     expect(files?.[0]?.lines).toHaveLength(2);
   });
 
+  it("preserves non-BMP characters in quoted diff paths", () => {
+    const patch = `--- "a/😀.txt"\n+++ "b/😀.txt"\n@@ -1,1 +1,1 @@\n-a\n+b\n`;
+    const files = parseUnifiedDiff(patch);
+    expect(files).toHaveLength(1);
+    expect(files?.[0]?.path).toBe("😀.txt");
+  });
+
   it("keeps new-file mode metadata and trailing no-newline markers on the same file card", () => {
     const patch = `diff --git a/new.ts b/new.ts
 new file mode 100644

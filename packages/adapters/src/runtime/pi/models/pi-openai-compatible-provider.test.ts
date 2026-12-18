@@ -27,6 +27,8 @@ import {
   secretValuesToRedact,
   serializeModelSecret,
 } from "../../../models/model-secret.js";
+import { attachFileWithScreenshot } from "../../../tools/builtin-computer.tool-definition.js";
+import { parametersFor } from "../tools/pi-runtime-tool-parameters.js";
 import { listPiCatalog } from "./pi-models.js";
 import {
   createOpenAiCompatibleFetch,
@@ -35,6 +37,7 @@ import {
   openAiCompatibleCatalogProvider,
   prepareOpenAiCompatibleConnect,
   probeOpenAiCompatibleModels,
+  readBoundedJson,
   registerOpenAiCompatibleCatalog,
   registerOpenAiCompatibleRuntime,
   verifyOpenAiCompatibleApiKey,
@@ -1322,7 +1325,7 @@ describe("per-connection wire protocol", () => {
     ).toThrow();
   });
   it.each(["stream", "streamSimple"] as const)(
-    "sends Responses through %s with the existing fetch guard",
+    "sends guarded Responses requests through %s with per-tool strictness",
     async (method) => {
       const models = registerOpenAiCompatibleRuntime(createModels(), {
         ...input,
@@ -1335,7 +1338,27 @@ describe("per-connection wire protocol", () => {
       expect(model.api).toBe("openai-responses");
       let requestUrl = "";
       let body: Record<string, unknown> = {};
-      const result = await provider[method](model, normalizeContext({ messages: [] }), {
+      const context = normalizeContext({
+        messages: [],
+        tools: [
+          {
+            name: attachFileWithScreenshot.name,
+            description: attachFileWithScreenshot.description,
+            parameters: parametersFor(attachFileWithScreenshot),
+          },
+          {
+            name: "lookup",
+            description: "Look up a record",
+            parameters: {
+              type: "object",
+              properties: { id: { type: "string" } },
+              required: ["id"],
+            },
+            constrainedSampling: { type: "json_schema", strict: "prefer" },
+          },
+        ],
+      });
+      const result = await provider[method](model, context, {
         apiKey: "fake-api-key",
         fetch: async (url, init) => {
           requestUrl = String(url);
@@ -1365,6 +1388,10 @@ describe("per-connection wire protocol", () => {
       expect(requestUrl).toBe(`${input.baseUrl}/responses`);
       expect(body).toHaveProperty("input");
       expect(body).not.toHaveProperty("messages");
+      expect(body.tools).toMatchObject([
+        { name: "attach_file", strict: false, parameters: { required: [] } },
+        { name: "lookup", strict: true },
+      ]);
       expect(result.stopReason, JSON.stringify(result)).not.toBe("error");
     },
   );
@@ -1993,5 +2020,54 @@ describe("compatible gateway connection reuse", () => {
         expect(connections()).toBe(1);
       },
     );
+  });
+
+  it("releases the response body reader after completion, oversize body, and read error", async () => {
+    const encoder = new TextEncoder();
+
+    const okResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('{"data":[{"id":"local-model"}]}'));
+          controller.close();
+        },
+      }),
+    );
+    await expect(readBoundedJson(okResponse)).resolves.toEqual({
+      data: [{ id: "local-model" }],
+    });
+    expect(okResponse.body?.locked).toBe(false);
+
+    const oversizeCancel = vi.fn();
+    const oversizeResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(2 * 1024 * 1024 + 1));
+        },
+        cancel: oversizeCancel,
+      }),
+    );
+    await expect(readBoundedJson(oversizeResponse)).rejects.toThrow(/too large/);
+    expect(oversizeCancel).toHaveBeenCalledOnce();
+    expect(oversizeResponse.body?.locked).toBe(false);
+
+    const errorResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        pull() {
+          throw new Error("stream read failed");
+        },
+      }),
+    );
+    const body = errorResponse.body!;
+    const originalGetReader = body.getReader.bind(body);
+    let cancelSpy: ReturnType<typeof vi.spyOn> | undefined;
+    vi.spyOn(body, "getReader").mockImplementation(() => {
+      const reader = originalGetReader();
+      cancelSpy = vi.spyOn(reader, "cancel");
+      return reader;
+    });
+    await expect(readBoundedJson(errorResponse)).rejects.toThrow(/stream read failed/);
+    expect(cancelSpy).toHaveBeenCalledOnce();
+    expect(errorResponse.body?.locked).toBe(false);
   });
 });
