@@ -47,8 +47,10 @@ import {
   COMPUTER_TAG_ENV,
   cacheComputerImage,
   cacheRuntimeBaseline,
+  DEPLOYED_MIGRATIONS_ENV,
   PREVIOUS_COMPUTER_TAG_ENV,
   pruneUpdateImages,
+  readDeployedMigrations,
   readManualComputer,
   readRollbackComputer,
   readScheduledComputer,
@@ -778,6 +780,16 @@ export function createUpdaterApp(
         ...(input.computerTags ? { [COMPUTER_TAG_ENV]: input.computerTags.toTag } : {}),
       };
       if (record.toCommit !== null) composeEnv.GIT_SHA = record.toCommit;
+      // Without the list, a retry after a failed or rolled-back update could apply a deferred drop
+      // the release still running needs.
+      const deployedMigrations = await readDeployedMigrations(config, input.fromTag, run);
+      if (deployedMigrations === undefined) {
+        options.logger?.warn("could not list the running release's migrations", {
+          "updater.from_tag": input.fromTag,
+        });
+      } else {
+        composeEnv[DEPLOYED_MIGRATIONS_ENV] = deployedMigrations;
+      }
 
       for (const step of composeSteps) {
         if (!(await runStep(record, step, composeEnv))) {

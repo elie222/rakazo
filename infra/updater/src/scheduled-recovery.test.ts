@@ -186,6 +186,7 @@ async function fixture(env: string, commit: string, computers = false) {
         state.computer = `${computerImage}:${options.env.RAKAZO_COMPUTER_IMAGE_TAG}`;
       return ok();
     }
+    if (args[0] === "run") return failed("migrations not listed");
     throw new Error(`Unexpected Docker command: ${args.join(" ")}`);
   };
   return {
