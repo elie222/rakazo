@@ -5,12 +5,7 @@ import type { NativeSymbol } from "../../components/native/native-symbol";
 
 type WorkspaceAppMeta = {
   readonly label: () => string;
-  readonly ios:
-    | "envelope"
-    | "calendar"
-    | "rectangle.split.3x1"
-    | "tablecells"
-    | "folder";
+  readonly ios: "envelope" | "calendar" | "rectangle.split.3x1" | "tablecells" | "folder";
   readonly android: ComponentProps<typeof NativeSymbol>["android"];
 };
 

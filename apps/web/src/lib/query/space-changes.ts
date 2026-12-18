@@ -100,13 +100,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["collections", "get"],
     ["calendar", "range"],
   ],
-  projects: [
-    ["devWorkspace", "capabilities"],
-    ["devWorkspace", "projects", "list"],
-    ["devWorkspace", "projects", "get"],
-    ["devWorkspace", "tasks", "list"],
-    ["devWorkspace", "tasks", "get"],
-  ],
+  projects: [["devWorkspace", "capabilities"]],
   mail: [
     ["mail", "mailboxes"],
     ["mail", "threads"],
