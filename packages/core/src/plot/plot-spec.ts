@@ -414,13 +414,13 @@ function markStyle(type: string, options: Record<string, unknown>) {
         : {};
     case "barX":
     case "barY": {
-      // Round only the free end of plain bars. Stacks must meet flush.
+      // Plot orders bar corners in screen coordinates. y1 is the top edge.
       if (
         options.fill !== undefined ||
         Object.keys(options).some((key) => /^r([xy][12]?)*$/.test(key))
       )
         return { fill: color };
-      return { fill: color, [type === "barX" ? "rx2" : "ry2"]: chartStyle.columnRadius };
+      return { fill: color, [type === "barX" ? "rx2" : "ry1"]: chartStyle.columnRadius };
     }
     case "area":
     case "areaX":
