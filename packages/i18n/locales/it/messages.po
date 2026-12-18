@@ -1396,6 +1396,11 @@ msgstr "Account"
 msgid "action"
 msgstr "azione"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "Azione"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1443,10 +1448,17 @@ msgstr "Attivo: {name}"
 msgid "Activity"
 msgstr "Attività"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "Registro attività"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "Autore"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1880,7 +1892,9 @@ msgid "AI usage this month"
 msgstr "Utilizzo IA questo mese"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2274,6 +2288,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "Qualsiasi"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "Qualsiasi data"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "Qualsiasi modello, con la tua chiave"
@@ -2380,7 +2398,9 @@ msgstr "Aspetto: {label}"
 msgid "Applies on next start."
 msgstr "Si applica al prossimo avvio."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "Applica"
@@ -3946,8 +3966,10 @@ msgstr "Abbonamento Claude"
 msgid "Clean up"
 msgstr "Pulisci"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -4894,6 +4916,10 @@ msgstr "Copia righe"
 msgid "Copy text"
 msgstr "Copia testo"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "Copia i link non inviati da Invitato"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "Copia URL"
@@ -5385,6 +5411,7 @@ msgstr "Impossibile esportare l'audio. La registrazione è ancora qui."
 msgid "Could not export chat"
 msgstr "Impossibile esportare la chat"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "Impossibile esportare il log."
@@ -5430,6 +5457,11 @@ msgstr "Impossibile installare il plugin"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "Impossibile invitare"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "Impossibile invitare gli indirizzi rimanenti"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -7400,7 +7432,9 @@ msgstr "Eliminazione…"
 msgid "Deletion code"
 msgstr "Codice di eliminazione"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "Negato"
@@ -7869,6 +7903,11 @@ msgstr "Modifica credenziali"
 msgid "Edit entry"
 msgstr "Modifica evento"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "Modifica filtri"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -7973,6 +8012,11 @@ msgstr "Scrivici"
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
 msgstr "Verifica email richiesta"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "Email separate da virgole"
 
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
@@ -8229,6 +8273,11 @@ msgstr "Ogni lunedì"
 msgid "Every site"
 msgstr "Ogni sito"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "Tutti"
+
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
 msgstr "Chi è già in questo Spazio mantiene l'accesso. Rimuovi le persone singolarmente per revocare l'accesso."
@@ -8329,6 +8378,7 @@ msgstr "Scadenza: {expiry}"
 msgid "Expiry"
 msgstr "Scadenza"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8427,6 +8477,11 @@ msgstr "Impossibile arrestare"
 msgid "Failed."
 msgstr "Non riuscito."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "Errore"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8492,11 +8547,18 @@ msgstr "Filtra per organizzazione"
 msgid "Filter by who made it"
 msgstr "Filtra per chi l'ha creato"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "Filtra membri"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
 msgstr "Filtra attività"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "Filtri"
@@ -8627,6 +8689,8 @@ msgstr "Venerdì"
 msgid "Friend, X, search…"
 msgstr "Amico, X, ricerca…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -9469,10 +9533,13 @@ msgstr "Unità intervallo"
 msgid "Invalid code"
 msgstr "Codice non valido"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
 msgstr "Invito inviato"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
+msgstr "Inviti inviati"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
@@ -10477,6 +10544,8 @@ msgstr "Registrazioni delle riunioni"
 msgid "Meetings"
 msgstr "Riunioni"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Membro"
@@ -11231,6 +11300,10 @@ msgstr "Nuova attività"
 msgid "New variable"
 msgstr "Nuova variabile"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "Eventi più recenti"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "Commenti più recenti"
@@ -11417,7 +11490,9 @@ msgid "No longer active"
 msgstr "Non più attivo"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -11439,6 +11514,11 @@ msgstr "Nessun artefatto corrispondente in questa pagina."
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "Nessun bot corrispondente"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "Nessun evento corrispondente"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11920,6 +12000,10 @@ msgstr "OK, passo a {name}."
 msgid "Older comments"
 msgstr "Commenti meno recenti"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "Eventi meno recenti"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "In chiamata con {name}"
@@ -12372,6 +12456,11 @@ msgstr "Altro modello…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "Esaurito"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "Esito"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -14859,6 +14948,11 @@ msgstr "Cerca nella posta"
 msgid "Search mail…"
 msgstr "Cerca nella posta…"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "Cerca membri"
+
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
@@ -15397,6 +15491,10 @@ msgstr "Condividi su"
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Share transcript with Space"
 msgstr "Condividi trascrizione con lo Spazio"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "Condividi i link non inviati da Invitato"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
@@ -16328,6 +16426,11 @@ msgstr "Abbonamento collegato."
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Subscription required"
 msgstr "Abbonamento richiesto"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "Successo"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
@@ -17313,6 +17416,11 @@ msgstr "Ragionamento"
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Thread"
 msgstr "Conversazione"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "Fino a"
 
 #: packages/i18n/src/cron.ts
 msgid "Thursday"

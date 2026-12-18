@@ -1402,6 +1402,11 @@ msgstr "계정"
 msgid "action"
 msgstr "작업"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "작업"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1449,10 +1454,17 @@ msgstr "활성: {name}"
 msgid "Activity"
 msgstr "활동"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "활동 로그"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "실행자"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1886,7 +1898,9 @@ msgid "AI usage this month"
 msgstr "이번 달 AI 사용량"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2280,6 +2294,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "전체"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "모든 날짜"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "내 키로 모든 모델 사용"
@@ -2386,7 +2404,9 @@ msgstr "모양: {label}"
 msgid "Applies on next start."
 msgstr "다음 시작 시 적용됩니다."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "적용"
@@ -3952,8 +3972,10 @@ msgstr "Claude 구독"
 msgid "Clean up"
 msgstr "정리하기"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -4900,6 +4922,10 @@ msgstr "행 복사"
 msgid "Copy text"
 msgstr "텍스트 복사"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "초대됨에서 전송되지 않은 링크 복사"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "URL 복사"
@@ -5391,6 +5417,7 @@ msgstr "오디오를 내보내지 못했습니다. 녹음은 그대로 남아 �
 msgid "Could not export chat"
 msgstr "채팅을 내보내지 못했습니다."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "로그를 내보내지 못했습니다."
@@ -5436,6 +5463,11 @@ msgstr "플러그인을 설치하지 못했습니다"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "초대하지 못했습니다"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "나머지 주소를 초대할 수 없습니다"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -7406,7 +7438,9 @@ msgstr "삭제 중…"
 msgid "Deletion code"
 msgstr "삭제 코드"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "거부됨"
@@ -7875,6 +7909,11 @@ msgstr "자격 증명 편집"
 msgid "Edit entry"
 msgstr "일정 편집"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "필터 편집"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -7979,6 +8018,11 @@ msgstr "이메일 보내기"
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
 msgstr "이메일 인증이 필요합니다"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "쉼표로 구분한 이메일"
 
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
@@ -8235,6 +8279,11 @@ msgstr "매주 월요일"
 msgid "Every site"
 msgstr "모든 사이트"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "모든 사람"
+
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
 msgstr "이미 이 스페이스에 있는 사람은 모두 접근 권한을 유지합니다. 접근 권한을 취소하려면 한 명씩 제거하세요."
@@ -8335,6 +8384,7 @@ msgstr "{expiry} 만료"
 msgid "Expiry"
 msgstr "만료일"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8433,6 +8483,11 @@ msgstr "작업을 중지하지 못했습니다."
 msgid "Failed."
 msgstr "실패했습니다."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "실패"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8498,11 +8553,18 @@ msgstr "조직별 필터"
 msgid "Filter by who made it"
 msgstr "만든 주체로 필터링"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "멤버 필터"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
 msgstr "작업 필터"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "필터"
@@ -8633,6 +8695,8 @@ msgstr "금요일"
 msgid "Friend, X, search…"
 msgstr "친구, X, 검색…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -9475,9 +9539,12 @@ msgstr "간격 단위"
 msgid "Invalid code"
 msgstr "잘못된 코드"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
+msgstr "초대를 보냈습니다"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
 msgstr "초대를 보냈습니다"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
@@ -10483,6 +10550,8 @@ msgstr "회의 녹음"
 msgid "Meetings"
 msgstr "회의"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "멤버"
@@ -11237,6 +11306,10 @@ msgstr "새 작업"
 msgid "New variable"
 msgstr "새 변수"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "최신 이벤트"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "최신 댓글"
@@ -11423,7 +11496,9 @@ msgid "No longer active"
 msgstr "이미 종료된 요청입니다"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -11445,6 +11520,11 @@ msgstr "이 페이지에 일치하는 아티팩트가 없습니다."
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "일치하는 봇 없음"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "일치하는 이벤트 없음"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11926,6 +12006,10 @@ msgstr "네, {name}(으)로 전환합니다."
 msgid "Older comments"
 msgstr "이전 댓글"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "이전 이벤트"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "{name}와(과) 통화 중"
@@ -12378,6 +12462,11 @@ msgstr "다른 모델 직접 입력…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "품절"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "결과"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -14865,6 +14954,11 @@ msgstr "메일 검색"
 msgid "Search mail…"
 msgstr "메일 검색…"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "멤버 검색"
+
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
@@ -15403,6 +15497,10 @@ msgstr "공유 대상"
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Share transcript with Space"
 msgstr "대화 기록을 스페이스와 공유"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "초대됨에서 전송되지 않은 링크 공유"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
@@ -16334,6 +16432,11 @@ msgstr "구독이 연결되었습니다."
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Subscription required"
 msgstr "구독 필요"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "성공"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
@@ -17319,6 +17422,11 @@ msgstr "생각 완료"
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Thread"
 msgstr "스레드"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "종료"
 
 #: packages/i18n/src/cron.ts
 msgid "Thursday"

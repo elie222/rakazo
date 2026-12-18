@@ -1402,6 +1402,11 @@ msgstr "Hesaplar"
 msgid "action"
 msgstr "eylem"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "Eylem"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1449,10 +1454,17 @@ msgstr "Etkin: {name}"
 msgid "Activity"
 msgstr "Etkinlik"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "Etkinlik günlüğü"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "Eylemi yapan"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1886,7 +1898,9 @@ msgid "AI usage this month"
 msgstr "Bu ayki yapay zekâ kullanımı"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2280,6 +2294,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "Herhangi biri"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "Herhangi bir tarih"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "Herhangi bir model, kendi anahtarınla"
@@ -2386,7 +2404,9 @@ msgstr "Görünüm: {label}"
 msgid "Applies on next start."
 msgstr "Bir sonraki başlatmada uygulanır."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "Uygula"
@@ -3952,8 +3972,10 @@ msgstr "Claude aboneliği"
 msgid "Clean up"
 msgstr "Temizle"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -4900,6 +4922,10 @@ msgstr "Satırları kopyala"
 msgid "Copy text"
 msgstr "Metni kopyala"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "Gönderilmeyen bağlantıları Davet edildi bölümünden kopyala"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "URL'yi kopyala"
@@ -5391,6 +5417,7 @@ msgstr "Ses dışa aktarılamadı. Kayıt hâlâ burada."
 msgid "Could not export chat"
 msgstr "Sohbet dışa aktarılamadı"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "Günlük dışa aktarılamadı."
@@ -5436,6 +5463,11 @@ msgstr "Eklenti kurulamadı"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "Davet edilemedi"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "Kalan adresler davet edilemedi"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -7406,7 +7438,9 @@ msgstr "Siliniyor…"
 msgid "Deletion code"
 msgstr "Silme kodu"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "Reddedildi"
@@ -7875,6 +7909,11 @@ msgstr "Kimlik bilgilerini düzenle"
 msgid "Edit entry"
 msgstr "Takvim öğesini düzenle"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "Filtreleri düzenle"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -7979,6 +8018,11 @@ msgstr "Bize e-posta gönder"
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
 msgstr "E-posta doğrulaması gerekiyor"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "Virgülle ayrılmış e-postalar"
 
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
@@ -8235,6 +8279,11 @@ msgstr "Her pazartesi"
 msgid "Every site"
 msgstr "Tüm siteler"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "Herkes"
+
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
 msgstr "Bu Alanda zaten bulunan herkes erişimini korur. Erişimi kaldırmak için kişileri tek tek çıkar."
@@ -8335,6 +8384,7 @@ msgstr "{expiry} tarihinde sona eriyor"
 msgid "Expiry"
 msgstr "Son kullanma tarihi"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8433,6 +8483,11 @@ msgstr "Durdurulamadı"
 msgid "Failed."
 msgstr "Başarısız oldu."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "Başarısız"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8498,11 +8553,18 @@ msgstr "Kuruluşa göre filtrele"
 msgid "Filter by who made it"
 msgstr "Oluşturana göre filtrele"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "Üyeleri filtrele"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
 msgstr "Görevleri filtrele"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "Filtreler"
@@ -8633,6 +8695,8 @@ msgstr "Cuma"
 msgid "Friend, X, search…"
 msgstr "Arkadaş, X, arama…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -9475,10 +9539,13 @@ msgstr "Aralık birimi"
 msgid "Invalid code"
 msgstr "Geçersiz kod"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
 msgstr "Davet gönderildi"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
+msgstr "Davetler gönderildi"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
@@ -10483,6 +10550,8 @@ msgstr "Toplantı kayıtları"
 msgid "Meetings"
 msgstr "Toplantılar"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Üye"
@@ -11237,6 +11306,10 @@ msgstr "Yeni görev"
 msgid "New variable"
 msgstr "Yeni değişken"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "Daha yeni olaylar"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "En yeni yorumlar"
@@ -11423,7 +11496,9 @@ msgid "No longer active"
 msgstr "Artık etkin değil"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -11445,6 +11520,11 @@ msgstr "Bu sayfada eşleşen çıktı yok."
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "Eşleşen bot yok"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "Eşleşen olay yok"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11926,6 +12006,10 @@ msgstr "Tamam, {name} adlı bota geçiliyor."
 msgid "Older comments"
 msgstr "Daha eski yorumlar"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "Daha eski olaylar"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "{name} ile görüşmede"
@@ -12378,6 +12462,11 @@ msgstr "Başka model…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "Stokta yok"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "Sonuç"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -14865,6 +14954,11 @@ msgstr "Postalarda ara"
 msgid "Search mail…"
 msgstr "Postalarda ara…"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "Üye ara"
+
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
@@ -15403,6 +15497,10 @@ msgstr "Şuraya paylaş"
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Share transcript with Space"
 msgstr "Dökümü Alanla paylaş"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "Gönderilmeyen bağlantıları Davet edildi bölümünden paylaş"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
@@ -16334,6 +16432,11 @@ msgstr "Abonelik bağlandı."
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Subscription required"
 msgstr "Abonelik gerekli"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "Başarılı"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
@@ -17319,6 +17422,11 @@ msgstr "Düşündü"
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Thread"
 msgstr "Konu"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "Bitiş"
 
 #: packages/i18n/src/cron.ts
 msgid "Thursday"

@@ -1402,6 +1402,11 @@ msgstr "الحسابات"
 msgid "action"
 msgstr "إجراء"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "الإجراء"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1449,10 +1454,17 @@ msgstr "النشط: {name}"
 msgid "Activity"
 msgstr "النشاط"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "سجل النشاط"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "المنفِّذ"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1886,7 +1898,9 @@ msgid "AI usage this month"
 msgstr "استخدام الذكاء الاصطناعي هذا الشهر"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2280,6 +2294,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "أي"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "أي تاريخ"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "أي نموذج، بمفتاحك الخاص"
@@ -2386,7 +2404,9 @@ msgstr "المظهر: {label}"
 msgid "Applies on next start."
 msgstr "يُطبَّق عند التشغيل التالي."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "تطبيق"
@@ -3952,8 +3972,10 @@ msgstr "اشتراك Claude"
 msgid "Clean up"
 msgstr "تنظيف"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -4900,6 +4922,10 @@ msgstr "نسخ الصفوف"
 msgid "Copy text"
 msgstr "نسخ النص"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "نسخ الروابط غير المرسلة من «تمت الدعوة»"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "نسخ عنوان URL"
@@ -5391,6 +5417,7 @@ msgstr "تعذّر تصدير الصوت. التسجيل لا يزال هنا."
 msgid "Could not export chat"
 msgstr "تعذّر تصدير المحادثة"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "تعذّر تصدير السجل."
@@ -5436,6 +5463,11 @@ msgstr "تعذّر تثبيت الإضافة"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "تعذّرت الدعوة"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "تعذرت دعوة العناوين المتبقية"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -7406,7 +7438,9 @@ msgstr "جارٍ الحذف…"
 msgid "Deletion code"
 msgstr "رمز الحذف"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "مرفوض"
@@ -7875,6 +7909,11 @@ msgstr "تعديل بيانات الاعتماد"
 msgid "Edit entry"
 msgstr "تعديل الإدخال"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "تعديل عوامل التصفية"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -7979,6 +8018,11 @@ msgstr "راسلنا عبر البريد الإلكتروني"
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
 msgstr "يلزم التحقق من البريد الإلكتروني"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "عناوين البريد الإلكتروني مفصولة بفواصل"
 
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
@@ -8235,6 +8279,11 @@ msgstr "كل يوم اثنين"
 msgid "Every site"
 msgstr "كل المواقع"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "الجميع"
+
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
 msgstr "يحتفظ كل الموجودين حاليًا في هذه المساحة بالوصول. أزِل الأشخاص كلًّا على حدة لإلغاء وصولهم."
@@ -8335,6 +8384,7 @@ msgstr "صالح حتى {expiry}"
 msgid "Expiry"
 msgstr "تاريخ انتهاء الصلاحية"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8433,6 +8483,11 @@ msgstr "تعذّر الإيقاف"
 msgid "Failed."
 msgstr "فشل."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "فشل"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8498,11 +8553,18 @@ msgstr "التصفية حسب المؤسسة"
 msgid "Filter by who made it"
 msgstr "تصفية حسب المنشئ"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "تصفية الأعضاء"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
 msgstr "تصفية المهام"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "عوامل التصفية"
@@ -8633,6 +8695,8 @@ msgstr "الجمعة"
 msgid "Friend, X, search…"
 msgstr "صديق، X، بحث…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -9475,10 +9539,13 @@ msgstr "وحدة الفاصل الزمني"
 msgid "Invalid code"
 msgstr "رمز غير صالح"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
 msgstr "تم إرسال الدعوة"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
+msgstr "تم إرسال الدعوات"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
@@ -10483,6 +10550,8 @@ msgstr "تسجيلات الاجتماعات"
 msgid "Meetings"
 msgstr "الاجتماعات"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "عضو"
@@ -11237,6 +11306,10 @@ msgstr "مهمة جديدة"
 msgid "New variable"
 msgstr "متغير جديد"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "أحداث أحدث"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "أحدث التعليقات"
@@ -11423,7 +11496,9 @@ msgid "No longer active"
 msgstr "لم يعد نشطًا"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -11445,6 +11520,11 @@ msgstr "لا توجد مُخرَجات مطابقة في هذه الصفحة."
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "لا توجد بوتات مطابقة"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "لا توجد أحداث مطابقة"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11926,6 +12006,10 @@ msgstr "حسنًا، جارٍ التحويل إلى {name}."
 msgid "Older comments"
 msgstr "التعليقات الأقدم"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "أحداث أقدم"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "في مكالمة مع {name}"
@@ -12378,6 +12462,11 @@ msgstr "نموذج آخر…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "نفد من المخزون"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "النتيجة"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -14865,6 +14954,11 @@ msgstr "البحث في البريد"
 msgid "Search mail…"
 msgstr "البحث في البريد…"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "البحث في الأعضاء"
+
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
@@ -15403,6 +15497,10 @@ msgstr "مشاركة إلى"
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Share transcript with Space"
 msgstr "مشاركة النص المكتوب مع المساحة"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "مشاركة الروابط غير المرسلة من «تمت الدعوة»"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
@@ -16334,6 +16432,11 @@ msgstr "تم ربط الاشتراك."
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Subscription required"
 msgstr "يلزم اشتراك"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "نجاح"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
@@ -17319,6 +17422,11 @@ msgstr "فكّر"
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Thread"
 msgstr "سلسلة الرسائل"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "إلى"
 
 #: packages/i18n/src/cron.ts
 msgid "Thursday"

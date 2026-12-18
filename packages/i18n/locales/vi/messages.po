@@ -1402,6 +1402,11 @@ msgstr "Tài khoản"
 msgid "action"
 msgstr "hành động"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Action"
+msgstr "Hành động"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1449,10 +1454,17 @@ msgstr "Đang hoạt động: {name}"
 msgid "Activity"
 msgstr "Hoạt động"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Activity log"
 msgstr "Nhật ký hoạt động"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Actor"
+msgstr "Người thực hiện"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -1886,7 +1898,9 @@ msgid "AI usage this month"
 msgstr "Mức dùng AI tháng này"
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
@@ -2280,6 +2294,10 @@ msgstr "Anthropic Messages"
 msgid "Any"
 msgstr "Bất kỳ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Any date"
+msgstr "Mọi ngày"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "Bất kỳ mô hình nào, với khoá của riêng bạn"
@@ -2386,7 +2404,9 @@ msgstr "Giao diện: {label}"
 msgid "Applies on next start."
 msgstr "Áp dụng ở lần khởi động tới."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply"
 msgstr "Áp dụng"
@@ -3952,8 +3972,10 @@ msgstr "Gói đăng ký Claude"
 msgid "Clean up"
 msgstr "Dọn dẹp"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clear"
@@ -4900,6 +4922,10 @@ msgstr "Sao chép các hàng"
 msgid "Copy text"
 msgstr "Sao chép văn bản"
 
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Copy unsent links from Invited"
+msgstr "Sao chép các liên kết chưa gửi từ mục Đã mời"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "Sao chép URL"
@@ -5391,6 +5417,7 @@ msgstr "Không xuất được âm thanh. Bản ghi âm vẫn còn ở đây."
 msgid "Could not export chat"
 msgstr "Không xuất được hội thoại"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "Không xuất được nhật ký."
@@ -5436,6 +5463,11 @@ msgstr "Không cài được tiện ích mở rộng"
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Could not invite"
 msgstr "Không mời được"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not invite the remaining addresses"
+msgstr "Không thể mời các địa chỉ còn lại"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -7406,7 +7438,9 @@ msgstr "Đang xoá…"
 msgid "Deletion code"
 msgstr "Mã xác nhận xoá"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "Đã từ chối"
@@ -7875,6 +7909,11 @@ msgstr "Sửa thông tin đăng nhập"
 msgid "Edit entry"
 msgstr "Sửa mục lịch"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Edit filters"
+msgstr "Chỉnh sửa bộ lọc"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -7979,6 +8018,11 @@ msgstr "Gửi email cho chúng tôi"
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
 msgstr "Cần xác minh email"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Emails separated by commas"
+msgstr "Các email, phân tách bằng dấu phẩy"
 
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
@@ -8235,6 +8279,11 @@ msgstr "Mỗi thứ Hai"
 msgid "Every site"
 msgstr "Mọi trang"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Everyone"
+msgstr "Mọi người"
+
 #: packages/i18n/src/space-sharing.ts
 msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
 msgstr "Mọi người đã ở trong Không gian này vẫn giữ quyền truy cập. Hãy xoá từng người để thu hồi quyền truy cập."
@@ -8335,6 +8384,7 @@ msgstr "Hết hạn {expiry}"
 msgid "Expiry"
 msgstr "Thời hạn"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -8433,6 +8483,11 @@ msgstr "Dừng thất bại"
 msgid "Failed."
 msgstr "Thất bại."
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Failure"
+msgstr "Thất bại"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
@@ -8498,11 +8553,18 @@ msgstr "Lọc theo tổ chức"
 msgid "Filter by who made it"
 msgstr "Lọc theo người tạo"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Filter members"
+msgstr "Lọc thành viên"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
 msgstr "Lọc tác vụ"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "Bộ lọc"
@@ -8633,6 +8695,8 @@ msgstr "Thứ Sáu"
 msgid "Friend, X, search…"
 msgstr "Bạn bè, X, tìm kiếm…"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -9475,9 +9539,12 @@ msgstr "Đơn vị khoảng lặp"
 msgid "Invalid code"
 msgstr "Mã không hợp lệ"
 
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Invitation sent"
+msgstr "Đã gửi lời mời"
+
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Invitations sent"
 msgstr "Đã gửi lời mời"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
@@ -10483,6 +10550,8 @@ msgstr "Bản ghi âm cuộc họp"
 msgid "Meetings"
 msgstr "Cuộc họp"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Thành viên"
@@ -11237,6 +11306,10 @@ msgstr "Tác vụ mới"
 msgid "New variable"
 msgstr "Biến mới"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Newer events"
+msgstr "Sự kiện mới hơn"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "Newest comments"
 msgstr "Bình luận mới nhất"
@@ -11423,7 +11496,9 @@ msgid "No longer active"
 msgstr "Không còn hoạt động"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "No matches"
@@ -11445,6 +11520,11 @@ msgstr "Không có tác phẩm phù hợp trên trang này."
 #: apps/mobile/components/bots/bot-member-picker.tsx
 msgid "No matching bots"
 msgstr "Không có trợ lý phù hợp"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditLog.tsx
+msgid "No matching events"
+msgstr "Không có sự kiện phù hợp"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -11926,6 +12006,10 @@ msgstr "OK, đang chuyển sang {name}."
 msgid "Older comments"
 msgstr "Bình luận cũ hơn"
 
+#: apps/mobile/app/(settings)/organization/activity.tsx
+msgid "Older events"
+msgstr "Sự kiện cũ hơn"
+
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
 msgstr "Đang gọi với {name}"
@@ -12378,6 +12462,11 @@ msgstr "Mô hình khác…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "Hết hàng"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Outcome"
+msgstr "Kết quả"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -14865,6 +14954,11 @@ msgstr "Tìm thư"
 msgid "Search mail…"
 msgstr "Tìm thư…"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Search members"
+msgstr "Tìm thành viên"
+
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
@@ -15403,6 +15497,10 @@ msgstr "Chia sẻ tới"
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Share transcript with Space"
 msgstr "Chia sẻ bản ghi lời với không gian"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+msgid "Share unsent links from Invited"
+msgstr "Chia sẻ các liên kết chưa gửi từ mục Đã mời"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
@@ -16334,6 +16432,11 @@ msgstr "Đã kết nối gói đăng ký."
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Subscription required"
 msgstr "Cần gói đăng ký"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Success"
+msgstr "Thành công"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
@@ -17319,6 +17422,11 @@ msgstr "Đã suy luận"
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Thread"
 msgstr "Luồng"
+
+#: apps/mobile/app/(settings)/organization/activity.tsx
+#: apps/web/src/components/audit/AuditFilters.tsx
+msgid "Through"
+msgstr "Đến"
 
 #: packages/i18n/src/cron.ts
 msgid "Thursday"
