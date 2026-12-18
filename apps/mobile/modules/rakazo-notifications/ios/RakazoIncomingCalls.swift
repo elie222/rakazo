@@ -31,6 +31,9 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
   private var accepted: Set<UUID> = []
   /** Whether CallKit has handed this app the audio session; a call has no sound before that. */
   private var audioActive = false
+  /** Set while RakazoLiveAudioModule's engine runs (app-initiated calls). That engine holds the
+   *  same `.playAndRecord`/`.voiceChat` session, so the teardown below must leave it alone. */
+  private var liveAudioEngineActive = false
   private var audioWaiters: [(id: UUID, resume: () -> Void)] = []
   /** Mute actions the app itself asked for, which it must not be told about. */
   private var appMutes: Set<UUID> = []
@@ -57,6 +60,12 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
       center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
         self?.deactivateAudioSessionIfIdle()
       }
+    }
+    // Track the live-audio engine (app-initiated calls). Raw name mirrors the poster in
+    // rakazo-live-audio/ios/RakazoLiveAudioModule.swift.
+    center.addObserver(forName: Notification.Name("RakazoLiveAudioEngineState"), object: nil,
+      queue: .main) { [weak self] note in
+      self?.liveAudioEngineActive = (note.userInfo?["running"] as? Bool) ?? false
     }
   }
 
@@ -178,7 +187,9 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
   /// active session outlive the call — and with `UIBackgroundModes: audio` the process outlives
   /// a swipe-away — ducking or re-routing every other sound the iPhone plays.
   func deactivateAudioSessionIfIdle() {
-    guard active == nil, calls.isEmpty, accepted.isEmpty, joined.isEmpty else { return }
+    // Leave the session to RakazoLiveAudioModule while its engine runs an app-initiated call.
+    guard active == nil, calls.isEmpty, accepted.isEmpty, joined.isEmpty,
+      !liveAudioEngineActive else { return }
     let session = AVAudioSession.sharedInstance()
     // Only the category answered calls set: sessions the app owns (calls made from it,
     // dictation, read-aloud) use other modes and belong to their owners.

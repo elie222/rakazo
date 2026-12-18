@@ -112,6 +112,10 @@ public class RakazoLiveAudioModule: Module {
     player.onDrained = { [weak self] in self?.sendEvent("onPlaybackDrained", [:]) }
     self.player = player
     running = true
+    // Let other native modules (the CallKit swipe-away teardown in rakazo-notifications) know
+    // the engine owns the audio session right now.
+    NotificationCenter.default.post(name: .rakazoLiveAudioEngineState, object: nil,
+      userInfo: ["running": true])
     // Voice processing can change the route and stop the engine as soon as it has started.
     observe()
     do {
@@ -126,6 +130,8 @@ public class RakazoLiveAudioModule: Module {
   private func stop() {
     guard running else { return }
     running = false
+    NotificationCenter.default.post(name: .rakazoLiveAudioEngineState, object: nil,
+      userInfo: ["running": false])
     interrupted = false
     restart &+= 1
     observers.forEach(NotificationCenter.default.removeObserver)
@@ -370,4 +376,12 @@ enum LiveAudioError: LocalizedError {
     case .noMicrophone: "Audio input device is unavailable."
     }
   }
+}
+
+/// Engine state changes of the full-duplex live audio engine, posted with `["running": Bool]`.
+/// The raw name is kept in sync with the observer in
+/// `modules/rakazo-notifications/ios/RakazoIncomingCalls.swift`; the two are separate Expo
+/// modules, so that file cannot import this extension.
+extension Notification.Name {
+  static let rakazoLiveAudioEngineState = Notification.Name("RakazoLiveAudioEngineState")
 }
