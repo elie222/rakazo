@@ -278,7 +278,7 @@ export async function provisionComputer(
     }
   }
 
-  const ownConnection = await assertComputerStartAllowance(deps, existing);
+  const { offeredKind, ownConnection } = await assertComputerStartAllowance(deps, existing);
 
   // If we first observe abandoned "booting", remember that stamp before waiting. A concurrent
   // reclaim bumps updatedAt while state stays "booting"; fencing the claim on the pre-wait
@@ -353,7 +353,6 @@ export async function provisionComputer(
     Boolean(existing.providerRef) &&
     (existing.state === "running" || existing.state === "suspending");
   // Providers that choose their kind at provision time may differ from the stored kind.
-  const offeredKind = await deps.sandbox.provisionKind?.(existing.homeKey);
   const { provisionKind, local } = await resolveComputerStartCapacity(deps, existing, offeredKind);
   const blocked = blockedHostSwitch(deps, existing, provisionKind);
   if (blocked && existing.state !== "booting") throw blocked.error;
@@ -364,8 +363,7 @@ export async function provisionComputer(
     local || previousLocalMemoryGb !== null ? { localMemoryGb } : {};
   // A worker may have died while reconnecting, or cleanup may have failed on the last attempt.
   // Restoring the workspace says nothing about whether the provider reused the VM.
-  const legacyMemoryGb =
-    existing.providerRef && existing.kind === provisionKind ? local?.legacyMemoryGb : null;
+  const legacyMemoryGb = existing.kind === provisionKind ? local?.legacyMemoryGb : null;
   const heldMemoryGb =
     reconnecting || existing.state === "booting"
       ? (previousLocalMemoryGb ?? legacyMemoryGb ?? null)

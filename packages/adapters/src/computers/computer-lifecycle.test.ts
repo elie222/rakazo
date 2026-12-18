@@ -5952,17 +5952,20 @@ describe("computer replacement", () => {
     },
   );
 
-  it("keeps the provider's legacy allocation when Reset cannot find a booting VM", async () => {
-    const harness = localComputerHarness({
-      localSizing: { memoryGb: 8, cpus: 2 },
-      deployment: { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
-      row: { state: "booting", providerRef: null, localMemoryGb: null },
-      provision: vi.fn().mockRejectedValue(new Error("provider offline")),
-      stateful: true,
-    });
-    await expect(runLocalProvision(harness, { mode: "reset" })).rejects.toThrow("provider offline");
-    expect(harness.row).toMatchObject({ state: "error", localMemoryGb: 8 });
-  });
+  it.each(["reset", undefined] as const)(
+    "keeps the provider's legacy allocation when an interrupted boot cannot be cleaned up (%s)",
+    async (mode) => {
+      const harness = localComputerHarness({
+        localSizing: { memoryGb: 8, cpus: 2 },
+        deployment: { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state: "booting", providerRef: null, localMemoryGb: null },
+        provision: vi.fn().mockRejectedValue(new Error("provider offline")),
+        stateful: true,
+      });
+      await expect(runLocalProvision(harness, { mode })).rejects.toThrow("provider offline");
+      expect(harness.row).toMatchObject({ state: "error", localMemoryGb: 8 });
+    },
+  );
 
   it("keeps a legacy running local VM's provider-sized charge after a failed destroy", async () => {
     const harness = localComputerHarness({

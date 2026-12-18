@@ -325,5 +325,5 @@ export const TH_MESSAGES: Record<string, string> = {
   // Local runtime
   "Restart local runtime?": "เริ่มรันไทม์ในเครื่องใหม่หรือไม่?",
   "Stop local computers first. Restarting interrupts running tasks and the local server.":
-    "หยุดคอมพิวเตอร์ในเครื่องก่อน การเริ่มระบบใหม่จะขัดจังหวะงานที่กำลังทำงานและเซิร์ฟเวอร์ในเครื่อง",
+    "หยุดคอมพิวเตอร์ในเครื่องก่อน การเริ่มรันไทม์ใหม่จะขัดจังหวะงานที่กำลังทำงานและเซิร์ฟเวอร์ในเครื่อง",
 };

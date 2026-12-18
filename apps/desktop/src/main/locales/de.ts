@@ -349,7 +349,7 @@ export const DE_MESSAGES: Record<string, string> = {
   "Switch server": "Server wechseln",
 
   // Local runtime
-  "Restart local runtime?": "Lokale Laufzeit neu starten?",
+  "Restart local runtime?": "Lokale Laufzeitumgebung neu starten?",
   "Stop local computers first. Restarting interrupts running tasks and the local server.":
-    "Beende zuerst die lokalen Computer. Ein Neustart unterbricht laufende Aufgaben und den lokalen Server.",
+    "Stoppe zuerst die lokalen Computer. Ein Neustart unterbricht laufende Aufgaben und den lokalen Server.",
 };

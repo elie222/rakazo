@@ -333,7 +333,7 @@ export const HI_MESSAGES: Record<string, string> = {
   "Switch server": "सर्वर बदलें",
 
   // Local runtime
-  "Restart local runtime?": "स्थानीय रनटाइम फिर से शुरू करें?",
+  "Restart local runtime?": "लोकल रनटाइम रीस्टार्ट करें?",
   "Stop local computers first. Restarting interrupts running tasks and the local server.":
-    "पहले स्थानीय कंप्यूटर रोकें। फिर से शुरू करने पर चल रहे कार्य और स्थानीय सर्वर बाधित होंगे।",
+    "पहले लोकल कंप्यूटर रोकें। रीस्टार्ट करने पर चल रहे कार्य और लोकल सर्वर बाधित होंगे।",
 };
