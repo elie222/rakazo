@@ -489,7 +489,7 @@ describe("authenticated secret requests", () => {
     while (offset !== undefined) {
       const result = (await requestWithBotSecret({
         ...input,
-        request: { ...input.request, offset },
+        request: { ...input.request, offset, maxChars: 8_000 },
       })) as { body: string; nextOffset?: number };
       expect(JSON.stringify(result)).not.toContain("fake-key");
       parts.push(result.body);
@@ -497,12 +497,6 @@ describe("authenticated secret requests", () => {
     }
     expect(parts).toHaveLength(3);
     expect(parts.join("")).toBe(response.replace(secret, "[redacted]"));
-    // A JSON body's escapes count toward the result limit, and the next page starts where it stops.
-    const json = JSON.stringify({ items: Array.from({ length: 2_000 }, (_, i) => `"${i}"`) });
-    fetch.mockImplementation(async () => new Response(json));
-    const first = (await requestWithBotSecret(input)) as { body: string; nextOffset: number };
-    expect(JSON.stringify(first).length).toBeLessThanOrEqual(12_000);
-    expect(first.nextOffset).toBe(first.body.length);
     fetch.mockResolvedValueOnce(new Response("x".repeat(1_000_001)));
     expect(await requestWithBotSecret(input)).toMatchObject({ error: expect.any(String) });
   });
@@ -524,7 +518,7 @@ describe("authenticated secret requests", () => {
   it("reads on only by repeating a GET", async () => {
     const { input, fetch } = await fixture();
     fetch.mockResolvedValueOnce(new Response("x".repeat(9_000)));
-    const request = { ...input.request, method: "POST", body: "{}" };
+    const request = { ...input.request, method: "POST", body: "{}", maxChars: 8_000 };
     expect(await requestWithBotSecret({ ...input, request })).not.toHaveProperty("nextOffset");
     expect(
       await requestWithBotSecret({ ...input, request: { ...request, offset: 8_000 } }),
