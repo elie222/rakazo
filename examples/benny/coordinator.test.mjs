@@ -162,7 +162,12 @@ test("a local rule runs its fixed fixture once per newly worded report", async (
       receipt: `sent-${location}`,
       text: `@bot At the ${location}, the fare is doubled`,
     };
-    const delivery = { ...options, fixtures, report: unseen, readThread: async () => thread(unseen) };
+    const delivery = {
+      ...options,
+      fixtures,
+      report: unseen,
+      readThread: async () => thread(unseen),
+    };
     const results = await Promise.all([reconcile(delivery), reconcile(delivery)]);
     assert.deepEqual(results.sort(), ["busy", "verified"]);
     assert.equal(await reconcile(delivery), "duplicate");
