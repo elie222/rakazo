@@ -5,8 +5,8 @@ export function fileToolInstructions(server?: string, tools: readonly string[] =
     .filter((name) => tools.includes(name))
     .map((name) => `${server}_${name}`);
   if (!files.length) return "";
-  const pdf = tools.includes("shell")
-    ? ` For PDF text, use ${server}_shell with pdftotext if installed.`
+  const shell = tools.includes("shell")
+    ? ` For shell commands use ${server}_shell and read its output directly.`
     : "";
-  return `\n\nFiles and attachments live on the bot computer. Use only its MCP tools (${files.join(", ")}) as listed, keeping any mcp_ prefix. Never use local CLI tools.${pdf}`;
+  return `\n\nFiles and attachments live on the bot computer. Use only its MCP tools (${files.join(", ")}) as listed, keeping any mcp_ prefix. Never use local CLI tools.${shell}`;
 }
