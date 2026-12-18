@@ -333,9 +333,7 @@ func highlight(_ id: Int, _ pid: pid_t, _ label: String, _ number: CGWindowID) {
   emit(["id": id, "status": "ok", "frame": rectInfo(match)])
 }
 
-// Read locally without replacing the driver's numbered snapshot. Skip images if the
-// capture cannot be matched to one accessible window or the scan is incomplete.
-func liveText(_ pid: pid_t, _ number: CGWindowID) -> String? {
+func liveWindow(_ pid: pid_t, _ number: CGWindowID) -> AXUIElement? {
   let app = AXUIElementCreateApplication(pid)
   AXUIElementSetMessagingTimeout(app, 0.15)
   guard let info = (CGWindowListCopyWindowInfo(.optionIncludingWindow, number)
@@ -344,8 +342,50 @@ func liveText(_ pid: pid_t, _ number: CGWindowID) -> String? {
     let bounds = info[kCGWindowBounds as String] as? NSDictionary,
     let rect = CGRect(dictionaryRepresentation: bounds),
     let windows = elements(app, kAXWindowsAttribute) else { return nil }
-  var stack = windows.filter { frame(of: $0) == rectInfo(rect) }
-  guard stack.count == 1 else { return nil }
+  let matches = windows.filter { frame(of: $0) == rectInfo(rect) }
+  return matches.count == 1 ? matches.first : nil
+}
+
+// The driver can present placeholder text as a value. Check the actual AX value
+// on the same element we write, without focusing it or sending keystrokes.
+func fillEmptyField(_ request: [String: Any]) -> Bool {
+  guard let pid = request["pid"] as? pid_t, pid > 0, pid != ownPid,
+    let number = request["window"] as? CGWindowID,
+    let label = request["label"] as? String, !label.isEmpty,
+    let value = request["value"] as? String, !value.isEmpty, value.utf16.count <= 500,
+    !screenLocked(), AXIsProcessTrusted(), let root = liveWindow(pid, number)
+  else { return false }
+  var stack = [root]
+  var field: AXUIElement?
+  let deadline = ProcessInfo.processInfo.systemUptime + 0.8
+  var seen = 0
+  while let item = stack.popLast() {
+    seen += 1
+    guard seen <= maxGuard, ProcessInfo.processInfo.systemUptime < deadline,
+      !isProtected(item), let children = elements(item, kAXChildrenAttribute)
+    else { return false }
+    stack.append(contentsOf: children)
+    guard let role: String = attribute(item, kAXRoleAttribute), role == kAXTextFieldRole,
+      let name: String = attribute(item, kAXDescriptionAttribute), name == label
+    else { continue }
+    guard field == nil else { return false }
+    field = item
+  }
+  guard let field, let box = frame(of: field),
+    let top = topWindow(at: CGPoint(x: box["x"]! + box["width"]! / 2, y: box["y"]! + box["height"]! / 2)),
+    top.pid == pid, top.number == number, top.over == nil,
+    let owner: AXUIElement = attribute(field, kAXWindowAttribute), CFEqual(owner, root),
+    !screenLocked(), !isProtected(field),
+    let previous: String = attribute(field, kAXValueAttribute), previous.isEmpty
+  else { return false }
+  return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, value as CFString) == .success
+}
+
+// Read locally without replacing the driver's numbered snapshot. Skip images if the
+// capture cannot be matched to one accessible window or the scan is incomplete.
+func liveText(_ pid: pid_t, _ number: CGWindowID) -> String? {
+  guard let root = liveWindow(pid, number) else { return nil }
+  var stack = [root]
   var text = ""
   var remaining = 128_000
   var seen = 0
@@ -573,6 +613,8 @@ while let line = readLine(strippingNewline: true) {
       let bundle = app.bundleIdentifier, !bundle.isEmpty, let name = app.localizedName
     else { emit(["id": id, "status": "none"]); continue }
     emit(["id": id, "status": "ok", "pid": Int(app.processIdentifier), "appId": bundle, "app": name])
+  case "fill":
+    emit(["id": id, "status": fillEmptyField(request) ? "ok" : "none"])
   case "highlight":
     highlight(id, (request["pid"] as? NSNumber)?.int32Value ?? 0, request["label"] as? String ?? "", CGWindowID(request["window"] as? String ?? "") ?? 0)
   case "focusedApp":
