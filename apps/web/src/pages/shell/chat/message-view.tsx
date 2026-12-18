@@ -334,6 +334,7 @@ export const MessageView = memo(function MessageView({
         <div className="flex justify-end">
           <div className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap">
             <div
+              {...bubbleActions}
               data-testid="message-user-bubble"
               className={cn(
                 "max-w-full rounded-2xl px-4 py-2.5 text-body-lg",

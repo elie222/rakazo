@@ -70,7 +70,7 @@ it("reports a copied message separately and keeps the same More button usable", 
   const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="More"]');
   const status = container.querySelector('[role="status"]');
   await click(trigger);
-  await click(menuItem("Copy"));
+  await click(menuItem("Copy message"));
 
   expect(copiedText).toBe("Answer text");
   expect(trigger?.getAttribute("aria-expanded")).toBe("false");
@@ -82,7 +82,7 @@ it("reports a copied message separately and keeps the same More button usable", 
 
   await click(trigger);
   expect(trigger?.getAttribute("aria-expanded")).toBe("true");
-  expect(menuItem("Copy")).toBeDefined();
+  expect(menuItem("Copy message")).toBeDefined();
 });
 
 it("copies the message id without showing it", async () => {
@@ -103,7 +103,7 @@ it("copies the message id without showing it", async () => {
 it("offers the message for manual copying when copying fails", async () => {
   stubExecCommand(() => false);
   await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
-  await click(menuItem("Copy"));
+  await click(menuItem("Copy message"));
   const field = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
   expect(field?.value).toBe("Answer text");
   expect(container.querySelector('[role="status"]')?.textContent).toBe("");
@@ -123,7 +123,7 @@ it("offers the text from the click when the message changes before the failure",
   });
   stubExecCommand(() => false);
   await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
-  await click(menuItem("Copy"));
+  await click(menuItem("Copy message"));
 
   const changed: ThreadMessage = { ...message, blocks: [{ kind: "text", text: "Changed text" }] };
   act(() =>
@@ -149,7 +149,7 @@ it("drops the copied confirmation when the message changes before it ends", asyn
   const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="More"]');
   const status = container.querySelector('[role="status"]');
   await click(trigger);
-  await click(menuItem("Copy"));
+  await click(menuItem("Copy message"));
   expect(status?.textContent).toBe("Copied");
 
   const changed: ThreadMessage = { ...message, blocks: [{ kind: "text", text: "Changed text" }] };

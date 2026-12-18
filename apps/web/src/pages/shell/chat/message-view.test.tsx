@@ -137,7 +137,7 @@ it.each(["user", "bot"] as const)(
     const bubbles = container.querySelectorAll(`[data-testid="message-${role}-bubble"]`);
     expect(await openContextMenu(bubbles[bubbles.length - 1]!)).toBe(true);
     const copy = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent === "Copy",
+      (item) => item.textContent === "Copy message",
     );
     await act(async () => copy?.click());
     expect(writeText).toHaveBeenCalledWith("First line\nSecond line");
@@ -341,6 +341,17 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
   if (!bubble?.parentElement) throw new Error("user bubble missing");
   return { bubble, row: bubble.parentElement };
 }
+
+it("opens the message menu on a quote-only comment but not the quote button", async () => {
+  const { bubble } = renderAuthored({
+    ...authored,
+    replyQuotes: [{ messageId: "parent", quote: "Friday", comment: "Works for me" }],
+    blocks: [{ kind: "text", text: "Works for me" }],
+  });
+  expect(await openContextMenu(bubble.querySelector("button")!)).toBe(false);
+  expect(await openContextMenu(bubble.querySelector("p")!)).toBe(true);
+  expect(document.querySelector('[role="menu"]')).not.toBeNull();
+});
 
 it("names someone else's message", () => {
   renderAuthored(authored);

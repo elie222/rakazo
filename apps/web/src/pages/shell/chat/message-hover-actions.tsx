@@ -253,7 +253,7 @@ function MessageActions({
                   : null}
                 <DropdownMenuItem onClick={copyMessage}>
                   <Copy size={14} strokeWidth={1.7} />
-                  <Trans>Copy</Trans>
+                  <Trans>Copy message</Trans>
                 </DropdownMenuItem>
                 {canMarkMessageUnread(message) ? (
                   <DropdownMenuItem onClick={copyMessageId}>
