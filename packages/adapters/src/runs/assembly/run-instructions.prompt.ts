@@ -312,13 +312,13 @@ function secretGuidance(disabled?: ReadonlySet<string>): string[] {
 }
 
 function scratchpadClause(disabled?: ReadonlySet<string>): string | undefined {
-  const pads = ["scratchpad_add", "scratchpad_update", "scratchpad_complete"].filter((name) =>
+  const pads = ["scratchpad_add", "scratchpad_update"].filter((name) =>
     builtinOffered(disabled, name),
   );
   if (pads.length === 0) return undefined;
   const schedules = [...SCHEDULE_TOOL_NAMES].some((name) => builtinOffered(disabled, name));
-  if (pads.length === 3 && schedules && builtinOffered(disabled, "scratchpad_list")) {
-    return "Check scratchpad_list before reporting scratchpad contents. Use scratchpad_add / scratchpad_update / scratchpad_complete for ongoing work instead of memory (not reminders — those are schedule_*).";
+  if (pads.length === 2 && schedules && builtinOffered(disabled, "scratchpad_list")) {
+    return "Check scratchpad_list before reporting scratchpad contents. Use scratchpad_add / scratchpad_update for ongoing work instead of memory (not reminders — those are schedule_*).";
   }
   const reminder = schedules ? " (not reminders — those are schedule_*)" : "";
   return `Use ${pads.join(" / ")} for open work that should outlive this turn, such as waiting on someone, rather than memory${reminder}.`;
