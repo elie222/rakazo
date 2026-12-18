@@ -185,6 +185,7 @@ The API and worker talk to the Kubernetes API with their own service account (or
 | `KUBERNETES_SANDBOX_COMPUTER_IMAGE`                  | `ghcr.io/elie222/rakazo/computer:edge` | Pin a digest in production                                            |
 | `KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME`              | unset                                  | For example `kata` or `gvisor` for a VM or user-space kernel boundary |
 | `KUBERNETES_SANDBOX_CPU_LIMIT` / `_MEMORY_LIMIT`     | unset                                  | Container limits, such as `2` and `4Gi`                               |
+| `KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT`         | unset                                  | Files a pod may write, such as `8Gi`; see below                       |
 | `KUBERNETES_SANDBOX_POD_LABELS` / `_POD_ANNOTATIONS` | unset                                  | JSON objects of strings, merged into every pod                        |
 | `KUBERNETES_SANDBOX_READY_TIMEOUT_MS`                | `120000`                               | How long a new pod has to become ready                                |
 
@@ -201,6 +202,11 @@ display ports from `6100` upward. Pods are ephemeral: the
 saved workspace is the persistence boundary, as with the remote providers. Kubernetes computers do
 not bill while running, so `COMPUTER_MAX_ACTIVE_MS` does not apply to them;
 `COMPUTER_MAX_ACTIVE_UNBILLED_MS` caps them when set.
+
+Kubernetes evicts a pod that writes more than its storage limit, and files changed since the last
+save are lost. The home, temporary files and caches all count, except a mounted home. Rakazo warns
+the bot at 85% of the limit and you at 90%, whether the limit comes from this setting or from the
+namespace's `LimitRange`.
 
 ### Mounted home (optional)
 
