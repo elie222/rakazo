@@ -106,3 +106,31 @@ export const restockChat = <M>(user: (text: string) => M, bot: (blocks: MessageB
     restockProductCards,
   ]),
 ];
+
+export const hotelCards: MessageBlock = {
+  kind: "products",
+  items: [
+    {
+      title: "Harbor House",
+      badge: "4-star",
+      rating: 4.3,
+      reviews: 432,
+      price: "$189/night",
+      href: "https://stay.example.test/harbor",
+    },
+    {
+      title: "Bay Lodge",
+      rating: 4.7,
+      reviews: 298,
+      price: "$165/night",
+      href: "https://stay.example.test/bay",
+    },
+    {
+      title: "Old Town Courtyard Hotel and Gardens",
+      rating: 4.5,
+      reviews: 914,
+      price: "$205/night",
+      href: "https://stay.example.test/gardens",
+    },
+  ].map((item) => ({ ...item, isHotel: true, images: [], variant: "May 12–15 · 2 guests" })),
+};

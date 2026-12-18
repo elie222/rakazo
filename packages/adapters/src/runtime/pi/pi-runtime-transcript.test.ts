@@ -1,10 +1,12 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import {
   historyReplaysOutsideContent,
   historyToolResults,
   keptTurnTranscript,
 } from "../../runs/turn/tool-step-calls.js";
+import type { TurnDiagnostic } from "../context/turn-cache.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 import { toHistory } from "./pi-runtime-history.js";
 
@@ -84,11 +86,15 @@ async function conversation(
   toolName = "save_note",
 ) {
   const bodies: Body[][] = [];
+  const diagnostics: TurnDiagnostic[] = [];
   const history: AgentRunRequest["history"] = [];
   for (const [turn, { ask, steps, delay, instructions }] of turns.entries()) {
     if (delay) vi.advanceTimersByTime(delay);
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
+      onContextDecision: ({ turnReuse }) => {
+        if (turnReuse) diagnostics.push(turnReuse);
+      },
       modelFetch: async (_input, init) => {
         sent.push(JSON.parse(String(init?.body)));
         return reply(steps[sent.length - 1]!, toolName);
@@ -154,7 +160,7 @@ async function conversation(
       },
     );
   }
-  return { bodies, history };
+  return { bodies, history, diagnostics };
 }
 
 describe("Pi turn transcript", () => {
@@ -204,13 +210,36 @@ describe("Pi turn transcript", () => {
     }
   });
 
+  it("logs only the opening decision with measured usage and no prompt or digest", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      await conversation([
+        { ask: "Private fixture", steps: [[{ id: "toolu_private", file: "private" }], "Saved."] },
+        { ask: "Check it", steps: ["Done."], instructions: "New fixture instructions" },
+      ]);
+      const events = sink.events.filter((e) => e.message === "model.turn_cache");
+      expect(events).toHaveLength(2);
+      expect(events[1]).toMatchObject({
+        reason: "digest",
+        systemChanged: true,
+        hasTranscript: true,
+        promptUsage: { uncached: 1 },
+      });
+      expect(JSON.stringify(events)).not.toMatch(/private|fixture|[a-f0-9]{64}/i);
+    } finally {
+      installLogger(previous);
+    }
+  });
+
   it.each([3, 4])(
     "keeps only recent page state on a warm follow-up after %i snapshots",
     async (count) => {
       const snapshots = Array.from({ length: count }, (_, i) => [
         { id: `toolu_${i}`, file: String(i) },
       ]);
-      const { bodies, history } = await conversation(
+      const { bodies, history, diagnostics } = await conversation(
         [
           { ask: "Inspect the pages.", steps: [...snapshots, "Done."] },
           { ask: "Compare them.", steps: ["Compared."] },
@@ -218,6 +247,18 @@ describe("Pi turn transcript", () => {
         4000,
         undefined,
         "browser_snapshot",
+      );
+      expect(diagnostics).toHaveLength(2);
+      expect(diagnostics[1]).toMatchObject(
+        count === 3
+          ? { reason: "matched" }
+          : {
+              reason: "digest",
+              historyChanged: true,
+              toolsChanged: false,
+              systemChanged: false,
+              routeChanged: false,
+            },
       );
       expect(historyReplaysOutsideContent(history)).toBe(true);
       const sent = bodies[0]!.at(-1)!.messages;
@@ -240,7 +281,7 @@ describe("Pi turn transcript", () => {
         steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
         delay: 60_000,
       }));
-      const { bodies } = await conversation(
+      const { bodies, diagnostics } = await conversation(
         [...turns, { ask: "Any updates?", steps: ["None."], delay: 300_000 }],
         9500,
       );
@@ -262,6 +303,16 @@ describe("Pi turn transcript", () => {
         9500,
         { scope: "connection", readCostPerMillion: 1, writeCostPerMillion: 1 },
       );
+      expect(diagnostics.at(-1)).toMatchObject({ reason: "expired", ageMs: 300_000 });
+      expect(diagnostics.some((d) => d.reason === "retained")).toBe(true);
+      expect(changed.diagnostics.at(-1)).toMatchObject({
+        reason: "digest",
+        systemChanged: true,
+        historyChanged: false,
+        toolsChanged: false,
+        routeChanged: false,
+      });
+      expect(expensiveReads.diagnostics.at(-1)?.reason).toBe("cost");
       expect(extendsPrevious(expensiveReads.bodies, turns.length)).toBe(false);
       expect(extendsPrevious(changed.bodies, turns.length)).toBe(false);
     } finally {

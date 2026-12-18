@@ -4373,6 +4373,10 @@ msgstr "Computer"
 msgid "Computer access"
 msgstr "Computer access"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "Computer actions"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4418,6 +4422,10 @@ msgstr "Computer is stopped"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "Computer keyboard"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "Computer restarted, but the screen could not refresh. Reconnect to try again."
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5199,8 +5207,6 @@ msgid "Could not connect this voice provider"
 msgstr "Could not connect this voice provider"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "Could not connect to the computer screen"
 
@@ -6106,6 +6112,10 @@ msgstr "Could not reorder bots"
 msgid "Could not reset password"
 msgstr "Could not reset password"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "Could not restart computer"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Could not restore bot"
@@ -6497,6 +6507,7 @@ msgstr "Could not submit answer"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/messages/ToolQuestionCard.tsx
+#: apps/web/src/lib/calls/call-session.ts
 msgid "Could not submit this answer"
 msgstr "Could not submit this answer"
 
@@ -8787,6 +8798,18 @@ msgstr "Follows bot"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "Follows main model"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "Force restart"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "Force restart computer"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "Force restart computer?"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -14425,6 +14448,14 @@ msgstr "Restart server"
 msgid "Restart to update"
 msgstr "Restart to update"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "Restarting…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14457,7 +14488,7 @@ msgstr "Restore groups ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "Restore last save"
@@ -15110,6 +15141,7 @@ msgid "Scopes (optional)"
 msgstr "Scopes (optional)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "Screen not connected"
 
@@ -18167,6 +18199,7 @@ msgstr "Unpin message"
 msgid "Unpriced calls: {unpriced}"
 msgstr "Unpriced calls: {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "unread"

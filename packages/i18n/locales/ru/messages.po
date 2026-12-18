@@ -4373,6 +4373,10 @@ msgstr "Компьютер"
 msgid "Computer access"
 msgstr "Доступ к компьютеру"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "Действия с компьютером"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4418,6 +4422,10 @@ msgstr "Компьютер остановлен"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "Клавиатура компьютера"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "Компьютер перезапущен, но экран не удалось обновить. Подключитесь снова и повторите попытку."
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5199,8 +5207,6 @@ msgid "Could not connect this voice provider"
 msgstr "Не удалось подключить этого голосового провайдера."
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "Не удалось подключиться к экрану компьютера"
 
@@ -6106,6 +6112,10 @@ msgstr "Не удалось изменить порядок ботов"
 msgid "Could not reset password"
 msgstr "Не удалось сбросить пароль"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "Не удалось перезапустить компьютер"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Could not restore bot"
@@ -6497,6 +6507,7 @@ msgstr "Не удалось отправить ответ"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/messages/ToolQuestionCard.tsx
+#: apps/web/src/lib/calls/call-session.ts
 msgid "Could not submit this answer"
 msgstr "Не удалось отправить этот ответ"
 
@@ -8787,6 +8798,18 @@ msgstr "Использует модель бота"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "Использует основную модель"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "Принудительный перезапуск"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "Принудительно перезапустить компьютер"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "Принудительно перезапустить компьютер?"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -14425,6 +14448,14 @@ msgstr "Перезапустить сервер"
 msgid "Restart to update"
 msgstr "Перезапустить для обновления"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "Перезапуск прервёт работу, и несохранённые изменения будут потеряны. Если компьютер недоступен, можно восстановить только последнее сохранённое рабочее пространство."
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "Перезапуск…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14457,7 +14488,7 @@ msgstr "Восстановить группы ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "Восстановить последнее сохранение"
@@ -15110,6 +15141,7 @@ msgid "Scopes (optional)"
 msgstr "Области доступа (необязательно)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "Экран не подключён"
 
@@ -18167,6 +18199,7 @@ msgstr "Открепить сообщение"
 msgid "Unpriced calls: {unpriced}"
 msgstr "Вызовов без цены: {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "непрочитано"

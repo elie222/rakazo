@@ -4373,6 +4373,10 @@ msgstr "מחשב"
 msgid "Computer access"
 msgstr "גישה למחשב"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "פעולות מחשב"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4418,6 +4422,10 @@ msgstr "המחשב כבוי"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "מקלדת המחשב"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "המחשב הופעל מחדש, אך לא ניתן היה לרענן את המסך. יש להתחבר מחדש כדי לנסות שוב."
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5199,8 +5207,6 @@ msgid "Could not connect this voice provider"
 msgstr "לא ניתן לחבר את ספק הקול הזה"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "לא ניתן להתחבר למסך המחשב"
 
@@ -6106,6 +6112,10 @@ msgstr "לא ניתן לשמור את הגישה לכלים"
 msgid "Could not reset password"
 msgstr "לא ניתן לאפס את הסיסמה"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "לא ניתן להפעיל מחדש את המחשב"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Could not restore bot"
@@ -6497,6 +6507,7 @@ msgstr "לא ניתן לשלוח את התשובה"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/messages/ToolQuestionCard.tsx
+#: apps/web/src/lib/calls/call-session.ts
 msgid "Could not submit this answer"
 msgstr "לא ניתן לשלוח את התשובה"
 
@@ -8787,6 +8798,18 @@ msgstr "עוקב אחר הבוט"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "עוקב אחר המודל הראשי"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "הפעלה מחדש בכפייה"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "הפעלה מחדש בכפייה של המחשב"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "להפעיל מחדש את המחשב בכפייה?"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -14425,6 +14448,14 @@ msgstr "הפעלה מחדש של השרת"
 msgid "Restart to update"
 msgstr "הפעלה מחדש לעדכון"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "הפעלה מחדש מפסיקה את העבודה ומאבדת שינויים שלא נשמרו. אם המחשב אינו קיים עוד, ניתן לשחזר רק את סביבת העבודה האחרונה שנשמרה."
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "מפעיל מחדש…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14457,7 +14488,7 @@ msgstr "שחזור קבוצות ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "שחזור השמירה האחרונה"
@@ -15110,6 +15141,7 @@ msgid "Scopes (optional)"
 msgstr "היקפים (אופציונלי)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "המסך אינו מחובר"
 
@@ -18167,6 +18199,7 @@ msgstr "ביטול הצמדת ההודעה"
 msgid "Unpriced calls: {unpriced}"
 msgstr "קריאות ללא תמחור: {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "לא נקראה"

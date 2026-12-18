@@ -271,6 +271,7 @@ export const MessageView = memo(function MessageView({
         onReply={onReply}
         onMarkUnread={onMarkUnread}
         markedUnread={markedUnread}
+        pageTarget={isLive ? undefined : artifactTarget}
         skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
         onReact={onReact}
         speech={
@@ -825,9 +826,15 @@ export const MessageView = memo(function MessageView({
                 {block.outgoingDraft ? (
                   <OutgoingDraftCard
                     block={block}
-                    message={message}
-                    target={artifactTarget}
-                    canAnswer={canAnswer}
+                    canAnswer={canAnswer && Boolean(message.runId)}
+                    onAnswer={(answer, client) =>
+                      client.threads.answer({
+                        ...artifactTarget,
+                        runId: message.runId!,
+                        messageId: message.id,
+                        answer,
+                      })
+                    }
                   />
                 ) : (
                   <AskCard

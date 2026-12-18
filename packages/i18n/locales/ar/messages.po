@@ -4373,6 +4373,10 @@ msgstr "الحاسوب"
 msgid "Computer access"
 msgstr "الوصول إلى الحاسوب"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer actions"
+msgstr "إجراءات الحاسوب"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -4418,6 +4422,10 @@ msgstr "الحاسوب متوقف"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "لوحة مفاتيح الحاسوب"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer restarted, but the screen could not refresh. Reconnect to try again."
+msgstr "تمت إعادة تشغيل الحاسوب، لكن تعذّر تحديث الشاشة. أعد الاتصال للمحاولة مرة أخرى."
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -5199,8 +5207,6 @@ msgid "Could not connect this voice provider"
 msgstr "تعذّر ربط مزوّد الصوت هذا"
 
 #: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "تعذّر الاتصال بشاشة الحاسوب"
 
@@ -6106,6 +6112,10 @@ msgstr "تعذّرت إعادة ترتيب البوتات"
 msgid "Could not reset password"
 msgstr "تعذّرت إعادة تعيين كلمة المرور"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not restart computer"
+msgstr "تعذّرت إعادة تشغيل الحاسوب"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 msgid "Could not restore bot"
@@ -6497,6 +6507,7 @@ msgstr "تعذّر إرسال الإجابة"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/messages/ToolQuestionCard.tsx
+#: apps/web/src/lib/calls/call-session.ts
 msgid "Could not submit this answer"
 msgstr "تعذّر إرسال هذه الإجابة"
 
@@ -8787,6 +8798,18 @@ msgstr "يتبع البوت"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
 msgstr "يتبع النموذج الرئيسي"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart"
+msgstr "فرض إعادة التشغيل"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer"
+msgstr "فرض إعادة تشغيل الحاسوب"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Force restart computer?"
+msgstr "هل تريد فرض إعادة تشغيل الحاسوب؟"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -14425,6 +14448,14 @@ msgstr "إعادة تشغيل الخادم"
 msgid "Restart to update"
 msgstr "أعد التشغيل للتحديث"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
+msgstr "تؤدي إعادة التشغيل إلى مقاطعة العمل وفقدان التغييرات غير المحفوظة. وإذا لم يعد الحاسوب موجودًا، فلا يمكن استعادة سوى آخر مساحة عمل محفوظة."
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Restarting…"
+msgstr "جارٍ إعادة التشغيل…"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -14457,7 +14488,7 @@ msgstr "استعادة المجموعات ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
 msgstr "استعادة آخر حفظ"
@@ -15110,6 +15141,7 @@ msgid "Scopes (optional)"
 msgstr "النطاقات (اختياري)"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+#: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Screen not connected"
 msgstr "الشاشة غير متصلة"
 
@@ -18167,6 +18199,7 @@ msgstr "إلغاء تثبيت الرسالة"
 msgid "Unpriced calls: {unpriced}"
 msgstr "الاستدعاءات غير المسعّرة: {unpriced}"
 
+#: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "غير مقروءة"

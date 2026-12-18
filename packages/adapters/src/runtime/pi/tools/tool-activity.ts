@@ -86,7 +86,7 @@ export function describeToolActivity(
   if (toolName === "set_child_bot_model") return "Setting a bot's model";
   if (toolName === "create_child_routine") return `Scheduling routine: ${detail(record.name)}`;
   if (toolName === "remember") return "Saving a note to memory";
-  if (toolName === "read_memory_archive")
+  if (toolName === "recall_memory" && record.past === true)
     return record.query ? "Searching memory archive" : "Reading memory archive";
   if (toolName === "delete_shared_memory") return `Deleting shared memory: ${detail(record.path)}`;
   if (toolName === "suggest_team_learning") return "Suggesting a team learning";

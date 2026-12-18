@@ -244,8 +244,8 @@ describe("builtin tools", () => {
     ).toBe(false);
   });
 
-  it("preserves paid-service opt-outs recorded under the old search tool", () => {
-    const disabledBuiltinTools = ["service_search"];
+  it("keeps paid service and archive opt-outs when loading retired tool names", () => {
+    const disabledBuiltinTools = ["service_search", "read_memory_archive", "scratchpad_complete"];
     const tools = selectBuiltinToolsForRun({
       graphicalToolsAllowed: false,
       groupId: null,
@@ -256,7 +256,10 @@ describe("builtin tools", () => {
       disabledBuiltinTools,
     });
     expect(tools.map((tool) => tool.name)).not.toContain("service_call");
-    expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual(["service_call"]);
+    expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual([
+      "service_call",
+      "read_memory_archive",
+    ]);
   });
 
   it("exposes the tools the executor actually applies", async () => {
