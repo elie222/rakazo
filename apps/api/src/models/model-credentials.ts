@@ -16,6 +16,7 @@ import {
   keptModelSettings,
   listPiCatalog,
   liveCatalogEntry,
+  ModelCheckError,
   modelCredentialDto,
   modelDisplay,
   parseModelSecret,
@@ -691,8 +692,12 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         }
       }
     } catch (error) {
+      const message = modelConnectionErrorMessage(error, "Invalid model connection", ...attempted);
       throw new ORPCError("BAD_REQUEST", {
-        message: modelConnectionErrorMessage(error, "Invalid model connection", ...attempted),
+        message,
+        // Only carry the classified, redacted failure across the RPC boundary.
+        cause:
+          error instanceof ModelCheckError ? new ModelCheckError(error.kind, message) : undefined,
       });
     }
     if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID || cliInfo) {

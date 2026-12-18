@@ -1,6 +1,6 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
 import type { PiOAuthEnded, PiOAuthMeasure, PiOAuthPending } from "@rakazo/adapters";
-import { listPiCatalog } from "@rakazo/adapters";
+import { listPiCatalog, ModelCheckError } from "@rakazo/adapters";
 import type {
   Actor,
   AnalyticsErrorKind,
@@ -136,6 +136,7 @@ export function modelConnectProperties(
 }
 
 export function modelConnectErrorKind(error: unknown): AnalyticsErrorKind {
+  if (error instanceof Error && error.cause instanceof ModelCheckError) return error.cause.kind;
   const message = error instanceof Error ? error.message : "";
   if (message === MODEL_KEY_REJECTED_ERROR || message === GOOGLE_KEY_AUTHENTICATION_ERROR)
     return "auth";
