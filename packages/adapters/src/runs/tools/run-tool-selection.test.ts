@@ -1,8 +1,12 @@
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
+import { canEmitBotEvent } from "../../routines/bot-events.js";
+import { routineTimerNonce } from "../../routines/routine-coalescing.js";
 import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
   COMPUTER_TOOL_NAMES,
+  devSandboxAvailability,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
@@ -12,6 +16,31 @@ const knownBuiltins = new Set([
   ...BUILTIN_AGENT_TOOL_NAMES,
   ...agentConnectionTools.map((tool) => tool.name),
 ]);
+
+describe("devSandboxAvailability", () => {
+  it("distinguishes missing connections from lookup failures and account overrides", async () => {
+    const check = (
+      resolveDevSandboxConnection: Parameters<
+        typeof devSandboxAvailability
+      >[0]["resolveDevSandboxConnection"],
+    ) => devSandboxAvailability({ resolveDevSandboxConnection }, "user", "docker");
+    expect(await check(async () => null)).toEqual({ available: false, missingProvider: "docker" });
+    expect(
+      await check(async () => {
+        throw new Error("lookup failed");
+      }),
+    ).toEqual({
+      available: false,
+      missingProvider: undefined,
+    });
+    expect(
+      await check(async () => ({ kind: "boat", ownConnection: true, connectionUserId: "user" })),
+    ).toEqual({
+      available: true,
+      missingProvider: undefined,
+    });
+  });
+});
 
 describe("unavailableBuiltinToolReasons", () => {
   it("explains a group thread's missing message_bot and points to handoff_to_bot", () => {
@@ -133,6 +162,24 @@ describe("unavailableBuiltinToolReasons", () => {
     expect(reasons).not.toHaveProperty("web_search");
   });
 
+  it("explains a missing sandbox connection only when confirmed and preserves bot settings", () => {
+    const options = { groupId: null, trigger: "user", sandboxProviderWithoutConnection: "docker" };
+    const reason = unavailableBuiltinToolReasons(options, none).sandbox;
+    expect(reason).toContain("docker");
+    expect(reason).toContain("Boat");
+    expect(reason).not.toContain("fake");
+    expect(unavailableBuiltinToolReasons(options, [{ name: "sandbox" }])).not.toHaveProperty(
+      "sandbox",
+    );
+    expect(
+      unavailableBuiltinToolReasons({ ...options, disabledBuiltinTools: ["sandbox"] }, none)
+        .sandbox,
+    ).toContain("turned off");
+    expect(
+      unavailableBuiltinToolReasons({ groupId: null, trigger: "user" }, none),
+    ).not.toHaveProperty("sandbox");
+  });
+
   it("gives no reason to a tool that was offered", () => {
     const reasons = unavailableBuiltinToolReasons(
       { groupId: "g", trigger: "tickets", disabledBuiltinTools: ["message_user"] },
@@ -202,6 +249,38 @@ describe("selectBuiltinToolsForRun", () => {
 
     expect(offered(true)).toBe(true);
     expect(offered(false)).toBe(false);
+  });
+
+  it("allows only the owner's own recurring timer, never a test run or group", () => {
+    const run = {
+      trigger: "routine",
+      userId: "owner",
+      routineId: "r1",
+      clientNonce: routineTimerNonce("r1", "2026-01-01T00:00:00Z"),
+    };
+    expect(canEmitBotEvent(run, "owner", null)).toBe(true);
+    expect(canEmitBotEvent({ ...run, routineId: "r2" }, "owner", null)).toBe(false);
+    expect(canEmitBotEvent(run, "someone", null)).toBe(false);
+    expect(canEmitBotEvent(run, "owner", "group")).toBe(false);
+  });
+  it("offers emit_event only to owner-started runs with bot events on", () => {
+    const offered = (spaceEventsEnabled: boolean, trigger = "user", messagingChannelRun = false) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: true,
+        groupId: null,
+        trigger,
+        semanticMemoryEnabled: false,
+        messagingChannelRun,
+        spaceEventsEnabled,
+      }).some((tool) => tool.name === "emit_event");
+
+    expect(offered(true)).toBe(true);
+    expect(offered(true, "routine")).toBe(true);
+    expect(offered(true, "messaging")).toBe(false);
+    expect(offered(true, "messaging", true)).toBe(false);
+    expect(offered(true, "webhook")).toBe(false);
+    expect(offered(false)).toBe(false);
+    expect(offered(true, BACKGROUND_HELPER_TRIGGER)).toBe(false);
   });
 
   it("hides bot computer tools when no computer is configured while keeping user computer and non-computer tools", () => {

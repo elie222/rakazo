@@ -43,6 +43,9 @@ export const EMAIL_COPY_KEYS = {
     placement: [],
     promptIntro: [],
     prompt: ["plugin_name", "rakazo_integration_url"],
+    share: ["x", "linkedin"],
+    sharePost: ["plugin_name"],
+    badge: [],
   },
 } as const satisfies Record<string, Record<string, readonly string[]>>;
 

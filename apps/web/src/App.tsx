@@ -24,6 +24,7 @@ import { MarkdownLinkPrompt } from "./components/messages/markdown-link-prompt";
 import { PageLoading } from "./components/PageLoading";
 import { isAddingAccount } from "./lib/auth/account-switching";
 import { authClient } from "./lib/auth/auth";
+import { fetchAuthCapabilities } from "./lib/auth/auth-capabilities";
 import { hasSignedInBefore, rememberSignedIn } from "./lib/auth/returning-user";
 import {
   holdAnonymousGate,
@@ -54,13 +55,29 @@ import { QueryUserProvider, setQueryUser } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
 import { useWorkspaceApps } from "./lib/use-lab";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
-import { IntegrationSetupPage } from "./pages/integrations/IntegrationSetup";
-import { McpOAuthCallbackPage } from "./pages/integrations/McpOAuthCallback";
-import { SlackInstallCallbackPage } from "./pages/integrations/SlackInstallCallback";
-import { SharedPagePage } from "./pages/SharedPage";
 import { ShellPage } from "./pages/Shell";
-import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
+import { readShellOverlay, shellOverlayAnalyticsScreen } from "./pages/shell/shell-overlay-url";
+
+const IntegrationSetupPage = lazyComponent(() =>
+  import("./pages/integrations/IntegrationSetup").then((module) => module.IntegrationSetupPage),
+);
+const McpOAuthCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/McpOAuthCallback").then((module) => module.McpOAuthCallbackPage),
+);
+const SlackInstallCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/SlackInstallCallback").then(
+    (module) => module.SlackInstallCallbackPage,
+  ),
+);
+const SharedPagePage = lazyComponent(() =>
+  import("./pages/SharedPage").then((module) => module.SharedPagePage),
+);
+const ComputerSignInCallbackPage = lazyComponent(() =>
+  import("./pages/settings/ComputerSignInCallback").then(
+    (module) => module.ComputerSignInCallbackPage,
+  ),
+);
 
 const AccountApiKeysPage = lazyComponent(() =>
   import("./pages/settings/AccountApiKeysPage").then((module) => module.default),
@@ -96,6 +113,15 @@ const ArtifactsPage = lazyComponent(() =>
 const BoardPage = lazyComponent(() =>
   import("./pages/space/Board").then((module) => module.BoardPage),
 );
+const CalendarPage = lazyComponent(() =>
+  import("./pages/space/Calendar").then((module) => module.CalendarPage),
+);
+const CollectionsPage = lazyComponent(() =>
+  import("./pages/space/Collections").then((module) => module.CollectionsPage),
+);
+const MailPage = lazyComponent(() =>
+  import("./pages/space/Mail").then((module) => module.MailPage),
+);
 const AdminDefaultsPage = lazyComponent(() =>
   import("./pages/auth/AdminDefaultsPage").then((module) => module.AdminDefaultsPage),
 );
@@ -104,6 +130,11 @@ const AdminPage = lazyComponent(() =>
 );
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
+);
+const AdminBotTemplatesPage = lazyComponent(() =>
+  import("./pages/bot-templates/AdminBotTemplatesPage").then(
+    (module) => module.AdminBotTemplatesPage,
+  ),
 );
 const AdminAccessPage = lazyComponent(() =>
   import("./pages/auth/AdminAccessPage").then((module) => module.AdminAccessPage),
@@ -176,10 +207,14 @@ function SessionApp() {
   const [searchParams] = useSearchParams();
   const next = signInNext(searchParams.get("next"));
   const workspaceApps = useWorkspaceApps();
+  const mailEnabled = workspaceApps.some((app) => app.id === "mail");
+  const calendarEnabled = workspaceApps.some((app) => app.id === "calendar");
   const boardEnabled = workspaceApps.some((app) => app.id === "board");
+  const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
   const session = authClient.useSession();
   const { pathname, search } = useLocation();
-  const screen = analyticsScreen(pathname);
+  const screen =
+    shellOverlayAnalyticsScreen(readShellOverlay(searchParams)) ?? analyticsScreen(pathname);
   const analyticsUserId = session.data?.user.id;
   const sessionCreatedAt = session.data?.session?.createdAt;
   const lastScreen = useRef<string | undefined>(undefined);
@@ -246,10 +281,7 @@ function SessionApp() {
               <Route
                 path="/"
                 element={
-                  <Navigate
-                    to={user ? "/app" : hasSignedInBefore() ? "/sign-in" : "/sign-up"}
-                    replace
-                  />
+                  user ? <Navigate to="/app" replace /> : <DefaultAuthRedirect next={next} />
                 }
               />
               {["/sign-in", "/sign-in/email"].map((path) => (
@@ -438,6 +470,16 @@ function SessionApp() {
                 }
               />
               <Route
+                path="/admin/templates"
+                element={
+                  user ? (
+                    <AdminBotTemplatesPage />
+                  ) : (
+                    <Navigate to="/sign-in?next=/admin/templates" replace />
+                  )
+                }
+              />
+              <Route
                 path="/join/:invitationId"
                 element={
                   user ? (
@@ -463,10 +505,7 @@ function SessionApp() {
                   user ? (
                     <RedeemPage key={pathname} />
                   ) : (
-                    <Navigate
-                      to={`${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname)}`}
-                      replace
-                    />
+                    <DefaultAuthRedirect next={pathname} keepNextWhenOpen />
                   )
                 }
               />
@@ -513,9 +552,25 @@ function SessionApp() {
                   <Route path="/app" element={<ShellPage />} />
                   <Route path="/app/g/:groupId" element={<ShellPage />} />
                   <Route path="/app/:botId" element={<ShellPage />} />
+                  {mailEnabled ? (
+                    <Route element={<CallLayout />}>
+                      <Route path="/app/mail" element={<MailPage />} />
+                    </Route>
+                  ) : null}
+                  {calendarEnabled ? (
+                    <Route element={<CallLayout />}>
+                      <Route path="/app/calendar" element={<CalendarPage />} />
+                    </Route>
+                  ) : null}
                   {boardEnabled ? (
                     <Route element={<CallLayout />}>
                       <Route path="/app/board" element={<BoardPage />} />
+                    </Route>
+                  ) : null}
+                  {collectionsEnabled ? (
+                    <Route element={<CallLayout />}>
+                      <Route path="/app/collections" element={<CollectionsPage />} />
+                      <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />
                     </Route>
                   ) : null}
                 </Route>
@@ -534,6 +589,39 @@ function SessionApp() {
       </MarkdownLinkPrompt>
     </QueryUserProvider>
   );
+}
+
+function DefaultAuthRedirect({
+  next,
+  keepNextWhenOpen = false,
+}: {
+  next: string | null;
+  keepNextWhenOpen?: boolean;
+}) {
+  const returning = hasSignedInBefore();
+  const [registrationClosed, setRegistrationClosed] = useState<boolean>();
+  useEffect(() => {
+    if (returning) return;
+    let active = true;
+    void fetchAuthCapabilities().then(
+      (capabilities) => {
+        if (active) setRegistrationClosed(capabilities.registrationOpen === false);
+      },
+      () => {
+        // Keep the usual destination so the auth page can retry its capabilities lookup.
+        if (active) setRegistrationClosed(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [returning]);
+
+  if (!returning && registrationClosed === undefined) return <PageLoading />;
+  const path = returning || registrationClosed ? "/sign-in" : "/sign-up";
+  const query =
+    next && (keepNextWhenOpen || registrationClosed) ? `?next=${encodeURIComponent(next)}` : "";
+  return <Navigate to={path + query} replace />;
 }
 
 /**

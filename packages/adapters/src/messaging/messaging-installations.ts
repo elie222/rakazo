@@ -21,6 +21,15 @@ import { installationSenderAddress } from "./installed-messaging-surface.js";
 
 type BotChoice = { id: string; name: string; spaceName?: string };
 
+/** The user's own active bots in spaces they still belong to that are neither paused nor being deleted. */
+function ownBotsWhere(userId: string) {
+  return {
+    userId,
+    archivedAt: null,
+    space: { pausedAt: null, deletingAt: null, memberships: { some: { userId } } },
+  } satisfies Prisma.BotWhereInput;
+}
+
 /** OAuth state is short-lived, single-use and tied to a user, space and bot. */
 export class MessagingInstallations implements MessagingInstallationStore {
   constructor(
@@ -42,12 +51,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
     const bot = botId
       ? await runAsSystem("resolve chosen messaging bot", () =>
           this.prisma.bot.findFirst({
-            where: {
-              id: botId,
-              userId: actor.userId,
-              archivedAt: null,
-              space: { memberships: { some: { userId: actor.userId } } },
-            },
+            where: { id: botId, ...ownBotsWhere(actor.userId) },
             select: { id: true, spaceId: true },
           }),
         )
@@ -101,14 +105,9 @@ export class MessagingInstallations implements MessagingInstallationStore {
         where: { id: session.id, expiresAt: { gt: new Date() } },
       });
       if (claimed.count !== 1) throw new MessagingInstallRefusedError("Authorization expired");
-      // Membership and bot ownership can change while Slack is authorizing.
+      // Membership, bot ownership and the space's pause or deletion can change while Slack is authorizing.
       const bot = await this.prisma.bot.findFirst({
-        where: {
-          id: session.botId,
-          spaceId: session.spaceId,
-          userId: session.userId,
-          archivedAt: null,
-        },
+        where: { id: session.botId, spaceId: session.spaceId, ...ownBotsWhere(session.userId) },
       });
       const member = await this.prisma.spaceMember.findFirst({
         where: { spaceId: session.spaceId, userId: session.userId },
@@ -231,11 +230,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
         orderBy: { createdAt: "asc" },
       });
       const bots = await this.prisma.bot.findMany({
-        where: {
-          userId: actor.userId,
-          archivedAt: null,
-          space: { memberships: { some: { userId: actor.userId } } },
-        },
+        where: ownBotsWhere(actor.userId),
         select: { id: true, name: true, spaceId: true, space: { select: { name: true } } },
         orderBy: [{ name: "asc" }, { id: "asc" }],
       });

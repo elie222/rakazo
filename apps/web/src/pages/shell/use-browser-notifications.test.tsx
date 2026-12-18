@@ -9,10 +9,15 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { queryClient, spaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { useBrowserNotifications } from "./use-browser-notifications";
 
-type Frame = { type: "alert" | "roster" | "heartbeat"; alert?: ChatAlert };
+type Frame = {
+  type: "alert" | "roster" | "organizations" | "heartbeat";
+  alert?: ChatAlert;
+  chatOnly?: boolean;
+};
 
 class FakeNotification {
   static permission: NotificationPermission = "granted";
@@ -68,17 +73,26 @@ function stream(): AsyncIterable<Frame> {
   };
 }
 
+const registerDesktopPush = vi.fn(async (_input: { token: string }) => ({ ok: true as const }));
+
+const subscribe = vi.fn(
+  (_input: { desktopAlerts: true } | undefined, options: { signal: AbortSignal }) => {
+    signals.push(options.signal);
+    return Promise.resolve(stream());
+  },
+);
+
 const rpc = {
   notifications: {
-    subscribe: (_input: undefined, options: { signal: AbortSignal }) => {
-      signals.push(options.signal);
-      return Promise.resolve(stream());
-    },
+    registerDesktopPush: (input: { token: string }) => registerDesktopPush(input),
+    subscribe,
   },
 } as unknown as Pick<RpcClient, "notifications">;
 
 const noBots: Bot[] = [];
-const bots = [{ id: "bot-b", name: "Scout", notifyOnFinish: true } as Bot];
+const photo = "/api/v1/bot-avatars/space-1/bot-b/0123456789abcdef0123456789abcdef";
+const scout = { id: "bot-b", name: "Scout", color: photo, notifyOnFinish: true } as Bot;
+const bots = [scout];
 const groups: Array<{ id: string; snoozedUntil?: string | null }> = [{ id: "group-g" }];
 const roster = { changed: vi.fn() };
 
@@ -149,7 +163,7 @@ beforeEach(() => {
   vi.stubGlobal("Notification", FakeNotification);
   FakeNotification.permission = "granted";
   FakeNotification.shown = [];
-  bots[0] = { id: "bot-b", name: "Scout", notifyOnFinish: true } as Bot;
+  bots[0] = scout;
   groups[0] = { id: "group-g" };
   streams = [];
   signals = [];
@@ -196,6 +210,13 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(FakeNotification.shown[0]?.options).toMatchObject({ silent: false, tag: "thread-b" });
   });
 
+  it("leaves alerts to the main window inside Point and Ask", async () => {
+    vi.stubGlobal("rakazoDesktop", { pointAsk: {} });
+    await open({ botId: "bot-a" });
+    await send({ kind: "takeover" });
+    expect(FakeNotification.shown).toEqual([]);
+  });
+
   it("alerts for every kind in another chat while the app is focused", async () => {
     await open({ botId: "bot-a" });
     await send({});
@@ -217,6 +238,7 @@ describe("useBrowserNotifications chat alerts", () => {
     await open({ botId: "bot-a" });
     await send({ groupId: "group-g", threadId: "thread-g" });
     const [notification] = FakeNotification.shown;
+    expect(notification!.options.icon).toBe(photo);
     notification!.onclick!();
     expect(focus).toHaveBeenCalled();
     expect(openChat).toHaveBeenCalledWith(expect.objectContaining({ groupId: "group-g" }));
@@ -278,15 +300,27 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(shown()).toHaveLength(1);
   });
 
-  it("passes roster signals on", async () => {
-    roster.changed.mockClear();
-    await open({ botId: "bot-a" });
-    streams[0]!.push({ type: "roster" });
-    streams[0]!.push({ type: "heartbeat" });
-    await flush();
-    expect(roster.changed).toHaveBeenCalledTimes(1);
-    expect(shown()).toEqual([]);
-  });
+  it.each(["roster", "organizations"] as const)(
+    "refreshes Space members on %s signals",
+    async (type) => {
+      const key = spaceQueries("user", "other").spaces.members.list.queryKey({
+        input: { spaceId: "other" },
+      });
+      queryClient.setQueryData(key, { spaceName: "Shared", members: [], canManage: true });
+      roster.changed.mockClear();
+      await open({ botId: "bot-a" });
+      streams[0]!.push({ type: "roster", chatOnly: true });
+      await flush();
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+      streams[0]!.push({ type });
+      streams[0]!.push({ type: "heartbeat" });
+      await flush();
+      expect(roster.changed).toHaveBeenCalledTimes(2);
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+      queryClient.removeQueries({ queryKey: key });
+      expect(shown()).toEqual([]);
+    },
+  );
 
   it("opens the chat from its own finished-run notification", async () => {
     const focus = vi.spyOn(window, "focus").mockImplementation(() => undefined);
@@ -303,6 +337,7 @@ describe("useBrowserNotifications chat alerts", () => {
     act(() => hook.notifyBrowserForEvent(event, "thread-g", 4, true, "Scout", true, "group-g"));
     const [notification] = FakeNotification.shown;
     expect(shown()).toEqual([["Scout", "The report is ready.", "thread-g"]]);
+    expect(notification!.options.icon).toBe(photo);
     notification!.onclick!();
     expect(focus).toHaveBeenCalled();
     expect(openChat).toHaveBeenCalledWith({ botId: "bot-b", groupId: "group-g" });
@@ -401,7 +436,7 @@ describe("useBrowserNotifications chat alerts", () => {
     const later = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const earlier = new Date(Date.now() - 60 * 1000).toISOString();
     visible = false;
-    bots[0] = { id: "bot-b", name: "Scout", notifyOnFinish: true, snoozedUntil: later } as Bot;
+    bots[0] = { ...scout, snoozedUntil: later };
     groups[0] = { id: "group-g", snoozedUntil: later };
     await open({ botId: "bot-b" });
     act(() =>
@@ -450,7 +485,7 @@ describe("useBrowserNotifications chat alerts", () => {
       ),
     );
     expect(shown().map((row) => row[2])).toEqual(["thread-b:ask", "thread-g:ask"]);
-    bots[0] = { id: "bot-b", name: "Scout", notifyOnFinish: true, snoozedUntil: earlier } as Bot;
+    bots[0] = { ...scout, snoozedUntil: earlier };
     groups[0] = { id: "group-g", snoozedUntil: earlier };
     act(() =>
       hook.notifyBrowserForEvent(
@@ -482,7 +517,7 @@ describe("useBrowserNotifications chat alerts", () => {
         undefined,
       ),
     );
-    bots[0] = { id: "bot-b", name: "Scout", notifyOnFinish: true, snoozedUntil: later } as Bot;
+    bots[0] = { ...scout, snoozedUntil: later };
     FakeNotification.permission = "granted";
     act(() => hook.flushPendingBrowserNotifications());
     expect(shown()).toEqual([]);
@@ -493,5 +528,77 @@ describe("useBrowserNotifications chat alerts", () => {
     act(() => root.unmount());
     expect(signals[0]!.aborted).toBe(true);
     root = createRoot(document.createElement("div"));
+  });
+});
+
+describe("useBrowserNotifications desktop push", () => {
+  it("registers the desktop app's token and opens the chat a notification launched it for", async () => {
+    registerDesktopPush.mockClear();
+    vi.stubGlobal("rakazoDesktop", {
+      push: {
+        token: async () => "d".repeat(64),
+        takeOpened: async () => ({ botId: "bot-b", threadId: "thread-b", spaceId: "space-2" }),
+      },
+    });
+    await open({ botId: "bot-a" });
+    expect(subscribe).toHaveBeenLastCalledWith({ desktopAlerts: true }, expect.anything());
+    expect(registerDesktopPush).toHaveBeenCalledWith({ token: "d".repeat(64) });
+    // The Space travels with it: the shell switches Space when it is not its own.
+    expect(openChat).toHaveBeenCalledWith({
+      botId: "bot-b",
+      threadId: "thread-b",
+      spaceId: "space-2",
+    });
+  });
+
+  it("opens a launch click once when the shell remounts during the read", async () => {
+    const click = deferred<{ botId: string; threadId: string; spaceId: string }>();
+    const takeOpened = vi.fn(() => click.promise);
+    vi.stubGlobal("rakazoDesktop", { push: { token: async () => null, takeOpened } });
+    await open({ botId: "bot-a" });
+    act(() => root.unmount());
+    root = createRoot(document.createElement("div"));
+    await open({ botId: "bot-a" });
+    const chat = { botId: "bot-b", threadId: "thread-b", spaceId: "space-2" };
+    await act(async () => click.resolve(chat));
+    expect(takeOpened).toHaveBeenCalledOnce();
+    expect(openChat).toHaveBeenCalledExactlyOnceWith(chat);
+  });
+
+  it("registers nothing for a desktop build without push", async () => {
+    registerDesktopPush.mockClear();
+    vi.stubGlobal("rakazoDesktop", {
+      push: { token: async () => null, takeOpened: async () => null },
+    });
+    await open({ botId: "bot-a" });
+    expect(registerDesktopPush).not.toHaveBeenCalled();
+    expect(openChat).not.toHaveBeenCalled();
+  });
+
+  it("retries a registration the server could not take, and stops at a permanent refusal", async () => {
+    vi.useFakeTimers();
+    registerDesktopPush.mockReset();
+    registerDesktopPush
+      .mockRejectedValueOnce(Object.assign(new Error("unavailable"), { status: 503 }))
+      .mockResolvedValue({ ok: true });
+    vi.stubGlobal("rakazoDesktop", {
+      push: { token: async () => "d".repeat(64), takeOpened: async () => null },
+    });
+    await open({ botId: "bot-a" });
+    expect(registerDesktopPush).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(registerDesktopPush).toHaveBeenCalledTimes(2);
+
+    act(() => root.unmount());
+    root = createRoot(document.createElement("div"));
+    registerDesktopPush.mockReset();
+    registerDesktopPush.mockRejectedValue(Object.assign(new Error("not found"), { status: 404 }));
+    await open({ botId: "bot-a" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(registerDesktopPush).toHaveBeenCalledTimes(1);
   });
 });

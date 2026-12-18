@@ -1,4 +1,18 @@
-import type { ComputerSize, SandboxKind } from "@rakazo/contracts";
+import type { ComputerBrowser, ComputerSize, DevSandboxSize, SandboxKind } from "@rakazo/contracts";
+import type { AdapterContext } from "./types.js";
+
+export interface BrowserEgressRoute {
+  relay: string;
+  ticket: string;
+  hosts: readonly string[];
+}
+
+/** Installs the run's browser-only route on an image that supports it. */
+export type ConfigureBrowserEgress = (
+  computer: ComputerRef,
+  route: BrowserEgressRoute,
+  context: AdapterContext,
+) => Promise<boolean>;
 
 /**
  * A provider machine no stored computer points at: one a start created and has not stored, or a
@@ -9,6 +23,27 @@ export interface UnreferencedMachine {
   provider: string;
   machineId: string;
   homeKey?: string;
+}
+
+/** A guest already asleep before teardown finished keeps its pending input cleanup. */
+// biome-ignore lint/suspicious/noConfusingVoidType: providers that complete teardown return Promise<void>.
+export type SandboxStopResult = void | "paused";
+
+export type SandboxDestroyOptions = {
+  discardUnsaved?: boolean;
+  /** Keep the computer's reference if the provider refuses removal. */
+  requireRemoval?: boolean;
+};
+
+/**
+ * Where a provider records machines that can be deleted later if no stored computer claims them.
+ * Supplied when providers are built. A provider built without it only deletes and logs.
+ */
+export interface UnreferencedMachineRecords {
+  /** Records the machine, or moves its record: it is deleted at `deleteAt` unless a computer stores it first. */
+  record(machine: UnreferencedMachine, deleteAt: Date): Promise<void>;
+  /** Drops the record of a machine that is gone. */
+  clear(machine: UnreferencedMachine): Promise<void>;
 }
 
 export interface PortableFile {
@@ -31,6 +66,12 @@ export interface StreamedPortableFile {
 export interface WorkspaceExportLimits {
   maxBytes: number;
   maxFiles: number;
+}
+
+/** Storage counted against a cap the provider enforces and `df` in the computer does not show. */
+export interface StorageCap {
+  usedBytes: bigint;
+  limitBytes: bigint;
 }
 
 export interface ComputerRef {
@@ -183,6 +224,8 @@ export interface SnapshotRef {
  * configuration, so shared code can read them from a stored kind without a provider instance.
  */
 export interface SandboxKindCapabilities {
+  /** Extra browsers this provider can install at computer startup. */
+  browsers?: readonly { id: ComputerBrowser; name: string; experimental?: boolean }[];
   /** The Linux browser helper can read guest VM memory from /proc/meminfo. */
   browserVmMemory?: boolean;
   /** A person can open a shell on the computer. */
@@ -212,6 +255,72 @@ export interface SandboxKindCapabilities {
   remoteDiskMount?: "in-guest" | "none";
   /** No sandbox host backs this kind, so every computer operation fails closed. */
   unavailable?: boolean;
+  /** The provider supports ephemeral dev sandboxes and reusable snapshot templates. */
+  devSandboxes?: boolean;
+}
+
+/** Explicit provider account binding for a dev sandbox or template. */
+export interface DevSandboxConnection {
+  kind: SandboxKind;
+  ownConnection: boolean;
+  /** User whose connected provider account owns this resource; null for deployment credentials. */
+  connectionUserId: string | null;
+}
+
+export interface DevSandboxRef extends DevSandboxConnection {
+  id: string;
+  providerRef: string;
+  size: DevSandboxSize;
+}
+
+export interface DevSandboxCreateRequest {
+  botId: string;
+  userId: string;
+  /** Explicit user id for an own-connection sandbox, or null for deployment credentials. */
+  connectionUserId: string | null;
+  templateRef?: string;
+  size: DevSandboxSize;
+  /** Auto-sleep / archival timeout in seconds. */
+  ttlSeconds: number;
+}
+
+export interface DevSandboxCommandRequest {
+  command: string;
+  cwd?: string;
+  timeoutMs?: number;
+  /** Auto-sleep / archival timeout in seconds when waking a sleeping sandbox. */
+  ttlSeconds?: number;
+}
+
+export interface DevSandboxTemplateTarget extends DevSandboxConnection {
+  templateRef: string;
+}
+
+/** Optional ephemeral dev-sandbox and template lifecycle methods on SandboxProvider. */
+export interface DevSandboxProviderMethods {
+  /** Resolves the active dev-sandbox provider connection for `userId`, or null when unsupported. */
+  resolveDevSandboxConnection?(userId: string): Promise<DevSandboxConnection | null>;
+  /** Allocates a fresh ephemeral dev sandbox (blank or from a saved template). */
+  createDevSandbox?(
+    request: DevSandboxCreateRequest,
+    context: AdapterContext,
+  ): Promise<Omit<DevSandboxRef, "id">>;
+  /** Runs one shell command in an ephemeral dev sandbox, waking it if asleep. */
+  execDevSandbox?(
+    sandbox: DevSandboxRef,
+    request: DevSandboxCommandRequest,
+    context: AdapterContext,
+  ): AsyncIterable<ProcessEvent>;
+  /** Deletes an ephemeral dev sandbox; succeeds when it is already gone. */
+  deleteDevSandbox?(sandbox: DevSandboxRef, signal: AbortSignal): Promise<void>;
+  /** Freezes an ephemeral dev sandbox into a named provider snapshot and waits until ready. */
+  saveDevTemplate?(
+    sandbox: DevSandboxRef,
+    templateRef: string,
+    context: AdapterContext,
+  ): Promise<void>;
+  /** Deletes a named provider snapshot; succeeds when it is already gone. */
+  deleteDevTemplate?(template: DevSandboxTemplateTarget, signal: AbortSignal): Promise<void>;
 }
 
 export interface RemoteDiskCapabilities {

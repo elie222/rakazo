@@ -17,7 +17,7 @@ const scheduleCreateProperties = {
   prompt: {
     type: "string",
     description:
-      'Concrete steps for each run, readable without this chat: what to use, what to extract, how to report. Name the connected plugin tools that cover the data (e.g. GITHUB_LIST_RELEASES for owner/repo) over the browser or web search; for a website without one, describe the pages and actions in the computer\'s browser. Write the user\'s lasting request in full, with every standing item, preference, swap and skip rule. A decision that fit only this time ("this week", out of stock) becomes a condition, never a permanent change ("skip sourdough if it is out of stock", not "skip sourdough").',
+      'Concrete steps for when the schedule fires: what to use, what to extract, and how to report. Name the connected plugin tools to call when one covers the data (e.g. GITHUB_LIST_RELEASES for owner/repo), preferring them over the computer browser or web search; for a website without one, describe the pages and actions to take in the computer\'s browser. Write the prompt so it makes sense without this chat. It runs in new circumstances: write the user\'s lasting request in full, keeping every standing item and preference, including their swap and skip rules. A decision that only fit this time, such as an item swapped or skipped because it was out of stock or anything the user said "this week" or "this time" about, becomes a condition, never a permanent change ("skip sourdough if it is out of stock", not "skip sourdough").',
   },
   timezone: { type: "string", description: "IANA timezone (default: the user's timezone)." },
   inChat: {
@@ -69,12 +69,13 @@ const scheduleTimingSpecs = {
   watch: {
     type: "object",
     description:
-      "Run on change of one resource; quiet checks use no model. everyMinutes 5–1440, default 15; no cron/every/startAt. files: computer paths. command: a shell command in your folder, without per-run approval. tool: a read-only tool with args ({{today}}, {{today+2d}}). http: public HTTPS GET at the final URL, without custom headers or redirects. mcp: find_tool schedule_events for event inputs. Prefer tool/http for network checks. contains/where as for on, per item.",
+      'Run on change. Quiet checks use no model. everyMinutes: 5–1440, default 15. No cron/every/startAt. files: computer paths. command: repeat a shell command in your folder without per-run approval. tool: read-only tool with args ({{today}} and {{today+2d}} work). http: public HTTPS GET without headers or redirects. mcp: use find_tool for schedule_events to discover event inputs. restock: product page url, optional variant; runs when back in stock. Watch one resource. For JSON lists, track names the identity then changed fields, e.g. ["id","modifiedTime"]. contains/where as for on, by item. Prefer tool/http for network checks.',
     properties: {
-      kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp"] },
+      kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp", "restock"] },
       paths: { type: "array", items: { type: "string" } },
       command: { type: "string" },
       url: { type: "string" },
+      variant: { type: "string" },
       tool: { type: "string" },
       args: { type: "object" },
       mcpEvent: mcpEventSpec,
@@ -82,7 +83,7 @@ const scheduleTimingSpecs = {
         type: "array",
         items: { type: "string" },
         description:
-          'For JSON objects or lists: identity field first, then fields to compare, e.g. ["id","modifiedTime"]. Ignore other fields. HTTP reports only that a change occurred.',
+          "For JSON: identity field, then fields whose changes count. Other fields are ignored. HTTP watches detect changes only; other kinds can name changed items.",
       },
       everyMinutes: { type: "number" },
       loud: {
@@ -103,6 +104,7 @@ const scheduleTimingSpecs = {
 const routineEventsSpec = {
   type: "object",
   properties: {
+    bots: {},
     webhook: {},
     git: {},
     chat: {},
@@ -121,7 +123,7 @@ const startAtSpec = {
 };
 
 const endAtDescription =
-  "ISO date or datetime when the routine ends and is deleted. A date alone includes that day. Without an offset, read in timezone.";
+  "ISO date or datetime it stops; a date alone includes that day. Without an offset, read in timezone.";
 
 const endAtSpec = { type: "string", description: endAtDescription };
 
@@ -177,7 +179,7 @@ const scheduleCreateInputSchema = {
 };
 
 const SCHEDULE_CREATE_USE =
-  'Use for "remind me in 10 minutes" or "every morning send a joke". Use one timing method for timed runs. Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt; a limited stretch is one routine with endAt, not one per run. One-shot: runAt, delayMinutes or delaySeconds. inChat true only when each run continues work this chat is doing, such as a draft or plan written here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. Use on alone for event-only runs, or with a repeat or watch. Each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; no connected app needed), chat (your connected chat app, by name), email (to your address from the owner or their domain). webhook/git true; narrow any as {contains:[phrases],where:{field:[values]}}, beside app (chat) or senders (email).';
+  "Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. Repeat the lasting request, not today’s decision. inChat true only when each run continues work this chat is doing, such as updating a draft or plan written here or fixing something started here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat's latest messages and its own earlier results. on: run on events too, or only (no timing); each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; needs no connected app), chat (your connected chat app, by name), email (to your address from the owner or their domain). Webhook/git true; narrow any as {contains:[phrases],where:{field:[values]}}, beside app (chat) or senders (email). on.bots: [{botId,topic,where?}] for exact events from another owned bot, e.g. server.disk.measured.";
 
 function scheduleCreateTool(teammates: boolean): ConnectorTool {
   const routing = teammates
@@ -389,8 +391,16 @@ export const workTools: ConnectorTool[] = [
   },
   {
     name: "schedule_list",
-    description: "List this bot's active and inactive schedules (routines), or another bot's.",
-    inputSchema: { type: "object", properties: otherBotRoutineProperties },
+    description:
+      "List this or another bot's schedules (routines). Pass routineId to read one in full. Continue either with nextOffset as offset.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...otherBotRoutineProperties,
+        routineId: { type: "string" },
+        offset: { type: "integer" },
+      },
+    },
   },
   {
     name: "schedule_update",
@@ -415,7 +425,7 @@ export const workTools: ConnectorTool[] = [
         every: scheduleTimingSpecs.every,
         unit: scheduleTimingSpecs.unit,
         startAt: startAtSpec,
-        endAt: { type: "string", description: `${endAtDescription} "none" clears the end date.` },
+        endAt: { type: "string", description: `${endAtDescription} "none" removes it.` },
         runAt: scheduleTimingSpecs.runAt,
         delayMinutes: scheduleTimingSpecs.delayMinutes,
         delaySeconds: scheduleTimingSpecs.delaySeconds,
@@ -446,7 +456,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "schedule_cancel",
     description:
-      "Cancel a schedule by routineId or exact name; another bot's by bot_id or exact bot_name.",
+      "Cancel by routineId or exact name; another bot's by bot_id or exact bot_name. Check the previous exchange first. If drafting a note asking someone to cancel, leave schedules untouched and return the note instead.",
     inputSchema: {
       type: "object",
       properties: {

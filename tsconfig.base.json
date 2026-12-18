@@ -15,6 +15,8 @@
     "isolatedModules": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedSideEffectImports": true,
     "resolveJsonModule": true,
     "forceConsistentCasingInFileNames": true,
     "customConditions": ["development"]

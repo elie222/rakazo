@@ -39,6 +39,8 @@ export const zhTW: Messages = {
   asOf: "截至{date}",
   updating: "正在更新…",
   refreshFailed: "重新整理失敗，顯示的是上次的數值",
+  refresh: "重新整理",
+  notConnected: "連結應用程式以查看即時資料",
   noDataToChart: "沒有可繪製的資料",
   noData: "無資料",
   edge: "{from} 到 {to}",

@@ -91,12 +91,12 @@ describe("marketplace RPC", () => {
       files: [
         { path: "notes/.cursor-plugin/plugin.json", content: JSON.stringify({ name: "notes" }) },
         { path: "notes/skills/plan/SKILL.md", content: skill("plan") },
-        { path: "notes/skills/interrogate/SKILL.md", content: skill("Interrogate") },
+        { path: "notes/skills/grill-me/SKILL.md", content: skill("Grill Me") },
       ],
     }));
     const [entry] = (await client(actor).marketplace.catalog({ query: "notes" })).entries;
     const preview = await client(actor).capabilities.pluginPreview({ source: entry!.source });
-    expect(preview.builtinNames).toEqual(["Interrogate"]);
+    expect(preview.builtinNames).toEqual(["Grill Me"]);
     const after = await client(actor).marketplace.catalog({ query: "notes" });
     expect(after.entries.map((row) => row.source)).toContain(entry!.source);
   });

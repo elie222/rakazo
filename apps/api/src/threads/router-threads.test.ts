@@ -390,6 +390,19 @@ describe("thread stream authorization", () => {
     return { client, emit, follow, stillAuthorized };
   }
 
+  it("only streams personal card creation and updates to the requester", async () => {
+    const { client, emit } = threadStream();
+    const stream = await client.threads.subscribe({ botId: "bot-1", cursor: -1 });
+    const payload = (requestedByUserId: string) => ({
+      blocks: [{ kind: "app_connect", requestedByUserId, accountServerId: "personal" }],
+    });
+    emit(1, "", { payload: payload("other") });
+    emit(2, "", { type: "thread.message.updated", payload: payload("other") });
+    emit(3, "", { type: "thread.message.updated", payload: payload("user-1") });
+    await expect(stream.next()).resolves.toMatchObject({ value: { seq: 3 } });
+    await stream.return?.();
+  });
+
   it("stops delivering a busy thread once the session is revoked", async () => {
     const { client, emit, follow, stillAuthorized } = threadStream();
     const stream = await client.threads.subscribe({ botId: "bot-1", cursor: -1 });

@@ -4,7 +4,7 @@ import { mcpServerConnection } from "@rakazo/contracts";
 import { catalogItemAccounts, catalogItemKey } from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { Button, SectionHeading } from "@rakazo/ui-web";
-import { Check, ChevronLeft, CircleAlert, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Check, CircleAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { ROW_BUTTON, ROW_HOVER, ROW_SHELL } from "../../components/integrations/plugin-marketplace";
 import { useCatalogIconVisibility } from "../../components/integrations/use-catalog-icon-visibility";
@@ -70,7 +70,7 @@ export function ViewTitle({ title, onBack }: { title: ReactNode; onBack: () => v
         aria-label={t`Back`}
         onClick={onBack}
       >
-        <ChevronLeft />
+        <ArrowLeft className="rtl:rotate-180" />
       </Button>
       <SectionHeading as="h2" variant="heading">
         {title}
@@ -178,20 +178,22 @@ function CatalogActions({
   context: TileContext;
 }) {
   const { t } = useLingui();
-  const { connections, onOpenDetail } = context;
+  const { connections, onOpenApp, onOpenDetail } = context;
   const key = catalogItemKey(item);
   const connected = connections.itemConnected(item);
   const connecting = connections.pending === key;
+  const name = label;
   if (connected) {
     return (
       <Button
         type="button"
         variant="secondary"
         size="sm"
+        aria-label={connecting ? undefined : t`Added: ${name}`}
         disabled={connecting}
         onClick={(event) => {
           event.stopPropagation();
-          onOpenDetail(item);
+          onOpenApp(item);
         }}
       >
         {connecting ? <Trans>Adding…</Trans> : <Trans>Added</Trans>}

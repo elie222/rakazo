@@ -1,6 +1,18 @@
-import type { OrganizationList, SpaceMembers } from "@rakazo/contracts";
+import type {
+  OrganizationList,
+  OrganizationMembers,
+  OrganizationRole,
+  SpaceMembers,
+} from "@rakazo/contracts";
 
 type Organization = OrganizationList["organizations"][number];
+
+export function organizationInventoryAvailable(organization: Organization) {
+  return (
+    organization.spaceIds.includes(organization.defaultSpaceId) &&
+    !organization.pausedSpaceIds?.includes(organization.defaultSpaceId)
+  );
+}
 
 /** The Space last used in the organization on this device, else its default. */
 export function organizationLandingSpaceId(
@@ -8,7 +20,11 @@ export function organizationLandingSpaceId(
   savedSpaceIds: Readonly<Record<string, string>>,
 ): string {
   const saved = savedSpaceIds[organization.id];
-  return saved && organization.spaceIds.includes(saved) ? saved : organization.defaultSpaceId;
+  return saved &&
+    organization.spaceIds.includes(saved) &&
+    !organization.pausedSpaceIds?.includes(saved)
+    ? saved
+    : organization.defaultSpaceId;
 }
 
 export function organizationOfSpace(
@@ -84,4 +100,38 @@ export function spaceInvitee(
   if (list.members.some(owns)) return { kind: "member" };
   const person = list.addable?.find(owns);
   return person ? { kind: "addable", userId: person.userId } : { kind: "outside" };
+}
+
+export type MemberFilter = OrganizationRole | "guest" | "invited" | "all";
+
+export function filterOrganizationMembers(
+  list: OrganizationMembers | undefined | null,
+  search: string,
+  filter: MemberFilter,
+) {
+  const term = search.trim().toLowerCase();
+  const matches = (value: string) => value.toLowerCase().includes(term);
+  return {
+    members:
+      list?.members.filter(
+        (person) =>
+          (filter === "all" || (person.guest ? "guest" : person.role) === filter) &&
+          (matches(person.email) || matches(person.name)),
+      ) ?? [],
+    invitations:
+      filter === "all" || filter === "invited"
+        ? (list?.invitations.filter((invite) => matches(invite.email)) ?? [])
+        : [],
+  };
+}
+
+export function invitationAddresses(text: string) {
+  return [
+    ...new Set(
+      text
+        .toLowerCase()
+        .split(/[\s,;]+/)
+        .filter(Boolean),
+    ),
+  ];
 }

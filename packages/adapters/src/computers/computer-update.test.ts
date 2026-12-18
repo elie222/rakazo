@@ -676,6 +676,20 @@ describe("background computer maintenance", () => {
     });
   });
 
+  it("keeps the parked lease until Recover destroys the guest", async () => {
+    const harness = takeoverQueue({
+      controlHolder: "none",
+      controlBotId: null,
+      state: "suspended",
+      controlLeaseExpiresAt: new Date(0),
+    });
+    await queueComputerUpdate(harness.deps, "computer-1", "bot-1", "recover");
+    expect(harness.computer.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ controlLeaseId: "lease-1" }) }),
+    );
+    expect(harness.setScreenControl).not.toHaveBeenCalled();
+  });
+
   it("refuses maintenance while a failed revoke still holds a lease", async () => {
     const harness = takeoverQueue({
       controlHolder: "none",
@@ -945,6 +959,8 @@ describe("background computer maintenance", () => {
 
 function takeoverQueue(
   overrides: {
+    state?: string;
+    controlLeaseExpiresAt?: Date;
     controlHolder?: string;
     controlBotId?: string | null;
     providerRef?: string | null;

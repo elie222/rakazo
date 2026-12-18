@@ -294,3 +294,39 @@ it("lists a trigger's field conditions in its card and removes one", async () =>
   await act(async () => button(`Remove the condition data.status has "past_due"`).click());
   expect(latestDraft.eventWhere).toEqual({ webhook: {} });
 });
+
+it("edits a restock watch's page and variant and shows what its last check saw", async () => {
+  await render({
+    ...routine,
+    watch: {
+      kind: "restock",
+      url: "https://shop.example.com/item",
+      variant: "Blue / M",
+      everyMinutes: 15,
+      loud: false,
+    },
+    watchState: {
+      checkedAt: "2026-03-01T12:00:00.000Z",
+      outcome: "unchanged",
+      fingerprint: "f",
+      detail: null,
+      restock: { availability: "unavailable", lastKnownAvailability: "unavailable", price: "$199" },
+    },
+  });
+  const status = host.querySelector('[data-testid="routine-watch-status"]')?.textContent;
+  expect(status).toMatch(/^Last check .+: Out of stock, \$199$/);
+  expect(host.textContent).toContain("Variant (optional)");
+  expect(host.textContent).not.toContain("Fields to compare");
+  expect(watchFromDraft(latestDraft.watch!)).toHaveProperty("watch.variant", "Blue / M");
+});
+
+it("keeps bot event filters on edits and removes only the selected subscription", async () => {
+  const first = { botId: "bot-2", topic: "server.disk.measured", where: { status: ["full"] } };
+  const second = { botId: "bot-3", topic: "server.disk.measured" };
+  await render({ ...routine, crons: [], spaceEvents: [first, second] });
+  await typeName("Alerts");
+  expect(latestDraft.spaceEvents).toEqual([first, second]);
+  const remove = host.querySelector<HTMLButtonElement>('button[aria-label="Remove bot event"]');
+  await act(async () => remove!.click());
+  expect(latestDraft.spaceEvents).toEqual([second]);
+});

@@ -34,9 +34,6 @@ test("a failed integrations load offers Retry instead of an empty catalog", asyn
   const retry = page.getByRole("button", { name: "Retry", exact: true });
   await expect(retry).toBeVisible();
   await expect(page.getByText("Could not reach the server", { exact: true })).toBeVisible();
-  await expect(
-    page.getByText("Managed apps haven’t been enabled on this server.", { exact: true }),
-  ).toHaveCount(0);
   await captureScreenshot(page, testInfo, "integrations-load-failed");
 
   failCatalog = false;
@@ -55,20 +52,13 @@ for (const result of ["empty", "plugin", "unavailable"] as const) {
   test(`integrations waits for plugins before showing an empty catalog (${result})`, async ({
     page,
   }, testInfo) => {
-    await signup(
-      page,
-      `catalog-pending-${result}-${Date.now()}@rakazo.test`,
-      "password12",
-      "Catalog Load",
-    );
-    await completeOnboarding(page);
-    await page.route("**/rpc/connections/catalog", (route) =>
-      route.fulfill({ json: { json: [] } }),
-    );
     let finishLoading!: () => void;
     const pending = new Promise<void>((resolve) => {
       finishLoading = resolve;
     });
+    await page.route("**/rpc/connections/catalog", (route) =>
+      route.fulfill({ json: { json: [] } }),
+    );
     await page.route("**/rpc/marketplace/catalog", async (route) => {
       await pending;
       await route.fulfill({
@@ -101,18 +91,20 @@ for (const result of ["empty", "plugin", "unavailable"] as const) {
         },
       });
     });
+    await signup(
+      page,
+      `catalog-pending-${result}-${Date.now()}@rakazo.test`,
+      "password12",
+      "Catalog Load",
+    );
+    await completeOnboarding(page);
     await page.getByRole("button", { name: "Connect apps", exact: true }).click();
     const loading = page.getByLabel("Loading plugins…", { exact: true });
-    const configure = page.getByText("Managed apps haven’t been enabled on this server.", {
-      exact: true,
-    });
+    const noMatches = page.getByText("No matches in your current catalogs.", { exact: true });
     try {
       await expect(loading).toBeVisible();
-      await expect(configure).toHaveCount(0);
       await page.getByPlaceholder("Search apps", { exact: true }).fill("missing");
-      await expect(
-        page.getByText("No matches in your current catalogs.", { exact: true }),
-      ).toHaveCount(0);
+      await expect(noMatches).toHaveCount(0);
       await page.getByPlaceholder("Search apps", { exact: true }).clear();
       if (result === "empty")
         await captureScreenshot(page, testInfo, "integrations-plugins-loading");
@@ -121,10 +113,10 @@ for (const result of ["empty", "plugin", "unavailable"] as const) {
     }
     await expect(loading).toHaveCount(0);
     if (result === "empty") {
-      await expect(configure).toBeVisible();
+      await page.getByPlaceholder("Search apps", { exact: true }).fill("missing");
+      await expect(noMatches).toBeVisible();
       await captureScreenshot(page, testInfo, "integrations-catalog-empty");
     } else {
-      await expect(configure).toHaveCount(0);
       if (result === "plugin") {
         await expect(page.getByText("Demo app", { exact: true })).toBeVisible();
       } else {

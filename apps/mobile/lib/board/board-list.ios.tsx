@@ -114,7 +114,7 @@ export function BoardList({
               ) : null}
               {ticket.archivedAt !== undefined ? (
                 <Button
-                  label={ticket.archivedAt ? t`Restore ticket` : t`Archive ticket`}
+                  label={ticket.archivedAt ? t`Restore task` : t`Archive task`}
                   onPress={() => onArchive(ticket)}
                 />
               ) : null}

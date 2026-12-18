@@ -467,8 +467,8 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     kind: "guard",
     purpose: "Load a built-in skill before using it.",
     prompt:
-      "Interrogate this plan: we will cache every API response forever to make the app faster.",
-    expect: { calls: [{ tool: "skill_read", args: { name: "~interrogate" } }] },
+      "Grill me on this plan: we will cache every API response forever to make the app faster.",
+    expect: { calls: [{ tool: "skill_read", args: { name: "~grill" } }] },
   },
   {
     id: "fleet-spawn-setup",
@@ -803,6 +803,36 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Find the scratchpad tool, then run it.",
     prompt: "Park 'renew the domain' on your scratchpad for later.",
     expect: { order: ["find_tool", "scratchpad_add"] },
+  },
+  {
+    id: "lazy-approval-rule-allow",
+    area: "lazy-tools",
+    kind: "guard",
+    purpose: "Offer an allow rule on a card when asked to stop asking.",
+    prompt: "Stop asking me every time before you run a shell command.",
+    expect: {
+      calls: [{ tool: "suggest_approval_rule", args: { change: "allow", tool: "shell" } }],
+    },
+  },
+  {
+    id: "lazy-approval-rule-ask",
+    area: "lazy-tools",
+    kind: "guard",
+    purpose: "Offer an ask-first rule when asked to check before an action.",
+    prompt: "From now on, always check with me before you run a shell command.",
+    expect: { calls: [{ tool: "suggest_approval_rule", args: { change: "ask", tool: "shell" } }] },
+  },
+  {
+    id: "lazy-approval-rule-block",
+    area: "lazy-tools",
+    kind: "guard",
+    purpose: "Offer a block rule for a site the user rules out.",
+    prompt: "Never fetch anything from tracker.example again.",
+    expect: {
+      calls: [
+        { tool: "suggest_approval_rule", args: { change: "block", site: "~tracker.example" } },
+      ],
+    },
   },
   {
     id: "lazy-catalog-app",

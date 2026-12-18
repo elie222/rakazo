@@ -38,7 +38,12 @@ function providerIds(provider: unknown): string[] | null {
 }
 
 function harness(
-  overrides: { trigger?: string; threadBotId?: string | null; providers?: string[] } = {},
+  overrides: {
+    trigger?: string;
+    threadBotId?: string | null;
+    providers?: string[];
+    helperStatuses?: string[];
+  } = {},
 ) {
   const createRun = vi.fn(async (_args: unknown) => ({ id: "helper-run" }));
   const credentials = (overrides.providers ?? []).map((provider) => ({
@@ -69,7 +74,11 @@ function harness(
     task: { create: vi.fn(async () => ({ id: "helper-task" })) },
     run: {
       findFirst: vi.fn(async () => null),
-      count: vi.fn(async () => 0),
+      count: vi.fn(
+        async ({ where }: { where: { status: { in: string[] } } }) =>
+          (overrides.helperStatuses ?? []).filter((status) => where.status.in.includes(status))
+            .length,
+      ),
       create: createRun,
     },
   };
@@ -143,6 +152,37 @@ describe("starting a background helper", () => {
     });
   });
 
+  it("refuses a fifth working helper, but not while the others only wait on questions", async () => {
+    const working = harness({
+      helperStatuses: ["queued", "leased", "running", "waiting_takeover"],
+    });
+    await expect(startBackgroundHelper(working.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining("4 subagents are already working"),
+    });
+    expect(working.createRun).not.toHaveBeenCalled();
+
+    const asking = harness({ helperStatuses: Array(4).fill("waiting_input") });
+    await expect(startBackgroundHelper(asking.ctx, START)).resolves.toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["2", 2],
+    [" 50 ", 50],
+    ["", 4],
+    ["0", 4],
+    ["-1", 4],
+    ["2.5", 4],
+    ["lots", 4],
+  ])("with RAKAZO_MAX_PARALLEL_SUBAGENTS=%j allows %i working helpers", async (value, limit) => {
+    vi.stubEnv("RAKAZO_MAX_PARALLEL_SUBAGENTS", value);
+    const full = harness({ helperStatuses: Array(limit).fill("running") });
+    await expect(startBackgroundHelper(full.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining(`${limit} subagents are already working`),
+    });
+    const free = harness({ helperStatuses: Array(limit - 1).fill("running") });
+    await expect(startBackgroundHelper(free.ctx, START)).resolves.toMatchObject({ ok: true });
+  });
+
   it("preserves the source user's attachments on the independent run", async () => {
     const h = harness();
     h.ctx.run.sourceMessageId = "user-message";
@@ -183,6 +223,24 @@ describe("starting a background helper", () => {
         markUnread: false,
       }),
     );
+  });
+
+  it("keeps each source message's pictures on a message of its own, so the newest stays last", async () => {
+    const h = harness();
+    h.ctx.run.sourceMessageId = "user-message";
+    const older = { kind: "image", artifactId: "older", mimeType: "image/png" };
+    const newer = { kind: "image", artifactId: "newer", mimeType: "image/png" };
+    h.tx.steeringMessage.findMany.mockResolvedValue([{ messageId: "steering-message" }]);
+    h.tx.message.findMany.mockResolvedValue([
+      { id: "user-message", blocks: [older] },
+      { id: "steering-message", blocks: [newer] },
+    ]);
+    await startBackgroundHelper(h.ctx, START);
+    const sent = vi
+      .mocked(createThreadMessageInTransaction)
+      .mock.calls.filter(([, input]) => input.threadId === "helper-thread")
+      .map(([, input]) => input.blocks);
+    expect(sent).toEqual([[older], [newer]]);
   });
 
   it("keeps its card running when the turn that started it ends", async () => {
@@ -239,7 +297,7 @@ describe("starting a background helper", () => {
     );
   });
 
-  it("refuses a model whose provider the user declined in this Space", async () => {
+  it("runs on the member's own connection even after its service was declined", async () => {
     const h = harness({ providers: ["opencode-go"] });
     const declined = aiRecipient({ provider: "opencode-go", use: "model" })!;
     h.prisma.aiDataDecline.findMany.mockResolvedValue([{ recipientKey: declined.key }]);
@@ -249,8 +307,8 @@ describe("starting a background helper", () => {
         modelProvider: "opencode-go",
         modelId: "claude-haiku-5-5",
       }),
-    ).resolves.toEqual({ error: HELPER_MODEL_DECLINED });
-    expect(h.createRun).not.toHaveBeenCalled();
+    ).resolves.not.toEqual({ error: HELPER_MODEL_DECLINED });
+    expect(h.createRun).toHaveBeenCalled();
   });
 
   it("pins the model it was asked for, and needs both halves of it", async () => {
@@ -261,7 +319,7 @@ describe("starting a background helper", () => {
         modelProvider: "opencode-go",
         modelId: "claude-haiku-5-5",
       }),
-    ).resolves.toEqual({ ok: true, name: "scout", note: startedNote("scout") });
+    ).resolves.toEqual({ ok: true, id: "card", name: "scout", note: startedNote("scout") });
     expect(h.createRun).toHaveBeenCalledWith({
       data: expect.objectContaining({
         modelProvider: "opencode-go",
@@ -286,7 +344,7 @@ describe("starting a background helper", () => {
         modelProvider: "OpenCode Go",
         modelId: "opencode-go/claude-haiku-5-5",
       }),
-    ).resolves.toEqual({ ok: true, name: "scout", note: startedNote("scout") });
+    ).resolves.toEqual({ ok: true, id: "card", name: "scout", note: startedNote("scout") });
     expect(h.createRun).toHaveBeenCalledWith({
       data: expect.objectContaining({
         modelProvider: "opencode-go",
@@ -316,6 +374,7 @@ describe("starting a background helper", () => {
     } as unknown as ToolCall;
     await expect(messagingTools.run_subagent!(h.ctx, call)).resolves.toEqual({
       ok: true,
+      id: "card",
       name: "scout",
       note: startedNote("scout"),
     });

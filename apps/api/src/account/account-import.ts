@@ -1,16 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { WriteStream } from "node:fs";
 import { createReadStream, createWriteStream } from "node:fs";
-import type { FileHandle } from "node:fs/promises";
-import { chmod, mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import type { AdapterContext, RealtimeFanout } from "@rakazo/adapter-kit";
+import type { AdapterContext } from "@rakazo/adapter-kit";
 import {
   carriedBotModelPin,
   carriedRoutineModelPin,
-  ObjectStorageUnavailableError,
   resolveBotWorkspacePath,
 } from "@rakazo/adapters";
 import type {
@@ -19,250 +17,44 @@ import type {
   AccountImportResult,
   Actor,
 } from "@rakazo/contracts";
-import {
-  ACCOUNT_EXPORT_FORMAT,
-  ACCOUNT_EXPORT_MANIFEST_PATH,
-  ACCOUNT_EXPORT_MAX_HOME_FILE_BYTES,
-  ACCOUNT_EXPORT_VERSION,
-  AccountExportExecutablesSchema,
-  AccountExportManifestSchema,
-  AccountExportRecordSchema,
-  attachmentSizeLabel,
-  resolveBotAvatarSet,
-} from "@rakazo/contracts";
+import { resolveBotAvatarSet } from "@rakazo/contracts";
 import { organicAvatarFamily, STOPPED_HELPER_RESULT } from "@rakazo/core";
+import { restoredAvatarColor } from "@rakazo/core/illustrated-avatar";
 import {
   createRepos,
   createSpaceForMember,
   InvalidSpaceNameError,
   Prisma,
   parseComputerMode,
-  publishRosterChange,
   runAsSystem,
   runAsTenant,
   SpaceLimitError,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { markExpectedFailure } from "@rakazo/logging/hono";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
 import { checkPageSource, pageAbilities } from "@rakazo/page-kit/validate";
-import type { Hono } from "hono";
-import { cancelBody } from "../http/http-body.js";
 import type { SpaceDeletionDeps } from "../spaces/space-deletion.js";
 import { deleteSpaceWithContent } from "../spaces/space-deletion.js";
 import { isAccountHomePath } from "./account-home-path.js";
-import { inflateEntry, parseZipArchive, readExact, ZipFormatError } from "./account-zip-reader.js";
+import type { ArchiveEntry, ArchiveSink } from "./account-import-archive.js";
+import {
+  ACCOUNT_IMPORT_LIMITS,
+  AccountImportError,
+  invalidEntry,
+  parseExecutables,
+  parseManifest,
+  RecordDecoder,
+  readArchive,
+  unreadable,
+} from "./account-import-archive.js";
 
-export const ACCOUNT_IMPORT_LIMITS = {
-  bodyBytes: 4 * 1024 ** 3,
-  /** Everything the zip inflates to, so a bomb stops early. */
-  unpackedBytes: 16 * 1024 ** 3,
-  manifestBytes: 1024 * 1024,
-  /** Room for about a million executable paths, more than a space's workspace files could hold. */
-  executablesBytes: 64 * 1024 * 1024,
-  recordLineBytes: 64 * 1024 * 1024,
-  homeFileBytes: ACCOUNT_EXPORT_MAX_HOME_FILE_BYTES,
-};
-type ArchiveLimits = typeof ACCOUNT_IMPORT_LIMITS & { artifactBytes: number };
-
-/** Bounds what one push can inflate to (deflate expands at most ~1032x). */
 const MESSAGE_BATCH_SIZE = 500;
 
-/** Prefix of the private spool files, exposed so tests can assert cleanup. */
-export const SPOOL_PREFIX = "rakazo-account-import-archive-";
-
-const READ_SPILL_BYTES = 16 * 1024;
-
-export class AccountImportError extends Error {
-  constructor(
-    message: string,
-    readonly status: 400 | 413 = 400,
-  ) {
-    super(message);
-    this.name = "AccountImportError";
-  }
-}
-
-const unreadable = () => new AccountImportError("The file is not a readable Rakazo export.");
-const invalidEntry = () => new AccountImportError("The export contains an unexpected file.");
 const outOfOrder = () => new AccountImportError("The export's files are out of order.");
 const missingRecord = () => new AccountImportError("The export refers to a missing record.");
-const tooLarge = () => new AccountImportError("The export is too large.", 413);
 
 export type AccountImportDeps = SpaceDeletionDeps & { maxArtifactBytes: number };
-
-export type ArchiveEntry =
-  | { kind: "manifest" }
-  | { kind: "records"; spaceId: string }
-  | { kind: "artifact"; spaceId: string; artifactId: string }
-  | { kind: "home"; spaceId: string; botId: string; path: string }
-  | { kind: "executables"; spaceId: string };
-
-/** Only the documented layout is accepted; anything else, including `..` or absolute paths, fails. */
-export function parseEntryName(name: string, index: number): ArchiveEntry {
-  if (index === 0) {
-    if (name !== ACCOUNT_EXPORT_MANIFEST_PATH) throw unreadable();
-    return { kind: "manifest" };
-  }
-  if (name.includes("\0")) throw invalidEntry();
-  const segments = name.split("/");
-  if (segments.some((segment) => segment === "" || segment === "." || segment === ".."))
-    throw invalidEntry();
-  const [root, spaceId, section, id, ...rest] = segments;
-  if (root !== "spaces" || !spaceId || [spaceId, id].some((part) => part?.includes("\\")))
-    throw invalidEntry();
-  if (section === "records.jsonl" && id === undefined) return { kind: "records", spaceId };
-  if (section === "executables.json" && id === undefined) return { kind: "executables", spaceId };
-  if (section === "artifacts" && id && rest.length === 0)
-    return { kind: "artifact", spaceId, artifactId: id };
-  if (section === "homes" && id) {
-    const path = rest.join("/");
-    if (isAccountHomePath(path)) return { kind: "home", spaceId, botId: id, path };
-  }
-  throw invalidEntry();
-}
-
-function entryLimit(entry: ArchiveEntry, limits: ArchiveLimits): number {
-  switch (entry.kind) {
-    case "manifest":
-      return limits.manifestBytes;
-    case "executables":
-      return limits.executablesBytes;
-    case "records":
-      return limits.unpackedBytes;
-    case "artifact":
-      return limits.artifactBytes;
-    case "home":
-      return limits.homeFileBytes;
-  }
-}
-
-export interface ArchiveSink {
-  open(entry: ArchiveEntry): Promise<void>;
-  write(chunk: Uint8Array): Promise<void>;
-  close(): Promise<void>;
-}
-
-/**
- * Spools the upload to a private temp file, enforcing the body limit as it
- * arrives. The spool is deleted on every failure here — a body error, a
- * limit breach, or a write failure — and the original error is rethrown.
- */
-async function spoolBody(
-  body: AsyncIterable<Uint8Array>,
-  maxBytes: number,
-  spoolDir = tmpdir(),
-): Promise<{ handle: FileHandle; path: string }> {
-  const spoolPath = path.join(spoolDir, `${SPOOL_PREFIX}${randomUUID()}`);
-  // Exclusive: the temp dir is shared, so a file or link already at the path is never reused.
-  const handle = await open(spoolPath, "wx+", 0o600);
-  let size = 0;
-  try {
-    for await (const chunk of body) {
-      size += chunk.byteLength;
-      if (size > maxBytes) throw tooLarge();
-      await handle.write(chunk);
-    }
-  } catch (error) {
-    await bestEffort("close import spool file", handle.close());
-    await bestEffort("delete import spool file", rm(spoolPath, { force: true }));
-    throw error;
-  }
-  return { handle, path: spoolPath };
-}
-
-/**
- * Reads the archive from its spooled file. Entries come from the central
- * directory in local-header order and are inflated incrementally, so a zip
- * stored inside the export is opaque data — its inner headers are never
- * mistaken for entries. Each entry inflates into a spill file first, so a
- * whole entry never sits in memory — and a failed entry never reaches the
- * sink. The spool and spill are deleted on every path.
- */
-export async function readArchive(
-  body: AsyncIterable<Uint8Array>,
-  limits: ArchiveLimits,
-  sink: ArchiveSink,
-  options?: { spoolDir?: string },
-): Promise<void> {
-  const spool = await spoolBody(body, limits.bodyBytes, options?.spoolDir);
-  try {
-    const entries = await parseZipArchive(spool.handle);
-    let failure: unknown;
-    let index = 0;
-    let unpacked = 0;
-    let entryOpen = false;
-    for (const zipEntry of entries) {
-      if (failure) break;
-      // The spill holds this entry's inflated bytes until the whole entry
-      // verifies, so a limit breach or corrupt stream discards it before
-      // the sink ever sees the entry — and heap stays bounded no matter
-      // how large the entry is.
-      const spillPath = `${spool.path}.entry`;
-      const spill = await open(spillPath, "wx+", 0o600);
-      try {
-        const entry = parseEntryName(zipEntry.name, index++);
-        const maxBytes = entryLimit(entry, limits);
-        let size = 0;
-        const pending: Uint8Array[] = [];
-        const flush = async () => {
-          for (const chunk of pending.splice(0)) await spill.write(chunk);
-        };
-        await inflateEntry(
-          spool.handle,
-          zipEntry,
-          (data) => {
-            size += data.byteLength;
-            unpacked += data.byteLength;
-            if (size > maxBytes || unpacked > limits.unpackedBytes) {
-              // Thrown out of the inflation at once: a bomb stops inflating
-              // here instead of running to the end of the entry.
-              throw entry.kind === "artifact"
-                ? new AccountImportError(
-                    `An artifact in the export exceeds the ${attachmentSizeLabel(maxBytes)} limit.`,
-                  )
-                : entry.kind === "home"
-                  ? new AccountImportError(
-                      `A workspace file in the export exceeds the ${attachmentSizeLabel(maxBytes)} limit.`,
-                    )
-                  : tooLarge();
-            }
-            pending.push(data);
-          },
-          flush,
-        );
-        await flush();
-        // The whole entry verified: hand it to the sink from the spill.
-        await sink.open(entry);
-        entryOpen = true;
-        let position = 0;
-        while (position < size) {
-          const want = Math.min(READ_SPILL_BYTES, size - position);
-          const chunk = new Uint8Array(want);
-          await readExact(spill, position, chunk);
-          position += want;
-          if (chunk.byteLength) await sink.write(chunk);
-        }
-        entryOpen = false;
-        await sink.close();
-      } catch (error) {
-        failure ??= error;
-      } finally {
-        await bestEffort("close import spill file", spill.close());
-        await bestEffort("delete import spill file", rm(spillPath, { force: true }));
-      }
-      if (failure) throw failure;
-    }
-    if (index === 0 || entryOpen) throw unreadable();
-  } catch (error) {
-    if (error instanceof ZipFormatError) throw unreadable();
-    throw error;
-  } finally {
-    await bestEffort("close import spool file", spool.handle.close());
-    await bestEffort("delete import spool file", rm(spool.path, { force: true }));
-  }
-}
 
 /**
  * Bots name pages inside their words as `[title](page:id)`, which whole-value ids miss. Any
@@ -395,9 +187,7 @@ class AccountImporter implements ArchiveSink {
   private current: SpaceImport | null = null;
   private entry: ArchiveEntry | null = null;
   private chunks: Uint8Array[] = [];
-  private decoder = new TextDecoder();
-  private lineParts: string[] = [];
-  private lineLength = 0;
+  private records: RecordDecoder | null = null;
   private readonly repos;
 
   constructor(
@@ -420,8 +210,7 @@ class AccountImporter implements ArchiveSink {
       if (!space) throw invalidEntry();
       await this.finishSpace();
       this.current = await this.startSpace(space);
-      this.decoder = new TextDecoder();
-      this.takeLine();
+      this.records = new RecordDecoder((record) => this.tenant(() => this.importRecord(record)));
       return;
     }
     const space = this.current;
@@ -447,17 +236,7 @@ class AccountImporter implements ArchiveSink {
       this.chunks.push(chunk);
       return;
     }
-    const text = this.decoder.decode(chunk, { stream: true });
-    let start = 0;
-    for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", start)) {
-      this.lineParts.push(text.slice(start, end));
-      await this.recordLine(this.takeLine());
-      start = end + 1;
-    }
-    const rest = text.slice(start);
-    this.lineParts.push(rest);
-    this.lineLength += rest.length;
-    if (this.lineLength > ACCOUNT_IMPORT_LIMITS.recordLineBytes) throw tooLarge();
+    await this.records!.write(chunk);
   }
 
   async close() {
@@ -526,13 +305,6 @@ class AccountImporter implements ArchiveSink {
     }
   }
 
-  private takeLine() {
-    const line = this.lineParts.join("");
-    this.lineParts = [];
-    this.lineLength = 0;
-    return line;
-  }
-
   private tenant<T>(fn: () => Promise<T>): Promise<T> {
     const space = this.current;
     if (!space) throw outOfOrder();
@@ -560,23 +332,9 @@ class AccountImporter implements ArchiveSink {
     return new SpaceImport(space.id, { ...this.actor, spaceId: created.id }, tempDir);
   }
 
-  private async recordLine(line: string) {
-    if (!line) throw unreadable();
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      throw unreadable();
-    }
-    const record = AccountExportRecordSchema.safeParse(parsed);
-    if (!record.success) throw unreadable();
-    await this.tenant(() => this.importRecord(record.data));
-  }
-
   private async closeRecords() {
-    this.lineParts.push(this.decoder.decode());
-    const tail = this.takeLine();
-    if (tail) await this.recordLine(tail);
+    await this.records!.finish();
+    this.records = null;
     const space = this.current!;
     // A page without a version could never open.
     if ([...space.pageVersions.values()].includes(0)) throw missingRecord();
@@ -744,7 +502,6 @@ class AccountImporter implements ArchiveSink {
             title: record.title,
             icon: isPageIcon(record.icon) ? record.icon : null,
             iconColor: record.iconColor ?? null,
-            pinnedAt,
             currentVersion: record.currentVersion,
             createdAt: new Date(record.createdAt),
             updatedAt: new Date(record.updatedAt),
@@ -1009,7 +766,7 @@ class AccountImporter implements ArchiveSink {
       instructions: record.instructions,
       notifyOnFinish: record.notifyOnFinish,
       fleetManagement: record.fleetManagement,
-      color: record.color,
+      color: restoredAvatarColor(record),
       avatarSet: resolveBotAvatarSet(record.avatarSet),
       // Bot ids pick the avatar shape; keep the look the bot had.
       avatarFamily: organicAvatarFamily(record.id),
@@ -1150,15 +907,7 @@ class AccountImporter implements ArchiveSink {
   /** Only files already in this archive can be marked, after they were staged. */
   private async markExecutables(bytes: Uint8Array) {
     const space = this.current!;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-      throw unreadable();
-    }
-    const executables = AccountExportExecutablesSchema.safeParse(parsed);
-    if (!executables.success) throw unreadable();
-    for (const { botId, path: relativePath } of executables.data) {
+    for (const { botId, path: relativePath } of parseExecutables(bytes)) {
       const bot = space.bots.get(botId);
       if (!isAccountHomePath(relativePath)) throw invalidEntry();
       const staging = bot && space.homes.get(bot.homeKey);
@@ -1211,23 +960,6 @@ class AccountImporter implements ArchiveSink {
   }
 }
 
-function parseManifest(bytes: Uint8Array): AccountExportManifest {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    throw unreadable();
-  }
-  const format = (parsed as { format?: unknown } | null)?.format;
-  const version = (parsed as { version?: unknown } | null)?.version;
-  if (format !== ACCOUNT_EXPORT_FORMAT) throw unreadable();
-  const manifest = AccountExportManifestSchema.safeParse(parsed);
-  if (manifest.success) return manifest.data;
-  if (version !== ACCOUNT_EXPORT_VERSION)
-    throw new AccountImportError("This export is from a newer version of Rakazo.");
-  throw unreadable();
-}
-
 function date(value: string | null): Date | null {
   return value === null ? null : new Date(value);
 }
@@ -1261,67 +993,4 @@ export async function importAccount(
     await importer.rollback();
     throw error;
   }
-}
-
-async function* boundedBody(body: ReadableStream<Uint8Array>, maxBytes: number) {
-  const reader = body.getReader();
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      size += value.byteLength;
-      if (size > maxBytes) throw tooLarge();
-      yield value;
-    }
-  } finally {
-    cancelBody(reader);
-  }
-}
-
-export function mountAccountImportRoute(
-  app: Hono,
-  deps: AccountImportDeps & { realtime: RealtimeFanout },
-  authenticate: (request: Request) => Promise<Actor | null>,
-) {
-  app.post("/api/account/import", async (c) => {
-    const request = c.req.raw;
-    const actor = await authenticate(request);
-    if (!actor) {
-      cancelBody(request.body);
-      return c.json({ error: "Unauthorized" }, 401);
-    }
-    // A non-simple content type keeps cross-site form posts from reaching the importer.
-    const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-    if (contentType !== "application/zip" || !request.body) {
-      cancelBody(request.body);
-      return c.json({ error: "Send the export as application/zip." }, 415);
-    }
-    const declared = Number(request.headers.get("content-length") ?? 0);
-    if (declared > ACCOUNT_IMPORT_LIMITS.bodyBytes) {
-      cancelBody(request.body);
-      return c.json({ error: tooLarge().message }, 413);
-    }
-    try {
-      const result = await importAccount(
-        deps,
-        actor,
-        boundedBody(request.body, ACCOUNT_IMPORT_LIMITS.bodyBytes),
-      );
-      if (result.spaces.length) {
-        void publishRosterChange(deps.realtime, { userIds: [actor.userId] });
-      }
-      return c.json(result);
-    } catch (error) {
-      if (error instanceof AccountImportError)
-        return c.json({ error: error.message }, error.status);
-      // The store already logged its outage as a warning; the person can try again.
-      if (error instanceof ObjectStorageUnavailableError) {
-        markExpectedFailure();
-        return c.json({ error: error.message }, 503);
-      }
-      getLogger().error("account import failed", error);
-      return c.json({ error: "The import failed." }, 500);
-    }
-  });
 }

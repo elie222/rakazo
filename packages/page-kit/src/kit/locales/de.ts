@@ -40,6 +40,8 @@ export const de: Messages = {
   asOf: "Stand {date}",
   updating: "Wird aktualisiert…",
   refreshFailed: "Aktualisierung fehlgeschlagen, letzter Wert wird angezeigt",
+  refresh: "Aktualisieren",
+  notConnected: "App verbinden, um Live-Daten zu sehen",
   noDataToChart: "Keine Daten für das Diagramm",
   noData: "Keine Daten",
   edge: "{from} zu {to}",

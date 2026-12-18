@@ -39,6 +39,8 @@ export const uk: Messages = {
   asOf: "Станом на {date}",
   updating: "Оновлення…",
   refreshFailed: "Не вдалося оновити, показано останнє значення",
+  refresh: "Оновити",
+  notConnected: "Підключіть застосунок, щоб бачити дані наживо",
   noDataToChart: "Немає даних для діаграми",
   noData: "Немає даних",
   edge: "{from} – {to}",

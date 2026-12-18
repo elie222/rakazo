@@ -303,6 +303,8 @@ export interface RunHold extends RunClaim {
   settleHelpers: () => Promise<void>;
   heartbeat: ReturnType<typeof setInterval>;
   stopHeartbeatAfterCompletion: () => void;
+  /** Stops renewing the computer's lease and waits out any renewal already started. */
+  pauseComputerLeaseRenewal: () => Promise<void>;
   /** Every value redacted from what the run shows or stores. Grows during setup and the turn. */
   secrets: string[];
   /** Replaced when a takeover is released while the turn is being assembled. */
@@ -338,12 +340,23 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const runningHelpers = new Map<string, RunningHelper>();
   const settleHelpers = () => settleRunningHelpers(deps, run, runningHelpers);
 
+  let computerRenewalPaused = false;
+  let computerRenewals = Promise.resolve();
+  const renewComputerLease = () => {
+    if (computerRenewalPaused) return true;
+    const renewal = renewComputerExecutionLease(deps.prisma, hold.computerLease);
+    // Renewals overlap when the database is slow, so wait for the earlier ones too.
+    computerRenewals = Promise.allSettled([computerRenewals, renewal]).then(() => undefined);
+    return renewal;
+  };
+  const pauseComputerLeaseRenewal = () => {
+    computerRenewalPaused = true;
+    return computerRenewals;
+  };
+
   const heartbeat = setInterval(() => {
     if (lease.completed) return;
-    void Promise.all([
-      renewRunLease(deps, runId, workerId, fence),
-      renewComputerExecutionLease(deps.prisma, hold.computerLease),
-    ])
+    void Promise.all([renewRunLease(deps, runId, workerId, fence), renewComputerLease()])
       .then(([runRenewed, computerRenewed]) => {
         if (lease.completed) return;
         if (runRenewed && computerRenewed) {
@@ -382,6 +395,7 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
     settleHelpers,
     heartbeat,
     stopHeartbeatAfterCompletion,
+    pauseComputerLeaseRenewal,
     secrets: runSecrets,
     abort,
     detachShutdown: undefined,
