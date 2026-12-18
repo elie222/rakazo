@@ -9,7 +9,7 @@ import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js"
 import { fetchPairedWithDispatcher } from "../../../network/undici-fetch.js";
 import { MODEL_STREAM_AGENT_TIMEOUTS } from "../pi-runtime-limits.js";
 import { splitLeadingThinkBlock } from "../stream/pi-think-tags.js";
-import { LOCAL_PROVIDER_ID, localModelIds, localModelsApiKey } from "./pi-local-provider-id.js";
+import { LOCAL_PROVIDER_ID, localModelEntries, localModelsApiKey } from "./pi-local-provider-id.js";
 
 /** Reasoning effort names for an OpenAI-style chat completions server that accepts them. */
 export const REASONING_THINKING_LEVELS: Model<"openai-completions">["thinkingLevelMap"] = {
@@ -69,12 +69,12 @@ function tokenLimit(name: string, fallback: number): number {
   return value;
 }
 
-function localModel(id: string): Model<"openai-completions"> {
+function localModel({ id, name }: { id: string; name: string }): Model<"openai-completions"> {
   // Same comma-separated id list as the vision opt-in.
   const reasoning = declaredVisionModelIds(LOCAL_REASONING_MODELS_ENV).has(id);
   return {
     id,
-    name: id,
+    name,
     api: "openai-completions",
     provider: LOCAL_PROVIDER_ID,
     baseUrl: localBaseUrl(),
@@ -117,8 +117,8 @@ function localApi(): ProviderStreams {
 }
 
 export function localProvider(): Provider | undefined {
-  const ids = localModelIds();
-  if (!ids.length) return undefined;
+  const models = localModelEntries();
+  if (!models.length) return undefined;
   // Fail on a bad pacing limit with the other token limits, not on the first model call.
   pacerTokensPerMinute(LOCAL_PROVIDER_ID);
   return createProvider({
@@ -134,7 +134,7 @@ export function localProvider(): Provider | undefined {
         }),
       },
     },
-    models: ids.map(localModel),
+    models: models.map(localModel),
     api: localApi(),
   });
 }

@@ -22,13 +22,16 @@ const OPTIONAL_VENDORS =
   /^(@aws-sdk\/.+|@azure\/.+|@daytona\/sdk|@e2b\/desktop|@exedev\/sdk|novita-sandbox|@composio\/core|@stripe\/link-sdk|@chat-adapter\/(slack|teams|telegram|whatsapp)|@boatdev\/sdk|@boxd-sh\/sdk|@insforge\/instabox-sdk|@onecli-sh\/sdk|chat-adapter-sendblue|@linqapp\/chat-sdk-adapter|@axiomhq\/js|@sentry\/node|@alicloud\/.+|@darabonba\/typescript|@kubernetes\/client-node|@larksuiteoapi\/node-sdk|@photon-ai\/chat-adapter-imessage|disk|mppx|railway|@opentelemetry\/(api|sdk-trace|resources|exporter-.+))$/;
 // Packages the bundles load through import() that are not vendor SDKs: an image library, the
 // HTML parser, the auth library's own SCIM plugin, the email parser and DKIM check for inbound
-// mail, and the database client, which is also imported statically.
+// mail, the WebRTC and Opus libraries for live calls, and the database client, which is also
+// imported statically.
 const LAZY_NON_VENDORS = [
   "sharp",
   "jsdom",
   "@better-auth/scim",
   "postal-mime",
   "mailauth",
+  "werift",
+  "libopus-wasm",
   "@prisma/client",
   "smol-toml",
 ];

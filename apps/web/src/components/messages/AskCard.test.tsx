@@ -558,6 +558,31 @@ it.each(["Allow in this space", "Allow for this chat"])(
   },
 );
 
+it("keeps code previews LTR before and after approval even when Arabic letters dominate", async () => {
+  const block: AskBlock = {
+    kind: "ask",
+    approvalEffectId: "effect-1",
+    text: "Run on your computer?",
+    detail: 'echo "هذه رسالة طويلة باللغة العربية"',
+    detailFormat: "code",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow in this space" },
+      { id: "deny", label: "Deny" },
+    ],
+  };
+  const direction = () =>
+    container.querySelector('[data-testid="ask-detail"]')?.getAttribute("dir");
+  await render(block);
+  const pending = direction();
+  await render({ ...block, status: "answered", answer: "allow" });
+  const trigger = container.querySelector<HTMLButtonElement>(
+    '[data-testid="settled-approval"] button',
+  );
+  await act(async () => trigger!.click());
+  expect([pending, direction()]).toEqual(["ltr", "ltr"]);
+});
+
 it("shows a question's detail as plain text above its options", async () => {
   await render({
     kind: "ask",
@@ -572,7 +597,32 @@ it("shows a question's detail as plain text above its options", async () => {
   });
   const detail = container.querySelector('[data-testid="ask-detail"]')!;
   expect(detail.textContent).toBe("To: ana@example.test\nSubject: Demo\n\nThe draft body.");
+  expect(detail.getAttribute("dir")).toBe("auto");
   expect(button("ASend it")).toBeDefined();
+});
+
+it("directs an Arabic-majority detail and choices by their majority script", async () => {
+  await render({
+    kind: "ask",
+    text: "أعمل إيه؟",
+    detail: "OTG لينك الليكدإن اللي بعته باسم مش RiwaQ والفورم طالب تحديداً",
+    detailFormat: "text",
+    status: "pending",
+    actions: [
+      { id: "choice-1", label: "OTG صفحة رواق - سيبه وجرّب من غير IG/X" },
+      { id: "choice-2", label: "Send it" },
+    ],
+  });
+  expect(container.querySelector('[data-testid="ask-detail"]')?.getAttribute("dir")).toBe("rtl");
+  const labels = [...document.querySelectorAll("span.flex-1")].map((item) => ({
+    text: item.textContent,
+    dir: item.getAttribute("dir"),
+  }));
+  expect(labels).toContainEqual({
+    text: "OTG صفحة رواق - سيبه وجرّب من غير IG/X",
+    dir: "rtl",
+  });
+  expect(labels).toContainEqual({ text: "Send it", dir: "auto" });
 });
 
 it("shows what a sign-in approval types besides the login, above its two answers", async () => {

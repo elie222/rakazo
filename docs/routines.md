@@ -73,6 +73,14 @@ server [receives email](./self-host-inbound-email.md).
 
 Runs when the bot receives a message in Slack. Needs [Slack connected](./messaging-apps.md).
 
+### Bot events
+
+Ask a monitoring bot to send an event such as `server.disk.measured` with JSON data on each scheduled check. Ask other bots to start a routine when that bot sends that topic. For example, one can report a full disk while another records every measurement.
+
+The schedule tools accept `on.bots`, a list of up to ten subscriptions. Each has a source `botId`, a dotted `topic` and an optional `where` filter on the data. For example, `{"bots":[{"botId":"bot-1","topic":"server.disk.measured","where":{"status":["full"]}}]}`. Updating `on` replaces all event triggers. Omit it to keep them.
+
+Both bots must be yours, in the same Space and using the same chat privacy mode. Only direct owner chats and recurring timer runs can send events. An event cannot send another event. Each listening bot gets one run with its matching routines.
+
 ### Only some events
 
 A webhook, Git event, email or chat message trigger starts the routine on every event it receives.

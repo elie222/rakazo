@@ -426,6 +426,10 @@ describe("ExeSandboxProvider", () => {
         provider.connectTerminal(computer, { controlToken: "ctrl-token" }, context),
       ).rejects.toThrow("token service unavailable");
       expect(terminalSpy).not.toHaveBeenCalled();
+      fake.vms.clear();
+      await expect(
+        provider.connectScreen(computer, { view: "stream", interactive: false }, context),
+      ).rejects.toMatchObject({ name: "SandboxNotFoundError" });
     } finally {
       screenSpy.mockRestore();
       terminalSpy.mockRestore();

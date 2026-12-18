@@ -4,7 +4,7 @@ import {
   pageWebAppIconUrl,
   pageWebAppManifestUrl,
 } from "@rakazo/contracts";
-import { followStream } from "@rakazo/core";
+import { followStream, readWhenSpaceAvailable, signalSpaceAvailabilityChange } from "@rakazo/core";
 import { Button, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -68,13 +68,20 @@ function PageApp({
       followStream(
         (signal) => subscribe(undefined, { signal }),
         (frame) => {
+          if (frame.type === "organizations") signalSpaceAvailabilityChange();
           if (frame.type === "pages") void spaceChanged("pages");
         },
+        // A revoked subscription cannot send the organization frame that wakes a paused read.
+        signalSpaceAvailabilityChange,
       ),
     [subscribe],
   );
   const read = queries.pages.get.queryOptions({ input: { pageId } });
-  const page = useQuery({ ...read, refetchOnWindowFocus: "always" });
+  const page = useQuery({
+    ...read,
+    queryFn: (context) => readWhenSpaceAvailable(async () => read.queryFn(context), context.signal),
+    refetchOnWindowFocus: "always",
+  });
   const data = page.data;
   const savedState = data?.readerState;
   const rpc = useSpaceRpc();
@@ -113,7 +120,7 @@ function PageApp({
   const failed = page.isError && data === undefined;
   const code = errorCode(page.error);
   const notice =
-    page.isError && (code === "NOT_FOUND" || code === "FORBIDDEN") ? (
+    page.isError && (code === "NOT_FOUND" || code === "FORBIDDEN" || code === "UNAUTHORIZED") ? (
       <PageNotice
         title={t`This page isn't available`}
         detail={t`It may have been deleted, or it belongs to someone else.`}

@@ -61,6 +61,7 @@ describe("project routing connection checks", () => {
     const deps = {
       env: {},
       prisma: {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
         userModelCredential: { findFirst: vi.fn(async () => saved) },
         secret: { findFirst: vi.fn(async () => ({ ciphertext: "fixture-ciphertext" })) },
       },
@@ -109,6 +110,7 @@ describe("failed connection messages", () => {
     const deps = {
       env: {},
       prisma: {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
         userModelCredential: { findFirst: vi.fn(async () => saved) },
         secret: { findFirst: vi.fn(async () => ({ ciphertext: "fixture-ciphertext" })) },
       },
@@ -167,6 +169,7 @@ describe("failed connection messages", () => {
     const deps = {
       env: {},
       prisma: {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
         userModelCredential: { findFirst: vi.fn(async () => saved) },
         secret: { findFirst: vi.fn(async () => ({ ciphertext: "fixture-ciphertext" })) },
       },

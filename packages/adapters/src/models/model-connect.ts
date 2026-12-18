@@ -50,6 +50,8 @@ export type BuildModelConnectOptions = {
   allowPrivateEndpoint?: boolean;
   /** What the server's model list says now; left out to keep what it said before. */
   listedModels?: Record<string, ListedModelDetails>;
+  /** Thinking levels each CLI model offers now; left out to keep what was probed before. */
+  cliModelThinkingLevels?: Record<string, ThinkingLevel[]>;
 };
 
 /** Reuse saved probe headers only for the endpoint they were saved for. */
@@ -116,8 +118,6 @@ export function buildModelConnectPlaintext(
       input.maxImagesPerPrompt === null
         ? undefined
         : (input.maxImagesPerPrompt ?? (sameEndpoint ? previous.maxImagesPerPrompt : undefined));
-    // A model's effort is chosen where it is used; only older apps still send one here.
-    const thinkingLevel = input.thinkingLevel;
     const maxTokens = connectMaxTokens(
       input.maxTokens,
       sameEndpoint ? previous.maxTokens : undefined,
@@ -161,7 +161,6 @@ export function buildModelConnectPlaintext(
         ? { cacheCapabilities: compatibleCacheCapabilities }
         : {}),
       ...(reasoning !== undefined ? { reasoning } : {}),
-      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(prepared.apiKey ? { apiKey: prepared.apiKey } : {}),
@@ -215,10 +214,22 @@ export function buildModelConnectPlaintext(
         : {}),
       ...(cliContextWindow !== undefined ? { contextWindow: cliContextWindow } : {}),
     };
+    const cliThinkingLevels =
+      options?.cliModelThinkingLevels !== undefined
+        ? Object.fromEntries(
+            Object.entries({
+              ...cliPrevious?.modelThinkingLevels,
+              ...options.cliModelThinkingLevels,
+            }).filter(([id]) => !enabledModelIds || enabledModelIds.includes(id)),
+          )
+        : cliPrevious?.modelThinkingLevels;
     return serializeModelSecret({
       kind: "cli",
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds !== undefined ? { enabledModelIds } : {}),
+      ...(cliThinkingLevels && Object.keys(cliThinkingLevels).length > 0
+        ? { modelThinkingLevels: cliThinkingLevels }
+        : {}),
       ...cliLimits,
       ...(cliPrevious?.models ? { models: cliPrevious.models } : {}),
     });
@@ -270,6 +281,9 @@ export function buildModelConnectPlaintext(
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(previous.enabledModelIds !== undefined
         ? { enabledModelIds: previous.enabledModelIds }
+        : {}),
+      ...(previous.modelThinkingLevels !== undefined
+        ? { modelThinkingLevels: previous.modelThinkingLevels }
         : {}),
       ...limits,
       ...models,
@@ -464,6 +478,9 @@ export function modelCredentialDto(
               ),
             ],
           }
+        : {}),
+      ...(parsed.kind === "cli" && parsed.modelThinkingLevels
+        ? { modelThinkingLevels: parsed.modelThinkingLevels }
         : {}),
       ...(parsed.models ? { modelSettings: parsed.models } : {}),
     };

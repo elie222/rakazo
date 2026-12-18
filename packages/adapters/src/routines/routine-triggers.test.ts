@@ -29,8 +29,8 @@ vi.mock("../secrets/secret-persistence.js", () => ({
   ) => commit(),
 }));
 
-const bot = { id: "bot-1", userId: "owner-1" };
-const none = { webhook: false, git: false, chat: null, email: null, filters: {} };
+const bot = { spaceId: "space-1", id: "bot-1", userId: "owner-1" };
+const none = { bots: [], webhook: false, git: false, chat: null, email: null, filters: {} };
 
 function triggerPrisma(options: { provider?: string; address?: boolean } = {}) {
   return {
@@ -57,7 +57,7 @@ describe("toolEventsFromArg", () => {
 
   it("refuses unknown fields and senders the editor does not offer", () => {
     expect(toolEventsFromArg({ cron: "0 9 * * *" })).toEqual({
-      error: "on takes webhook, git, chat or email, not cron.",
+      error: "on takes webhook, git, chat, email or bots, not cron.",
     });
     expect(toolEventsFromArg({ email: "anyone" })).toEqual({
       error: 'on.email is "owner" or "domain".',
@@ -178,6 +178,7 @@ describe("resolveRoutineEvents", () => {
         webhookEnabled: false,
         githubEnabled: false,
         messageProvider: "slack",
+        spaceEvents: [],
         emailSenders: null,
         eventFilters: {},
       },
@@ -229,6 +230,7 @@ describe("routineEventsView", () => {
         webhookEnabled: true,
         githubEnabled: false,
         messageProvider: "slack",
+        spaceEvents: [],
         emailSenders: "domain",
         eventFilters: { chat: { contains: ["invoice"] } },
       }),

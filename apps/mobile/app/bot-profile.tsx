@@ -157,7 +157,7 @@ function BotProfileScreen() {
           }
           onPress={() => router.push({ pathname: "/artifacts", params: { botId } })}
         />
-        {bot?.meetingsEnabled ? (
+        {bot ? (
           <SettingsRow
             key="meetings"
             accessibilityRole="button"

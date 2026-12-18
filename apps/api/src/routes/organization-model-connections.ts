@@ -112,11 +112,7 @@ export function organizationModelConnectionRoutes({ deps, authed, codexCatalog }
       );
       if (!organizationId) throw new OrganizationAdminRequiredError();
 
-      const { plaintext } = await verifyModelConnection(
-        actor,
-        { ...input, credentialId: null },
-        signal,
-      );
+      const { plaintext } = await verifyModelConnection(actor, input, signal, "organization");
       const authError = validateModelAuthAvailability(input.provider, input.modelId, plaintext);
       if (authError) throw new ClientError("BAD_REQUEST", authError);
 

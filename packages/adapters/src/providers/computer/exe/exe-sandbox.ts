@@ -361,11 +361,12 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     const name = vmName(computer);
     const window = Math.floor(Date.now() / 1000 / SCREEN_TOKEN_WINDOW_SECONDS);
     const expiresAt = (window + 3) * SCREEN_TOKEN_WINDOW_SECONDS;
-    const token = await this.client.vmToken(
-      name,
-      expiresAt,
-      deadlineSignal(REQUEST_TIMEOUT_MS, context.signal),
-    );
+    const token = await this.client
+      .vmToken(name, expiresAt, deadlineSignal(REQUEST_TIMEOUT_MS, context.signal))
+      .catch(async (error: unknown) => {
+        context.signal.throwIfAborted();
+        throw await this.goneOr(name, error);
+      });
     return { "X-Exedev-Authorization": `Bearer ${token}` };
   }
 

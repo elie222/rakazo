@@ -26,7 +26,7 @@ import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
-import { isSandboxDamagedError } from "./sandbox/sandbox-errors.js";
+import { isSandboxDamagedError, isSandboxPausedError } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
 
@@ -644,9 +644,8 @@ export async function checkpointAndRecordComputerWorkspace(
 }
 
 /**
- * Saves the computer's workspace, then stops it. Nothing on a damaged computer can be read, so it
- * stops without the save and keeps the provider's last good copy; any other save failure throws
- * before anything is stopped. `onStop` runs just before the provider is asked to stop it.
+ * A paused computer keeps its current disk. Only a damaged one falls back to its last good copy.
+ * Other save failures abort the stop. `onStop` runs just before asking the provider to stop.
  */
 export async function checkpointAndStopComputer(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
@@ -654,17 +653,22 @@ export async function checkpointAndStopComputer(
   computer: ComputerRef,
   context: AdapterContext,
   onStop?: () => void,
-): Promise<void> {
+): Promise<"gone" | "stopped"> {
+  let paused = false;
   try {
     await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
   } catch (error) {
-    if (!isSandboxDamagedError(error)) throw error;
-    onStop?.();
-    await deps.sandbox.stop(computer, context, { discardUnsaved: true });
-    return;
+    if (isSandboxDamagedError(error)) {
+      onStop?.();
+      await deps.sandbox.stop(computer, context, { discardUnsaved: true });
+      return "stopped";
+    }
+    if (!isSandboxPausedError(error)) throw error;
+    paused = true;
   }
   onStop?.();
-  await deps.sandbox.stop(computer, context);
+  const result = await deps.sandbox.stop(computer, context);
+  return paused || result === "paused" ? "gone" : "stopped";
 }
 
 /** Writes one exported file; a streamed one goes to disk chunk by chunk. */

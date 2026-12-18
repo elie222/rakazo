@@ -108,6 +108,27 @@ describe("user device client", () => {
     expect(upgrades).toHaveLength(0);
   });
 
+  it("answers older servers when a screen action has an incomplete target", async () => {
+    start();
+    const ws = await connection();
+    const received = frames(ws);
+    for (const action of [{ kind: "click" }, { kind: "scroll", direction: "down", y: 0 }]) {
+      ws.send(
+        JSON.stringify({
+          type: "request",
+          id: action.kind,
+          request: { method: "screenAct", botId: "bot", app: "Notes", actions: [action] },
+        }),
+      );
+    }
+    await until(() => received.length === 2);
+    for (const id of ["click", "scroll"]) {
+      expect(received.find((message) => message.id === id)?.frame).toEqual({
+        error: expect.stringContaining(`actions.0: ${id} needs`),
+      });
+    }
+  });
+
   it("authenticates outbound and streams request frames back by id", async () => {
     start();
     const ws = await connection();
