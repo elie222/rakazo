@@ -10097,6 +10097,26 @@ msgstr "Letzte Prüfung {checkedAt}: geändert"
 msgid "Last check {checkedAt}: no changes"
 msgstr "Letzte Prüfung {checkedAt}: keine Änderungen"
 
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Command"
+msgstr "Letzter Schritt · Befehl"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Files"
+msgstr "Letzter Schritt · Dateien"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web browsing"
+msgstr "Letzter Schritt · Surfen im Web"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web page request"
+msgstr "Letzter Schritt · Webseitenanfrage"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Last step · Web search"
+msgstr "Letzter Schritt · Websuche"
+
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Last synced {synced}"
@@ -12858,6 +12878,10 @@ msgstr "Seitenlink"
 msgid "Page not found"
 msgstr "Seite nicht gefunden"
 
+#: packages/i18n/src/chat/working-label.ts
+msgid "Page requests · {count}"
+msgstr "Seitenanfragen · {count}"
+
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Page title"
@@ -13587,6 +13611,7 @@ msgid "Put your bots to work"
 msgstr "Lass deine Bots arbeiten"
 
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
+#: packages/i18n/src/chat/working-label.ts
 msgid "Putting it together"
 msgstr "Fasst zusammen"
 
@@ -14870,13 +14895,9 @@ msgstr "Läuft"
 msgid "Running"
 msgstr "Läuft"
 
-#: apps/mobile/components/thread/thread-screen.tsx
-msgid "Running {name}…"
-msgstr "{name} läuft…"
-
-#: apps/web/src/pages/shell/chat/transcript.tsx
-msgid "Running {workingRoutine}…"
-msgstr "{workingRoutine} läuft…"
+#: packages/i18n/src/chat/working-label.ts
+msgid "Running {routine}…"
+msgstr "{routine} wird ausgeführt…"
 
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 msgid "Running…"
@@ -17372,11 +17393,10 @@ msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "Denkmodus: {thinkingLabel} ({name})"
 
 #: apps/mobile/components/calls/floating-call.ios.tsx
-#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
-#: apps/web/src/pages/shell/chat/transcript.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
+#: packages/i18n/src/chat/working-label.ts
 msgid "Thinking…"
 msgstr "Denkt nach…"
 
@@ -18979,6 +18999,10 @@ msgstr "Aufwecken"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Wallet"
 msgstr "Wallet"
+
+#: packages/i18n/src/chat/working-label.ts
+msgid "Web searches · {count}"
+msgstr "Websuchen · {count}"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Web, desktop and mobile"
