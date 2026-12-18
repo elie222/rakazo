@@ -6,7 +6,6 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import {
-  computerSleepJob,
   isSandboxProviderOutage,
   runJobKey,
   SandboxDiskTooLargeError,
@@ -33,6 +32,12 @@ import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
 import { activeLimitReached, idleState, sandboxIdleMs } from "./computer-idle-policy.js";
 import {
+  ABANDONED_SUSPEND_CLAIM_MS,
+  computerIdleSleepEnabled,
+  scheduleComputerSleep,
+  scheduleHoldRenewal,
+} from "./computer-idle-schedule.js";
+import {
   EXECUTION_LEASE_MS,
   rollbackSuspension,
   screenLeaseIdForRun,
@@ -47,7 +52,7 @@ import {
   isSandboxGoneError,
   isSandboxPausedError,
 } from "./sandbox/sandbox-errors.js";
-import { sandboxKindCapabilities, sandboxKindsWhere } from "./sandbox/sandbox-kind-capabilities.js";
+import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import {
   endTeachingWithLease,
   expireComputerControl,
@@ -62,6 +67,13 @@ export {
   sandboxIdleMs,
   unbilledComputerMaxActiveMs,
 } from "./computer-idle-policy.js";
+export {
+  ABANDONED_SUSPEND_CLAIM_MS,
+  computerIdleSleepEnabled,
+  createIdleComputerSweeper,
+  scheduleComputerSleep,
+  scheduleHoldRenewal,
+} from "./computer-idle-schedule.js";
 
 /**
  * Routine-triggered wakes have no human in chat about to send a follow-up, so suspend them
@@ -74,13 +86,6 @@ const DEFAULT_ROUTINE_SANDBOX_IDLE_MS = 60 * 1000;
  * same open page. Billed computers get no grace: an ignored request would keep them running.
  */
 export const TAKEOVER_IDLE_GRACE_MS = 30 * 60 * 1000;
-/**
- * A suspend claim this old belongs to a sleep job that died mid-checkpoint, usually with its
- * worker in a deploy. The computer is still up on its provider, so the next idle check takes the
- * claim over instead of leaving it running until its next use.
- */
-export const ABANDONED_SUSPEND_CLAIM_MS = 60 * 60 * 1000;
-const IDLE_SWEEP_INTERVAL_MS = 10 * 60 * 1000;
 const STATUS_CHECK_TIMEOUT_MS = 15_000;
 const EXECUTING_RUN_STATUSES = ["leased", "running"] as const;
 type SleepHold =
@@ -374,28 +379,6 @@ export function routineSleepNotAfter(now = Date.now()): Date {
   return new Date(now + routineSandboxIdleMs());
 }
 
-export function computerIdleSleepEnabled(): boolean {
-  return process.env.SANDBOX_IDLE_MS?.trim() !== "0";
-}
-
-export function scheduleComputerSleep(
-  jobs: JobPublisher,
-  computerId: string,
-  notAfter?: Date,
-  notBefore?: Date,
-): void {
-  if (!computerId || !computerIdleSleepEnabled()) return;
-  const idleAt = Date.now() + sandboxIdleMs();
-  const at = Math.max(
-    notAfter ? Math.min(idleAt, notAfter.getTime()) : idleAt,
-    notBefore?.getTime() ?? 0,
-  );
-  jobs.enqueue(computerSleepJob(computerId, new Date(at))).catch((error) => {
-    // The idle sweeper queues a fresh check for every running computer.
-    getLogger().warn("computer.sleep_schedule_failed", { "computer.id": computerId, error });
-  });
-}
-
 /** When a rate-limited provider said it takes requests again. */
 export function rateLimitEnds(error: unknown): Date | undefined {
   return error instanceof SandboxRateLimitError && error.retryAfterMs
@@ -434,12 +417,24 @@ export async function sleepComputerIfIdle(
     events: ThreadEvents;
   },
   computerId: string,
+  renewHold = false,
 ): Promise<void> {
-  if (!computerIdleSleepEnabled()) return;
+  if (!renewHold && !computerIdleSleepEnabled()) return;
   let computer = await loadComputer(deps.prisma, computerId);
   if (!computer?.providerRef || !mayNeedSleep(computer)) return;
   // Native computers have no provisioned runtime to suspend; Electron owns their lifetime.
   if (sandboxKindCapabilities(computer.kind).runsOnUserMachine) return;
+
+  if (renewHold) {
+    const until = computer.awakeUntil;
+    if (computer.state !== "running" || !until || until.getTime() <= Date.now()) return;
+    if (!(await sandboxAllowanceUsedUp(deps, computer))) {
+      scheduleHoldRenewal(deps.jobs, computer.id, until);
+      await sendHeldHeartbeat(deps.sandbox, toComputerRef(computer));
+      return;
+    }
+    // Exhausting the allowance is the only reason a renewal may initiate a stop.
+  }
 
   if (computer.controlBotId && computer.controlLeaseId && !hasActiveComputerControl(computer)) {
     try {
@@ -473,7 +468,7 @@ export async function sleepComputerIfIdle(
   // Executing leases and coding agents may outlive the passive viewer cap.
   const activeControl = hasActiveComputerControl(computer);
   const holder = computer;
-  const allowanceUsed = await sandboxAllowanceUsedUp(deps, computer);
+  const allowanceUsed = renewHold || (await sandboxAllowanceUsedUp(deps, computer));
   const limitReached =
     allowanceUsed || activeLimitReached(deps.sandbox, ref, computer.runningSince);
   const runHold = async (): Promise<SleepHold | undefined> => {
@@ -983,45 +978,6 @@ export function sleepDeferReason(error: unknown): string | undefined {
               : error instanceof BrowserStillRunningError
                 ? "browser_running"
                 : undefined;
-}
-
-/**
- * Gives every computer that may still be up on its provider a pending idle check. Each sleep job
- * schedules the next one, but a job that exhausted its retries, or died with its worker, leaves
- * its computer running and billing until the next use. Runs about every ten minutes on the
- * reconciler's tick and leaves a check that is already pending alone.
- */
-export function createIdleComputerSweeper(
-  deps: { prisma: PrismaClient; jobs: JobPublisher },
-  options: { intervalMs?: number } = {},
-): () => Promise<void> {
-  const intervalMs = options.intervalMs ?? IDLE_SWEEP_INTERVAL_MS;
-  let lastRun: number | undefined;
-  return async () => {
-    const now = Date.now();
-    if (!computerIdleSleepEnabled()) return;
-    if (lastRun !== undefined && now - lastRun < intervalMs) return;
-    lastRun = now;
-    const abandonedBefore = new Date(now - ABANDONED_SUSPEND_CLAIM_MS);
-    const computers = await deps.prisma.computer.findMany({
-      where: {
-        providerRef: { not: null },
-        kind: { notIn: sandboxKindsWhere((capabilities) => capabilities.runsOnUserMachine) },
-        OR: [{ state: "running" }, { state: "suspending", updatedAt: { lte: abandonedBefore } }],
-      },
-      select: { id: true },
-    });
-    await Promise.all(
-      computers.map((computer) =>
-        deps.jobs.enqueue({
-          ...computerSleepJob(computer.id, new Date(now + sandboxIdleMs())),
-          keepExisting: true,
-          // A job locked this long belongs to a worker that died with the claim.
-          replaceLockedBefore: abandonedBefore,
-        }),
-      ),
-    );
-  };
 }
 
 function loadComputer(prisma: PrismaClient, computerId: string) {

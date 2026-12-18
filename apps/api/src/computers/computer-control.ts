@@ -27,6 +27,7 @@ import {
   sandboxKindCapabilities,
   scheduleComputerControlExpiry,
   scheduleComputerSleep,
+  scheduleHoldRenewal,
   screenLeaseIdForRun,
   toComputerRef,
 } from "@rakazo/adapters";
@@ -669,11 +670,13 @@ export async function setComputerWake(
     awakeUntil: awakeUntil?.toISOString() ?? null,
   });
   scheduleComputerSleep(deps.jobs, computer.id, awakeUntil ?? undefined);
-  if (awakeUntil)
+  if (awakeUntil) {
+    scheduleHoldRenewal(deps.jobs, computer.id, awakeUntil);
     await bestEffort(
       "extend requested computer wake",
       deps.sandbox.keepAlive?.(toComputerRef(computer)),
     );
+  }
   await deps.events.publishSpaceChange?.(actor.spaceId, "computerUpdates");
   return computerStatus(deps, actor, input.botId);
 }

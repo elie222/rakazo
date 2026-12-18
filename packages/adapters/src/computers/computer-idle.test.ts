@@ -36,6 +36,7 @@ import {
   DEFAULT_SANDBOX_IDLE_MS,
   sandboxIdleMs,
   scheduleComputerSleep,
+  scheduleHoldRenewal,
   sleepComputerIfIdle,
   TAKEOVER_IDLE_GRACE_MS,
   touchRunningComputer,
@@ -924,7 +925,7 @@ describe("sandbox idle", () => {
         kind: { notIn: ["desktop"] },
         OR: [{ state: "running" }, { state: "suspending", updatedAt: { lte: abandonedBefore } }],
       },
-      select: { id: true },
+      select: { id: true, awakeUntil: true },
     });
     for (const id of ["running", "abandoned"]) {
       expect(enqueue).toHaveBeenCalledWith({
@@ -940,8 +941,19 @@ describe("sandbox idle", () => {
 
     vi.stubEnv("SANDBOX_IDLE_MS", "0");
     vi.spyOn(Date, "now").mockReturnValue(now + 60 * 60 * 1000);
+    findMany.mockResolvedValueOnce([{ id: "held", awakeUntil: new Date(now + 5 * 3600_000) }]);
     await sweep();
-    expect(findMany).toHaveBeenCalledOnce();
+    expect(findMany.mock.calls[1]![0].where).toMatchObject({
+      state: "running",
+      awakeUntil: { gt: new Date(Date.now()) },
+    });
+    expect(enqueue).toHaveBeenCalledTimes(3);
+    expect(enqueue).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        payload: { computerId: "held", renewHold: true },
+        keepExisting: true,
+      }),
+    );
   });
 
   it("keeps the disk when the provider has paused before the first save", async () => {
@@ -1743,6 +1755,34 @@ describe("maximum active lifetime", () => {
       await sleepComputerIfIdle(harness.deps, harness.computer.id);
       expect(harness.sandbox.stop).toHaveBeenCalledOnce();
     });
+
+    it.each(["0", "14400000"])(
+      "renews a four-hour hold independently of idle sleep (%s)",
+      async (idle) => {
+        vi.stubEnv("SANDBOX_IDLE_MS", idle);
+        const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+        const until = new Date(now + 4 * 3600_000);
+        Object.assign(harness.computer, { awakeUntil: until });
+        scheduleHoldRenewal(harness.deps.jobs, harness.computer.id, until);
+        const first = harness.jobs.enqueue.mock.calls[0]![0];
+        expect(first.availableAt.getTime()).toBeLessThan(now + 2 * 3600_000);
+        expect(first.payload.renewHold).toBe(true);
+        vi.setSystemTime(first.availableAt);
+        await sleepComputerIfIdle(harness.deps, harness.computer.id, first.payload.renewHold);
+        expect(harness.sandbox.keepAlive).toHaveBeenCalledOnce();
+        expect(harness.jobs.enqueue.mock.calls[1]![0].availableAt.getTime()).toBeGreaterThan(
+          Date.now(),
+        );
+        Object.assign(harness.computer, { awakeUntil: null });
+        await sleepComputerIfIdle(harness.deps, harness.computer.id, true);
+        Object.assign(harness.computer, { awakeUntil: until });
+        vi.setSystemTime(until);
+        await sleepComputerIfIdle(harness.deps, harness.computer.id, true);
+        expect(harness.sandbox.keepAlive).toHaveBeenCalledOnce();
+        expect(harness.jobs.enqueue).toHaveBeenCalledTimes(2);
+        expect(harness.sandbox.stop).not.toHaveBeenCalled();
+      },
+    );
 
     it("renews an explicit hold across the cap and expires it", async () => {
       const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
