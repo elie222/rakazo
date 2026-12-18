@@ -200,8 +200,16 @@ export const integrationsRpc = {
     servers: {
       list: oc.output(z.array(McpServerSchema)),
       create: oc.input(McpServerConfigInput).output(McpServerSchema),
-      /** `create` for only the chosen agents, so a server too old to know them rejects it
-       * instead of adding a server every agent can use. */
+      /** Separate procedures keep older servers from ignoring access restrictions. */
+      createInSpaces: oc
+        .input(
+          z.object({
+            config: McpServerConfigInput,
+            access: McpServerAccessInput,
+            spaceIds: z.array(Id).min(1),
+          }),
+        )
+        .output(McpServerSchema),
       createForBots: oc
         .input(
           z.object({ config: McpServerConfigInput, botIds: McpServerAccessInput.shape.botIds }),

@@ -35,6 +35,7 @@ const definitionBytes = (tools: typeof ownerChat) =>
 describe("built-in tool bridge", () => {
   it("lists a pinned tool set within a byte budget on an owner chat run", () => {
     const { listed, deferred } = partitionTools(ownerChat);
+    expect(deferred.some((tool) => tool.name === "add_mcp_server")).toBe(false);
     expect(listed.map((tool) => tool.name).sort()).toEqual([
       "ask_user",
       "attach_file",
