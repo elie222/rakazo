@@ -50,9 +50,12 @@ export async function resolveVoiceCallPlan(
   if (deviceVoiceEnabled) {
     return status.transcribe ? { kind: "device", transcribe: true } : { kind: "dictation" };
   }
-  if (autoLanguage && !status.transcribe) return { kind: "dictation" };
+  const liveOnlyCall = Boolean(status.realtime && status.realtimeOnly);
+  if (autoLanguage && !status.transcribe && !liveOnlyCall) return { kind: "dictation" };
   if (!status.ready) return { kind: "settings" };
-  if (!status.transcribe && !(await deps.dictationAvailable())) return { kind: "dictation" };
+  if (!status.transcribe && !liveOnlyCall && !(await deps.dictationAvailable())) {
+    return { kind: "dictation" };
+  }
 
   return {
     kind: "provider",
