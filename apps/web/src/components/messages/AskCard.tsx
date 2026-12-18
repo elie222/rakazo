@@ -418,7 +418,7 @@ function PromptAskCard({
           className={cn(
             "min-w-0 flex-1 text-body-lg leading-[1.5] text-foreground",
             routineUpdate && "font-semibold",
-            optionQuestion && optionsClosed && "text-foreground/55",
+            optionQuestion && !answered && !canAnswer && "text-foreground/55",
           )}
         >
           {block.instructionUpdate ? (
