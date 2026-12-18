@@ -328,7 +328,10 @@ async function ownKeySnapshot(
     trialEndsAt: trial ? expiresAt : null,
     currentPeriodStartsAt,
     currentPeriodEndsAt: expiresAt,
-    cancelAtPeriodEnd: access && item.autoRenewingPlan?.autoRenewEnabled === false,
+    cancelAtPeriodEnd:
+      access &&
+      (subscription.subscriptionState === "SUBSCRIPTION_STATE_CANCELED" ||
+        item.autoRenewingPlan?.autoRenewEnabled === false),
     endedAt: status === "canceled" ? expiresAt : null,
     ...(paid && currentPeriodStartsAt ? { paidAt: currentPeriodStartsAt } : {}),
     byokPlan: true,
