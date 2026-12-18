@@ -41,6 +41,8 @@ export interface WebFetchResult {
   title: string;
   text: string;
   truncated: boolean;
+  /** The page’s own preview image, when available. */
+  previewImageUrl?: string;
   /** The URL served a picture rather than a page: its raw bytes, with `text` left empty. */
   image?: Uint8Array;
 }
