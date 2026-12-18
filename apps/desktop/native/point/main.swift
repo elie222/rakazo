@@ -552,6 +552,9 @@ while let line = readLine(strippingNewline: true) {
     let op = request["op"] as? String
   else { continue }
   let number = { (key: String) in (request[key] as? NSNumber)?.doubleValue ?? .nan }
+  // readLine blocks the main run loop. Drain pending workspace changes before
+  // querying it, or a relaunched app can still have its previous process ID.
+  CFRunLoopRunInMode(.defaultMode, 0, false)
   switch op {
   case "switchApp", "openMaps":
     let selected = op == "openMaps" ? openMaps(request) : (request["name"] as? String).flatMap(switchApp)

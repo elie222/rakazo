@@ -13,11 +13,16 @@ it.each([
   "local command",
   "local follow-up",
   "local overload",
+  "local decision",
+  "local decision replaced",
+  "local decision wrong code",
+  "local decision cancel",
+  "local decision misheard",
 ])("handles Live microphone input on %s", async (end) => {
   vi.stubGlobal("window", { location: new URL("https://example.test") });
   const grant = deferred<MediaStream>();
   const getUserMedia = vi.fn(() => grant.promise);
-  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+  vi.stubGlobal("navigator", { language: "en-US", mediaDevices: { getUserMedia } });
   const recognition = deferred<string | null>();
   const transcribe = vi
     .fn()
@@ -63,7 +68,9 @@ it.each([
   const onEnd = vi.fn();
   const onUpdate = vi.fn();
   const onTextAccepted = vi.fn();
+  const onApproval = vi.fn();
   const client = startLiveVoiceSession({
+    onApproval,
     callId: "call",
     transcribe: end.startsWith("local") ? transcribe : undefined,
     screen: { app: "Notes", deviceId: "desktop", liveGrant: "grant" },
@@ -104,6 +111,30 @@ it.each([
           inputBuffer: { getChannelData: () => new Float32Array(512).fill(i < 10 ? 0.1 : 0) },
         });
       }
+    }
+    if (end.startsWith("local decision")) {
+      receive({ type: "approval", action: { id: "first", control: "Open" } });
+      const code = onApproval.mock.calls[0]![0].spokenCode;
+      expect(code).toBeGreaterThanOrEqual(10);
+      speak();
+      if (end.endsWith("replaced"))
+        receive({ type: "approval", action: { id: "second", control: "Save" } });
+      const cancel = end.endsWith("cancel");
+      recognition.resolve(
+        end.endsWith("misheard")
+          ? "A low 42."
+          : cancel
+            ? "Cancel action."
+            : `Allow ${end.endsWith("wrong code") ? code + 1 : code}.`,
+      );
+      await flush();
+      expect(send.mock.calls.map(([data]) => JSON.parse(data))).toEqual(
+        cancel || end === "local decision"
+          ? [{ type: "decision", id: "first", allow: !cancel }]
+          : [],
+      );
+      client.close();
+      return;
     }
     speak();
     if (end === "local follow-up" || end === "local mute") speak();

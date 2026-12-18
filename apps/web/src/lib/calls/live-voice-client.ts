@@ -23,6 +23,8 @@ const CUE_NOTE_S = 0.12;
 const AWAY_NOTES_HZ = [425, 320];
 const BACK_NOTES_HZ = [320, 425];
 
+export type LiveApproval = ScreenApproval & { spokenCode?: number };
+
 export interface LiveVoiceClient {
   decide?(id: string, allow: boolean): void;
   setMuted(muted: boolean): void;
@@ -34,7 +36,7 @@ interface LiveVoiceSessionHost {
   screen?: LiveScreenTarget;
   transcribe?: (pcm: Uint8Array) => Promise<string | null>;
   onTextAccepted?: (text: string) => void;
-  onApproval?: (action?: ScreenApproval) => void;
+  onApproval?: (action?: LiveApproval) => void;
   onApp?: (name: string) => void;
   onHighlight?: (label: string, window?: string) => void;
   botId?: string;
@@ -120,7 +122,7 @@ interface LiveVoiceClientOptions {
   screen?: LiveScreenTarget;
   transcribe?: (pcm: Uint8Array) => Promise<string | null>;
   onTextAccepted?: (text: string) => void;
-  onApproval?: (action?: ScreenApproval) => void;
+  onApproval?: (action?: LiveApproval) => void;
   onApp?: (name: string) => void;
   onHighlight?: (label: string, window?: string) => void;
   botId?: string;
@@ -230,7 +232,14 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   const utterance = transcribe ? liveUtterance() : undefined;
   let generation = 0;
   let recognizing = false;
-  const waiting: Uint8Array[] = [];
+  let approval: LiveApproval | undefined;
+  const waiting: { pcm: Uint8Array; prompt?: LiveApproval }[] = [];
+
+  function decide(id: string, allow: boolean) {
+    if (!ready || !options.screen || approval?.id !== id) return;
+    approval = undefined;
+    link.send({ type: "decision", id, allow });
+  }
   function discardSpeech() {
     generation++;
     if (recognizing && !closed) options.onPhase("listening");
@@ -320,12 +329,12 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     node.start(startAt);
   };
 
-  async function recognize(pcm: Uint8Array) {
+  async function recognize(pcm: Uint8Array, prompt?: LiveApproval) {
     if (!transcribe) return;
     // The Mac accepts one utterance at a time. Preserve short follow-ups, but
     // never let a stalled recognizer build up a backlog of delayed actions.
     if (recognizing) {
-      if (waiting.length < 2) waiting.push(pcm);
+      if (waiting.length < 2) waiting.push({ pcm, prompt });
       else {
         stopCapture();
         options.onMicError(
@@ -336,7 +345,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     }
     recognizing = true;
     const turn = ++generation;
-    link.send({ type: "recognizing", turn });
+    if (!prompt) link.send({ type: "recognizing", turn });
     options.onPhase("thinking");
     try {
       const text = (await bestEffort("live-voice.transcribe", transcribe(pcm))) ?? null;
@@ -354,6 +363,19 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         teardown({});
         return;
       }
+      // Only the current on-screen request can consume a local spoken decision.
+      // Never send approval phrases to the model or apply one to a later request.
+      const answer = text
+        .trim()
+        .toLowerCase()
+        .replace(/[.!?]+$/, "");
+      if (prompt?.spokenCode || answer === "cancel action" || /^allow \d+$/.test(answer)) {
+        if (prompt?.spokenCode && prompt === approval && !playingSources.size) {
+          if (answer === "cancel action") decide(prompt.id, false);
+          if (answer === `allow ${prompt.spokenCode}`) decide(prompt.id, true);
+        }
+        return;
+      }
       flushPlayback();
       options.onHighlight?.("");
       options.onCaption?.("user", text);
@@ -361,7 +383,8 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     } finally {
       recognizing = false;
       const next = waiting.shift();
-      if (next && !closed && !userMuted && !options.isMuted()) void recognize(next);
+      if (next && !closed && !userMuted && !options.isMuted())
+        void recognize(next.pcm, next.prompt);
     }
   }
 
@@ -420,7 +443,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         );
         if (utterance) {
           const command = utterance.push(input, pcm);
-          if (command) void recognize(command);
+          if (command) void recognize(command, approval);
           return;
         }
         timing?.mark("firstFrameMs");
@@ -487,7 +510,15 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         options.onTextAccepted?.(msg.text);
         return;
       case "approval":
-        options.onApproval?.(msg.action);
+        // A fresh number prevents a generic "yes" or an earlier recording from
+        // authorizing an unrelated click. Keep it out of shared screen context.
+        utterance?.reset();
+        approval = msg.action;
+        if (approval && transcribe && navigator.language?.startsWith("en")) {
+          const spokenCode = 10 + (crypto.getRandomValues(new Uint16Array(1))[0]! % 90);
+          approval = { ...approval, spokenCode };
+        }
+        options.onApproval?.(approval);
         return;
       case "ready":
         timing?.mark("readyMs");
@@ -555,9 +586,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   };
 
   return {
-    decide(id, allow) {
-      if (ready && options.screen) link.send({ type: "decision", id, allow });
-    },
+    decide,
     sendText(text) {
       if (ready && options.screen) {
         discardSpeech();
