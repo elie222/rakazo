@@ -780,6 +780,7 @@ export function createPointController(host: PointHost) {
         pid,
         signal: AbortSignal.any([controller.signal, currentWindow.signal]),
         application: backend?.application,
+        fill: backend?.fill,
       };
       if (liveLaunch) {
         target.session = async (signal, switchTo) => {

@@ -111,6 +111,7 @@ function fixture(
     treeComplete: true as boolean | undefined,
     canWatch: shareImages,
     canPressKey: false,
+    canFill: false,
     image: { data: "pixels" },
   };
   const devices: UserDeviceGateway = {
@@ -196,6 +197,60 @@ it("acts on an exact final request once even if a model call arrives later", asy
   expect(direct).toHaveBeenCalledOnce();
   expect(requests.filter((r) => r.method === "screenAct")).toHaveLength(1);
 });
+
+it("dictates only the literal final value once, even if the model proposes a replacement", async () => {
+  const { session, view, context, requests, dispatch, finish, approval } = fixture(
+    false,
+    undefined,
+    undefined,
+    vi.fn(),
+    vi.fn(),
+  );
+  view.canFill = true;
+  view.tree =
+    '- [5] AXTextField = "Enter your recommendation" (Recommendation) [actions=[confirm]]';
+  session.begin();
+  await context.promise;
+  session.preview("Type Birch in the recommendation field");
+  expect(requests.some((r) => r.method === "screenAct")).toBe(false);
+  const proposal = session.tool({ kind: "set", element: 5, value: "Cedar", revision: 1 });
+  expect(approval.mock.calls[0]?.[0]?.value).toBe("Cedar");
+  session.transcript("Type Birch B-506 in the recommendation field.");
+  await dispatch.promise;
+  finish.resolve();
+  await proposal;
+  expect(requests.filter((r) => r.method === "screenAct")).toMatchObject([
+    {
+      snapshot: "private-token",
+      actions: [{ kind: "fill", label: "Recommendation", value: "Birch B-506" }],
+    },
+  ]);
+});
+
+it.each(["duplicate", "partial", "unsupported", "value", "ambiguous", "credential"])(
+  "does not directly dictate into a field on %s input",
+  async (reason) => {
+    const direct = vi.fn();
+    const { session, view, context } = fixture(false, undefined, undefined, vi.fn(), direct);
+    view.canFill = reason !== "unsupported";
+    view.treeComplete = reason !== "partial";
+    view.tree =
+      reason === "value"
+        ? '- [1] AXTextField = "Supplier" (Other)'
+        : "- [1] AXTextField (Supplier)";
+    if (reason === "duplicate") view.tree += "\n- [2] AXTextField (supplier)";
+    session.begin();
+    await context.promise;
+    const value =
+      reason === "ambiguous"
+        ? "Birch in the city"
+        : reason === "credential"
+          ? `Bearer ${"Example123".repeat(3)}`
+          : "Birch";
+    session.transcript(`Type ${value} in the supplier field`);
+    expect(direct).not.toHaveBeenCalled();
+  },
+);
 
 it("waits for the caller to choose an app before reading any windows", async () => {
   const onApp = vi.fn();

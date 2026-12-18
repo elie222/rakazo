@@ -182,6 +182,7 @@ export type LiveWindowTarget = {
     switchTo?: ScreenDestination,
   ) => Promise<{ app: string; name: string } | undefined>;
   application?: HostScreenScope["application"];
+  fill?: HostScreenScope["fill"];
 };
 
 /** Screen control for this Mac or Windows PC, or undefined on other platforms. */
@@ -238,6 +239,7 @@ export function createDesktopHostScreen(options: {
         ...scope,
         pid: target.pid,
         application: target.application,
+        fill: target.session ? target.fill : undefined,
         signal: AbortSignal.any([scope.signal, target.signal]),
       },
     };
@@ -264,7 +266,8 @@ export function createDesktopHostScreen(options: {
     observe: async (scope, app, observeOptions) => {
       unlocked();
       const target = selected(scope, app);
-      return screen.observe(target.scope, target.app, observeOptions);
+      const view = await screen.observe(target.scope, target.app, observeOptions);
+      return target.scope.fill ? { ...view, canFill: true } : view;
     },
     act: async (scope, app, actions) => {
       unlocked();

@@ -51,6 +51,21 @@ const runningTextEdit = {
 };
 
 describe("Cua host screen", () => {
+  it("checks the granted snapshot before filling and never falls back to replacing text", async () => {
+    const { screen, calls } = driver(runningTextEdit);
+    const fill = vi.fn(async () => false);
+    const live = { ...scope, pid: 41, live: true, liveGrant: "grant", fill };
+    const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+    const action = { kind: "fill" as const, label: "Supplier", value: "Birch" };
+    await screen.act({ ...live, snapshot: "stale" }, textEdit.bundle_id, [action]);
+    expect(fill).not.toHaveBeenCalled();
+    const result = await screen.act({ ...live, snapshot }, textEdit.bundle_id, [action]);
+    expect(fill).toHaveBeenCalledWith(41, 8, "Supplier", "Birch", expect.any(AbortSignal));
+    expect(result.completed).toBe(0);
+    expect(calls.some(([name]) => name === "set_value" || name === "type_text")).toBe(false);
+    await screen.close();
+  });
+
   it("keeps Notes actions out of the Raycast launcher when the floating editor disappears", async () => {
     const app = "com.raycast.macos";
     const live = {

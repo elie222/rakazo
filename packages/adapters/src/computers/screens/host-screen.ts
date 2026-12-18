@@ -65,7 +65,22 @@ const hostScreenAction = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("wait"), ms: z.number().int().min(0).max(5_000) }),
 ]);
-export type HostScreenAction = z.infer<typeof hostScreenAction>;
+// Live dictation is a separate wire action. Older desktops must reject it
+// rather than silently treating a conditional fill as an unconditional set.
+export const liveFill = z.strictObject({
+  kind: z.literal("fill"),
+  label: z.string().trim().min(1).max(160),
+  value: z
+    .string()
+    .min(1)
+    .max(500)
+    .regex(/^[^\p{Cc}\p{Cf}]+$/u),
+});
+export const hostWireActions = z
+  .array(z.union([hostScreenAction, liveFill]))
+  .min(1)
+  .max(HOST_SCREEN_MAX_ACTIONS);
+export type HostScreenAction = z.infer<typeof hostWireActions>[number];
 
 // Keep the wire format readable so desktops can reply to older servers with an error.
 export function screenTargetError(actions: readonly HostScreenAction[]): string | undefined {
@@ -128,6 +143,7 @@ export interface HostScreenObservation {
   bundleId?: string;
   canWatch?: boolean;
   canPressKey?: boolean;
+  canFill?: boolean;
   guideWindow?: string;
   app: string;
   title?: string;
@@ -154,6 +170,13 @@ export type HostScreenScope = {
   live?: boolean;
   liveGrant?: string;
   pid?: number;
+  fill?: (
+    pid: number,
+    window: number,
+    label: string,
+    value: string,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   /** Re-read the granted process identity locally, including after an action. */
   application?: (
     pid: number,
