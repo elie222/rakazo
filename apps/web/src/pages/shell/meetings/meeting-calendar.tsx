@@ -34,6 +34,7 @@ import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery"
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorDetails } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { MeetingSetup } from "./meeting-setup";
 
 type Selection = { eventId: string; action: MeetingCalendarAction };
 type Account = { serverUrl: string; username: string; password: string };
@@ -103,7 +104,8 @@ export function MeetingCalendar({
     },
   });
   const statusRetry = showCalendarStatusRetry(availability);
-  if (!available && !statusRetry) return null;
+  if (!available && !statusRetry)
+    return availability.data && !availability.error ? <MeetingSetup reason="calendar" /> : null;
 
   const formatter = new Intl.DateTimeFormat(i18n.locale, {
     dateStyle: "medium",
@@ -120,7 +122,7 @@ export function MeetingCalendar({
           onClick={() => setOpen(!open)}
         >
           <CalendarDays className="size-4" />
-          <Trans>Auto-join</Trans>
+          <Trans>Auto-join calendar meetings</Trans>
           <ChevronDown className={open ? "size-4 rotate-180" : "size-4"} />
         </Button>
       </SectionHeading>

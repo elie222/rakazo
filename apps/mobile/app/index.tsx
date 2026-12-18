@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { enabledWorkspaceApps } from "@rakazo/contracts";
 import { accountDisplay, chatSnoozed } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Href } from "expo-router";
 import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -16,7 +17,6 @@ import {
   Pressable,
   RefreshControl,
   Text,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -36,11 +36,13 @@ import { CompactRowsContext, SelectedChatContext } from "../components/inbox/inb
 import { createInboxStyles, inboxListPadding } from "../components/inbox/inbox-styles";
 import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-toolbar";
 import { NativeInboxList } from "../components/inbox/native-inbox-list";
-import { useOnboardingChecklist } from "../components/inbox/onboarding-checklist";
+import {
+  OnboardingChecklist,
+  useOnboardingChecklist,
+} from "../components/inbox/onboarding-checklist";
 import { InboxOrganizationFilter } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
-import { InboxPromoCard } from "../components/inbox/product-changelog-card";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
 import { currentApiBase } from "../lib/api/api";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
@@ -186,6 +188,7 @@ function Home({
   });
   const {
     bots,
+    unreadOverrides,
     setBots,
     groups,
     setGroups,
@@ -290,7 +293,6 @@ function Home({
 
   const hasPinnedPages = usePinnedPages(hasSession && !onShareSelect).length > 0;
   const {
-    unreadOverrides,
     archiving,
     updateChat,
     botAction,
@@ -397,10 +399,11 @@ function Home({
     () => buildInboxListData(inbox, collapsed, me?.spaceId, snoozeNow, Boolean(onShareSelect)),
     [inbox, collapsed, me?.spaceId, locale, onShareSelect, snoozeNow],
   );
-  // The first chats the inbox lists open from a saved copy on their first tap.
+  // Inbox changes refresh saved messages even for chats that have never been opened.
   useEffect(() => {
-    if (inboxLoaded.current && !onShareSelect) void preloadChats(inboxChats(listData));
-  }, [listData, onShareSelect]);
+    if (paneVisible && inboxLoaded.current && !onShareSelect)
+      void bestEffort("refresh inbox chats", preloadChats(inboxChats(listData)));
+  }, [listData, onShareSelect, paneVisible, badgeLoad]);
   // Snoozed chats stay off the icon until they wake.
   const badgeCount = me
     ? unreadChatCount(
@@ -429,12 +432,12 @@ function Home({
   const insets = useSafeAreaInsets();
   const contentBottomInset = useContentBottomInset();
   // An unfolded or tablet window keeps the inbox in a centred column.
-  const windowWidth = useWindowDimensions().width;
-  const { inboxWidth } = useSplitView();
-  const compactRows = embedded && inboxWidth < COMPACT_LIST_WIDTH;
+  const { inboxWidth, windowWidth } = useSplitView();
   const inboxInsets = { left: insets.left, right: embedded ? 0 : insets.right };
   const inboxLayoutWidth = embedded ? inboxWidth : windowWidth;
   const columnInsets = readableGutters(inboxLayoutWidth, inboxInsets);
+  const compactRows =
+    embedded && inboxLayoutWidth - columnInsets.left - columnInsets.right < COMPACT_LIST_WIDTH;
   // Liquid Glass uses the native bar: glass bar items and a native menu.
   // The list beside a chat and the share picker have no navigation bar of their own.
   const nativeHeader = iosAtLeast(26) && !embedded && !onShareSelect;
@@ -776,16 +779,12 @@ function Home({
   const activityView = !onShareSelect && activityMode && Boolean(userId);
   const showActivity = activityView && !showLoadFailure;
   const showPins = !onShareSelect && !activityView && !showLoadFailure && hasPinnedPages;
-  const showPromo = !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot;
+  const showOnboarding =
+    !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot && checklist.visible;
   const rows = activityView || showLoadFailure ? [] : listData;
   const showFilter = !onShareSelect && !activityView && inbox.options.length > 1;
   const hasListHeader = Boolean(
-    showFilter ||
-      inlineError ||
-      spaceRecoveryId ||
-      showActivity ||
-      showPins ||
-      (showPromo && (checklist.visible || me)),
+    showFilter || inlineError || spaceRecoveryId || showActivity || showPins || showOnboarding,
   );
   const openFirstBotRoutines = () => {
     const first = visible[0];
@@ -809,15 +808,15 @@ function Home({
         </Pressable>
       ) : null}
       {showPins ? <PinnedPagesSection enabled /> : null}
-      <InboxPromoCard
-        enabled={showPromo}
-        checklist={checklist}
-        me={me}
-        onWriteMessage={() => (visible[0] ? openBot(visible[0]) : newBot())}
-        onNavigate={(href) => router.push(href)}
-        onCreateBot={() => newBot()}
-        onOpenRoutines={openFirstBotRoutines}
-      />
+      {showOnboarding ? (
+        <OnboardingChecklist
+          checklist={checklist}
+          onWriteMessage={() => (visible[0] ? openBot(visible[0]) : newBot())}
+          onOpenIntegrations={() => router.push("/integrations")}
+          onOpenRoutines={openFirstBotRoutines}
+          onCreateBot={() => newBot()}
+        />
+      ) : null}
       {showActivity ? (
         <ActivitySection
           activity={activity}
@@ -899,7 +898,7 @@ function Home({
                         (!onShareSelect && (item.type === "bot" || item.type === "group"))
                       }
                       header={hasListHeader ? listHeader : null}
-                      headerKey={showPromo && checklist.visible ? checklist.layoutKey : undefined}
+                      headerKey={showOnboarding ? checklist.layoutKey : undefined}
                       empty={listEmpty}
                       footer={listFooter}
                       sideInsets={inboxInsets}

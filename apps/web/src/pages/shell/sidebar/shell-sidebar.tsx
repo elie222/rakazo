@@ -56,7 +56,10 @@ import type { SettingsSection } from "../shell-overlay-url";
 import { SidebarFooter } from "./sidebar-footer";
 import { SidebarHeader } from "./sidebar-header";
 import { SidebarPins } from "./sidebar-pins";
+import { useDragEdgeScroll } from "./use-drag-edge-scroll-lazy";
 import type { SidebarSearch } from "./use-sidebar-search";
+
+const PointAskOffer = lazyComponent(() => import("./PointAskOffer").then((m) => m.PointAskOffer));
 
 const OnboardingChecklist = lazyComponent(() =>
   import("../../../components/account/OnboardingChecklist").then((m) => m.OnboardingChecklist),
@@ -174,6 +177,7 @@ export function ShellSidebar({
   const wideRail = isWideAppRail();
   const [onboardingVisible, setOnboardingVisible] = useState(true);
   const workspaceApps = useWorkspaceApps();
+  const dragEdgeScroll = useDragEdgeScroll();
   const {
     query,
     setQuery,
@@ -318,9 +322,14 @@ export function ShellSidebar({
               ) : null}
             </InputGroup>
           )}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: drag handlers only observe roster/pin HTML5 drags so the list can edge-scroll; rows keep the keyboard Move to path. */}
           <div
             ref={scrollRef}
             onScroll={resetFadeWhenUnscrollable}
+            onDragStart={dragEdgeScroll.onDragStart}
+            onDragOver={dragEdgeScroll.onDragOver}
+            onDragLeave={dragEdgeScroll.onDragLeave}
+            onDrop={dragEdgeScroll.onDrop}
             className="rk-scroll scroll-fade-y scroll-fade-12 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5"
           >
             {showSpaceSearch && !mini ? (
@@ -353,8 +362,12 @@ export function ShellSidebar({
                   filtersId={activityFiltersId}
                   onOpenRun={(run) => {
                     setMobileOpen(false);
-                    if (run.groupId) navigate(`/app/g/${run.groupId}`);
-                    else navigate(`/app/${run.botId}`);
+                    const path = run.groupId ? `/app/g/${run.groupId}` : `/app/${run.botId}`;
+                    navigate(
+                      run.waitingMessageId
+                        ? `${path}?m=${encodeURIComponent(run.waitingMessageId)}`
+                        : path,
+                    );
                   }}
                 />
               </Suspense>
@@ -390,6 +403,7 @@ export function ShellSidebar({
             <ErrorBoundary fallback={<SectionLoadFailed />}>
               <Suspense>
                 <OnboardingChecklist
+                  shown={!mini && (!isMobile || mobileOpen)}
                   onVisibleChange={setOnboardingVisible}
                   onWriteMessage={() => setMobileOpen(false)}
                   onOpenIntegrations={() => {
@@ -411,6 +425,12 @@ export function ShellSidebar({
               </Suspense>
             </ErrorBoundary>
             <PasskeyOffer />
+            {desktopBridge()?.pointAskSettings?.setup && (
+              <Suspense fallback={null}>
+                {/* Pause the sidebar promotion while keeping shortcut setup resumable. */}
+                <PointAskOffer visible={false} />
+              </Suspense>
+            )}
             {changelog && !mini && !onboardingVisible ? (
               <Suspense fallback={null}>
                 <ProductChangelogCard

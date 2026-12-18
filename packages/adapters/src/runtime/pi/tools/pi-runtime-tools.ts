@@ -10,7 +10,7 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
-import { batchActions, humanizeToolName, redactSecrets } from "@rakazo/core";
+import { redactSecrets } from "@rakazo/core";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
 import {
   isInternalAgentToolResult,
@@ -35,7 +35,6 @@ import {
 import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js";
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
-import { SCHEDULE_TOOL_NAMES } from "../../../tools/schedule-tools.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
 import { ToolResultRecovery } from "../../context/tool-result-recovery.js";
@@ -44,14 +43,13 @@ import {
   readToolResult,
 } from "../../context/tool-result-recovery.tool-definition.js";
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
-import { sanitizeSensitiveText } from "../pi-runtime-errors.js";
-import { clipToolResultText } from "../pi-runtime-limits.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
 import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
 import { normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
+import { runsInOrder } from "./pi-runtime-tool-order.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
 import { useToolAgentTool } from "./pi-runtime-use-tool.js";
@@ -89,11 +87,20 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
   return Number(raw);
 }
 
+function supportsResultRecovery(tool: ConnectorTool) {
+  return (
+    !!tool.route ||
+    tool.name === "read_note" ||
+    tool.name === "read_mac_mail" ||
+    tool.name === "read_mac_messages"
+  );
+}
+
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
   const { listed, deferred } = partitionTools(toolDefs);
-  if (listed.some((tool) => tool.route))
+  if (toolDefs.some(supportsResultRecovery))
     host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
-  const named = namedAgentTools(listed);
+  const named = namedAgentTools(listed, deferred);
   const listedByExposedName = named.map(({ tool, name }) => ({ ...tool, name }));
   const tools = named.map(({ tool, name }) =>
     toAgentTool(tool, host, name, { deferred, listed: listedByExposedName }),
@@ -150,26 +157,20 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
   });
 }
 
-/** Tools that can change the page a sibling page action would type into. */
-const PAGE_CHANGING_TOOL_NAMES = new Set([
-  "computer_act",
-  "open_path",
-  "launch_app",
-  "browser_navigate",
-  "browser_act",
-]);
-
 /** Each tool's definition under the name the model calls it, as toAgentTools exposes it. */
 export function agentToolDefinitions(toolDefs: readonly ConnectorTool[]) {
   const { listed, deferred } = partitionTools(toolDefs);
   return new Map([
     ...deferred.map((tool) => [tool.name, tool] as const),
-    ...namedAgentTools(listed).map(({ tool, name }) => [name, tool] as const),
+    ...namedAgentTools(listed, deferred).map(({ tool, name }) => [name, tool] as const),
   ]);
 }
 
 /** Shared canonical mapping for checkpoint validation and runtime exposure. */
-export function namedAgentTools(toolDefs: readonly ConnectorTool[]) {
+export function namedAgentTools(
+  toolDefs: readonly ConnectorTool[],
+  deferred: readonly ConnectorTool[] = [],
+) {
   // Registration order is incidental. Canonicalize before allocating collision suffixes
   // so both provider-visible names and JSON schema serialization stay stable.
   const canonicalJson = (value: unknown): unknown => {
@@ -204,113 +205,11 @@ export function namedAgentTools(toolDefs: readonly ConnectorTool[]) {
     )
     .map(({ tool }) => tool);
   // The notice must name the local reader even if a connector claims that name.
-  if (toolDefs.some((tool) => tool.route)) ordered.unshift(readToolResult);
+  if (toolDefs.some(supportsResultRecovery) || deferred.some(supportsResultRecovery))
+    ordered.unshift(readToolResult);
   if (codeModeRuntime() && ordered.length) ordered.unshift(codeModeTool);
   const names = normalizeAgentToolNames(ordered);
   return ordered.map((tool, index) => ({ tool, name: names[index]! }));
-}
-
-const ACTIVITY_DETAIL_LIMIT = 90;
-
-const MAX_STEP_ACTIONS = 3;
-const STEP_ACTION_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-
-/**
- * What a call's steps show: the actions a batch runs, else the tool's label. Empty when neither
- * applies, so callers fall back to the tool name.
- */
-export function connectorStepNames(tool: ConnectorTool | undefined, args: unknown): string[] {
-  const actions = batchStepActions(tool, args);
-  if (actions.length > 0) return actions;
-  return tool?.label ? [tool.label] : [];
-}
-
-/** The model writes these names, so show only a few that look like tool names. */
-function batchStepActions(tool: ConnectorTool | undefined, args: unknown): string[] {
-  if (!tool?.batch) return [];
-  const { actions, complete } = batchActions(tool.batch, args);
-  if (!complete || actions.length > MAX_STEP_ACTIONS) return [];
-  if (!actions.every((action) => STEP_ACTION_NAME.test(action))) return [];
-  return actions.map(humanizeToolName);
-}
-
-/** One human-readable line describing a tool call, shown live in the thread. */
-export function describeToolActivity(
-  toolName: string,
-  args: unknown,
-  findTool?: (name: string) => ConnectorTool | undefined,
-): string {
-  const record = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
-  if (toolName === USE_TOOL)
-    return describeToolActivity(String(record.name), record.arguments, findTool);
-  const tool = findTool?.(toolName);
-  const actions = batchStepActions(tool, args);
-  if (actions.length > 0) return `Using ${actions.join(", ")}`;
-  if (tool?.label) return tool.label;
-  if (toolName === FIND_TOOL) return "Finding a tool";
-  const detail = (value: unknown): string => {
-    const text = sanitizeSensitiveText(String(value ?? ""))
-      .replaceAll(/\s+/g, " ")
-      .trim();
-    return clipToolResultText(text, ACTIVITY_DETAIL_LIMIT);
-  };
-  if (toolName === "shell") return `Running: ${detail(record.command)}`;
-  if (toolName === "user_computer_shell")
-    return `Running on your computer: ${detail(record.command)}`;
-  if (toolName === "user_computer_observe") return `Looking at ${detail(record.app)}`;
-  if (toolName === "user_computer_act") return `Using ${detail(record.app)}`;
-  if (toolName === "read_file") return `Reading ${detail(record.path)}`;
-  if (toolName === "write_file") return `Writing ${detail(record.path)}`;
-  if (toolName === "list_files") return `Listing ${detail(record.path ?? ".")}`;
-  if (toolName === "attach_file")
-    return record.screenshot === true
-      ? "Attaching a screenshot"
-      : `Attaching ${detail(record.path)}`;
-  if (toolName === "open_path") return `Opening ${detail(record.path)}`;
-  if (toolName === "render_plot") return "Rendering a chart";
-  if (toolName === "show_products") return "Showing products";
-  if (toolName === "save_page") {
-    if (record.help === true) return "Reading the page kit reference";
-    return record.list === true ? "Checking your pages" : "Writing the page code";
-  }
-  if (toolName === "add_mcp_server") return `Connecting MCP server: ${detail(record.name)}`;
-  if (toolName === "remove_mcp_server") return `Removing MCP server: ${detail(record.name)}`;
-  if (toolName === "computer_observe") return "Looking at the screen";
-  if (toolName === "browser_navigate")
-    return `Opening page: ${detail(redactActivityUrl(record.url))}`;
-  if (toolName === "browser_snapshot") return "Reading the page";
-  if (toolName === "browser_act") return "Using the page";
-  if (toolName === "computer_act") return "Operating the computer";
-  if (toolName === "run_subagent") return `Delegating to helper: ${detail(record.name)}`;
-  if (toolName === "create_space") return `Creating space: ${detail(record.name)}`;
-  if (toolName === "list_fleet") return "Checking your bots";
-  if (toolName === "create_group") return `Creating group: ${detail(record.name)}`;
-  if (toolName === "update_group")
-    return `Updating group: ${detail(record.group_name ?? record.name)}`;
-  if (toolName === "organize_bot") return "Organizing the sidebar";
-  if (toolName === "set_child_instructions") return "Rewriting a bot's instructions";
-  if (toolName === "set_child_bot_model") return "Setting a bot's model";
-  if (toolName === "create_child_routine") return `Scheduling routine: ${detail(record.name)}`;
-  if (toolName === "remember") return "Saving a note to memory";
-  if (toolName === "read_memory_archive")
-    return record.query ? "Searching memory archive" : "Reading memory archive";
-  if (toolName === "delete_shared_memory") return `Deleting shared memory: ${detail(record.path)}`;
-  if (toolName === "suggest_team_learning") return "Suggesting a team learning";
-  if (toolName === "web_search") return `Searching the web: ${detail(record.query)}`;
-  if (toolName === "web_fetch") return `Reading page: ${detail(redactActivityUrl(record.url))}`;
-  if (toolName === "service_call") return `Using service: ${detail(record.service)}`;
-  if (toolName === "skill_read")
-    return record.file
-      ? `Reading ${detail(record.file)} from ${detail(record.name)}`
-      : `Reading skill: ${detail(record.name)}`;
-  if (toolName === "skill_create") return `Creating skill: ${detail(record.name ?? "skill")}`;
-  if (toolName === "skill_update")
-    return `Updating skill: ${detail(record.name ?? record.skillId)}`;
-  if (toolName === "skill_delete")
-    return `Deleting skill: ${detail(record.name ?? record.skillId)}`;
-  const mcp = toolName.match(/^mcp__(.+?)__(.+)$/);
-  if (mcp) return `Using ${mcp[1]}: ${mcp[2]}`;
-  return `Using ${toolName}`;
 }
 
 /**
@@ -363,20 +262,7 @@ function toAgentTool(
     name: exposedName,
     label: tool.name,
     description: tool.description,
-    // Pi runs a turn's tool calls concurrently by default, so a batch that
-    // creates a routine and lists routines can read the list before the row
-    // exists. Pi runs the whole batch in order when any call in it is
-    // sequential. Remember also needs this to avoid competing revision writes, request_secret
-    // so a sibling request cannot start after one pauses for its card and share its answer, and the
-    // page and desktop tools so a page action is gated against the page it will act on, never one
-    // a sibling is about to change. A handoff passes on files and work its siblings may still write.
-    ...(SCHEDULE_TOOL_NAMES.has(tool.name) ||
-    tool.name === "remember" ||
-    tool.name === "handoff_to_bot" ||
-    tool.name === "request_secret" ||
-    PAGE_CHANGING_TOOL_NAMES.has(tool.name)
-      ? { executionMode: "sequential" as const }
-      : {}),
+    ...(runsInOrder(tool) ? { executionMode: "sequential" as const } : {}),
     parameters: parametersFor(tool),
     prepareArguments: (args: unknown) => {
       const raw = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
@@ -487,7 +373,7 @@ function toAgentTool(
       }
       return raw as never;
     },
-    execute: async (toolCallId, params): Promise<AgentToolResult<unknown>> =>
+    execute: async (toolCallId, params, signal): Promise<AgentToolResult<unknown>> =>
       withPiTelemetrySpan(
         "pi.agent.tool",
         {
@@ -515,8 +401,8 @@ function toAgentTool(
           // This makes the saved sequential tail safe to resolve on resume.
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
-          if (!host.codeCallId || host.codeCallId !== toolCallId)
-            await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
+          await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
+          signal?.throwIfAborted();
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
           // Checked right before the count goes up, so calls running together cannot all pass.
@@ -624,7 +510,7 @@ function toAgentTool(
                 if (host.request.executeTool) {
                   const result = await host.request.executeTool(tool.name, args, executionId);
                   if (isAgentToolExecutionResult(result)) {
-                    if (isToolPauseResult(result)) host.pausePending = true;
+                    if (isToolPauseResult(result)) pauseForResume(host);
                     return result;
                   }
                   return {
@@ -684,22 +570,23 @@ function toAgentTool(
                 );
                 const agentResult = isAgentToolExecutionResult(result);
                 const recovery =
-                  tool.route &&
+                  supportsResultRecovery(tool) &&
                   !isInternalTermination(result) &&
                   toolResultError(agentResult ? result : { details: result }) === undefined
                     ? host.toolResultRecovery
                     : undefined;
-                const offerRecovery =
-                  recovery &&
-                  ((text: string, shortening: boolean) => {
-                    recovery.offer(toolCallId, text);
-                    return shortening ? recovery.notice(toolCallId, text) : undefined;
-                  });
+                const handling = host.scriptExecution
+                  ? "script"
+                  : recovery &&
+                    ((text: string, shortening: boolean) => {
+                      recovery.offer(toolCallId, text);
+                      return shortening ? recovery.notice(toolCallId, text) : undefined;
+                    });
                 if (agentResult) {
-                  if (isToolPauseResult(result)) host.pausePending = true;
+                  if (isToolPauseResult(result)) pauseForResume(host);
                   return keepToolResultWhole(tool.name, args)
                     ? result
-                    : boundAgentToolResult(result, offerRecovery);
+                    : boundAgentToolResult(result, handling);
                 }
                 const lifted = liftMcpResultImages(result);
                 return {
@@ -712,7 +599,7 @@ function toAgentTool(
                         tool.name,
                         args,
                         host.request.verbatimMcpServers,
-                        offerRecovery,
+                        handling,
                       ),
                     },
                     ...lifted.images,
@@ -827,23 +714,6 @@ function isAgentToolExecutionResult(result: unknown): result is AgentToolExecuti
   );
 }
 
-/** Origin + path only for activity chips; drop userinfo, query, and fragment. */
-function redactActivityUrl(value: unknown): string {
-  const raw = String(value ?? "").trim();
-  if (!raw) return raw;
-  try {
-    const url = new URL(raw);
-    url.username = "";
-    url.password = "";
-    url.search = "";
-    url.hash = "";
-    return url.toString();
-  } catch {
-    // Never echo unparsed input — it may still contain userinfo/secrets.
-    return "[invalid URL]";
-  }
-}
-
 export interface EventQueue {
   push(event: AgentRuntimeEvent): void;
   fail(error: Error): void;
@@ -871,8 +741,7 @@ export interface ToolHost {
   abortTurn(): void;
   signal: AbortSignal;
   agentNamespace?: string;
-  codeCallId?: string;
-  routineReplay?: import("../pi-runtime-checkpoint.js").RoutineReplay;
+  scriptExecution?: import("../pi-runtime-checkpoint.js").ScriptExecution;
   pausePending: boolean;
   captureCheckpoint?: (toolCallId: string, executionId: string) => Promise<void>;
   /** Shell commands that returned output and are still running. */
@@ -962,6 +831,13 @@ export function redactAskUserDetailInMessage(
       delete args.detail;
     }
   }
+}
+
+function pauseForResume(host: ToolHost) {
+  host.pausePending = true;
+  // The checkpoint predates this call. Count it when it runs after approval,
+  // even when the same worker picks the turn back up.
+  host.toolCallBudget.count--;
 }
 
 export function toolCallBudgetFor(runId: string, savedCount = 0): ToolCallBudget {

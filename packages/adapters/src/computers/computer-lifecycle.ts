@@ -11,7 +11,14 @@ import {
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
-import { abortableDelay, isAbortError, isRetryableError, pollUntil } from "@rakazo/core";
+import {
+  abortableDelay,
+  anySignal,
+  deadlineSignal,
+  isAbortError,
+  isRetryableError,
+  pollUntil,
+} from "@rakazo/core";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -398,6 +405,23 @@ export async function provisionComputer(
     },
   });
   if (claimed.count !== 1) throw busy("claim_lost");
+  let bootClaim = {
+    id: computerId,
+    state: "booting" as const,
+    updatedAt: claimStamp,
+    ...previousRef,
+    maintenanceId: existing.maintenanceId ?? null,
+  };
+  const renewBootClaim = async () => {
+    const updatedAt = new Date(Math.max(Date.now(), bootClaim.updatedAt.getTime() + 1));
+    const renewed = await deps.prisma.computer.updateMany({
+      where: bootClaim,
+      data: { updatedAt },
+    });
+    if (!renewed.count || Date.now() - updatedAt.getTime() >= BOOT_CLAIM_STALE_MS / 2) return false;
+    bootClaim = { ...bootClaim, updatedAt };
+    return true;
+  };
   let provisioned: ComputerRef | undefined;
   let recoverySpent = false;
   let incomplete = false;
@@ -451,7 +475,7 @@ export async function provisionComputer(
             context,
           ),
       );
-    const provision = async () => {
+    const requestMachine = async () => {
       const start = performance.now();
       try {
         return await provisionAt(size, trial);
@@ -463,6 +487,13 @@ export async function provisionComputer(
       } finally {
         providerReadyMs += performance.now() - start;
       }
+    };
+    const provision = async () => {
+      const machine = await requestMachine();
+      // A slow provider may have returned the same guest a successor has already resumed.
+      if (isAbandonedLifecycleClaim(bootClaim.updatedAt) && !(await renewBootClaim()))
+        throw busy("boot_claim_lost");
+      return machine;
     };
     // A new machine under the stored name, or any machine of a reclaimed boot, is incomplete until
     // restored. Mark it as soon as the provider returns it, so a start that fails or dies after that
@@ -477,14 +508,8 @@ export async function provisionComputer(
         return;
       incomplete = true;
       const claim = await deps.prisma.computer.updateMany({
-        where: {
-          id: computerId,
-          state: "booting",
-          updatedAt: claimStamp,
-          ...previousRef,
-          maintenanceId: existing.maintenanceId ?? null,
-        },
-        data: { restorePending: true, updatedAt: claimStamp },
+        where: bootClaim,
+        data: { restorePending: true, updatedAt: bootClaim.updatedAt },
       });
       if (claim.count !== 1) throw busy("restore_claim_lost");
     };
@@ -547,7 +572,7 @@ export async function provisionComputer(
       const recovery = damageRecovery(existing, ref);
       if (
         recovery === "quarantine" ||
-        !(await claimAutoRecovery(deps.prisma, existing, claimStamp))
+        !(await claimAutoRecovery(deps.prisma, existing, bootClaim.updatedAt))
       ) {
         recoverySpent = true;
         throw error;
@@ -614,11 +639,7 @@ export async function provisionComputer(
     const activated = await deps.prisma.$transaction(async (tx) => {
       const stored = await tx.computer.updateMany({
         where: {
-          id: computerId,
-          state: "booting",
-          updatedAt: claimStamp,
-          ...previousRef,
-          maintenanceId: existing.maintenanceId ?? null,
+          ...bootClaim,
           ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
         },
         data: {
@@ -698,8 +719,18 @@ export async function provisionComputer(
       provisioned?.fresh === true &&
       !isSandboxDamagedError(error);
     const rollback = provisionRollback(provisioned, keepLive, damaged);
+    // Fence the provider side effects too. A stale failure must never stop the new owner's
+    // guest, and a claim near expiry needs time to finish cleanup before another boot.
+    if (rollback && !(await renewBootClaim())) throw error;
     const rollbackError = rollback
-      ? await rollbackProvisionedComputer(deps.sandbox, rollback, context, error, retainForRetry)
+      ? await rollbackProvisionedComputer(
+          deps.sandbox,
+          rollback,
+          context,
+          error,
+          retainForRetry,
+          renewBootClaim,
+        )
       : undefined;
     const { kept, releaseControl, data } = failedProvision(existing, {
       provisioned,
@@ -716,13 +747,7 @@ export async function provisionComputer(
     try {
       await deps.prisma.$transaction(async (tx) => {
         const recorded = await tx.computer.updateMany({
-          where: {
-            id: computerId,
-            state: "booting",
-            updatedAt: claimStamp,
-            ...previousRef,
-            maintenanceId: existing.maintenanceId ?? null,
-          },
+          where: bootClaim,
           data,
         });
         released = releaseControl && recorded.count === 1;
@@ -853,13 +878,19 @@ async function rollbackProvisionedComputer(
   context: AdapterContext,
   cause: unknown,
   retainForRetry: boolean,
+  renew: () => Promise<boolean>,
 ): Promise<unknown | undefined> {
-  // Never pass an already-aborted run signal to rollback; otherwise a cancelled provision leaks the sandbox.
-  const cleanupContext = context.signal.aborted
-    ? { ...context, signal: AbortSignal.timeout(ROLLBACK_TIMEOUT_MS) }
-    : context;
+  // Cancellation during provision must still allow cleanup.
+  const finished = new AbortController();
+  const lost = new AbortController();
+  const signal = context.signal.aborted
+    ? deadlineSignal(ROLLBACK_TIMEOUT_MS, lost.signal)
+    : anySignal([context.signal, lost.signal]);
+  const cleanupContext = { ...context, signal };
+  const renewing = keepRollbackClaim(renew, finished.signal, lost);
   try {
     await sandbox.releaseScreen?.(computer, cleanupContext).catch(() => undefined);
+    signal.throwIfAborted();
     if (computer.fresh && !retainForRetry) {
       if (isSandboxDamagedError(cause)) {
         await sandbox.destroy(computer, cleanupContext, { discardUnsaved: true });
@@ -870,6 +901,7 @@ async function rollbackProvisionedComputer(
       try {
         await sandbox.stop(computer, cleanupContext);
       } catch {
+        signal.throwIfAborted();
         await sandbox.destroy(computer, cleanupContext);
       }
     } else {
@@ -883,6 +915,34 @@ async function rollbackProvisionedComputer(
     return undefined;
   } catch (error) {
     return error;
+  } finally {
+    // Join an in-flight renewal before recording failure against the final stamp.
+    finished.abort();
+    await renewing;
+  }
+}
+
+async function keepRollbackClaim(
+  renew: () => Promise<boolean>,
+  finished: AbortSignal,
+  lost: AbortController,
+) {
+  try {
+    while (!finished.aborted) {
+      await abortableDelay(BOOT_CLAIM_STALE_MS / 5, finished);
+      if (finished.aborted) return;
+      // A stalled database must not leave provider calls running on an expired stamp.
+      const expire = () => lost.abort(new ComputerBusyError());
+      const timer = setTimeout(expire, BOOT_CLAIM_STALE_MS / 4);
+      try {
+        if (!(await renew())) expire();
+      } finally {
+        clearTimeout(timer);
+      }
+      if (lost.signal.aborted) return;
+    }
+  } catch (error) {
+    lost.abort(error);
   }
 }
 

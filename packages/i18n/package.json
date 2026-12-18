@@ -22,6 +22,7 @@
     "./import-need": "./src/import-need.ts",
     "./integration-summary": "./src/integration-summary.ts",
     "./identity-display": "./src/identity-display.ts",
+    "./member-usage": "./src/account/member-usage.ts",
     "./meeting": "./src/meeting.ts",
     "./meeting-status": "./src/meeting-status.ts",
     "./model-disconnect": "./src/model-disconnect.ts",
@@ -38,6 +39,7 @@
     "./run-error": "./src/run-error.ts",
     "./run-status": "./src/run-status.ts",
     "./restock-notify": "./src/restock-notify.ts",
+    "./server-admin": "./src/account/server-admin.ts",
     "./search": "./src/search.ts",
     "./thinking-level": "./src/thinking-level.ts",
     "./space-sharing": "./src/space-sharing.ts",
@@ -51,7 +53,7 @@
     "test": "vitest run --root ../.. packages/i18n/src"
   },
   "dependencies": {
-    "@lingui/core": "6.12.0",
+    "@lingui/core": "6.13.0",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*"
   },

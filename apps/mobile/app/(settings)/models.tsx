@@ -360,7 +360,11 @@ export default function Models() {
 
   const failure = error ?? loadError;
   const shownError = error ?? (me ? loadError : null);
-  const firstConnection = isFirstModelConnection(target.scope, me?.needsModel, credentials.length);
+  const firstConnection = isFirstModelConnection(
+    target.scope,
+    me?.needsModel || me?.starterCredits,
+    credentials.length,
+  );
   const {
     mainSeesImages,
     roles: moreModelRoles,
@@ -422,7 +426,10 @@ export default function Models() {
         ) : null}
         {me ? (
           <>
-            {firstConnection && !hasOrganizationModels && popularFirstOptions.length > 0 ? (
+            {firstConnection &&
+            !me.classicModelPicker &&
+            !hasOrganizationModels &&
+            popularFirstOptions.length > 0 ? (
               <>
                 <SettingsGroup label={t`Connect a model`}>
                   {popularFirstOptions.map((option) => (

@@ -19,6 +19,7 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CATALOG_APPROVAL_TOOL,
   connectionToolRuleValue,
+  meetingSummaryInstruction,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
@@ -147,6 +148,8 @@ function fixture({
   routineId,
   routineRow,
   batch,
+  readOnlyVetted,
+  declaredReads,
   browser,
   artifacts,
   spendingLimit = null,
@@ -157,6 +160,10 @@ function fixture({
   replyMode = "chat",
   reportCompletions = false,
 }: {
+  /** The connector registry marked the tool's read as vetted by its provider. */
+  readOnlyVetted?: boolean;
+  /** Batch actions the tool's provider declares read-only. */
+  declaredReads?: string[];
   /**
    * The runtime reports each finished call, as Pi does. "after_all" emits each call's tool event
    * first and reports every completion once all calls ran.
@@ -238,6 +245,7 @@ function fixture({
     name,
     description: "Read an item",
     readOnly,
+    readOnlyVetted,
     ...(toolDiscovery ? { toolDiscovery } : {}),
     batch,
     inputSchema: {
@@ -813,6 +821,8 @@ function fixture({
           }
           return catalog ? resolveCatalogCall(call, catalogEntries([tool])) : undefined;
         },
+        declaredReads: async (_call: ConnectorCall, actions: readonly string[]) =>
+          new Set(actions.filter((action) => declaredReads?.includes(action))),
         execute,
       },
       sandbox: { describe: () => ({ capabilities: { graphical: Boolean(browser) } }) },
@@ -1704,6 +1714,26 @@ describe("connector read-only metadata and approval enforcement", () => {
       expect(askDetail(f)).not.toContain("webhook");
     });
 
+    it("reviews a read only its own server vouches for, and runs one its provider vetted", async () => {
+      reviewMock.mockResolvedValue({ decision: "ask", reason: "Unclear", model: "mock" });
+      const hinted = fixture({ catalog, name: "demo_fetch_item", autoReview: true });
+      await hinted.run();
+      expect(reviewMock).toHaveBeenCalledOnce();
+      expect(hinted.execute).not.toHaveBeenCalled();
+
+      reviewMock.mockClear();
+      const vetted = fixture({
+        catalog,
+        name: "demo_fetch_item",
+        readOnlyVetted: true,
+        autoReview: true,
+      });
+      await vetted.run();
+      expect(reviewMock).not.toHaveBeenCalled();
+      expect(vetted.execute).toHaveBeenCalledOnce();
+      expect(vetted.pauseRunForInput).not.toHaveBeenCalled();
+    });
+
     it("treats a read-named write operation as consequential for automatic review", async () => {
       reviewMock.mockResolvedValue({ decision: "ask", reason: "Writes data", model: "mock" });
       const f = fixture({
@@ -2143,6 +2173,40 @@ describe("Composio batches", () => {
       ["GMAIL_ARCHIVE_THREAD", "GMAIL_SEND_EMAIL"],
       [],
     ]);
+  });
+
+  it("runs actions their provider declares reads without asking or review", async () => {
+    const f = batchFixture({
+      autoReview: true,
+      declaredReads: ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"],
+    });
+    f.setCalls([{ args: batch("GMAIL_FETCH_EMAILS"), executionId: "call-1" }]);
+    await f.run();
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(f.execute).toHaveBeenCalledOnce();
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+  });
+
+  it("still gates a declared read named as a send, an undeclared action, or a ruled one", async () => {
+    reviewMock.mockResolvedValue({ decision: "ask", reason: "Not asked", model: "mock" });
+    for (const [slugs, rules] of [
+      [["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"], []],
+      [["GMAIL_FETCH_ATTACHMENT"], []],
+      [
+        ["GMAIL_FETCH_EMAILS"],
+        [{ effect: "require_approval", matchKind: "tool", matchValue: "GMAIL_FETCH_EMAILS" }],
+      ],
+    ] as Array<[string[], ActionApprovalRule[]]>) {
+      const f = batchFixture({
+        autoReview: true,
+        rules,
+        declaredReads: ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"],
+      });
+      f.setCalls([{ args: batch(...slugs), executionId: "call-1" }]);
+      await f.run();
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    }
   });
 
   const archiveAllowed: ActionApprovalRule = {
@@ -4470,6 +4534,7 @@ describe("Auto Review of new sites", () => {
     });
     f.setCalls([fetchCall(url)]);
     await f.run();
+    expect(f.modelInput()).toContain(meetingSummaryInstruction);
     expect(f.fetchedUrls).toEqual([]);
     expect(reviewMock).not.toHaveBeenCalled();
     expect(isApprovalPausedResult(f.results[0])).toBe(true);
@@ -5558,7 +5623,7 @@ describe("user_computer_shell", () => {
       expect(f.finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
     });
 
-    it("rejects a legacy queued expansion unless permitted skills reproduce it", async () => {
+    it("checks a manual snapshot against the permitted skills", async () => {
       const skill = {
         id: "skill-1",
         name: "audit",
@@ -5572,6 +5637,7 @@ describe("user_computer_shell", () => {
       const options = {
         ...ownRoutine,
         prompt,
+        routinePromptSnapshot: true,
         routineRow: { prompt: original, computerPromptHash: null },
       };
       const blocked = fixture(options);
@@ -5580,6 +5646,10 @@ describe("user_computer_shell", () => {
       expect(blocked.finalizeRun).toHaveBeenCalledWith(
         expect.objectContaining({ outcome: "failed" }),
       );
+      const unverified = fixture({ ...options, routinePromptSnapshot: false });
+      unverified.prisma.agentSkill.findMany.mockResolvedValue([skill] as never);
+      await unverified.executor.continueRun(unverified.storedRun.id, "worker-1");
+      expect(unverified.runtimeRun).not.toHaveBeenCalled();
       const allowed = fixture({
         ...options,
         routineRow: { ...options.routineRow, userId: "user-2" },
@@ -5596,6 +5666,7 @@ describe("user_computer_shell", () => {
         const f = fixture({
           ...ownRoutine,
           prompt: prompt + note,
+          routinePromptPluginFree: true,
           routineRow: {
             prompt: "Use skill: audit",
             computerPromptHash: null,

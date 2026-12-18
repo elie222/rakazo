@@ -127,6 +127,7 @@ function meDeps(labs: string[], deploymentLabs: string[] = []) {
       }),
     ),
     user: {
+      findFirst: async () => null,
       findUniqueOrThrow: vi.fn(async () => ({
         email: "user@rakazo.test",
         name: "Test",

@@ -285,6 +285,40 @@ describePostgres("Space policies (PostgreSQL)", () => {
     expect(saved.json).toMatchObject({ model: locked, allowedTools: ["app:github"] });
   });
 
+  it("creates one child per name across concurrent retries of the same run", async () => {
+    const { spaceId, owner } = await team();
+    const lead = await system.bot.create({
+      data: { userId: owner.userId, spaceId, name: "Lead", color: "#000000" },
+    });
+    const actor = { userId: owner.userId, botId: lead.id, spaceId };
+    const thread = await system.thread.create({ data: actor });
+    const context = { ...actor, threadId: thread.id, status: "running" };
+    const task = await system.task.create({ data: { ...context, prompt: "Set up helpers" } });
+    const newRun = async () =>
+      (await system.run.create({ data: { ...context, taskId: task.id, trigger: "user" } })).id;
+    const runId = await newRun();
+    const spawn = (name: string, run = runId, instructions?: string) =>
+      spawnBot(
+        { prisma: system, jobs: {} as JobPublisher },
+        {
+          spawnedBy: { id: lead.id, name: lead.name, spaceId, userId: owner.userId },
+          runId: run,
+          name,
+          instructions,
+        },
+      );
+    const pair = await Promise.all([spawn("Scout", runId, "Check the queue."), spawn(" scout ")]);
+    const children = pair.map((result) => {
+      if ("error" in result) throw new Error(result.error);
+      return result;
+    });
+    expect(children[0]?.botId).toBe(children[1]?.botId);
+    expect(children.filter((child) => child.duplicate)).toHaveLength(1);
+    await spawn("Writer");
+    await spawn("Scout", await newRun());
+    expect(await system.bot.count({ where: { spaceId, parentBotId: lead.id } })).toBe(3);
+  });
+
   it("keeps creating bots to owners, and runs every bot the locked model", async () => {
     const { spaceId, owner, member } = await team();
     await call(owner, "spacePolicy/save", strict);
@@ -301,7 +335,6 @@ describePostgres("Space policies (PostgreSQL)", () => {
         {
           spawnedBy: { id: lead.id, name: lead.name, spaceId, userId: member.userId },
           runId: randomUUID(),
-          spawnKey: "helper",
           name: "Helper",
         },
       ),

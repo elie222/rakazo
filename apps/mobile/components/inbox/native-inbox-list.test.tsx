@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
+import { darkTokens, lightTokens } from "@rakazo/ui-tokens";
 import type { ReactElement, ReactNode } from "react";
 import { act, useContext } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setAppearancePreference } from "../../lib/appearance/appearance";
 import { NativeListRowContext } from "../native/native-list-row";
 import { ChatTileMenu, PinnedTileLayout } from "./chat-tile-menu.ios";
 import type { OpenSwipe } from "./inbox-swipe-context";
@@ -13,6 +15,8 @@ import { NativeInboxList } from "./native-inbox-list.ios";
 type Modifier = { name: string; value: unknown };
 
 const swift = vi.hoisted(() => ({
+  scheme: "light",
+  appearanceChanged: () => {},
   geometry: [] as Array<(frame: { width: number }) => void>,
   safeArea: { bottom: 0, left: 0, right: 0 },
   openSwipe: null as { current: OpenSwipe | null } | null,
@@ -31,6 +35,9 @@ vi.mock("@expo/ui/swift-ui", () => {
     ({ children, modifiers }: { children?: ReactNode; modifiers?: Modifier[] }) => (
       <div
         data-ui={name}
+        data-background={
+          modifiers?.find((modifier) => modifier.name === "listRowBackground")?.value
+        }
         data-modifiers={(modifiers ?? []).map((modifier) => modifier.name).join(" ")}
       >
         {children}
@@ -83,6 +90,13 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => {
   };
 });
 vi.mock("react-native", () => ({
+  Appearance: {
+    getColorScheme: () => swift.scheme,
+    addChangeListener: (listener: () => void) => {
+      swift.appearanceChanged = listener;
+    },
+    setColorScheme: vi.fn(),
+  },
   findNodeHandle: () => 1,
   StyleSheet: { create: (styles: unknown) => styles },
   View: ({ children, style }: { children?: ReactNode; style?: { width?: number } }) => (
@@ -97,11 +111,6 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("../../lib/layout/floating-header", () => ({
   useFloatingHeaderInset: () => 0,
   useTopBarInset: () => 0,
-}));
-vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
-vi.mock("../../lib/native/native", () => ({
-  native: { page: "page" },
-  useResolvedAppearance: () => "light",
 }));
 vi.mock("../../lib/native/native-controls", () => ({ iosAtLeast: () => true }));
 vi.mock("../../lib/native/native-list-scroll", () => ({
@@ -243,6 +252,30 @@ it("places pinned tile menus in the native list with only the tile content hoste
     menu.querySelector('[data-ui="Trigger"] [data-ui="RNHostView"] [data-tile-width="115"]'),
   ).not.toBeNull();
   act(() => root.unmount());
+});
+
+it("updates the pinned strip background on system and manual appearance changes", async () => {
+  const root = render([{ key: "pinned", swipe: true }], {
+    renderItem: () => <PinnedTileLayout renderTiles={() => [<span key="chat" />]} />,
+  });
+  const background = () =>
+    container.querySelector('[data-ui="VStack"]')?.getAttribute("data-background");
+  try {
+    expect(background()).toBe(lightTokens.background);
+    act(() => {
+      swift.scheme = "dark";
+      swift.appearanceChanged();
+    });
+    expect(background()).toBe(darkTokens.background);
+    await act(async () => {
+      await setAppearancePreference("light");
+    });
+    expect(background()).toBe(lightTokens.background);
+  } finally {
+    act(() => root.unmount());
+    swift.scheme = "light";
+    await setAppearancePreference("system");
+  }
 });
 
 it("gives hosted content the row width the list measures", () => {

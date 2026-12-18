@@ -32,7 +32,6 @@ import {
 import { scheduleBooking } from "./calendar-release.js";
 import {
   activeCalendarRules,
-  bookingSeriesId,
   eligibleCalendarLink,
   matchCalendarRule,
   meetingBookingKey,
@@ -196,7 +195,7 @@ export class MeetingCalendarService {
       if (!(await this.lockConnectedCalendar(tx, connection.id)))
         throw new ClientError("CONFLICT", "This calendar is disconnecting.");
       await saveAutoJoin(tx, actor, connection.id, botId, enabled);
-      await refreshWithdrawals(tx, actor, connection.id, this.now(), "calendar");
+      await refreshWithdrawals(tx, actor, connection.id, this.now());
       await this.options.jobs.enqueueIn(tx, backup);
     });
     await bestEffort("reconcile meeting calendar", this.runNow(backup));
@@ -248,7 +247,7 @@ export class MeetingCalendarService {
         actor,
         connection.id,
         this.now(),
-        action === "series" || action === "removeSeries" ? "series" : { eventId },
+        action === "series" || action === "removeSeries" ? undefined : eventId,
       );
       await this.options.jobs.enqueueIn(tx, backup);
     });
@@ -488,7 +487,7 @@ export class MeetingCalendarService {
                 ) {
                   if (
                     previous.shareTranscript !== rule.shareTranscript ||
-                    previous.seriesId !== bookingSeriesId(event) ||
+                    previous.seriesId !== event.seriesId ||
                     previous.withdrawn
                   )
                     await this.reserve(
@@ -861,7 +860,7 @@ export class MeetingCalendarService {
           }
           const booking = {
             sessionId: id,
-            seriesId: bookingSeriesId(event),
+            seriesId: event.seriesId,
             withdrawn: false,
             startsAt,
             configDigest,

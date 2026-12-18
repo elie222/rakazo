@@ -36,7 +36,8 @@ new storage design. Do not apply it to namespaces containing existing data.
 Before starting, confirm:
 
 - Kubernetes **1.35+**, the stable `ValidatingAdmissionPolicy` API, and cluster-admin
-  access for initial setup. The policies pin the Pod Security baseline to v1.35.
+  access for initial setup. The policies pin the Pod Security standards to v1.35:
+  `restricted` for the app namespace, `baseline` for computers.
 - The `local-path` storage class, CoreDNS in `kube-system` with `k8s-app=kube-dns`,
   and Traefik there with `app.kubernetes.io/name=traefik`. Adapt selectors for your cluster.
 - A network plugin that enforces NetworkPolicy. k3s network-policy enforcement must
@@ -46,10 +47,15 @@ Before starting, confirm:
   Local-path PVC sizes are requests, **not disk quotas**. Monitor actual filesystem space.
 
 The app and computer digests in the example are a matching published pair from
-revision `4288e398707f98bfbcfbc80370cf66c2c575569a`. They are a reproducible starting
+v0.32.0 (revision `8ac2e56031fc68773f65367977f441e38f7407bb`). They are a reproducible starting
 point, not a promise of the latest release. When upgrading, select a matching pair,
-update every app image (including Jobs) and the computer image setting, and review
+update the app digest in `kustomization.yaml` and the computer image setting in `config.env`, and review
 release notes and migrations. PostgreSQL is pinned separately to version 18.
+
+If you installed from an earlier copy of this example, keep its PostgreSQL digest. The
+current one uses a newer Debian with different text sorting, so switching an existing
+database also means running `REINDEX DATABASE rakazo;` and then
+`ALTER DATABASE rakazo REFRESH COLLATION VERSION;` before the app starts again.
 
 ## Prepare settings before starting anything
 
@@ -70,7 +76,7 @@ the first account without opening it temporarily.
 Account email is off by default (`EMAIL_PROVIDER=none`). If you enable SMTP using
 [sign-in and accounts](./self-host-accounts.md), credentials alone are not enough:
 the API and worker external egress rules do not allow SMTP. Before enabling it,
-append a separate egress rule to both `rakazo-api` and `rakazo-worker` in `network-policy.yaml` for your mail
+append a separate egress rule to both `rakazo-api` and `rakazo-worker` in `base/foundation/network-policy.yaml` for your mail
 server's destination IP/CIDR and the TCP port in `SMTP_URL` (for example, 465).
 Append after all existing rules so the cluster-API replacement at `spec.egress.5`
 keeps its position. Keep the destination and port in the same rule; do not remove the existing private
@@ -80,6 +86,10 @@ so keep the destination rule in sync if the mail server's addresses change.
 Put `SMTP_URL` in `secrets.env`, set the nonsecret email settings in `config.env`,
 apply the foundation phase below and restart both the API and worker after configuration changes.
 Request a password-reset email and confirm actual receipt before relying on recovery.
+
+A model server or object storage on a private address needs its own egress rule too.
+Add it the same way: address and port together, after the existing rules, because
+Kustomize replaces `spec.egress.5` by position.
 
 The controller also needs to reach the cluster API. Inspect its actual endpoint:
 
@@ -135,13 +145,18 @@ issues or commit them. Use cluster secret encryption and restrict Secret access.
 The owner database login is given only to PostgreSQL and the migration Job; app
 processes receive the separate runtime login.
 
+A key you add to `secrets.env` later, such as `OIDC_CLIENT_SECRET` or
+`OBJECT_STORAGE_SECRET_ACCESS_KEY`, does nothing until you also add a matching
+`secretKeyRef` to each Deployment in `base/app/workloads.yaml` that needs it. `SMTP_URL` is
+already wired up.
+
 ## Start in an order you can check
 
 Apply one phase, then wait for its result. Do **not** apply the whole directory
 without a label selector: migration, account creation and app startup have dependencies.
 
 ```sh
-# Namespaces, storage, credentials, policies, internal Services, and database.
+# Namespaces, credentials, policies, internal Services, and the database with its volume.
 kubectl apply -k . -l rakazo.example/phase=foundation
 kubectl -n rakazo rollout status deployment/rakazo-postgres --timeout=300s
 
@@ -316,6 +331,15 @@ ConfigMap permissions for the computer controller. Apply the rendered installati
 not the standalone policy template.
 The two-computer quota and limits cap capacity. A per-user limit alone would not
 cap every user together.
+
+Kubernetes has no process limit you can set on a Pod, so one computer can use up the
+node's process IDs. Set the kubelet's `podPidsLimit`; on k3s, add
+`kubelet-arg: ["pod-max-pids=4096"]` to `/etc/rancher/k3s/config.yaml` and restart k3s.
+It applies to every Pod on the node.
+
+`base/foundation/limits.yaml` gives each computer 8 GiB of temporary disk. Kubernetes evicts a computer
+that goes over it, and files changed since its last save are lost. The disk warning in
+the app does not see this limit: it measures the node's disk.
 
 NetworkPolicy allows DNS and public HTTP(S) from computers, and blocks private
 IPv4 ranges in that allow rule; it grants no IPv6 egress. **Node-local traffic and

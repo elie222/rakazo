@@ -119,7 +119,7 @@ async function chat(
     snapshot: () => ({
       promptText: draft,
       mentions: [],
-      skill: null,
+      skills: [],
       replyTargetId: sender.replyTarget?.id,
       replyQuotes: [],
       attachmentIds: [],
@@ -353,14 +353,19 @@ it("drops a picked reply and quotes when the bot moves this person to its other 
 
 it("stacks picked passages and sends them alone, each with its comment", async () => {
   const view = await chat([said("m1", "first words"), said("m2", "second words")]);
-  await act(async () => view.sender().addQuote(said("m1", "first words") as never, "first"));
+  await act(async () =>
+    view.sender().addQuote(said("m1", "first words") as never, "first", "how?"),
+  );
   await act(async () => view.sender().addQuote(said("m2", "second words") as never, "second"));
+  await act(async () =>
+    view.sender().addQuote(said("m1", "first words") as never, "first", "when?"),
+  );
   await act(async () => view.sender().setQuoteComment(1, " why? "));
   expect(await view.sent()).toMatchObject({
     text: undefined,
     replyToMessageId: undefined,
     replyQuotes: [
-      { messageId: "m1", text: "first" },
+      { messageId: "m1", text: "first", comment: "when?" },
       { messageId: "m2", text: "second", comment: "why?" },
     ],
   });

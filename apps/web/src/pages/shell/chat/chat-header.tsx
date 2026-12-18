@@ -13,7 +13,6 @@ import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
 import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
-import { canRecordMeeting } from "../meetings/recording-support";
 import { InviteDialog } from "../organization-dialogs";
 import { MessagePinsMenu } from "./message-pins";
 
@@ -27,7 +26,6 @@ export function ChatHeader({
   active,
   activeGroup,
   activeSnapshot,
-  meetingsEnabled,
   panelOpen,
   onOpenNavigation,
   onTogglePanel,
@@ -36,7 +34,6 @@ export function ChatHeader({
   active: Bot | undefined;
   activeGroup: Group | undefined;
   activeSnapshot: ThreadSnapshot | null;
-  meetingsEnabled?: boolean;
   panelOpen: boolean;
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
@@ -102,7 +99,7 @@ export function ChatHeader({
         <div />
       )}
       <div className="flex items-center justify-self-end gap-2">
-        {(meetingsEnabled || canRecordMeeting()) && !inGroup && active ? (
+        {!inGroup && active ? (
           <MeetingsControl
             key={active.id}
             bot={meetingDestination(

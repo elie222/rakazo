@@ -1,8 +1,11 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
 import {
   expandSkillReferencesInPrompt,
   formatSkillRunPrompt,
   formatSkillsCatalogInstruction,
+  HELPER_RESULT_TRIGGER,
+  isLiveCallClientNonce,
   promptInvokesSkill,
   redactSecrets,
   renderBotDirectory,
@@ -13,6 +16,8 @@ import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import { shownRecalledMemory } from "../../memory/recalled-memory.js";
+import { firstRoutineOfferOpen } from "../../routines/first-routine-offer.js";
+import { FIRST_ROUTINE_OFFER_NOTE } from "../../routines/first-routine-offer.prompt.js";
 import { routineItemsPrompt } from "../../routines/items/routine-items.prompt.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { routineEnded } from "../../routines/routine-end.js";
@@ -23,6 +28,9 @@ import {
   formatRecalledMemory,
 } from "../../runtime/context/history-compaction.prompt.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
+import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
+import { runningHelpersPrompt } from "../../tasks/background-helpers.prompt.js";
+import { runningHelpers } from "../../tasks/running-helpers.js";
 import { partitionTools } from "../../tools/builtin-tool-bridge.js";
 import type { FleetRun } from "../../tools/fleet-tools.js";
 import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
@@ -53,8 +61,10 @@ import {
 } from "./run-context.js";
 import {
   connectedPluginsInstruction,
+  conversationReplyPrompt,
   taughtSkillsInstruction,
   userComputerTurnInstruction,
+  VOICE_CALL_RESULT_INSTRUCTION,
   voiceCallInstruction,
 } from "./run-instructions.prompt.js";
 import { loadSharedSpaceNote } from "./shared-space-note.js";
@@ -270,7 +280,8 @@ export async function createRunContext(
     },
     trust: { ...trustLoaders, searchResultUrls },
     memory: {
-      semantic: semanticMemory,
+      native: parts.turnContext.nativeMemoryEnabled,
+      semantic: parts.turnContext.semanticMemoryEnabled ? semanticMemory : null,
       scope: memoryScope,
     },
     scripted,
@@ -329,6 +340,7 @@ export async function buildTurnPrompt(
   const { resolved, runModelId, runModelProvider } = parts.model;
   const { attachedFilesPrompt, modelSeesImages } = parts.computer;
   const {
+    callClientNonceForRun,
     callEndRun,
     disabledBuiltinTools,
     ownerStartedRun,
@@ -359,11 +371,20 @@ export async function buildTurnPrompt(
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
   const { routinePrompt } = parts.turnContext;
-  const input = [routinePrompt ?? task.prompt, attachedFilesPrompt, missingImagesInstruction]
+  const input = [
+    routinePrompt === undefined && recordedSpeech(task.prompt) !== undefined
+      ? meetingSummaryInstruction
+      : undefined,
+    routinePrompt ?? task.prompt,
+    attachedFilesPrompt,
+    missingImagesInstruction,
+  ]
     .filter(Boolean)
     .join("\n\n");
   const taskPrompt =
-    routinePrompt === undefined ? expandSkillReferencesInPrompt(input, runAgentSkills) : input;
+    routinePrompt === undefined
+      ? expandSkillReferencesInPrompt(input, runAgentSkills, "chat")
+      : input;
   const invokedSkill =
     !task.routinePromptSnapshot &&
     runSavedSkills.find(
@@ -419,7 +440,20 @@ export async function buildTurnPrompt(
         },
       );
   const lateSince = current.lateSince ?? firstLateSince;
-  const [replyContextRow, userTimeZone, routine, sharedSpaceNote] = await Promise.all([
+  const routineOffer =
+    tools.some((tool) => tool.name === "ask_user") &&
+    tools.some((tool) => tool.name === "schedule_create")
+      ? bestEffort(
+          "check the first routine offer",
+          firstRoutineOfferOpen(deps, {
+            bot: parts.records.bot,
+            userId: run.userId,
+            trigger: run.trigger,
+            ownerStartedRun: parts.capabilities.ownerStartedRun,
+          }),
+        )
+      : undefined;
+  const [replyContextRow, userTimeZone, routine, sharedSpaceNote, subagents] = await Promise.all([
     loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
     deps.prisma.user
       .findUnique({
@@ -458,7 +492,14 @@ export async function buildTurnPrompt(
           !parts.records.computerOff,
         )
       : Promise.resolve(undefined),
+    tools.some((tool) => tool.name === "stop_subagent")
+      ? bestEffort(
+          "load running subagents",
+          runningHelpers(deps.prisma, { threadId: thread.id, botId: run.botId }),
+        )
+      : Promise.resolve(undefined),
   ]);
+  const runningSubagents = runningHelpersPrompt(subagents ?? []);
   const replyContext = replyContextRow?.note;
   let routineNote: string | undefined;
   let lateRoutineNote: string | undefined;
@@ -472,15 +513,33 @@ export async function buildTurnPrompt(
     if (routine && lateSince)
       lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);
   }
+  const previous =
+    (run.trigger === "user" || run.trigger === "messaging") && !speakers
+      ? history.findLast((m) => m.role === "user" && m.id !== currentTurnMessage?.id)
+      : undefined;
   const prompt = [
     replyContext,
     parts.meetingContext,
     routineNote,
-    run.trigger === "reaction" && replyContext ? undefined : basePrompt,
+    run.trigger === "reaction" && replyContext
+      ? undefined
+      : previous
+        ? conversationReplyPrompt(previous.content, basePrompt)
+        : basePrompt,
     takeoverResume?.promptNote,
     approvalContinuation,
     // A hang-up turn is read, not heard: no spoken-reply constraint.
-    voiceCall && !callEndRun ? voiceCallInstruction(disabledBuiltinTools) : undefined,
+    voiceCall && !callEndRun
+      ? voiceCallInstruction(
+          disabledBuiltinTools,
+          isLiveCallClientNonce(callClientNonceForRun) && backgroundHelpersAllowed(run),
+        )
+      : undefined,
+    run.trigger === HELPER_RESULT_TRIGGER &&
+    isLiveCallClientNonce(parts.records.origin?.sourceMessage?.clientNonce)
+      ? VOICE_CALL_RESULT_INSTRUCTION
+      : undefined,
+    runningSubagents,
     // Per-turn, not in the system prompt: the timestamp changes every call and would break the cacheable prefix.
     // Tagged so it is never read as part of what the user asked for, such as text to save.
     `<current_time>\n${[
@@ -501,6 +560,7 @@ export async function buildTurnPrompt(
       : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
     lateRoutineNote,
     sharedSpaceNote,
+    (await routineOffer) ? FIRST_ROUTINE_OFFER_NOTE : undefined,
     parts.ctx.tools.routineItems
       ? routineItemsPrompt(
           (await bestEffort(
@@ -580,7 +640,8 @@ export async function buildTurnPrompt(
     taskPrompt,
     basePrompt,
     prompt,
-    hasHistoricalContext: historicalContext.length + recalledContext.length > 0,
+    // A provider returning its first hit must not invalidate the system prefix.
+    hasHistoricalContext: historicalContext.length > 0 || parts.turnContext.semanticMemoryEnabled,
     runtimeHistory,
     resumeHistoryMessageIds: resumeHistory?.representedMessageIds,
     resumeAnswerReplyContexts: resumeHistory?.answerReplyContexts,

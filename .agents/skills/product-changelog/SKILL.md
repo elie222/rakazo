@@ -27,4 +27,4 @@ Prepend the entry to `PRODUCT_CHANGELOG` in `packages/core/src/changelog/product
 ## Verification
 
 1. Run: `pnpm vitest run packages/core/src/changelog/product-changelog.test.ts apps/web/src/components/account/ProductChangelogCard.test.tsx`
-2. If you added a new `ProductChangelogPreviewId` or `ProductChangelogAction`, wire it in both `apps/web/src/components/account/ProductChangelogCard.tsx` and `apps/mobile/components/inbox/product-changelog-card.tsx`.
+2. If you added a new `ProductChangelogPreviewId` or `ProductChangelogAction`, wire it in `apps/web/src/components/account/ProductChangelogCard.tsx`.

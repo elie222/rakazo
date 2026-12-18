@@ -9,3 +9,7 @@ export function cloudDefaultLabel() {
 export function includedVoiceOption(status: VoiceStatus | null) {
   return status?.included ? [{ value: INCLUDED_VOICE, label: cloudDefaultLabel() }] : [];
 }
+
+export function liveBackupDisclosure() {
+  return t`If the main voice service can’t connect, this backup receives your audio and call context. You can decline and still call.`;
+}

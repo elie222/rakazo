@@ -97,6 +97,11 @@ export function providerRateLimitResetAt(text: string, now = Date.now()): number
     : undefined;
 }
 
+/** A retiring model server can request another instance without returning an HTTP status. */
+export function isDrainingModelInstance(text: string): boolean {
+  return /instance is draining[;,.:]? retry against the next instance/i.test(text);
+}
+
 export function providerQuotaResetAt(text: string, now = Date.now()): number | undefined {
   const resetAt = providerRateLimitResetAt(text, now);
   return resetAt !== undefined && resetAt - now > PROVIDER_QUOTA_MIN_RESET_MS ? resetAt : undefined;
@@ -135,6 +140,7 @@ export const RunActivityChatFilterSchema = z.object({
 export type RunActivityChatFilter = z.infer<typeof RunActivityChatFilterSchema>;
 
 const RunActivityRowSchema = z.object({
+  waitingMessageId: Id.optional(),
   runId: Id,
   botId: Id,
   botName: z.string(),
