@@ -428,6 +428,8 @@ function scheduleUpdateInput(args: Record<string, unknown>) {
     name: isScheduleValueProvided(args.name) ? String(args.name) : undefined,
     prompt: isScheduleValueProvided(args.prompt) ? String(args.prompt) : undefined,
     promptEdits: textEditsGiven(args.promptEdits) ? args.promptEdits : undefined,
+    sendToMessagingApp:
+      typeof args.sendToMessagingApp === "boolean" ? args.sendToMessagingApp : undefined,
     inChat: typeof args.inChat === "boolean" ? args.inChat : undefined,
     active: typeof args.active === "boolean" ? args.active : undefined,
     timezone: isScheduleValueProvided(args.timezone) ? String(args.timezone) : undefined,

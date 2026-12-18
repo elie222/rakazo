@@ -126,6 +126,7 @@ export const RoutineApprovalField = z.enum([
   "schedule",
   "timezone",
   "nextRun",
+  "sendToMessagingApp",
   "inChat",
   "prompt",
 ]);
