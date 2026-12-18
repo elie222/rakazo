@@ -979,6 +979,16 @@ describe("thread cards", () => {
     expect(styleOf(card).width).toBeUndefined();
   });
 
+  it("only routes opted-in question details to Markdown", () => {
+    const detail = "The **total** is set.";
+    for (const detailMarkdown of [true, undefined] as const) {
+      renderAsk({ detail, detailFormat: "text", detailMarkdown }, true);
+      const lines = [...container.querySelectorAll("p")].map((line) => line.textContent);
+      expect(lines.includes(detail)).toBe(Boolean(detailMarkdown));
+      expect(container.textContent).toContain(detail);
+    }
+  });
+
   it.each([
     ["an unmarked", undefined, undefined, 17],
     ["a text", "text" as const, undefined, 17],

@@ -4,6 +4,7 @@ import type { LoginFieldInput, MessageBlock } from "@rakazo/contracts";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
+  askDetailIsMarkdown,
   isApprovalAskBlock,
   isQuestionAskBlock,
   messagingProviderLabel,
@@ -513,6 +514,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   <RoutineApprovalDetail review={askBlock.routineUpdate} />
                 ) : askBlock.receipt ? (
                   <AskReceiptView receipt={askBlock.receipt} />
+                ) : askBlock.detail && askDetailIsMarkdown(askBlock) ? (
+                  <View style={{ marginTop: askBlock.text ? 8 : 0 }}>
+                    <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
+                      {askBlock.detail}
+                    </ChatMarkdown>
+                  </View>
                 ) : askBlock.detail ? (
                   <Text
                     {...(askBlock.text ? {} : actionProps)}
