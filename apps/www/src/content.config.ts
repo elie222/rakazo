@@ -1,44 +1,16 @@
 import { defineCollection } from "astro:content";
-import { glob } from "astro/loaders";
-import { z } from "astro/zod";
 import { readFile } from "node:fs/promises";
+import { z } from "astro/zod";
+import type { collections as marketingCollections } from "marketing-content";
+import { filterPublishedChangelog, parseChangelog, prefixHeadingIds } from "./changelog";
 import { DOCS_SLUGS } from "./docs";
-import { rewriteDocsLinks } from "./docs-links";
+import { rewriteDocsLinks, rewriteRepoLinks } from "./docs-links";
+import { latestPublishedReleaseVersion } from "./github";
 
-const blog = defineCollection({
-  loader: glob({ pattern: "**/*.md", base: "./src/content/blog" }),
-  schema: z.object({
-    title: z.string(),
-    description: z.string(),
-    published: z.coerce.date(),
-    updated: z.coerce.date(),
-    author: z.literal("Elie Steinbock"),
-    category: z.enum(["comparisons", "guides", "roundups", "product"]),
-    tldr: z.string(),
-    sources: z.array(z.object({ label: z.string(), href: z.string().url() })).min(1),
-    related: z
-      .array(
-        z.object({
-          href: z.string(),
-          title: z.string(),
-          description: z.string(),
-        }),
-      )
-      .min(3)
-      .max(5),
-    faq: z.array(z.object({ question: z.string(), answer: z.string() })).min(1),
-    comparison: z.object({
-      caption: z.string(),
-      columns: z.array(z.string()).min(2),
-      rows: z.array(
-        z.object({
-          topic: z.string(),
-          cells: z.array(z.string()).min(1),
-        }),
-      ),
-    }),
-  }),
-});
+const marketing = import.meta.glob<{ collections: typeof marketingCollections }>(
+  "./marketing/content.ts",
+  { eager: true },
+);
 
 /** The paragraph right under a doc's H1, as plain text, for its meta description. */
 function leadParagraph(markdown: string): string | undefined {
@@ -73,4 +45,41 @@ const docs = defineCollection({
   },
 });
 
-export const collections = { blog, docs };
+/** The repository's own release notes, served as markdown for bots and rendered at /changelog/. */
+const changelog = defineCollection({
+  schema: z.object({
+    releases: z.array(
+      z.object({
+        version: z.string(),
+        date: z.string().nullable(),
+        anchor: z.string(),
+        html: z.string(),
+      }),
+    ),
+  }),
+  loader: {
+    name: "repo-changelog",
+    async load({ store, renderMarkdown, watcher }) {
+      store.clear();
+      const url = new URL("../../../CHANGELOG.md", import.meta.url);
+      const raw = rewriteRepoLinks(await readFile(url, "utf8"), "CHANGELOG.md");
+      const body = filterPublishedChangelog(raw, await latestPublishedReleaseVersion());
+      const releases = await Promise.all(
+        parseChangelog(body).map(async (section) => ({
+          version: section.version,
+          date: section.date,
+          anchor: section.anchor,
+          html: prefixHeadingIds((await renderMarkdown(section.body)).html, section.anchor),
+        })),
+      );
+      store.set({ id: "changelog", data: { releases }, body });
+      watcher?.add(url.pathname);
+    },
+  },
+});
+
+export const collections = {
+  docs,
+  changelog,
+  ...marketing["./marketing/content.ts"]?.collections,
+};

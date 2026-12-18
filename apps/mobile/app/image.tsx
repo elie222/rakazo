@@ -1,13 +1,13 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
-import { ImageArtifactViewer } from "../components/image-artifact-viewer";
-import type { MobileArtifactTarget } from "../lib/artifact-open";
+import { ImageArtifactViewer } from "../components/media/image-artifact-viewer";
+import { parseImageArtifactGallery } from "../lib/artifacts/artifact-gallery";
+import type { MobileArtifactTarget } from "../lib/artifacts/artifact-open";
 
 function first(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value) ?? "";
 }
 
-/** Full-screen image viewer opened from a thread; a stack screen so the share sheet can sit on top of it. */
 export default function ImageScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{
@@ -16,6 +16,9 @@ export default function ImageScreen() {
     mimeType?: string | string[];
     botId?: string | string[];
     groupId?: string | string[];
+    threadId?: string | string[];
+    messageId?: string | string[];
+    gallery?: string | string[];
   }>();
   const groupId = first(params.groupId);
 
@@ -32,6 +35,9 @@ export default function ImageScreen() {
           name: first(params.name),
           mimeType: first(params.mimeType) || "image/png",
         }}
+        gallery={parseImageArtifactGallery(params.gallery)}
+        threadId={first(params.threadId) || undefined}
+        messageId={first(params.messageId) || undefined}
         onClose={() => router.back()}
       />
     </SafeAreaProvider>

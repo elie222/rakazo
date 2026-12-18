@@ -125,7 +125,7 @@ struct StartVoiceChatIntent: AppIntent {
   }
 }
 
-/// The single record written by lib/last-bot.ts; legacy ids have no verified owner.
+/// The single record written by lib/inbox/last-bot.ts; legacy ids have no verified owner.
 private struct SavedLastBot: Decodable {
   let botId: String
   let spaceId: String?
@@ -372,7 +372,7 @@ private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
   }
 }
 
-private struct RakazoSession {
+struct RakazoSession {
   private static let transport = URLSession(
     configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
 
@@ -381,7 +381,7 @@ private struct RakazoSession {
   let selectedSpaceId: String?
   let headers: [String: String]
 
-  // The keys lib/session.ts, lib/server-config.ts and lib/api.ts keep in expo-secure-store.
+  // The keys lib/api/session.ts, lib/api/server-config.ts and lib/api/api.ts keep in expo-secure-store.
   static func load() throws -> RakazoSession {
     guard let token = secureStoreItem("rakazo.session_token"), !token.isEmpty else {
       throw MessageBotError.signedOut
@@ -398,7 +398,7 @@ private struct RakazoSession {
       headers: serverHeaders(for: apiBase))
   }
 
-  /// The headers lib/server-headers.ts saved for this server, such as an access proxy's.
+  /// The headers lib/api/server-headers.ts saved for this server, such as an access proxy's.
   private static func serverHeaders(for apiBase: String) -> [String: String] {
     guard let stored = secureStoreItem("rakazo.server_headers")?.data(using: .utf8),
       let saved = try? JSONDecoder().decode(SavedHeaders.self, from: stored),
@@ -409,15 +409,8 @@ private struct RakazoSession {
 
   /// Verify the account using this exact server and bearer before using a saved shortcut.
   func currentUserId() async throws -> String {
-    guard let url = URL(string: "\(apiBase)/api/auth/get-session") else {
-      throw MessageBotError.signedOut
-    }
-    var request = URLRequest(url: url, timeoutInterval: 5)
-    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-    request.setValue("rakazo://", forHTTPHeaderField: "origin")
-    request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
-    let (data, response) = try await Self.transport.data(for: request)
-    try checkResponse(response)
+    let (status, data) = try await get("/api/auth/get-session", timeout: 5)
+    guard (200..<300).contains(status) else { throw MessageBotError.server(nil) }
     // An expired bearer can answer 200 with no user; that is a sign-in prompt, not a retry.
     guard let userId = try? JSONDecoder().decode(SessionIdentity.self, from: data).user.id,
       !userId.isEmpty
@@ -425,11 +418,24 @@ private struct RakazoSession {
     return userId
   }
 
+  /// Reads one of the server's plain HTTP routes, answering its status and body.
+  func get(_ path: String, timeout: TimeInterval) async throws -> (Int, Data) {
+    guard let url = URL(string: "\(apiBase)\(path)") else { throw MessageBotError.signedOut }
+    var request = URLRequest(url: url, timeoutInterval: timeout)
+    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+    request.setValue("rakazo://", forHTTPHeaderField: "origin")
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
+    let (data, response) = try await Self.transport.data(for: request)
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    if status == 401 { throw MessageBotError.signedOut }
+    return (status, data)
+  }
+
   /// The app asks before AI first sees the user's data; an action from here cannot ask.
   func requireConsent(
-    _ target: [String: String], spaceId: String?, timeout: TimeInterval = 60
+    _ target: [String: String], uses: [String] = ["model", "memory"], spaceId: String?,
+    timeout: TimeInterval = 60
   ) async throws {
-    let uses = ["model", "memory"]
     var input: [String: Any] = target
     input["uses"] = uses
     let consent: ConsentStatus = try await rpc(
@@ -440,17 +446,38 @@ private struct RakazoSession {
   }
 
   /// Uses the same replayable SSE feed as the mobile chat, including a reply that finished
-  /// before this subscription opened. The resource deadline also bounds an idle stream.
+  /// before this subscription opened.
   func waitForReply(runId: String, botId: String, spaceId: String?) async throws -> Bool {
-    var request = try request(
-      "threads/subscribe", ["botId": botId, "cursor": 0], spaceId: spaceId, timeout: 28)
+    do {
+      return try await waitForThreadEvent(["botId": botId], after: 0, spaceId: spaceId, timeout: 28) {
+        $0.runId == runId && ["run.completed", "run.failed", "run.cancelled", "run.waiting_input",
+          "computer.takeover.requested"].contains($0.type)
+      }
+    } catch let error as URLError where error.code != .cancelled {
+      // The message was sent; a dropped stream leaves its reply in the app.
+      return false
+    }
+  }
+
+  /// Follows a chat's events after `cursor` until one matches. False when the deadline, which
+  /// also bounds an idle stream, passes first; a stream that drops before it throws.
+  func waitForThreadEvent(
+    _ target: [String: String], after cursor: Int, spaceId: String?, timeout: TimeInterval,
+    matching matches: (ThreadEventSummary) -> Bool
+  ) async throws -> Bool {
+    var input: [String: Any] = target
+    input["cursor"] = cursor
+    var request = try request("threads/subscribe", input, spaceId: spaceId, timeout: timeout)
     request.setValue("text/event-stream", forHTTPHeaderField: "accept")
     let config = URLSessionConfiguration.ephemeral
-    config.timeoutIntervalForResource = 28
+    config.timeoutIntervalForResource = timeout
     let stream = URLSession(configuration: config, delegate: RejectRedirects(), delegateQueue: nil)
     defer { stream.invalidateAndCancel() }
     do {
       let (bytes, response) = try await stream.bytes(for: request)
+      if let status = (response as? HTTPURLResponse)?.statusCode, status == 403 || status == 404 {
+        throw MessageBotError.rejected(status: status, message: nil)
+      }
       try checkResponse(response)
       var frame = Data()
       var previousLf = false
@@ -470,11 +497,9 @@ private struct RakazoSession {
             .joined(separator: "\n")
           frame.removeAll(keepingCapacity: true)
           guard let data = payload.data(using: .utf8),
-            let event = try? JSONDecoder().decode(Envelope<ReplyEvent>.self, from: data).json,
-            event.runId == runId
+            let event = try? JSONDecoder().decode(Envelope<ThreadEventSummary>.self, from: data).json
           else { continue }
-          if ["run.completed", "run.failed", "run.cancelled", "run.waiting_input",
-              "computer.takeover.requested"].contains(event.type) { return true }
+          if matches(event) { return true }
         } else {
           previousLf = byte == 10
           guard !discardingFrame else { continue }
@@ -485,28 +510,60 @@ private struct RakazoSession {
           }
         }
       }
-    } catch let error as URLError {
-      if error.code == .cancelled { throw error }
-      // The message was sent; a timeout or dropped stream leaves its reply in the app.
+    } catch let error as URLError where error.code == .timedOut {
+      return false
     }
-    return false
+    try Task.checkCancellation()
+    throw URLError(.networkConnectionLost)
   }
 
   private func request(
     _ procedure: String, _ input: [String: Any], spaceId: String?, timeout: TimeInterval
   ) throws -> URLRequest {
-    guard let url = URL(string: "\(apiBase)/rpc/\(procedure)") else {
+    try request(path: "/rpc/\(procedure)", body: ["json": input], spaceId: spaceId, timeout: timeout)
+  }
+
+  private func request(
+    path: String, body: [String: Any]?, spaceId: String?, timeout: TimeInterval
+  ) throws -> URLRequest {
+    guard let url = URL(string: "\(apiBase)\(path)") else {
       throw MessageBotError.signedOut
     }
     var request = URLRequest(url: url, timeoutInterval: timeout)
-    request.httpMethod = "POST"
     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-    request.setValue("application/json", forHTTPHeaderField: "content-type")
+    if let body {
+      request.httpMethod = "POST"
+      request.setValue("application/json", forHTTPHeaderField: "content-type")
+      request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    }
     request.setValue("rakazo://", forHTTPHeaderField: "origin")
     request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
     if let spaceId { request.setValue(spaceId, forHTTPHeaderField: "x-rakazo-space-id") }
-    request.httpBody = try JSONSerialization.data(withJSONObject: ["json": input])
     return request
+  }
+
+  /// Validate the roster copy without downloading the same image again.
+  func canReadAvatar(spaceId: String, bot: String, version: String) async throws -> Bool {
+    guard [spaceId, bot].allSatisfy({ id in
+      !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }) else { return false }
+    var check = try request(path: "/api/v1/bot-avatars/\(spaceId)/\(bot)/\(version)",
+      body: nil, spaceId: spaceId, timeout: 8)
+    check.cachePolicy = .reloadIgnoringLocalCacheData
+    check.setValue("\"\(version)\"", forHTTPHeaderField: "If-None-Match")
+    let (_, response) = try await Self.transport.data(for: check)
+    return (response as? HTTPURLResponse)?.statusCode == 304
+  }
+
+  /// Posts JSON to one of the server's plain HTTP routes, answering its status and body.
+  func post(
+    _ path: String, _ body: [String: Any], spaceId: String?, timeout: TimeInterval
+  ) async throws -> (Int, Data) {
+    let request = try request(path: path, body: body, spaceId: spaceId, timeout: timeout)
+    let (data, response) = try await Self.transport.data(for: request)
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    if status == 401 { throw MessageBotError.signedOut }
+    return (status, data)
   }
 
   private func checkResponse(_ response: URLResponse) throws {
@@ -515,7 +572,7 @@ private struct RakazoSession {
     guard (200..<300).contains(status) else { throw MessageBotError.server(nil) }
   }
 
-  /// Calls an oRPC procedure the way lib/api.ts does.
+  /// Calls an oRPC procedure the way lib/api/api.ts does.
   func rpc<Output: Decodable>(
     _ procedure: String, _ input: [String: Any], spaceId: String?, timeout: TimeInterval = 60
   ) async throws -> Output {
@@ -525,6 +582,9 @@ private struct RakazoSession {
     if status == 401 { throw MessageBotError.signedOut }
     guard (200..<300).contains(status) else {
       let error = try? JSONDecoder().decode(Envelope<ServerError>.self, from: data)
+      if (400..<500).contains(status), status != 408 {
+        throw MessageBotError.rejected(status: status, message: error?.json.message)
+      }
       throw MessageBotError.server(error?.json.message)
     }
     return try JSONDecoder().decode(Envelope<Output>.self, from: data).json
@@ -552,12 +612,13 @@ private func secureStoreItem(_ key: String) -> String? {
   return nil
 }
 
-private enum MessageBotError: Error, CustomLocalizedStringResourceConvertible {
+enum MessageBotError: Error, CustomLocalizedStringResourceConvertible {
   case signedOut
   case noBot
   case needsYou
   case consentRequired
   case server(String?)
+  case rejected(status: Int, message: String?)
 
   var localizedStringResource: LocalizedStringResource {
     switch self {
@@ -565,8 +626,8 @@ private enum MessageBotError: Error, CustomLocalizedStringResourceConvertible {
     case .noBot: "Open a chat in Rakazo first."
     case .needsYou: "It needs you in Rakazo."
     case .consentRequired: "Review AI data sharing in Account settings before continuing."
-    case .server(let message?): "\(message)"
-    case .server(nil): "Something went wrong. Try again."
+    case .server(let message?), .rejected(_, let message?): "\(message)"
+    case .server(nil), .rejected(_, nil): "Something went wrong. Try again."
     }
   }
 }
@@ -592,7 +653,8 @@ private struct BotRoutines: Decodable {
   }
   let routines: [Routine]
 }
-private struct ReplyEvent: Decodable {
+struct ThreadEventSummary: Decodable {
+  let seq: Int?
   let runId: String?
   let type: String
 }

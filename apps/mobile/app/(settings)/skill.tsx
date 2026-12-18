@@ -1,26 +1,22 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { AgentSkill } from "@rakazo/contracts";
-import type { NativeStackNavigationOptions } from "expo-router";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { NativeActionButton } from "../../components/native-action-button";
-import { rpc } from "../../lib/api";
-import { mobileTokens } from "../../lib/appearance";
-import { native, useThemedStyles } from "../../lib/native";
-import { iosAtLeast } from "../../lib/native-controls";
-import { useSideInsets } from "../../lib/side-insets";
-import { errorText } from "../../lib/user-error";
+import { canShareWithOrganization } from "@rakazo/core";
+import { useQuery } from "@tanstack/react-query";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
+import { Alert, Platform, StyleSheet, Text, TextInput } from "react-native";
+import { NativeActionButton } from "../../components/native/native-action-button";
+import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { errorText } from "../../lib/api/user-error";
+import { mobileTokens } from "../../lib/appearance/appearance";
+import { announceToScreenReader } from "../../lib/native/announce";
+import { native, useThemedStyles } from "../../lib/native/native";
+import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { activeOrganization, useOrganizations } from "../../lib/spaces/organizations";
 
 const NEW_SKILL_TEMPLATE = `---
 name: my-skill
@@ -32,175 +28,152 @@ Steps the agent should follow.
 
 /** One skill's SKILL.md: your own skills are edited here, built-in and plugin skills only read. */
 export default function SkillScreen() {
-  const params = useLocalSearchParams<{ id?: string }>();
-  const navigation = useNavigation();
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  // A different skill in the same screen starts from its own content, never the previous one's.
+  return <SkillEditor key={id ?? ""} id={id} />;
+}
+
+function SkillEditor({ id }: { id?: string }) {
+  const organization = activeOrganization(useOrganizations().data);
+  const canShare = canShareWithOrganization(organization);
+  const [forOrganization, setForOrganization] = useState(false);
+
   const router = useRouter();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
-  const [skill, setSkill] = useState<AgentSkill | null>(null);
-  const [draft, setDraft] = useState(params.id ? "" : NEW_SKILL_TEMPLATE);
-  const [loading, setLoading] = useState(Boolean(params.id));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const live = useRef(true);
-  const [attempt, setAttempt] = useState(0);
+  const skillRead = formRead(rpcQuery("agentSkills/get", { skillId: id ?? "" }));
+  const skillQuery = useQuery({ ...skillRead, enabled: Boolean(id) }, queryClient);
+  const skill = skillQuery.data ?? null;
+  const loading = skillQuery.isFetching && !skill;
+  const [edited, setDraft] = useState<string | null>(null);
+  const draft = edited ?? skill?.content ?? (id ? "" : NEW_SKILL_TEMPLATE);
+  const saveFailure = (failure: Error) => errorText(failure, t`Could not save skill`);
+  const deleteFailure = (failure: Error) => errorText(failure, t`Could not delete skill`);
 
-  useEffect(() => {
-    live.current = true;
-    if (params.id) {
-      setLoading(true);
-      setError(null);
-      rpc("agentSkills/get", { skillId: params.id })
-        .then((found) => {
-          if (!live.current) return;
-          setSkill(found);
-          setDraft(found.content);
-        })
-        .catch((reason) => {
-          if (live.current) setError(errorText(reason, t`Could not load skill`));
-        })
-        .finally(() => {
-          if (live.current) setLoading(false);
-        });
-    }
-    return () => {
-      live.current = false;
-    };
-  }, [params.id, t, attempt]);
+  const save = useSave({
+    save: async (content: string, send) => {
+      if (skill) return send("agentSkills/update", { skillId: skill.id, content });
+      await send("agentSkills/create", {
+        content,
+        ...(forOrganization ? { organization: true } : {}),
+      });
+      return null;
+    },
+    onSaved: (saved) => {
+      if (saved) queryClient.setQueryData(skillRead.queryKey, saved);
+      else router.back();
+    },
+    onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
+  });
+  const remove = useSave({
+    save: (skillId: string, send) => send("agentSkills/remove", { skillId }),
+    onSaved: () => router.back(),
+    onFailed: (failure) => announceToScreenReader(deleteFailure(failure)),
+    closesScreen: true,
+  });
+  const busy = save.pending || remove.pending;
+  const error = save.error
+    ? saveFailure(save.error)
+    : remove.error
+      ? deleteFailure(remove.error)
+      : skillQuery.error
+        ? errorText(skillQuery.error, t`Could not load skill`)
+        : null;
 
   // An existing skill that failed to load must not be saved as a new one.
-  const unloaded = Boolean(params.id) && !skill;
+  const unloaded = Boolean(id) && !skill;
   const readOnly = Boolean(skill?.readOnly);
-  const canSave =
-    !readOnly && !unloaded && !busy && Boolean(draft.trim()) && draft !== (skill?.content ?? "");
+  const canSave = !unloaded && Boolean(draft.trim()) && draft !== (skill?.content ?? "");
 
-  async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      if (skill) setSkill(await rpc("agentSkills/update", { skillId: skill.id, content: draft }));
-      else {
-        await rpc("agentSkills/create", { content: draft });
-        router.back();
-      }
-    } catch (reason) {
-      if (live.current) setError(errorText(reason, t`Could not save skill`));
-    } finally {
-      if (live.current) setBusy(false);
-    }
-  }
-  const saveRef = useRef(save);
-  saveRef.current = save;
+  const canDelete = Boolean(skill && (!readOnly || skill.source === "builtin"));
 
   function confirmDelete() {
     if (!skill) return;
-    Alert.alert(t`Delete ${ph({ name: skill.name })}?`, undefined, [
-      { text: t`Cancel`, style: "cancel" },
-      {
-        text: t`Delete`,
-        style: "destructive",
-        onPress: () => {
-          setBusy(true);
-          setError(null);
-          rpc("agentSkills/remove", { skillId: skill.id })
-            .then(() => router.back())
-            .catch((reason) => {
-              if (!live.current) return;
-              setError(errorText(reason, t`Could not delete skill`));
-              setBusy(false);
-            });
+    Alert.alert(
+      skill.source === "builtin"
+        ? t`Remove ${ph({ name: skill.name })}?`
+        : t`Delete ${ph({ name: skill.name })}?`,
+      undefined,
+      [
+        { text: t`Cancel`, style: "cancel" },
+        {
+          text: skill.source === "builtin" ? t`Remove` : t`Delete`,
+          style: "destructive",
+          onPress: () => {
+            save.reset();
+            remove.run(skill.id);
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
 
-  useLayoutEffect(() => {
-    const title = skill?.name ?? (params.id ? "" : t`New skill`);
-    navigation.setOptions({
-      title,
-      ...(readOnly
-        ? { headerRight: undefined, unstable_headerRightItems: undefined }
-        : iosAtLeast(26)
-          ? {
-              unstable_headerRightItems: () => [
-                {
-                  type: "button" as const,
-                  label: t`Save`,
-                  variant: "prominent" as const,
-                  tintColor: mobileTokens().primary,
-                  disabled: !canSave,
-                  onPress: () => void saveRef.current(),
-                },
-              ],
-            }
-          : {
-              headerRight: () => (
-                <NativeActionButton
-                  disabled={!canSave}
-                  fill={false}
-                  label={t`Save`}
-                  onPress={() => void saveRef.current()}
-                />
-              ),
-            }),
-    } satisfies NativeStackNavigationOptions);
-  }, [navigation, skill?.name, params.id, readOnly, canSave, t]);
+  useScreenHeader({
+    title: skill?.name ?? (id ? "" : t`New skill`),
+    action: readOnly
+      ? null
+      : {
+          label: t`Save`,
+          disabled: !canSave,
+          busy,
+          onPress: () => {
+            remove.reset();
+            save.run(draft);
+          },
+        },
+  });
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-      >
-        {loading ? (
-          <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-        ) : unloaded ? null : (
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            accessibilityLabel="SKILL.md"
-            editable={!readOnly && !busy}
-            multiline
-            autoCapitalize="none"
-            autoCorrect={false}
-            spellCheck={false}
-            textAlignVertical="top"
-            style={styles.editor}
-          />
-        )}
-        {error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
-        {unloaded && !loading ? (
-          <NativeActionButton
-            fill={false}
-            label={t`Retry`}
-            onPress={() => setAttempt((count) => count + 1)}
-            prominence="secondary"
-          />
-        ) : null}
-        {skill && !readOnly ? (
-          <NativeActionButton
+    <SettingsScreen contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {!id && (canShare || forOrganization) ? (
+        <SettingsGroup>
+          <SettingsSwitch
+            label={t`Share with organization`}
+            value={forOrganization}
+            onChange={setForOrganization}
             disabled={busy}
-            fill={false}
-            label={t`Delete`}
-            onPress={confirmDelete}
-            prominence="destructive"
           />
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+        </SettingsGroup>
+      ) : null}
+      {skill?.organization ? <Text>{t`Organization`}</Text> : null}
+      {loading ? (
+        <LoadingIndicator accessibilityLabel={t`Loading…`} />
+      ) : unloaded ? null : (
+        <TextInput
+          value={draft}
+          onChangeText={setDraft}
+          accessibilityLabel="SKILL.md"
+          editable={!readOnly && !busy}
+          multiline
+          autoCapitalize="none"
+          autoCorrect={false}
+          spellCheck={false}
+          textAlignVertical="top"
+          style={styles.editor}
+        />
+      )}
+      {unloaded && !loading && error ? (
+        <LoadFailure message={error} onRetry={() => void skillQuery.refetch()} />
+      ) : error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+      {canDelete ? (
+        <NativeActionButton
+          disabled={busy}
+          fill={false}
+          label={skill?.source === "builtin" ? t`Remove` : t`Delete`}
+          onPress={confirmDelete}
+          prominence="destructive"
+        />
+      ) : null}
+    </SettingsScreen>
   );
 }
 
 function createStyles() {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.page },
     content: { padding: 16, gap: 14 },
     editor: {
       minHeight: 320,

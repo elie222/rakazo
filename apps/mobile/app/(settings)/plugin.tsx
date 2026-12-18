@@ -1,54 +1,63 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpServer, PluginPart } from "@rakazo/contracts";
-import { mcpServerConnection, mcpServerNeedsSignIn, PluginPreviewSchema } from "@rakazo/contracts";
 import {
+  MCP_OAUTH_CLIENT_REQUIRED,
+  mcpServerConnection,
+  mcpServerNeedsSignIn,
+  PluginPreviewSchema,
+} from "@rakazo/contracts";
+import {
+  canShareWithOrganization,
   catalogItemKey,
   connectCatalogItem,
+  connectionSharingOrganization,
+  errorCode,
   installedPluginParts,
   isCatalogItemConnected,
+  pluginInstallIsReadOnly,
+  pluginInstallScope,
+  selectPluginInstall,
 } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
-import type { NativeStackNavigationOptions } from "expo-router";
 import {
   Redirect,
   useFocusEffect,
+  useIsFocused,
   useLocalSearchParams,
-  useNavigation,
   useRouter,
 } from "expo-router";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { useCallback, useState } from "react";
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { NativeActionButton } from "../../components/native-action-button";
-import { NativeSymbol } from "../../components/native-symbol";
-import { PluginIcon } from "../../components/plugin-icon";
-import { SkillSymbol } from "../../components/skill-symbol";
+import { McpOAuthClientSetup } from "../../components/integrations/mcp-oauth-client-setup";
+import { PluginIcon } from "../../components/integrations/plugin-icon";
+import { SkillSymbol } from "../../components/integrations/skill-symbol";
+import { NativeActionButton } from "../../components/native/native-action-button";
+import { NativeSymbol } from "../../components/native/native-symbol";
+import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
 import {
   reachesOtherSpaces,
   SpaceAvailabilityPicker,
   useOwnSpaces,
-} from "../../components/space-availability";
-import { rpc } from "../../lib/api";
-import { mobileTokens } from "../../lib/appearance";
-import { loadLastBotId } from "../../lib/last-bot";
-import { native, useThemedStyles } from "../../lib/native";
-import { iosAtLeast } from "../../lib/native-controls";
-import type { PluginParams } from "../../lib/plugin-marketplace";
-import { sourceHref } from "../../lib/plugin-marketplace";
-import { queryClient, rpcQuery, useSave } from "../../lib/query";
-import { useScreenQuery } from "../../lib/screen-query";
-import { useSideInsets } from "../../lib/side-insets";
-import { errorText } from "../../lib/user-error";
+} from "../../components/settings/space-availability";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { useLiveStream } from "../../lib/api/roster-signals";
+import { errorText } from "../../lib/api/user-error";
+import { mobileTokens } from "../../lib/appearance/appearance";
+import { loadLastBotId } from "../../lib/inbox/last-bot";
+import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
+import type { PluginParams } from "../../lib/integrations/plugin-marketplace";
+import { sourceHref } from "../../lib/integrations/plugin-marketplace";
+import { useSideInsets } from "../../lib/layout/side-insets";
+import { native, useThemedStyles } from "../../lib/native/native";
+import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { openExternalUrl } from "../../lib/platform/open-url";
+import type { SaveSend } from "../../lib/query/query";
+import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
+import { activeOrganization, useOrganizations } from "../../lib/spaces/organizations";
 
 const SKILLS_SHOWN = 5;
 
@@ -60,14 +69,23 @@ export default function PluginRoute() {
 
 function PluginScreen() {
   const params = useLocalSearchParams<PluginParams>();
-  const navigation = useNavigation();
   const router = useRouter();
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
+  useLiveStream(useIsFocused());
   const [lastBotId, setLastBotId] = useState<string | null>(null);
+  const organization = activeOrganization(useOrganizations().data);
+  const canShare = canShareWithOrganization(organization);
+  const [forOrganization, setForOrganization] = useState(false);
+  const organizationScope = pluginInstallScope(
+    params.organization === "1" ? true : undefined,
+    canShare,
+    forOrganization,
+  );
   const [allSkills, setAllSkills] = useState(false);
   const [noAuth, setNoAuth] = useState(new Set<string>());
+  const [editingOAuthId, setEditingOAuthId] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -78,6 +96,9 @@ function PluginScreen() {
   );
   const botId = lastBotId ?? "";
 
+  const organizationName = connectionSharingOrganization(
+    activeOrganization(useOrganizations().data),
+  );
   const managed = Boolean(params.managedConnectorId && params.managedSlug);
   const installsRead = rpcQuery("capabilities/list");
   const serversRead = rpcQuery("mcp/servers/list");
@@ -113,26 +134,37 @@ function PluginScreen() {
 
   // A pasted URL can differ from the normalized source the install is saved under.
   const savedAs = (source: string | undefined) =>
-    installs.find((row) => row.kind === "plugin" && row.source === source);
+    selectPluginInstall(installs, [source], params.installId, organizationScope);
   const previewRead = rpcQuery("capabilities/pluginPreview", { source: params.source });
   const previewQuery = useQuery(
-    { ...previewRead, enabled: loaded && !savedAs(params.installedSource) },
+    {
+      ...previewRead,
+      enabled: loaded && !savedAs(params.installedSource),
+      // The plugin's publisher can change it at any time, so every visit reads it again.
+      staleTime: 0,
+    },
     queryClient,
   );
   const preview = previewQuery.data ?? null;
   const previewLoading = previewQuery.isLoading;
   const install =
     savedAs(params.installedSource) ?? (preview ? savedAs(preview.installedSource) : undefined);
+  const readOnly = pluginInstallIsReadOnly(install, organizationScope, canShare);
   const parts = install ? installedPluginParts(install.config) : [];
   const servers =
     install && parts.includes("connector")
       ? allServers.filter((server) => server.installId === install.id)
       : [];
   const installed = Boolean(install);
-  const everywhere = reachesOtherSpaces(install?.availability, useOwnSpaces().length);
+  const spaceCount = useOwnSpaces().length;
+  const everywhere =
+    Boolean(install?.organization) || reachesOtherSpaces(install?.availability, spaceCount);
 
   const change = useSave({
-    save: (action: { key: string; failure: string; act: () => Promise<unknown> }) => action.act(),
+    save: (
+      action: { key: string; failure: string; act: (send: SaveSend) => Promise<unknown> },
+      send,
+    ) => action.act(send),
     stale: reads,
   });
   const pending = change.pending ? (change.input?.key ?? null) : null;
@@ -143,21 +175,22 @@ function PluginScreen() {
       : loadFailure
         ? errorText(loadFailure, t`Could not load plugin`)
         : null;
-  const run = (key: string, act: () => Promise<unknown>, failure: string) =>
+  const run = (key: string, act: (send: SaveSend) => Promise<unknown>, failure: string) =>
     change.run({ key, failure, act });
 
   /** The first part installs the plugin; later changes keep its pinned version. */
   const setParts = (key: string, next: PluginPart[], failure: string) =>
     run(
       key,
-      async () => {
-        if (install) await rpc("capabilities/pluginParts", { id: install.id, parts: next });
+      async (send) => {
+        if (install) await send("capabilities/pluginParts", { id: install.id, parts: next });
         else if (preview)
-          await rpc("capabilities/install", {
+          await send("capabilities/install", {
             kind: "plugin",
             name: preview.name,
             source: preview.pinnedSource ?? params.source,
             pluginDigest: preview.digest,
+            ...(organizationScope ? { organization: true } : {}),
             config: {},
             pluginParts: next,
           });
@@ -179,10 +212,10 @@ function PluginScreen() {
     managedApp &&
     run(
       "header",
-      async () => {
+      async (send) => {
         const result = await connectCatalogItem(managedApp, connections, {
-          begin: (input) => rpc("connections/begin", input),
-          complete: (input) => rpc("connections/complete", input),
+          begin: (input) => send("connections/begin", input),
+          complete: (input) => send("connections/complete", input),
           openUrl: (url) => Linking.openURL(url),
           signal: new AbortController().signal,
         });
@@ -192,7 +225,7 @@ function PluginScreen() {
             t`Finish connecting in the browser, then refresh this page.`,
           );
         else if (botId)
-          void rpc("onboarding/appConnected", {
+          void send("onboarding/appConnected", {
             botId,
             provider: managedApp.slug,
             connectorId: managedApp.connectorId,
@@ -204,16 +237,17 @@ function PluginScreen() {
   const signIn = (server: McpServer) =>
     run(
       server.id,
-      async () => {
-        const { webUrl } = await rpc("integrationSetup/get");
-        const started = await rpc("mcp/oauth/begin", {
-          serverId: server.id,
-          redirectUri: new URL("/mcp/oauth/callback", webUrl).toString(),
-        });
-        if (started.status === "authorization_required")
-          await Linking.openURL(started.authorizationUrl);
-        else if (started.status === "authorization_not_requested")
-          setNoAuth((current) => new Set([...current, server.id]));
+      async (send) => {
+        try {
+          if ((await signInToMcpServer(send, server.id)) === "authorization_not_requested")
+            setNoAuth((current) => new Set([...current, server.id]));
+        } catch (err) {
+          if (errorCode(err) === MCP_OAUTH_CLIENT_REQUIRED && server.manageable !== false) {
+            setEditingOAuthId(server.id);
+            return;
+          }
+          throw err;
+        }
       },
       t`Could not sign in`,
     );
@@ -221,13 +255,14 @@ function PluginScreen() {
   const enable = (server: McpServer) =>
     run(
       server.id,
-      () => rpc("mcp/assignments/approve", { botId, serverId: server.id }),
+      (send) => send("mcp/assignments/approve", { botId, serverId: server.id }),
       t`Could not enable tools`,
     );
 
   const busy = Boolean(pending);
   const parsed = install ? PluginPreviewSchema.safeParse(install.config) : null;
   const detail = parsed?.success ? parsed.data : preview;
+  const source = sourceHref(params.installedSource, detail?.resolvedSha);
   // An ignored manifest field loses nothing, so it isn't reported. A skill left out for repeating
   // a built-in one says why, since the user still has that skill.
   const notAdded = [
@@ -247,9 +282,9 @@ function PluginScreen() {
   const managedConnected = managedApp ? isCatalogItemConnected(connections, managedApp) : false;
   const working = pending === "header";
   const action = managed
-    ? managedConnected
+    ? managedConnected || organizationName
       ? {
-          label: t`Added`,
+          label: managedConnected ? t`Manage` : t`Connect`,
           onPress: () =>
             router.navigate({
               pathname: "/integrations",
@@ -283,46 +318,22 @@ function PluginScreen() {
             void setParts("header", toggle(headerPart, true), t`Could not install plugin`),
           destructive: false,
         };
-  const actionDisabled = busy || (managed ? !managedApp : !ready);
-
-  // The header reads the latest action through a ref, so it only re-renders when it looks different.
-  const actionRef = useRef(action);
-  actionRef.current = action;
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      title: params.name,
-      headerRight: iosAtLeast(26)
-        ? undefined
-        : () => (
-            <NativeActionButton
-              disabled={actionDisabled}
-              fill={false}
-              label={action.label}
-              onPress={() => void actionRef.current.onPress()}
-              prominence={
-                action.destructive ? "destructive" : managedConnected ? "secondary" : "primary"
-              }
-            />
-          ),
-      ...(iosAtLeast(26)
-        ? {
-            unstable_headerRightItems: () => [
-              {
-                type: "button" as const,
-                label: action.label,
-                ...(action.destructive
-                  ? { tintColor: mobileTokens().destructive }
-                  : managedConnected
-                    ? {}
-                    : { variant: "prominent" as const, tintColor: mobileTokens().primary }),
-                disabled: actionDisabled,
-                onPress: () => void actionRef.current.onPress(),
-              },
-            ],
-          }
-        : {}),
-    } satisfies NativeStackNavigationOptions);
-  }, [navigation, params.name, action.label, action.destructive, actionDisabled, managedConnected]);
+  useScreenHeader({
+    title: params.name,
+    action: readOnly
+      ? null
+      : {
+          label: action.label,
+          prominence: action.destructive
+            ? "destructive"
+            : managedConnected
+              ? "secondary"
+              : "primary",
+          disabled: managed ? !managedApp : !ready,
+          busy,
+          onPress: action.onPress,
+        },
+  });
 
   const description = detail?.description || params.description;
   const skills = detail?.skills ?? [];
@@ -342,58 +353,64 @@ function PluginScreen() {
             <Text numberOfLines={2} style={styles.name}>
               {params.name}
             </Text>
-            <Pressable
-              accessibilityRole="link"
-              hitSlop={8}
-              onPress={() =>
-                void Linking.openURL(sourceHref(params.installedSource, detail?.resolvedSha))
-              }
-              style={styles.sourceLink}
-            >
-              <Text style={styles.secondary}>{t`View source`}</Text>
-              <NativeSymbol
-                android="open-outline"
-                color={native.secondaryLabel}
-                ios="arrow.up.right"
-                size={12}
-              />
-            </Pressable>
+            {source ? (
+              <Pressable
+                accessibilityRole="link"
+                hitSlop={8}
+                onPress={() => void openExternalUrl(source)}
+                style={styles.sourceLink}
+              >
+                <Text style={styles.secondary}>{t`View source`}</Text>
+                <NativeSymbol
+                  android="open-outline"
+                  color={native.secondaryLabel}
+                  ios="arrow.up.right"
+                  size={12}
+                />
+              </Pressable>
+            ) : null}
           </View>
         </View>
 
         {description ? <Text style={styles.description}>{description}</Text> : null}
-        {install ? (
+        {!managed && canShare && !params.installId ? (
+          <SettingsGroup>
+            <SettingsSwitch
+              label={t`Install for organization`}
+              value={forOrganization}
+              onChange={setForOrganization}
+              disabled={busy}
+            />
+          </SettingsGroup>
+        ) : null}
+        {install?.organization && params.installId ? (
+          <Text style={styles.secondary}>{t`Organization`}</Text>
+        ) : null}
+        {install && !install.organization ? (
           <SpaceAvailabilityPicker
             kind="install"
             id={install.id}
             availability={install.availability}
-            onChanged={() =>
-              Promise.all(reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
-            }
+            stale={reads}
           />
         ) : null}
 
-        {error ? (
+        {error && !installed && !preview && !previewLoading && loaded ? (
+          <LoadFailure
+            message={error}
+            // Back to the spinner while it reads again.
+            onRetry={() => {
+              if (change.error) change.reset();
+              void queryClient.resetQueries({ queryKey: previewRead.queryKey });
+            }}
+          />
+        ) : error ? (
           <View style={styles.errorRow}>
             <Text style={styles.error}>{error}</Text>
-            {!installed && !preview && !previewLoading && loaded ? (
-              <NativeActionButton
-                fill={false}
-                label={t`Retry`}
-                // Back to the spinner while it reads again.
-                onPress={() => {
-                  if (change.error) change.reset();
-                  void queryClient.resetQueries({ queryKey: previewRead.queryKey });
-                }}
-                prominence="secondary"
-              />
-            ) : null}
           </View>
         ) : null}
 
-        {!loaded || previewLoading ? (
-          <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-        ) : null}
+        {!loaded || previewLoading ? <LoadingIndicator accessibilityLabel={t`Loading…`} /> : null}
 
         {!skillsOnly && (managed || connectorCount) ? (
           <View style={styles.section}>
@@ -415,55 +432,87 @@ function PluginScreen() {
                   {managedConnected ? <ConnectedMark label={t`Connected`} /> : null}
                 </View>
               ) : servers.length ? (
-                servers.map((server, index) => (
-                  <View
-                    key={server.id}
-                    accessibilityLabel={server.name}
-                    style={[styles.item, index > 0 && styles.divider]}
-                  >
-                    <View style={styles.itemRow}>
-                      <ConnectorSymbol />
-                      <View style={styles.grow}>
-                        <Text numberOfLines={1} style={styles.title}>
-                          {server.name.startsWith(prefix)
-                            ? server.name.slice(prefix.length)
-                            : server.name}
-                        </Text>
-                        <Text numberOfLines={1} style={styles.secondary}>
-                          {server.endpoint}
-                        </Text>
+                servers.map((server, index) => {
+                  const state = mcpServerConnection(server);
+                  const manageable = server.manageable !== false;
+                  const needsClient = state === "needs_client";
+                  const showSetup = manageable && (needsClient || editingOAuthId === server.id);
+                  const authorizationServer =
+                    server.oauthAuthorizationServer ??
+                    detail?.mcpServers.find((entry) => entry.endpoint === server.endpoint)
+                      ?.oauthAuthorizationServer ??
+                    null;
+                  return (
+                    <View
+                      key={server.id}
+                      accessibilityLabel={server.name}
+                      style={[styles.item, index > 0 && styles.divider]}
+                    >
+                      <View style={styles.itemRow}>
+                        <ConnectorSymbol />
+                        <View style={styles.grow}>
+                          <Text numberOfLines={1} style={styles.title}>
+                            {server.name.startsWith(prefix)
+                              ? server.name.slice(prefix.length)
+                              : server.name}
+                          </Text>
+                          <Text numberOfLines={1} style={styles.secondary}>
+                            {server.endpoint}
+                          </Text>
+                        </View>
+                        {state === "connected" ? <ConnectedMark label={t`Connected`} /> : null}
                       </View>
-                      {mcpServerConnection(server) === "connected" ? (
-                        <ConnectedMark label={t`Connected`} />
-                      ) : null}
-                    </View>
-                    <View style={styles.itemActions}>
-                      {!mcpServerNeedsSignIn(server) || noAuth.has(server.id) ? null : (
-                        <NativeActionButton
-                          busy={pending === server.id}
-                          disabled={busy}
-                          fill={false}
-                          label={server.oauthStatus === "reconnect" ? t`Reconnect` : t`Sign in`}
-                          onPress={() => void signIn(server)}
-                          prominence="secondary"
+                      <View style={styles.itemActions}>
+                        {!manageable ||
+                        needsClient ||
+                        !mcpServerNeedsSignIn(server) ||
+                        noAuth.has(server.id) ? null : (
+                          <>
+                            <NativeActionButton
+                              busy={pending === server.id}
+                              disabled={busy}
+                              fill={false}
+                              label={server.oauthStatus === "reconnect" ? t`Reconnect` : t`Sign in`}
+                              onPress={() => void signIn(server)}
+                              prominence="secondary"
+                            />
+                            {server.oauthClientId && !showSetup ? (
+                              <NativeActionButton
+                                disabled={busy}
+                                fill={false}
+                                label={t`Edit OAuth client`}
+                                onPress={() => setEditingOAuthId(server.id)}
+                                prominence="secondary"
+                              />
+                            ) : null}
+                          </>
+                        )}
+                        {botId && !server.organization ? (
+                          assigned.has(server.id) ? (
+                            <Text style={styles.secondary}>{t`In this bot`}</Text>
+                          ) : (
+                            <NativeActionButton
+                              disabled={busy}
+                              fill={false}
+                              label={t`Use in this bot`}
+                              onPress={() => void enable(server)}
+                              prominence="secondary"
+                            />
+                          )
+                        ) : null}
+                      </View>
+                      {showSetup ? (
+                        <McpOAuthClientSetup
+                          server={server}
+                          authorizationServer={authorizationServer}
+                          stale={reads}
+                          onDone={() => setEditingOAuthId(null)}
+                          onCancel={needsClient ? undefined : () => setEditingOAuthId(null)}
                         />
-                      )}
-                      {botId ? (
-                        assigned.has(server.id) ? (
-                          <Text style={styles.secondary}>{t`In this bot`}</Text>
-                        ) : (
-                          <NativeActionButton
-                            disabled={busy}
-                            fill={false}
-                            label={t`Use in this bot`}
-                            onPress={() => void enable(server)}
-                            prominence="secondary"
-                          />
-                        )
                       ) : null}
                     </View>
-                  </View>
-                ))
+                  );
+                })
               ) : (
                 detail?.mcpServers.map((server, index) => (
                   <View
@@ -492,7 +541,7 @@ function PluginScreen() {
               <Text style={styles.sectionTitle}>
                 {t`Skills`} <Text style={styles.count}>{skills.length}</Text>
               </Text>
-              {skillPack ? null : (
+              {skillPack || readOnly ? null : (
                 <NativeActionButton
                   busy={pending === "skills"}
                   disabled={busy || !ready}

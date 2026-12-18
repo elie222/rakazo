@@ -17,6 +17,10 @@ interface ComposeService {
   command?: unknown;
   user?: string;
   build?: unknown;
+  restart?: string;
+  logging?: { options?: Record<string, string> };
+  stop_grace_period?: string;
+  healthcheck?: { test?: string[] };
 }
 
 const composeDir = path.resolve(import.meta.dirname, "../../compose");
@@ -59,6 +63,36 @@ describe("worker error reporting configuration", () => {
   });
 });
 
+describe("every self-hosted stack", () => {
+  const stacks = [
+    "docker-compose.yml",
+    "docker-compose.prod.yml",
+    "docker-compose.images.yml",
+    "docker-compose.standalone.yml",
+  ].map((file) => {
+    const { services } = parse(readFileSync(path.join(composeDir, file), "utf8"), {
+      merge: true,
+    }) as { services: Record<string, ComposeService> };
+    return { file, services };
+  });
+
+  it.each(stacks)("caps the logs of each long-running service in $file", ({ services }) => {
+    const uncapped = Object.entries(services)
+      .filter(([, service]) => service.restart === "unless-stopped")
+      .filter(([, service]) => !service.logging?.options?.["max-size"])
+      .map(([name]) => name);
+    expect(uncapped).toEqual([]);
+  });
+
+  it.each(stacks)("gives the API time to drain before it is killed in $file", ({ services }) => {
+    expect(services.api?.stop_grace_period).toBe("30s");
+  });
+
+  it.each(stacks)("waits for Postgres over TCP in $file", ({ services }) => {
+    expect(services.postgres?.healthcheck?.test?.join(" ")).toContain("pg_isready -h 127.0.0.1");
+  });
+});
+
 describe("the updater compose service", () => {
   it("exists and runs the updater image", () => {
     expect(updater).toBeDefined();
@@ -67,6 +101,12 @@ describe("the updater compose service", () => {
 
   it("is opt-in because it grants root-equivalent Docker access", () => {
     expect(updater.profiles).toEqual(["updater"]);
+    expect(updater.environment?.RAKAZO_COMPUTER_IMAGE).toBe(
+      `\${RAKAZO_COMPUTER_IMAGE:-ghcr.io/elie222/rakazo/computer}`,
+    );
+    expect(updater.environment?.RAKAZO_AUTO_UPDATE_INTERVAL_HOURS).toBe(
+      interpolated("RAKAZO_AUTO_UPDATE_INTERVAL_HOURS", "0"),
+    );
   });
 
   it("publishes nothing on the host", () => {
@@ -155,8 +195,11 @@ describe("the updater compose service", () => {
 
   it("does not let the api container reach the Docker socket to update itself", () => {
     expect(compose.services.api?.volumes ?? []).not.toContain("/var/run/docker.sock");
-    expect(compose.services.api?.environment?.RAKAZO_UPDATER_URL).toBeUndefined();
-    expect(compose.services.api?.environment?.RAKAZO_UPDATER_TOKEN).toBeUndefined();
+    expect(compose.services.api?.environment?.RAKAZO_UPDATER_URL).toBeNull();
+    expect(compose.services.api?.environment?.RAKAZO_UPDATER_TOKEN).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: this is the literal Compose expression
+      "${RAKAZO_UPDATER_URL:+${RAKAZO_UPDATER_TOKEN:-}}",
+    );
   });
 
   it("passes logging configuration without using env_file", () => {

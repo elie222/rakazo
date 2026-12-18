@@ -2,6 +2,18 @@
 
 Run Rakazo on a public server with automatic HTTPS, hardened hosts and zero-downtime deploys.
 
+For a personal server, the [one-line installer](./self-host.md#published-images-no-checkout) on any
+VPS with 4 GB of RAM, or the [Railway template](../infra/railway/README.md), is enough. Once your account
+exists on a public host, set `SIGNUPS_ENABLED=false` ([accounts](./self-host-accounts.md)) so nobody else
+can sign up. This page covers running Rakazo for many users.
+
+For a single-node cluster, see [Kubernetes / k3s installation](./self-host-kubernetes.md).
+To run each part separately with your own PostgreSQL server and file storage on any platform, see
+[separate services](./self-host-split.md).
+Putting a cookie-based login gate in front of any deployment also needs
+[capability-aware screen routing](./self-host-kubernetes.md#add-a-login-gate-without-breaking-the-computer):
+a screen iframe can lack the outer cookie even after the user signs in.
+
 ## Public single-VM deployment
 
 `infra/compose/docker-compose.prod.yml` runs the hosted product with Postgres, the API, worker, web app,
@@ -32,8 +44,8 @@ container logs, default no-new-privileges, and the kernel NAT path instead of Do
    from Cloudflare's [published IP ranges](https://www.cloudflare.com/ips/); reconcile those ranges
    whenever Cloudflare publishes a change. A Cloudflare Tunnel can replace the public web listeners.
 2. Clone the repository on the VM and create a root `.env` with production-only values. At minimum set
-   `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, `SCREEN_PROXY_SECRET`,
-   `OPENROUTER_API_KEY`, the API key for your selected sandbox provider,
+   `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`,
+   `SCREEN_PROXY_SECRET`, `OPENROUTER_API_KEY`, the API key for your selected sandbox provider,
    `RAKAZO_HOST`, and the three public origins. Set `RAKAZO_DEPLOY_DIR` when the checkout is not at
    the supported Linux default, `/srv/rakazo`. Use URL-safe random values for database credentials.
    If you enable the `updater` profile, also set a dedicated `RAKAZO_UPDATER_TOKEN` (at least 32
@@ -64,19 +76,24 @@ RAKAZO_IMAGE_TAG=local
 # RAKAZO_UPDATER_TOKEN=replace-with-32-plus-character-updater-token
 ```
 
-4. Build the images from your checkout and start the stack, then verify its public health endpoint:
+4. Pull the database and proxy images, build the app images from your checkout and start the stack,
+   then verify its public health endpoint:
 
 ```bash
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
-  build --build-arg GIT_SHA=$(git rev-parse HEAD)
+  pull --ignore-buildable
+docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
+  build --build-arg GIT_SHA="$(git rev-parse HEAD)"
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
   up -d --wait --pull never
 curl --fail https://app.example.com/health
 ```
 
-**Build, do not pull, for a first deployment.** `RAKAZO_IMAGE_TAG` ships as `local`, a tag no
-registry serves, so the commands above build `api`, `worker`, and `web` from the checkout you just
-cloned. The opt-in command under [Updater sidecar](./self-host-upgrading.md#updater-sidecar) builds `updater` when needed.
+**Build the app images, do not pull them, for a first deployment.** `RAKAZO_IMAGE_TAG` ships as
+`local`, a tag no registry serves, so the commands above build `api`, `worker`, and `web` from the
+checkout you just cloned. `pull --ignore-buildable` fetches only Postgres and Caddy, which are not
+built. The opt-in command under [Updater sidecar](./self-host-upgrading.md#updater-sidecar) builds
+`updater` when needed.
 
 The public `/health` only reports liveness. Runtime, sandbox, and revision details stay on the API
 port at `/internal/health`, which the edge does not route:
@@ -143,16 +160,20 @@ The guard does not protect arbitrary direct `ufw` commands or SSH daemon configu
 To deploy from CI, install `infra/compose/deploy-launcher.sh` as `/usr/local/sbin/rakazo-deploy-main`
 and give CI a key restricted to it in the deploy user's `authorized_keys`
 (`restrict,command="/usr/local/sbin/rakazo-deploy-main" ssh-ed25519 …`). CI deploys a main commit
-only after its checks pass and `ci.yml` has published its images, so the host pulls
-`<RAKAZO_DEPLOY_IMAGE>:sha-<commit>` instead of building next to live traffic.
+only after its tests pass and the AMD64 app image passes its credential scan and publication.
+On x86_64 the launcher tries `<RAKAZO_DEPLOY_IMAGE>:cloud-amd64-<commit>` first. If that pull fails,
+it tries the same commit's multi-architecture tag, `<RAKAZO_DEPLOY_IMAGE>:sha-<commit>`, within the
+same timeout. Rollbacks that need to pull the previous revision follow the same order.
+Other architectures use only the multi-architecture tag. It is published for releases, scheduled
+snapshots and manual image builds, so other commits may require a local build on those hosts.
 `RAKAZO_DEPLOY_IMAGE` defaults to `ghcr.io/<owner>/<repo>/app` for the GitHub repository the
 checkout tracks, so a fork pulls what its own CI published. If the pull fails or takes longer than
 `RAKAZO_DEPLOY_PULL_TIMEOUT` (default `5m`), the deploy logs a warning and builds the checkout on
 the host instead; set `RAKAZO_DEPLOY_IMAGE=` (empty) to always build. This repository's images are public, so the
 host needs no registry login; for a private fork package, `docker login ghcr.io` as root with a
 token that can only read packages. The deploy
-starts each new API, web and worker container beside the running one and stops the old one only
-once the new one is healthy, so a deploy does not take the site offline or pause chat, then waits for
+starts each new API, web and worker container beside the running ones, one at a time, and stops
+the old one it replaces only once the new one is healthy, so a deploy does not take the site offline or pause chat, then waits for
 `https://$RAKAZO_HOST/health` and rolls back on failure by restoring the image the previous
 containers ran. The old worker is not stopped: it finishes the jobs it is running, for up to 45
 minutes, while the new one takes new jobs, and the deploy waits for it before it exits. The
@@ -169,6 +190,16 @@ settings) in a root-owned `/etc/rakazo/deploy.env` readable by the deploy user. 
 a change to the launcher itself needs
 `sudo install -m 0755 infra/compose/deploy-launcher.sh /usr/local/sbin/rakazo-deploy-main`.
 
+### Interrupted concurrent index builds
+
+If a migration containing only `CREATE INDEX CONCURRENTLY` fails, first confirm the build
+has stopped in `pg_stat_progress_create_index`. Check the named index in `pg_index` and
+compare its definition with the migration. If it matches and `indisvalid` is true, mark
+the migration applied with Prisma `migrate resolve --applied <migration-name>`. If the
+build left an invalid index, drop that index with `DROP INDEX CONCURRENTLY` outside a
+transaction. Once the index is absent, use `migrate resolve --rolled-back <migration-name>`
+for the failed record and rerun the deploy. Never mark an invalid index applied.
+
 ## Docker computers on the production stack
 
 Layer `infra/compose/docker-compose.prod.docker.yml` after the base file in every Compose
@@ -181,7 +212,7 @@ docker compose --env-file .env \
   -f infra/compose/docker-compose.prod.yml \
   -f infra/compose/docker-compose.prod.docker.yml \
   pull --ignore-buildable
-docker compose --env-file .env \
+GIT_SHA="$(git rev-parse HEAD)" docker compose --env-file .env \
   -f infra/compose/docker-compose.prod.yml \
   -f infra/compose/docker-compose.prod.docker.yml \
   up -d --build --wait --wait-timeout 300 --pull never
@@ -224,11 +255,15 @@ docker compose --env-file .env \
 ## Other deployment layouts
 
 API and worker need always-on processes; serverless request handlers are not sufficient. Use a
-Node.js version supported by the root `package.json`, Postgres 16 or newer and a persistent `DATA_DIR` volume shared by API and worker, with encrypted off-host
-backups. Homes stay on that volume unless they are kept in
-[object storage](./self-host-storage.md#bot-homes-in-object-storage); other `DATA_DIR` files still need it shared.
+Node.js version supported by the root `package.json`, Postgres 16 or newer and, by default, a
+persistent `DATA_DIR` volume shared by API and worker, with encrypted off-host backups. Homes stay on that volume unless they are kept in
+[object storage](./self-host-storage.md#bot-homes-in-object-storage). With object storage set from
+the first start, `DATA_DIR` is only per-process scratch, so replicas can each use their own
+non-persistent directory, unless you run Docker computers: they mount their cached home from
+`DATA_DIR/homes`, so the API and worker that start them must share that directory on the same
+host. The [data directory](./self-host-storage.md#data-directory) lists what each path holds.
 
 Use the same HTTPS origin for the web app, `/api`, and `/rpc`. Preserve the authenticated screen
-proxy routes. Choose a [computer provider](./self-host-sandbox-providers.md#choosing-a-provider) appropriate to the
+proxy routes. Behind a cookie login gate, exempt only `/novnc/session/*` ([why](./self-host-kubernetes.md#add-a-login-gate-without-breaking-the-computer)). Choose a [computer provider](./self-host-sandbox-providers.md#choosing-a-provider) appropriate to the
 service's trust boundary. `SIGNUPS_ENABLED` and `SIGNUP_ALLOWLIST` apply from the environment on every API start.
 The optional marketing site in `apps/www` can be hosted separately.

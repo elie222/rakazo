@@ -27,33 +27,60 @@ x-app-environment: &app-environment # Runtime
   AWS_KMS_SECRET_ACCESS_KEY:
   # on encrypts new content at rest; off stores it readable (docs/self-host-storage.md#content-encryption).
   CONTENT_ENCRYPTION: ${CONTENT_ENCRYPTION:-on}
-  # Optional: keep computer homes and artifacts in S3-compatible storage (docs/self-host-storage.md#shared-storage-migration).
+  # Optional: keep computer homes and artifacts in S3-compatible or Azure Blob storage (docs/self-host-storage.md#shared-storage-migration).
   OBJECT_STORAGE_BUCKET:
+  OBJECT_STORAGE_PROTOCOL:
   OBJECT_STORAGE_ENDPOINT:
   OBJECT_STORAGE_REGION:
   OBJECT_STORAGE_ACCESS_KEY_ID:
   OBJECT_STORAGE_SECRET_ACCESS_KEY:
   OBJECT_STORAGE_PREFIX:
   OBJECT_STORAGE_PATH_STYLE:
+  OBJECT_STORAGE_AUTH:
+  OBJECT_STORAGE_TENANT:
+  OBJECT_STORAGE_CLIENT_ID:
+  OBJECT_STORAGE_CERTIFICATE:
+  OBJECT_STORAGE_FEDERATED_TOKEN_FILE:
+  HOME_STORAGE:
+  REMOTE_DISK_PROVIDER:
+  REMOTE_DISK_API_KEY:
+  REMOTE_DISK_REGION:
+  REMOTE_DISK_PREFIX:
+  REMOTE_DISK_ENDPOINT:
+  REMOTE_DISK_OBJECT_ENDPOINT:
   WAKEUP_DRIVER: graphile
   AGENT_RUNTIME: pi
   API_URL:
   MAX_UPLOAD_SIZE_MB:
   MAX_ATTACHMENTS_PER_MESSAGE:
+  WORKSPACE_SAVE_MAX_GB:
   RAKAZO_UPDATE_RESTART_SUPERVISOR:
   TICKET_BOARD_ENABLED:
+  AUTH_RATE_LIMIT_ENABLED:
   USER_DEVICES_ENABLED:
-  BOT_MESSAGE_MAX_HOPS:
   RAKAZO_MESSAGE_USER_MAX_CHARS:
+  RAKAZO_BOT_MEMORY_MAX_KB:
+  RAKAZO_EMBEDDING_MODEL:
+  RAKAZO_EMBEDDING_BASE_URL:
+  RAKAZO_EMBEDDING_API_KEY:
+  RAKAZO_MAX_PARALLEL_SUBAGENTS:
   TEACH_RECORDING_TTL_MS:
   STUCK_WORK_NOTIFY_AFTER_MS:
   STUCK_WORK_EXPIRE_AFTER_MS:
+  UNATTENDED_APPROVAL_EXPIRE_AFTER_MS:
   PHONE_CALLS_ENABLED:
   PHONE_CALL_RING_SECONDS:
   PHONE_CALL_COOLDOWN_MINUTES:
   # The worker names each bot's address to it and sends its email; the API receives the mail.
   INBOUND_EMAIL_DOMAIN:
   BOT_EMAIL_SMTP_URL:
+  # Account mail: the API sends sign-in and account messages, the worker the ones queued for later.
+  EMAIL_PROVIDER:
+  EMAIL_API_KEY:
+  SMTP_URL:
+  EMAIL_FROM:
+  EMAIL_REPLY_TO:
+  EMAIL_COPY_DIR: ${EMAIL_COPY_DIR:-/app/email-copy}
   RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP:
   EXPO_ACCESS_TOKEN:
   APNS_VOIP_KEY_ID:
@@ -72,8 +99,10 @@ x-app-environment: &app-environment # Runtime
   INFISICAL_FOLDER: ${INFISICAL_FOLDER:-}
   # Logs, errors, traces and analytics
   LOG_LEVEL:
+  GRAPHILE_LOGGER_DEBUG:
   SECURITY_EVENT_RETENTION_DAYS:
   AUDIT_EVENT_RETENTION_DAYS:
+  CHAT_HISTORY_RETENTION_DAYS:
   AUDIT_LOG_WEBHOOK_URL:
   AUDIT_LOG_WEBHOOK_AUTHORIZATION:
   LOG_FORMAT:
@@ -88,8 +117,11 @@ x-app-environment: &app-environment # Runtime
   OTEL_EXPORTER_OTLP_HEADERS:
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
   OTEL_EXPORTER_OTLP_TRACES_HEADERS:
+  OTEL_EXPORTER_OTLP_PROTOCOL:
+  OTEL_EXPORTER_OTLP_TRACES_PROTOCOL:
   OTEL_SERVICE_NAME:
   OTEL_CAPTURE_CONTENT:
+  EXPERIMENTS:
   ANALYTICS_PROVIDER:
   ANALYTICS_HOST:
   ANALYTICS_KEY:
@@ -104,9 +136,11 @@ x-app-environment: &app-environment # Runtime
   ANTHROPIC_API_KEY:
   TYPESAFE_API_KEY:
   MAX_TOOL_CALLS_PER_TURN:
+  CODE_MODE_DENO:
   MODEL_STREAM_MAX_RETRIES:
   MODEL_STREAM_TIMEOUT_MS:
   MODEL_CONNECT_TIMEOUT_MS:
+  MODEL_CREDIT_OFFERINGS:
   MODEL_STREAM_IDLE_TIMEOUT_MS:
   RAKAZO_LOCAL_MODELS:
   RAKAZO_LOCAL_MODELS_URL:
@@ -121,10 +155,12 @@ x-app-environment: &app-environment # Runtime
   RAKAZO_OPENAI_COMPATIBLE_VISION_MODELS:
   RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC:
   RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS:
+  RAKAZO_MODEL_PROVIDER_ALLOWLIST:
   RAKAZO_AUTO_REVIEW_PROVIDER:
   RAKAZO_AUTO_REVIEW_MODEL:
   RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE:
   RAKAZO_AUTO_REVIEW_TIMEOUT_MS:
+  RAKAZO_CREDENTIAL_PROVIDER_ORIGINS:
   RELEASE_WATCH_EVAL_MODEL:
   FISH_TTS_MODEL:
   FISH_ASR_MODEL:
@@ -133,9 +169,43 @@ x-app-environment: &app-environment # Runtime
   MEDIA_GENERATION_API_KEY:
   MEDIA_GENERATION_IMAGE_MODEL:
   MEDIA_GENERATION_VIDEO_MODEL:
+  # Optional: publish only webhooks and other inbound deliveries at a public address, so the app
+  # can stay private. Off unless INGRESS_PROVIDER is set (docs/self-host-webhooks.md).
+  INGRESS_PROVIDER:
+  INGRESS_PUBLIC_URL:
+  INGRESS_PORT:
+  TAILSCALE_INGRESS_HOSTNAME:
+  TAILSCALE_INGRESS_TAILNET:
+  TAILSCALE_INGRESS_SERVE_CONFIG:
+  TAILSCALE_INGRESS_SOCKET:
+  MEETING_PROVIDER:
+  MEETING_API_KEY:
+  MEETING_REGION:
+  MEETING_SPACE_IDS:
+  MEETING_WEBHOOK_SECRET:
+  MEETING_WEBHOOK_SIGNATURE:
+  MEETING_SIGNING_KEY:
+  MEETING_PUBLIC_ORIGIN:
+  MEETING_LIVE_VOICE:
+  MEETING_CALENDAR_PROVIDER:
+  MEETING_CALENDAR_CLIENT_ID:
+  MEETING_CALENDAR_CLIENT_SECRET:
+  MEETING_CALENDAR_WEBHOOK_SECRET:
+  TELEPHONY_PROVIDER:
+  TELEPHONY_ACCOUNT_ID:
+  TELEPHONY_API_KEY:
+  TELEPHONY_API_SECRET:
+  TELEPHONY_WEBHOOK_SECRET:
+  TELEPHONY_SPACE_IDS:
+  TELEPHONY_MAX_NUMBERS:
+  TELEPHONY_DAILY_CALLS:
+  TELEPHONY_MAX_CALL_MINUTES:
   PAID_SERVICES_PROVIDER:
   PAID_SERVICES_API_KEY:
   PAID_SERVICES_BASE_URL:
+  CREDENTIAL_PROXY_PROVIDER:
+  CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP:
+  CREDENTIAL_PROXY_BASE_URL:
   # Provider keys Pi reads itself when a model has no stored credential
   AI_GATEWAY_API_KEY:
   ANTHROPIC_AUTH_TOKEN:
@@ -168,6 +238,10 @@ x-app-environment: &app-environment # Runtime
   OPENCODE_API_KEY:
   QWEN_TOKEN_PLAN_API_KEY:
   QWEN_TOKEN_PLAN_CN_API_KEY:
+  QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY:
+  QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY:
+  QWEN_TOKEN_PLAN_TEAM_API_KEY:
+  QWEN_TOKEN_PLAN_TEAM_CN_API_KEY:
   RADIUS_API_KEY:
   TOGETHER_API_KEY:
   XAI_API_KEY:
@@ -201,8 +275,11 @@ x-app-environment: &app-environment # Runtime
   SANDBOX_HOST_TOKEN:
   SANDBOX_COMMAND_TIMEOUT_MS:
   SANDBOX_IDLE_MS:
+  ROUTINE_SANDBOX_IDLE_MS:
   SANDBOX_MAX_COMPUTERS_PER_USER:
+  COMPUTER_DEFAULT_MODE:
   COMPUTER_MAX_ACTIVE_MS:
+  COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS:
   COMPUTER_MAX_ACTIVE_UNBILLED_MS:
   BROWSER_PROVIDER:
   NOVITA_API_KEY:
@@ -214,13 +291,18 @@ x-app-environment: &app-environment # Runtime
   DAYTONA_SNAPSHOT:
   BOAT_API_KEY:
   BOAT_API_URL:
+  BOAT_OAUTH_CLIENT_ID:
+  BOAT_OAUTH_CLIENT_SECRET:
   BOXD_API_KEY:
   BOXD_ORG:
   INSTABOX_API_KEY:
+  INTEGRATIONS_CATALOG_URL:
+  DIGITALOCEAN_TOKEN:
   RAILWAY_API_TOKEN:
   RAILWAY_ENVIRONMENT_ID:
   RAILWAY_SANDBOX_REGION:
   RAILWAY_MAX_WORKSPACE_FILE_BYTES:
+  RAKAZO_COMPUTER_PROXY:
   WUYING_ACCESS_KEY_ID:
   WUYING_ACCESS_KEY_SECRET:
   WUYING_DESKTOP_ID:
@@ -237,6 +319,11 @@ x-app-environment: &app-environment # Runtime
   INCUS_SANDBOX_CPU_LIMIT:
   INCUS_SANDBOX_MEMORY_LIMIT:
   INCUS_SANDBOX_PROCESS_LIMIT:
+  EXE_SANDBOX_KEY:
+  EXE_SANDBOX_TAG:
+  EXE_SANDBOX_COMPUTER_IMAGE:
+  EXE_SANDBOX_CPUS:
+  EXE_SANDBOX_MEMORY:
   CREATEOS_SANDBOX_API_KEY:
   CREATEOS_SANDBOX_BASE_URL:
   CREATEOS_SANDBOX_ROOTFS:
@@ -248,12 +335,17 @@ x-app-environment: &app-environment # Runtime
   CURSOR_API_KEY: ${CURSOR_API_KEY:-}
   # Tools and integrations
   WEB_PROVIDER:
+  WEB_SEARCH_API_KEY:
+  WEB_SEARCH_URL:
   KEENABLE_API_KEY:
+  PARALLEL_API_KEY:
   COMPOSIO_API_KEY:
+  PLUGIN_GITHUB_TOKEN:
   PIPEDREAM_CLIENT_ID:
   PIPEDREAM_CLIENT_SECRET:
   PIPEDREAM_PROJECT_ID:
   PIPEDREAM_ENVIRONMENT:
+  DIGITALOCEAN_ACTION_GATEWAY_TOKEN:
   MCP_STDIO_ENABLED:
   MCP_STDIO_ALLOWED_COMMANDS:
   MCP_STDIO_INSTALL_TIMEOUT_MS:
@@ -264,6 +356,7 @@ x-app-environment: &app-environment # Runtime
   MCP_MAX_PAGES:
   MCP_PACKAGES_DIR:
   MCP_ALLOW_PRIVATE_ENDPOINT:
+  MCP_OAUTH_DEFAULT_CLIENTS:
   # Messaging (outbound delivery runs in the worker)
   MESSAGING_OPEN_SIGNUP:
   SENDBLUE_API_KEY_ID:
@@ -283,13 +376,27 @@ x-app-environment: &app-environment # Runtime
   WHATSAPP_PHONE_NUMBER_ID:
   WHATSAPP_APP_SECRET:
   WHATSAPP_VERIFY_TOKEN:
+  WHATSAPP_API_URL:
+  WHATSAPP_BOT_USERNAME:
   TELEGRAM_BOT_TOKEN:
   TELEGRAM_WEBHOOK_SECRET_TOKEN:
+  TELEGRAM_GROUPS:
   LARK_APP_ID:
   LARK_APP_SECRET:
   LARK_VERIFICATION_TOKEN:
   LARK_ENCRYPT_KEY:
   LARK_DOMAIN:
+  LINQ_API_KEY:
+  LINQ_SIGNING_SECRET:
+  LINQ_PHONE_NUMBER:
+  LINQ_API_URL:
+  LINQ_WHATSAPP_API_KEY:
+  LINQ_WHATSAPP_SIGNING_SECRET:
+  LINQ_WHATSAPP_PREVIOUS_SIGNING_SECRET:
+  LINQ_WHATSAPP_PHONE_NUMBER:
+  LINQ_WHATSAPP_ALLOWED_MARKETS:
+  LINQ_WHATSAPP_ALLOWED_RECIPIENTS:
+  LINQ_WHATSAPP_API_URL:
   PHOTON_PROJECT_ID:
   PHOTON_PROJECT_SECRET:
   PHOTON_WEBHOOK_SECRET:
@@ -300,6 +407,8 @@ x-app-environment: &app-environment # Runtime
   http_proxy: ${http_proxy:-${HTTP_PROXY:-}}
   https_proxy: ${https_proxy:-${HTTPS_PROXY:-}}
   no_proxy: ${no_proxy:-${NO_PROXY:-}}
+  # Hosts the proxy must be asked for by name instead of the checked address.
+  RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS:
 
 services:
   postgres:
@@ -331,12 +440,17 @@ services:
       - random_page_cost=1.1
       - -c
       - effective_io_concurrency=200
+      # Hybrid post-quantum key exchange first for clients that offer it (Postgres 18 defaults to X25519).
+      - -c
+      - ssl_groups=X25519MLKEM768:X25519:prime256v1
     restart: unless-stopped
     logging: *logging
     security_opt:
       - no-new-privileges:true
-    pids_limit: 200
+    pids_limit: 512
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
+    # No swap: at the cap the kernel would swap shared_buffers out and stall queries holding locks.
+    memswap_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-rakazo}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -351,7 +465,12 @@ services:
     networks:
       - data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}"]
+      # Over TCP: the temporary server that sets up a new volume answers only on the socket.
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}",
+        ]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -463,6 +582,9 @@ services:
     # process before its graceful shutdown finishes in-flight requests and jobs.
     working_dir: /app/apps/api
     command: ["node", "--enable-source-maps", "dist/index.js"]
+    # A stop drains requests for up to 20 seconds and hands back running turns; Docker's default
+    # of 10 would kill it first.
+    stop_grace_period: 30s
     init: true
     logging: *logging
     security_opt:
@@ -472,13 +594,18 @@ services:
     # Chat runs execute in the API that receives them, so it gets the worker's headroom.
     pids_limit: 512
     mem_limit: ${RAKAZO_API_MEMORY_LIMIT:-2g}
+    # No swap: a garbage collection over a swapped heap freezes every request for minutes.
+    memswap_limit: ${RAKAZO_API_MEMORY_LIMIT:-2g}
     deploy:
       replicas: ${RAKAZO_API_REPLICAS:-1}
     environment:
       <<: *app-environment
       # Sign-in, sessions, billing and inbound webhooks: API only.
+      # Where the ingress forwards to: the inbound listener, never the app port.
+      INGRESS_UPSTREAM_URL: http://api:${INGRESS_PORT:-3101}
       API_HOST: "0.0.0.0"
       API_PORT:
+      USER_DEVICE_FORWARD_ORIGIN:
       BETTER_AUTH_SECRET:
       BETTER_AUTH_URL:
       WEB_ORIGIN:
@@ -492,11 +619,14 @@ services:
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-caddy}
       CLIENT_IP_HEADER:
       OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_NAME: ${OIDC_NAME:-SSO}
       OIDC_SCOPES: ${OIDC_SCOPES:-openid email profile}
       OIDC_ALLOW_SIGNUP_BYPASS: ${OIDC_ALLOW_SIGNUP_BYPASS:-false}
+      OIDC_EMAIL_VERIFIED_CLAIM: ${OIDC_EMAIL_VERIFIED_CLAIM:-}
+      OIDC_AUTHORIZATION_PARAMS: ${OIDC_AUTHORIZATION_PARAMS:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
@@ -504,38 +634,44 @@ services:
       APPLE_KEY_ID: ${APPLE_KEY_ID:-}
       APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
       APPLE_PRIVATE_KEY_FILE: ${APPLE_PRIVATE_KEY_FILE:-}
+      AUTH_ENROLLMENT_ORGANIZATION_ID: ${AUTH_ENROLLMENT_ORGANIZATION_ID:-}
       SCIM_BEARER_TOKEN: ${SCIM_BEARER_TOKEN:-}
       SIGNUPS_ENABLED:
+      RAKAZO_FIRST_ACCOUNT_SETUP:
       SIGNUP_ALLOWLIST:
+      BLOCK_DISPOSABLE_EMAILS:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
       RAKAZO_DESKTOP_STACK_TOKEN:
+      RAKAZO_DESKTOP_PHONE_PAIRING:
       RAKAZO_GIT_SHA:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
-      WELCOME_EMAIL_ENABLED:
-      EXPERIMENTS:
-      EMAIL_PROVIDER:
-      EMAIL_API_KEY:
-      SMTP_URL:
-      EMAIL_FROM:
-      EMAIL_REPLY_TO:
+      STORE_BILLING_CONFIG:
       STRIPE_SECRET_KEY:
       STRIPE_WEBHOOK_SECRET:
       STRIPE_PRICE_ID:
+      DUB_API_KEY:
       CRISP_WEBSITE_ID:
-      INTEGRATIONS_CATALOG_URL:
+      PLUGIN_SHARE_CARDS_URL:
       TEAM_CHAT_BOT_ID:
       SLACK_RAKAZO_BOT_ID:
       SPACE_TEARDOWN_TIMEOUT_MS:
       RAKAZO_MIN_CLIENT_BUILD:
       RAKAZO_NAV_LINKS:
       RAKAZO_ADMIN_EMAILS:
+      CREDIT_CODES:
+      DEPLOYMENT_VOICE:
       VOICE_SUMMARY_MIN_CHARS:
+      MAX_API_KEYS_PER_ACCOUNT:
+      API_KEY_REQUESTS_PER_MINUTE:
+      RAKAZO_UPDATER_URL:
+      RAKAZO_UPDATER_TOKEN: ${RAKAZO_UPDATER_URL:+${RAKAZO_UPDATER_TOKEN:-}}
     expose:
       - "3100"
     volumes:
       - appdata:/data
+      - ingress:/run/ingress
     networks:
       - app
       - data
@@ -572,7 +708,7 @@ services:
     # takes most of the worker's CPU.
     command: ["node", "--enable-source-maps", "--max-semi-space-size=64", "dist/index.js"]
     # A stop lets the running jobs finish rather than killing them mid-way, which would leave each
-    # locked for hours. Above JOB_DRAIN_TIMEOUT_MS in packages/adapters/src/wakeup.ts.
+    # locked for hours. Above JOB_DRAIN_TIMEOUT_MS in packages/adapters/src/runs/wakeups/wakeup.ts.
     stop_grace_period: 50m
     healthcheck:
       test: ["CMD", "node", "dist/health-check.js"]
@@ -590,11 +726,16 @@ services:
       - ALL
     pids_limit: 512
     mem_limit: ${RAKAZO_WORKER_MEMORY_LIMIT:-2g}
+    memswap_limit: ${RAKAZO_WORKER_MEMORY_LIMIT:-2g}
     deploy:
       replicas: ${RAKAZO_WORKER_REPLICAS:-1}
     environment:
       <<: *app-environment
+      WEB_ORIGIN:
       GRAPHILE_WORKER_CONCURRENCY:
+      # A stopping worker ends the turns it is running before it hands them back, which fits
+      # inside stop_grace_period. The deploy starts its replacement first, so nothing waits.
+      RUN_DRAIN_ENABLED: ${RUN_DRAIN_ENABLED:-true}
     volumes:
       - appdata:/data
     networks:
@@ -661,6 +802,33 @@ services:
       start_period: 2m
       start_interval: 1s
 
+  # Opt-in (COMPOSE_PROFILES=tailscale-ingress with INGRESS_PROVIDER=tailscale): a tailnet node of
+  # its own that publishes only the API's inbound listener through Funnel. The app keeps its
+  # private name; this node's name is public (docs/self-host-webhooks.md).
+  tailscale-ingress:
+    image: ${TAILSCALE_IMAGE:-tailscale/tailscale:v1.94.2@sha256:95e528798bebe75f39b10e74e7051cf51188ee615934f232ba7ad06a3390ffa1}
+    profiles: [tailscale-ingress]
+    restart: unless-stopped
+    logging: *logging
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TS_AUTHKEY: ${TAILSCALE_INGRESS_AUTH_KEY:-}
+      TS_HOSTNAME: ${TAILSCALE_INGRESS_HOSTNAME:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      # Shared with the API, which writes the serve config and reads the node's status here.
+      TS_SOCKET: /var/run/tailscale/tailscaled.sock
+      TS_SERVE_CONFIG: /var/run/tailscale/serve.json
+    volumes:
+      - tailscale-ingress-state:/var/lib/tailscale
+      - ingress:/var/run/tailscale
+    networks:
+      - app
+    depends_on:
+      api:
+        condition: service_healthy
+
   # The updater holds the Docker socket, which is root-equivalent on the host, so it is opt-in and
   # deliberately the narrowest service here: no `ports` (nothing on the host), only the dedicated
   # `control` network shared with the API, and no `env_file` — secrets stay in the bind-mounted
@@ -678,11 +846,15 @@ services:
       args:
         GIT_SHA: ${GIT_SHA:-}
     restart: unless-stopped
+    # Allow a 10-minute pull, 90-minute recreate and 90-minute recovery, plus checks.
+    stop_grace_period: 4h
     init: true
     logging: *logging
     user: root
     security_opt:
       - no-new-privileges:true
+      # SELinux would block the socket and host mounts; Docker access is root-equivalent anyway.
+      - label=disable
     pids_limit: 256
     mem_limit: 1g
     environment:
@@ -690,9 +862,11 @@ services:
       # Keep interpolation optional so deployments that do not enable this profile need no token.
       # resolveUpdaterConfig still refuses to start the sidecar without a dedicated secure value.
       RAKAZO_UPDATER_TOKEN: ${RAKAZO_UPDATER_TOKEN:-}
+      RAKAZO_AUTO_UPDATE_INTERVAL_HOURS: ${RAKAZO_AUTO_UPDATE_INTERVAL_HOURS:-0}
       RAKAZO_UPDATER_HOST: "0.0.0.0"
       RAKAZO_UPDATER_PORT: "7092"
       RAKAZO_IMAGE: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}
+      RAKAZO_COMPUTER_IMAGE: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/elie222/rakazo/computer}
       # `-p` is available to Compose interpolation but is not injected into containers unless it is
       # declared here. The sidecar must target the project the operator actually started.
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-rakazo-prod}
@@ -741,7 +915,7 @@ services:
     cap_add:
       - NET_BIND_SERVICE
     pids_limit: 128
-    mem_limit: 256m
+    mem_limit: ${CADDY_MEMORY_LIMIT:-512m}
     environment:
       RAKAZO_HOST: ${RAKAZO_HOST:-app.example.com}
       # Go listens with multipath TCP by default, which widens the kernel attack surface.
@@ -764,6 +938,8 @@ services:
         condition: service_started
 
 volumes:
+  ingress:
+  tailscale-ingress-state:
   postgres:
   pgdata:
   appdata:

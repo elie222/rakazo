@@ -37,20 +37,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$RELEASE_REF_TYPE" != "tag" ]]; then
-            echo "Desktop releases must run from a tag, including manual dispatches." >&2
-            exit 1
-          fi
-          if [[ ! "$RELEASE_TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "Desktop releases use the stable vMAJOR.MINOR.PATCH channel." >&2
-            exit 1
-          fi
-
-          version="$(node -p "require('./apps/desktop/package.json').version")"
-          if [[ "$RELEASE_TAG" != "v$version" ]]; then
-            echo "Tag $RELEASE_TAG does not match desktop version $version." >&2
-            exit 1
-          fi
+          version="$(node scripts/release/desktop-release.mjs check-tag "$RELEASE_REF_TYPE" "$RELEASE_TAG")"
 
           tag_sha="$(git rev-parse "${RELEASE_TAG}^{commit}")"
           if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
@@ -67,19 +54,8 @@ jobs:
             exit 1
           fi
 
-          latest_tag="$(
-            gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
-              sed -nE '/^v[0-9]+\.[0-9]+\.[0-9]+$/p' |
-              sort -V |
-              tail -n 1
-          )"
-          if [[ -n "$latest_tag" ]]; then
-            highest="$(printf '%s\n%s\n' "$latest_tag" "$RELEASE_TAG" | sort -V | tail -n 1)"
-            if [[ "$highest" != "$RELEASE_TAG" || "$latest_tag" == "$RELEASE_TAG" ]]; then
-              echo "$RELEASE_TAG must be newer than published release $latest_tag." >&2
-              exit 1
-            fi
-          fi
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+            node scripts/release/desktop-release.mjs check-newer "$RELEASE_TAG"
 
           if ! grep -qF "## [$version] - " CHANGELOG.md; then
             echo "CHANGELOG.md has no [$version] section; prepare the release with the release skill first." >&2
@@ -96,12 +72,7 @@ jobs:
           MAC_ONLY: ${{ vars.DESKTOP_RELEASE_MAC_ONLY }}
         run: |
           set -euo pipefail
-          include='[{"os":"macos-26","artifact":"macos"},{"os":"ubuntu-24.04","artifact":"linux"},{"os":"windows-2022","artifact":"windows"}]'
-          case "$MAC_ONLY" in
-            true) include='[{"os":"macos-26","artifact":"macos"}]' ;;
-            false|"") ;;
-            *) echo 'DESKTOP_RELEASE_MAC_ONLY must be true or false.' >&2; exit 1 ;;
-          esac
+          include="$(node scripts/release/desktop-release.mjs platforms "$MAC_ONLY")"
           echo "include=$include" >> "$GITHUB_OUTPUT"
 
   build:
@@ -127,6 +98,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
+          check-latest: true
       - run: pnpm install --frozen-lockfile
       - name: Generate the database client for desktop compilation
         run: pnpm db:generate
@@ -291,7 +263,8 @@ jobs:
             const actual = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
             if (actual !== sha256 || bytes.length !== size) throw new Error("server-bundle.json does not match the bundle");
           ' "$RUNNER_TEMP/server-bundle/server-bundle.json" "$bundle"
-          cp "$bundle" apps/desktop/out/
+          # The previous release reads the descriptor beside the bundle to fetch it ahead of updating.
+          cp "$bundle" "$RUNNER_TEMP/server-bundle/server-bundle.json" apps/desktop/out/
 
       - name: Verify packaged native dependencies
         if: runner.os == 'macOS'
@@ -305,12 +278,36 @@ jobs:
           lipo "$native/@oxc-parser/binding-darwin-arm64/parser.darwin-arm64.node" -verify_arch arm64
           # Dictation's system recognizer captures audio itself, so it needs the microphone entitlement too.
           speech="$app/Contents/Resources/speech/rakazo-speech"
-          lipo "$speech" -verify_arch x86_64 arm64
+          lipo "$speech" -verify_arch x86_64
+          lipo "$speech" -verify_arch arm64
+          lipo "$app/Contents/Resources/point/rakazo-point" -verify_arch x86_64
+          lipo "$app/Contents/Resources/point/rakazo-point" -verify_arch arm64
           entitlements="$(mktemp)"
           codesign -d --entitlements :- "$speech" > "$entitlements" 2>/dev/null
           test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.device.audio-input" "$entitlements")" = true
           rm -f "$entitlements"
           "$speech" xx < /dev/null | grep -Fq '"language-not-supported"'
+          # The Mac apps helper reads Calendar and Contacts, which each need their entitlement.
+          mac_apps="$app/Contents/Resources/mac-apps/rakazo-mac-apps"
+          lipo "$mac_apps" -verify_arch x86_64
+          lipo "$mac_apps" -verify_arch arm64
+          entitlements="$(mktemp)"
+          codesign -d --entitlements :- "$mac_apps" > "$entitlements" 2>/dev/null
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.calendars" "$entitlements")" = true
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.addressbook" "$entitlements")" = true
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.location" "$entitlements")" = true
+          rm -f "$entitlements"
+          "$mac_apps" calendar unknown < /dev/null | grep -Fq '"unsupported"'
+          "$mac_apps" reminders unknown < /dev/null | grep -Fq '"unsupported"'
+          "$mac_apps" location unknown < /dev/null | grep -Fq '"unsupported"'
+          "$mac_apps" contacts unknown < /dev/null | grep -Fq '"unsupported"'
+          # Notes and Mail are scripted through Apple events, which the hardened runtime refuses without this.
+          entitlements="$(mktemp)"
+          codesign -d --entitlements :- "$app" > "$entitlements" 2>/dev/null
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.automation.apple-events" "$entitlements")" = true
+          rm -f "$entitlements"
+          /usr/libexec/PlistBuddy -c "Print :NSAppleEventsUsageDescription" "$app/Contents/Info.plist" > /dev/null
+          "$mac_apps" messages unknown < /dev/null | grep -Fq '"unsupported"'
           ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/Rakazo" -e '
             const { createRequire } = require("node:module");
             const appRequire = createRequire(`${process.argv[1]}/Contents/Resources/app.asar/package.json`);
@@ -399,11 +396,17 @@ jobs:
           pnpm exec tsx apps/desktop/scripts/verify-update-publisher.ts $config $env:SIGNING_PUBLISHER
           if ($LASTEXITCODE -ne 0) { throw "Windows update config is not bound to the signing publisher." }
 
-      - name: Package x64 Linux AppImage
+      - name: Prepare the snap build container
+        if: runner.os == 'Linux'
+        uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee # v1
+      - name: Install snapcraft
+        if: runner.os == 'Linux'
+        run: sudo snap install snapcraft --classic
+      - name: Package x64 Linux AppImage and snap
         if: runner.os == 'Linux'
         run: >-
           pnpm --filter @rakazo/desktop exec electron-builder
-          --linux --x64 --publish never
+          --linux AppImage snap --x64 --publish never
       - name: Verify Linux update feed is pinned to the official GitHub channel
         if: runner.os == 'Linux'
         shell: bash
@@ -448,6 +451,17 @@ jobs:
           # Signs each AppImage and checks the result against the public key the app embeds.
           pnpm exec tsx apps/desktop/scripts/sign-linux-update.ts "$key" "$RELEASE_VERSION" "${images[@]}"
 
+      - name: Retain the snap for the Snap Store
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          # Outside the desktop-* pattern: the store gets the snap, the GitHub release does not.
+          name: snap-${{ needs.validate.outputs.sha }}
+          path: apps/desktop/out/*.snap
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
       - name: Retain installers and updater metadata
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -461,6 +475,7 @@ jobs:
             apps/desktop/out/latest*.yml
             apps/desktop/out/*.zip
             apps/desktop/out/rakazo-server-*.tar.xz
+            apps/desktop/out/server-bundle.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -506,6 +521,7 @@ jobs:
             case "$platform" in
               macos)
                 test -s "release-artifacts/rakazo-server-darwin-arm64-$RELEASE_VERSION.tar.xz"
+                test -s release-artifacts/server-bundle.json
                 test -f release-artifacts/latest-mac.yml
                 compgen -G 'release-artifacts/*.dmg' >/dev/null
                 compgen -G 'release-artifacts/*.zip' >/dev/null
@@ -568,11 +584,7 @@ jobs:
         run: |
           set -euo pipefail
           # The curated changelog section leads; GitHub appends the merged pull requests.
-          awk -v heading="## [$RELEASE_VERSION] - " '
-            index($0, heading) == 1 { found = 1; next }
-            found && /^## / { exit }
-            found { print }
-          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          node scripts/release/desktop-release.mjs notes "$RELEASE_VERSION" > "$RUNNER_TEMP/release-notes.md"
           gh release create "$RELEASE_TAG" release-artifacts/* \
             --draft --notes-file "$RUNNER_TEMP/release-notes.md" --generate-notes \
             --title "Rakazo $RELEASE_TAG" --verify-tag
@@ -591,3 +603,62 @@ jobs:
           if [[ "$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" --jq .draft 2>/dev/null)" == "true" ]]; then
             gh release delete "$RELEASE_TAG" --yes
           fi
+
+  winget:
+    name: Submit the Windows installer to winget
+    needs: [validate, publish]
+    if: contains(needs.validate.outputs.platforms, '"windows"')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Open a winget pull request for this version
+        env:
+          # A token for an account with a fork of microsoft/winget-pkgs; komac pushes there.
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GITHUB_TOKEN" ]]; then
+            echo "::notice::WINGET_TOKEN is not set; this release is not submitted to winget."
+            exit 0
+          fi
+          archive="$RUNNER_TEMP/komac.tar.gz"
+          curl -fsSL -o "$archive" \
+            https://github.com/russellbanks/Komac/releases/download/v2.17.2/komac-2.17.2-x86_64-unknown-linux-gnu.tar.gz
+          echo "b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" komac
+          release="https://github.com/${GITHUB_REPOSITORY}/releases"
+          "$RUNNER_TEMP/komac" update Rakazo.Rakazo --version "$RELEASE_VERSION" \
+            --urls "$release/download/$RELEASE_TAG/Rakazo-Setup-$RELEASE_VERSION.exe" \
+            --release-notes-url "$release/tag/$RELEASE_TAG" --submit
+
+  snap:
+    name: Release the snap to the Snap Store
+    needs: [validate, publish]
+    if: contains(needs.validate.outputs.platforms, '"linux"')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: snap-${{ needs.validate.outputs.sha }}
+          path: snap
+      - name: Upload and release to the stable channel
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]]; then
+            echo "::notice::SNAPCRAFT_STORE_CREDENTIALS is not set; this release is not sent to the Snap Store."
+            exit 0
+          fi
+          sudo snap install snapcraft --classic
+          for file in snap/*.snap; do
+            snapcraft upload --release=stable "$file"
+          done

@@ -1,4 +1,4 @@
-import { redactSensitiveText } from "./redaction.js";
+import { redactBindings, redactSensitiveText } from "./redaction.js";
 
 /** Shared by log sinks and client adapters; these names are also the collector tags. */
 export const CORRELATION_TAG_KEYS = [
@@ -51,7 +51,13 @@ export function sanitizedError(
   // A driver's code and Prisma's meta tell a timeout from a conflict; keep them, scrubbed.
   const { code, meta } = value as { code?: unknown; meta?: unknown };
   if (typeof code === "string") Object.assign(result, { code: scrub(code) });
-  if (meta && typeof meta === "object") Object.assign(result, { meta: scrubbed(meta, scrub) });
+  if (meta && typeof meta === "object")
+    Object.assign(result, {
+      meta: scrubbed(
+        Array.isArray(meta) ? meta : redactBindings(meta as Record<string, unknown>),
+        scrub,
+      ),
+    });
   if (value.cause !== undefined) result.cause = sanitizedError(value.cause, scrub, seen);
   return result;
 }
@@ -217,6 +223,7 @@ export function sanitizeMonitoringEvent<T extends MonitoringEvent>(event: T, use
 export type ClientOperation =
   | "react.render"
   | "mobile.startup"
+  | "mobile.share"
   | "voice.microphone"
   | "voice.turn"
   | "rpc.transport"
@@ -225,7 +232,9 @@ export type ClientOperation =
   | "desktop.renderer"
   | "desktop.child"
   | "desktop.menu"
-  | "desktop.unresponsive";
+  | "desktop.ipc"
+  | "desktop.unresponsive"
+  | "account.import.refresh";
 
 export interface ClientErrorReporter {
   capture(error: unknown, operation: ClientOperation, tags?: Record<string, string>): void;

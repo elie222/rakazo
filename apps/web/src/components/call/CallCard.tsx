@@ -1,17 +1,19 @@
 import { useLingui } from "@lingui/react/macro";
+import { useNow } from "@rakazo/chat-ui/hooks";
 import { BotAvatar, Button, cn, defaultBotAvatarValue } from "@rakazo/ui-web";
 import { Captions, ChevronDown, Mic, MicOff, PhoneOff, Settings } from "lucide-react";
-import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import type { CallState } from "../../lib/call-session";
 import {
   endCall,
   setCallMinimized,
   toggleMute,
   toggleTranscript,
   useCallSession,
-} from "../../lib/call-session";
+} from "../../lib/calls/call-session";
+import type { CallState } from "../../lib/calls/call-state";
+import { useEventListener } from "../../lib/use-event-listener";
 import { CallWindow } from "./CallWindow";
+import { SpeechRateButton } from "./SpeechRateButton";
 
 const BARS = [9, 15, 21, 15, 9];
 const TRANSCRIPT_LINES = 4;
@@ -25,13 +27,7 @@ function callClock(seconds: number): string {
 /** Whole seconds the call has been connected, ticking while it is. */
 function useCallElapsed(call: CallState | null): number {
   const connectedAt = call?.connectedAt ?? null;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (connectedAt === null) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [connectedAt]);
+  const now = useNow(connectedAt === null ? null : 1000);
   return connectedAt === null ? 0 : Math.max(0, Math.floor((now - connectedAt) / 1000));
 }
 
@@ -42,22 +38,20 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
   const navigate = useNavigate();
   const { botId } = useParams();
   const onCall = Boolean(call);
-  useEffect(() => {
-    if (!onCall) return;
-    function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.isContentEditable || EDITABLE.test(target?.tagName ?? "")) return;
-      endCall();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCall]);
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.isContentEditable || EDITABLE.test(target?.tagName ?? "")) return;
+    event.preventDefault();
+    endCall();
+  };
+  useEventListener(onCall ? window : null, "keydown", onKey);
   if (!call || call.minimized) return null;
   const onBotScreen = botId === call.botId;
   const ringing = call.phase === "ringing";
-  const activity =
-    call.phase === "speaking"
+  const activity = call.reconnecting
+    ? t`Reconnecting…`
+    : call.phase === "speaking"
       ? t`Speaking`
       : call.phase === "thinking"
         ? t`Thinking`
@@ -66,6 +60,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
           : t`Listening`;
   return (
     <CallWindow
+      onKeyDown={(event) => onKey(event.nativeEvent)}
       data-testid="call-view"
       role="dialog"
       aria-label={t`Call with ${call.botName}`}
@@ -82,6 +77,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
           <ChevronDown />
         </Button>
         <span className="flex-1" />
+        {!ringing && <SpeechRateButton />}
         <Button
           variant="ghost"
           size="icon"
@@ -130,18 +126,9 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
           <span className="text-heading1 font-semibold text-foreground md:text-heading2" dir="auto">
             {call.botName}
           </span>
-          <span
-            className="flex gap-2 text-body tabular-nums text-muted-foreground"
-            aria-live="polite"
-          >
-            {ringing ? (
-              t`Calling…`
-            ) : (
-              <>
-                <span>{callClock(elapsed)}</span>
-                <span>{activity}</span>
-              </>
-            )}
+          <span className="flex gap-2 text-body tabular-nums text-muted-foreground">
+            {!ringing ? <span>{callClock(elapsed)}</span> : null}
+            <span aria-live="polite">{ringing ? t`Calling…` : activity}</span>
           </span>
         </div>
         {!ringing ? (
@@ -166,6 +153,11 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         ) : null}
       </div>
 
+      {call.microphoneError ? (
+        <p role="alert" className="mb-4 text-center text-body" dir="auto">
+          {call.microphoneError}
+        </p>
+      ) : null}
       {call.transcriptOpen ? (
         <div className="mb-4 flex flex-col gap-1.5 border-t border-border pt-2.5 text-body leading-[1.45]">
           {call.exchanges.slice(-TRANSCRIPT_LINES).map((exchange, index) => (
@@ -232,7 +224,11 @@ export function CallReturnBar() {
     >
       <span dir="auto">{t`Return to call with ${call.botName}`}</span>
       <span className="ms-1 tabular-nums">
-        {call.phase === "ringing" ? t`Calling…` : callClock(elapsed)}
+        {call.phase === "ringing"
+          ? t`Calling…`
+          : call.reconnecting
+            ? t`Reconnecting…`
+            : callClock(elapsed)}
       </span>
     </button>
   );

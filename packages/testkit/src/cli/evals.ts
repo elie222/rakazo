@@ -1,85 +1,147 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentContextStrategy, AgentRunRequest } from "@rakazo/adapter-kit";
 import { ModelConnectInputSchema, ReplyModeSchema } from "@rakazo/contracts";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
+import { z } from "zod";
+import type { EvalCase } from "../evals/cases.js";
+import {
+  advancesClock,
+  EVAL_CASES,
+  EVAL_INBOUND_EMAIL,
+  HISTORY_EVAL_CASES,
+  HISTORY_JUDGE_CALIBRATION,
+  PRODUCT_JUDGE_CALIBRATION,
+  PRODUCT_JUDGE_VERSION,
+  wakesRoutines,
+} from "../evals/cases.js";
+import {
+  caseFingerprint,
+  caseKey,
+  codeRevision,
+  firstRequestFetch,
+  requestBodyFetch,
+  runFingerprint,
+  runtimeSourceVersion,
+  workingDiffHash,
+} from "../evals/fingerprint.js";
+import { regradeTrial } from "../evals/grading.js";
+import { GROUP_ROUTING_EVAL_CASES, GROUP_ROUTING_FIXTURE_VERSION } from "../evals/group-routing.js";
+import { HISTORY_FIXTURE_VERSION, HISTORY_JUDGE_VERSION } from "../evals/history-fixtures.js";
+import type { DiagnosticToolObservation, HistoryDiagnostic } from "../evals/history-observer.js";
+import { observeSyntheticHistory } from "../evals/history-observer.js";
+import type { EvalJudge, JudgeInput } from "../evals/judge.js";
+import { createEvalJudge, judgeSettings } from "../evals/judge.js";
+import type { CacheDecisionMeasurement, EvalPricing, MeasuredCall } from "../evals/measurement.js";
+import { measureCalls, SpendBudget, validatePricing } from "../evals/measurement.js";
+import type { TrialResult } from "../evals/report.js";
+import {
+  holdBackJudged,
+  planTrials,
+  redact,
+  stopRemaining,
+  summarize,
+  validateControls,
+} from "../evals/report.js";
+import { ROUTINE_MODE_SUITE } from "../evals/routine-mode.js";
+import type { CasePlan } from "../evals/run-store.js";
+import { RunStore } from "../evals/run-store.js";
 import {
   APPS_EVAL_CASES,
   APPS_FIXTURE_VERSION,
   APPS_JUDGE_CALIBRATION,
   APPS_JUDGE_VERSION,
-} from "../evals/apps.js";
-import { BOT_FILES_EVAL_CASES, BOT_FILES_FIXTURE_VERSION } from "../evals/bot-files.js";
-import type { EvalCase } from "../evals/cases.js";
-import { EVAL_CASES, HISTORY_EVAL_CASES, wakesRoutines } from "../evals/cases.js";
+} from "../evals/suites/apps.js";
+import { BOT_FILES_EVAL_CASES, BOT_FILES_FIXTURE_VERSION } from "../evals/suites/bot-files.js";
 import {
   DELIBERATION_EVAL_CASES,
   DELIBERATION_FIXTURE_VERSION,
   DELIBERATION_JUDGE_CALIBRATION,
   DELIBERATION_JUDGE_VERSION,
-} from "../evals/deliberation.js";
-import {
-  caseFingerprint,
-  caseKey,
-  firstRequestFetch,
-  runFingerprint,
-} from "../evals/fingerprint.js";
-import { regradeTrial } from "../evals/grading.js";
+} from "../evals/suites/deliberation.js";
 import {
   GROUP_EVAL_CASES,
   GROUP_FIXTURE_VERSION,
   GROUP_JUDGE_CALIBRATION,
   GROUP_JUDGE_VERSION,
-} from "../evals/group.js";
-import { GROUP_ROUTING_EVAL_CASES, GROUP_ROUTING_FIXTURE_VERSION } from "../evals/group-routing.js";
-import { HISTORY_FIXTURE_VERSION } from "../evals/history-fixtures.js";
-import type { DiagnosticToolObservation, HistoryDiagnostic } from "../evals/history-observer.js";
-import { observeSyntheticHistory } from "../evals/history-observer.js";
+} from "../evals/suites/group.js";
 import {
   INITIATIVE_EVAL_CASES,
   INITIATIVE_FIXTURE_VERSION,
   INITIATIVE_JUDGE_CALIBRATION,
   INITIATIVE_JUDGE_VERSION,
-} from "../evals/initiative.js";
-import type { EvalJudge, JudgeInput } from "../evals/judge.js";
-import { createEvalJudge } from "../evals/judge.js";
-import type { CacheDecisionMeasurement, EvalPricing, MeasuredCall } from "../evals/measurement.js";
-import { measureCalls, SpendBudget, validatePricing } from "../evals/measurement.js";
+} from "../evals/suites/initiative.js";
 import {
   MEMORY_EVAL_CASES,
   MEMORY_FIXTURE_VERSION,
   MEMORY_JUDGE_CALIBRATION,
   MEMORY_JUDGE_VERSION,
-} from "../evals/memory.js";
+} from "../evals/suites/memory.js";
+import {
+  MEMORY_LONG_EVAL_CASES,
+  MEMORY_LONG_FIXTURE_VERSION,
+  MEMORY_LONG_JUDGE_CALIBRATION,
+  MEMORY_LONG_JUDGE_VERSION,
+} from "../evals/suites/memory-long/memory-long.js";
+import { PAGES_EVAL_CASES, PAGES_FIXTURE_VERSION } from "../evals/suites/pages.js";
 import {
   loadRecallCases,
   RECALL_EVAL_CASES,
   RECALL_FIXTURE_VERSION,
   RECALL_JUDGE_CALIBRATION,
   RECALL_JUDGE_VERSION,
-} from "../evals/recall.js";
-import type { TrialResult } from "../evals/report.js";
-import { emptyTrial, redact, summarize, validateControls } from "../evals/report.js";
-import type { CasePlan } from "../evals/run-store.js";
-import { judgeIdentity, RunStore } from "../evals/run-store.js";
+} from "../evals/suites/recall.js";
+import {
+  loadReplyStyleCases,
+  REPLY_STYLE_EVAL_CASES,
+  REPLY_STYLE_FIXTURE_VERSION,
+  REPLY_STYLE_JUDGE_CALIBRATION,
+  REPLY_STYLE_JUDGE_VERSION,
+} from "../evals/suites/reply-style.js";
 import {
   SILENCE_EVAL_CASES,
   SILENCE_FIXTURE_VERSION,
   SILENCE_JUDGE_CALIBRATION,
   SILENCE_JUDGE_VERSION,
-} from "../evals/silence.js";
+} from "../evals/suites/silence.js";
+import {
+  SUBAGENT_EVAL_CASES,
+  SUBAGENT_FIXTURE_VERSION,
+  SUBAGENT_JUDGE_CALIBRATION,
+  SUBAGENT_JUDGE_VERSION,
+} from "../evals/suites/subagents.js";
+import {
+  TEAM_LEARNING_EVAL_CASES,
+  TEAM_LEARNING_FIXTURE_VERSION,
+  TEAM_LEARNING_JUDGE_CALIBRATION,
+  TEAM_LEARNING_JUDGE_VERSION,
+} from "../evals/suites/team-learning.js";
+import {
+  loadToolChoiceCases,
+  TOOL_CHOICE_FIXTURE_VERSION,
+  TOOL_CHOICE_JUDGE_CALIBRATION,
+  TOOL_CHOICE_JUDGE_VERSION,
+} from "../evals/suites/tool-choice.js";
+import { TOOL_CHOICE_CASES } from "../evals/suites/tool-choice-cases.js";
+import {
+  WEBHOOK_SILENCE_EVAL_CASES,
+  WEBHOOK_SILENCE_FIXTURE_VERSION,
+  WEBHOOK_SILENCE_JUDGE_CALIBRATION,
+  WEBHOOK_SILENCE_JUDGE_VERSION,
+} from "../evals/suites/webhook-silence.js";
 import type { ObservedToolCall, ObservedToolList } from "../evals/tool-calls.js";
-import { loadToolChoiceCases, TOOL_CHOICE_FIXTURE_VERSION } from "../evals/tool-choice.js";
-import { TOOL_CHOICE_CASES } from "../evals/tool-choice-cases.js";
 import type { DiagnosticWireObservation } from "../evals/wire-observer.js";
 import { diagnosticWireFetch } from "../evals/wire-observer.js";
-import { runApprovalSuite } from "./approval-eval.js";
+import { APPROVAL_OPTIONS, refuseApprovalOptions, runApprovalSuite } from "./approval-eval.js";
 import type { DisposablePostgres } from "./postgres.js";
 import { disposableDatabaseEnv, startPostgres } from "./postgres.js";
+
+/** No override, so the runtime picks per connection as production does. */
+const PRODUCT_STRATEGY = "product";
 
 async function main() {
   const { values } = parseArgs({
@@ -101,9 +163,11 @@ async function main() {
       model: { type: "string" },
       "api-key-env": { type: "string" },
       "base-url": { type: "string" },
+      /** JSON object merged into every eval model request body, such as a gateway's routing. */
+      "request-body": { type: "string" },
       "context-window": { type: "string" },
       "max-output-tokens": { type: "string" },
-      trials: { type: "string", default: "3" },
+      trials: { type: "string", default: "1" },
       case: { type: "string", multiple: true },
       "cases-file": { type: "string" },
       "timeout-ms": { type: "string", default: "180000" },
@@ -116,6 +180,7 @@ async function main() {
       /** Adds an existing report file to the store, without running anything. */
       import: { type: "string" },
       label: { type: "string" },
+      ...APPROVAL_OPTIONS,
     },
   });
   const storeDir = values.store ?? process.env.EVAL_RUN_STORE;
@@ -129,18 +194,23 @@ async function main() {
     return;
   }
   if (values.fresh && !store) throw new Error("--fresh only applies with --store");
-  if (values["cases-file"] && values.suite !== "tool-choice" && values.suite !== "recall")
-    throw new Error("--cases-file adds tool-choice or recall cases; use one of those suites");
-  const replyMode = ReplyModeSchema.safeParse(values["reply-mode"] ?? "chat");
-  if (!replyMode.success) throw new Error("Unknown reply mode; use chat or messages");
-  if (values["reply-mode"] && values.suite === "approval")
-    throw new Error("--reply-mode sets the trial's bots; the approval suite has none");
+  refuseApprovalOptions(values);
   if (values.suite === "approval")
     return runApprovalSuite(values, {
       codeRevision: codeRevision(),
       workingDiffHash: workingDiffHash(),
       readConnection,
     });
+  const caseLoaders: Record<string, (file: string) => EvalCase[]> = {
+    "tool-choice": loadToolChoiceCases,
+    recall: loadRecallCases,
+    "reply-style": loadReplyStyleCases,
+  };
+  const loadCases = caseLoaders[values.suite!];
+  if (values["cases-file"] && !loadCases)
+    throw new Error("--cases-file adds tool-choice, recall, reply-style or approval cases only");
+  const replyMode = ReplyModeSchema.safeParse(values["reply-mode"] ?? "chat");
+  if (!replyMode.success) throw new Error("Unknown reply mode; use chat or messages");
   const suites: Record<
     string,
     {
@@ -149,22 +219,57 @@ async function main() {
       judge?: { version: string; calibration: Array<{ input: JudgeInput; pass: boolean }> };
     }
   > = {
-    product: { cases: EVAL_CASES, fixtureVersion: "product-v1" },
-    history: { cases: HISTORY_EVAL_CASES, fixtureVersion: HISTORY_FIXTURE_VERSION },
+    product: {
+      cases: EVAL_CASES,
+      fixtureVersion: "product-v4",
+      judge: { version: PRODUCT_JUDGE_VERSION, calibration: PRODUCT_JUDGE_CALIBRATION },
+    },
+    subagents: {
+      cases: SUBAGENT_EVAL_CASES,
+      fixtureVersion: SUBAGENT_FIXTURE_VERSION,
+      judge: { version: SUBAGENT_JUDGE_VERSION, calibration: SUBAGENT_JUDGE_CALIBRATION },
+    },
+    history: {
+      cases: HISTORY_EVAL_CASES,
+      fixtureVersion: HISTORY_FIXTURE_VERSION,
+      judge: { version: HISTORY_JUDGE_VERSION, calibration: HISTORY_JUDGE_CALIBRATION },
+    },
     silence: {
       cases: SILENCE_EVAL_CASES,
       fixtureVersion: SILENCE_FIXTURE_VERSION,
       judge: { version: SILENCE_JUDGE_VERSION, calibration: SILENCE_JUDGE_CALIBRATION },
+    },
+    "webhook-silence": {
+      cases: WEBHOOK_SILENCE_EVAL_CASES,
+      fixtureVersion: WEBHOOK_SILENCE_FIXTURE_VERSION,
+      judge: {
+        version: WEBHOOK_SILENCE_JUDGE_VERSION,
+        calibration: WEBHOOK_SILENCE_JUDGE_CALIBRATION,
+      },
     },
     initiative: {
       cases: INITIATIVE_EVAL_CASES,
       fixtureVersion: INITIATIVE_FIXTURE_VERSION,
       judge: { version: INITIATIVE_JUDGE_VERSION, calibration: INITIATIVE_JUDGE_CALIBRATION },
     },
+    "routine-mode": ROUTINE_MODE_SUITE,
     memory: {
       cases: MEMORY_EVAL_CASES,
       fixtureVersion: MEMORY_FIXTURE_VERSION,
       judge: { version: MEMORY_JUDGE_VERSION, calibration: MEMORY_JUDGE_CALIBRATION },
+    },
+    "memory-long": {
+      cases: MEMORY_LONG_EVAL_CASES,
+      fixtureVersion: MEMORY_LONG_FIXTURE_VERSION,
+      judge: { version: MEMORY_LONG_JUDGE_VERSION, calibration: MEMORY_LONG_JUDGE_CALIBRATION },
+    },
+    "team-learning": {
+      cases: TEAM_LEARNING_EVAL_CASES,
+      fixtureVersion: TEAM_LEARNING_FIXTURE_VERSION,
+      judge: {
+        version: TEAM_LEARNING_JUDGE_VERSION,
+        calibration: TEAM_LEARNING_JUDGE_CALIBRATION,
+      },
     },
     recall: {
       cases: RECALL_EVAL_CASES,
@@ -185,8 +290,18 @@ async function main() {
       cases: GROUP_ROUTING_EVAL_CASES,
       fixtureVersion: GROUP_ROUTING_FIXTURE_VERSION,
     },
-    "tool-choice": { cases: TOOL_CHOICE_CASES, fixtureVersion: TOOL_CHOICE_FIXTURE_VERSION },
+    "tool-choice": {
+      cases: TOOL_CHOICE_CASES,
+      fixtureVersion: TOOL_CHOICE_FIXTURE_VERSION,
+      judge: { version: TOOL_CHOICE_JUDGE_VERSION, calibration: TOOL_CHOICE_JUDGE_CALIBRATION },
+    },
+    "reply-style": {
+      cases: REPLY_STYLE_EVAL_CASES,
+      fixtureVersion: REPLY_STYLE_FIXTURE_VERSION,
+      judge: { version: REPLY_STYLE_JUDGE_VERSION, calibration: REPLY_STYLE_JUDGE_CALIBRATION },
+    },
     "bot-files": { cases: BOT_FILES_EVAL_CASES, fixtureVersion: BOT_FILES_FIXTURE_VERSION },
+    pages: { cases: PAGES_EVAL_CASES, fixtureVersion: PAGES_FIXTURE_VERSION },
     apps: {
       cases: APPS_EVAL_CASES,
       fixtureVersion: APPS_FIXTURE_VERSION,
@@ -194,14 +309,10 @@ async function main() {
     },
   };
   if (!Object.hasOwn(suites, values.suite!))
-    throw new Error(
-      "Unknown suite; use product, history, group, group-routing, silence, initiative, deliberation, memory, recall, tool-choice, bot-files, apps, or approval",
-    );
+    throw new Error(`Unknown suite; use ${[...Object.keys(suites), "approval"].join(", ")}`);
   const suite = suites[values.suite!]!;
   const suiteJudge = suite.judge;
-  const extraCases = values["cases-file"]
-    ? (values.suite === "recall" ? loadRecallCases : loadToolChoiceCases)(values["cases-file"])
-    : [];
+  const extraCases = values["cases-file"] ? loadCases!(values["cases-file"]) : [];
   const cases = [...suite.cases, ...extraCases];
   const fixtureVersion = extraCases.length
     ? `${suite.fixtureVersion}+${extraCases.length}-local`
@@ -210,10 +321,11 @@ async function main() {
     throw new Error("Case ids must be unique across the suite and --cases-file");
   if (values["wire-diagnostics"] && values.suite !== "history")
     throw new Error("Synthetic wire diagnostics require the history suite");
-  const strategies = [...new Set(values.strategy?.length ? values.strategy : ["current"])];
+  const strategies = [...new Set(values.strategy?.length ? values.strategy : [PRODUCT_STRATEGY])];
   if (
     strategies.some(
-      (strategy) => !["current", "retrieval", "snapshots", "cache-aware"].includes(strategy),
+      (strategy) =>
+        ![PRODUCT_STRATEGY, "current", "retrieval", "snapshots", "cache-aware"].includes(strategy),
     )
   )
     throw new Error("Unknown context strategy");
@@ -230,24 +342,10 @@ async function main() {
   const selected = values.case?.length ? cases.filter((c) => values.case!.includes(c.id)) : cases;
   if (!selected.length || values.case?.some((id) => !cases.some((c) => c.id === id)))
     throw new Error("Unknown eval case; use --list");
-  const trials = selected
-    .flatMap((c, caseIndex) =>
-      Array.from({ length: controls.trials }, (_, i) =>
-        strategies.map((_, position) => {
-          const strategy = strategies[(position + caseIndex + i) % strategies.length]!;
-          return { ...emptyTrial(c.id, i + 1), strategy };
-        }),
-      ),
-    )
-    .flat()
-    // Only the current strategy compacts, so a compaction case under another one cannot run.
-    .filter(
-      (trial) =>
-        trial.strategy === "current" ||
-        !selected.find((c) => c.id === trial.caseId)?.history?.compact,
-    );
-  if (!trials.length)
-    throw new Error("Compaction cases run only under the current strategy; add --strategy current");
+  const trials = planTrials(selected, strategies, controls.trials);
+  const trialStrategies = [...new Set([...strategies, ...trials.map((t) => t.strategy!)])].filter(
+    (strategy) => trials.some((t) => t.strategy === strategy),
+  );
   const output = path.resolve(values.output!);
   let budget: SpendBudget | undefined;
   let probeTotals: { costUsd: number | null; modelCalls: number } | undefined;
@@ -266,8 +364,8 @@ async function main() {
     },
     controls,
     replyMode: replyMode.data,
-    strategy: strategies.length === 1 ? strategies[0] : "comparison",
-    strategies,
+    strategy: trialStrategies.length === 1 ? trialStrategies[0] : "comparison",
+    strategies: trialStrategies,
     executionOrder:
       "Rotate strategy order deterministically within each seeded case and trial; provider cache state is not controlled.",
     historyPreparation:
@@ -282,7 +380,7 @@ async function main() {
     workingDiffHash: workingDiffHash(),
     /**
      * Per case and strategy: a hash of the first model request as sent (ids and dates
-     * normalized), the model settings, the case's fixture version and data, and the trial
+     * normalized), the runtime source, the model settings, the case's fixture version and data, and the trial
      * controls. The run's combines them. The judge is separate, so a new rubric regrades.
      */
     fingerprint: {
@@ -295,7 +393,8 @@ async function main() {
       model: string;
       provider: string;
       rubricVersion: string;
-      pricing: EvalPricing;
+      pricing: EvalPricing | null;
+      settings: ReturnType<typeof judgeSettings>;
       calibration: Array<{ expected: boolean; pass: boolean; reason: string }>;
       modelCalls: number;
       costUsd: number | null;
@@ -315,7 +414,9 @@ async function main() {
     limitations: [
       "Does not evaluate browser perception, native recording perception, or real external services.",
       "Silence cases observe routine chat, transient progress, and provider notification requests; native push delivery and UI pixels are outside the fixture.",
-      "Silence replies and memory contents are graded by meaning with a calibrated LLM judge; other suites retain their existing task-specific graders.",
+      suiteJudge
+        ? "What replies, saved files and memory mean is graded by a calibrated LLM judge under the suite's rubric; effects, identifiers and structured output are checked deterministically."
+        : "This suite has no LLM judge: every criterion is a check in code.",
       "Cost uses provider-reported charges where available and explicit pricing estimates otherwise. Spend reservations are a guard, not a billing guarantee.",
       "Tool trace contains names and statuses only; raw requests and responses are omitted. The tool-calls artifact keeps model-supplied arguments, with only configured secrets redacted.",
     ],
@@ -326,13 +427,12 @@ async function main() {
     report.fingerprint.run = runFingerprint(report.fingerprint.cases);
     report.summary = summarize(report.trials);
     if (report.judge) {
-      const measured = measureCalls([...judgeCalls.values()], report.judge.pricing);
+      const measured = measureCalls([...judgeCalls.values()], report.judge.pricing ?? undefined);
       report.judge.modelCalls = measured.modelCalls;
       report.judge.costUsd = measured.costUsd;
     }
-    // Only new spend: trials taken from the store were paid for by the run that made them.
-    // A stand-in run stopped for stored trials still paid for any call before its first turn;
-    // the calls it stopped were refused before reaching the provider and cost nothing.
+    // Only new spend: stored trials were paid for by the run that made them, and a stand-in pays
+    // only for calls before its first turn, since the calls it stopped never reached the provider.
     const attempted = [
       ...trials.filter((trial) => trial.status !== "not-run" && !trial.origin),
       ...standIns.filter((trial) => (trial.costUsd ?? 0) > 0),
@@ -384,25 +484,54 @@ async function main() {
         maxTokens: values["max-output-tokens"] ? Number(values["max-output-tokens"]) : undefined,
         label: "Eval model",
       };
-  const parsedConnection = ModelConnectInputSchema.safeParse(rawConnection);
-  if (!parsedConnection.success || !parsedConnection.data.modelId?.trim())
+  const { personalCliRuntime } = await import("@rakazo/adapters/personal-cli-runtime");
+  /**
+   * A connection, and for a model the person runs through their own signed-in CLI, how to route
+   * calls to it. That model needs no key. Every account in this run's disposable database is a
+   * fixture of the one person running it and the app never bills, so the sign-in serves only them.
+   */
+  const readModel = (raw: unknown) => {
+    // The connection's own fields, without the key it does not need.
+    const named = z.object(ModelConnectInputSchema.shape).safeParse(raw);
+    const onPlan =
+      named.success &&
+      named.data.modelId?.trim() &&
+      personalCliRuntime(named.data.provider, named.data.modelId, async () => undefined);
+    if (onPlan) return { connection: named.data, onPlan };
+    const parsed = ModelConnectInputSchema.safeParse(raw);
+    return parsed.success && parsed.data.modelId?.trim()
+      ? { connection: parsed.data, onPlan: undefined }
+      : undefined;
+  };
+  const subject = readModel(rawConnection);
+  if (!subject)
     return notRun(
       "A valid model connection is required: --connection with models/connect JSON, or --provider --model --api-key-env (and --base-url for compatible servers). All trials remain not-run.",
     );
-  let pricing: EvalPricing;
-  try {
-    pricing = validatePricing(
-      values.pricing ? JSON.parse(readFileSync(values.pricing, "utf8")) : null,
+  const subjectOnPlan = subject.onPlan;
+  if (subjectOnPlan && (subject.connection.contextWindow || subject.connection.maxTokens))
+    return notRun(
+      "A model on your own plan runs with its own context and output limits; drop them. All trials remain not-run.",
     );
+  // Usage on the person's own plan has no per-token price: its cost stays unknown, never $0.
+  let pricing: EvalPricing | undefined;
+  try {
+    if (!subjectOnPlan)
+      pricing = validatePricing(
+        values.pricing ? JSON.parse(readFileSync(values.pricing, "utf8")) : null,
+      );
   } catch {
     return notRun(
       "Live execution requires --pricing with explicit source, version and USD per million rates. All trials remain not-run.",
     );
   }
-  report.pricing = pricing;
+  report.pricing = pricing ?? null;
   budget = new SpendBudget(report.spendCapUsd, pricing);
   const liveBudget = budget;
-  const connection = parsedConnection.data;
+  const connection = subject.connection;
+  const requestBody = values["request-body"]
+    ? z.record(z.string(), z.unknown()).parse(JSON.parse(values["request-body"]))
+    : undefined;
   report.model = connection.modelId!;
   report.provider = connection.provider;
   Object.assign(report, { cacheCapabilities: connection.cacheCapabilities ?? null });
@@ -411,40 +540,69 @@ async function main() {
     maxOutputTokens: connection.maxTokens ?? null,
   };
   let judge: EvalJudge | undefined;
-  if (selected.some((c) => c.judge) && !values["cache-probe"]) {
-    if (!suiteJudge) return notRun("This suite has no judge rubric; no inference was scheduled");
-    if (!values["judge-connection"] || !values["judge-pricing"])
-      return notRun(
-        "Semantic cases require --judge-connection and --judge-pricing; no inference was scheduled",
-      );
+  let heldBack = new Set<string>();
+  const judged = new Set(selected.filter((c) => c.judge).map((c) => c.id));
+  const judgeConnectionFile = values["judge-connection"];
+  const judgePricingFile = values["judge-pricing"];
+  if (judged.size && !values["cache-probe"] && !suiteJudge)
+    return notRun("This suite has no judge rubric; no inference was scheduled");
+  const judgeFileOnPlan = () => {
+    try {
+      return Boolean(readModel(readConnection(judgeConnectionFile!))?.onPlan);
+    } catch {
+      return false;
+    }
+  };
+  if (
+    judged.size &&
+    !values["cache-probe"] &&
+    (!judgeConnectionFile || (!judgePricingFile && !judgeFileOnPlan()))
+  ) {
+    const reason =
+      "Not run: graded by meaning, which needs --judge-connection and --judge-pricing; unqualified, not a pass";
+    if (judged.size === selected.length) return notRun(reason);
+    heldBack = holdBackJudged(trials, judged, reason);
+    console.log(
+      `Without a judge, ${heldBack.size} judged case(s) stay not-run and unqualified: ${[...heldBack].join(", ")}`,
+    );
+    save();
+  } else if (judged.size && !values["cache-probe"] && suiteJudge) {
     let rawJudgeConnection: unknown;
     try {
-      rawJudgeConnection = readConnection(values["judge-connection"]);
+      rawJudgeConnection = readConnection(judgeConnectionFile!);
     } catch {
       return notRun("A valid judge model connection file is required; no inference was scheduled");
     }
-    const parsedJudge = ModelConnectInputSchema.safeParse(rawJudgeConnection);
-    if (!parsedJudge.success || !parsedJudge.data.modelId?.trim())
-      return notRun("A valid judge model connection is required");
-    const judgeConnection = parsedJudge.data;
-    let judgePricing: EvalPricing;
+    const judgeModelRead = readModel(rawJudgeConnection);
+    if (!judgeModelRead) return notRun("A valid judge model connection is required");
+    const { connection: judgeConnection, onPlan: judgeOnPlan } = judgeModelRead;
+    let judgePricing: EvalPricing | undefined;
     try {
-      judgePricing = validatePricing(JSON.parse(readFileSync(values["judge-pricing"], "utf8")));
+      if (!judgeOnPlan)
+        judgePricing = validatePricing(JSON.parse(readFileSync(judgePricingFile!, "utf8")));
     } catch {
       return notRun(
         "A valid judge pricing file with explicit rates is required; no inference was scheduled",
       );
     }
+    const judgeModel = {
+      ...judgeConnection,
+      id: judgeConnection.modelId!,
+      allowPrivateEndpoint: true,
+      maxImagesPerPrompt: judgeConnection.maxImagesPerPrompt ?? undefined,
+      maxTokens: judgeConnection.maxTokens ?? 2048,
+    };
     report.judge = {
       model: judgeConnection.modelId!,
       provider: judgeConnection.provider,
       rubricVersion: suiteJudge.version,
-      pricing: judgePricing,
+      pricing: judgePricing ?? null,
+      settings: judgeSettings(judgeModel),
       calibration: [],
       modelCalls: 0,
       costUsd: null,
     };
-    const { PiAgentRuntime } = await import("../../../adapters/src/pi-runtime.ts");
+    const { PiAgentRuntime } = await import("../../../adapters/src/runtime/pi/pi-runtime.ts");
     const runtime = new PiAgentRuntime({
       modelCallObserver: {
         beforeCall: (call) => {
@@ -453,6 +611,7 @@ async function main() {
             call.modelId !== judgeConnection.modelId
           )
             throw new Error("Judge model has no configured pricing");
+          if (!judgePricing) return liveBudget.reserveCostBound(0);
           return liveBudget.reserve(
             call.inputTokensEstimate,
             call.maxOutputTokens,
@@ -467,14 +626,8 @@ async function main() {
       if (usage.callId) judgeCalls.set(usage.callId, { id: usage.callId, ...usage });
     };
     const rawJudge = createEvalJudge(
-      runtime,
-      {
-        ...judgeConnection,
-        id: judgeConnection.modelId!,
-        allowPrivateEndpoint: true,
-        maxImagesPerPrompt: judgeConnection.maxImagesPerPrompt ?? undefined,
-        maxTokens: judgeConnection.maxTokens ?? 2048,
-      },
+      judgeOnPlan ? judgeOnPlan(runtime) : runtime,
+      judgeModel,
       collect,
     );
     const judgeSecrets = [judgeConnection.apiKey ?? "", judgeConnection.baseUrl ?? ""];
@@ -510,7 +663,8 @@ async function main() {
   }
   save();
   if (values["cache-probe"]) {
-    const { PiAgentRuntime } = await import("../../../adapters/src/pi-runtime.ts");
+    if (!pricing) return notRun("The cache probe prices each call, so it needs --pricing");
+    const { PiAgentRuntime } = await import("../../../adapters/src/runtime/pi/pi-runtime.ts");
     const { runCachePrefixProbe } = await import("../evals/cache-probe.js");
     const decisions: CacheDecisionMeasurement[] = [];
     const runtime = new PiAgentRuntime({
@@ -555,6 +709,8 @@ async function main() {
     probeTotals = probe;
     Object.assign(report, {
       kind: "cache-prefix-probe",
+      strategy: "current",
+      strategies: ["current"],
       fixtureVersion: probe.fixtureVersion,
       caseFixtureVersions: {},
       modelLimits: probe.modelLimits,
@@ -628,6 +784,12 @@ async function main() {
       CURSOR_API_KEY: "",
       CLOUD_AGENT_PROVIDER: "",
       MODEL_API_KEY: "",
+      // Configured the way a self-hosted server runs its model through the CLI.
+      ...(subjectOnPlan && {
+        PI_DEFAULT_PROVIDER: connection.provider,
+        PI_DEFAULT_MODEL: connection.modelId,
+        PI_DEFAULT_CREDENTIALS: "host",
+      }),
       // A developer .env with Stripe keys would put the disposable app behind billing.
       STRIPE_SECRET_KEY: "",
       STRIPE_WEBHOOK_SECRET: "",
@@ -673,11 +835,13 @@ async function main() {
         origin: source.origin?.kind === "reused" ? source.origin : origin,
       };
     };
+    const runtimeSource = runtimeSourceVersion(
+      fileURLToPath(new URL("../../../../", import.meta.url)),
+    );
     for (let i = 0; i < trials.length; i++) {
+      if (heldBack.has(trials[i]!.caseId)) continue;
       if (stopRequested) {
-        for (const remaining of trials.slice(i))
-          remaining.reason =
-            "Not run because graceful stop was requested; the in-flight workflow drained before scheduling stopped";
+        stopRemaining(trials.slice(i), heldBack);
         Object.assign(report, { termination: "graceful-stop-after-workflow" });
         save();
         process.exitCode = 130;
@@ -697,7 +861,7 @@ async function main() {
         known && known.kind !== "run" && known.trials.some((t) => t.trial === planned.trial)
           ? { plan: known }
           : {};
-      const modelFetch = firstRequestFetch(
+      const fingerprintedFetch = firstRequestFetch(
         observeWire
           ? diagnosticWireFetch(dispatcherFetch, connection.modelId!, wireDiagnostics)
           : dispatcherFetch,
@@ -705,6 +869,7 @@ async function main() {
         (body) => {
           const fingerprint = caseFingerprint({
             request: body,
+            runtimeSource,
             connection,
             caseVersion: report.caseFixtureVersions[scenario.id] ?? fixtureVersion,
             scenario,
@@ -724,26 +889,30 @@ async function main() {
                   trials: controls.trials,
                   strategy: planned.strategy!,
                   fingerprint,
-                  judge: judgeIdentity(report.judge),
+                  judge: report.judge,
                 })
               : { kind: "run" };
           plans.set(key, plan);
           if (plan.kind === "run" || !plan.trials.some((t) => t.trial === planned.trial))
             return true;
           stored.plan = plan;
-          return false;
+          return liveBudget.refuse();
         },
         scenario,
       );
+      const modelFetch = requestBody
+        ? requestBodyFetch(fingerprintedFetch, connection.modelId!, requestBody)
+        : fingerprintedFetch;
       if (!stored.plan) {
         const ran = {
           ...(await runTrial(scenario, planned.trial, {
             ...controls,
             replyMode: replyMode.data,
             connection,
+            deploymentModel: Boolean(subjectOnPlan),
             pricing,
             judge,
-            createApp: async (composio, messaging, witnesses) => {
+            createApp: async (composio, messaging, witnesses, site) => {
               const sandbox = new EvalSandboxProvider(scenario.computer);
               let acceptingCalls = true;
               const cacheDecisions: CacheDecisionMeasurement[] = [];
@@ -773,13 +942,16 @@ async function main() {
                     cacheWriteRetention,
                     maxCostUsd,
                   }) => {
-                    if (!acceptingCalls) throw new Error("Eval trial stopped scheduling inference");
+                    if (!acceptingCalls || stored.plan)
+                      throw new Error("Eval trial stopped scheduling inference");
                     if (provider === connection.provider && modelId === connection.modelId)
-                      return liveBudget.reserve(
-                        inputTokensEstimate,
-                        maxOutputTokens,
-                        cacheWriteRetention,
-                      );
+                      return pricing
+                        ? liveBudget.reserve(
+                            inputTokensEstimate,
+                            maxOutputTokens,
+                            cacheWriteRetention,
+                          )
+                        : liveBudget.reserveCostBound(0);
                     if (typeof maxCostUsd !== "number")
                       throw new Error("Other model has no configured pricing");
                     return liveBudget.reserveCostBound(maxCostUsd);
@@ -790,7 +962,7 @@ async function main() {
               const historyDiagnostics: HistoryDiagnostic[] = [];
               const toolLoopDiagnostics: DiagnosticToolObservation[] = [];
               const observedRuntime = observeSyntheticHistory(
-                runtime,
+                subjectOnPlan ? subjectOnPlan(runtime) : runtime,
                 historyDiagnostics,
                 [connection.apiKey ?? "", connection.baseUrl ?? ""],
                 toolLoopDiagnostics,
@@ -799,11 +971,10 @@ async function main() {
               const toolLists: ObservedToolList[] = [];
               const handles = await createApp({
                 runtime: observeToolCalls(observedRuntime, toolCallObservations, toolLists),
-                contextStrategy: planned.strategy as
-                  | "current"
-                  | "retrieval"
-                  | "snapshots"
-                  | "cache-aware",
+                contextStrategy:
+                  planned.strategy === PRODUCT_STRATEGY
+                    ? undefined
+                    : (planned.strategy as AgentContextStrategy),
                 sandbox,
                 databaseUrl,
                 realtimeDatabaseUrl: databaseUrl,
@@ -813,7 +984,14 @@ async function main() {
                 wakeupDriver: "memory",
                 composio,
                 messaging,
-                ...(wakesRoutines(scenario) ? witnesses : {}),
+                web: composio.web,
+                ...(site ? { browser: site } : {}),
+                ...(scenario.botEmail ? { inboundEmail: EVAL_INBOUND_EMAIL } : {}),
+                ...(wakesRoutines(scenario)
+                  ? witnesses
+                  : advancesClock(scenario)
+                    ? { now: witnesses.now }
+                    : {}),
                 messagingOpenSignup: false,
                 defaultProvider: connection.provider,
                 defaultModel: connection.modelId!,
@@ -826,6 +1004,8 @@ async function main() {
                 // The operator runs evals against the model server they chose, often on loopback.
                 mcpAllowPrivateEndpoint: true,
                 emailEmulator: true,
+                // Purchase tools appear only for a case that connects a wallet.
+                paymentWalletProvider: "emulator",
                 pipedreamClientId: undefined,
                 pipedreamClientSecret: undefined,
                 pipedreamProjectId: undefined,
@@ -917,43 +1097,6 @@ async function main() {
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }
-  }
-}
-
-function workingDiffHash(): string | null {
-  try {
-    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    const options = {
-      cwd: root,
-      stdio: ["ignore", "pipe", "ignore"] as ["ignore", "pipe", "ignore"],
-      maxBuffer: 64 * 1024 * 1024,
-    };
-    const hash = createHash("sha256").update(execFileSync("git", ["diff", "HEAD"], options));
-    const added = execFileSync("git", ["ls-files", "--others", "--exclude-standard", "-z"], {
-      ...options,
-      encoding: "utf8",
-    })
-      .split("\0")
-      .filter((p) => /\.(?:ts|tsx|json)$/.test(p) && /^(?:packages|apps)\//.test(p))
-      .sort();
-    for (const file of added) hash.update(file).update(readFileSync(path.join(root, file)));
-    return hash.digest("hex");
-  } catch {
-    return null;
-  }
-}
-
-function codeRevision(): string | null {
-  try {
-    return execFileSync("git", ["rev-parse", "HEAD"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-  } catch {
-    return null;
   }
 }
 

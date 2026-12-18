@@ -1,5 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { MAX_MODEL_CONNECTION_LABEL } from "@rakazo/contracts";
+import { modelMark } from "@rakazo/core";
 import {
   Button,
   Command,
@@ -7,21 +9,19 @@ import {
   CommandGroup,
   CommandItem,
   CommandList,
-  cn,
   Input,
   ListSearchInput,
   Popover,
   PopoverContent,
   PopoverTrigger,
-  SectionHeading,
 } from "@rakazo/ui-web";
-import { ChevronRight, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { useId, useRef, useState } from "react";
-import type { ModelCredential } from "../../lib/model-auth";
-import { useSpaceRpc } from "../../lib/space-rpc";
-import { useListSearch } from "../../lib/use-list-search";
-import { errorText } from "../../lib/user-error";
+import { useRef, useState } from "react";
+import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
+import { SettingsGroup, SettingsListRow } from "../../components/settings/SettingsRows";
+import type { ModelCredential } from "../../lib/models/model-auth";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { ConnectableProvider } from "./role-model-picker";
 
 /** Every connection the member has, with the way to add another, even for a connected provider. */
@@ -32,7 +32,6 @@ export function ProvidersSection({
   disabled,
   onAdd,
   onOpen,
-  detail,
   panel,
 }: {
   credentials: ModelCredential[];
@@ -44,17 +43,12 @@ export function ProvidersSection({
   onAdd: (provider: ConnectableProvider) => void;
   /** Opens a connection's page. */
   onOpen: (credential: ModelCredential) => void;
-  /** What a connection's row says after its name, such as how many models it runs. */
-  detail?: (credential: ModelCredential) => ReactNode;
   /** The form for a new connection, shown after the list. */
   panel?: ReactNode;
 }) {
   return (
-    <section className="mb-8" data-testid="model-providers">
-      <SectionHeading className="mb-2.5">
-        <Trans>Providers</Trans>
-      </SectionHeading>
-      <ul className="divide-y divide-border rounded-xl border border-border">
+    <div className="mb-8" data-testid="model-providers">
+      <SettingsGroup as="ul" title={<Trans>Providers</Trans>}>
         {[...credentials]
           // Saving a key reorders the account's connections; this list stays put.
           .sort((left, right) => nameOf(left).localeCompare(nameOf(right)))
@@ -63,6 +57,12 @@ export function ProvidersSection({
               <SettingsListRow
                 disabled={disabled}
                 onClick={() => onOpen(credential)}
+                leading={
+                  <ModelMarkIcon
+                    mark={modelMark({ provider: credential.provider })}
+                    className="size-4 shrink-0 text-foreground"
+                  />
+                }
                 label={nameOf(credential)}
                 labelTestId="provider-row-name"
               >
@@ -70,70 +70,84 @@ export function ProvidersSection({
                   <span className="shrink-0 text-body-sm text-warning">
                     <Trans>Sign in again</Trans>
                   </span>
-                ) : (
-                  detail?.(credential)
-                )}
+                ) : null}
               </SettingsListRow>
             </li>
           ))}
         <li>
           <AddProvider providers={providers} disabled={disabled} onPick={onAdd} />
         </li>
-      </ul>
+      </SettingsGroup>
       {panel}
-    </section>
+    </div>
   );
 }
 
-/** A connection's editable name, saved on its own. */
+/** Renames a connection: a button that opens its name field, saved on its own. */
 export function ConnectionNameField({
   credential,
-  onRenamed,
+  disabled,
 }: {
   credential: ModelCredential;
-  onRenamed: () => void;
+  /** Another save on the connection is in flight. */
+  disabled?: boolean;
 }) {
-  const rpc = useSpaceRpc();
   const { t } = useLingui();
-  const nameId = useId();
-  const [name, setName] = useState(credential.label);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const queries = useSpaceQueries();
+  const [name, setName] = useState<string | null>(null);
+  const rename = useSave({
+    failed: t`Could not rename connection`,
+    save: (label: string, rpc) => rpc.models.rename({ credentialId: credential.id, label }),
+    stale: [queries.models.credentials.key()],
+    onSaved: () => setName(null),
+  });
+  const saving = rename.pending;
+  if (name === null)
+    return (
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        disabled={disabled}
+        onClick={() => setName(credential.label)}
+      >
+        <Trans>Rename</Trans>
+      </Button>
+    );
   const trimmed = name.trim();
   return (
     <form
-      className="mb-6"
+      className="w-80 max-w-full"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!trimmed || saving || trimmed === credential.label) return;
-        setSaving(true);
-        setError(null);
-        rpc.models
-          .rename({ credentialId: credential.id, label: trimmed })
-          .then(onRenamed, (err: unknown) =>
-            setError(errorText(err, t`Could not rename connection`)),
-          )
-          .finally(() => setSaving(false));
+        if (!trimmed || trimmed === credential.label) return setName(null);
+        rename.run(trimmed);
       }}
     >
-      <label htmlFor={nameId} className="block text-body text-muted-foreground">
-        <Trans>Name</Trans>
-      </label>
-      <div className="mt-2 flex gap-2">
+      <div className="flex gap-2">
         <Input
-          id={nameId}
+          aria-label={t`Name`}
+          autoFocus
           maxLength={MAX_MODEL_CONNECTION_LABEL}
           value={name}
           onChange={(event) => setName(event.target.value)}
-          className="h-10 text-foreground"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            setName(null);
+          }}
+          size="sm"
+          className="text-foreground"
         />
-        {trimmed && trimmed !== credential.label ? (
-          <Button type="submit" variant="secondary" className="h-10" disabled={saving}>
-            {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
-          </Button>
-        ) : null}
+        <Button
+          type="submit"
+          variant="secondary"
+          size="sm"
+          disabled={saving || disabled || !trimmed}
+        >
+          {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+        </Button>
       </div>
-      {error ? <p className="mt-2 text-body text-destructive">{error}</p> : null}
     </form>
   );
 }
@@ -220,43 +234,5 @@ function AddProvider({
         </Command>
       </PopoverContent>
     </Popover>
-  );
-}
-
-/** One row of a settings list that opens its own page. */
-export function SettingsListRow({
-  label,
-  labelTestId,
-  disabled,
-  onClick,
-  className,
-  children,
-}: {
-  label: ReactNode;
-  labelTestId?: string;
-  disabled?: boolean;
-  onClick: () => void;
-  className?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className={cn(
-        "flex min-h-[52px] w-full items-center gap-2.5 py-2 ps-3 pe-3 text-start outline-none first:rounded-t-xl hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/50",
-        className,
-      )}
-    >
-      <span
-        data-testid={labelTestId}
-        className="min-w-0 flex-1 truncate text-body-lg text-foreground"
-      >
-        {label}
-      </span>
-      {children}
-      <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden />
-    </button>
   );
 }

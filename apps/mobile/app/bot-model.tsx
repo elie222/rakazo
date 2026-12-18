@@ -1,34 +1,55 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ChatModelChoice } from "@rakazo/core";
+import { botModelState } from "@rakazo/core";
+import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
-import { ModelPickerList } from "../components/model-picker-list";
-import { rpc } from "../lib/api";
-import { chatModelPickerChoices } from "../lib/chat-model";
-import { errorText } from "../lib/user-error";
+import { ModelPickerList } from "../components/models/model-picker-list";
+import { errorText } from "../lib/api/user-error";
+import { connectableCliChoices, connectableCliHref } from "../lib/models/model-connection-request";
+import { rpcQuery } from "../lib/query/query";
+import { useScreenQuery } from "../lib/query/screen-query";
 
 export default function BotModelScreen() {
   const { t } = useLingui();
   const router = useRouter();
   const { botId, value = "" } = useLocalSearchParams<{ botId: string; value?: string }>();
-  const [choices, setChoices] = useState<ChatModelChoice[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    void Promise.all([rpc("me"), rpc("models/list"), rpc("models/credentials")])
-      .then(([me, catalog, credentials]) =>
-        setChoices(chatModelPickerChoices(me, catalog, credentials, value)),
-      )
-      .catch((err) => setError(errorText(err, t`Could not load model settings`)));
-  }, [t, value]);
+  // A model missing from the connections is named from the selected Space's default.
+  const me = useScreenQuery(rpcQuery("me"));
+  const catalog = useScreenQuery(rpcQuery("models/list"));
+  const credentials = useScreenQuery(rpcQuery("models/credentials"));
+  // Read each render, so model names follow a change of language.
+  const state =
+    me.data && catalog.data && credentials.data
+      ? botModelState({
+          credentials: credentials.data,
+          catalog: catalog.data.map(localizeModelEntry),
+          me: me.data,
+          modelKey: value,
+        })
+      : null;
+  const choices = state?.choices ?? null;
+  const connectChoices = connectableCliChoices(state?.connectableCliProviders);
+  const failure = me.error ?? catalog.error ?? credentials.error;
+  const error = failure && !choices ? errorText(failure, t`Could not load model settings`) : null;
 
   return (
     <ModelPickerList
+      latestOnly
       choices={choices}
-      selectedKey={value}
+      connectChoices={connectChoices}
+      // A bot that follows the Space default shows the default's model checked.
+      selectedKey={state?.shownKey ?? value}
       error={error}
-      onSelect={(item) =>
-        router.dismissTo({ pathname: "/bot-settings", params: { botId, model: item.key } })
-      }
+      onSelect={(item) => {
+        const href = connectableCliHref(item, {
+          needsModel: me.data?.needsModel || me.data?.starterCredits,
+          credentialCount: credentials.data?.length ?? 0,
+        });
+        if (href) {
+          router.push(href);
+          return;
+        }
+        router.dismissTo({ pathname: "/bot-settings", params: { botId, model: item.key } });
+      }}
     />
   );
 }

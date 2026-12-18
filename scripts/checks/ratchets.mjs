@@ -7,17 +7,41 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../..");
-const rulesDir = path.join(here, "ratchets");
+export const rulesPath = "scripts/checks/ratchets";
+const rulesDir = path.join(repoRoot, rulesPath);
 
-/** Loads every rule module in `dir`; a rule is named after its file. */
-export async function loadRules(dir = rulesDir) {
-  const files = readdirSync(dir)
-    .filter((file) => file.endsWith(".mjs"))
-    .sort();
+/** Paths relative to the ratchet directory use repository separators. */
+export function ruleBaselinePath(file) {
+  if (!/^(?:[^/]+\/)?[^/]+\.mjs$/.test(file)) return undefined;
+  return `${file.slice(0, -4)}.baseline.json`;
+}
+
+/** Rule files in `dir` and its topic folders, one level deep. */
+function ruleFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) => {
+      if (entry.isDirectory()) {
+        return readdirSync(path.join(dir, entry.name)).map((file) =>
+          path.posix.join(entry.name, file),
+        );
+      }
+      return [entry.name];
+    })
+    .filter(ruleBaselinePath);
+}
+
+/** Select by filename before importing so a single check need not load unrelated rules. */
+export async function loadRules(dir = rulesDir, onlyName) {
+  const files = ruleFiles(dir)
+    .filter((file) => !onlyName || path.basename(file, ".mjs") === onlyName)
+    .sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
+  const names = files.map((file) => path.basename(file, ".mjs"));
+  const repeated = names.find((name, index) => names.indexOf(name) !== index);
+  if (repeated) throw new Error(`Two rules are named ${repeated}; rule names must be unique`);
   return Promise.all(
     files.map(async (file) => {
       const rule = await import(pathToFileURL(path.join(dir, file)).href);
-      const name = file.slice(0, -".mjs".length);
+      const name = path.basename(file, ".mjs");
       if (typeof rule.message !== "string" || !rule.message) {
         throw new Error(`${name}: export a message that says what to do instead`);
       }
@@ -32,7 +56,7 @@ export async function loadRules(dir = rulesDir) {
         message: rule.message,
         matches: pathMatcher(rule.include, rule.exclude ?? []),
         hits: rule.count ? countHits(name, rule.count) : patternHits(rule.pattern),
-        baselinePath: path.join(dir, `${name}.baseline.json`),
+        baselinePath: path.join(dir, ruleBaselinePath(file)),
       };
     }),
   );
@@ -100,9 +124,16 @@ export function report(rule, offenders) {
   const lines = [`${rule.name}: ${rule.message}`];
   for (const { file, hits, allowed } of offenders) {
     if (allowed > 0) lines.push(`  ${file}: ${hits.length} found, ${allowed} allowed`);
-    for (const hit of hits) lines.push(`  ${file}:${hit.line}  ${hit.text}`);
+    for (const hit of new Set(hits)) lines.push(`  ${file}:${hit.line}  ${hit.text}`);
   }
   return lines.join("\n");
+}
+
+/** Entries that allow more than the file has now: a file gone, clean, or below its count. */
+export function slack(baseline, found) {
+  return Object.entries(baseline)
+    .map(([file, allowed]) => ({ file, allowed, current: found.get(file)?.length ?? 0 }))
+    .filter(({ allowed, current }) => allowed > current);
 }
 
 /** Lowers each entry to the current count and drops files that are gone or clean. Never raises. */
@@ -174,15 +205,27 @@ function globsToRegExp(globs) {
       return `\\${token}`;
     }),
   );
-  return new RegExp(`^(?:${sources.join("|")})$`);
+  return new RegExp(`^(?:${sources.join("|")})$`, "s");
 }
 
 async function main(args) {
   const rules = await loadRules();
   const found = scan(rules, repoFiles());
   if (args[0] === "--tighten") {
+    // An empty name is still a name: `--tighten "$RULE"` with RULE unset must not sweep every rule.
+    if (args.length > 2) throw new Error("--tighten takes one rule name; run it once per rule");
+    const named = args.length > 1 ? args[1] : undefined;
+    if (named !== undefined && !rules.some((rule) => rule.name === named))
+      throw new Error(`No rule named "${named}" in scripts/checks/ratchets/`);
     for (const rule of rules) {
-      if (!existsSync(rule.baselinePath)) continue;
+      // With a name, only that rule: a PR then leaves the baselines it did not work on alone.
+      if (named !== undefined && rule.name !== named) continue;
+      if (!existsSync(rule.baselinePath)) {
+        // Asked for by name, so say why nothing was written.
+        if (named !== undefined)
+          console.log(`${rule.name} has no baseline: there is nothing to tighten.`);
+        continue;
+      }
       writeFileSync(
         rule.baselinePath,
         formatBaseline(tighten(readBaseline(rule), found.get(rule.name))),
@@ -202,7 +245,9 @@ async function main(args) {
     writeFileSync(rule.baselinePath, formatBaseline(counts));
     return;
   }
-  throw new Error("Usage: node scripts/checks/ratchets.mjs --tighten | --freeze <rule-name>");
+  throw new Error(
+    "Usage: node scripts/checks/ratchets.mjs --tighten [rule-name] | --freeze <rule-name>",
+  );
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

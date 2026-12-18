@@ -1,62 +1,156 @@
-import { ORPCError } from "@orpc/server";
+import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
+import { aiConsentStatus } from "../account/ai-consent.js";
+import { installPageApp, removePageApp } from "../content/page-apps.js";
+import { askFromPage } from "../content/page-ask.js";
+import {
+  addPageComment,
+  getPageGrants,
+  getPageImage,
+  getPageReview,
+  grantPage,
+  listPageReviews,
+  pageComments,
+  resolvePageComment,
+  revokePage,
+  savePageReaderState,
+} from "../content/page-collaboration.js";
+import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
+import { pageRoutineRevision, pageRoutineTarget } from "../content/page-routine-action.js";
+import { followPageSource, pageSourceReader, storedPageBinding } from "../content/page-source.js";
 import {
   getPage,
   listPages,
-  PageListCursorError,
-  PageShareConflictError,
   pinPage,
   removePage,
   renamePage,
   setPageVisibility,
-} from "../pages.js";
+} from "../content/pages.js";
+import { manualRoutineInstructions } from "../routines/routines.js";
 import type { RouterContext } from "./context.js";
+import { HEARTBEAT, withHeartbeats } from "./shared.js";
 
 export function pagesRoutes(ctx: RouterContext) {
-  const { deps, authed } = ctx;
+  const { deps, authed, codexCatalog } = ctx;
   const pageDeps = () => ({
     prisma: deps.prisma,
     secrets: deps.secrets,
+    artifacts: deps.artifacts,
     webOrigin: deps.env.webOrigin,
+    events: deps.events,
   });
   return {
-    pages: {
-      list: authed.pages.list.handler(async ({ context, input }) => {
-        try {
-          return await listPages(deps.prisma, context.actor, input);
-        } catch (error) {
-          if (error instanceof PageListCursorError) {
-            throw new ORPCError("BAD_REQUEST", { message: error.message });
-          }
-          throw error;
-        }
+    pageReviews: {
+      list: authed.pageReviews.list.handler(({ context, input }) =>
+        listPageReviews(deps.prisma, context.actor, input.cursor),
+      ),
+      get: authed.pageReviews.get.handler(({ context, input }) =>
+        getPageReview(deps.prisma, context.actor, input),
+      ),
+      grants: authed.pageReviews.grants.handler(({ context, input }) =>
+        getPageGrants(deps.prisma, context.actor, input.pageId),
+      ),
+      grant: authed.pageReviews.grant.handler(({ context, input }) =>
+        grantPage(deps, context.actor, input),
+      ),
+      revoke: authed.pageReviews.revoke.handler(({ context, input }) =>
+        revokePage(deps, context.actor, input),
+      ),
+      comments: authed.pageReviews.comments.handler(({ context, input }) =>
+        pageComments(deps.prisma, context.actor, input),
+      ),
+      comment: authed.pageReviews.comment.handler(({ context, input }) =>
+        addPageComment(deps, context.actor, input),
+      ),
+      resolve: authed.pageReviews.resolve.handler(({ context, input }) =>
+        resolvePageComment(deps, context.actor, input),
+      ),
+      askRevision: authed.pageReviews.askRevision.handler(async ({ context, input }) => {
+        if (!deps.pageRevisions)
+          throw new ClientError("SERVICE_UNAVAILABLE", "Page revisions are unavailable");
+        const consent = await aiConsentStatus(deps, context.actor, { pageId: input.pageId });
+        if (consent.recipients.some((recipient) => !recipient.allowed))
+          throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, "AI_CONSENT_REQUIRED");
+        return askPageRevision({ ...deps, start: deps.pageRevisions.start }, context.actor, input);
       }),
+      draft: authed.pageReviews.draft.handler(({ context, input }) =>
+        getPageDraft(deps.prisma, context.actor, input),
+      ),
+      publish: authed.pageReviews.publish.handler(({ context, input }) =>
+        publishPageDraft(deps, context.actor, input),
+      ),
+      saveState: authed.pageReviews.saveState.handler(({ context, input }) =>
+        savePageReaderState(deps.prisma, context.actor, input.pageId, input.values),
+      ),
+      image: authed.pageReviews.image.handler(({ context, input }) =>
+        getPageImage(deps, context.actor, input),
+      ),
+    },
+    pageApps: {
+      install: authed.pageApps.install.handler(({ context, input }) =>
+        installPageApp(deps.prisma, deps.jobs, context.actor, input, context.sessionId),
+      ),
+      remove: authed.pageApps.remove.handler(({ context, input }) =>
+        removePageApp(deps.prisma, context.actor, input.appId),
+      ),
+    },
+    pages: {
+      list: authed.pages.list.handler(({ context, input }) =>
+        listPages(deps.prisma, context.actor, input),
+      ),
       get: authed.pages.get.handler(({ context, input }) =>
         getPage(pageDeps(), context.actor, input),
       ),
       rename: authed.pages.rename.handler(({ context, input }) =>
-        renamePage(deps.prisma, context.actor, input.pageId, input.title),
+        renamePage(deps.prisma, context.actor, input.pageId, input.title, deps.events),
       ),
-      setVisibility: authed.pages.setVisibility.handler(async ({ context, input }) => {
-        try {
-          return await setPageVisibility(
-            pageDeps(),
-            context.actor,
-            input,
-            context.signal ?? new AbortController().signal,
-          );
-        } catch (error) {
-          if (error instanceof PageShareConflictError) {
-            throw new ORPCError("CONFLICT", { message: error.message });
-          }
-          throw error;
-        }
-      }),
+      setVisibility: authed.pages.setVisibility.handler(({ context, input }) =>
+        setPageVisibility(
+          pageDeps(),
+          context.actor,
+          input,
+          context.signal ?? new AbortController().signal,
+        ),
+      ),
       pin: authed.pages.pin.handler(({ context, input }) =>
-        pinPage(deps.prisma, context.actor, input.pageId, input.pinned),
+        pinPage(deps.prisma, context.actor, input.pageId, input.pinned, deps.events),
       ),
       remove: authed.pages.remove.handler(({ context, input }) =>
         removePage(pageDeps(), context.actor, input.pageId),
       ),
+      routineAction: authed.pages.routineAction.handler(async ({ context, input }) => {
+        const target = await pageRoutineTarget(deps.prisma, ctx.repos, context.actor, input);
+        // The skills the prompt names are part of what the viewer confirms.
+        const skills = await ctx.agentSkills.listWithContent(context.actor);
+        const { routine, threadId } = target;
+        const { prompt } = await manualRoutineInstructions(
+          deps.prisma,
+          context.actor,
+          target,
+          skills,
+        );
+        return { name: routine.name, revision: pageRoutineRevision(routine, threadId, prompt) };
+      }),
+      readSource: authed.pages.readSource.handler(({ context, input }) =>
+        pageSourceReader(deps)(context.actor, input),
+      ),
+      followSource: authed.pages.followSource.handler(async function* ({ context, input }) {
+        const frames = withHeartbeats(context, (signal) =>
+          followPageSource(storedPageBinding(deps.prisma), context.actor, input, signal),
+        );
+        for await (const frame of frames) {
+          yield frame === HEARTBEAT ? { type: "heartbeat" as const } : frame;
+        }
+      }),
+      ask: authed.pages.ask.handler(async function* ({ context, input }) {
+        yield* askFromPage(
+          { ...deps, codexCatalog },
+          context.actor,
+          input,
+          context.signal,
+          context.stillAuthorized,
+        );
+      }),
     },
   };
 }

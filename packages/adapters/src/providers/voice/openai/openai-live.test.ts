@@ -1,0 +1,305 @@
+import type { Server } from "node:http";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { AdapterContext, RealtimeVoiceEvent } from "@rakazo/adapter-kit";
+import { VoiceAccountError } from "@rakazo/adapter-kit";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { WebSocket, WebSocketServer } from "ws";
+import { OPENAI_LIVE_MODEL, openOpenAILiveSession } from "./openai-live.js";
+
+const context = { signal: new AbortController().signal } as AdapterContext;
+
+let http: Server;
+let wss: WebSocketServer;
+let url: string;
+let provider: WebSocket | undefined;
+let authorization: string | undefined;
+let received: Record<string, unknown>[];
+/** All but `party_speaking`, which is counted instead. */
+let events: RealtimeVoiceEvent[];
+let partySpeaking: number;
+/** What the service answers to `session.start`. */
+let startReply: Record<string, unknown>;
+
+beforeEach(async () => {
+  // The sockets stay real; only waiting is simulated.
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+  });
+  received = [];
+  events = [];
+  partySpeaking = 0;
+  provider = undefined;
+  startReply = { type: "session.started" };
+  http = createServer();
+  wss = new WebSocketServer({ server: http });
+  wss.on("connection", (socket, request) => {
+    provider = socket;
+    authorization = request.headers.authorization;
+    socket.on("message", (raw) => {
+      const message = JSON.parse(raw.toString()) as Record<string, unknown>;
+      received.push(message);
+      if (message.type === "session.start") server(startReply);
+      if (message.type === "session.close") {
+        server({ type: "session.closed", reason: "close_requested" });
+      }
+    });
+  });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/v1/live/sessions`;
+});
+
+afterEach(async () => {
+  for (const socket of wss.clients) socket.terminate();
+  wss.close();
+  http.closeAllConnections();
+  await new Promise<void>((resolve) => http.close(() => resolve()));
+  vi.useRealTimers();
+});
+
+function server(event: Record<string, unknown>) {
+  provider!.send(JSON.stringify(event));
+}
+
+function open(overrides: { voiceId?: string; delegation?: undefined } = {}) {
+  const heardEvents = events;
+  return openOpenAILiveSession(
+    {
+      apiKey: "sk-test",
+      instructions: "Use your tools.",
+      tools: [{ name: "ask_bot", description: "Ask.", parameters: {} }],
+      audioFormat: "pcm16_24k",
+      delegation: { instructions: "Hand work over.", context: "It is Tuesday." },
+      onEvent: (event) => {
+        if (event.type === "party_speaking") partySpeaking += 1;
+        else heardEvents.push(event);
+      },
+      ...overrides,
+    },
+    context,
+    { url },
+  );
+}
+
+async function until(predicate: () => boolean) {
+  while (!predicate()) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** Sends events and waits until the adapter has read them. */
+async function deliver(...sent: Record<string, unknown>[]) {
+  for (const event of sent) server(event);
+  const pong = new Promise((resolve) => provider!.once("pong", resolve));
+  provider!.ping();
+  await pong;
+}
+
+const pcm = (amplitude: number) => {
+  const bytes = Buffer.alloc(480);
+  for (let i = 0; i < 240; i++) bytes.writeInt16LE(i % 2 ? amplitude : -amplitude, i * 2);
+  return bytes.toString("base64");
+};
+const heard = (delta: string) => ({ type: "session.input_transcript.delta", delta });
+const said = (delta: string, start_ms = 0) => ({
+  type: "session.output_transcript.delta",
+  delta,
+  start_ms,
+});
+const delegated = (id: string) => ({ type: "session.delegation.created", delegation: { id } });
+const sent = (type: string) => received.filter((message) => message.type === type);
+
+it("starts a session that hands work over instead of calling tools", async () => {
+  const session = await open({ voiceId: "halo" });
+  expect(authorization).toBe("Bearer sk-test");
+  expect(received[0]).toEqual({
+    type: "session.start",
+    session: {
+      model: OPENAI_LIVE_MODEL,
+      instructions: "Hand work over.",
+      input: [
+        {
+          type: "message",
+          role: "developer",
+          content: [{ type: "input_text", text: "It is Tuesday." }],
+        },
+      ],
+      audio: { format: { type: "audio/pcm", rate: 24000 }, output: { voice: "halo" } },
+      delegation: { type: "client", acknowledgement_delay_ms: 800 },
+    },
+  });
+  expect(session.delegates).toBe(true);
+  await session.close();
+  expect(events).toEqual([{ type: "closed" }]);
+});
+
+it("speaks with the default voice when the chosen one belongs to another model", async () => {
+  await open({ voiceId: "onyx" });
+  expect(received[0]).toMatchObject({ session: { audio: { output: { voice: "marin" } } } });
+});
+
+it("refuses a call that cannot take delegations", async () => {
+  await expect(open({ delegation: undefined })).rejects.toThrow("only available for calls");
+  expect(provider).toBeUndefined();
+});
+
+it.each(["invalid_model", "model_not_found"])(
+  "says when the account has no access to the model (%s)",
+  async (code) => {
+    startReply = { type: "error", error: { type: "invalid_request_error", code } };
+    const refusal = open();
+    await expect(refusal).rejects.toBeInstanceOf(VoiceAccountError);
+    await expect(refusal).rejects.toThrow("no access to GPT Live");
+    expect(events).toEqual([]);
+  },
+);
+
+it.each([
+  ["rate_limit_exceeded", "VoiceProviderRefusedError"],
+  ["insufficient_quota", "VoiceAccountError"],
+  ["server_error", "VoiceProviderUnavailableError"],
+])("tells a refused start from an outage (%s)", async (code, name) => {
+  startReply = { type: "error", error: { code } };
+  await expect(open()).rejects.toMatchObject({ name });
+});
+
+it("keeps raw provider diagnostics out of account errors", async () => {
+  startReply = { type: "error", error: { code: "insufficient_quota", message: "private detail" } };
+  await expect(open()).rejects.toMatchObject({ message: "OpenAI refused the call." });
+});
+
+it("fills a muted or stalled microphone with silence", async () => {
+  const session = await open();
+  session.appendAudio("AAEC");
+  vi.advanceTimersByTime(100);
+  await until(() => sent("session.input_audio.append").length === 1);
+  expect(sent("session.input_audio.append")[0]!.audio).toBe("AAEC");
+
+  vi.advanceTimersByTime(300);
+  await until(() => sent("session.input_audio.append").length === 4);
+  expect(sent("session.input_audio.append").at(-1)!.audio).toBe(
+    Buffer.alloc(4_800).toString("base64"),
+  );
+});
+
+it("drops silence while the socket is backed up and resumes when it drains", async () => {
+  await open();
+  const buffered = vi.spyOn(WebSocket.prototype, "bufferedAmount", "get");
+  try {
+    buffered.mockReturnValue(4 * 1024 * 1024);
+    vi.advanceTimersByTime(500);
+    await deliver();
+    expect(sent("session.input_audio.append")).toHaveLength(0);
+  } finally {
+    buffered.mockRestore();
+  }
+  vi.advanceTimersByTime(100);
+  await deliver();
+  expect(sent("session.input_audio.append")).toHaveLength(1);
+});
+
+it("plays speech with its soft start and inner pauses, but not the silence around it", async () => {
+  await open();
+  const [quiet, soft, loud, pause] = [pcm(0), pcm(90), pcm(4_000), pcm(1)];
+  const audio = (delta: string) => ({ type: "session.output_audio.delta", delta });
+  await deliver(audio(quiet), audio(soft), audio(loud), audio(pause), audio(loud));
+  vi.advanceTimersByTime(500);
+  await deliver(audio(quiet), audio(quiet));
+  expect(events).toEqual([soft, loud, pause, loud].map((payload) => ({ type: "audio", payload })));
+});
+
+it("reports the caller's words before the delegation they caused, late ones included", async () => {
+  await open();
+  await deliver(heard("Jaki dzień był"), delegated("d1"));
+  vi.advanceTimersByTime(200);
+  await deliver(heard(" 11 dni temu?"));
+  vi.advanceTimersByTime(200);
+  expect(events).toEqual([]);
+  vi.advanceTimersByTime(50);
+  expect(events).toEqual([
+    { type: "transcript", speaker: "party", text: "Jaki dzień był 11 dni temu?" },
+    { type: "delegation", callId: "d1" },
+  ]);
+});
+
+it("says at once that the caller is talking, but not for background noise", async () => {
+  await open();
+  await deliver({ type: "session.input_transcript.delta", delta: " .", start_ms: 1_000 });
+  // A cough, cut off before its end.
+  await deliver({ type: "session.input_transcript.delta", delta: " [sn", start_ms: 1_100 });
+  await deliver({ type: "session.input_transcript.delta", delta: "iff", start_ms: 1_200 });
+  expect(partySpeaking).toBe(0);
+  vi.advanceTimersByTime(5_000);
+  expect(events).toEqual([]);
+  await deliver({ type: "session.input_transcript.delta", delta: " A nie", start_ms: 7_000 });
+  expect(partySpeaking).toBe(1);
+  expect(events).toEqual([]);
+});
+
+it("waits for words when a delegation comes before any, but not for ever", async () => {
+  await open();
+  await deliver(delegated("d1"));
+  vi.advanceTimersByTime(900);
+  expect(events).toEqual([]);
+  vi.advanceTimersByTime(100);
+  expect(events).toEqual([{ type: "delegation", callId: "d1" }]);
+});
+
+it("hands back silent notes and spoken results, and marks the line that reads one out", async () => {
+  const session = await open();
+  session.toolResult("d1", "Already running.", false);
+  session.toolResult("d1", "To był piątek.", true);
+  await until(() => sent("session.commentary.append").length === 1);
+  expect(sent("session.thinking.append")[0]).toMatchObject({
+    delegation_id: "d1",
+    content: "Already running.",
+  });
+  const result = sent("session.commentary.append")[0]!;
+  expect(result).toMatchObject({ delegation_id: "d1", content: "To był piątek." });
+
+  await deliver(
+    said("Już sprawdzam.", 4_600),
+    said(" To był", 6_200),
+    { type: "session.commentary.appended", client_event_id: result.event_id, start_ms: 6_200 },
+    said(" piątek.", 6_400),
+  );
+  await session.close();
+  expect(events).toEqual([
+    { type: "transcript", speaker: "agent", text: "Już sprawdzam." },
+    { type: "transcript", speaker: "agent", text: "To był piątek.", relayed: true },
+    { type: "closed" },
+  ]);
+});
+
+it("reports the last words and starts no more work once it is asked to close", async () => {
+  const session = await open();
+  await deliver(heard("Do widzenia"), delegated("d1"));
+  const closed = session.close();
+  expect(events).toEqual([{ type: "transcript", speaker: "party", text: "Do widzenia" }]);
+  await closed;
+  vi.advanceTimersByTime(5_000);
+  expect(sent("session.close")).toHaveLength(1);
+  expect(events.slice(1)).toEqual([{ type: "closed" }]);
+});
+
+it("hangs up when the service does not confirm the close", async () => {
+  const session = await open();
+  provider!.removeAllListeners("message");
+  const closed = session.close();
+  vi.advanceTimersByTime(3_000);
+  await closed;
+  expect(events).toEqual([{ type: "closed" }]);
+});
+
+it("says why the service ended the call", async () => {
+  await open();
+  await deliver(said("Chwila"));
+  server({ type: "session.closed", reason: "expired" });
+  await until(() => events.some((event) => event.type === "closed"));
+  expect(events).toEqual([
+    { type: "transcript", speaker: "agent", text: "Chwila" },
+    {
+      type: "closed",
+      error: "The call reached the longest time the voice service allows.",
+      renewable: true,
+    },
+  ]);
+});

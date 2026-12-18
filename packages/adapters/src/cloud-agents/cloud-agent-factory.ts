@@ -1,0 +1,70 @@
+import { createHash } from "node:crypto";
+import type { CloudAgentProvider } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
+import { CursorCloudAgentProvider } from "../providers/cloud-agent/cursor/cursor-cloud-agent.js";
+import { EmulatorCloudAgentProvider } from "./cloud-agent-emulator.js";
+import { resolveCloudAgentProvider } from "./cloud-agent-provider-env.js";
+
+/** A local permission check refused dispatch, without asking the remote provider. */
+export class CloudAgentPermissionDenied extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "This agent no longer has permission to send work to this connection.");
+  }
+}
+
+/** The composition root binds a credential to exactly one authorized Space. */
+export interface CloudAgentConnection {
+  provider: CloudAgentProvider;
+  /** Opaque credential binding. Rotation fails closed for existing agents. */
+  key: string;
+  /** A user's own environment, disclosed for consent; a new one asks again. */
+  baseUrl?: string;
+  /** Connected by the person asking, which is their consent to share data with it. */
+  personal?: boolean;
+  /** Only the offline emulator may be available in every Space. */
+  spaceId?: string;
+}
+
+export type CloudAgentActor = { spaceId: string; userId: string };
+
+/** Environments users connected themselves as MCP servers, wherever those servers reach. */
+export interface UserCloudAgents {
+  /** All eligible destinations. With botIds, require access for every named bot. */
+  listForActor(actor: CloudAgentActor & { botIds?: string[] }): Promise<CloudAgentConnection[]>;
+  /** Resolve a stored key; with botIds, require current permission to start new work. */
+  forKey(
+    key: string,
+    actor: CloudAgentActor & { botIds?: string[] },
+  ): Promise<CloudAgentConnection | null>;
+}
+
+/** Their agents are keyed by this prefix and the MCP server's id, which survives a reconnect. */
+export const USER_CLOUD_AGENT_KEY_PREFIX = "mcp:";
+
+export function cloudAgentsEnabled(
+  connection: CloudAgentConnection | null | undefined,
+  spaceId: string,
+) {
+  return Boolean(
+    connection &&
+      (connection.spaceId === spaceId ||
+        (!connection.spaceId && connection.provider.describe().capabilities.offline)),
+  );
+}
+
+export function createCloudAgentConnection(
+  source: NodeJS.ProcessEnv = process.env,
+): CloudAgentConnection | null {
+  const kind = resolveCloudAgentProvider(source);
+  if (kind === "emulator") {
+    return { provider: new EmulatorCloudAgentProvider(), key: "emulator" };
+  }
+  if (kind !== "cursor") return null;
+  const apiKey = source.CURSOR_API_KEY!.trim();
+  const spaceId = source.CLOUD_AGENT_SPACE_ID!.trim();
+  return {
+    provider: new CursorCloudAgentProvider({ apiKey }),
+    key: `cursor:${createHash("sha256").update(apiKey).digest("hex")}`,
+    spaceId,
+  };
+}

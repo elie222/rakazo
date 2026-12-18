@@ -5,6 +5,28 @@ a snapshot or a moment in time.
 
 English | [简体中文](./zh-CN/self-host-backups.md)
 
+## Keep the encryption key
+
+Snapshots hold the database and the data directory, but not `ENCRYPTION_KEY` (or
+`ENCRYPTION_MASTER_KEYS`, if set), which encrypts stored credentials and content. A restore
+without the same key cannot read them. Keep a copy apart from the snapshots, for example in a
+password manager, so one stolen backup does not carry both.
+
+- **Installer, source checkout or production Compose:** the key is in the deployment's `.env`.
+  Keep the whole file; a restored database volume also needs the passwords in it.
+- **[Docker panel](./self-host.md#from-a-docker-panel):** the key was generated into the
+  `secrets` volume. Print it with:
+
+  ```bash
+  docker compose exec api sh /run/rakazo-secrets/start sh -c 'printf "%s\n" "$ENCRYPTION_KEY"'
+  ```
+
+  To restore onto a new install, set `ENCRYPTION_KEY` in the panel before its first start. A value
+  set there takes the place of a generated one.
+
+If `MASTER_KEY_PROVIDER` wraps these keys in `.env`, a restore also needs access to that key
+manager.
+
 ## Source checkout backups
 
 ```bash
@@ -14,8 +36,11 @@ English | [简体中文](./zh-CN/self-host-backups.md)
 This dumps Postgres (`pg_dump`) and archives `data/` into `backups/<stamp>/`. Backup
 directories have mode `0700`, and both artifacts have mode `0600`, including on reused paths.
 A missing `data/` fails the backup; `RAKAZO_BACKUP_SKIP_HOMES=1` backs up only the database and
-writes an empty archive that restore treats as omitted homes. Database or archive errors fail the backup. Discard the output directory of
-any failed run.
+writes an empty archive that restore treats as omitted homes. A failed dump or archive leaves a
+previous backup under the same stamp intact. Use a fresh stamp if the destination contains other
+files. The script reserves `backups/.pending/` for work in progress. If a run is killed during
+publication, check that no backup is running and recover `.pending/<stamp>/previous` if the
+original stamp is missing before clearing that stamp's staging directory.
 
 ## Restore
 
@@ -25,6 +50,8 @@ Compose stack. Both scripts use the Postgres container’s `POSTGRES_USER` and `
 before touching the database, then stops the API, worker, and supervisor. It rejects a `data/`
 path that is a symlink or a non-directory. Stop bot computers and any other processes that
 write to this database or tree before running the script.
+The script waits up to 60 seconds for Postgres to accept connections. If it fails, the script prints
+the command to read the Postgres logs and leaves the writers stopped.
 
 The SQL import runs in one transaction and stops on the first error, including conflicts with
 existing tables. An invalid archive or failed import leaves the current data tree unchanged.
@@ -73,6 +100,52 @@ set the same `COMPOSE_PROJECT_NAME` in that file. Set the retention and space se
 When updating an existing installation, reinstall the script and units, then run
 `systemctl daemon-reload`; pulling the repository does not update `/usr/local/sbin` copies.
 
+### Published-images installs
+
+The same script backs up an install made with `install-images.sh`, which has no checkout. Set
+`RAKAZO_DEPLOY_DIR` to the directory holding `docker-compose.images.yml` and `.env`; with no
+production Compose file there, the script uses `docker-compose.images.yml` and, when present,
+`docker-compose.override.yml`. For any other set of files, list them in `RAKAZO_COMPOSE_FILE`, in
+order, as paths inside the deployment directory, separated the way the
+[updater](./self-host-upgrading.md#deployments-that-layer-a-compose-overlay) takes them. A list
+already set in the deployment's `.env` for the updater is used as it is; a value in
+`/etc/rakazo/backup.env` takes its place.
+
+Fetch the script and units for the release you run, then enable the timer:
+
+```bash
+base=https://raw.githubusercontent.com/elie222/rakazo/vX.Y.Z/infra
+sudo curl -fsSL "$base/compose/backup-prod.sh" -o /usr/local/sbin/rakazo-backup
+sudo chmod 755 /usr/local/sbin/rakazo-backup
+for unit in rakazo-backup.service rakazo-backup.timer; do
+  sudo curl -fsSL "$base/systemd/$unit" -o "/etc/systemd/system/$unit"
+done
+sudo install -d -m 700 /etc/rakazo
+printf '\nRAKAZO_DEPLOY_DIR=%s\n' "$PWD" | sudo tee -a /etc/rakazo/backup.env >/dev/null
+sudo chmod 600 /etc/rakazo/backup.env
+sudo systemctl daemon-reload
+sudo systemctl enable --now rakazo-backup.timer
+sudo systemctl start rakazo-backup.service
+```
+
+Run it from the deployment directory. The deployment directory is added to
+`/etc/rakazo/backup.env` on a line of its own, without replacing settings already there. The
+last command takes the first backup now, so a misconfiguration shows at once in
+`journalctl -u rakazo-backup.service`. [Restoring](#restoring-an-encrypted-backup) says what to
+change for this install. That first backup is plaintext until you set recipients as described under
+[encrypted and off-site backups](#encrypted-and-off-site-backups); the drill reads encrypted
+snapshots only. Its script is not part of this install. Where you keep the identity file, fetch
+it and run it on an encrypted snapshot you copied there:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/elie222/rakazo/vX.Y.Z/infra/compose/backup-drill.sh
+bash backup-drill.sh ./<stamp> rakazo-backup.key
+```
+
+This stack runs Postgres 16, so the drill needs `pg_restore` 16 or newer. A file list in `.env`
+that uses a `$` reference is refused, since the script does not expand it: set the plain list
+in `/etc/rakazo/backup.env`.
+
 For a dedicated backup disk, mount it persistently and bind its `backups` directory onto
 `/var/backups` in `/etc/fstab`. Add `x-systemd.requires-mounts-for=/mnt/your-backup-volume` to the bind
 mount options. Set `RAKAZO_BACKUP_REQUIRE_VOLUME=1` and add a service drop-in containing
@@ -87,14 +160,19 @@ and keep the identity file (the private key) offline, ideally with a second reci
 another operator:
 
 ```bash
-age-keygen -o rakazo-backup.key   # prints "Public key: age1..."
+age-keygen -pq -o rakazo-backup.key   # prints "Public key: age1pq1..."
 ```
 
-`harden-host.sh` installs `age`; on other hosts run `apt-get install age`. Then set the public keys in
+`-pq` makes a hybrid post-quantum key, so backups copied today stay private if quantum computers
+later break X25519. age refuses to mix post-quantum and classic recipients, so give every operator
+a `-pq` key. This needs age 1.3 or newer wherever you generate keys, back up or restore; many
+distribution packages are older, so `harden-host.sh` installs a current release on the server. When
+replacing a classic key, keep its identity until every snapshot encrypted to it has expired. Then
+set the public keys in
 `/etc/rakazo/backup.env`, separated by spaces, or point at a recipients file with one key per line:
 
 ```env
-RAKAZO_BACKUP_AGE_RECIPIENTS=age1exampleprimaryrecipient age1examplerecoveryrecipient
+RAKAZO_BACKUP_AGE_RECIPIENTS=age1pq1exampleprimaryrecipient age1pq1examplerecoveryrecipient
 # or: RAKAZO_BACKUP_AGE_RECIPIENTS_FILE=/etc/rakazo/backup-recipients.txt
 ```
 
@@ -152,31 +230,41 @@ Run these commands in one Bash session on the machine with the identity file. Re
 snapshot and volume names first. `VOLUME` must name the volume the API currently mounts at
 `/data`, which can differ when the stack uses another project name.
 
+For a [published-images install](#published-images-installs), run the same steps from its
+deployment directory in place of `/srv/rakazo`, with
+`COMPOSE="sudo docker compose --env-file .env -f docker-compose.images.yml"` (add `-f` for each
+overlay you layer) and `VOLUME=rakazo_appdata`. That stack's `supervisor` also writes to the
+volume, so stop and start `api worker web supervisor` wherever the steps name `api worker web`.
+
 ```bash
 set -euo pipefail
 umask 077
 COMPOSE="sudo docker compose --env-file .env -f infra/compose/docker-compose.prod.yml"
 VOLUME=rakazo-prod_appdata
 
+PSQL="$COMPOSE exec -T postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -v db=\"\$POSTGRES_DB\" -v restore=\"\$POSTGRES_DB\"_restore -v previous=\"\$POSTGRES_DB\"_before_restore -U \"\$POSTGRES_USER\" -d postgres'"
+
 ssh deploy@app.example.com "cd /srv/rakazo && $COMPOSE stop api worker web"
-ROLLBACK_DUMP="$(mktemp "$PWD/before-restore.dump.XXXXXX")"
-if ! ssh deploy@app.example.com \
-  "cd /srv/rakazo && $COMPOSE exec -T postgres sh -c 'pg_dump -Fc -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\"'" \
-  > "$ROLLBACK_DUMP"; then
-  printf 'Pre-restore dump failed. Do not use the partial file at %s. Keep the application stopped.\n' "$ROLLBACK_DUMP" >&2
-  exit 1
-fi
 
 APPDATA="$(ssh deploy@app.example.com "sudo docker volume inspect -f '{{.Mountpoint}}' '$VOLUME'")"
 RESTORE="$(ssh deploy@app.example.com "sudo mktemp -d '${APPDATA%/*}/rakazo-restore.XXXXXX'")"
 ssh deploy@app.example.com "sudo mkdir '$RESTORE/staged'"
-printf 'Record this rollback pair:\nDatabase dump: %s\nData tree on deploy@app.example.com: %s/previous\n' \
-  "$ROLLBACK_DUMP" "$RESTORE"
+printf 'Record this rollback tree on deploy@app.example.com: %s/previous\n' "$RESTORE"
 age -d -i rakazo-backup.key <stamp>/appdata.tgz.age | ssh deploy@app.example.com \
   "sudo tar -xzf - --numeric-owner -C '$RESTORE/staged'"
 
+printf '%s\n' \
+  'CREATE DATABASE :"restore";' \
+  "ALTER DATABASE :\"restore\" SET timezone TO 'UTC';" |
+  ssh deploy@app.example.com "cd /srv/rakazo && $PSQL"
 age -d -i rakazo-backup.key <stamp>/rakazo.dump.age | ssh deploy@app.example.com \
-  "cd /srv/rakazo && $COMPOSE exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner --exit-on-error --single-transaction -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"'"
+  "cd /srv/rakazo && $COMPOSE exec -T postgres sh -c 'pg_restore --no-owner --exit-on-error --single-transaction -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"_restore'"
+printf '%s\n' \
+  'BEGIN;' \
+  'ALTER DATABASE :"db" RENAME TO :"previous";' \
+  'ALTER DATABASE :"restore" RENAME TO :"db";' \
+  'COMMIT;' |
+  ssh deploy@app.example.com "cd /srv/rakazo && $PSQL"
 
 ssh deploy@app.example.com \
   "sudo mv -- '$APPDATA' '$RESTORE/previous' && sudo mv -- '$RESTORE/staged' '$APPDATA'"
@@ -187,32 +275,59 @@ ssh deploy@app.example.com \
 The archive must extract successfully before the SQL import starts. The clean staging directory
 and the rollback tree sit beside the volume's active data directory, on the same filesystem.
 Recreating the application containers makes them mount the replacement directory.
-`--single-transaction` rolls back SQL errors, but it cannot include the directory switch.
-After the import commits, a failed switch or startup can leave the database and active tree
-out of sync. If startup fails, stop `api worker web` again, including containers that did start.
 
-`$ROLLBACK_DUMP` names a private, plaintext rollback dump. `mktemp` creates a new mode-`0600`
-file for each attempt without overwriting `before-restore.dump`, earlier rollback dumps, or
-existing symlink targets. If the dump fails, the commands stop with the application still
-stopped. The printed partial file is not usable rollback data. Preserve earlier rollback pairs
-and fix the dump failure before starting another recovery attempt.
+The snapshot loads into a new, empty database, `rakazo_restore`, so tables that migrations
+added after the snapshot cannot get in its way. Names follow `POSTGRES_DB`, which is `rakazo`
+by default; keep it to 48 bytes or fewer so the longer names stay distinct within PostgreSQL's
+63-byte limit. Creating `rakazo_restore` stops if that name is taken. If anything fails up to
+this point, the current database is unchanged. Before you try again, drop `rakazo_restore` only
+if you confirm it is the copy an earlier attempt loaded.
+The swap then renames the current database to `rakazo_before_restore` and the restored one to
+`rakazo`, in one transaction. It changes nothing and stops if anything else is still connected
+to the database, so wait for a running backup to finish first. It also stops if a
+`rakazo_before_restore` from an earlier restore still exists. The final start applies any
+migrations newer than the snapshot.
+The snapshot holds the database's contents, not settings you added to the database itself with
+`ALTER DATABASE ... SET` or `GRANT`/`REVOKE ... ON DATABASE`; reapply those after the swap.
 
-Record the printed database dump path together with its matching remote `$RESTORE/previous`
-tree path. Keep that pair until you have checked the restored application. Do not remove the
-Docker volume while you need the rollback tree. For rollback after SQL commits, keep the
-application stopped and restore the recorded `$ROLLBACK_DUMP` into a freshly created empty
-database. Move the failed active tree to a separate path for diagnosis, then move that attempt's
-recorded `$RESTORE/previous` tree back to `$APPDATA` and recreate the application containers.
-If the first directory move failed, the old tree is still at `$APPDATA`. Inspect both paths
-before moving anything. Switching the tree alone does not roll back the database.
+The swap cannot include the directory switch. After it commits, a failed switch or startup can
+leave the database and active tree out of sync. If startup fails, stop `api worker web` again,
+including containers that did start.
+
+Keep `rakazo_before_restore` and the printed `$RESTORE/previous` tree until you have checked the
+restored application. Do not remove the Docker volume while you need the rollback tree. To roll
+back, keep the application stopped and swap the databases back. In a new shell, set `COMPOSE`
+and `PSQL` as at the start of the procedure first.
+
+```bash
+printf '%s\n' \
+  'BEGIN;' \
+  'ALTER DATABASE :"db" RENAME TO :"restore";' \
+  'ALTER DATABASE :"previous" RENAME TO :"db";' \
+  'COMMIT;' |
+  ssh deploy@app.example.com "cd /srv/rakazo && $PSQL"
+```
+
+Then move the failed active tree to a separate path for diagnosis, move that attempt's
+`$RESTORE/previous` tree back to `$APPDATA` and recreate the application containers. If the
+first directory move failed, the old tree is still at `$APPDATA`. Inspect both paths before
+moving anything. Switching the tree alone does not roll back the database. The rejected
+database stays as `rakazo_restore`, and so does one left by a refused swap. Once you no longer
+need it, drop it the way the next command drops the old one, with `:"restore"` in place of
+`:"previous"`.
+
+Once the restored application checks out, drop the old database to free its disk space:
+
+```bash
+printf '%s\n' 'DROP DATABASE :"previous";' | ssh deploy@app.example.com "cd /srv/rakazo && $PSQL"
+```
 
 Plaintext snapshots use `cat` in place of `age -d` and the filenames `rakazo.dump` and
 `appdata.tgz`. Use the same clean-directory procedure.
 
-To restore into a new stack, create the `rakazo_app` role before the procedure above. The dump
-grants to it, and on a new stack only the migration step would create it, so `pg_restore`
-stops without it. Do not run the migrations first: tables newer than the snapshot would block
-the restore. The procedure's final start applies them.
+To restore into a new stack, create the `rakazo_app` role before the procedure above. The
+dump's row-level security policies name it, and on a new stack only the migration step would
+create it, so `pg_restore` stops without it.
 
 ```bash
 ssh deploy@app.example.com "cd /srv/rakazo && $COMPOSE up -d --wait postgres"
@@ -253,7 +368,7 @@ PITR_ENDPOINT=https://s3.example.com
 PITR_REGION=example-region
 PITR_ACCESS_KEY_ID=replace-me
 PITR_SECRET_ACCESS_KEY=replace-me
-PITR_AGE_RECIPIENTS=age1exampleprimaryrecipient age1examplerecoveryrecipient
+PITR_AGE_RECIPIENTS=age1pq1exampleprimaryrecipient age1pq1examplerecoveryrecipient
 # Optional: PITR_PREFIX (a key prefix), PITR_PATH_STYLE=true (path-style bucket addressing),
 # PITR_RETAIN_DAYS, PITR_MAX_WAL_GB.
 ```
@@ -324,3 +439,6 @@ spaces you own. Routines arrive switched off. Credentials and connections (model
 MCP servers, messaging) stay behind, so connect them again on the new install. Workspace files
 over 8 MiB are left out, the export must stay under 4 GiB, and the upload must finish within
 the server's request timeout (5 minutes by default in Node).
+
+To move whole Spaces with their members, ids and credentials between two installs you operate,
+see [Moving Spaces between installs](self-host-space-transfer.md).

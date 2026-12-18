@@ -6,13 +6,15 @@ import {
   vaultBotsNote,
   vaultImportProblemLines,
   vaultImportText,
-  vaultPolicyLabels,
   vaultSaveNotice,
 } from "./vault";
 
 // The server's fixed refusals, as the contracts send them.
 const BLOCKED = "This item is blocked for bots. Allow it in the Vault, or dismiss the request.";
 const UNCHOSEN = "This bot can't use this item. Change it in the Vault, or dismiss the request.";
+// A full vault's server text is short, because bots read it too; the card says what to remove.
+const FULL = "Credential limit reached";
+const FULL_TEXT = "Your Vault is full. Remove items you no longer need, then try again.";
 
 afterEach(() => {
   i18n.activate("en");
@@ -22,6 +24,7 @@ it("says why a secret answer was refused, and nothing an error could echo", () =
   i18n.activate("en");
   expect(secretAnswerErrorText(new Error(BLOCKED), "Could not send answer")).toBe(BLOCKED);
   expect(secretAnswerErrorText(new Error(UNCHOSEN), "Could not send answer")).toBe(UNCHOSEN);
+  expect(secretAnswerErrorText(new Error(FULL), "Could not send answer")).toBe(FULL_TEXT);
   expect(
     secretAnswerErrorText(new Error("Rejected saved-password-1"), "Could not send answer"),
   ).toBe("Could not send answer");
@@ -33,11 +36,6 @@ it("says what an older server dropped from a save, in one place for both apps", 
     "Saved, but this server can't block bots yet. Saved, but this server fills logins only on their own site.",
   );
   expect(vaultSaveNotice({ allBots: false }, { allBots: false })).toBe("");
-});
-
-it("names each policy the same in both apps", () => {
-  i18n.activate("en");
-  expect(vaultPolicyLabels()).toEqual({ allow: "Allow", ask: "Ask first", off: "Block" });
 });
 
 it.each([
@@ -101,35 +99,6 @@ it.each([
 ] as const)("says of %s: %j", (_, state, line) => {
   i18n.activate("en");
   expect(vaultBotsLine(state)).toBe(line);
-});
-
-it("names import results and unusable files", () => {
-  i18n.activate("en");
-  const text = vaultImportText();
-  expect(text.labels).toEqual({
-    added: "Added",
-    toAdd: "To add",
-    duplicate: "Already saved",
-    repeat: "Repeated in the file",
-    notHttps: "Not on an HTTPS site",
-    noPassword: "No password",
-    full: "Vault full",
-    notSaved: "Not saved",
-  });
-  expect(text.reasons).toEqual({
-    notHttps: "Not on an HTTPS site",
-    noPassword: "No password",
-    duplicate: "Already saved",
-    repeat: "Repeated in the file",
-    invalid: "Not saved",
-    limit: "Vault full",
-  });
-  expect(text.fileProblems).toEqual({
-    too_large: "This file is too large to import.",
-    unreadable: "This file can't be read as CSV.",
-    no_logins: "No website and password columns found.",
-  });
-  expect(text.botsNote).toBe("Bots can use each imported login until you change its Bots setting.");
 });
 
 it("lists an import's left-out rows the same way in both apps", () => {

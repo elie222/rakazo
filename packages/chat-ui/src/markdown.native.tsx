@@ -1,71 +1,24 @@
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { darkTokens } from "@rakazo/ui-tokens";
-import type { ASTNode, RenderRules } from "@ronradtke/react-native-markdown-display";
-import Markdown, {
-  createMarkdownIt,
-  renderRules as libraryRenderRules,
-  MarkdownStream,
-} from "@ronradtke/react-native-markdown-display";
+import { createMarkdownIt } from "@ronradtke/react-native-markdown-display";
 import { memo, useMemo } from "react";
-import { Text, View } from "react-native";
+import { I18nManager, View } from "react-native";
 import type { ChatMarkdownProps } from "./markdown";
-import { LinkFaviconsPausedContext, linkifyExplicitUrls } from "./markdown";
-import { InlineChipsContext } from "./native/chips";
+import { LinkFaviconsPausedContext } from "./markdown";
 import { DiagramSurfaceContext } from "./native/code";
-import { OpenLinkContext, useNativeLinkConfirm } from "./native/links";
-import { markTaskListItems } from "./native/lists";
-import { renderRules } from "./native/render-rules";
+import { contraryDirection } from "./native/direction";
+import { useNativeLinkConfirm } from "./native/links";
+import type { MentionLink } from "./native/native-markdown";
+import { NativeMarkdown } from "./native/native-markdown";
 import { layout, markdownStyles } from "./native/styles";
 
-function keepMarkdownLinkToken(_url: string) {
-  return true;
-}
-
-// One shared parser: the Markdown components memoize on its identity.
 const markdownParser = createMarkdownIt();
-markdownParser.validateLink = keepMarkdownLinkToken;
-linkifyExplicitUrls(markdownParser);
-markTaskListItems(markdownParser);
-
-/** A node's place in the tree, which stays the same when the same Markdown is parsed again. */
-function markdownNodeKey(node: ASTNode, parents: readonly ASTNode[]): string {
-  let path = `${node.index}`;
-  for (const parent of parents) path = `${parent.index}.${path}`;
-  return `${path}_${node.type}`;
-}
-
-/**
- * The library keys every node afresh on each parse, so each re-render (every streamed chunk)
- * remounted and re-measured the whole message. Keying nodes by place keeps unchanged blocks.
- */
-function withPlaceKeys(rules: RenderRules): RenderRules {
-  return Object.fromEntries(
-    Object.entries(rules).map(([type, rule]) => [
-      type,
-      rule &&
-        ((node, children, parents, ...extra) => {
-          node.key = markdownNodeKey(node, parents);
-          return rule(node, children, parents, ...extra);
-        }),
-    ]),
-  );
-}
-
-let chatRenderRules: { text: typeof Text; rules: RenderRules } | undefined;
-
-// Built from the current Text, which the app replaces after this file loads.
-function placeKeyedRenderRules(): RenderRules {
-  if (chatRenderRules?.text !== Text) {
-    chatRenderRules = {
-      text: Text,
-      rules: withPlaceKeys({ ...libraryRenderRules(Text), ...renderRules }),
-    };
-  }
-  return chatRenderRules.rules;
-}
+// Every code block needs a fence, four spaces or a tab; every bot row asks, so most skip the parse.
+const MAY_HOLD_CODE = /```|~~~| {4}|\t/;
 
 /** The code of each fenced or indented block in a message, as its copy button copies it. */
 export function markdownCodeBlocks(markdown: string): string[] {
+  if (!MAY_HOLD_CODE.test(markdown)) return [];
   const tokens: { type: string; content: string }[] = markdownParser.parse(markdown, {});
   return tokens
     .filter((token) => token.type === "fence" || token.type === "code_block")
@@ -73,61 +26,106 @@ export function markdownCodeBlocks(markdown: string): string[] {
     .filter((code) => /\S/.test(code));
 }
 
+type MarkdownToken = {
+  type: string;
+  content: string;
+  map: [number, number] | null;
+  children: MarkdownToken[] | null;
+};
+
+const DIRECTION_MARK = { ltr: "\u200E", rtl: "\u200F" } as const;
+const TASK_BOX = /^\[[ xX]\]\s+/;
+
+function writtenDirection(text: string) {
+  return contraryDirection(text) ?? (I18nManager.isRTL ? "rtl" : "ltr");
+}
+
+function blockText(children: MarkdownToken[], types: string[]) {
+  return children
+    .filter((child) => types.includes(child.type))
+    .map((child) => child.content)
+    .join(" ")
+    .replace(TASK_BOX, "");
+}
+
+/**
+ * Native text takes each paragraph's direction from its first letter, inline code included. Web
+ * isolates inline code, so a paragraph's own words decide; a paragraph or heading whose opening
+ * code would decide otherwise gets an invisible mark of its words' direction.
+ */
+function markBlockDirections(markdown: string): string {
+  if (!markdown.includes("`")) return markdown;
+  const source = markdown.replace(/\r\n?/g, "\n");
+  const tokens: MarkdownToken[] = markdownParser.parse(source, {});
+  const lines = source.split("\n");
+  let marked = false;
+  tokens.forEach((token, index) => {
+    const opener = tokens[index - 1]?.type;
+    if (token.type !== "inline" || !token.map) return;
+    if (opener !== "paragraph_open" && opener !== "heading_open") return;
+    const children = token.children ?? [];
+    const words = blockText(children, ["text"]);
+    if (!/\p{L}/u.test(words)) return;
+    const direction = writtenDirection(words);
+    if (direction === writtenDirection(blockText(children, ["text", "code_inline"]))) return;
+    const line = lines[token.map[0]] ?? "";
+    const firstLine = token.content.split("\n")[0] ?? "";
+    const start = line.indexOf(firstLine);
+    if (start < 0) return;
+    const column = start + (TASK_BOX.exec(firstLine)?.[0].length ?? 0);
+    lines[token.map[0]] = line.slice(0, column) + DIRECTION_MARK[direction] + line.slice(column);
+    marked = true;
+  });
+  return marked ? lines.join("\n") : markdown;
+}
+
 export const ChatMarkdown = memo(function ChatMarkdown({
   children,
   streaming = false,
-  renderMention,
+  mentionLink,
   onOpenPage,
   palette = darkTokens,
   colorScheme = "dark",
-}: ChatMarkdownProps & { palette?: ColorTokens; colorScheme?: ResolvedAppearance }) {
+}: Omit<ChatMarkdownProps, "renderMention"> & {
+  /** How a mention link draws and opens; without it a mention reads as its plain name. */
+  mentionLink?: (id: string) => MentionLink | undefined;
+  palette?: ColorTokens;
+  colorScheme?: ResolvedAppearance;
+}) {
   const openLink = useNativeLinkConfirm();
-  const styles = useMemo(() => markdownStyles(palette), [palette]);
+  const markdown = useMemo(() => markBlockDirections(children), [children]);
+  const fenceStyles = useMemo(() => markdownStyles(palette), [palette]);
   const diagramSurface = useMemo(
     () => ({ streaming, palette, colorScheme }),
     [streaming, palette, colorScheme],
   );
-  const sharedProps = {
-    colorScheme,
-    markdownit: markdownParser,
-    style: styles,
-    rules: placeKeyedRenderRules(),
-    onLinkPress: (url: string) => {
-      openLink(url);
-      return false;
-    },
-  };
-
-  const inlineChips = useMemo(
-    () => ({ renderMention, onOpenPage, palette }),
-    [renderMention, onOpenPage, palette],
-  );
   return (
-    <OpenLinkContext.Provider value={openLink}>
-      <InlineChipsContext.Provider value={inlineChips}>
-        <View style={layout.wrap}>
-          <LinkFaviconsPausedContext.Provider value={streaming}>
-            <DiagramSurfaceContext.Provider value={diagramSurface}>
-              {streaming ? (
-                <MarkdownStream {...sharedProps} cursorColor={palette.mutedForeground} streaming>
-                  {children}
-                </MarkdownStream>
-              ) : (
-                <Markdown {...sharedProps}>{children}</Markdown>
-              )}
-            </DiagramSurfaceContext.Provider>
-          </LinkFaviconsPausedContext.Provider>
-        </View>
-      </InlineChipsContext.Provider>
-    </OpenLinkContext.Provider>
+    <View style={layout.wrap}>
+      <LinkFaviconsPausedContext.Provider value={streaming}>
+        <DiagramSurfaceContext.Provider value={diagramSurface}>
+          <NativeMarkdown
+            markdown={markdown}
+            streaming={streaming}
+            palette={palette}
+            colorScheme={colorScheme}
+            fenceStyles={fenceStyles}
+            mentionLink={mentionLink}
+            onOpenPage={onOpenPage}
+            onOpenLink={openLink}
+          />
+        </DiagramSurfaceContext.Provider>
+      </LinkFaviconsPausedContext.Provider>
+    </View>
   );
 });
 
 export type { ChatMarkdownProps, LinkFavicons } from "./markdown";
 export {
   LinkFaviconsContext,
+  markRemoteImageLoaded,
   plainTextLinkParts,
   RemoteImagesContext,
+  remoteImageRenders,
   useLinkFavicon,
   withBlockMentions,
 } from "./markdown";
@@ -135,7 +133,7 @@ export { MarkdownLinkPromptProvider } from "./markdown-link-prompt";
 export { PageIcon } from "./native/chips";
 export type { MermaidDiagramProps } from "./native/code";
 export { CodeCopyButtonContext, MermaidDiagramContext } from "./native/code";
-export { RemoteMarkdownImage } from "./native/images";
 export { LinkifiedText } from "./native/linkified-text";
 export { useNativeLinkConfirm } from "./native/links";
+export type { MentionLink } from "./native/native-markdown";
 export { MarkdownLongPressContext } from "./native/sideways-scroll";

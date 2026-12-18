@@ -10,19 +10,20 @@ import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
-import { wuyingScreenAssets } from "../../packages/adapters/src/wuying-screen-assets.ts";
-import { wuyingScreenPolicy } from "../../packages/adapters/src/wuying-screen-policy.ts";
+import { wuyingScreenAssets } from "../../packages/adapters/src/providers/computer/wuying/wuying-screen-assets.ts";
+import { wuyingScreenPolicy } from "../../packages/adapters/src/providers/computer/wuying/wuying-screen-policy.ts";
 import { createServiceLogger } from "../../packages/logging/src/env.ts";
-import { apiProxy } from "./src/api-proxy.js";
-import { withInstanceThemeLink } from "./src/instance-theme.js";
+import { apiProxy } from "./server/api-proxy.js";
+import { withInstanceThemeLink } from "./server/instance-theme.js";
 import {
   attachDesktopStackProbe,
   attachNovncProxy,
   attachPreviewMiddleware,
   sharedPageHeaders,
   webServerSettings,
-} from "./src/preview-middleware.js";
-import { rakazoPwa } from "./src/pwa/plugin.js";
+} from "./server/preview-middleware.js";
+import { rakazoPwa } from "./server/pwa-plugin.js";
+import { dedupeTldtsTrie } from "./server/tldts-trie.js";
 
 export default defineConfig(({ command, mode }) => {
   // Names this build in every API request; the dev server has none, so the handshake stays off.
@@ -48,6 +49,11 @@ export default defineConfig(({ command, mode }) => {
             // config only lands in time when it ships inside Zod's own chunk.
             groups: [
               { name: "zod", test: /[\\/]node_modules[\\/]zod[\\/]|[\\/]src[\\/]zod-config\.ts$/ },
+              // Group the startup thread schema with its dependencies. Leave search and history independent.
+              {
+                name: "thread-contracts",
+                test: /[\\/]packages[\\/]contracts[\\/]src[\\/]threads[\\/]thread\.ts$/,
+              },
             ],
           },
         },
@@ -55,6 +61,8 @@ export default defineConfig(({ command, mode }) => {
     },
     define: { "import.meta.env.RAKAZO_BUILD": JSON.stringify(buildId) },
     plugins: [
+      // Rolldown pastes tldts's suffix trie into every charCodeAt call.
+      dedupeTldtsTrie(),
       {
         // The API reads this to name the deployed build, and a tab fetches it to confirm the
         // server already serves a newer build before it reloads.

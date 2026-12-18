@@ -15,13 +15,17 @@ See the [official OpenAI authentication documentation](https://learn.chatgpt.com
 
 ## Claude
 
-**Use an Anthropic API key for Rakazo's bot models.** Claude Pro and Max subscriptions do not
-include API credit. Although Rakazo currently exposes a Claude sign-in option, Anthropic's
-published rules prohibit third-party apps from offering Claude account login or routing their own
-requests through consumer subscription credentials. We do not recommend that path.
+**Yes, through Claude sign-in.** Open **Settings → Models**, find **Anthropic**, and choose
+**Sign in with Claude**. You need a Claude Pro or Max plan. Usage counts against your plan's
+limits.
 
-Using your subscription in the unmodified Claude Code app is a separate case. It does not authorize
-Rakazo's model connection. See Anthropic's [authentication and credential rules](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use).
+Connecting an **Anthropic API key** instead uses separate API billing, not your subscription allowance.
+
+Your use remains subject to Anthropic's terms, including its
+[authentication and credential rules](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use).
+
+If you self-host from a source checkout for yourself, you can also run models through the official
+[Claude Code CLI](./self-host-models.md#claude-code-cli), signed in on the host with your own account.
 
 ## OpenCode
 
@@ -34,16 +38,27 @@ bot's workflow.
 
 **OpenCode Zen / pay-as-you-go** uses the **OpenCode** provider instead. Connect its API key;
 usage comes from your OpenCode credit balance rather than Go's allowance. Its free-tier chat
-models require the OpenCode app and are not offered in Rakazo. See [OpenCode's model documentation](https://opencode.ai/docs/console/models/).
+models require the OpenCode app and are not offered as a connection. See [OpenCode's model documentation](https://opencode.ai/docs/console/models/).
+
+If you run Rakazo from a source checkout for yourself, your bots can also run through the official
+[OpenCode CLI](./self-host-models.md#opencode-cli), which reaches its free models and the plans you
+sign in to there.
 
 ## Other subscriptions
 
 Check the exact plan before connecting or buying it:
 
 - **Gemini:** API keys use the Gemini API's own [billing tiers and limits](https://ai.google.dev/gemini-api/docs/billing).
-  Do not assume a Google AI app subscription funds API requests.
+  Do not assume a Google AI app subscription funds API requests. On a personal local desktop
+  install (macOS **This computer** running natively) or a personal source checkout, a Google plan
+  that covers Antigravity can run your bots through the official
+  [Antigravity CLI](./self-host-models.md#antigravity-cli) in **Settings → Models → Add provider →
+  Gemini (Antigravity CLI)**, or as the deployment model. It is not offered on hosted Rakazo,
+  multi-account servers, or Docker-based stacks.
 - **Kimi:** Code membership and Moonshot's general API have different keys, endpoints, and billing.
-  Check the [Kimi account documentation](https://www.kimi.ai/help/kimi-code/faq) for your plan.
+  Check the [Kimi account documentation](https://www.kimi.ai/help/kimi-code/faq) for your plan. If you run
+  Rakazo from a source checkout for yourself, a Kimi Code membership can run your bots through the
+  official [Kimi Code CLI](./self-host-models.md#kimi-code-cli).
 - **Copilot, Grok, and other coding plans:** check the provider's current terms, eligible clients,
   and included models. A sign-in option alone does not establish permission for every Rakazo workload.
 

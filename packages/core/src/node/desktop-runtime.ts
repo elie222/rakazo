@@ -1,6 +1,15 @@
 import { createHash } from "node:crypto";
 import { isIPv4 } from "node:net";
 import path from "node:path";
+import { shellQuote } from "../primitives/shell-quote.js";
+
+export { shellQuote } from "../primitives/shell-quote.js";
+
+export { optionalBrowserCache } from "./browser-launch.js";
+
+import { assignedBrowserProfiles, browserExecLines } from "./browser-launch.js";
+import { browserReadyCommand } from "./browser-ready.js";
+import { controlX11vncLines } from "./control-x11vnc.js";
 import { TERMINAL_SERVER_PROGRAM } from "./terminal-server.js";
 // Each live Chrome needs a private debugger port. This is the TCP address-space
 // boundary, not a product limit on bots or saved browser profiles.
@@ -41,6 +50,7 @@ export const COMPUTER_CACHE_ENV = {
   PIP_CACHE_DIR: "/tmp/rakazo-cache/pip",
   PLAYWRIGHT_BROWSERS_PATH: "/tmp/rakazo-cache/ms-playwright",
   UV_CACHE_DIR: "/tmp/rakazo-cache/uv",
+  GOMODCACHE: "/tmp/rakazo-cache/go-mod",
 };
 
 function gatewayHost(host = "127.0.0.1") {
@@ -102,9 +112,6 @@ function quoteLayout(value: string) {
     .split(/(\$\{desktop_[a-z_]+\})/)
     .map((part) => (/^\$\{desktop_[a-z_]+\}$/.test(part) ? `"${part}"` : shellQuote(part)))
     .join("");
-}
-export function shellQuote(value: string) {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
 function browserKeyForScreen(screenId: string) {
@@ -412,12 +419,34 @@ function browserSessionBusLines(index: number | undefined, env: DesktopEnvironme
   return [`if [ -r ${bus} ]; then . ${bus}; else unset DBUS_SESSION_BUS_ADDRESS; fi`];
 }
 
+function browserEgressPath(screenId: string) {
+  return `/tmp/rakazo/browser-egress-${browserKeyForScreen(screenId)}`;
+}
+
+function clearBrowserEgressCommand(screenId: string, keepLease = false) {
+  const file = shellQuote(browserEgressPath(screenId));
+  return [
+    `if [ -f ${file} ]; then`,
+    `  egress_pid=$(sed -n '2p' ${file})`,
+    `  egress_instance=$(sed -n '4p' ${file})`,
+    // Chromium caches the PAC. Keep its lease until Chromium is confirmed stopped.
+    keepLease
+      ? `  egress_lease=$(sed -n '1p' ${file}); printf '%s\\n' "$egress_lease" >${file}`
+      : `  rm -f -- ${file}`,
+    '  if [ -n "$egress_pid" ] && [ -n "$egress_instance" ]; then',
+    '    rakazo-browser-egress --stop "$egress_pid" "$egress_instance" 2>/dev/null || true',
+    "  fi",
+    "fi",
+  ].join("\n");
+}
+
 function browserLauncherCommand(
   index: number | undefined,
   screenId: string,
   env: DesktopEnvironment,
 ) {
   const layout = commandLayout(index, env);
+  const profile = shellQuote(browserProfilePathForScreen(screenId, env));
   return [
     "#!/bin/bash",
     "set -eu",
@@ -425,14 +454,17 @@ function browserLauncherCommand(
       ? // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
         ['desktop_display="${0##*-}"', "desktop_debug=$((9221 + desktop_display))"]
       : []),
-    "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
     `export DISPLAY=${layout.display} HOME=${shellQuote(env.homeDir)}`,
-    // Docker exec does not inherit the session bus exported by container startup.
-    // The boot portal draws on displayStart; other screens must source their own bus.
+    'if [[ ! -v RAKAZO_BROWSER_PROXY_PAC_URL || -z "$RAKAZO_BROWSER_PROXY_PAC_URL" ]]; then',
+    `  if [ -f ${shellQuote(browserEgressPath(screenId))} ]; then`,
+    `    RAKAZO_BROWSER_PROXY_PAC_URL=$(sed -n '3p' ${shellQuote(browserEgressPath(screenId))})`,
+    "    export RAKAZO_BROWSER_PROXY_PAC_URL",
+    "  fi",
+    "fi",
+    // The boot portal draws on displayStart; other screens use their own portal bus
+    // and must not fall back to the image's boot bus.
     ...browserSessionBusLines(index, env),
-    // The image preloads libnss_wrapper so arbitrary UIDs resolve. Chromium's
-    // process stays up with these flags while that library is loaded, and the
-    // debugging port never opens. Drop only that entry for this exec.
+    // Chromium's debugger cannot start with libnss_wrapper preloaded. Keep other entries.
     // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
     'if [ -n "${LD_PRELOAD:-}" ]; then',
     '  _kept=""',
@@ -452,7 +484,7 @@ function browserLauncherCommand(
     '  if [ -n "$_kept" ]; then export LD_PRELOAD="$_kept"; else unset LD_PRELOAD; fi',
     "  unset _kept _rest _entry",
     "fi",
-    `exec "$browser" --test-type --no-sandbox --disable-dev-shm-usage --disable-gpu --enable-unsafe-swiftshader --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=${layout.debugPort} --user-data-dir=${shellQuote(browserProfilePathForScreen(screenId, env))} "$@"`,
+    ...browserExecLines(profile, layout.debugPort),
   ].join("\n");
 }
 
@@ -514,6 +546,8 @@ export function browserCloseProgram() {
 
 /** Exit status of a browser stop that found a browser open on the profile again. */
 export const BROWSER_STILL_RUNNING_EXIT = 76;
+/** The display, browser or viewer is not ready. Asking again later can succeed. */
+export const SCREEN_NOT_READY_EXIT = 77;
 
 export function stopBrowserCommand(screenId: string, env = DEFAULT_DESKTOP_ENV) {
   return stopBrowserProfileCommand(
@@ -527,7 +561,7 @@ export function stopBrowserProfileCommand(profile: string, pidFile: string) {
   return [
     ...browserRunningFunction(profile, pidFile),
     `if browser_running; then`,
-    `  python3 -c ${shellQuote(CLOSE_BROWSER)} "$pid" ${shellQuote(profile)} >/dev/null 2>&1 || true`,
+    `  python3 -I -c ${shellQuote(CLOSE_BROWSER)} "$pid" ${shellQuote(profile)} >/dev/null 2>&1 || true`,
     `  for i in $(seq 1 40); do browser_matches "$pid" || break; sleep 0.25; done`,
     `  if browser_matches "$pid"; then kill "$pid" 2>/dev/null || true; for i in $(seq 1 40); do browser_matches "$pid" || break; sleep 0.25; done; fi`,
     `  browser_matches "$pid" && kill -KILL "$pid" 2>/dev/null || true`,
@@ -540,7 +574,7 @@ export function stopBrowserProfileCommand(profile: string, pidFile: string) {
   ].join("\n");
 }
 
-function stopProfileDirectoriesCommand(profileList: string) {
+function stopProfileDirectoriesCommand(profileList?: string) {
   const placeholder = "RAKAZO_INTERNAL_PROFILE";
   const stop = stopBrowserProfileCommand(placeholder, '"$pid_file"')
     .replaceAll(shellQuote(`--user-data-dir=${placeholder}`), '"--user-data-dir=$profile"')
@@ -550,7 +584,7 @@ function stopProfileDirectoriesCommand(profileList: string) {
     "failed=0",
     "running=0",
     "mkdir -p /tmp/rakazo",
-    `for profile in ${profileList}; do`,
+    ...(profileList ? [`for profile in ${profileList}; do`] : assignedBrowserProfiles),
     '  [ -d "$profile" ] || continue',
     '  case "$profile" in',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
@@ -570,11 +604,8 @@ export function stopAllDesktopBrowsersCommand(env = DEFAULT_DESKTOP_ENV) {
   return stopProfileDirectoriesCommand(`${shellQuote(env.browserProfilesDir)}/chromium-bot-*`);
 }
 
-/**
- * Close every durable Chromium profile before Docker stops the container.
- * Screen assignments live only in the supervisor process, and PID 1 exits as soon as Xvfb
- * dies, so a stop that skips Browser.close SIGKILLs Chrome before cookie databases flush.
- */
+export const stopAssignedBrowsersCommand = () => stopProfileDirectoriesCommand();
+// Close all durable profiles before Docker stops Xvfb so Chromium can flush cookies.
 export function quiesceBrowserProfilesCommand(env = DEFAULT_DESKTOP_ENV) {
   const root = shellQuote(env.browserProfilesDir);
   return stopProfileDirectoriesCommand(
@@ -649,7 +680,7 @@ function stopVncCommand(kind: "view" | "control", layout: DesktopLayout) {
 const TERMINAL_SERVER = "/tmp/rakazo/rakazo-terminal.py";
 
 function terminalServerPattern(socket: string) {
-  return `^([^ ]*/)?python[0-9.]* ${TERMINAL_SERVER} ${socket}( |$)`;
+  return `^([^ ]*/)?python[0-9.]* (-I )?${TERMINAL_SERVER} ${socket}( |$)`;
 }
 
 function stopTerminalCommand(layout: DesktopLayout) {
@@ -691,7 +722,7 @@ function gatewayCommand(port: string, host = "127.0.0.1") {
     `if ! (echo >/dev/tcp/${probeHost}/${port}) >/dev/null 2>&1; then`,
     "  echo 'screen gateway did not start' >&2",
     `  tail -c 2000 /tmp/rakazo/gateway-${port}.log >&2 || true`,
-    "  exit 1",
+    `  exit ${SCREEN_NOT_READY_EXIT}`,
     "fi",
   ].join("\n");
 }
@@ -764,8 +795,8 @@ export function prepareBrowserProfileCommand(screenId: string, env = DEFAULT_DES
 
 function proxyEnvironmentCommand() {
   return [
-    'if command -v websockify >/dev/null 2>&1; then proxy=$(command -v websockify); elif [ -x /opt/noVNC/utils/websockify/run ]; then proxy=/opt/noVNC/utils/websockify/run; else echo "websockify is required" >&2; exit 1; fi',
-    'if [ -d /usr/share/novnc ]; then web=/usr/share/novnc; elif [ -d /opt/noVNC ]; then web=/opt/noVNC; else echo "noVNC is required" >&2; exit 1; fi',
+    `if command -v websockify >/dev/null 2>&1; then proxy=$(command -v websockify); elif [ -x /opt/noVNC/utils/websockify/run ]; then proxy=/opt/noVNC/utils/websockify/run; else echo "websockify is required" >&2; exit ${SCREEN_NOT_READY_EXIT}; fi`,
+    `if [ -d /usr/share/novnc ]; then web=/usr/share/novnc; elif [ -d /opt/noVNC ]; then web=/opt/noVNC; else echo "noVNC is required" >&2; exit ${SCREEN_NOT_READY_EXIT}; fi`,
   ].join("\n");
 }
 
@@ -797,13 +828,15 @@ function renderEnsureScreenCommand(
           `  rm -f /tmp/.X${layout.displayNumber}-lock /tmp/.X11-unix/X${layout.displayNumber}`,
           `  nohup Xvfb ${layout.display} -screen 0 1280x800x24 -ac +extension RANDR +render -noreset -nolisten tcp 8>&- 9>&- </dev/null >${log}-xvfb.log 2>&1 &`,
           `  for i in $(seq 1 100); do xdpyinfo -display ${layout.display} >/dev/null 2>&1 && break; sleep 0.1; done`,
-          `  if ! xdpyinfo -display ${layout.display} >/dev/null 2>&1; then echo 'computer display did not start' >&2; tail -c 2000 ${log}-xvfb.log >&2 || true; exit 1; fi`,
+          `  if ! xdpyinfo -display ${layout.display} >/dev/null 2>&1; then echo 'computer display did not start' >&2; tail -c 2000 ${log}-xvfb.log >&2 || true; exit ${SCREEN_NOT_READY_EXIT}; fi`,
           `  if [ -f /etc/rakazo/fluxbox/init ]; then cp /etc/rakazo/fluxbox/init ${fluxHome}/.fluxbox/init; else printf "session.screen0.toolbar.visible: false\\n" >${fluxHome}/.fluxbox/init; fi`,
           `  cp /etc/rakazo/fluxbox/apps ${fluxHome}/.fluxbox/apps 2>/dev/null || true`,
           `  printf '\\nsession.menuFile: %s\\n' ${fluxHome}/.fluxbox/menu >>${fluxHome}/.fluxbox/init`,
           // A stock image's style sets its wallpaper through fbsetbg, which opens an error dialog
           // on the screen when no wallpaper tool is installed. Paint the computer image's color.
           `  mkdir -p ${fluxHome}/bin && printf '#!/bin/sh\\nexec xsetroot -solid "#111113"\\n' >${fluxHome}/bin/fbsetbg && chmod +x ${fluxHome}/bin/fbsetbg`,
+          // Without $HOME/.fluxbox, fluxbox copies the system's default settings over its -rc file.
+          `  mkdir -p ${shellQuote(`${env.homeDir}/.fluxbox`)}`,
           `  PATH=${fluxHome}/bin:$PATH HOME=${shellQuote(env.homeDir)} CHROME_USER_DATA_DIR=${shellQuote(profile)} BROWSER=${browserLauncherPath(layout.displayNumber)} DISPLAY=${layout.display} nohup fluxbox -rc ${fluxHome}/.fluxbox/init 8>&- 9>&- </dev/null >${log}-fluxbox.log 2>&1 &`,
           "fi",
         ];
@@ -811,12 +844,15 @@ function renderEnsureScreenCommand(
   const socket = `/tmp/rakazo/sockets/view-${layout.displayNumber}-\${desktop_view_token}`;
   const setupView = [
     `mkdir -p ${TARGETS} /tmp/rakazo/sockets`,
-    `if [ ! -S ${socket} ] || ! pgrep -f ${quoteLayout(`^([^ ]*/)?x11vnc .* -unixsock ${socket}( |$)`)} >/dev/null; then`,
+    // The viewer takes no keys: -repeat leaves X key autorepeat to the control process, which
+    // turns it off while a person types. Without it the viewer turns autorepeat back on, and a
+    // key-up delayed on the network repeats the key. Replace a viewer started without it.
+    `if [ ! -S ${socket} ] || ! pgrep -f ${quoteLayout(`^([^ ]*/)?x11vnc .* -viewonly -repeat .* -unixsock ${socket}( |$)`)} >/dev/null; then`,
     stopVncCommand("view", layout),
-    `  nohup x11vnc -display ${layout.display} -forever -shared -viewonly -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 8>&- 9>&- </dev/null >${log}-x11vnc.log 2>&1 &`,
+    `  nohup x11vnc -display ${layout.display} -forever -shared -viewonly -repeat -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 8>&- 9>&- </dev/null >${log}-x11vnc.log 2>&1 &`,
     "fi",
     `for i in $(seq 1 50); do [ -S ${socket} ] && break; sleep 0.1; done`,
-    `if [ ! -S ${socket} ]; then echo 'screen viewer did not start' >&2; tail -c 2000 ${log}-x11vnc.log >&2 || true; exit 1; fi`,
+    `if [ ! -S ${socket} ]; then echo 'screen viewer did not start' >&2; tail -c 2000 ${log}-x11vnc.log >&2 || true; exit ${SCREEN_NOT_READY_EXIT}; fi`,
     // Leave an unchanged mapping in place. Replacing it on every ensure races
     // TokenFile, which reloads the directory on each handshake.
     `desired=$(printf '%s: unix_socket:%s\\n' "$desktop_view_token" ${socket})`,
@@ -847,32 +883,17 @@ function renderEnsureScreenCommand(
     `  nohup ${browserLauncherPath(layout.displayNumber)} 8>&- 9>&- </dev/null >${log}-browser.log 2>&1 & launched=$!`,
     `  printf %s "$launched" >${pidFile}`,
     "}",
-    "launched=",
-    "relaunched=0",
-    "browser_running || launch_browser",
-    "waited=0",
-    'while [ "$waited" -lt 80 ]; do',
-    "  if browser_running; then",
-    `    (echo >/dev/tcp/127.0.0.1/${layout.debugPort}) >/dev/null 2>&1 && break`,
-    // The browser found running can be closed, by its window or a home save, before its port
-    // answers. Start it again once rather than wait out a browser that is gone.
-    '  elif [ "$relaunched" -eq 0 ] && ! { [ -n "$launched" ] && kill -0 "$launched" 2>/dev/null; }; then',
-    "    relaunched=1",
-    "    waited=0",
-    "    launch_browser",
-    "  fi",
-    "  sleep 0.25",
-    "  waited=$((waited + 1))",
-    "done",
-    `if ! browser_running || ! (echo >/dev/tcp/127.0.0.1/${layout.debugPort}) >/dev/null 2>&1; then`,
-    `  echo "computer browser CDP not ready on ${layout.debugPort} (running=$(browser_running && echo yes || echo no))" >&2`,
-    `  tail -c 4000 ${log}-browser.log >&2 || true`,
-    "  exit 1",
-    "fi",
+    ...browserReadyCommand(
+      layout.debugPort,
+      pidFile,
+      `${log}-browser.log`,
+      SCREEN_NOT_READY_EXIT,
+      shellQuote(profile),
+    ),
     ...setupView,
     `for i in $(seq 1 50); do (echo >/dev/tcp/${gatewayProbeHost(layout.bindHost)}/${layout.viewPort}) >/dev/null 2>&1 && exit 0; sleep 0.1; done`,
     "echo 'screen view port did not open' >&2",
-    "exit 1",
+    `exit ${SCREEN_NOT_READY_EXIT}`,
   ].join("\n");
 }
 
@@ -908,8 +929,7 @@ export function interactiveScreenCommand(
     `if ! { [ -f ${tokenFile} ] && [ "$(cat ${tokenFile})" = ${shellQuote(controlToken)} ] && [ -S ${socket} ] && pgrep -f ${process} >/dev/null; }; then`,
     stopProcesses,
     `mkdir -p ${TARGETS} /tmp/rakazo/sockets`,
-    // A person is typing here: shorter polling and batching show input sooner.
-    `nohup x11vnc -display ${layout.display} -forever -shared -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 -wait 5 -defer 5 8>&- 9>&- </dev/null >/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 2>&1 &`,
+    ...controlX11vncLines(layout, socket),
     `for i in $(seq 1 50); do [ -S ${socket} ] && pgrep -f ${process} >/dev/null && break; sleep 0.1; done`,
     `[ -S ${socket} ] && pgrep -f ${process} >/dev/null || exit 1`,
     `printf %s ${shellQuote(controlToken)} >${tokenFile}`,
@@ -971,7 +991,7 @@ export function startTerminalCommand(
     // Displays share the program file; replace it whole so a starting server never reads half.
     `  printf %s ${shellQuote(TERMINAL_SERVER_PROGRAM)} >${TERMINAL_SERVER}.$$`,
     `  mv ${TERMINAL_SERVER}.$$ ${TERMINAL_SERVER}`,
-    `  HOME=${shellQuote(env.homeDir)} nohup python3 ${TERMINAL_SERVER} ${socket} ${shellQuote(cwd)} /tmp/rakazo/terminal-state-${display} 8>&- 9>&- </dev/null >/tmp/rakazo/terminal-${display}.log 2>&1 &`,
+    `  HOME=${shellQuote(env.homeDir)} nohup python3 -I ${TERMINAL_SERVER} ${socket} ${shellQuote(cwd)} /tmp/rakazo/terminal-state-${display} 8>&- 9>&- </dev/null >/tmp/rakazo/terminal-${display}.log 2>&1 &`,
     `  for i in $(seq 1 50); do [ -S ${socket} ] && break; sleep 0.1; done`,
     `  [ -S ${socket} ] || exit 1`,
     `  ${entry} >${next}`,
@@ -996,10 +1016,14 @@ function registryLockCommand(screenId: string) {
   ];
 }
 
-function acceptLeaseCommand(leaseId?: string, release = false) {
+function acceptLeaseCommand(
+  leaseId?: string,
+  release = false,
+  readCurrent = 'sed -n "2p" "$slot"',
+) {
   return [
     `incoming=${shellQuote(leaseId ?? "")}`,
-    'current=$(sed -n "2p" "$slot" 2>/dev/null || true)',
+    `current=$(${readCurrent} 2>/dev/null || true)`,
     'if [ -n "$incoming" ] && [ -n "$current" ] && [ "$incoming" != "$current" ]; then',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
     "  incoming_fence=${incoming##*:}; current_fence=${current##*:}",
@@ -1010,6 +1034,32 @@ function acceptLeaseCommand(leaseId?: string, release = false) {
       : '  [ "$incoming_fence" -gt "$current_fence" ] || exit 75',
     "fi",
   ];
+}
+
+function readBrowserEgressLease(screenId: string) {
+  return `sed -n '1p' ${shellQuote(browserEgressPath(screenId))}`;
+}
+
+export const BROWSER_EGRESS_PROXY_CONFIGURED_EXIT = 79;
+
+export function configureBrowserEgressCommand(
+  screenId: string,
+  leaseId: string,
+  env: DesktopEnvironment,
+) {
+  const marker = shellQuote(browserEgressPath(screenId));
+  return [
+    ...registryLockCommand(screenId),
+    ...acceptLeaseCommand(leaseId),
+    ...acceptLeaseCommand(leaseId, false, readBrowserEgressLease(screenId)),
+    "flock -u 9; exec 9>&-",
+    `if [ -n "\${RAKAZO_BROWSER_PROXY_PAC_URL:-}" ]; then exit ${BROWSER_EGRESS_PROXY_CONFIGURED_EXIT}; fi`,
+    "command -v rakazo-browser >/dev/null && command -v rakazo-browser-egress >/dev/null || exit 78",
+    clearBrowserEgressCommand(screenId, true),
+    stopBrowserCommand(screenId, env),
+    `rm -f -- ${marker}`,
+    `exec rakazo-browser-egress ${marker}`,
+  ].join("\n");
 }
 
 export function desktopWorkCommand(
@@ -1037,13 +1087,15 @@ export function managedDesktopCommand(
   env: DesktopEnvironment,
   viewToken: string,
 ) {
+  const marker = shellQuote(browserEgressPath(screenId));
   return [
     ...registryLockCommand(screenId),
+    ...acceptLeaseCommand(leaseId, false, readBrowserEgressLease(screenId)),
     ...acceptLeaseCommand(leaseId),
     'index=$(sed -n "1p" "$slot" 2>/dev/null || true)',
     'view_token=$(sed -n "3p" "$slot" 2>/dev/null || true)',
     'if [ -z "$index" ]; then',
-    `  index=$(python3 -c ${shellQuote(`import pathlib, sys
+    `  index=$(python3 -I -c ${shellQuote(`import pathlib, sys
 used = set()
 for slot in pathlib.Path(sys.argv[1]).glob("*.slot"):
     try:
@@ -1066,6 +1118,15 @@ print(index)
     'printf "%s\\n%s\\n%s\\n" "$index" "$incoming" "$view_token" >"$slot.next"',
     'mv "$slot.next" "$slot"',
     "flock -u 9; exec 9>&-",
+    ...(leaseId
+      ? [
+          `if [ -f ${marker} ] && { [ "$(${readBrowserEgressLease(screenId)})" != "$incoming" ] || [ -z "$(sed -n '2p' ${marker})" ]; }; then`,
+          clearBrowserEgressCommand(screenId, true),
+          stopBrowserCommand(screenId, env),
+          `rm -f -- ${marker}`,
+          "fi",
+        ]
+      : []),
     `bash -eu -c ${shellQuote(renderEnsureScreenCommand(undefined, screenId, TOKEN_PLACEHOLDER, env).replace(shellQuote(TOKEN_PLACEHOLDER), '"$2"'))} desktop "$index" "$view_token"`,
     'printf "RAKAZO_DESKTOP=%s:%s\\n" "$index" "$view_token"',
   ].join("\n");
@@ -1090,22 +1151,48 @@ export function releaseDesktopCommand(
   screenId: string,
   leaseId: string | undefined,
   env: DesktopEnvironment,
+  options?: { keepView: boolean },
 ) {
+  const retireRoute = [
+    // Setup can be interrupted before it installs a route. Keep the existing cloud browser.
+    `if [ -f ${shellQuote(browserEgressPath(screenId))} ]; then`,
+    clearBrowserEgressCommand(screenId, true),
+    stopBrowserCommand(screenId, env),
+    clearBrowserEgressCommand(screenId),
+    "fi",
+  ];
   return [
     ...registryLockCommand(screenId),
-    '[ -f "$slot" ] || exit 0',
+    'if [ ! -f "$slot" ]; then',
+    ...acceptLeaseCommand(leaseId, true, readBrowserEgressLease(screenId)),
+    '  [ -n "$incoming" ] && [ -n "$current" ] || exit 0',
+    "  flock -u 9; exec 9>&-",
+    ...retireRoute,
+    "  exit 0",
+    "fi",
+    ...acceptLeaseCommand(leaseId, true, readBrowserEgressLease(screenId)),
+    'if [ -n "$incoming" ] && [ -n "$current" ] && ! (',
+    ...acceptLeaseCommand(leaseId, true),
+    "); then",
+    "  flock -u 9; exec 9>&-",
+    ...retireRoute,
+    "  exit 75",
+    "fi",
     ...acceptLeaseCommand(leaseId, true),
     'index=$(sed -n "1p" "$slot")',
     "flock -u 9; exec 9>&-",
-    `bash -eu -c ${shellQuote(renderStopExtraScreenCommand(undefined, screenId, env))} desktop "$index"`,
-    // Chromium has stopped. Publish that before clearing the slot so a later
-    // lock or removal failure is not read as a browser that is still running.
-    // set -e leaves that failure non-zero, and the slot is removed only while
-    // the shared registry lock is held.
-    'printf "RAKAZO_DESKTOP_RELEASED=%s\\n" "$index"',
-    'exec 9>"$dir/.lock"',
-    "flock -w 120 9",
-    'rm -f -- "$slot"',
+    ...(options?.keepView
+      ? [desktopControlForIndex(env, false), ...retireRoute]
+      : [
+          clearBrowserEgressCommand(screenId, true),
+          `bash -eu -c ${shellQuote(renderStopExtraScreenCommand(undefined, screenId, env))} desktop "$index"`,
+          clearBrowserEgressCommand(screenId),
+          // Report Chromium stopped even if clearing the slot fails.
+          'printf "RAKAZO_DESKTOP_RELEASED=%s\\n" "$index"',
+          'exec 9>"$dir/.lock"',
+          "flock -w 120 9",
+          'rm -f -- "$slot"',
+        ]),
   ].join("\n");
 }
 
@@ -1127,8 +1214,13 @@ export function desktopControlCommand(
     ...acceptLeaseCommand(leaseId, !interactive),
     'index=$(sed -n "1p" "$slot")',
     "flock -u 9; exec 9>&-",
-    `bash -eu -c ${shellQuote([...layoutVariables(undefined, env), interactiveScreenCommand(interactive, token, commandLayout(undefined, env))].join("\n"))} desktop "$index"`,
+    desktopControlForIndex(env, interactive, token),
   ].join("\n");
+}
+
+function desktopControlForIndex(env: DesktopEnvironment, interactive: boolean, token?: string) {
+  const control = interactiveScreenCommand(interactive, token, commandLayout(undefined, env));
+  return `bash -eu -c ${shellQuote([...layoutVariables(undefined, env), control].join("\n"))} desktop "$index"`;
 }
 
 /** Open a terminal on this bot's assigned display; it requires the display's current control token. */

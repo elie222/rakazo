@@ -1,36 +1,55 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ModelRoleView } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   compatibleEndpointPresets,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  providerDisplayName,
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts";
-import { popularModelProvidersFirst } from "@rakazo/core";
+import {
+  isFirstModelConnection,
+  MAIN_MODEL_PROVIDER_OPTIONS,
+  modelMark,
+  moreModelsSectionState,
+  popularModelProvidersFirst,
+} from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
+import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { isCancelledError, useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { LoadFailure } from "../../components/load-failure";
-import { ModelProviders } from "../../components/model-providers";
-import type { ConnectableProvider, ModelConnectIntent } from "../../components/model-role-settings";
-import { ModelRoleSettings } from "../../components/model-role-settings";
-import { SpaceBotsModel } from "../../components/space-bots-model";
-// Connections belong to the account, so renaming and removing them go to the selected Space.
-import { rpc } from "../../lib/api";
-import { mobileTokens } from "../../lib/appearance";
-import type { MobileBot, MobileModel, MobileModelCredential } from "../../lib/mobile-types";
-import type { ModelConnectionRequest } from "../../lib/model-connection-request";
-import { closeModelConnection, openModelConnection } from "../../lib/model-connection-request";
-import type { ModelPickerRequest } from "../../lib/model-picker-selection";
-import { closeModelPicker, openModelPicker } from "../../lib/model-picker-selection";
-import { native, useThemedStyles } from "../../lib/native";
-import { queryClient, rpcQuery } from "../../lib/query";
-import { settingsTarget } from "../../lib/settings-target";
-import { useSideInsets } from "../../lib/side-insets";
-import { errorText } from "../../lib/user-error";
+import { MediaModelSettings } from "../../components/models/media-model-settings";
+import { ModelMarkIcon } from "../../components/models/model-mark";
+import { ModelProviders } from "../../components/models/model-providers";
+import type {
+  ConnectableProvider,
+  ModelConnectIntent,
+} from "../../components/models/model-role-settings";
+import { ModelRoleSettings } from "../../components/models/model-role-settings";
+import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { SpaceBotsModel } from "../../components/settings/space-bots-model";
+import { LoadFailure } from "../../components/ui/load-failure";
+import type { MobileBot, MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
+import { errorText } from "../../lib/api/user-error";
+import { mobileTokens } from "../../lib/appearance/appearance";
+import { useSideInsets } from "../../lib/layout/side-insets";
+import type { ModelConnectionRequest } from "../../lib/models/model-connection-request";
+import {
+  closeModelConnection,
+  openModelConnection,
+} from "../../lib/models/model-connection-request";
+import type { ModelPickerRequest } from "../../lib/models/model-picker-selection";
+import { closeModelPicker, openModelPicker } from "../../lib/models/model-picker-selection";
+import { native, useThemedStyles } from "../../lib/native/native";
+import type { SaveSend } from "../../lib/query/query";
+import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { ACCOUNT_SETTINGS, settingsTarget } from "../../lib/query/settings-target";
 
 const noModels: MobileModel[] = [];
 const noCredentials: MobileModelCredential[] = [];
@@ -65,12 +84,22 @@ export default function Models() {
   const bots =
     useQuery({ ...rpcQuery("bots/list", undefined, spaceId), enabled: false }, queryClient).data ??
     noBots;
-  const [error, setError] = useState<string | null>(null);
+  const mediaRead = rpcQuery("models/media", { scope: target.scope }, spaceId);
+  const media = useQuery({ ...mediaRead, enabled: false }, queryClient).data ?? null;
+  const organizationModelsRead = rpcQuery(
+    "models/organizationConnections/available",
+    undefined,
+    spaceId,
+  );
+  const organizationModels =
+    useQuery({ ...organizationModelsRead, enabled: false }, queryClient).data ?? null;
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [moreModelsOpen, setMoreModelsOpen] = useState(false);
+  const [mainRole, setMainRole] = useState<ModelRoleView | null>(null);
   const openedRef = useRef(false);
   const pickerRequestRef = useRef<string | null>(null);
   const connectionRequestRef = useRef<string | null>(null);
-  const returningFromPickerRef = useRef(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(
     () => () => {
@@ -96,6 +125,22 @@ export default function Models() {
           fetchFresh(queryClient, rpcQuery("bots/list", undefined, spaceId), { reuse }).catch(
             () => undefined,
           ),
+          // Without it only the image and video model rows are missing.
+          bestEffort(
+            "read the image and video models",
+            fetchFresh(queryClient, rpcQuery("models/media", { scope: target.scope }, spaceId), {
+              reuse,
+            }),
+          ),
+          // Without it a member with a shared org model falls back to personal provider setup.
+          bestEffort(
+            "read available organization models",
+            fetchFresh(
+              queryClient,
+              rpcQuery("models/organizationConnections/available", undefined, spaceId),
+              { reuse },
+            ),
+          ),
         ]);
         setLoadError(null);
       } catch (err) {
@@ -103,39 +148,45 @@ export default function Models() {
         if (!isCancelledError(err)) setLoadError(errorText(err, t`Could not load model settings`));
       }
     },
-    [spaceId, t],
+    [spaceId, target.scope, t],
   );
+
+  // Open pickers share these reads while the settings screen is behind them.
+  const focused = useIsFocused();
+  useSpaceChanges("preferences", () => load(), focused || pickerOpen);
 
   useFocusEffect(
     useCallback(() => {
-      // A picker pick saves through the list itself; only connections change what loads here.
-      if (returningFromPickerRef.current) returningFromPickerRef.current = false;
-      else {
-        void load(!openedRef.current);
-        openedRef.current = true;
+      const pickerId = pickerRequestRef.current;
+      if (pickerId) {
+        closeModelPicker(pickerId);
+        pickerRequestRef.current = null;
+        setPickerOpen(false);
       }
+      void load(!openedRef.current || pickerId !== null);
+      openedRef.current = true;
     }, [load]),
   );
 
-  /** A picker reopened after connecting returns to a list that must reload its connections. */
-  function pickerRoute(request: ModelPickerRequest): Href {
+  function pickerRoute(request: ModelPickerRequest) {
     if (pickerRequestRef.current) closeModelPicker(pickerRequestRef.current);
     const requestId = openModelPicker(request);
     pickerRequestRef.current = requestId;
-    returningFromPickerRef.current = false;
-    return { pathname: "/model-picker", params: { requestId } };
+    setPickerOpen(true);
+    return { pathname: "/model-picker", params: { requestId } } as const;
   }
 
   function pushModelPicker(request: ModelPickerRequest) {
-    router.push(pickerRoute(request));
-    returningFromPickerRef.current = true;
+    const route = pickerRoute(request);
+    router.push(route);
+    return route.params.requestId;
   }
 
   function connectionRoute(request: ModelConnectionRequest): Href {
     if (connectionRequestRef.current) closeModelConnection(connectionRequestRef.current);
     const requestId = openModelConnection(request);
     connectionRequestRef.current = requestId;
-    returningFromPickerRef.current = false;
+    setPickerOpen(false);
     return { pathname: "/model-connection", params: { requestId } };
   }
 
@@ -165,13 +216,14 @@ export default function Models() {
     });
 
   /** Every provider, popular first, plus the hosted presets of the compatible one. */
-  const allProviders = useMemo(() => {
+  const allProviders = (() => {
     const grouped = new Map<string, ConnectableProvider>();
     for (const entry of catalog) {
       if (grouped.has(entry.provider)) continue;
       grouped.set(entry.provider, {
         id: entry.provider,
-        name: entry.providerName ?? entry.provider,
+        name: providerDisplayName(localizeModelEntry(entry)),
+        ...(entry.auth ? { auth: entry.auth } : {}),
       });
     }
     const all = [...grouped.values()];
@@ -182,10 +234,10 @@ export default function Models() {
       (provider) => provider.id,
       (provider) => provider.name,
     );
-  }, [catalog]);
+  })();
 
   // Deployment-funded providers stay listed so people can still add their own key.
-  const providers = useMemo(() => {
+  const providers = (() => {
     const connected = new Set(credentials.map((entry) => canonicalPiProviderId(entry.provider)));
     const savedPreset = (baseUrl: string) =>
       credentials.some(
@@ -198,7 +250,7 @@ export default function Models() {
         ? !savedPreset(provider.baseUrl)
         : !connected.has(canonicalPiProviderId(provider.id)),
     );
-  }, [allProviders, credentials]);
+  })();
 
   const providerKey = (provider: ConnectableProvider) =>
     `connect:${provider.id}:${provider.baseUrl ?? ""}`;
@@ -228,18 +280,77 @@ export default function Models() {
     });
   }
 
-  async function changeConnection(action: () => Promise<unknown>, failure: string) {
-    try {
-      await action();
-      setError(null);
-    } catch (err) {
-      setError(errorText(err, failure));
+  // Connections belong to the account, so renaming and removing them go to the selected Space.
+  const connectionChange = useSave({
+    target: ACCOUNT_SETTINGS,
+    save: async (
+      input: { action: (send: SaveSend) => Promise<unknown>; failure: string },
+      send,
+    ) => {
+      await input.action(send);
+    },
+    onSaved: () => load(),
+    onFailed: () => load(),
+  });
+  const error = connectionChange.error
+    ? errorText(connectionChange.error, connectionChange.input?.failure)
+    : null;
+  function changeConnection(action: (send: SaveSend) => Promise<unknown>, failure: string) {
+    connectionChange.run({ action, failure });
+  }
+
+  /** Curated top providers shown directly on first-time setup, reusing the desktop ordering and names. */
+  const popularFirstOptions = useMemo(() => {
+    const byId = new Map<string, MobileModel>();
+    for (const entry of catalog) {
+      if (entry.auth === "cli") continue;
+      if (!byId.has(entry.provider)) byId.set(entry.provider, entry);
     }
-    await load();
+    return MAIN_MODEL_PROVIDER_OPTIONS.filter((option) => byId.has(option.provider)).map(
+      (option) => ({
+        key: option.auth ? `${option.provider}:${option.auth}` : option.provider,
+        provider: option.provider,
+        auth: option.auth,
+        label:
+          option.apiLabel ??
+          providerDisplayName(
+            localizeModelEntry(byId.get(option.provider) ?? { provider: option.provider }),
+            option.auth,
+          ),
+      }),
+    );
+  }, [catalog]);
+
+  function openMoreProvidersFirstTime() {
+    pushModelPicker({
+      title: t`More providers`,
+      selectedKey: "",
+      choices: allProviders.map((provider) => ({
+        key: providerKey(provider),
+        label: provider.name,
+        modelLabel: provider.name,
+      })),
+      onSelect: () => undefined,
+      continueTo: (choice) => {
+        const provider = allProviders.find((entry) => providerKey(entry) === choice.key);
+        return provider
+          ? connectionRoute({
+              provider: provider.id,
+              baseUrl: provider.baseUrl,
+              credentialId: null,
+              makeDefault: true,
+              target,
+            })
+          : undefined;
+      },
+    });
   }
 
   // Only the first visit waits; a revisit paints what it saw last and refreshes behind it.
-  if (!me && !loadError) {
+  if (
+    (!me || (me.needsModel && target.scope === "account" && credentials === noCredentials)) &&
+    !loadError
+  ) {
     return (
       <SafeAreaView edges={["bottom"]} style={[styles.screen, styles.centered]}>
         <ActivityIndicator color={native.secondaryLabel} />
@@ -249,6 +360,27 @@ export default function Models() {
 
   const failure = error ?? loadError;
   const shownError = error ?? (me ? loadError : null);
+  const firstConnection = isFirstModelConnection(
+    target.scope,
+    me?.needsModel || me?.starterCredits,
+    credentials.length,
+  );
+  const {
+    mainSeesImages,
+    roles: moreModelRoles,
+    hasMoreModels,
+  } = moreModelsSectionState({
+    mainRole,
+    hasImageModels: Boolean(media?.image.options.length),
+    hasVideoModels: Boolean(media?.video.options.length),
+  });
+  const moreModelRoleLabels = {
+    computer: t`Computer-use`,
+    image: t`Image`,
+    video: t`Video`,
+  } as const;
+  const moreModelSummary = moreModelRoles.map((role) => moreModelRoleLabels[role]).join(", ");
+  const hasOrganizationModels = (organizationModels?.connections.length ?? 0) > 0;
   const shared = {
     credentials,
     providers,
@@ -261,6 +393,16 @@ export default function Models() {
     spaceId: target.scope === "space" ? target.spaceId : (me?.spaceId ?? ""),
     scope: target.scope,
   };
+  const computerModelSection = (
+    <ModelRoleSettings
+      {...shared}
+      modelRole="computer"
+      title={t`Computer-use model`}
+      defaultLabel={
+        mainSeesImages ? t`Same as main model` : t`Choose a model that can see the screen`
+      }
+    />
+  );
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
@@ -272,7 +414,7 @@ export default function Models() {
           <LoadFailure
             message={failure}
             onRetry={() => {
-              setError(null);
+              connectionChange.reset();
               setLoadError(null);
               void load();
             }}
@@ -284,45 +426,88 @@ export default function Models() {
         ) : null}
         {me ? (
           <>
-            <ModelRoleSettings
-              {...shared}
-              modelRole="main"
-              title={t`Main model`}
-              defaultLabel={t`Choose a model`}
-              onChanged={() => void load()}
-            />
+            {firstConnection &&
+            !me.classicModelPicker &&
+            !hasOrganizationModels &&
+            popularFirstOptions.length > 0 ? (
+              <>
+                <SettingsGroup label={t`Connect a model`}>
+                  {popularFirstOptions.map((option) => (
+                    <SettingsRow
+                      key={option.key}
+                      accessibilityRole="button"
+                      chevron="right"
+                      leading={
+                        <ModelMarkIcon
+                          mark={modelMark({ provider: option.provider })}
+                          size={20}
+                          color={native.label}
+                        />
+                      }
+                      title={option.label}
+                      onPress={() =>
+                        router.push(
+                          connectionRoute({
+                            provider: option.provider,
+                            auth: option.auth,
+                            credentialId: null,
+                            makeDefault: true,
+                            target,
+                          }),
+                        )
+                      }
+                    />
+                  ))}
+                </SettingsGroup>
+                <SettingsGroup>
+                  <SettingsRow
+                    accessibilityRole="button"
+                    chevron="right"
+                    title={t`More providers`}
+                    onPress={openMoreProvidersFirstTime}
+                  />
+                </SettingsGroup>
+              </>
+            ) : (
+              <ModelRoleSettings
+                {...shared}
+                modelRole="main"
+                title={firstConnection ? t`Connect a model` : t`Main model`}
+                hideHeading={firstConnection}
+                defaultLabel={firstConnection ? t`Connect a model` : t`Choose a model`}
+                onChanged={() => void load()}
+                onSettingsChange={setMainRole}
+              />
+            )}
             {me.needsModel ? null : (
               <SpaceBotsModel bots={bots} spaceId={spaceId} onSwitched={() => load()} />
             )}
-            <ModelRoleSettings
-              {...shared}
-              modelRole="approval"
-              title={t`Approval model`}
-              defaultLabel={t`Choose a model`}
-            />
-            <ModelRoleSettings
-              {...shared}
-              modelRole="computer"
-              title={t`Computer-use model`}
-              defaultLabel={t`Same as main model`}
-            />
+            {firstConnection ? null : (
+              <ModelRoleSettings
+                {...shared}
+                modelRole="approval"
+                title={t`Approval model`}
+                defaultLabel={t`Choose a model`}
+              />
+            )}
+            {!firstConnection && !mainSeesImages ? computerModelSection : null}
             {/* Connections are the account's in every Space, so a Space's override lists only its models. */}
-            {target.scope === "account" ? (
+            {target.scope === "account" && !firstConnection ? (
               <ModelProviders
                 catalog={catalog}
                 credentials={credentials}
                 onManage={manage}
                 onAdd={addProvider}
                 onRename={(credential, label) =>
-                  void changeConnection(
-                    () => rpc("models/rename", { credentialId: credential.id, label }),
+                  changeConnection(
+                    (send) => send("models/rename", { credentialId: credential.id, label }),
                     t`Could not update name`,
                   )
                 }
                 onDisconnect={(credential) =>
-                  void changeConnection(
-                    () =>
-                      rpc("models/disconnect", {
+                  changeConnection(
+                    (send) =>
+                      send("models/disconnect", {
                         provider: credential.provider,
                         credentialId: credential.id,
                       }),
@@ -330,6 +515,30 @@ export default function Models() {
                   )
                 }
               />
+            ) : null}
+            {!firstConnection && hasMoreModels ? (
+              <>
+                <SettingsGroup accessibilityLabel={t`More models`}>
+                  <SettingsRow
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: moreModelsOpen }}
+                    title={t`More models`}
+                    detail={moreModelSummary}
+                    onPress={() => setMoreModelsOpen((open) => !open)}
+                  />
+                </SettingsGroup>
+                {moreModelsOpen && mainSeesImages ? computerModelSection : null}
+                {media ? (
+                  <MediaModelSettings
+                    view={media}
+                    target={target}
+                    scope={target.scope}
+                    readKey={mediaRead.queryKey}
+                    openPicker={pushModelPicker}
+                    visible={moreModelsOpen}
+                  />
+                ) : null}
+              </>
             ) : null}
           </>
         ) : null}

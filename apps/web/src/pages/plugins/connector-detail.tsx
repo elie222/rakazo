@@ -1,20 +1,30 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { ConnectionCatalogItem } from "@rakazo/contracts";
 import { CONNECTION_LABEL_MAX_LENGTH } from "@rakazo/contracts";
-import { appToolLabel, catalogItemAccounts, catalogItemKey } from "@rakazo/core";
-import { Badge, Button, Disclosure, Input } from "@rakazo/ui-web";
-import { ChevronLeft, Plus } from "lucide-react";
+import type { ConnectionOwnerChoice } from "@rakazo/core";
+import { catalogItemAccounts, catalogItemKey } from "@rakazo/core";
+import { Button, FormActions, Input, Spinner } from "@rakazo/ui-web";
+import { ArrowLeft, Plus } from "lucide-react";
+import { useState } from "react";
+import { ConnectionOwnerPicker } from "../../components/integrations/connection-owner-picker";
+import { SettingsGroup } from "../../components/settings/SettingsRows";
+import { ChatAppLink } from "./parts";
+import { ToolPermissions } from "./tool-permissions";
 import type { PluginConnections } from "./use-plugin-connections";
 
 /** A connected app's page: its accounts, adding another, its tools, and uninstalling it. */
 export function ConnectorDetail({
   item,
+  organizationName,
   state,
   onBack,
+  onOpenChatApp,
 }: {
   item: ConnectionCatalogItem;
+  organizationName?: string | null;
   state: PluginConnections;
   onBack: () => void;
+  onOpenChatApp?: () => void;
 }) {
   const { t } = useLingui();
   const {
@@ -24,16 +34,39 @@ export function ConnectorDetail({
     setLabelDrafts,
     tools,
     toolsLoading,
+    toolsFailed,
     connect,
     revokeAccount,
     uninstall,
     renameAccount,
   } = state;
+  const [owner, setOwner] = useState<ConnectionOwnerChoice>("me");
   const accounts = catalogItemAccounts(connections, item);
+  const shared = accounts.some((row) => row.organization);
+  const adding = !accounts.length && !item.connected;
   const key = catalogItemKey(item);
   const connecting = pending === key;
   const uninstalling = pending === `uninstall:${key}`;
-  const toolCount = tools.length;
+
+  const connectButton = (
+    <Button
+      type="button"
+      variant="secondary"
+      disabled={connecting || uninstalling}
+      onClick={() => connect(item, organizationName ? owner : "me")}
+    >
+      <Plus data-icon="inline-start" />
+      {connecting ? (
+        <Trans>Adding…</Trans>
+      ) : adding ? (
+        <Trans>Connect</Trans>
+      ) : (
+        <Trans>Add another</Trans>
+      )}
+    </Button>
+  );
+
+  const hasRows = accounts.length > 0 || Boolean(organizationName);
 
   return (
     <div data-testid="connection-detail" className="space-y-5">
@@ -43,11 +76,11 @@ export function ConnectorDetail({
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="text-muted-foreground"
+            className="-ms-2 text-muted-foreground"
             aria-label={t`Back`}
             onClick={onBack}
           >
-            <ChevronLeft />
+            <ArrowLeft className="rtl:rotate-180" />
           </Button>
           {item.logo ? (
             <img
@@ -64,93 +97,119 @@ export function ConnectorDetail({
           )}
           <div className="truncate text-heading3 font-medium text-foreground">{item.name}</div>
         </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          disabled={uninstalling || connecting}
-          onClick={() => void uninstall(item)}
-        >
-          {uninstalling ? <Trans>Removing…</Trans> : <Trans>Uninstall</Trans>}
-        </Button>
+        {!shared && !adding ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={uninstalling || connecting}
+            onClick={() => void uninstall(item)}
+          >
+            {uninstalling ? <Trans>Removing…</Trans> : <Trans>Uninstall</Trans>}
+          </Button>
+        ) : null}
       </div>
 
-      <section data-testid="connection-accounts" className="space-y-1">
-        {accounts.map((row) => (
-          <div key={row.id} className="group/account flex items-center gap-2">
-            <Input
-              value={labelDrafts[row.id] ?? row.displayName}
-              aria-label={t`Account label`}
-              maxLength={CONNECTION_LABEL_MAX_LENGTH}
-              className="h-9 rounded-lg border-transparent bg-transparent px-2 text-body shadow-none hover:bg-accent/60 focus-visible:bg-background dark:bg-transparent"
-              onChange={(event) =>
-                setLabelDrafts((current) => ({
-                  ...current,
-                  [row.id]: event.target.value,
-                }))
-              }
-              onBlur={() => void renameAccount(row)}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.keyCode === 229) {
-                  if (event.key === "Escape") event.stopPropagation();
-                  return;
-                }
-                if (event.key === "Enter") {
-                  event.currentTarget.blur();
-                }
-              }}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-8 shrink-0 px-2.5 text-label text-muted-foreground pointer-fine:opacity-0 pointer-fine:group-focus-within/account:opacity-100 pointer-fine:group-hover/account:opacity-100"
-              size="sm"
-              disabled={pending === row.id || uninstalling}
-              onClick={() => void revokeAccount(row, item)}
-            >
-              {pending === row.id ? <Trans>Removing…</Trans> : <Trans>Remove</Trans>}
-            </Button>
-          </div>
-        ))}
-        <Button
-          type="button"
-          variant="ghost"
-          className="h-9 px-2 text-body text-muted-foreground"
-          size="sm"
-          disabled={connecting || uninstalling}
-          onClick={() => void connect(item)}
-        >
-          <Plus />
-          {connecting ? <Trans>Adding…</Trans> : <Trans>Add another</Trans>}
-        </Button>
+      <section data-testid="connection-accounts" className="space-y-4">
+        {hasRows ? (
+          <SettingsGroup
+            title={!adding ? <Trans>Accounts</Trans> : undefined}
+            action={!adding ? connectButton : undefined}
+          >
+            {accounts.map((row) => (
+              <div key={row.id} className="group/account flex items-center gap-2 px-4 py-2.5">
+                <div className="min-w-0 flex-1">
+                  {row.manageable === false ? (
+                    <div className="truncate text-body">{row.displayName}</div>
+                  ) : (
+                    <Input
+                      value={labelDrafts[row.id] ?? row.displayName}
+                      aria-label={t`Account label`}
+                      maxLength={CONNECTION_LABEL_MAX_LENGTH}
+                      size="lg"
+                      className="-ms-2 rounded-lg border-transparent bg-transparent px-2 text-body shadow-none hover:bg-accent/60 focus-visible:bg-background dark:bg-transparent"
+                      onChange={(event) =>
+                        setLabelDrafts((current) => ({
+                          ...current,
+                          [row.id]: event.target.value,
+                        }))
+                      }
+                      onBlur={() => void renameAccount(row)}
+                      onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                          if (event.key === "Escape") event.stopPropagation();
+                          return;
+                        }
+                        if (event.key === "Enter") {
+                          event.currentTarget.blur();
+                        }
+                      }}
+                    />
+                  )}
+                  {row.organization ? (
+                    <div className="text-body-sm text-muted-foreground">
+                      <Trans>Organization</Trans>
+                    </div>
+                  ) : null}
+                </div>
+                {row.organization && row.status !== "connected" ? (
+                  row.manageable !== false ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={connecting}
+                      onClick={() => connect(item, { reconnectId: row.id })}
+                    >
+                      <Trans>Reconnect</Trans>
+                    </Button>
+                  ) : (
+                    <span className="text-body-sm text-muted-foreground">
+                      <Trans>Needs sign-in</Trans>
+                    </span>
+                  )
+                ) : null}
+                {row.manageable !== false ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="shrink-0 px-2.5 text-label text-muted-foreground pointer-fine:opacity-0 pointer-fine:group-focus-within/account:opacity-100 pointer-fine:group-hover/account:opacity-100"
+                    disabled={pending === row.id || uninstalling}
+                    onClick={() => revokeAccount(row)}
+                  >
+                    {pending === row.id ? <Trans>Removing…</Trans> : <Trans>Remove</Trans>}
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+            {organizationName ? (
+              <ConnectionOwnerPicker
+                organizationName={organizationName}
+                value={owner}
+                onChange={setOwner}
+              />
+            ) : null}
+          </SettingsGroup>
+        ) : null}
+        {adding || !hasRows ? <FormActions>{connectButton}</FormActions> : null}
       </section>
 
-      {toolsLoading || tools.length > 0 ? (
-        <Disclosure
-          data-testid="connection-tools"
-          className="px-2"
-          summaryClassName="text-body-sm text-muted-foreground"
-          summary={
-            toolsLoading ? (
-              <Trans>Tools</Trans>
-            ) : (
-              <Plural value={toolCount} one="# tool" other="# tools" />
-            )
-          }
-        >
-          <div className="flex flex-wrap gap-1.5 pt-3">
-            {tools.map((tool) => (
-              <Badge
-                key={tool.name}
-                variant="secondary"
-                className="h-6 px-2.5 text-label font-normal"
-                title={tool.description || undefined}
-              >
-                {appToolLabel(tool.name, item.slug)}
-              </Badge>
-            ))}
-          </div>
-        </Disclosure>
+      {toolsFailed ? (
+        <p role="alert" className="text-body-sm text-destructive">
+          <Trans>Could not load permissions</Trans>
+        </p>
+      ) : toolsLoading ? (
+        <div className="text-muted-foreground">
+          <Spinner aria-label={t`Loading tool permissions…`} />
+        </div>
+      ) : tools.length > 0 ? (
+        <ToolPermissions tools={tools} slug={item.slug} />
+      ) : null}
+
+      {item.chatApp && onOpenChatApp ? (
+        <p data-testid="chat-app-hint" className="text-body-sm">
+          <ChatAppLink name={item.name} onOpen={onOpenChatApp} />
+        </p>
       ) : null}
     </div>
   );

@@ -1,98 +1,182 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Ticket, TicketStatus } from "@rakazo/contracts";
-import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
-import { BoardList } from "../components/board-list";
-import { LoadFailure } from "../components/load-failure";
-import { rpc } from "../lib/api";
-import { boardSections } from "../lib/board";
-import { native, useThemedStyles } from "../lib/native";
-import { useSideInsets } from "../lib/side-insets";
-import { errorText } from "../lib/user-error";
+import type { TicketListScope, TicketStatus } from "@rakazo/contracts";
+import { TICKET_LIST_SCOPES, ticketInScope } from "@rakazo/contracts";
+import { useIsFocused } from "expo-router";
+import { useState } from "react";
+import { Alert, StyleSheet, View } from "react-native";
+import { AskBotButton } from "../components/bots/ask-bot-button";
+import {
+  HeaderAddButtonFallback,
+  HeaderFilterMenuFallback,
+} from "../components/native/header-filter-menu";
+import { NativeActionButton } from "../components/native/native-action-button";
+import { EmptyState } from "../components/ui/empty-state";
+import { LoadFailure } from "../components/ui/load-failure";
+import { LoadingIndicator } from "../components/ui/loading-indicator";
+import { useSpaceChanges } from "../lib/api/roster-signals";
+import { errorText } from "../lib/api/user-error";
+import { boardSections } from "../lib/board/board";
+import { BoardList } from "../lib/board/board-list";
+import { NewTicketSheet } from "../lib/board/new-ticket-sheet";
+import { useSideInsets } from "../lib/layout/side-insets";
+import { native, useThemedStyles } from "../lib/native/native";
+import { useScreenHeader } from "../lib/navigation/screen-header";
+import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../lib/query/query";
+import { useScreenQuery } from "../lib/query/screen-query";
+import { useBackToSettings } from "../lib/settings/back-to-settings";
 
-/** The Space's ticket board: every column, with the status changed in place. */
 export default function BoardScreen() {
+  useBackToSettings();
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
-  const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const live = useRef(true);
-  // A load that started before a later load, a move, or a blur must not overwrite newer rows.
-  const generation = useRef(0);
-  const moving = useRef(new Set<string>());
+  const [refreshingEmpty, setRefreshingEmpty] = useState(false);
+  const [scope, setScope] = useState<TicketListScope>("board");
+  const [creating, setCreating] = useState(false);
+  const listRead = rpcQuery("tickets/list", scope === "board" ? {} : { scope });
+  const list = useScreenQuery(listRead);
+  const change = useSave({
+    save: async (
+      change: { id: string } & ({ status: TicketStatus } | { archived: boolean }),
+      send,
+    ) => {
+      const before = queryClient
+        .getQueryData(listRead.queryKey)
+        ?.tickets.find((ticket) => ticket.id === change.id);
+      const updated =
+        "status" in change
+          ? await send("tickets/move", change)
+          : await send("tickets/update", change);
+      queryClient.setQueryData(listRead.queryKey, (current) =>
+        before && current?.tickets.includes(before)
+          ? {
+              ...current,
+              tickets: [
+                ...(ticketInScope(updated, scope) ? [updated] : []),
+                ...current.tickets.filter((row) => row.id !== updated.id),
+              ],
+            }
+          : undefined,
+      );
+    },
+    stale: [listRead.queryKey.slice(0, -1)],
+    onFailed: (cause, input) =>
+      Alert.alert(
+        "status" in input
+          ? t`Could not move the task`
+          : input.archived
+            ? t`Could not archive the task`
+            : t`Could not restore the task`,
+        errorText(cause, t`Try again.`),
+      ),
+  });
+  useSpaceChanges("board", () => refreshRpcQueries("tickets/list"), useIsFocused());
+  const labels: Record<TicketListScope, string> = {
+    board: t`All tasks`,
+    open: t`Open tasks`,
+    archived: t`Archived`,
+  };
+  useScreenHeader({
+    title: scope === "board" ? t`Tasks` : labels[scope],
+    actions: [
+      {
+        kind: "menu",
+        label: t`Filter tasks`,
+        symbol:
+          scope === "board"
+            ? "line.3.horizontal.decrease.circle"
+            : "line.3.horizontal.decrease.circle.fill",
+        items: TICKET_LIST_SCOPES.map((value) => ({
+          id: value,
+          label: labels[value],
+          selected: scope === value,
+        })),
+        onSelect: (id) => {
+          const next = TICKET_LIST_SCOPES.find((value) => value === id);
+          if (next) setScope(next);
+        },
+        Fallback: HeaderFilterMenuFallback,
+      },
+      {
+        kind: "icon",
+        label: t`New task`,
+        symbol: "plus",
+        onPress: () => setCreating(true),
+        Fallback: HeaderAddButtonFallback,
+      },
+    ],
+  });
+  // Older servers ignore the scope, and omit archivedAt on all their tickets.
+  const tickets = list.data?.tickets.filter((ticket) => ticketInScope(ticket, scope));
+  const error = list.error ? errorText(list.error, t`Try again.`) : "";
 
-  const load = useCallback(async () => {
-    const current = ++generation.current;
+  async function refreshEmpty() {
+    setRefreshingEmpty(true);
     try {
-      const { tickets: rows } = await rpc("tickets/list", {});
-      if (current !== generation.current) return;
-      setTickets(rows);
-      setError("");
-    } catch (cause) {
-      if (current !== generation.current) return;
-      setError(errorText(cause, t`Try again.`));
+      await list.refetch({ cancelRefetch: false });
     } finally {
-      if (current === generation.current) setLoading(false);
-    }
-  }, [t]);
-
-  useFocusEffect(
-    useCallback(() => {
-      live.current = true;
-      void load();
-      return () => {
-        live.current = false;
-        generation.current += 1;
-      };
-    }, [load]),
-  );
-
-  async function move(ticket: Ticket, status: TicketStatus) {
-    if (moving.current.has(ticket.id)) return;
-    moving.current.add(ticket.id);
-    generation.current += 1;
-    try {
-      const updated = await rpc("tickets/move", { id: ticket.id, status });
-      // A refresh that started while the move was in flight may have read the old status.
-      generation.current += 1;
-      if (live.current)
-        setTickets((rows) => [updated, ...rows.filter((row) => row.id !== updated.id)]);
-    } catch (cause) {
-      Alert.alert(t`Could not move the ticket`, errorText(cause, t`Try again.`));
-    } finally {
-      moving.current.delete(ticket.id);
+      setRefreshingEmpty(false);
     }
   }
 
-  if (loading || tickets.length === 0) {
-    return (
+  const content =
+    !tickets || tickets.length === 0 ? (
       <View style={[styles.centered, sideInsets]}>
-        {loading ? (
-          <ActivityIndicator color={native.secondaryLabel} />
+        {!tickets && (list.isFetching || !list.error) ? (
+          <LoadingIndicator />
         ) : error ? (
-          <LoadFailure
-            message={error}
-            onRetry={() => {
-              setLoading(true);
-              void load();
-            }}
-          />
+          <LoadFailure message={error} centered onRetry={() => void list.refetch()} />
         ) : (
-          <Text style={styles.message}>{t`No tickets yet.`}</Text>
+          <EmptyState
+            message={scope === "board" ? t`No tasks yet.` : t`No matching tasks`}
+            action={
+              scope === "board"
+                ? { label: t`New task`, prominence: "primary", onPress: () => setCreating(true) }
+                : { label: t`Show all tasks`, onPress: () => setScope("board") }
+            }
+          >
+            {scope === "board" ? (
+              <AskBotButton
+                conversationMode="shared"
+                prompt={t`Create a task on the Tasks board for `}
+              />
+            ) : null}
+            <NativeActionButton
+              label={t`Refresh`}
+              busy={refreshingEmpty}
+              fill={false}
+              prominence="secondary"
+              onPress={() => void refreshEmpty()}
+            />
+          </EmptyState>
         )}
       </View>
+    ) : (
+      <BoardList
+        sections={boardSections(tickets)}
+        error={error}
+        refreshFailures={list.errorUpdateCount}
+        moving={change.pending}
+        onMove={(ticket, status) => change.run({ id: ticket.id, status })}
+        onArchive={(ticket) => change.run({ id: ticket.id, archived: !ticket.archivedAt })}
+        onRefresh={async () => {
+          await list.refetch();
+        }}
+      />
     );
-  }
+
   return (
-    <BoardList
-      sections={boardSections(tickets)}
-      error={error}
-      onMove={(ticket, status) => void move(ticket, status)}
-      onRefresh={load}
-    />
+    <>
+      {content}
+      <NewTicketSheet
+        visible={creating}
+        onClose={() => setCreating(false)}
+        onCreated={() => {
+          if (scope === "archived") setScope("board");
+          void refreshRpcQueries("tickets/list");
+        }}
+      />
+    </>
   );
 }
 
@@ -105,6 +189,7 @@ function createStyles() {
       paddingHorizontal: 32,
       backgroundColor: native.groupedPage,
     },
+    empty: { alignItems: "center", gap: 10 },
     message: { color: native.secondaryLabel, fontSize: 17, textAlign: "center" },
   });
 }

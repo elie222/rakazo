@@ -1,0 +1,479 @@
+import { createHash } from "node:crypto";
+import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
+import type { AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
+import { TOOL_STEP_CALLS_KEPT, toolStepOutcomeText } from "@rakazo/core";
+import {
+  bounded,
+  IMAGE_NOT_KEPT,
+  RESULT_NOT_KEPT,
+  TOOL_CALL_SAVED_TEXT_MAX_CHARS,
+} from "../../runs/turn/tool-step-calls.js";
+import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
+import {
+  earlierImagesNote,
+  imageNotKeptNote,
+  REPLAYED_SCREENSHOT_LEAD,
+  resultNotKeptNote,
+  toolNotAvailableNote,
+} from "../context/history-replay.prompt.js";
+import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
+import { turnCache } from "../context/turn-cache.js";
+import { readTurnTranscript } from "./pi-runtime-transcript.js";
+import { normalizeAgentToolName } from "./tools/pi-runtime-tool-names.js";
+
+export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
+  return (images ?? []).map((image) => ({
+    type: "image" as const,
+    data: Buffer.from(image.data).toString("base64"),
+    mimeType: image.mimeType,
+  }));
+}
+
+/**
+ * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
+ * record which replay format they used. Part of the prompt version.
+ */
+export const HISTORY_FORMAT_VERSION = 7;
+
+/**
+ * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
+ * replays them as plain text from another model: no signatures or reasoning, same on every provider.
+ */
+export const HISTORY_ASSISTANT = {
+  api: "rakazo-history",
+  provider: "rakazo-history",
+  model: "history",
+};
+export const NO_USAGE = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
+type HistoryMessage = Message & {
+  rakazoHistory: true;
+  rakazoMessageId?: string;
+  rakazoCreatedAt?: string;
+};
+
+type HistoryEntry = AgentRunRequest["history"][number];
+type HistoryStep = Extract<
+  NonNullable<HistoryEntry["segments"]>[number],
+  { steps: unknown }
+>["steps"][number];
+type HistoryCommon = Pick<
+  HistoryMessage,
+  "timestamp" | "rakazoHistory" | "rakazoMessageId" | "rakazoCreatedAt"
+>;
+
+/** The bot's words before a step, capped as the text form caps step notes. */
+const REPLAYED_NOTE_MAX_CHARS = 300;
+
+/** A provider-safe tool name, from the name the step stored. */
+/** The name the tool is offered under, so a replayed call matches the tool the model has. */
+function replayedToolName(tool: string): string {
+  return normalizeAgentToolName(tool.trim());
+}
+
+/** The steps a replay shows: every step that starts within the calls a reply keeps. */
+function replayedSteps(segments: NonNullable<HistoryEntry["segments"]>): HistoryStep[] {
+  const steps: HistoryStep[] = [];
+  let calls = 0;
+  for (const segment of segments) {
+    if (!("steps" in segment)) continue;
+    for (const step of segment.steps) {
+      if (calls >= TOOL_STEP_CALLS_KEPT) return steps;
+      steps.push(step);
+      calls += Math.max(1, Math.floor(Number(step.count)) || 1);
+    }
+  }
+  return steps;
+}
+
+/**
+ * Whether a reply replays as tool calls: every step it shows kept its tool name and its calls.
+ * Older steps kept neither, and a reply with any of them stays in the text form, so a thread
+ * never changes how an earlier reply reads.
+ */
+function replaysAsToolCalls(segments: NonNullable<HistoryEntry["segments"]>): boolean {
+  const steps = replayedSteps(segments);
+  return (
+    steps.length > 0 &&
+    steps.every(
+      (step) =>
+        typeof step.tool === "string" &&
+        step.tool.length > 0 &&
+        Array.isArray(step.calls) &&
+        step.calls.length === step.count,
+    )
+  );
+}
+
+function replayedArguments(json: string | undefined): ToolCall["arguments"] {
+  try {
+    // Old calls can contain unpaired UTF-16 surrogates that a model API rejects in JSON.
+    const value: unknown = JSON.parse(json ?? "{}", (key, item: unknown) => {
+      // Leave differently named valid fields intact if repairing a key would collide with them.
+      if (/\p{Surrogate}/u.test(key)) return undefined;
+      return typeof item === "string" ? item.replace(/\p{Surrogate}/gu, "\uFFFD") : item;
+    });
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as ToolCall["arguments"])
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The result a replayed call shows: what was kept of it, or how it ended when nothing was. */
+/** How long a quote of the bot's own words after an image may be. */
+const WORDS_AFTER_IMAGE_MAX_CHARS = 300;
+
+function replayedResult(
+  step: HistoryStep,
+  call: NonNullable<HistoryStep["calls"]>[number],
+  wordsAfter: string,
+): { text: string; isError: boolean } {
+  const outcome = toolStepOutcomeText(step);
+  // A call in a step with mixed outcomes says itself whether it failed.
+  const isError = call.failed === true || outcome === "failed" || outcome === "stopped";
+  const ended = outcome ? `${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}.` : "Done.";
+  if (typeof call.result !== "string" || !call.result) return { text: ended, isError };
+  if (call.result === RESULT_NOT_KEPT) return { text: resultNotKeptNote(ended), isError };
+  // A saved result replays as saved; this only holds one saved any other way to the same size.
+  if (!call.result.includes(IMAGE_NOT_KEPT))
+    return { text: bounded(call.result, TOOL_CALL_SAVED_TEXT_MAX_CHARS), isError };
+  // The image itself is gone; what the bot wrote right after seeing it is what it showed.
+  const quote =
+    wordsAfter.length > WORDS_AFTER_IMAGE_MAX_CHARS
+      ? `${wordsAfter.slice(0, WORDS_AFTER_IMAGE_MAX_CHARS)}…`
+      : wordsAfter;
+  return { text: call.result.replace(IMAGE_NOT_KEPT, imageNotKeptNote(ended, quote)), isError };
+}
+
+/** The bot's next words after a step: the following step's note, or the text after the steps. */
+function wordsAfterSteps(
+  segments: NonNullable<HistoryEntry["segments"]>,
+): Map<HistoryStep, string> {
+  const after = new Map<HistoryStep, string>();
+  let pending: HistoryStep[] = [];
+  const settle = (words: string) => {
+    for (const step of pending) after.set(step, words);
+    pending = [];
+  };
+  for (const segment of segments) {
+    if ("text" in segment) {
+      if (segment.text.trim()) settle(segment.text.trim());
+      continue;
+    }
+    for (const step of segment.steps) {
+      const note = typeof step.note === "string" ? step.note.trim() : "";
+      if (note) settle(note);
+      pending.push(step);
+    }
+  }
+  return after;
+}
+
+/**
+ * An earlier reply that used tools, replayed as the turn it was: the bot's text and its calls,
+ * with the arguments they were made with, as assistant messages, each call followed by the start
+ * of what it returned. Ids and content are a pure function of the stored message, so replay
+ * stays stable for prompt caching.
+ */
+function replayedToolReply(
+  m: HistoryEntry,
+  segments: NonNullable<HistoryEntry["segments"]>,
+  common: HistoryCommon,
+  offered: ReadonlySet<string>,
+  deferred: ReadonlySet<string>,
+): HistoryMessage[] {
+  const idPrefix = `h${createHash("sha256")
+    .update(m.id ?? `${m.createdAt ?? ""}:${m.content}`)
+    .digest("hex")
+    .slice(0, 16)}`;
+  const shown = new Set(replayedSteps(segments));
+  const wordsAfter = wordsAfterSteps(segments);
+  // The run hydrates at most the most recent kept screenshot; it goes back on the call that took it.
+  const screenshot = toPiImages(m.images)[0];
+  const lastImageCall = [...segments]
+    .flatMap((segment) => ("steps" in segment ? segment.steps : []))
+    .flatMap((step) => step.calls ?? [])
+    .findLast((call) => call.image);
+  const messages: HistoryMessage[] = [];
+  const assistant = (
+    content: AssistantMessage["content"],
+    stopReason: AssistantMessage["stopReason"],
+  ) =>
+    messages.push({
+      role: "assistant",
+      content,
+      ...HISTORY_ASSISTANT,
+      usage: NO_USAGE,
+      stopReason,
+      ...common,
+    });
+  let text = "";
+  let calls = 0;
+  for (const segment of segments) {
+    if ("text" in segment) {
+      if (segment.text.trim()) text = text ? `${text}\n\n${segment.text}` : segment.text;
+      continue;
+    }
+    for (const step of segment.steps) {
+      if (!shown.has(step)) continue;
+      const note = typeof step.note === "string" ? step.note.trim() : "";
+      const said = [
+        text,
+        note.length > REPLAYED_NOTE_MAX_CHARS ? `${note.slice(0, REPLAYED_NOTE_MAX_CHARS)}…` : note,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      text = "";
+      const name = replayedToolName(step.tool!);
+      // A tool reached through use_tool replays as the use_tool call the model makes for it.
+      const viaUseTool = deferred.has(name);
+      const kept = (step.calls ?? []).slice(0, TOOL_STEP_CALLS_KEPT - calls);
+      const toolCalls: ToolCall[] = kept.map((call) => {
+        const args = replayedArguments(call.arguments);
+        return {
+          type: "toolCall",
+          id: `${idPrefix}_${calls++}`,
+          name: viaUseTool ? USE_TOOL : name,
+          arguments: viaUseTool ? { name, arguments: args } : args,
+        };
+      });
+      assistant(
+        [...(said ? [{ type: "text" as const, text: said }] : []), ...toolCalls],
+        "toolUse",
+      );
+      for (const [index, call] of toolCalls.entries()) {
+        const stored = kept[index]!;
+        const result = replayedResult(step, stored, wordsAfter.get(step) ?? "");
+        const seen = screenshot && stored === lastImageCall;
+        messages.push({
+          role: "toolResult",
+          toolCallId: call.id,
+          toolName: call.name,
+          content: [
+            {
+              type: "text",
+              text: `${
+                seen
+                  ? (stored.result ?? "").replace(IMAGE_NOT_KEPT, REPLAYED_SCREENSHOT_LEAD)
+                  : result.text
+              }${offered.has(name) || viaUseTool ? "" : toolNotAvailableNote(name)}`,
+            },
+            ...(seen ? [screenshot] : []),
+          ],
+          isError: result.isError,
+          ...common,
+        });
+      }
+    }
+  }
+  if (text) assistant([{ type: "text", text }], "stop");
+  return messages;
+}
+
+/**
+ * Earlier turns stored as they were sent, by the index of the reply that ended each, with the
+ * indexes of the messages it stands for. A turn replays this way only when those messages sit
+ * right before its reply, so nothing sent since is lost or repeated, and every tool it called is
+ * still offered under the same name.
+ */
+function storedTurns(
+  prior: AgentRunRequest["history"],
+  offered: ReadonlySet<string>,
+  deferred: ReadonlySet<string>,
+) {
+  const turns = new Map<number, NonNullable<ReturnType<typeof readTurnTranscript>>>();
+  const covered = new Set<number>();
+  for (const [index, entry] of prior.entries()) {
+    if (entry.role !== "assistant" || entry.speaker || !entry.transcript) continue;
+    const turn = readTurnTranscript(entry.transcript);
+    if (!turn) continue;
+    // A tool the run no longer offers as it was called replays with a note, from the reply.
+    const calls = turn.messages.flatMap((message) =>
+      message.role === "assistant"
+        ? message.content.flatMap((part) => (part.type === "toolCall" ? [part] : []))
+        : [],
+    );
+    if (
+      calls.some((call) =>
+        call.name === USE_TOOL
+          ? !offered.has(USE_TOOL) || !deferred.has(String(call.arguments?.name))
+          : !offered.has(call.name),
+      )
+    )
+      continue;
+    const first = index - turn.represents.length;
+    if (first < 0) continue;
+    const before = prior.slice(first, index);
+    const ids = new Set(turn.represents);
+    if (
+      ids.size !== before.length ||
+      !before.every(
+        (message, offset) => message.id && ids.has(message.id) && !covered.has(first + offset),
+      )
+    )
+      continue;
+    for (let at = first; at <= index; at += 1) covered.add(at);
+    turns.set(index, turn);
+  }
+  return { turns, covered };
+}
+
+/** What the model reads for a message by someone other than this bot or the human of a direct chat. */
+export function speakerText(speaker: string, text: string): string {
+  return `[${speaker}]: ${neutralizeSpeakerLabels(text)}`;
+}
+
+/**
+ * Replays stored messages with their real roles. This bot's own replies are assistant turns,
+ * with any tool steps as tool calls and results when `toolCalls` is set;
+ * a message with a `speaker` (another bot, or the human in a group) is a user turn that starts
+ * with "[speaker]: ". A system line (a stop or expiry note) is a user turn that starts with
+ * "System note: ". These labels exist only here: they are never stored or shown in the app.
+ * Content is a pure function of the message, so replayed history is stable for prompt caching.
+ */
+export function toHistory(
+  history: AgentRunRequest["history"],
+  prompt: string,
+  sourceMessageId?: string | null,
+  /**
+   * The tools this run offers, by the name the model calls them. Earlier tool steps replay as
+   * tool calls only when there are some: some providers reject calls in a request without tools.
+   */
+  offered: ReadonlySet<string> = new Set(),
+  /** The tools this run reaches through use_tool instead of listing them. */
+  deferred: ReadonlySet<string> = new Set(),
+): HistoryMessage[] {
+  let duplicatePromptIndex = -1;
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const message = history[index];
+    if (
+      message?.role === "user" &&
+      (sourceMessageId ? message.id === sourceMessageId : message.content === prompt)
+    ) {
+      duplicatePromptIndex = index;
+      break;
+    }
+  }
+  const prior =
+    duplicatePromptIndex < 0
+      ? history
+      : history.filter((_, index) => index !== duplicatePromptIndex);
+  const stored = storedTurns(prior, offered, deferred);
+  return prior.flatMap((m, index): HistoryMessage[] => {
+    const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
+    const common = {
+      timestamp: Number.isNaN(created) ? 0 : created,
+      rakazoHistory: true as const,
+      rakazoMessageId: m.id,
+      rakazoCreatedAt: m.createdAt,
+    };
+    const turn = stored.turns.get(index);
+    // The whole turn goes in under its reply, as sent: its prompt with that turn's notes, each
+    // step's calls and results, and the reply.
+    if (turn) {
+      // The prompt keeps its message's id, so history lookups still list what the person said;
+      // the rest of the turn belongs to the reply. Recorded usage measured that turn's whole
+      // request, not this one, and Pi sizes the output budget from the last usage it finds.
+      const { prompt } = turn;
+      return turn.messages.map(
+        (message, at) =>
+          ({
+            ...message,
+            ...(message.role === "assistant" ? { usage: NO_USAGE } : {}),
+            ...common,
+            ...(turn.cache && at === turn.messages.length - 1 ? { [turnCache]: turn.cache } : {}),
+            ...(prompt && at === prompt.at ? { rakazoMessageId: prompt.id } : {}),
+          }) as HistoryMessage,
+      );
+    }
+    if (stored.covered.has(index)) return [];
+    if (m.role === "assistant" && !m.speaker) {
+      if (offered.size > 0 && m.segments && replaysAsToolCalls(m.segments))
+        return replayedToolReply(m, m.segments, common, offered, deferred);
+      // A reply whose blocks render to nothing has no text to replay.
+      if (!m.content.trim()) return [];
+      return [
+        {
+          role: "assistant" as const,
+          content: [{ type: "text" as const, text: m.content }],
+          ...HISTORY_ASSISTANT,
+          usage: NO_USAGE,
+          stopReason: "stop" as const,
+          ...common,
+        },
+      ];
+    }
+    if (m.role === "system" && !m.content.trim()) return [];
+    const text =
+      m.role === "system"
+        ? `System note: ${neutralizeSpeakerLabels(m.content)}`
+        : m.speaker
+          ? speakerText(m.speaker, m.content)
+          : m.content;
+    // Pictures ride on the human's turn only, never on a bot's.
+    const images = m.role === "assistant" ? [] : toPiImages(m.images);
+    return [
+      {
+        role: "user" as const,
+        content: images.length
+          ? [
+              ...(text.trim() ? [{ type: "text" as const, text }] : []),
+              {
+                type: "text" as const,
+                text: earlierImagesNote(
+                  images.length,
+                  Number.isNaN(created) ? undefined : new Date(created),
+                ),
+              },
+              ...images,
+            ]
+          : text,
+        ...common,
+      },
+    ];
+  });
+}
+
+/** Part of this bot's own replayed reply: its text, its tool calls or their results. */
+export function isHistoryReply(message: Message | undefined): boolean {
+  return (
+    (message?.role === "assistant" || message?.role === "toolResult") &&
+    Boolean((message as Message & { rakazoHistory?: true }).rakazoHistory)
+  );
+}
+
+export function withoutSteeringMessages(
+  history: AgentRunRequest["history"],
+  steering: AgentSteeringMessage[],
+): AgentRunRequest["history"] {
+  if (steering.length === 0) return history;
+  const result = [...history];
+  let beforeIndex = result.length - 1;
+  for (let steeringIndex = steering.length - 1; steeringIndex >= 0; steeringIndex -= 1) {
+    const steeringMessage = steering[steeringIndex];
+    for (let index = beforeIndex; index >= 0; index -= 1) {
+      const message = result[index];
+      if (
+        message?.role !== "user" ||
+        (message.id
+          ? message.id !== steeringMessage?.messageId
+          : message.content !== (steeringMessage?.historyText ?? steeringMessage?.text))
+      ) {
+        continue;
+      }
+      result.splice(index, 1);
+      beforeIndex = index - 1;
+      break;
+    }
+  }
+  return result;
+}

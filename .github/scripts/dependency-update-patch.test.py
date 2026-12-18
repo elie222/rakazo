@@ -16,19 +16,34 @@ def git(root, *args):
 class PatchHandoffTests(unittest.TestCase):
     def test_patch_scope_and_unchanged_checkout_on_rejection(self):
         cases = [
-            ("package.json", "modify", True),
-            ("src/new file.ts", "add", True),
-            (".github/workflows/check.yml", "modify", False),
-            ("AGENTS.md", "delete", False),
-            ("nested/CLAUDE.md", "add", False),
-            ("nested/SKILL.md", "add", False),
-            (".env.production", "add", False),
-            ("nested/.env.local", "add", False),
-            (".agents", "symlink", False),
-            (".codex/config.toml", "add", False),
-            (".github/workflows/check.yml", "rename", False),
+            ("package.json", "modify", True, '{"dependencies": {"left-pad": "1.3.0"}}\n'),
+            ("src/new file.ts", "add", True, None),
+            (".github/workflows/check.yml", "modify", False, None),
+            ("AGENTS.md", "delete", False, None),
+            ("nested/CLAUDE.md", "add", False, None),
+            ("nested/SKILL.md", "add", False, None),
+            (".env.production", "add", False, None),
+            ("nested/.env.local", "add", False, None),
+            (".agents", "symlink", False, None),
+            (".codex/config.toml", "add", False, None),
+            (".github/workflows/check.yml", "rename", False, None),
+            # These run code at `pnpm install`, so a dependency bump must not reach them either.
+            (".pnpmfile.cjs", "modify", False, None),
+            ("pnpm-workspace.yaml", "modify", False, None),
+            ("patches/some-lib.patch", "add", False, None),
+            (".npmrc", "add", False, None),
+            # A version bump may change package.json, but a script that runs at install may not.
+            ("package.json", "modify", False, '{"scripts": {"postinstall": "node setup.js"}}\n'),
+            # A JSON escape must not hide the key from the guard.
+            ("package.json", "modify", False, '{"scripts": {"post\\u0069nstall": "node setup.js"}}\n'),
+            ("package.json", "modify", False, '{"pnpm": {"onlyBuiltDependencies": ["sharp"]}}\n'),
+            ("package.json", "modify", False, '{"packageManager": "pnpm@99.0.0"}\n'),
+            # A manifest has to stay an object with the fields the workspace needs.
+            ("package.json", "modify", False, "[]\n"),
+            # A field that only looks like one stays allowed.
+            ("package.json", "modify", True, '{"expo": {"install": {"exclude": ["sharp"]}}}\n'),
         ]
-        for path, operation, allowed in cases:
+        for path, operation, allowed, content in cases:
             with self.subTest(path=path, operation=operation), tempfile.TemporaryDirectory() as directory:
                 root = pathlib.Path(directory) / "repo"
                 root.mkdir()
@@ -52,7 +67,7 @@ class PatchHandoffTests(unittest.TestCase):
                 elif operation == "symlink":
                     file.symlink_to("package.json")
                 else:
-                    file.write_text("after\n")
+                    file.write_text(content or "after\n")
                 git(root, "add", "-N", ".")
                 patch = git(root, "diff", "--binary", "HEAD")
                 git(root, "reset", "--hard", "-q", "HEAD")
@@ -70,7 +85,7 @@ class PatchHandoffTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode == 0, allowed, result.stderr.decode())
                 if allowed:
-                    self.assertEqual(file.read_text(), "after\n")
+                    self.assertEqual(file.read_text(), content or "after\n")
                     self.assertEqual(git(root, "diff", "--cached", "--binary"), patch)
                 else:
                     self.assertFalse(git(root, "status", "--porcelain"))

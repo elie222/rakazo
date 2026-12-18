@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runPnpm, spawnPnpm } from "./pnpm.mjs";
+
+function removeFixture(dir) {
+  // Windows can briefly keep the executable or its working directory locked after exit.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+}
 
 test("Windows pnpm script entry preserves arguments and process behavior", {
   skip: process.platform !== "win32",
@@ -84,7 +89,9 @@ test("Windows pnpm script entry preserves arguments and process behavior", {
       shim,
       `@echo off\r\nset "npm_execpath=${entry}"\r\n"${process.execPath}" "${driver}"\r\n`,
     );
-    const launched = execFileSync(env.ComSpec, ["/d", "/s", "/c", `""${shim}""`], {
+    // A plain copy of process.env keeps the key's real case, so read both spellings: cmd.exe
+    // exports `ComSpec`, while Git Bash and MSYS export `COMSPEC`.
+    const launched = execFileSync(env.COMSPEC ?? env.ComSpec, ["/d", "/s", "/c", `""${shim}""`], {
       cwd: dir,
       env: { ...env, TEST_ARGS: JSON.stringify(args) },
       encoding: "utf8",
@@ -93,6 +100,32 @@ test("Windows pnpm script entry preserves arguments and process behavior", {
     assert.deepEqual(JSON.parse(launched), expected);
     assert.equal(existsSync(marker), false);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeFixture(dir);
+  }
+});
+
+test("Windows standalone pnpm executable runs directly with its arguments", {
+  skip: process.platform !== "win32",
+}, () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "pnpm exe "));
+  try {
+    // Any executable named pnpm.exe stands in for the standalone binary.
+    const entry = path.join(dir, "pnpm.exe");
+    copyFileSync(process.execPath, entry);
+    const args = [
+      "-e",
+      "process.stdout.write(JSON.stringify(process.argv.slice(1)))",
+      "space value",
+      "%literal%",
+    ];
+    const output = runPnpm(args, {
+      cwd: dir,
+      env: { ...process.env, PATH: dir, Path: dir, npm_execpath: entry },
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+    assert.deepEqual(JSON.parse(output), ["space value", "%literal%"]);
+  } finally {
+    removeFixture(dir);
   }
 });

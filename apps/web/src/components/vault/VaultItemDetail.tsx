@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { BotSecretMetadata, SettingsScope, VaultRevealed } from "@rakazo/contracts";
 import {
   BotSecretName,
@@ -8,15 +9,17 @@ import {
   otherSitesText,
   vaultKind,
 } from "@rakazo/contracts";
+import { siteHost } from "@rakazo/core";
 import { vaultBotsLine } from "@rakazo/i18n/vault";
-import { Button } from "@rakazo/ui-web";
-import { Check, Copy, Eye, EyeOff } from "lucide-react";
+import { Button, FormActions } from "@rakazo/ui-web";
+import { Check, Copy, Eye, EyeOff, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
-import { SettingsPageHeader } from "../SettingsPageHeader";
+import { Notice } from "../Notice";
+import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 import type { VaultAuth } from "./kinds";
-import { siteHost, useVaultKindLabels, VaultTile } from "./kinds";
+import { useVaultKindLabels, VaultTile } from "./kinds";
 import { useVaultBots } from "./VaultItemAccess";
 import { VaultItemActivity, VaultItemUses } from "./VaultItemActivity";
 
@@ -25,15 +28,16 @@ export const REVEAL_MS = 30_000;
 
 const MASK = "••••••••";
 
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ text, describedBy }: { text: string; describedBy: string }) {
   const { t } = useLingui();
   const [copied, copy] = useCopyText();
   return (
     <Button
       type="button"
       variant="ghost"
-      size="icon-xs"
+      size="icon"
       aria-label={copied ? t`Copied` : t`Copy`}
+      aria-describedby={describedBy}
       className="shrink-0 text-muted-foreground"
       onClick={() => copy(text)}
     >
@@ -56,15 +60,18 @@ function DetailRow({
   action?: ReactNode;
   testId?: string;
 }) {
+  const labelId = useId();
   return (
     <div
       data-testid={testId}
-      className="flex min-h-11 items-center gap-3 border-t border-border py-2 first:border-t-0"
+      className="flex min-h-11 items-center gap-3 border-t border-border px-3.5 py-2 first:border-t-0"
     >
-      <span className="w-28 shrink-0 text-body-sm text-muted-foreground">{label}</span>
+      <span id={labelId} className="w-28 shrink-0 text-body-sm text-muted-foreground">
+        {label}
+      </span>
       <span className="min-w-0 flex-1 whitespace-pre-line break-words text-body">{children}</span>
       {action}
-      {copy ? <CopyButton text={copy} /> : null}
+      {copy ? <CopyButton text={copy} describedBy={labelId} /> : null}
     </div>
   );
 }
@@ -82,24 +89,22 @@ function addressLines(contact: NonNullable<NonNullable<BotSecretMetadata["previe
  */
 export function VaultItemDetail({
   scope,
-  ownVault,
   item,
   contactTitles,
   busy,
-  error,
+  notice,
   onClose,
   onReveal,
   onEdit,
   onRemove,
 }: {
   scope: SettingsScope;
-  /** An account item seen from a Space that keeps its own vault, whose bots never use it. */
-  ownVault: boolean;
   item: BotSecretMetadata;
   /** Saved contacts' titles by name, for a card's billing address. */
   contactTitles: ReadonlyMap<string, string>;
   busy: boolean;
-  error: string | null;
+  /** What a save left out, shown until the item closes. */
+  notice: string | null;
   /** Back to the list. */
   onClose: () => void;
   /** Resolves with the value, or null when the person didn't confirm. */
@@ -110,7 +115,7 @@ export function VaultItemDetail({
 }) {
   const { t } = useLingui();
   const { one } = useVaultKindLabels();
-  const bots = useVaultBots(item.allBots === false && !ownVault, item.botIds);
+  const bots = useVaultBots(item.allBots === false, item.botIds, scope === "account");
   // An item saved under a name the current rules refuse can only be removed.
   const auth: VaultAuth | null =
     item.auth && BotSecretName.safeParse(item.name).success ? item.auth : null;
@@ -119,20 +124,18 @@ export function VaultItemDetail({
   const [revealing, setRevealing] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [usesOpen, setUsesOpen] = useState(false);
-  const hideTimer = useRef<number | undefined>(undefined);
   const attempt = useRef(0);
+  useTimeout(hide, revealed ? REVEAL_MS : null, revealed);
 
   useEffect(
     () => () => {
       attempt.current += 1;
-      window.clearTimeout(hideTimer.current);
     },
     [],
   );
 
   function hide() {
     attempt.current += 1;
-    window.clearTimeout(hideTimer.current);
     setRevealed(null);
     setRevealing(false);
   }
@@ -143,11 +146,8 @@ export function VaultItemDetail({
     try {
       const shown = await onReveal();
       if (current !== attempt.current) return null;
-      if (shown) {
-        setRevealed(shown);
-        window.clearTimeout(hideTimer.current);
-        hideTimer.current = window.setTimeout(hide, REVEAL_MS);
-      }
+      // A copy, so revealing again restarts the hide timer.
+      if (shown) setRevealed({ ...shown });
       return shown;
     } finally {
       if (current === attempt.current) setRevealing(false);
@@ -167,7 +167,7 @@ export function VaultItemDetail({
     <Button
       type="button"
       variant="ghost"
-      size="icon-xs"
+      size="icon"
       aria-label={revealed ? t`Hide` : t`Show`}
       data-testid="vault-item-show"
       className="shrink-0 text-muted-foreground"
@@ -352,7 +352,7 @@ export function VaultItemDetail({
         policy: item.policy,
         allBots: item.allBots,
         botIds: item.botIds,
-        unusedHere: ownVault,
+        unusedHere: false,
         chosen: bots === null ? "failed" : bots ? chosen : "loading",
       })
     : "";
@@ -387,19 +387,24 @@ export function VaultItemDetail({
         }
         onBack={() => !busy && onClose()}
       />
-      {rows.length ? <div>{rows}</div> : null}
+      {/* The same card as the Vault list, so an item looks the same open as in the list. */}
+      {rows.length ? <div className="overflow-hidden rounded-xl bg-muted/50">{rows}</div> : null}
       <VaultItemActivity scope={scope} name={item.name} onOpen={() => setUsesOpen(true)} />
-      {error ? (
-        <p role="alert" className="text-body-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
+      {notice ? <Notice tone="warning">{notice}</Notice> : null}
       {confirmingRemove ? (
         <div className="flex flex-col gap-2">
           <p className="text-body-sm text-foreground">
             <Trans>Remove {secretName}? Bots will no longer be able to use it.</Trans>
           </p>
-          <div className="flex gap-2">
+          <FormActions>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setConfirmingRemove(false)}
+            >
+              <Trans>Cancel</Trans>
+            </Button>
             <Button
               type="button"
               variant="destructive"
@@ -409,18 +414,26 @@ export function VaultItemDetail({
             >
               <Trans>Remove</Trans>
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => setConfirmingRemove(false)}
-            >
-              <Trans>Cancel</Trans>
-            </Button>
-          </div>
+          </FormActions>
         </div>
       ) : (
-        <div className="flex gap-2">
+        <FormActions
+          destructive={
+            <Button
+              type="button"
+              variant="destructive-secondary"
+              data-testid="vault-item-remove"
+              disabled={busy}
+              onClick={() => {
+                hide();
+                setConfirmingRemove(true);
+              }}
+            >
+              <Trash2 data-icon="inline-start" />
+              <Trans>Remove</Trans>
+            </Button>
+          }
+        >
           {auth ? (
             <Button
               type="button"
@@ -432,21 +445,7 @@ export function VaultItemDetail({
               <Trans>Edit</Trans>
             </Button>
           ) : null}
-          <span className="flex-1" />
-          <Button
-            type="button"
-            variant="ghost"
-            className="text-destructive hover:text-destructive"
-            data-testid="vault-item-remove"
-            disabled={busy}
-            onClick={() => {
-              hide();
-              setConfirmingRemove(true);
-            }}
-          >
-            <Trans>Remove</Trans>
-          </Button>
-        </div>
+        </FormActions>
       )}
     </div>
   );

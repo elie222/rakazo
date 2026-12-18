@@ -1,10 +1,11 @@
-FROM node:24.22.2-bookworm@sha256:8fa96264f302f58bbb13aa7339c541547b56975766ce956c875da149452a3e40
+FROM node:24.24.0-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624
 COPY --chmod=755 infra/sandboxes/computer/apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh \
-  && apt-get update \
-  && apt-get install -y --no-install-recommends gosu tini \
+  && apt-get update && apt-get upgrade -y --no-install-recommends \
+  && apt-get install -y --no-install-recommends gosu tini fontconfig fonts-dejavu-core \
   && rm -rf /var/lib/apt/lists/*
 RUN corepack enable
+RUN npm install --global --ignore-scripts npm@11.21.2 && npm cache clean --force
 WORKDIR /app
 COPY --chmod=755 . .
 RUN pnpm install --frozen-lockfile

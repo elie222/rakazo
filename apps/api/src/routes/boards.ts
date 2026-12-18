@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { commentTicket, createTicket, updateTicket } from "@rakazo/adapters";
-import { parseTicketRef } from "@rakazo/contracts";
+import { parseTicketRef, TICKET_COMPLETED_STATUSES } from "@rakazo/contracts";
 import { escapeSearchWildcards } from "@rakazo/core";
 import type { Board as BoardRow, Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -14,7 +14,6 @@ import {
   toTicketDto,
 } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
-import { HEARTBEAT, withHeartbeats } from "./shared.js";
 
 async function resolveSpaceBoard(
   prisma: PrismaClient,
@@ -90,17 +89,6 @@ export function boardsRoutes(ctx: RouterContext) {
         }
         return toBoardDto(row);
       }),
-      subscribe: boardEnabled.boards.subscribe.handler(async function* ({ context }) {
-        const spaceId = context.actor.spaceId;
-        // Board signals are transient, so a heartbeat stands in for liveness and
-        // gives the client a periodic catch-up reload if a push was missed.
-        const events = withHeartbeats(context, (signal) =>
-          deps.boardEvents.follow(spaceId, signal),
-        );
-        for await (const next of events) {
-          yield next === HEARTBEAT ? { spaceId, createdAt: new Date().toISOString() } : next;
-        }
-      }),
     },
     tickets: {
       list: boardEnabled.tickets.list.handler(async ({ context, input }) => {
@@ -113,6 +101,10 @@ export function boardsRoutes(ctx: RouterContext) {
         const where: Prisma.TicketWhereInput = {
           spaceId: context.actor.spaceId,
           boardId: board.id,
+          archivedAt: input.scope === "archived" ? { not: null } : null,
+          ...(input.scope === "open"
+            ? { NOT: { status: { in: [...TICKET_COMPLETED_STATUSES] } } }
+            : {}),
           ...(input.status ? { status: input.status } : {}),
           ...(input.assigneeBotId ? { assigneeBotId: input.assigneeBotId } : {}),
           ...(q

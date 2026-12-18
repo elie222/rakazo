@@ -6,16 +6,18 @@ import { typeScale } from "@rakazo/ui-tokens";
 import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
-import { BotAvatar } from "../components/bot-avatar";
-import { NativeActionButton } from "../components/native-action-button";
-import { NativeSymbol } from "../components/native-symbol";
-import { native, useMobileTokens, useThemedStyles } from "../lib/native";
-import { useReferral } from "../lib/referral";
+import { BotAvatar } from "../components/bots/bot-avatar";
+import { NativeActionButton } from "../components/native/native-action-button";
+import { NativeSymbol } from "../components/native/native-symbol";
+import { useReferral } from "../lib/billing/referral";
+import { useSideInsets } from "../lib/layout/side-insets";
+import { native, useMobileTokens, useThemedStyles } from "../lib/native/native";
 
 const AVATAR_SIZES = [44, 52, 64, 52, 44];
 
 /** The invite sheet the chat's gift opens: what the friend and the owner each get, and the link. */
 export default function InviteScreen() {
+  const sideInsets = useSideInsets();
   const { t } = useLingui();
   const router = useRouter();
   const tokens = useMobileTokens();
@@ -35,7 +37,7 @@ export default function InviteScreen() {
         : t`${ph({ count: referral.rewards })} free months earned`;
   return (
     <ScrollView
-      style={styles.screen}
+      style={[styles.screen, sideInsets]}
       contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="automatic"
     >

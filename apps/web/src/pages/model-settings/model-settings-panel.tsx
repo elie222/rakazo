@@ -5,40 +5,68 @@ import type { ModelSettingsFields as Fields } from "@rakazo/core";
 import {
   credentialModelSettings,
   modelCapabilitiesConfigurable,
+  modelDefaultThinkingLevel,
   modelHasOwnSettings,
   modelSettingsDefaults,
   modelSettingsFields,
   modelSettingsRequest,
+  modelSettingsThinkingLevels,
 } from "@rakazo/core";
-import { Button, ModelSettingsFields } from "@rakazo/ui-web";
+import { writeSaved } from "@rakazo/core/query";
+import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
+import { Button, FormActions, ModelSettingsFields, toast } from "@rakazo/ui-web";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type { ModelCatalogEntry } from "../../lib/model-auth";
-import { useSpaceRpc } from "../../lib/space-rpc";
-import { errorText } from "../../lib/user-error";
+import { Notice } from "../../components/Notice";
+import type { ModelCatalogEntry } from "../../lib/models/model-auth";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 
 /** One model's own settings on the connection that runs it. */
 export function ModelSettingsPanel({
   credential,
   modelId,
   entry,
-  onSaved,
 }: {
   credential: ModelCredential;
   modelId: string;
   entry: ModelCatalogEntry | undefined;
-  onSaved: () => Promise<unknown>;
 }) {
   const { t } = useLingui();
-  const rpc = useSpaceRpc();
   const provider = credential.provider;
-  const saved = modelSettingsFields(credentialModelSettings(credential, modelId), entry);
+  const thinkingLevels = modelSettingsThinkingLevels(credential, entry, modelId);
+  const own = credentialModelSettings(credential, modelId);
+  const saved = modelSettingsFields(own, entry, {
+    level: modelDefaultThinkingLevel(credential, modelId),
+    levels: thinkingLevels,
+  });
   // Unedited fields follow what is saved, including after a save or reset.
   const [edited, setEdited] = useState<Fields | null>(null);
   const fields = edited ?? saved;
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const defaults = modelSettingsDefaults(provider, entry);
+  const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
+  const persist = useSave({
+    failed: t`Could not save model settings`,
+    save: async (settings: ModelSettings, rpc) => {
+      await rpc.models.saveModelSettings({ credentialId: credential.id, modelId, settings });
+      // Shown as saved even if reading the connections again fails.
+      await writeSaved(queryClient, queries.models.credentials.queryKey(), (current = []) =>
+        current.map((entry) =>
+          entry.id === credential.id
+            ? { ...entry, modelSettings: { ...entry.modelSettings, [modelId]: settings } }
+            : entry,
+        ),
+      );
+    },
+    stale: [queries.models.credentials.key(), queries.models.list.key()],
+    onSaved: () => {
+      setEdited(null);
+      toast.success(t`Saved`);
+    },
+  });
+  const pending = persist.pending;
+  const runs = credential.modelDefaults?.[modelId];
+  const defaults = modelSettingsDefaults(provider, entry, runs);
   const capabilities = modelCapabilitiesConfigurable(provider, entry);
   const dirty = (Object.keys(fields) as (keyof Fields)[]).some((key) => fields[key] !== saved[key]);
 
@@ -47,34 +75,25 @@ export function ModelSettingsPanel({
   const update = (patch: Partial<Fields>) => {
     setEdited({ ...fields, ...patch });
     setError(null);
-    setNotice(null);
+    persist.reset();
   };
 
-  async function persist(settings: ModelSettings) {
+  function run(settings: ModelSettings) {
+    if (pending) return;
     setError(null);
-    setNotice(null);
-    setPending(true);
-    try {
-      await rpc.models.saveModelSettings({ credentialId: credential.id, modelId, settings });
-    } catch (err) {
-      setError(errorText(err, t`Could not save model settings`));
-      setPending(false);
-      return;
-    }
-    try {
-      await onSaved();
-      setEdited(null);
-      setNotice(t`Saved.`);
-    } catch (err) {
-      setError(errorText(err, t`Could not load model settings`));
-    } finally {
-      setPending(false);
-    }
+    persist.run(settings);
   }
 
-  async function save() {
-    const request = modelSettingsRequest({ fields, provider, entry });
+  function save() {
+    const request = modelSettingsRequest({
+      fields,
+      provider,
+      entry,
+      runs,
+      followedThinkingLevel: own.thinkingLevel ? undefined : saved.thinkingLevel,
+    });
     if (request.status === "invalid") {
+      persist.reset();
       setError(
         request.field === "contextWindow"
           ? t`Enter a whole number from 1 to ${MAX_MODEL_CONTEXT_WINDOW} for the context limit.`
@@ -86,20 +105,15 @@ export function ModelSettingsPanel({
       );
       return;
     }
-    await persist(request.settings);
+    run(request.settings);
   }
 
   return (
     <>
       {error ? (
-        <p className="mb-4 text-body text-destructive" role="alert">
+        <Notice tone="error" className="mb-4">
           {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="mb-4 text-body text-success" role="status">
-          {notice}
-        </p>
+        </Notice>
       ) : null}
       <ModelSettingsFields
         disabled={pending}
@@ -118,36 +132,38 @@ export function ModelSettingsPanel({
         maxImagesPerPrompt={fields.maxImagesPerPrompt}
         onMaxImagesPerPromptChange={(maxImagesPerPrompt) => update({ maxImagesPerPrompt })}
         maxImagesLabel={t`Maximum images per request`}
-        reasoning={fields.reasoning}
-        onReasoningChange={(reasoning) => update({ reasoning })}
-        reasoningLabel={t`Supports thinking`}
+        thinkingLevel={fields.thinkingLevel}
+        thinkingLevels={thinkingLevels.map((level) => ({
+          value: level,
+          label: thinkingLevelLabel(level),
+        }))}
+        onThinkingLevelChange={(thinkingLevel) => update({ thinkingLevel })}
+        thinkingLabel={t`Thinking`}
       />
       {dirty || customized ? (
-        <div className="mt-4 flex items-center gap-2">
+        <FormActions
+          className="mt-4"
+          destructive={
+            customized ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                disabled={pending}
+                onClick={() => run({})}
+              >
+                <Trans>Reset to defaults</Trans>
+              </Button>
+            ) : null
+          }
+        >
           {dirty ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={pending}
-              onClick={() => void save()}
-            >
+            <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={save}>
               {pending ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
             </Button>
           ) : null}
-          {customized ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              disabled={pending}
-              onClick={() => void persist({})}
-            >
-              <Trans>Reset to defaults</Trans>
-            </Button>
-          ) : null}
-        </div>
+        </FormActions>
       ) : null}
     </>
   );

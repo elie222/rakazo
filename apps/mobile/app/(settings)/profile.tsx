@@ -6,51 +6,56 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Platform, ScrollView, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useAccountDeletion } from "../../components/account-deletion";
-import { NameDialog } from "../../components/name-dialog";
-import { SettingsGroup, SettingsRow, useStackedSettings } from "../../components/settings-group";
-import { createAccountNameEditor } from "../../lib/account-name-editor";
-import { rpc } from "../../lib/api";
+import { useAccountDeletion } from "../../components/settings/account-deletion";
+import {
+  SettingsGroup,
+  SettingsRow,
+  useStackedSettings,
+} from "../../components/settings/settings-group";
+import { NameDialog } from "../../components/ui/name-dialog";
+import { createAccountNameEditor } from "../../lib/account/account-name-editor";
+import { errorText } from "../../lib/api/user-error";
+import { mobileTokens } from "../../lib/appearance/appearance";
 import {
   fetchAccountSecurity,
   passwordResetCapabilities,
   updateAccountName,
-} from "../../lib/api-auth";
-import { mobileTokens } from "../../lib/appearance";
-import { dateLocaleForUi, useUiLocale } from "../../lib/i18n";
-import type { MobileMe } from "../../lib/mobile-types";
-import { useResolvedAppearance, useThemedStyles } from "../../lib/native";
-import type { MobilePasskey } from "../../lib/passkey";
+} from "../../lib/auth/api-auth";
+import type { MobilePasskey } from "../../lib/auth/passkey";
 import {
   addPasskey,
   deletePasskey,
   listPasskeys,
   passkeysAvailable,
   renamePasskey,
-} from "../../lib/passkey";
-import { promptSectionName } from "../../lib/section-name-prompt";
-import { createSettingsPageStyles } from "../../lib/settings-page-styles";
-import { useSideInsets } from "../../lib/side-insets";
-import { continueWithSso } from "../../lib/sso";
+} from "../../lib/auth/passkey";
+import { promptPasskeyName } from "../../lib/auth/passkey-name-prompt";
+import { continueWithSso } from "../../lib/auth/sso";
+import { useDateLocale } from "../../lib/i18n/i18n";
+import { useSideInsets } from "../../lib/layout/side-insets";
+import { useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
+import { accountRpcQuery, queryClient } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
+import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
 import {
   loadTrustedLinkSites,
   removeTrustedLinkSite,
   useTrustedLinkSites,
-} from "../../lib/trusted-link-sites";
-import { errorText } from "../../lib/user-error";
+} from "../../lib/settings/trusted-link-sites";
 
 /** Who the person is and how they sign in: name, password, passkeys, trusted sites, deletion. */
 export default function Profile() {
   const sideInsets = useSideInsets();
   const { t } = useLingui();
-  const locale = useUiLocale();
+  const dateLocale = useDateLocale();
   const router = useRouter();
   const styles = useThemedStyles(createSettingsPageStyles);
   const stacked = useStackedSettings();
   const colorScheme = useResolvedAppearance();
   const [providers, setProviders] = useState<SignInProvider[]>([]);
 
-  const [me, setMe] = useState<MobileMe | null>(null);
+  const meRead = accountRpcQuery("me");
+  const me = useScreenQuery(meRead).data;
   const account = accountDisplay(me ?? {}, t`Your account`);
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -59,18 +64,16 @@ export default function Profile() {
   const currentName = account.label === me?.email ? "" : displayName(me?.name, "");
 
   const nameSaving = useRef(false);
-  const nameSaveVersion = useRef(0);
   const { saveName, editName, closeNameDialog } = createAccountNameEditor({
     currentName,
     pending: nameSaving,
-    saveVersion: nameSaveVersion,
     Platform,
     Alert,
     errorText,
     updateAccountName,
-    refresh: () => rpc("me"),
-    onSaved: (name) => setMe((current) => (current ? { ...current, name } : current)),
-    onRefreshed: setMe,
+    onSaved: (name) =>
+      queryClient.setQueryData(meRead.queryKey, (current) => current && { ...current, name }),
+    markStale: () => queryClient.invalidateQueries({ queryKey: meRead.queryKey }),
     setNameDraft,
     setNamePending,
     setNameError,
@@ -99,21 +102,6 @@ export default function Profile() {
     }
   }, [t]);
   const trustedSites = useTrustedLinkSites();
-
-  // Read on every visit, so a failed read retries when the page is shown again.
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      void rpc("me")
-        .then((next) => {
-          if (active) setMe(next);
-        })
-        .catch(() => undefined);
-      return () => {
-        active = false;
-      };
-    }, []),
-  );
 
   useEffect(() => {
     void fetchAccountSecurity()
@@ -148,7 +136,7 @@ export default function Profile() {
 
   function passkeyMenuAction(passkey: MobilePasskey, name: string, action: string) {
     if (action === "rename") {
-      promptSectionName({
+      promptPasskeyName({
         title: t`Rename`,
         cancelLabel: t`Cancel`,
         submitLabel: t`Save`,
@@ -255,8 +243,15 @@ export default function Profile() {
                   key={passkey.id}
                   actions={[
                     // Alert.prompt, which renames, exists only on iOS.
-                    ...(Platform.OS === "ios" ? [{ id: "rename", title: t`Rename` }] : []),
-                    { id: "delete", title: t`Delete`, attributes: { destructive: true } },
+                    ...(Platform.OS === "ios"
+                      ? [{ id: "rename", title: t`Rename`, image: "pencil" as const }]
+                      : []),
+                    {
+                      id: "delete",
+                      title: t`Delete`,
+                      image: "trash",
+                      attributes: { destructive: true },
+                    },
                   ]}
                   colorScheme={colorScheme}
                   onPressAction={(event) =>
@@ -269,7 +264,7 @@ export default function Profile() {
                     accessibilityRole="button"
                     detail={
                       created && !Number.isNaN(created.getTime())
-                        ? created.toLocaleDateString(dateLocaleForUi(locale), {
+                        ? created.toLocaleDateString(dateLocale, {
                             dateStyle: "medium",
                           })
                         : undefined
@@ -312,7 +307,14 @@ export default function Profile() {
             {trustedSites.map((site) => (
               <MenuView
                 key={site}
-                actions={[{ id: "remove", title: t`Remove`, attributes: { destructive: true } }]}
+                actions={[
+                  {
+                    id: "remove",
+                    title: t`Remove`,
+                    image: "trash",
+                    attributes: { destructive: true },
+                  },
+                ]}
                 colorScheme={colorScheme}
                 onPressAction={() => removeTrustedSite(site)}
                 title={site}
@@ -323,6 +325,13 @@ export default function Profile() {
           </SettingsGroup>
         ) : null}
 
+        <SettingsGroup>
+          <SettingsRow
+            title={t`Meeting recordings`}
+            chevron="right"
+            onPress={() => router.push({ pathname: "/meetings", params: { record: "saved" } })}
+          />
+        </SettingsGroup>
         <SettingsGroup>
           <SettingsRow
             accessibilityRole="button"

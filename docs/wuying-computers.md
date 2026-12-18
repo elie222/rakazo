@@ -42,8 +42,8 @@ Admins can switch new computers to Wuying without editing the environment.
 
 1. Make yourself an admin: add your account's email to `RAKAZO_ADMIN_EMAILS` in `.env`, set
    `COMPUTER_SETTINGS_ENABLED=true`, and restart the API. The email must be verified.
-2. Open **Settings → Computer**.
-3. Under **New computers run on**, choose **Wuying**.
+2. Open **Admin → Server defaults**.
+3. Under **Bot computers**, choose **Wuying**.
 4. Fill in the desktop ID, end user ID, region (defaults to `cn-hangzhou`), AccessKey ID and
    secret, MCP gateway URL and MCP token, then **Save**.
 
@@ -60,7 +60,7 @@ they are used.
 
 ### Each account's own desktop
 
-Every account can use **Settings → Computer**; admins expand **My computers** below the deployment
+Every account can use **Settings → Computers**; admins expand **My computers** below the deployment
 form. This sets where that account's own Team Computers run: **Default** keeps them on
 the deployment's computers (the admin's choice above, or `SANDBOX_PROVIDER`), and **Wuying** runs
 them on a desktop the account brings, with its own AccessKey and MCP gateway. The same checks run
@@ -105,7 +105,7 @@ are independent.
 
 Screen assets now live under `/computer-screen/`. Run the SDK download command again before
 building the web or desktop app; it writes the pinned files to the new directory. The browser
-adapter source is bundled from `packages/adapters/src/wuying-screen/` by the web composition root.
+adapter source is bundled from `packages/adapters/src/providers/computer/wuying/wuying-screen/` by the web composition root.
 API screen sessions contain fresh `wuying:` tickets, not saved static page paths; the client builds
 the current screen page URL when it reads a ticket. No database URL backfill is needed. Reload an
 already-open computer panel after upgrading; old static screen page links are not durable logins.
@@ -130,7 +130,7 @@ An unchanged Caddy matcher would add X-Frame-Options to the new runtime and bloc
 - **One screen viewer at a time.** Wuying allows one session per end user. Opening the computer
   panel in a second browser, or the Wuying client, signs the other one out. Rakazo reconnects a
   dropped screen at most once every 30 seconds; after that, or in a background tab, it waits for
-  **Retry screen**.
+  **Reconnect**.
 - **Gateway call limits.** Each call is capped at one minute, 16 KiB of command output and 1,000
   folder entries. Commands allowed longer than 50 seconds run detached, with output in
   `%USERPROFILE%\rakazo\.runs` read back every second, so they still stream.

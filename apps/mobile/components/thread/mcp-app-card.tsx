@@ -1,17 +1,24 @@
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { MessageBlock } from "@rakazo/contracts";
 import { MCP_APP_MIME_TYPE } from "@rakazo/contracts";
-import { createMcpAppHost, mcpAppCsp, mcpAppDocument, mcpAppShellDocument } from "@rakazo/core";
+import {
+  createMcpAppHost,
+  mcpAppCardHeight,
+  mcpAppCsp,
+  mcpAppDocument,
+  mcpAppShellDocument,
+} from "@rakazo/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { currentApiBase } from "../../lib/api";
-import type { MobileArtifactTarget } from "../../lib/artifact-open";
-import { textMobileArtifact } from "../../lib/artifact-open";
-import { offerComposerText } from "../../lib/composer-offer";
-import { useUiLocale } from "../../lib/i18n";
-import { useMobileTokens, useResolvedAppearance } from "../../lib/native";
-import { pageActionAllowed, pageMessage, pageTapStart } from "../../lib/pages";
-import { SandboxedHtmlPreview } from "../sandboxed-html-preview";
+import { currentApiBase } from "../../lib/api/api";
+import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
+import { textMobileArtifact } from "../../lib/artifacts/artifact-open";
+import { offerComposerText } from "../../lib/composer/composer-offer";
+import { useUiLocale } from "../../lib/i18n/i18n";
+import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
+import { pageActionAllowed, pageMessage, pageTapStart } from "../../lib/pages/pages";
+import { SandboxedHtmlPreview } from "../media/sandboxed-html-preview";
 
 type AppBlock = Extract<MessageBlock, { kind: "app" }>;
 
@@ -43,6 +50,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
   const [failed, setFailed] = useState(false);
   const [started, setStarted] = useState(false);
   const [height, setHeight] = useState(0);
+  const [empty, setEmpty] = useState(false);
   const tapStart = useRef<ReturnType<typeof pageTapStart>>(null);
   const tappedAt = useRef<number | null>(null);
   const answer = useRef<((message: object) => void) | null>(null);
@@ -59,11 +67,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
     // The artifact is immutable; the target only names where it is read from.
   }, [block.artifactId]);
 
-  useEffect(() => {
-    if (!html || started) return;
-    const timer = setTimeout(() => setFailed(true), START_TIMEOUT_MS);
-    return () => clearTimeout(timer);
-  }, [html, started]);
+  useTimeout(() => setFailed(true), !html || started || failed ? null : START_TIMEOUT_MS, html);
 
   const excludeHosts = useMemo(apiHost, []);
   // A refetched message is a new object with the same values; the app's session must outlive it.
@@ -100,7 +104,13 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
         },
         openLink,
         offerMessage: (text) => offerComposerText(threadKey, text),
-        onHeight: (next) => setHeight(Math.min(Math.max(Math.ceil(next), MIN_HEIGHT), MAX_HEIGHT)),
+        // An app with nothing to show asks for no height: its card folds away but keeps running,
+        // in case the app grows again.
+        onHeight: (next) => {
+          const shown = mcpAppCardHeight(next, MIN_HEIGHT, MAX_HEIGHT);
+          setEmpty(shown === null);
+          if (shown !== null) setHeight(shown);
+        },
       }),
     // A new session only for a new document; theme changes reach it as context updates.
     [shell],
@@ -112,7 +122,12 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
   if (failed) return null;
   const bordered = block.prefersBorder !== false;
   return (
-    <View style={styles.card} testID="mcp-app">
+    <View
+      style={[styles.card, empty && styles.empty]}
+      accessibilityElementsHidden={empty}
+      importantForAccessibility={empty ? "no-hide-descendants" : "auto"}
+      testID="mcp-app"
+    >
       <Text style={[styles.server, { color: tokens.mutedForeground }]} numberOfLines={1}>
         {block.server}
       </Text>
@@ -142,6 +157,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
             appShell
             background="transparent"
             scrollEnabled={false}
+            onFailure={() => setFailed(true)}
             onMessage={(data, reply) => {
               answer.current = reply;
               const envelope = pageMessage(data) as { type?: unknown; message?: unknown } | null;
@@ -160,6 +176,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
 
 const styles = StyleSheet.create({
   card: { width: "100%", gap: 6 },
+  empty: { height: 0, overflow: "hidden" },
   server: { fontSize: 12, paddingHorizontal: 4 },
   frame: { overflow: "hidden", borderRadius: 20 },
 });

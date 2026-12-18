@@ -2,8 +2,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@rakazo/contracts";
 import { Button, Input } from "@rakazo/ui-web";
 import { useState } from "react";
-import { rpc } from "../../lib/rpc";
-import { errorText } from "../../lib/user-error";
+import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { errorText } from "../../lib/query/user-error";
 import { ViewTitle } from "./parts";
 
 export type DomainSearchState = ReturnType<typeof useDomainSearch>;
@@ -11,6 +11,7 @@ export type DomainSearchState = ReturnType<typeof useDomainSearch>;
 /** A search of the optional integration catalog by domain; its results stay while the overlay is open. */
 export function useDomainSearch() {
   const { t } = useLingui();
+  const client = useSpaceRpc();
   const [catalogFeedQuery, setCatalogFeedQuery] = useState("");
   const [catalogFeedResults, setCatalogFeedResults] = useState<IntegrationCatalogResult[]>([]);
   const [catalogFeedError, setCatalogFeedError] = useState<string | null>(null);
@@ -23,7 +24,7 @@ export function useDomainSearch() {
     setCatalogFeedSearched(false);
     setCatalogFeedResults([]);
     try {
-      const response = await rpc.capabilities.catalogSearch({
+      const response = await client.capabilities.catalogSearch({
         query: catalogFeedQuery,
       });
       setCatalogFeedResults(response.results);
@@ -71,6 +72,7 @@ export function DomainSearch({
     setCatalogFeedSearched,
     search,
   } = state;
+  const noResults = catalogFeedSearched && !catalogFeedPending && catalogFeedResults.length === 0;
   return (
     <div data-testid="integrations-catalog-feed" className="max-w-2xl space-y-6">
       <ViewTitle title={<Trans>Search by domain</Trans>} onBack={onBack} />
@@ -103,9 +105,20 @@ export function DomainSearch({
             {catalogFeedPending ? <Trans>Searching…</Trans> : <Trans>Search</Trans>}
           </Button>
         </form>
-        {catalogFeedError ? <p className="text-body text-destructive">{catalogFeedError}</p> : null}
-        {catalogFeedSearched && !catalogFeedPending && catalogFeedResults.length === 0 ? (
-          <p className="text-body text-muted-foreground">
+        {/* Always mounted: only the text changes, so screen readers announce it. */}
+        <span role="alert" className="sr-only">
+          {catalogFeedError}
+        </span>
+        {catalogFeedError ? (
+          <p aria-hidden="true" className="text-body text-destructive">
+            {catalogFeedError}
+          </p>
+        ) : null}
+        <span role="status" className="sr-only">
+          {noResults ? <Trans>No results</Trans> : null}
+        </span>
+        {noResults ? (
+          <p aria-hidden="true" className="text-body text-muted-foreground">
             <Trans>No results</Trans>
           </p>
         ) : null}

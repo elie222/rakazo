@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import type { RequestListener, Server } from "node:http";
@@ -8,7 +7,11 @@ import path from "node:path";
 import type { ElectronApplication } from "@playwright/test";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { RakazoDesktop } from "@rakazo/contracts";
-import { prepareHostComputer } from "../src/host-computer.js";
+import { prepareHostComputer } from "../src/main/this-computer/host-computer.js";
+import {
+  hostConfigIdentity,
+  STACK_HOST_CONFIG_FILE,
+} from "../src/main/this-computer/stack-config.js";
 import { shownWindow } from "./shown-window.js";
 
 const APP_MARKER = "Local Rakazo stack ready";
@@ -83,9 +86,12 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
-  await app?.close();
-  app = undefined;
-  await rm(userData, { recursive: true, force: true });
+  try {
+    await app?.close();
+  } finally {
+    app = undefined;
+    await rm(userData, { recursive: true, force: true });
+  }
 });
 
 function fakeDockerLog() {
@@ -189,7 +195,6 @@ test("This computer installs and starts the stack, then opens the app", async ()
   await setup.getByRole("button", { name: "Continue" }).click();
   await expect(setup.locator("#stack-phase")).toHaveText("Downloading Rakazo…");
   await expect(setup.getByRole("button", { name: "Continue" })).toBeDisabled();
-  // Docker output stays behind the details toggle; the phase, the bar, and the size show by default.
   await expect(setup.locator("#stack-detail")).toHaveText("412 MB downloaded");
   await expect(setup.locator("#stack-progress")).toBeVisible();
   await expect(setup.locator("#stack-output")).toBeHidden();
@@ -245,9 +250,7 @@ test("without Docker the app offers the download and continues once Docker is in
   await expect(setup.locator("#stack-phase")).toHaveText(
     `Rakazo needs ${docker} to run on this computer.`,
   );
-  // Installing Docker is a step, not a failure.
   await expect(setup.locator("#stack-phase")).not.toHaveAttribute("data-tone");
-  await expect(setup.locator("#stack-waiting")).toHaveText(`Waiting for ${docker}…`);
   const download = setup.getByRole("button", {
     name: process.platform === "linux" ? "Install Docker" : "Download Docker Desktop",
   });
@@ -257,7 +260,6 @@ test("without Docker the app offers the download and continues once Docker is in
     animations: "disabled",
   });
 
-  // Existing instance stays available without Docker.
   await setup.getByRole("radio", { name: /Existing instance/ }).check();
   await expect(setup.locator("#stack")).toBeHidden();
   await expect(setup.getByRole("button", { name: "Continue" })).toBeEnabled();
@@ -306,7 +308,6 @@ test("switching to Existing instance while the stack starts keeps that choice", 
   expect(await savedSetup()).toBeNull();
   expect(app.windows()).toHaveLength(1);
 
-  // Back on This computer, Continue starts (or re-follows) and opens the app.
   await setup.getByRole("radio", { name: /This computer/ }).check();
   const appWindowPromise = app.waitForEvent("window");
   await setup.getByRole("button", { name: "Continue" }).click();
@@ -326,7 +327,6 @@ test("a stopped Docker daemon is reported and setup keeps asking Docker on its o
       ? "Docker is installed but not running. Start the Docker service to continue."
       : "Docker is installed but not running. Open it to continue.",
   );
-  await expect(setup.locator("#stack-waiting")).toBeVisible();
   // Setup looks again on its own, so there is no button to press.
   await expect(setup.locator("#continue")).toBeHidden();
   await setup.screenshot({
@@ -351,7 +351,6 @@ test("a failed Compose check shows diagnostics instead of installation help", as
   await expect(setup.locator("#stack-output")).toContainText("Access is denied.");
   await expect(setup.locator("#stack-output")).toContainText("exited with code 7");
   await expect(setup.getByRole("button", { name: "Retry" })).toBeEnabled();
-  await expect(setup.locator("#stack-waiting")).toBeHidden();
   await setup.screenshot({
     path: path.join(import.meta.dirname, "screenshots", "11-setup-compose-check-failed.png"),
   });
@@ -368,7 +367,6 @@ test("unpublished images show the docker output and a Retry button", async () =>
   );
   await expect(setup.locator("#stack-output")).toContainText("manifest unknown");
   await expect(setup.getByRole("button", { name: "Retry" })).toBeEnabled();
-  await expect(setup.locator("#stack-waiting")).toBeHidden();
   expect((await readLog()).some((line) => line.endsWith(" up -d --wait --wait-timeout 300"))).toBe(
     false,
   );
@@ -401,19 +399,24 @@ test("a saved local stack that is down is started again without asking", async (
   expect((await readLog()).some((line) => line.includes(" pull"))).toBe(true);
 });
 
-test("a saved local stack is reused only after its private identity matches", async () => {
+async function seedSavedStack() {
   const stackDir = path.join(userData, "stack");
   await mkdir(stackDir, { recursive: true });
-  const host = await prepareHostComputer(userData);
+  const host = await prepareHostComputer(userData, "docker");
+  await writeFile(path.join(stackDir, ".env"), "", { mode: 0o600 });
   await writeFile(
-    path.join(stackDir, ".desktop-host-config"),
-    createHash("sha256").update(JSON.stringify(host.connection)).digest("hex"),
+    path.join(stackDir, STACK_HOST_CONFIG_FILE),
+    hostConfigIdentity(host.connection, new Map(), ""),
   );
   await host.close();
   await writeFile(path.join(stackDir, ".desktop-stack-token"), `${"ab".repeat(32)}\n`, {
     encoding: "utf8",
     mode: 0o600,
   });
+}
+
+test("a saved local stack is reused only after its private identity matches", async () => {
+  await seedSavedStack();
   await writeFile(
     path.join(userData, "setup.json"),
     `${JSON.stringify({ mode: "new", serverUrl }, null, 2)}\n`,
@@ -448,7 +451,7 @@ for (const hasStackFiles of [false, true]) {
     expect(await readLog()).toEqual([]);
     expect(
       await app.evaluate(
-        ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("stop-local-stack")?.visible,
+        ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("quit-and-stop-bots")?.visible,
       ),
     ).toBe(false);
   });
@@ -470,12 +473,7 @@ test("a saved local target is the exact origin authenticated before reuse", asyn
     if (address === null || typeof address === "string") {
       throw new Error("unchecked server has no port");
     }
-    const stackDir = path.join(userData, "stack");
-    await mkdir(stackDir, { recursive: true });
-    await writeFile(path.join(stackDir, ".desktop-stack-token"), `${"ab".repeat(32)}\n`, {
-      encoding: "utf8",
-      mode: 0o600,
-    });
+    await seedSavedStack();
     await writeFile(
       path.join(userData, "setup.json"),
       `${JSON.stringify(

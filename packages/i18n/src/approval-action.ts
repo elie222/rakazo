@@ -1,0 +1,46 @@
+import { t } from "@lingui/core/macro";
+import type { ActionApprovalRule, ToolApprovalValue } from "@rakazo/contracts";
+import { ALWAYS_ALLOW_BATCH_LABEL, ANY_SITE_RULE_VALUE } from "@rakazo/contracts";
+import { approvalRuleLabel } from "@rakazo/core";
+
+export function alwaysAllowActionLabel(label: string, site?: string): string {
+  // The card's title names the site, and the short label keeps the buttons on one line.
+  if (site) return t`Always allow`;
+  if (label === ALWAYS_ALLOW_BATCH_LABEL) return t`Always allow these tools`;
+  return t`Always allow this tool`;
+}
+
+/** The approval answer that saves an Always allow for every site. */
+export function allowEverySiteLabel(): string {
+  return t`Allow every site`;
+}
+
+/** A saved rule's name in the approval settings. */
+export function approvalRuleTitle(rule: ActionApprovalRule): string {
+  if (rule.matchKind === "site" && rule.matchValue === ANY_SITE_RULE_VALUE) return t`Every site`;
+  return approvalRuleLabel(rule);
+}
+
+export function toolApprovalSource(source: string, provider?: string) {
+  return provider
+    ? t`${source} · Approval required by ${provider}`
+    : t`Approval requested by ${source}`;
+}
+
+/** Keep broad grants and denial unmistakable even when a server supplies misleading labels. */
+export function toolApprovalLabel(value: ToolApprovalValue) {
+  switch (value) {
+    case "ALLOW_ONCE":
+      return t`Allow once`;
+    case "ALLOW_TOOL_ALWAYS":
+      return t`Always allow this tool`;
+    case "DENY_ONCE":
+      return t`Deny`;
+    case "ALLOW_RESOURCE_ALWAYS":
+      return t`Always allow for these items`;
+    case "ALLOW_OWNER_ALWAYS":
+      return t`Always allow for these owners`;
+    case "ALLOW_AUDIENCE_ALWAYS":
+      return t`Always allow for these recipients`;
+  }
+}

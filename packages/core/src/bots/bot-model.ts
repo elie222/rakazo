@@ -1,0 +1,264 @@
+import type { ModelCatalogEntry, ModelCredential, ThinkingLevel } from "@rakazo/contracts";
+import { modelMark } from "../models/model-marks.js";
+import type { ChatModelChoice, ConnectedModelChoice } from "../models/model-providers.js";
+import {
+  chatModelChoices,
+  connectedModelChoices,
+  connectionForModelChoice,
+  credentialForModel,
+  modelOptionKey,
+  parseModelOptionKey,
+  resolveSelectableModelId,
+} from "../models/model-providers.js";
+import { modelDefaultThinkingLevel, modelThinkingLevels } from "../models/model-settings-form.js";
+
+/** The picker key of a bot's own model, with the connection it was pinned to; "" when it has none. */
+export function botModelKey(bot: {
+  modelProvider?: string | null;
+  modelId?: string | null;
+  modelCredentialId?: string | null;
+}) {
+  return bot.modelProvider && bot.modelId
+    ? modelOptionKey(bot.modelProvider, bot.modelId, bot.modelCredentialId)
+    : "";
+}
+
+export type ConnectableCliProvider = {
+  provider: string;
+  label: string;
+  signInCommand?: string;
+};
+
+const CONNECT_CLI_KEY_PREFIX = "connect:";
+
+/** Picker rows for unconnected local CLI providers, shared by web and mobile model lists. */
+export function connectableCliChoices(
+  providers: readonly ConnectableCliProvider[] | undefined,
+): ChatModelChoice[] {
+  return (providers ?? []).map((item) => ({
+    key: `${CONNECT_CLI_KEY_PREFIX}${item.provider}`,
+    label: item.label,
+    provider: item.provider,
+  }));
+}
+
+/** Extracts the provider id from a choice built by `connectableCliChoices`, or undefined. */
+export function connectableCliProviderId(
+  choice: Pick<ChatModelChoice, "key" | "provider">,
+): string | undefined {
+  if (!choice.key.startsWith(CONNECT_CLI_KEY_PREFIX)) return undefined;
+  return choice.provider || choice.key.slice(CONNECT_CLI_KEY_PREFIX.length) || undefined;
+}
+
+type SpaceDefault = {
+  defaultProvider: string | null;
+  defaultModel: string | null;
+  defaultCredentialId?: string | null;
+};
+
+/**
+ * A bot's model as its pickers show it: the models it can switch to, its own model as the catalog
+ * names it today (`modelKey` is "" while it follows the Space default), the model in effect
+ * (`shownKey`), the short name a compact picker shows, and the thinking levels it offers.
+ */
+export function botModelState({
+  credentials,
+  catalog,
+  me,
+  modelKey,
+}: {
+  credentials: readonly ModelCredential[];
+  catalog: readonly ModelCatalogEntry[];
+  me: SpaceDefault | null;
+  modelKey: string;
+}) {
+  const connected = connectedModelChoices(credentials, catalog, { byConnection: true });
+  const stored = modelKey ? parseModelOptionKey(modelKey) : null;
+  const selectedModel = stored
+    ? {
+        provider: stored.provider,
+        modelId: resolveSelectableModelId(catalog, stored.provider, stored.modelId),
+        credentialId: stored.credentialId ?? null,
+      }
+    : null;
+  // What the bot saved, which a pick is compared with, so choosing the row it shows on saves.
+  const selectedModelKey = selectedModel
+    ? modelOptionKey(selectedModel.provider, selectedModel.modelId, selectedModel.credentialId)
+    : "";
+  const selectedRowKey = selectedModel
+    ? connectionRowKey(
+        connected,
+        credentials,
+        selectedModel.provider,
+        selectedModel.modelId,
+        stored?.credentialId,
+      )
+    : "";
+  const defaultEntry = me?.defaultModel
+    ? catalogEntry(catalog, me.defaultProvider, me.defaultModel)
+    : undefined;
+  const defaultModelKey =
+    me?.defaultProvider && me.defaultModel
+      ? connectionRowKey(
+          connected,
+          credentials,
+          me.defaultProvider,
+          resolveSelectableModelId(catalog, me.defaultProvider, me.defaultModel),
+          me.defaultCredentialId ?? undefined,
+        )
+      : "";
+  // The model in effect: the bot's, or the Space default's while it follows it.
+  const shownKey = selectedRowKey || defaultModelKey;
+  // The Space default's model is always listed, so a pinned bot can go back to following it.
+  const choices = chatModelChoices(connected, defaultModelKey, {
+    label: shortModelName(defaultEntry?.label),
+    images: defaultEntry?.images,
+  });
+  if (!choices.some((choice) => choice.key === shownKey)) {
+    choices.unshift(...chatModelChoices([], shownKey));
+  }
+  const shown = choices.find((choice) => choice.key === shownKey);
+  // Its maker's mark, and its own name without its connection or the product word the mark stands for.
+  const selectedMark = modelMark(
+    shown ?? {
+      provider: me?.defaultProvider,
+      modelId: me?.defaultModel,
+      modelLabel: defaultEntry?.label,
+    },
+  );
+  const fullName =
+    shortModelName(shown?.modelLabel ?? shown?.label) ??
+    (selectedModelKey ? undefined : (shortModelName(defaultEntry?.label) ?? me?.defaultModel)) ??
+    undefined;
+  const family = selectedMark?.family ? `${selectedMark.family} ` : undefined;
+  const selectedName =
+    family && fullName?.startsWith(family) && fullName.length > family.length
+      ? fullName.slice(family.length)
+      : fullName;
+
+  const provider = selectedModel?.provider ?? me?.defaultProvider ?? null;
+  const modelId = selectedModel?.modelId ?? me?.defaultModel ?? null;
+  const entry =
+    provider && modelId
+      ? catalog.find(
+          (item) =>
+            item.provider === provider &&
+            resolveSelectableModelId(catalog, item.provider, item.id) === modelId,
+        )
+      : undefined;
+  const pinned = parseModelOptionKey(shownKey)?.credentialId;
+  const credential = pinned
+    ? credentials.find((entry) => entry.id === pinned)
+    : credentialForModel(credentials, provider, modelId);
+  const onLevels = modelThinkingLevels(credential, entry, modelId).filter(
+    (level) => level !== "off",
+  );
+  const defaultThinkingLevel = modelDefaultThinkingLevel(credential, modelId, onLevels);
+  // Off is listed only when it is the model's default, so the level in use can always be picked.
+  const thinkingLevels: ThinkingLevel[] =
+    onLevels.length && defaultThinkingLevel === "off" ? ["off", ...onLevels] : onLevels;
+
+  const selectedRow = connected.find((choice) => choice.key === selectedRowKey);
+  const pinnedRowKey =
+    selectedModel?.credentialId &&
+    selectedRow &&
+    connectionForModelChoice(credentials, selectedRow)?.id === selectedModel.credentialId
+      ? shownKey
+      : "";
+
+  const savedModelKey = (key: string) => (key === defaultModelKey ? "" : key);
+
+  const connectableCliProviders: ConnectableCliProvider[] = [];
+  const seenCliProviders = new Set<string>();
+  for (const item of catalog) {
+    if (item.auth !== "cli" || seenCliProviders.has(item.provider)) continue;
+    if (credentials.some((cred) => cred.provider === item.provider)) continue;
+    seenCliProviders.add(item.provider);
+    connectableCliProviders.push({
+      provider: item.provider,
+      label: item.providerName ?? item.label,
+      ...(item.cliSetup?.signInCommand ? { signInCommand: item.cliSetup.signInCommand } : {}),
+    });
+  }
+
+  return {
+    selectedModel,
+    selectedModelKey,
+    pinnedRowKey,
+    shownKey,
+    defaultEntry,
+    choices,
+    /** Local CLI providers the server offers that have not been connected yet. */
+    connectableCliProviders,
+    /** The model key to save for a pick: "" for the Space default's, so the bot keeps following it. */
+    savedModelKey,
+    /** Re-selecting an explicit pin is a no-op, even if its row is also the Space default. */
+    pickedModelKey: (key: string) => {
+      if (key === pinnedRowKey) return;
+      const saved = savedModelKey(key);
+      if (saved !== selectedModelKey) return saved;
+    },
+    /** No connected provider offers a model, so a picker should offer to connect one. */
+    nothingConnected: connected.length === 0,
+    selectedName,
+    selectedMark,
+    thinkingLevels,
+    defaultThinkingLevel,
+    /** The level to save for a pick: none for the model's default, so the bot keeps following it. */
+    savedThinkingLevel: (level: ThinkingLevel) => (level === defaultThinkingLevel ? null : level),
+  };
+}
+
+/**
+ * The row a saved model shows as. Where a provider lists a row per connection, a model saved
+ * without one, or on a connection this member does not have, shows on the connection that
+ * would run it.
+ */
+function connectionRowKey(
+  connected: readonly ConnectedModelChoice[],
+  credentials: readonly ModelCredential[],
+  provider: string,
+  modelId: string,
+  credentialId?: string,
+) {
+  const pinned = modelOptionKey(provider, modelId, credentialId);
+  if (connected.some((choice) => choice.key === pinned)) return pinned;
+  const plain = modelOptionKey(provider, modelId);
+  if (connected.some((choice) => choice.key === plain)) return plain;
+  const serving = connectionForModelChoice(credentials, { provider, modelId });
+  const served = modelOptionKey(provider, modelId, serving?.id);
+  if (connected.some((choice) => choice.key === served)) return served;
+  // The connection that would run it does not list it, so show it on one that does.
+  return (
+    connected.find((choice) => choice.provider === provider && choice.modelId === modelId)?.key ??
+    plain
+  );
+}
+
+function catalogEntry(
+  catalog: readonly ModelCatalogEntry[],
+  provider: string | null | undefined,
+  modelId: string,
+) {
+  if (!provider) return undefined;
+  return catalog.find((entry) => entry.provider === provider && entry.id === modelId);
+}
+
+/** A catalog label without its "Vendor: " prefix, as the model lists title their rows. */
+function shortModelName(label: string | undefined) {
+  return label?.match(/^[^:]+: (.+)$/)?.[1] ?? label;
+}
+
+/**
+ * The bot update for picking a model from a chat picker (`key` "" is the Space default): a new
+ * model starts on its own default thinking level, as it does from the bot's settings.
+ */
+export function botModelPick(key: string) {
+  const model = key ? parseModelOptionKey(key) : null;
+  return {
+    modelProvider: model?.provider ?? null,
+    modelId: model?.modelId ?? null,
+    modelCredentialId: model?.credentialId ?? null,
+    thinkingLevel: null,
+  };
+}

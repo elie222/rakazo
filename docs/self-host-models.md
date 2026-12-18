@@ -35,7 +35,21 @@ The Compose files also pass the standard provider key variables the agent runtim
 (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY` and others) to
 the API and worker, for models that have no stored credential.
 
-`RAKAZO_LIVE_MODEL_CATALOG=off` disables provider and Codex live catalog probing; the default is on.
+### Default for everyone
+
+[Server admins](./self-host-accounts.md#server-admin-setup) can set the deployment model in **Settings → General → Open admin → Server defaults**. Choose a provider that connects with an API key, paste the key and pick the model. It replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
+their own, from their next run and without a restart; **Default** goes back to the environment's.
+The key is stored encrypted, is never shown again, and is redacted from run output like the
+environment's. Each change is recorded in the security audit log.
+
+`RAKAZO_MODEL_PROVIDER_ALLOWLIST` applies to it like any connection an account makes: a provider
+the list leaves out is not offered, and a saved one stops serving and the environment's model
+applies again. Deployments with model credits always run on the operator's own connection, so the
+block is not offered there and a saved choice is ignored. Calls the operator pays for, such as the
+deployment's approval checker, keep using the environment's keys. Messaging apps with open signup
+are turned on at startup only when the environment configures a model.
+
+`RAKAZO_LIVE_MODEL_CATALOG=off` (or `false`, `0`, `no`) disables provider and Codex live catalog probing; the default is on, and an unrecognized value stops the API at startup.
 
 ## Approvals
 
@@ -60,8 +74,8 @@ TypeSafe direct remains available through `RAKAZO_AUTO_REVIEW_PROVIDER=jev` and
 `TYPESAFE_API_KEY`. Core runs without either hosted service.
 
 With TypeSafe, `RAKAZO_AUTO_REVIEW_MODEL` defaults to `jev-latest`, and
-`RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE` (0 to 1, default `0.5`) is the confidence below which Auto asks
-the person instead. `RAKAZO_AUTO_REVIEW_TIMEOUT_MS` (200 to 30000, default `10000`) bounds each
+`RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE` (0 to 1) is the confidence below which Auto asks the person
+instead. Unset, each decision model uses its own calibrated floor (`0.5` for Jev). `RAKAZO_AUTO_REVIEW_TIMEOUT_MS` (200 to 30000, default `10000`) bounds each
 check.
 
 ## Local models
@@ -85,6 +99,16 @@ RAKAZO_LOCAL_TOKENS_PER_MINUTE=200000
 # Optional: off when the server does not cache prompts.
 RAKAZO_LOCAL_PROMPT_CACHE=off
 ```
+
+To show friendly names in model pickers and role settings, replace the comma-separated list
+with a single-quoted JSON array. Keep every model in the same order. Omit `name` to show its ID.
+
+```env
+RAKAZO_LOCAL_MODELS='[{"id":"qwen3:4b","name":"Qwen 3 4B"},{"id":"llama3.1:8b"},{"id":"qwen3-vl","name":"Qwen 3 Vision"}]'
+```
+
+Use the original IDs in all other settings. Restart the API and worker together after changing
+the list. Older versions require the comma-separated list, so restore it before rolling back.
 
 Set `RAKAZO_LOCAL_MODELS_API_KEY` when the server requires a key, such as LiteLLM, vLLM started
 with `--api-key`, or a company gateway. Every request to `RAKAZO_LOCAL_MODELS_URL` then sends it as
@@ -112,7 +136,9 @@ Unset, calls are sent as soon as they are ready. Like the other token limits, a 
 a positive integer is rejected when the local provider is configured.
 
 Rakazo keeps a run's earlier messages unchanged between calls so a server's prompt cache keeps
-hitting, and trims old page state only when that saves more than the cache would. A server without
+hitting, and trims old page state only when that saves more than the cache would. A new message in
+the same chat starts with the previous turn exactly as it was sent, so the cache carries over
+between turns too. A server without
 prompt caching (several hosted gateways and confidential-compute endpoints report no cached
 tokens) gets nothing from that, and old page snapshots are only sent again on every call. Set
 `RAKAZO_LOCAL_PROMPT_CACHE=off` to declare this: stale page state is then trimmed once about 3,000
@@ -128,14 +154,72 @@ way by default.
 Only configure an endpoint you control: prompts, attachments, and tool results sent to that model
 leave Rakazo through this URL. Leave `RAKAZO_LOCAL_MODELS` blank to disable the provider.
 
+## Optional memory embeddings
+
+Memory uses keyword search by default. To add semantic matches to the same
+`recall_memory` tool, set both `RAKAZO_EMBEDDING_MODEL` and
+`RAKAZO_EMBEDDING_BASE_URL` on the API and workers. Set
+`RAKAZO_EMBEDDING_API_KEY` when the endpoint requires bearer authentication.
+Embedding credentials are independent of chat credentials. The same OpenAI-compatible
+endpoint policy applies, including `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC`.
+
+The endpoint receives search queries and current notes the caller can read, including
+private member notes and notes unrelated to the question. Known secrets are redacted
+first. Choose a trusted endpoint and review its retention settings before enabling it.
+Use HTTPS for hosted services. For example, to use a hosted embedding API, supply
+the corresponding key through your deployment's secret store and set
+
+```dotenv
+RAKAZO_EMBEDDING_MODEL=text-embedding-3-large
+RAKAZO_EMBEDDING_BASE_URL=https://api.openai.com/v1
+```
+
+For OpenRouter, set `RAKAZO_EMBEDDING_API_KEY` to an OpenRouter key and use
+the provider-qualified model ID. Review which upstream providers the key allows.
+
+```dotenv
+RAKAZO_EMBEDDING_MODEL=openai/text-embedding-3-large
+RAKAZO_EMBEDDING_BASE_URL=https://openrouter.ai/api/v1
+```
+
+Other OpenAI-compatible servers must support `POST /v1/embeddings` with batches of 32
+strings, indexed float vectors and up to 4,096 dimensions. The client sends raw text
+without model-specific retrieval prefixes. Check retrieval quality when switching models.
+
+For the x86-64 Linux images stack, add
+[`docker-compose.embeddings.yml`](../infra/compose/docker-compose.embeddings.yml)
+as an additional Compose file. For example, from `infra/compose` use
+`docker compose -f docker-compose.images.yml -f docker-compose.embeddings.yml up -d`
+with your usual project and environment options. Keep both files on subsequent updates.
+The optional service downloads the pinned multilingual MiniLM weights on first start,
+keeps them in a Docker volume and publishes no host port. Set these values before starting
+the API and worker for a local deployment. Leave the embedding key unset.
+
+```dotenv
+RAKAZO_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+RAKAZO_EMBEDDING_BASE_URL=http://memory-embeddings:80/v1
+# Append this name to any existing list of private model hosts.
+RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS=memory-embeddings
+```
+
+The first search embeds current notes in batches. Each process reuses vectors for unchanged
+notes in the same Space, bot and user context. A restart or eviction requires re-embedding.
+Queries are embedded on demand. The server falls back to keyword search on errors, after
+three seconds or above 2,048 note lines. Only the first 500 characters of each line go to
+the embedding server. The model may truncate further. To disable this, unset the embedding
+settings and restart the API and workers.
+
 ## Claude Code CLI
 
-With a Claude subscription, a server that only you use can run its deployment model through the
-official Claude Code CLI, signed in with your own account. For each model turn Rakazo starts the
+Claude Pro and Max plans already work on any install through **Sign in with Claude** in
+**Settings → Models** ([model subscriptions](./model-subscriptions.md)). As an alternative, a server
+that only you use can run its deployment model through the official Claude Code CLI, signed in with your own account. For each model turn Rakazo starts the
 `claude` command installed on the server and reads its reply. Rakazo never reads, stores, forwards
 or refreshes your Claude sign-in, and every request to Anthropic is the CLI's own. Rakazo keeps the
 conversation, tools, memory and approvals: the CLI only answers as the model, with its own tools,
-settings, project files and saved sessions turned off.
+settings and project files turned off. Each model turn continues the CLI's saved session from the
+turn before, including the first turn of a new message in the same chat, so its prompt cache
+carries over, and Rakazo removes each session once it moves on.
 
 What it needs:
 
@@ -143,8 +227,12 @@ What it needs:
   OS user. The official Docker images and the desktop app's local stack do not include Claude
   Code, and adding it to them is not supported.
 - Claude Code 2.1.280 or newer on that user's `PATH`, signed in once in a terminal as that user
-  with `claude auth login`. Rakazo has no Claude sign-in screen and accepts no Claude tokens, so
-  `claude setup-token` is not needed.
+  with `claude auth login`. On a server without a browser, the CLI can use the token
+  `claude setup-token` creates instead: set it as `CLAUDE_CODE_OAUTH_TOKEN` together with
+  `RAKAZO_CLAUDE_CODE_SETUP_TOKEN=1` in the API's and worker's environment. Either way there is
+  no Claude sign-in inside Rakazo. Prefer the token: with `claude auth login`, the CLI tells the
+  model the signed-in account's email, so bots may repeat it. With the token, the CLI runs with an
+  empty config directory of its own and the email stays out.
 - One account on the server. A Claude sign-in belongs to one person, so Rakazo refuses Claude Code
   runs while the server has more than one account (people who only message bots from chat apps do
   not count) or bills for model usage.
@@ -163,34 +251,191 @@ Anthropic's terms; see [Legal and compliance](https://code.claude.com/docs/en/le
 
 The CLI runs in an empty private temporary directory with an allowlisted environment. API keys and
 other server secrets, including `ANTHROPIC_API_KEY`, are never passed to it, so it always uses its
-own sign-in. Only the deployment model runs on Claude Code; it is not offered as a connection in
-**Settings → Models**.
+own sign-in. `RAKAZO_CLAUDE_CODE_SETUP_TOKEN=1` adds only `CLAUDE_CODE_OAUTH_TOKEN`, which the CLI
+reads and Rakazo does not. Only the deployment model runs on Claude Code; it is not offered as a
+connection in **Settings → Models**.
+
+## OpenCode CLI
+
+A server that only you use can run its bots through the official OpenCode CLI, so models and plans
+that OpenCode offers only in its own app, such as its free models, work for your bots. For each
+turn Rakazo starts `opencode acp` on the server and talks to it over the Agent Client Protocol, the
+same way an editor does. OpenCode runs the bot's turn itself, and Rakazo keeps the chat, memory and
+approvals: OpenCode gets the bot's instructions as its system prompt and Rakazo's tools through a
+private connection on this machine, and every tool call goes through Rakazo's approvals as usual.
+OpenCode's own tools, plugins, MCP servers, skills and instruction files are turned off, and a turn
+in which OpenCode tries to use one of its own tools is stopped. Rakazo never reads, stores or
+refreshes your OpenCode sign-in.
+
+What it needs:
+
+- The API and worker running from a source checkout on your own computer, as the same OS user as
+  the CLI. OpenCode can reach that computer's files and network, so this is only for your own
+  machine: the official Docker images and hosted servers do not include it.
+- OpenCode on that user's `PATH`. Its free models need no sign-in; for a plan or provider, sign in
+  once in a terminal as that user with `opencode auth login`.
+- One account on the server. The CLI's sign-in and plan are one person's, and the CLI runs with
+  that person's access to the computer, so Rakazo refuses OpenCode runs while the server has more
+  than one account (people who only message bots from chat apps do not count) or bills for model
+  usage.
+
+The desktop app's **This computer** server is not covered yet: it has no setting for a
+deployment model, and it looks for commands only in a few standard folders, which do not include
+where OpenCode's own installer puts it. Run from a source checkout instead.
+
+```env
+PI_DEFAULT_PROVIDER=opencode-cli
+PI_DEFAULT_CREDENTIALS=host
+PI_DEFAULT_MODEL=opencode/big-pickle
+```
+
+Use a model id from `opencode models`. Each chat continues OpenCode's session from its previous
+turn, so OpenCode keeps its context and prompt cache; after a restart, the next turn starts a new
+session with the recent chat. Bots on OpenCode can use their computer's screen and see the images
+people send, through the same tools and approvals as any bot, when the model OpenCode runs takes
+images. Rakazo goes by its own model list where it knows the model, so a text-only model gets
+neither. Usage counts against your OpenCode plan or provider, and Rakazo shows no cost
+for these runs. Your use of OpenCode and of the models it reaches is covered by their own terms.
+
+The CLI runs in a private working folder with an allowlisted environment: API keys and other server
+secrets are never passed to it. Only the deployment model runs on OpenCode; it is not offered as a
+connection in **Settings → Models**.
+
+## Antigravity CLI
+
+A server that only you use can run its bots through Google's official Antigravity CLI (`agy`), so
+a Google plan that covers Antigravity works for your bots. For each turn Rakazo starts `agy acp`
+on the server and talks to it over the Agent Client Protocol, as described for
+[OpenCode](#opencode-cli): the CLI runs the bot's turn with Rakazo's tools and approvals, and
+Rakazo keeps the chat and memory. Every session turns off all of the CLI's built-in tools, and a
+turn in which it tries to use one is stopped. The CLI adds the bot's instructions to its own
+system prompt rather than replacing it. Rakazo never reads or refreshes your Google sign-in.
+
+What it needs:
+
+- The API and worker running directly on your own computer as the same OS user as the CLI — either
+  the desktop app's native **This computer** stack on Apple Silicon macOS or a source checkout. As
+  with OpenCode, this is only for your own machine: hosted Rakazo, multi-account servers, and
+  Docker-based stacks do not include or offer it.
+- A current `agy` on that user's `PATH` (including `~/.local/bin`, `~/.antigravity/antigravity/bin`,
+  `/opt/homebrew/bin`, or `/usr/local/bin`). Its `agy acp --help` must list `--gemini-dir` and
+  `--process-per-session`.
+- One account on the server, as with the other CLI routes.
+
+Sign in as the user that runs Rakazo. If you previously signed in to the default Antigravity
+profile for Rakazo, run this once for the new profile. If `.rakazo-antigravity` already exists,
+check that it is a private directory owned by that user before signing in. Use mode `700` on
+macOS and Linux and replace any symlink with a directory. On macOS or Linux, run:
+
+```sh
+mkdir -p -m 700 "$HOME/.rakazo-antigravity"
+agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login
+```
+
+On Windows, run the same `agy` command in PowerShell. Rakazo starts the CLI with this profile
+and lets the CLI manage its own sign-in, settings and sessions. The profile keeps your everyday
+Antigravity hooks, MCP servers and skills separate from the bots.
+
+Once signed in, open **Settings → Models**, choose **Add provider → Gemini (Antigravity CLI)**,
+pick a model from the list the CLI offers, and choose **Connect**. Rakazo verifies the CLI and
+lists its models without sending a prompt or enabling any CLI tools.
+
+For a source-checkout deployment default, you can also configure it in `.env`:
+
+```env
+PI_DEFAULT_PROVIDER=antigravity-cli
+PI_DEFAULT_CREDENTIALS=host
+PI_DEFAULT_MODEL=<a model the CLI offers>
+```
+
+If the model id is not one the CLI offers, the run's error lists the ones it does. Bots on
+Antigravity can use their computer's screen and see the images people send, as on OpenCode. Usage
+counts against your Google plan, and Rakazo shows no cost for these runs. Your use is covered by
+[Google's Antigravity terms](https://antigravity.google/terms).
+
+## Kimi Code CLI
+
+A server that only you use can run its bots through Moonshot AI's official Kimi Code CLI (`kimi`),
+so a Kimi Code membership, or any provider you add to Kimi Code, works for your bots. For each turn
+Rakazo starts `kimi acp` on the server and talks to it over the Agent Client Protocol, as described
+for [OpenCode](#opencode-cli). Kimi Code gets the bot's instructions as its whole system prompt
+and only Rakazo's tools: its own tools, MCP servers and skills are off, and a turn in which it
+tries to use one is stopped. Rakazo never reads or refreshes your Kimi sign-in.
+
+What it needs:
+
+- The API and worker running from a source checkout on your own computer, as the same OS user as
+  the CLI. As with OpenCode, this is only for your own machine.
+- Kimi Code on that user's `PATH`.
+- One account on the server, as with the other CLI routes.
+
+Rakazo runs Kimi Code with its own profile, `.rakazo-kimi-code` in that user's home, so your
+everyday Kimi Code settings stay out of the bots. Sign in to it once as that user. If
+`.rakazo-kimi-code` already exists, check that it is a private directory owned by that user before
+signing in: use mode `700` on macOS and Linux and replace any symlink with a directory. On macOS or
+Linux, run:
+
+```sh
+mkdir -p -m 700 "$HOME/.rakazo-kimi-code"
+KIMI_CODE_HOME="$HOME/.rakazo-kimi-code" kimi login
+```
+
+On Windows, in PowerShell:
+
+```powershell
+$env:KIMI_CODE_HOME = "$HOME\.rakazo-kimi-code"; kimi login
+```
+
+To use an API key instead, add a provider and model to `.rakazo-kimi-code/config.toml` as
+[Kimi Code's provider docs](https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/providers.html)
+describe, with the key written in the file: the CLI gets no environment variables from Rakazo.
+
+```env
+PI_DEFAULT_PROVIDER=kimi-code-cli
+PI_DEFAULT_CREDENTIALS=host
+PI_DEFAULT_MODEL=<a model alias from the profile, such as kimi-code/k3>
+```
+
+Each turn takes only the profile's model settings (its providers, models and thinking), so hooks
+and other settings in the profile do not run in a bot's turn, and the chat continues Kimi Code's session from its previous turn. If the model id is not one the profile
+defines, the run's error lists the ones it does. Bots on Kimi Code can use their computer's screen
+and see the images people send when the model takes images. Usage counts against your Kimi plan or
+provider, and Rakazo shows no cost for these runs. Your use is covered by Kimi's own terms.
 
 ## Ollama Cloud
 
-In **Settings → Models**, choose **Ollama Cloud**, paste an API key from ollama.com, then **Find models**. This uses an OpenAI-compatible connection with no environment configuration, and stays available when `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0`.
+In **Settings → Models**, choose **Ollama Cloud**, paste an API key from ollama.com, then choose a model from the list that loads. This uses an OpenAI-compatible connection with no environment configuration, and stays available when `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0`. `RAKAZO_MODEL_PROVIDER_ALLOWLIST` without `ollama-cloud` removes the preset, and with `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0` its host exemption too; see [Limiting model providers](#limiting-model-providers).
 
 ## OpenAI-compatible connections
 
 Each user can also connect their own OpenAI-compatible endpoint from **Connect a model** /
 **Settings → Models** on web and mobile. Choose **OpenAI-compatible**, enter the server base URL
 (for example `http://127.0.0.1:8000/v1`), the exact model id, and an optional API key.
+A remote gateway that serves the OpenAI API connects the same way:
+
+- **Server URL**: the gateway's API root, for example `https://gateway.example.com/v1`.
+- **API key**: the key the gateway issued.
+- **Model**: pick from the list the gateway returns, or choose **Other model…** and enter the
+  exact model id from the gateway's catalog.
+
 Add optional request headers under **Advanced**; values are stored encrypted, and only their names
 are shown afterwards.
 Public hosts and ordinary hostnames need HTTPS when they receive an API key or custom headers,
 and must resolve only to public addresses. Set `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0` on the API
 and worker to block them.
-Literal private IP, loopback, and `host.docker.internal` targets do not, but they are refused
-unless `MCP_ALLOW_PRIVATE_ENDPOINT=true` is set on the API and worker, which allows them for every
-user. This is checked on save, on model discovery, and on every run.
+Literal private IP, loopback, mDNS `.local` names, and `host.docker.internal` targets do not,
+but they are refused unless `MCP_ALLOW_PRIVATE_ENDPOINT=true` is set on the API and worker, which
+allows them for every user. This is checked on save, on model discovery, and on every run.
 With the Docker images install and the desktop app, a `localhost` or `127.0.0.1` connection
 reaches the computer running Docker (through `host.docker.internal`). On Linux, the model server
 must listen on an address the Docker bridge can reach, not only `127.0.0.1`.
 For a self-hosted endpoint whose hostname resolves to private IPs, set
 `RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS=models.example.test,other.example.test` in the deployment
 environment for both API and worker, then recreate those containers. Entries are exact hostnames
-(case-insensitive, optional trailing dot), not URLs, suffixes, or wildcards. These hosts ignore
-`RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC`; every DNS answer must be private, and metadata and
+(case-insensitive, optional trailing dot), not URLs, suffixes, or wildcards. mDNS `.local` names
+name a LAN host by convention, so they need no entry. mDNS resolves where the API and worker run:
+it works on native installs and mDNS-aware hosts, but usually not on container bridge DNS. These
+hosts ignore `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC`; every DNS answer must be private, and metadata and
 link-local destinations remain blocked. This applies to discovery and model requests.
 HTTPS still validates the hostname's certificate. Like private IP endpoints, trusted hostnames
 also permit HTTP with API keys; use HTTPS unless the network is trusted. Only allow hosts you
@@ -200,6 +445,22 @@ accepts images, enable **Supports images** under **Advanced** when connecting so
 screenshot computer tools stay available. Existing connections default to disabled. For centrally
 managed endpoints, the deployment-wide fallback remains
 `RAKAZO_OPENAI_COMPATIBLE_VISION_MODELS=gpt4o-vision,llava`.
+
+## Limiting model providers
+
+Set `RAKAZO_MODEL_PROVIDER_ALLOWLIST=provider1,provider2` in the deployment environment for both
+API and worker, then recreate those containers, to limit which model providers users can connect.
+Entries are the model registry's provider ids (for example `openrouter`, `anthropic`, and
+`openai-compatible` for OpenAI-compatible endpoints). The list applies to the model catalog: a
+provider not on it is not offered, a key for it is refused on save and on import, a bot cannot be
+switched to it, and its runs fail with a clear error. An unset or empty list means every provider,
+exactly the behavior without it.
+
+Hosted OpenAI-compatible presets include Ollama Cloud (`ollama-cloud`), Concentrate AI
+(`concentrate`) and DeepInfra (`deepinfra`). Choose one in **Settings → Models**, enter its API key, and select
+a model. Rakazo loads the list automatically. Their HTTPS hosts remain available with `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0`.
+If you set a provider allowlist, include `openai-compatible` and the ids of the presets you
+want to keep. Leaving out a preset id hides it and removes its host exemption.
 
 ## Thinking
 
@@ -225,7 +486,8 @@ automatically uses cache-aware context:
 recent history remains bounded on a cold request, and subsequent requests keep
 that selected prefix while it is likely warm and fits the context budget.
 Connections with unknown retention or `retentionMode: "none"` retain the default
-retrieval policy. An explicit executor context strategy still takes precedence.
+retrieval policy, whose kept history starts at the same message for several exchanges in a row
+instead of moving with each one, so the cached prefix holds. An explicit executor context strategy still takes precedence.
 Callers without usable history-retrieval tools keep fitting original history
 under the model's context budget instead of replacing it with snapshots.
 
@@ -250,7 +512,7 @@ only). `PAID_SERVICES_BASE_URL` points at a self-hosted Treg instead of `https:/
 org-scoped token, and keep the account topped up or on automatic top-up: an empty balance makes
 every call fail.
 
-Bots get `service_search` and `service_call` in every run; `service_call` follows the bot's
+Bots find paid services with `find_tool` and run them with `service_call`. Calls follow the bot's
 approval mode like other actions. Only read-only lookups are offered: actions on accounts, generation tasks, and services that need the account's own connections are left out.
 Each call has a cost ceiling the bot sets and the approval card shows (at most $2) that the
 provider enforces before it charges. When model credits are on, a call first holds that ceiling
@@ -272,22 +534,45 @@ MEDIA_GENERATION_IMAGE_MODEL=fal-ai/flux/schnell
 MEDIA_GENERATION_VIDEO_MODEL=fal-ai/wan/v2.2-a14b/text-to-video
 ```
 
-`MEDIA_GENERATION_PROVIDER` accepts `disabled` (the default), `fal`, or `fake`
-(for offline testing only). The base URL is optional and defaults to the URL above.
-Only set the image/video model fields for capabilities you want enabled. Compatible
-servers can use the same connection fields; models must support the corresponding
-fal queue API and Flux/Wan input and output shapes. Credentials stay on the server. Set these in
+For images only, `openai` uses the Images API (`POST /images/generations`) instead:
+
+```dotenv
+MEDIA_GENERATION_PROVIDER=openai
+MEDIA_GENERATION_BASE_URL=https://api.openai.com/v1
+MEDIA_GENERATION_API_KEY=replace-with-media-api-key
+MEDIA_GENERATION_IMAGE_MODEL=gpt-image-1
+```
+
+`openrouter` makes images through OpenRouter's Images API (`POST /images`) and four-second
+videos through its video jobs API (`POST /videos`); set either model or both:
+
+```dotenv
+MEDIA_GENERATION_PROVIDER=openrouter
+MEDIA_GENERATION_BASE_URL=https://openrouter.ai/api/v1
+MEDIA_GENERATION_API_KEY=replace-with-media-api-key
+MEDIA_GENERATION_IMAGE_MODEL=openai/gpt-image-1-mini
+MEDIA_GENERATION_VIDEO_MODEL=google/veo-3.1-fast
+```
+
+The video model must accept a four-second duration.
+
+`MEDIA_GENERATION_PROVIDER` accepts `disabled` (the default), `fal`, `openai`, `openrouter`, or `fake`
+(for offline testing only). The base URL is optional and defaults to the provider's URL above.
+Only set the image/video model fields for capabilities you want enabled; `openai` takes an
+image model only. Compatible servers can use the same connection fields; models must support
+the corresponding fal queue API and Flux/Wan input and output shapes, or the Images API with
+base64 image data (`b64_json`) in the response. Credentials stay on the server. Set these in
 your deployment secret configuration; never commit actual credentials.
 
-Bots use `generate_image` to attach one PNG or `generate_video` to submit a
+Bots use `generate_image` to attach one image (PNG, JPEG or WebP) or `generate_video` to submit a
 four-second MP4. The video tool returns a job ID and queued/running status. The
 worker keeps checking the job in the background, including after a restart, and
 posts the finished video to the chat that asked for it, once; the bot then gets a
 turn to follow up. A video that fails, or is still unfinished after an hour, is
 marked failed and the bot gets a turn to say so. The bot can also call the tool
 again with `jobId` to check progress. Use the existing per-bot tool switches and action approval rules to
-control access. Both tools require approval by default. Ticket board runs keep
-these chat-only media tools unavailable so ticket work stays on the board.
+control access. Both tools require approval by default. Task runs keep
+these chat-only media tools unavailable so task work stays in Tasks.
 
 Each run allows at most two submissions (including failures). Submissions are
 never retried automatically: a lost response can mean the provider accepted and
@@ -317,11 +602,31 @@ Off by default. Set `VOICE_SUMMARY_MIN_CHARS` (for example `600`) to have a voic
 `s2.1-pro`), and `FISH_ASR_MODEL` the transcription model (default `transcribe-1-pro`). Set them on
 the API and worker.
 
-### Calls
+### Live voice chat and calls
 
-Bots can call a user in the app, and users can hold to talk, when `PHONE_CALLS_ENABLED=true` is set on
-the API and worker. `PHONE_CALL_COOLDOWN_MINUTES` (default `2`) is the minimum time between a bot's
-calls to the same person, and `PHONE_CALL_RING_SECONDS` (default `45`) how long an unanswered call
-rings.
+In-app live voice chat, bot calls, and hold-to-talk are enabled by default (`PHONE_CALLS_ENABLED=true`).
+Set `PHONE_CALLS_ENABLED=false` on both the API and worker to turn them off. `PHONE_CALL_COOLDOWN_MINUTES`
+(default `2`) is the minimum time between a bot's calls to the same person, and `PHONE_CALL_RING_SECONDS`
+(default `45`) is how long an unanswered call rings.
 
-For native mobile ringing and optional APNs VoIP configuration, see [Mobile incoming calls](./self-host-clients.md#mobile-incoming-calls).
+When a user connects **OpenAI**, **Google Gemini**, or **xAI** in **Settings → Voice** (either with an
+API key or by reusing their existing connection from **Settings → Models**), web and desktop calls
+stream bidirectional audio over `/api/voice/live` using that provider's realtime speech-to-speech API,
+with automatic tool handoff back to the bot when actions or lookups are needed. Other voice providers
+and mobile calls use turn-based speech recognition and text-to-speech.
+
+- To supply a shared server-wide default voice provider for users without their own key, see
+  [Deployment speech](./deployment-voice.md) (`DEPLOYMENT_VOICE`).
+- To point **Settings → Voice → Self-hosted** at a local Kokoro or Whisper server on loopback, LAN, or
+  the Docker network, set `MCP_ALLOW_PRIVATE_ENDPOINT=true` on the API and worker.
+- For outbound PSTN phone calls to businesses via Twilio (`TELEPHONY_PROVIDER=twilio`), see
+  [Phone calls](./self-host-phone-calls.md).
+- For native mobile ringing and optional APNs VoIP configuration, see
+  [Mobile incoming calls](./self-host-clients.md#mobile-incoming-calls).
+
+## Restrict personal model connections
+
+Under **Settings → Organization → Policies**, turn off **Allow personal model connections**
+to keep personal keys out of this organization's spaces. Configure an organization or deployment
+model first. Personal connections remain saved for other organizations. This setting governs
+Rakazo model connections. Use network controls separately to restrict other outbound traffic.

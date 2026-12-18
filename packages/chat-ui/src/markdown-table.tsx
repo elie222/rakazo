@@ -76,8 +76,17 @@ export const TableCard = memo(function TableCard({
   renderedHeaders?: ReactNode[];
   renderedRows?: ReactNode[][];
 }) {
-  const { columns, aligns, rows, schemaKey, dataSignature, numericColumns, minWidths, rowKeys } =
-    table;
+  const {
+    columns,
+    aligns,
+    rows,
+    schemaKey,
+    dataSignature,
+    numericColumns,
+    minWidths,
+    rowKeys,
+    direction,
+  } = table;
   const copy = useMarkdownCopy();
   const [copiedNow, copyText, copyFailed, resetCopy, copyFailedText] = useCopyText();
   const [sort, setSort] = useState<SortState>(null);
@@ -89,6 +98,7 @@ export const TableCard = memo(function TableCard({
   const announceTimer = useRef<number | undefined>(undefined);
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogScrollRef = useRef<HTMLElement>(null);
 
   const copied = copiedNow && copiedSignature === dataSignature;
 
@@ -97,8 +107,8 @@ export const TableCard = memo(function TableCard({
     [renderedRows, rows],
   );
   const sortedRows = useMemo(
-    () => (sort ? sortRows(rows, sort.column, sort.direction) : rows),
-    [rows, sort],
+    () => (sort ? sortRows(rows, sort.column, sort.direction, copy.locale) : rows),
+    [copy.locale, rows, sort],
   );
 
   const pageCount = Math.max(1, Math.ceil(sortedRows.length / TABLE_PAGE_SIZE));
@@ -169,46 +179,30 @@ export const TableCard = memo(function TableCard({
       renderedHeaders={renderedHeaders}
       renderedRows={renderedRowsBySource}
       rowKeys={rowKeys}
+      direction={direction}
       expanded={mode === "dialog"}
       sort={sort}
       onToggleSort={toggleSort}
     />
   );
 
+  const goToPage = (next: number) => {
+    setPage(next);
+    if (expanded && dialogScrollRef.current) dialogScrollRef.current.scrollTop = 0;
+    announce(copy.pageOf(next + 1, pageCount));
+  };
+
   const pager = showPagination ? (
-    <div className="rk-table-footer">
-      <span className="rk-table-range">
-        {copy.rowRange(
-          safePage * TABLE_PAGE_SIZE + 1,
-          Math.min((safePage + 1) * TABLE_PAGE_SIZE, sortedRows.length),
-          sortedRows.length,
-        )}
-      </span>
-      <button
-        type="button"
-        className="rk-table-tool"
-        aria-label={copy.previousPage}
-        disabled={safePage === 0}
-        onClick={() => {
-          setPage(safePage - 1);
-          announce(copy.pageOf(safePage, pageCount));
-        }}
-      >
-        <ChevronLeftIcon />
-      </button>
-      <button
-        type="button"
-        className="rk-table-tool"
-        aria-label={copy.nextPage}
-        disabled={safePage >= pageCount - 1}
-        onClick={() => {
-          setPage(safePage + 1);
-          announce(copy.pageOf(safePage + 2, pageCount));
-        }}
-      >
-        <ChevronRightIcon />
-      </button>
-    </div>
+    <TablePager
+      range={copy.rowRange(
+        safePage * TABLE_PAGE_SIZE + 1,
+        Math.min((safePage + 1) * TABLE_PAGE_SIZE, sortedRows.length),
+        sortedRows.length,
+      )}
+      page={safePage}
+      pageCount={pageCount}
+      onPage={goToPage}
+    />
   ) : (
     <div className="rk-table-footer">
       <span className="rk-table-range">{copy.rowCount(sortedRows.length)}</span>
@@ -292,6 +286,7 @@ export const TableCard = memo(function TableCard({
         {/* biome-ignore-start lint/a11y/noNoninteractiveTabindex: a scrollable region must
             be keyboard-focusable (WCAG 2.1.1 / axe scrollable-region-focusable). */}
         <section
+          ref={dialogScrollRef}
           className="rk-table-scroll rk-table-dialog-scroll"
           aria-label={copy.table}
           tabIndex={0}
@@ -305,6 +300,65 @@ export const TableCard = memo(function TableCard({
   );
 });
 
+/**
+ * Previous and Next disable at the ends of the table. The pressed button can disable on the page it
+ * turns to, and the other one may only enable then, so focus moves after that page renders.
+ */
+function TablePager({
+  range,
+  page,
+  pageCount,
+  onPage,
+}: {
+  range: string;
+  page: number;
+  pageCount: number;
+  onPage: (page: number) => void;
+}) {
+  const copy = useMarkdownCopy();
+  const previousRef = useRef<HTMLButtonElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const pressed = useRef<"previous" | "next" | null>(null);
+  useEffect(() => {
+    if (pressed.current === "previous" && previousRef.current?.disabled) {
+      nextRef.current?.focus();
+    }
+    if (pressed.current === "next" && nextRef.current?.disabled) {
+      previousRef.current?.focus();
+    }
+    pressed.current = null;
+  });
+  const turnTo = (next: number, which: "previous" | "next") => {
+    pressed.current = which;
+    onPage(next);
+  };
+  return (
+    <div className="rk-table-footer">
+      <span className="rk-table-range">{range}</span>
+      <button
+        ref={previousRef}
+        type="button"
+        className="rk-table-tool"
+        aria-label={copy.previousPage}
+        disabled={page === 0}
+        onClick={() => turnTo(page - 1, "previous")}
+      >
+        <ChevronLeftIcon />
+      </button>
+      <button
+        ref={nextRef}
+        type="button"
+        className="rk-table-tool"
+        aria-label={copy.nextPage}
+        disabled={page >= pageCount - 1}
+        onClick={() => turnTo(page + 1, "next")}
+      >
+        <ChevronRightIcon />
+      </button>
+    </div>
+  );
+}
+
 function TableView({
   columns,
   aligns,
@@ -315,6 +369,7 @@ function TableView({
   renderedHeaders,
   renderedRows,
   rowKeys,
+  direction,
   expanded,
   sort,
   onToggleSort,
@@ -328,21 +383,27 @@ function TableView({
   renderedHeaders?: ReactNode[];
   renderedRows: Map<string[], ReactNode[] | undefined>;
   rowKeys: Map<string[], string>;
+  direction: "rtl" | "ltr";
   expanded: boolean;
   sort: SortState;
   onToggleSort: (column: number) => void;
 }) {
   const copy = useMarkdownCopy();
   // Numeric columns right-align unless the author declared an alignment.
+  // Unspecified non-numeric columns inherit text-align: start (left in LTR, right in RTL).
   const alignClass = (index: number) => {
-    const align = aligns[index] ?? (numericColumns.has(index) ? "right" : "left");
-    return align && align !== "left" ? `rk-align-${align}` : undefined;
+    const align = aligns[index] ?? (numericColumns.has(index) ? "right" : null);
+    return align ? `rk-align-${align}` : undefined;
   };
   // Sort labels need disambiguation: empty headers and duplicate names would
   // otherwise produce identical or blank "Sort by" announcements.
   const sortLabel = (index: number) => columnSortLabel(columns, index, copy);
   return (
-    <table className="rk-table" aria-label={copy.markdownTable}>
+    <table
+      className="rk-table"
+      dir={direction === "rtl" ? "rtl" : undefined}
+      aria-label={copy.markdownTable}
+    >
       <thead>
         <tr>
           <th className="rk-table-gutter" scope="col" aria-label={copy.row} />

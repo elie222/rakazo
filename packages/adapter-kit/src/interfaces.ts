@@ -1,37 +1,30 @@
 import type { ComputerSize } from "@rakazo/contracts";
 import type {
-  AdapterContext,
-  AdapterDescriptor,
   AgentRunRequest,
   AgentRuntimeCapabilities,
   AgentRuntimeEvent,
-  ArtifactPut,
-  AutoReviewCapabilities,
-  AutoReviewRequest,
-  AutoReviewResult,
-  BackgroundJob,
-  BackgroundJobHandlers,
+} from "./agent-runtime.js";
+import type { AutoReviewCapabilities, AutoReviewRequest, AutoReviewResult } from "./auto-review.js";
+import type { BackgroundJob, BackgroundJobHandlers } from "./background-jobs.js";
+import type {
   BillingByokCheckoutRequest,
   BillingByokPlan,
   BillingCheckoutRequest,
   BillingCreditCheckoutRequest,
   BillingCreditPurchase,
+  BillingInvoiceRefund,
+  BillingPlanPayment,
   BillingPrice,
   BillingSubscriptionSnapshot,
-  BrowserActRequest,
-  BrowserActResult,
-  BrowserCapabilities,
-  BrowserNavigateRequest,
-  BrowserNavigateResult,
-  BrowserPurchaseCheckRequest,
-  BrowserPurchaseCheckResult,
-  BrowserSnapshotRequest,
-  BrowserSnapshotResult,
+} from "./billing.js";
+import type {
   CloudAgentCapabilities,
   CloudAgentHandle,
   CloudAgentLaunchRequest,
   CloudAgentReplyRequest,
   CloudAgentSnapshot,
+} from "./cloud-agents.js";
+import type {
   CommandRequest,
   ComputerActionRequest,
   ComputerActionResult,
@@ -39,14 +32,37 @@ import type {
   ComputerInput,
   ComputerObservation,
   ComputerRef,
+  ConfigureBrowserEgress,
+  ControlLeaseRef,
+  DevSandboxProviderMethods,
+  PortableFile,
+  ProcessEvent,
+  RemoteDiskCapabilities,
+  RemoteDiskMount,
+  SandboxCapabilities,
+  SandboxDestroyOptions,
+  SandboxStopResult,
+  ScreenRequest,
+  ScreenSession,
+  SnapshotRef,
+  StorageCap,
+  StreamedPortableFile,
+  TerminalRequest,
+  UnreferencedMachine,
+  WorkspaceDirectoryRequest,
+  WorkspaceExportLimits,
+} from "./computers.js";
+import type {
   ConnectorCall,
   ConnectorCapabilities,
   ConnectorCatalogItem,
   ConnectorEvent,
   ConnectorTool,
-  ControlLeaseRef,
+} from "./connectors.js";
+import type {
   MemoryCapabilities,
   MemoryCommitRequest,
+  MemoryEditContext,
   MemoryExportRequest,
   MemoryReadRequest,
   MemoryRemoveRequest,
@@ -54,23 +70,6 @@ import type {
   MemorySearchRequest,
   MemorySearchResult,
   MemorySnapshot,
-  MessagingInboundEvent,
-  MessagingInboundMessage,
-  MessagingPlatformDescriptor,
-  MessagingSendRequest,
-  MessagingSendResult,
-  NotificationMessage,
-  PageBrowserCommand,
-  PageBrowserResult,
-  PortableFile,
-  ProcessEvent,
-  SandboxCapabilities,
-  ScreenRequest,
-  ScreenSession,
-  SecretChangeListener,
-  SecretContext,
-  SecretPutOptions,
-  SecretRecord,
   SemanticMemoryCapabilities,
   SemanticMemoryConversationRequest,
   SemanticMemoryForgetRequest,
@@ -80,27 +79,59 @@ import type {
   SemanticMemoryResponse,
   SemanticMemoryResult,
   SemanticMemorySaveRequest,
-  SnapshotRef,
+} from "./memory.js";
+import type {
+  MessagingInboundEvent,
+  MessagingInboundMessage,
+  MessagingPlatformDescriptor,
+  MessagingSendRequest,
+  MessagingSendResult,
+} from "./messaging.js";
+import type { NotificationMessage, TransactionalEmail } from "./notifications.js";
+import type { ConnectedCalendarProvider } from "./personal-calendar.js";
+import type {
+  ArtifactPut,
+  ArtifactStreamPut,
+  SecretChangeListener,
+  SecretContext,
+  SecretPutOptions,
+  SecretRecord,
+} from "./stores.js";
+import type { AdapterContext, AdapterDescriptor } from "./types.js";
+import type {
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
   SpeechClip,
-  StreamedPortableFile,
-  TerminalRequest,
-  TransactionalEmail,
   VoiceCapabilities,
   VoiceInfo,
+  VoiceListOptions,
+  VoiceModelInfo,
   VoiceSynthesizeRequest,
   VoiceTranscribeRequest,
+  VoiceUsage,
   VoiceVerifyResult,
+} from "./voice.js";
+import type {
+  BrowserActRequest,
+  BrowserActResult,
+  BrowserCapabilities,
+  BrowserNavigateRequest,
+  BrowserNavigateResult,
+  BrowserPurchaseCheckRequest,
+  BrowserPurchaseCheckResult,
+  BrowserSnapshotRequest,
+  BrowserSnapshotResult,
+  PageBrowserCommand,
+  PageBrowserResult,
   WebFetchCapabilities,
   WebFetchRequest,
   WebFetchResult,
   WebSearchCapabilities,
   WebSearchHit,
   WebSearchRequest,
-  WorkspaceDirectoryRequest,
-  WorkspaceExportLimits,
-} from "./types.js";
+} from "./web.js";
 
-export interface SandboxProvider {
+export interface SandboxProvider extends DevSandboxProviderMethods {
   /** Providers tied to one external desktop reject references belonging to another connection. */
   ownsReference?(computer: Pick<ComputerRef, "kind" | "providerRef">): boolean;
   /** True when every running minute is billed, so the active-lifetime cap applies. */
@@ -144,6 +175,7 @@ export interface SandboxProvider {
        * the provider cannot move to throws `SandboxSizeUnavailableError`.
        */
       size?: ComputerSize;
+      trial?: boolean;
       /**
        * The owner's IANA time zone (`Europe/Warsaw`) and app language (`pl`, `pt-BR`), for the
        * computer's clock and browser. Absent when unknown: the provider keeps its defaults.
@@ -160,6 +192,8 @@ export interface SandboxProvider {
    * choice can depend on whose it is.
    */
   provisionKind?(homeKey?: string): Promise<ComputerRef["kind"]>;
+  /** Whether provision() would start this home on a provider account its owner connected. */
+  ownConnection?(homeKey: string): Promise<boolean>;
   /**
    * Read-only probe that never starts or resumes anything. Resolves true only when the provider
    * reports this exact reference running, and false only when it reports it not running or gone;
@@ -173,6 +207,8 @@ export interface SandboxProvider {
   isStopped?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
   /** True only when this computer currently mounts the server's home directory. */
   hasMountedHome?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
+  /** Undefined when this computer has no cap of its own. */
+  storageCap?(computer: ComputerRef, context: AdapterContext): Promise<StorageCap | undefined>;
   /** Perform idempotent provider setup after the lifecycle has captured the reference. */
   prepare(computer: ComputerRef, context: AdapterContext): Promise<void>;
   execute(
@@ -202,7 +238,7 @@ export interface SandboxProvider {
     computer: ComputerRef,
     request: TerminalRequest,
     context: AdapterContext,
-  ): Promise<{ url: string; headers?: Record<string, string> }>;
+  ): Promise<Pick<ScreenSession, "headers" | "tunnel"> & { url: string }>;
   setScreenControl?(
     computer: ComputerRef,
     interactive: boolean,
@@ -226,12 +262,25 @@ export interface SandboxProvider {
     path: string,
     context: AdapterContext,
   ): Promise<ComputerFileEntry[]>;
+  /** Lists direct children of a stopped computer's folder without starting it. */
+  listStoppedFiles?(
+    computer: ComputerRef,
+    path: string,
+    context: AdapterContext,
+    options?: { savedAt?: Date },
+  ): Promise<ComputerFileEntry[] | undefined>;
   readFile(
     computer: ComputerRef,
     path: string,
     context: AdapterContext,
     options?: { maxBytes?: number },
   ): Promise<Uint8Array>;
+  readStoppedFile?(
+    computer: ComputerRef,
+    path: string,
+    context: AdapterContext,
+    options: { maxBytes: number; savedAt?: Date },
+  ): Promise<Uint8Array | undefined>;
   writeFile(computer: ComputerRef, file: PortableFile, context: AdapterContext): Promise<void>;
   /** Large files may come as streams. A provider that lists first refuses `limits` up front. */
   exportWorkspace(
@@ -248,17 +297,25 @@ export interface SandboxProvider {
   keepAlive?(computer: ComputerRef): Promise<void>;
   /** Drop a single-screen graphical claim for this bot so another Team bot can use the display. */
   releaseScreen?(computer: ComputerRef, context: AdapterContext): Promise<void>;
+  configureBrowserEgress?: ConfigureBrowserEgress;
   /**
-   * Stops the computer, keeping its disk where the provider can. `discardUnsaved` says nothing on
-   * the computer can be read anymore: a provider that refuses to stop because it cannot save the
-   * disk first stops anyway, keeping its last good copy.
+   * Stop and keep the disk where possible. If the guest is unreadable, `discardUnsaved`
+   * allows stopping even when saving fails, keeping the last good copy.
    */
   stop(
     computer: ComputerRef,
     context: AdapterContext,
     options?: { discardUnsaved?: boolean },
+  ): Promise<SandboxStopResult>;
+  /** Checks that the original provider connection can be resolved without starting the computer. */
+  assertDestroyConnection?(computer: ComputerRef, signal: AbortSignal): Promise<void>;
+  destroy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    options?: SandboxDestroyOptions,
   ): Promise<void>;
-  destroy(computer: ComputerRef, context: AdapterContext): Promise<void>;
+  /** Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent. */
+  deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
 }
 
 export interface ConnectorProvider {
@@ -280,7 +337,12 @@ export interface ConnectionAuthProvider {
   begin(
     request: { provider: string; redirectUrl: string },
     context: AdapterContext,
-  ): Promise<{ authorizationUrl: string | null; state: string }>;
+  ): Promise<{
+    authorizationUrl: string | null;
+    state: string;
+    requiresCompletion?: boolean;
+    expiresAt?: string;
+  }>;
   complete(
     request: { state: string; code?: string },
     context: AdapterContext,
@@ -292,23 +354,50 @@ export interface ConnectionAuthProvider {
 export interface ManagedConnectorProvider
   extends ConnectorProvider,
     Omit<ConnectionAuthProvider, "describe"> {
+  calendarProvider?: ConnectedCalendarProvider;
   catalog(context: AdapterContext, query?: string): Promise<ConnectorCatalogItem[]>;
   /** The actions one app offers, to show people what connecting it gives bots. */
   listAppTools?(context: AdapterContext, externalId: string): Promise<ConnectorTool[]>;
   listConnectedExternalIds(context: AdapterContext): Promise<string[]>;
   /** Whether a connected app needs reconnecting because its saved connection gives this run no tools. */
   needsReconnect?(context: AdapterContext, externalId: string): Promise<boolean>;
+  /**
+   * Connection refs the provider reports as signed in, which tell a finished sign-in from an
+   * abandoned one. Undefined when the provider cannot say.
+   */
+  listConnectedRefs?(context: AdapterContext): Promise<string[] | undefined>;
   /** Connection refs the provider reports as dead until the user reconnects them. */
   listReconnectRefs?(context: AdapterContext): Promise<string[]>;
   connectionReady(context: AdapterContext, externalId: string): Promise<boolean>;
   warmDirectory?(): Promise<void>;
-  /** Map a begin() state or stored ref to the concrete remote account id, skipping excluded ids. */
+  /**
+   * Map a begin() state or stored ref to the concrete remote account id, skipping excluded ids.
+   * A connector without `cancelAuthorizationRequest` must reject here when the provider could
+   * not be asked: connection cleanup removes an authorization through this lookup then, and
+   * reads undefined as nothing left to remove.
+   */
   resolveConnectedAccountId?(
     userId: string,
     slug: string,
     currentRef: string | null | undefined,
     excludeIds?: string[],
     spaceId?: string,
+    organizationId?: string,
+  ): Promise<string | undefined>;
+  /** Maximum lifetime of hosted links issued before expiration was stored locally. */
+  readonly legacySignInLifetimeMs?: number;
+  /** Snapshot before giving out a sign-in link that cannot identify its own remote account. */
+  listAccountsBeforeSignIn?(slug: string, context: AdapterContext): Promise<string[]>;
+  /** Prepare one owner-scoped identity lookup for a batch of account references. */
+  prepareAccountIdentityLookup?(
+    slug: string,
+    context: AdapterContext,
+  ): Promise<(ref: string) => Promise<string | undefined>>;
+  /** An upstream account identity verified using this exact authorization, when available. */
+  connectedAccountIdentity?(
+    slug: string,
+    connectionRef: string,
+    context: AdapterContext,
   ): Promise<string | undefined>;
   /** Invalidate an unfinished browser authorization by its request id. */
   cancelAuthorizationRequest?(requestId: string, context: AdapterContext): Promise<void>;
@@ -324,9 +413,9 @@ export interface MemoryStore {
   describe(): AdapterDescriptor<MemoryCapabilities>;
   read(request: MemoryReadRequest, context: AdapterContext): Promise<MemorySnapshot>;
   search(request: MemorySearchRequest, context: AdapterContext): Promise<MemorySearchResult[]>;
-  commit(request: MemoryCommitRequest, context: AdapterContext): Promise<MemoryRevision>;
+  commit(request: MemoryCommitRequest, context: MemoryEditContext): Promise<MemoryRevision>;
   /** Delete one document and its history; `removed` is false when nothing matched. */
-  remove(request: MemoryRemoveRequest, context: AdapterContext): Promise<{ removed: boolean }>;
+  remove(request: MemoryRemoveRequest, context: MemoryEditContext): Promise<{ removed: boolean }>;
   exportMarkdown(
     request: MemoryExportRequest,
     context: AdapterContext,
@@ -390,11 +479,6 @@ export interface AgentRuntime {
   abort(runId: string): Promise<void>;
 }
 
-export interface ModelProvider {
-  describe(): AdapterDescriptor<{ catalog: boolean; byok: boolean }>;
-  listModels(): Promise<Array<{ provider: string; id: string; label: string; billing: string }>>;
-}
-
 /** An open database transaction a job can be written in, so the job exists only if it commits. */
 export interface JobTransaction {
   $executeRawUnsafe(query: string, ...values: unknown[]): PromiseLike<unknown>;
@@ -404,19 +488,72 @@ export interface JobPublisher {
   enqueue(job: BackgroundJob): Promise<void>;
   /** Adds the job, or replaces the one with its key, as part of the caller's transaction. */
   enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void>;
+  /** `enqueueIn` for many jobs in one statement; a key given twice keeps its last job. */
+  enqueueManyIn(tx: JobTransaction, jobs: readonly BackgroundJob[]): Promise<void>;
   /** Removes the keyed job as part of the caller's transaction. */
   cancelIn(tx: JobTransaction, key: string): Promise<void>;
   cancel(key: string): Promise<void>;
   close(): Promise<void>;
 }
 
+/** A named queue's jobs ahead of one, as `JobQueueOrder.pendingUntil` reads them. */
+export interface QueuedAhead {
+  /** When the last of them is due; null when there are none. */
+  until: Date | null;
+  /** Whether the job keyed `exceptKey` is recorded at all; false without a key. */
+  own: boolean;
+}
+
+/**
+ * Order between the jobs of a named queue beyond running them one at a time, for work that must
+ * not overtake jobs already queued. A job whose payload has `follower: true` is due late only so
+ * it runs after the jobs ahead of it in its queue.
+ */
+export interface JobQueueOrder {
+  /**
+   * When the last unfinished job of a named queue is due; null when the queue has none. With
+   * `exceptKey`, only the jobs queued ahead of that job count, all of them while it is not queued,
+   * and the answer also says whether it is.
+   */
+  pendingUntil(queueName: string, exceptKey?: string): Promise<QueuedAhead>;
+  /**
+   * In the caller's transaction, serializes queue-order mutations for `queueName` until commit.
+   * Acquire before writing or cancelling jobs that precede `releaseFollowersIn`, so concurrent
+   * settlement and follower hand-off cannot miss each other's uncommitted rows or deadlock on them.
+   */
+  lockQueueIn(tx: JobTransaction, queueName: string): Promise<void>;
+  /**
+   * In the caller's transaction, makes the followers at the head of a named queue due now, a
+   * millisecond apart in their order, up to the first job that is not one or is running. The job
+   * keyed `exceptKey`, the one settling, is left out. Takes the same reentrant queue-order lock as
+   * `lockQueueIn`, so a transaction that only releases followers still serializes with locked
+   * mutations on `queueName`.
+   */
+  releaseFollowersIn(tx: JobTransaction, queueName: string, exceptKey?: string): Promise<void>;
+}
+
 export interface JobWorkerHost {
   start(handlers: BackgroundJobHandlers): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * When one of the host's job runners stopped taking jobs, while it has not come back. Unset
+   * while every runner takes jobs; a host with no runner that can stop leaves it out.
+   */
+  jobsDownSince?(): number | undefined;
+}
+
+export interface HomeExportOptions {
+  directory?: string;
+  skipHidden?: boolean;
+  /** Omit files larger than this many bytes, including files that grow while being read. */
+  maxFileBytes?: number;
+  onOversizedFile?: (sizeAtLeast: number) => void;
 }
 
 export interface AgentHomeStore {
   describe(): AdapterDescriptor<{ revisions: boolean }>;
+  /** The most one computer save copies; unset means the default of 5 GiB and a million files. */
+  readonly saveLimits?: WorkspaceExportLimits;
   checkout(botId: string, dest: string, context: AdapterContext): Promise<string>;
   commit(botId: string, src: string, context: AdapterContext): Promise<string>;
   restore(botId: string, revision: string, dest: string, context: AdapterContext): Promise<void>;
@@ -427,8 +564,9 @@ export interface AgentHomeStore {
   exportHome(
     botId: string,
     context: AdapterContext,
-    options?: { directory?: string; skipHidden?: boolean },
+    options?: HomeExportOptions,
   ): AsyncIterable<PortableFile>;
+  /** Throws `SandboxFileTooLargeError` for a file over `maxBytes`. */
   readFile(
     botId: string,
     path: string,
@@ -444,6 +582,56 @@ export interface AgentHomeStore {
 }
 
 /**
+ * Provider-neutral durable remote disk for bot computer homes (e.g. Archil).
+ * Compatible Linux sandboxes mount the disk directly at their workspace root so files persist
+ * across stops, recoveries and provider switches without copying tar archives; non-FUSE
+ * providers and stopped-computer file reads access the same disk through its direct file API.
+ */
+export interface RemoteDiskProvider {
+  describe(): AdapterDescriptor<RemoteDiskCapabilities>;
+  createDisk(
+    request: { homeKey: string; uid?: number; gid?: number },
+    context: AdapterContext,
+  ): Promise<{ diskId: string }>;
+  issueMount(
+    diskId: string,
+    request: { sessionId: string },
+    context: AdapterContext,
+  ): Promise<RemoteDiskMount>;
+  /** Stateless Linux shell script that exits 0 when the guest supports mounting this provider. */
+  preflightScript(): string;
+  /** Stateless Linux shell script that exits 0 when `$1` is mounted by this provider, 1 otherwise. */
+  checkMountedScript(): string;
+  /** Stateless Linux shell script that flushes and unmounts `$1` (usable from any process). */
+  unmountScript(): string;
+  revokeMount(diskId: string, tokenId: string, context: AdapterContext): Promise<void>;
+  deleteDisk(diskId: string, context: AdapterContext): Promise<void>;
+  listFiles(
+    diskId: string,
+    directory: string,
+    context: AdapterContext,
+  ): Promise<ComputerFileEntry[]>;
+  /** Lists every file path recursively under `prefix` without downloading file contents. */
+  listAllFilePaths(diskId: string, prefix: string, context: AdapterContext): Promise<string[]>;
+  /** Throws `SandboxFileTooLargeError` when the file exceeds `options.maxBytes`. */
+  readFile(
+    diskId: string,
+    filePath: string,
+    context: AdapterContext,
+    options?: { maxBytes?: number },
+  ): Promise<Uint8Array>;
+  writeFile(diskId: string, file: PortableFile, context: AdapterContext): Promise<void>;
+  deleteFiles(diskId: string, paths: readonly string[], context: AdapterContext): Promise<void>;
+  exportFiles(
+    diskId: string,
+    context: AdapterContext,
+    options?: HomeExportOptions,
+  ): AsyncIterable<PortableFile>;
+  /** Lists disks created by Rakazo so the worker reconciler can sweep orphaned disks. */
+  listOwnedDiskIds?(context: AdapterContext): AsyncIterable<{ diskId: string; createdAt?: Date }>;
+}
+
+/**
  * A bucket of opaque objects on an S3-compatible service (or a test fake). Only the API and
  * worker hold one; sandboxes never receive its credentials or object URLs.
  */
@@ -451,10 +639,10 @@ export interface ObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
   put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
   /** Throws when the object does not exist. */
-  get(key: string): AsyncIterable<Uint8Array>;
-  list(prefix: string): AsyncIterable<{ key: string; lastModified: Date }>;
+  get(key: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
+  list(prefix: string, signal?: AbortSignal): AsyncIterable<{ key: string; lastModified: Date }>;
   /** Missing keys are not an error. */
-  delete(keys: readonly string[]): Promise<void>;
+  delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }
 
 /** Identifies the data key being wrapped; implementations bind it into the wrap. */
@@ -468,12 +656,10 @@ export interface WrappedDataKey {
   wrappedKey: string;
 }
 
-/**
- * Wraps per-space data keys under master keys it never reveals. The local
- * implementation reads master keys from the environment; a KMS or secret
- * manager adapter implements the same contract.
- */
+/** Wraps Space data keys without exposing the provider's master keys. */
 export interface KeyProvider {
+  /** Total deadline including retries when wrapping a new Space key remotely. */
+  readonly wrapTimeoutMs?: number;
   describe(): AdapterDescriptor<{ rotate: boolean }>;
   /** Master key that new wraps use. Older ids stay valid for unwrap. */
   activeKeyId(): string;
@@ -484,7 +670,16 @@ export interface KeyProvider {
 export interface ArtifactStore {
   describe(): AdapterDescriptor<{ stream: boolean }>;
   put(artifact: ArtifactPut, context: AdapterContext): Promise<{ id: string; hash: string }>;
+  /** Store bytes from an async stream without buffering the full artifact in memory. */
+  putStream(
+    artifact: ArtifactStreamPut,
+    context: AdapterContext,
+  ): Promise<{ id: string; hash: string }>;
   get(id: string, context: AdapterContext): Promise<Uint8Array>;
+  /** Stream decrypted plaintext bytes without buffering the full artifact in memory. */
+  getStream(id: string, context: AdapterContext): AsyncIterable<Uint8Array>;
+  /** Read the complete original within the plaintext byte limit, or reject. */
+  getBounded?(id: string, context: AdapterContext, maxBytes: number): Promise<Uint8Array>;
   remove(id: string, context: AdapterContext): Promise<void>;
 }
 
@@ -498,6 +693,8 @@ export interface SecretStore {
   load(ref: string, context: SecretContext): Promise<string>;
   /** Inline encrypted refs have no remote resource; removal is owned by persistence. */
   delete(ref: string, context: SecretContext): Promise<void>;
+  /** Whether the ref names a remote resource, which stays until `delete` removes it. */
+  isRemote(ref: string): boolean;
   redact(value: string): string;
   onChange(listener: SecretChangeListener): () => void;
   start(): Promise<void>;
@@ -508,6 +705,7 @@ export interface RealtimeFanout {
   describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
   publish(topic: string, payload: string): Promise<void>;
   subscribe(topic: string, onMessage: (payload: string) => void): Promise<() => Promise<void>>;
+  watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }
 
@@ -540,11 +738,26 @@ export interface TransactionalEmailProvider {
  */
 export interface BillingProvider {
   /** Optional prepaid model usage capabilities; product code owns the balance ledger. */
-  createCreditCheckout?(input: BillingCreditCheckoutRequest): Promise<{ url: string }>;
+  createCreditCheckout?(input: BillingCreditCheckoutRequest): Promise<{ id: string; url: string }>;
   listCreditPurchases?(customerId: string): Promise<BillingCreditPurchase[]>;
+  /**
+   * Paid own-key plan invoices created since `since`, the payments a referring partner earns on.
+   * Credits never count.
+   */
+  listPlanPayments?(customerId: string, since: Date): Promise<BillingPlanPayment[]>;
+  /**
+   * Inspects or refunds the card payment for a customer-owned paid invoice, named by its number
+   * or id; without one, the newest paid invoice. Refunds `amountMinor`, or the whole charge.
+   */
+  refundInvoice?(
+    customerId: string,
+    invoice: string | undefined,
+    confirm: boolean,
+    amountMinor?: number,
+  ): Promise<BillingInvoiceRefund | null>;
   setMonthlyCredits?(customerId: string, amountCents: number): Promise<void>;
   /** Flat monthly own-key plan: access without credits. */
-  createByokCheckout?(input: BillingByokCheckoutRequest): Promise<{ url: string }>;
+  createByokCheckout?(input: BillingByokCheckoutRequest): Promise<{ id: string; url: string }>;
   /** Ends the customer's running trial now and bills the first period; a no-op without one. */
   endTrial?(customerId: string): Promise<void>;
   /**
@@ -552,12 +765,13 @@ export interface BillingProvider {
    * billing the prorated difference now: a change of interval restarts the period today, crediting
    * its unused part. A failed payment leaves the plan unchanged. Returns false without charging
    * when that subscription is no longer an active or trialing `from` plan, is set to cancel, or
-   * monthly credits have started.
+   * monthly credits have started. With `resume` it instead takes only a trial that is set to
+   * cancel, and keeps it: the trial runs on and `to` is billed when it ends.
    */
   changeByokPlan?(
     customerId: string,
     subscriptionId: string,
-    change: { from: BillingByokPlan; to: BillingByokPlan },
+    change: { from: BillingByokPlan; to: BillingByokPlan; resume?: boolean },
   ): Promise<boolean>;
   /** Ends every live own-key plan at its period end. */
   endByokPlans?(customerId: string): Promise<void>;
@@ -569,35 +783,57 @@ export interface BillingProvider {
   describe(): AdapterDescriptor<{ trials: boolean; portal: boolean; modelCredits?: boolean }>;
   getPrice(): Promise<BillingPrice>;
   createCustomer(input: { email: string; organizationId: string }): Promise<{ customerId: string }>;
-  createCheckout(input: BillingCheckoutRequest): Promise<{ url: string }>;
+  createCheckout(input: BillingCheckoutRequest): Promise<{ id: string; url: string }>;
   /** Expires every open checkout session of the customer; resolves once none can be paid. */
   expireOpenCheckouts(customerId: string): Promise<void>;
+  /** Expires checkout session `id` so it cannot be paid; a no-op once it is no longer open. */
+  expireCheckout(id: string): Promise<void>;
   createPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   /** Current subscription for the customer, preferring one that grants access. */
   getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null>;
-  /** Sets seats on the customer's subscription; a no-op when none can still take updates. */
-  updateSeats(customerId: string, seats: number): Promise<void>;
+  /** The earliest positive paid invoice, for providers whose snapshot may show a later charge. */
+  firstPaymentAt?(subscriptionId: string): Promise<Date | null>;
+  /** Check the caller’s lease before each seat write, including retries after a lookup. */
+  updateSeats(customerId: string, seats: number, beforeWrite?: () => Promise<void>): Promise<void>;
   cancelCustomerSubscriptions(customerId: string): Promise<void>;
-  /** Verifies the signature. `null` means the request is not authentic. */
-  parseWebhook(rawBody: string, headers: Headers): { customerId: string } | "ignored" | null;
-}
-
-export interface ExecutionRunner {
-  describe(): AdapterDescriptor<{ cloud: boolean; selfHosted: boolean; desktop: boolean }>;
-  dispatch(runId: string, target: "cloud" | "self-hosted" | "desktop"): Promise<void>;
+  /**
+   * Verifies the signature. `null` means the request is not authentic. An event about a payment
+   * rather than a customer, such as a dispute, names the payment for `customerForPayment`.
+   */
+  parseWebhook(
+    rawBody: string,
+    headers: Headers,
+  ): { customerId: string } | { paymentId: string } | "ignored" | null;
+  /** The customer a payment named by `parseWebhook` belongs to, or null when it has none. */
+  customerForPayment(paymentId: string): Promise<string | null>;
 }
 
 export interface VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities>;
   verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult>;
-  /** `options.language` narrows the listing for providers that advertise `languages`. */
+  /**
+   * Filter by language, speech model or live call model when the provider supports it.
+   * `confirmedOnly` excludes suggested voices when the server cannot list its own.
+   */
   listVoices(
     apiKey: string,
     context: AdapterContext,
-    options?: { language?: string },
+    options?: VoiceListOptions,
   ): Promise<VoiceInfo[]>;
+  /** The speech models the account can pick from, for providers that list them. */
+  listModels?(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]>;
+  /** Look up one voice by id, for providers where users paste voice ids not in the listing. */
+  lookupVoice?(apiKey: string, voiceId: string, context: AdapterContext): Promise<VoiceInfo>;
   synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip>;
-  transcribe?(request: VoiceTranscribeRequest, context: AdapterContext): Promise<{ text: string }>;
+  transcribe?(
+    request: VoiceTranscribeRequest,
+    context: AdapterContext,
+  ): Promise<{ text: string; usage?: VoiceUsage; providerRequestId?: string }>;
+  /** Opens a live speech-to-speech session, for providers whose capabilities set `realtime`. */
+  openRealtimeSession?(
+    request: RealtimeVoiceSessionRequest,
+    context: AdapterContext,
+  ): Promise<RealtimeVoiceSession>;
 }
 
 /**
@@ -611,12 +847,27 @@ export interface MessagingSurface {
   describe(): AdapterDescriptor<{ providers: string[] }>;
   /** Enabled platforms and what each supports. */
   platforms(): MessagingPlatformDescriptor[];
-  /**
-   * Verify and process one platform webhook request. Parsed events reach the
-   * sink registered via onInbound before the returned response resolves.
-   * Returns null for a provider this surface does not host.
-   */
+  /** Refresh enabled platforms on demand when deployment connections change at runtime. */
+  resolvePlatforms?(): Promise<MessagingPlatformDescriptor[]>;
+  /** Look up one provider's descriptor (including while paused). */
+  describePlatform?(
+    provider: string,
+  ): Promise<MessagingPlatformDescriptor | undefined> | MessagingPlatformDescriptor | undefined;
+  /** Resolve public linking destinations on demand. */
+  resolveAddresses?(signal?: AbortSignal): Promise<Record<string, string>>;
+  /** Send-time eligibility check for a direct message target. Absent or true allows the send. */
+  canSendDirect?(
+    provider: string,
+    target: { address: string; lastInboundAt: Date | null },
+  ): Promise<boolean> | boolean;
+  /** Verify and process one platform webhook request; returns null when unhandled. */
   handleWebhook(provider: string, request: Request): Promise<Response> | null;
+  /** Verify and process one webhook for `/api/v1/messaging/webhook/:provider/:installationId`. */
+  handleInstallationWebhook?(
+    provider: string,
+    installationId: string,
+    request: Request,
+  ): Promise<Response> | null;
   /** Register the single downstream consumer of inbound events. */
   onInbound(sink: (event: MessagingInboundEvent) => Promise<void>): void;
   sendToThread(
@@ -639,11 +890,24 @@ export interface MessagingSurface {
     options: { before: string; limit: number },
     context: AdapterContext,
   ): Promise<MessagingInboundMessage[]>;
+  /** A link that opens message `handle`, or null when the platform cannot find one. */
+  getMessageLink?(
+    threadId: string,
+    handle: string,
+    context: AdapterContext,
+  ): Promise<string | null>;
+  /** Delete message `handle` this bot posted; false when the platform cannot delete. */
+  deleteMessage?(threadId: string, handle: string, context: AdapterContext): Promise<boolean>;
   /**
    * Start eagerly. Adapters that pull updates themselves (Telegram polling when no public
    * webhook URL is reachable) otherwise never start until a webhook or send touches them.
    */
   initialize?(): Promise<void>;
+  /**
+   * Stop pulling inbound updates so a replacement process can claim them, while sends keep
+   * working. No-op for surfaces that only receive webhooks.
+   */
+  stopReceiving?(): Promise<void>;
   /**
    * Release long-lived inbound resources (Telegram getUpdates polling) so a
    * replacement process can claim them. No-op when the surface never started.
@@ -698,7 +962,8 @@ export interface BrowserProvider {
   ): Promise<BrowserActResult>;
   /**
    * Whether these clicks, or a click or key on the screen, would complete a purchase, without acting.
-   * A browser that cannot tell, such as an older computer image, answers none.
+   * A browser that cannot tell, such as an older computer image, answers none. A check that started
+   * and could not read the page throws, and the press is refused.
    */
   purchaseCheck?(
     computer: ComputerRef,

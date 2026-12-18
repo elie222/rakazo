@@ -7,7 +7,16 @@ web app may load.
 
 The iOS and Android app can also point at a self-hosted origin at runtime. On the sign-in screen, tap **Use a custom server** and enter the same HTTPS origin as `WEB_ORIGIN` (for example `https://app.example.com`). Store builds still default to `EXPO_PUBLIC_API_URL`; the in-app setting is an override for people running their own API. Changing the server signs the device out of any previous session.
 
-The app accepts plain `http://` only for a private IP, `localhost`, or a `.local` name, but Docker Compose publishes the web port on loopback by default. For LAN access, follow [Connecting a phone on the same network](#connecting-a-phone-on-the-same-network). A hostname reached over a VPN such as WireGuard or Tailscale needs HTTPS with a certificate the phone trusts, for example a real domain with a Let's Encrypt certificate issued through a DNS challenge.
+The app accepts plain `http://` only for a private IP, `localhost`, or a `.local` name, but Docker Compose publishes the web port on loopback by default. For LAN access, follow [Connecting a phone on the same network](#connecting-a-phone-on-the-same-network). A hostname reached over a VPN such as WireGuard or Tailscale needs HTTPS with a certificate the phone trusts: see [Connecting a phone over Tailscale](#connecting-a-phone-over-tailscale), or use a real domain with a Let's Encrypt certificate issued through a DNS challenge.
+
+To pair with the desktop app's **This computer** server, enable **Phone access** in desktop
+**Settings → Computers & phones** first. See
+[Desktop "This computer" servers](#desktop-this-computer-servers).
+
+If a domain login gate redirects the server probe to a browser sign-in page, use the
+app's **Server → Headers** with a dedicated access-proxy credential. See
+[connecting through a login gate](./self-host-kubernetes.md#connect-the-mobile-app-through-the-same-gate)
+for the configuration and checks; an entry key does not replace the Rakazo account login.
 
 Native apps need a setting on the server before they can use its [passkeys](./self-host-accounts.md#passkeys).
 
@@ -26,6 +35,68 @@ then enter `http://<LAN-IP>:5173` in the app's **Use a custom server** field.
 
 This exposes plain-HTTP sign-in to everyone on the local network. Tailscale or an HTTPS
 reverse proxy is the safer option.
+
+## Connecting a phone over Tailscale
+
+Tailscale can put the published-images or Compose stack behind HTTPS with a certificate phones
+trust, without opening any port. Only devices on your tailnet can reach it. Turn on MagicDNS and
+HTTPS certificates for your tailnet in the Tailscale admin console, create an auth key, and add
+to `.env` (or the Docker panel's environment variables):
+
+```bash
+COMPOSE_PROFILES=tailscale
+TAILSCALE_AUTH_KEY=tskey-auth-...
+TAILSCALE_HOSTNAME=rakazo
+WEB_ORIGIN=https://rakazo.<tailnet>.ts.net
+BETTER_AUTH_URL=https://rakazo.<tailnet>.ts.net
+API_URL=https://rakazo.<tailnet>.ts.net
+RAKAZO_HOST=rakazo.<tailnet>.ts.net
+```
+
+`<tailnet>` is your tailnet's DNS name (for example `tail1234`), and the first label is
+`TAILSCALE_HOSTNAME`. If you already use a profile, list both:
+`COMPOSE_PROFILES=updater,tailscale`. If `RAKAZO_HOST` is already another name, add the tailnet name
+to `RAKAZO_ALLOWED_HOSTS` instead. Recreate the services with `docker compose up -d`, using the same
+Compose file and env-file options as your install. The `tailscale` service joins your tailnet as
+its own device and serves the web app there; leave `RAKAZO_WEB_BIND` at `127.0.0.1`. The first
+HTTPS request can take a few seconds while the certificate is issued.
+
+On the phone, turn on Tailscale, tap **Use a custom server** and enter your `WEB_ORIGIN`, with no
+port or path.
+
+If Tailscale already runs on the host, `tailscale serve --bg 5173` does the same without the
+profile; use the host's name (`<machine>.<tailnet>.ts.net`) in the settings above, and your
+`RAKAZO_WEB_PORT` instead of `5173` if you changed it.
+
+To terminate TLS in your own reverse proxy instead, `tailscale cert <machine>.<tailnet>.ts.net`
+writes a certificate and key for that name. If browsers or the desktop app also use another
+address for the same install, list it in
+[`RAKAZO_EXTRA_AUTH_ORIGINS`](./self-host-configuration.md#reaching-rakazo-from-a-second-address).
+
+## Desktop "This computer" servers
+
+The server the desktop app runs under **This computer** is loopback-only by default
+(`http://127.0.0.1:45173`, or another free loopback port). Only the desktop app window can create
+accounts on it, so other devices can never register a new account.
+
+On an always-on computer, you can explicitly turn on **Phone access** in desktop
+**Settings → Computers & phones**:
+
+- **Same network**: binds only the web proxy port on your LAN (`0.0.0.0`) so phones on the same
+  Wi-Fi can reach `http://<LAN-IP>:<port>` over plain HTTP. The API, database, Docker supervisor,
+  and host computer services remain loopback-only. Works only on the local network.
+- **Away from home**: keeps the local web proxy on `127.0.0.1` and allowlists an `https://` address
+  you already route to that loopback port (for example `tailscale serve --bg <port>` or your own
+  HTTPS reverse proxy).
+
+Once enabled, choose **Pair phone** to generate a single-use QR code and `rakazo://pair` link
+(valid for 5 minutes, hashed at rest, and scoped to your signed-in account). Scan the QR code on
+iOS or Android, or paste the link in **Pair with computer** on the sign-in screen. If a custom
+server is already selected, tap its address on sign-in to find **Pair with computer** on the
+**Server** screen. Confirm the server address and connect. You can disconnect individual phones
+from **Settings → Computers & phones**, or
+switch **Phone access** back to **Off** to revoke all paired phones and return the stack to
+loopback-only.
 
 ## Mobile push notifications
 
@@ -86,11 +157,28 @@ second push that stops the ring. iOS stops ringing through the open app; a VoIP 
 again, so a backgrounded iPhone rings until the call expires. Declining from the lock screen uses the authenticated decline endpoint.
 Its session is kept in the device keychain with access after first unlock, on that device
 only, so a locked phone can reject the call; sign-out clears it and revokes delivery.
+With a live voice provider, answering on a locked iPhone starts the conversation without
+unlocking it, so the app's saved session and settings are also readable after the first
+unlock. Turn-based calls start once the app is open.
 Payloads contain only the call ID, bot ID/name, and expiry, never message content or credentials.
 
 Verify locked-screen delivery, answering, declining, token rotation, and multiple-device
 races on physical iOS and Android devices with the matching push credentials. Simulators
 and offline unit tests cannot validate APNs delivery or operating-system push throttling.
+
+## Desktop notifications while the app is closed
+
+The desktop app shows alerts while its chat page is loaded. Closing the last Mac window keeps that page loaded for 15 minutes by default.
+On macOS it can also get them after you quit it, through APNs. It signs with the same team key
+as [iOS VoIP ringing](#mobile-incoming-calls) (`APNS_VOIP_KEY_ID`, `APNS_VOIP_TEAM_ID`,
+`APNS_VOIP_PRIVATE_KEY`), so the desktop app must belong to that team, with Push Notifications
+enabled on the `dev.rakazo.desktop` App ID and in its provisioning profile.
+
+Use `RAKAZO_DESKTOP_PUSH=production` for both the desktop build and entitlement generation.
+For a development-signed build, use `development` and set the shared `APNS_VOIP_ENVIRONMENT`
+to `sandbox` on the API and worker. The Mac and iOS builds must use the same APNs environment.
+The server skips pushes while the desktop chat view can display the Space's live alerts.
+Sign out before switching accounts on the same Mac. Signing out or letting the session expire releases the registration for another account.
 
 ## Client updates
 

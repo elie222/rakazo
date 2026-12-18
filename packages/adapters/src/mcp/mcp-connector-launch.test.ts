@@ -1,0 +1,778 @@
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { hostname, tmpdir } from "node:os";
+import { join } from "node:path";
+import { deferred } from "@rakazo/core/test-async";
+import { getLogger } from "@rakazo/logging";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS,
+  McpConnector,
+  mcpStdioOptionsFromEnv,
+} from "./mcp-connector.js";
+import * as installer from "./mcp-package-installer.js";
+import { mcpPackageDir } from "./mcp-package-installer.js";
+import { McpSession } from "./mcp-transport.js";
+import { McpSessions } from "./sessions/mcp-sessions.js";
+
+// No server is shared with every agent, so only assignments reach a bot.
+const NO_SHARED_SERVERS = { findMany: async () => [], findFirst: async () => null };
+
+/** A dependency-free stdio MCP server: one `hello` tool that echoes its launch arguments. */
+const SERVER_SOURCE = `#!/usr/bin/env node
+if (process.env.SILENT) {
+  // Like a server whose upstream hangs: alive, but never answers.
+  process.stdin.resume();
+} else if (process.env.FAIL_LOUDLY) {
+  console.error("auth failed for " + process.env.MAIL_API_KEY + " as " + process.env.MAIL_ACCOUNT);
+  process.exit(1);
+}
+if (!process.env.SILENT) {
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+let buffer = "";
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  let index;
+  while ((index = buffer.indexOf("\\n")) >= 0) {
+    const message = JSON.parse(buffer.slice(0, index));
+    buffer = buffer.slice(index + 1);
+    if (message.id === undefined) continue;
+    if (message.method === "initialize")
+      send({ id: message.id, result: { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "demo", version: "1" } } });
+    else if (message.method === "tools/list")
+      send({ id: message.id, result: { tools: [{ name: "hello", inputSchema: { type: "object" } }] } });
+    else if (message.method === "tools/call")
+      send({ id: message.id, result: { content: [{ type: "text", text: "hi " + process.argv.slice(2).join(" ") }] } });
+    else send({ id: message.id, result: {} });
+  }
+});
+}
+`;
+
+const SPEC = "@demo/mail-mcp@1.0.0";
+
+/** What a finished install leaves behind, without running npm. */
+async function publishPackage(root: string): Promise<void> {
+  const dir = mcpPackageDir(SPEC, root);
+  const packageDir = join(dir, "node_modules", "@demo", "mail-mcp");
+  await mkdir(packageDir, { recursive: true });
+  await writeFile(
+    join(packageDir, "package.json"),
+    JSON.stringify({ name: "@demo/mail-mcp", version: "1.0.0", bin: { "mail-mcp": "server.js" } }),
+  );
+  await writeFile(join(packageDir, "server.js"), SERVER_SOURCE);
+  await chmod(join(packageDir, "server.js"), 0o755);
+  await writeFile(join(dir, ".ready"), "{}\n");
+}
+
+const SERVER = {
+  id: "server-1",
+  slug: "mail",
+  name: "Mail",
+  transport: "stdio",
+  command: "npx",
+  args: ["-y", SPEC, "--region", "eu"],
+  endpoint: null,
+  secretId: "secret-1",
+  enabled: true,
+  revision: 1,
+};
+
+function contextFor(botId = "bot-1") {
+  return {
+    operationId: "test",
+    traceId: "test",
+    spaceId: "w1",
+    userId: "u1",
+    botId,
+    signal: new AbortController().signal,
+  } as never;
+}
+
+describe("MCP connector managed stdio launch", () => {
+  let root: string;
+  let env: Record<string, string>;
+  let args: string[] | undefined;
+  const updateMany = vi.fn(
+    async (_args: {
+      where?: { revision?: number; healthStatus?: string; healthCheckedAt?: Date };
+      data: Record<string, unknown>;
+    }) => ({
+      count: 1,
+    }),
+  );
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "rakazo-mcp-launch-"));
+    env = {};
+    args = undefined;
+    updateMany.mockClear();
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  function connectorFor(
+    options: {
+      stdioEnabled?: boolean;
+      allowedCommands?: string[];
+      idleMs?: number;
+      server?: typeof SERVER;
+      startupTimeoutMs?: number;
+      discoveryTimeoutMs?: number;
+    } = {},
+  ) {
+    const server = options.server ?? SERVER;
+    const assignment = (botId: string) => ({
+      botId,
+      serverId: server.id,
+      spaceId: "w1",
+      userId: "u1",
+      allowAllTools: true,
+      allowedTools: [],
+      server,
+    });
+    const prisma = {
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: {
+        findMany: vi.fn(async ({ where }: { where: { botId: string } }) => [
+          assignment(where.botId),
+        ]),
+        findFirst: vi.fn(async ({ where }: { where: { botId: string } }) =>
+          assignment(where.botId),
+        ),
+      },
+      secret: { findFirst: vi.fn(async () => ({ id: "secret-1", ciphertext: "cipher" })) },
+      mcpServer: { ...NO_SHARED_SERVERS, updateMany },
+    };
+    const secrets = { load: vi.fn(async () => JSON.stringify({ env, args })) };
+    return new McpConnector(prisma as never, secrets as never, {
+      stdioEnabled: options.stdioEnabled ?? true,
+      allowedCommands: options.allowedCommands ?? ["npx"],
+      packagesDir: root,
+      idleMs: options.idleMs,
+      startupTimeoutMs: options.startupTimeoutMs,
+      discoveryTimeoutMs: options.discoveryTimeoutMs,
+    });
+  }
+
+  const healthWrites = () => updateMany.mock.calls.map(([args]) => args.data);
+
+  async function callTool(connector: McpConnector, tool: { name: string; route?: unknown }) {
+    const events = [];
+    for await (const event of connector.execute(
+      { tool: tool.name, args: {}, executionId: "call-1", route: tool.route as never },
+      contextFor(),
+    ))
+      events.push(event);
+    return events;
+  }
+
+  it("launches the managed install's bin with the bin's own arguments", async () => {
+    await publishPackage(root);
+    const connector = connectorFor();
+    try {
+      const tools = await connector.discoverTools(contextFor());
+      expect(tools.map((tool) => tool.name)).toEqual(["mcp__mail__hello"]);
+      const [tool] = tools;
+      expect(await callTool(connector, tool!)).toMatchObject([
+        { type: "result", data: { content: [{ text: "hi --region eu" }] } },
+      ]);
+      await vi.waitFor(() =>
+        expect(healthWrites()).toContainEqual(
+          expect.objectContaining({ healthStatus: "ok", healthToolCount: 1 }),
+        ),
+      );
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("launches with the arguments kept in the encrypted credential", async () => {
+    await publishPackage(root);
+    args = ["-y", SPEC, "--region", "us"];
+    const connector = connectorFor({ server: { ...SERVER, args: [] } });
+    try {
+      const [tool] = await connector.discoverTools(contextFor());
+      expect(await callTool(connector, tool!)).toMatchObject([
+        { type: "result", data: { content: [{ text: "hi --region us" }] } },
+      ]);
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it.each([
+    [{ allowedCommands: ["node"] }, "This stdio command isn't allowed here"],
+    [{ stdioEnabled: false }, "Stdio MCP servers aren't available here"],
+  ])(
+    "refuses a server this deployment can't run before installing, as a warning",
+    async (options, reason) => {
+      const connector = connectorFor(options);
+      const error = vi.spyOn(getLogger(), "error");
+      const warn = vi.spyOn(getLogger(), "warn");
+      try {
+        const tools = await connector.discoverTools(contextFor());
+        expect(tools).toMatchObject([{ name: "mcp__mail__unavailable" }]);
+        expect(tools[0]?.description).toContain(reason);
+        expect(await readdir(root)).toEqual([]);
+        expect(error).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith("mcp discovery failed for server mail", { reason });
+        await vi.waitFor(() =>
+          expect(healthWrites()).toContainEqual(
+            expect.objectContaining({ healthStatus: "error", healthMessage: reason }),
+          ),
+        );
+      } finally {
+        vi.restoreAllMocks();
+        await connector.close();
+      }
+    },
+  );
+
+  it.each([
+    ["bunx", ["pkg"]],
+    ["pnpm", ["dlx", "pkg"]],
+    ["uvx", ["pkg"]],
+  ])("refuses package runner %s before installing or launching", async (command, args) => {
+    const launches = vi.spyOn(McpSession.prototype, "connectStdio");
+    const installs = vi.spyOn(installer, "ensureMcpPackage");
+    const connector = connectorFor({
+      allowedCommands: [command],
+      server: { ...SERVER, command, args },
+    });
+    try {
+      const tools = await connector.discoverTools(contextFor());
+      expect(tools).toMatchObject([{ name: "mcp__mail__unavailable" }]);
+      expect(tools[0]?.description).toContain("Only npx can launch packages here");
+      expect(launches).not.toHaveBeenCalled();
+      expect(installs).not.toHaveBeenCalled();
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it.each([
+    [["-c", "echo hi"]],
+    [["--call", "echo hi"]],
+    [["--shell", "sh"]],
+    [["-y", "./local-server"]],
+    [["-p", "a", "-p", "b", "bin"]],
+  ])("refuses an npx launch it can't reduce to a registry package: %j", async (args) => {
+    const launches = vi.spyOn(McpSession.prototype, "connectStdio");
+    const installs = vi.spyOn(installer, "ensureMcpPackage");
+    const connector = connectorFor({ server: { ...SERVER, args } });
+    try {
+      const tools = await connector.discoverTools(contextFor());
+      expect(tools).toMatchObject([{ name: "mcp__mail__unavailable" }]);
+      expect(tools[0]?.description).toContain("This npx command isn't supported here");
+      expect(launches).not.toHaveBeenCalled();
+      expect(installs).not.toHaveBeenCalled();
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("tells the model why an assigned server is unavailable, with secrets redacted", async () => {
+    await publishPackage(root);
+    env = {
+      FAIL_LOUDLY: "1",
+      MAIL_API_KEY: "sk-live-0123456789abcdef",
+      MAIL_ACCOUNT: "person@example.test",
+    };
+    const connector = connectorFor();
+    try {
+      const tools = await connector.discoverTools(contextFor());
+      expect(tools).toHaveLength(1);
+      const [placeholder] = tools;
+      expect(placeholder?.name).toBe("mcp__mail__unavailable");
+      expect(placeholder?.description).toContain('"Mail" is assigned to you but is unavailable');
+      expect(placeholder?.description).toContain("auth failed for [redacted] as [redacted]");
+      const visible = JSON.stringify({ tools, health: healthWrites() });
+      expect(visible).not.toContain("sk-live-0123456789abcdef");
+      expect(visible).not.toContain("person@example.test");
+
+      const events = await callTool(connector, placeholder!);
+      expect(events).toEqual([
+        {
+          type: "error",
+          message: expect.stringMatching(/^MCP server "Mail" is unavailable: .*auth failed for/s),
+        },
+      ]);
+      await vi.waitFor(() =>
+        expect(healthWrites()).toContainEqual(
+          expect.objectContaining({
+            healthStatus: "error",
+            healthMessage: expect.stringContaining("auth failed for [redacted]"),
+          }),
+        ),
+      );
+    } finally {
+      await connector.close();
+    }
+  });
+
+  async function holdPackageLock() {
+    const dir = mcpPackageDir(SPEC, root);
+    const lock = `${dir}.lock`;
+    await mkdir(lock, { recursive: true });
+    await writeFile(
+      join(lock, "owner"),
+      JSON.stringify({
+        token: "other",
+        pid: process.pid,
+        host: hostname(),
+        expiresAt: Date.now() + 60_000,
+      }),
+    );
+    return async () => {
+      // Join the real shared install before publishing so it settles before test cleanup.
+      const joined = deferred();
+      const waiting = installer.ensureMcpPackage(SPEC, { root, onInstall: joined.resolve });
+      await joined.promise;
+      await publishPackage(root);
+      await waiting;
+    };
+  }
+
+  it("records installing while another process installs the package, then uses it", async () => {
+    const publish = await holdPackageLock();
+    const connector = connectorFor();
+    try {
+      const discovering = connector.discoverTools(contextFor());
+      await vi.waitFor(() =>
+        expect(healthWrites()).toContainEqual(
+          expect.objectContaining({ healthStatus: "installing" }),
+        ),
+      );
+      await publish();
+      expect((await discovering).map((tool) => tool.name)).toEqual(["mcp__mail__hello"]);
+    } finally {
+      await connector.close();
+    }
+  });
+
+  describe("a slow or failing server", () => {
+    it("is skipped after the discovery deadline instead of holding up the run", async () => {
+      await publishPackage(root);
+      env = { SILENT: "1" };
+      // The launch outlives the deadline (startup allows 3s) and finishes in the background.
+      const connector = connectorFor({ discoveryTimeoutMs: 1_000, startupTimeoutMs: 3_000 });
+      try {
+        const startedAt = Date.now();
+        const tools = await connector.discoverTools(contextFor());
+        expect(Date.now() - startedAt).toBeLessThan(5_000);
+        expect(tools).toMatchObject([{ name: "mcp__mail__unavailable" }]);
+        expect(tools[0]?.description).toContain("did not list its tools within 1s");
+        await vi.waitFor(() =>
+          expect(healthWrites()).toContainEqual(expect.objectContaining({ healthStatus: "error" })),
+        );
+      } finally {
+        await connector.close();
+      }
+    });
+
+    it("is not retried on every turn, but is again after the backoff or once it works", async () => {
+      await publishPackage(root);
+      // Fails at once, so the healthy relaunch below keeps the default startup budget.
+      env = { FAIL_LOUDLY: "1" };
+      const launches = vi.spyOn(McpSession.prototype, "connectStdio");
+      const connector = connectorFor({ discoveryTimeoutMs: 5_000 });
+      try {
+        expect(await connector.discoverTools(contextFor())).toMatchObject([
+          { name: "mcp__mail__unavailable" },
+        ]);
+        expect(launches).toHaveBeenCalledTimes(1);
+
+        // Within the backoff: answered from the last failure, nothing is launched.
+        expect(await connector.discoverTools(contextFor("bot-2"))).toMatchObject([
+          { name: "mcp__mail__unavailable" },
+        ]);
+        expect(launches).toHaveBeenCalledTimes(1);
+
+        // After it, the server is tried again, and a success ends the backoff.
+        env = {};
+        const now = Date.now();
+        vi.spyOn(Date, "now").mockReturnValue(now + 31_000);
+        expect((await connector.discoverTools(contextFor())).map((tool) => tool.name)).toEqual([
+          "mcp__mail__hello",
+        ]);
+        expect(launches).toHaveBeenCalledTimes(2);
+      } finally {
+        await connector.close();
+      }
+    });
+
+    it("ends the backoff once another process records a successful check", async () => {
+      await publishPackage(root);
+      env = { FAIL_LOUDLY: "1" };
+      const server: typeof SERVER & { healthStatus?: string; healthCheckedAt?: Date } = {
+        ...SERVER,
+      };
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const failure = Date.now();
+      const closing = deferred();
+      const release = deferred();
+      // Delay only completion of the real eviction to exercise the overlap deterministically.
+      const evict = McpSessions.prototype.evictOnFailure;
+      vi.spyOn(McpSessions.prototype, "evictOnFailure").mockImplementationOnce(async function (
+        this: McpSessions,
+        ...args
+      ) {
+        await evict.apply(this, args);
+        vi.setSystemTime(failure + 2_000);
+        closing.resolve();
+        await release.promise;
+      });
+      const launches = vi.spyOn(McpSession.prototype, "connectStdio");
+      const connector = connectorFor({ server, discoveryTimeoutMs: 5_000 });
+      const first = connector.discoverTools(contextFor());
+      try {
+        await closing.promise;
+        // Other turns must respect the retry deadline while the first session drains.
+        expect(await connector.discoverTools(contextFor())).toMatchObject([
+          { name: "mcp__mail__unavailable" },
+        ]);
+        expect(launches).toHaveBeenCalledTimes(1);
+
+        // An older success says nothing about the failure that started the backoff.
+        server.healthStatus = "ok";
+        server.healthCheckedAt = new Date(Date.now() - 60_000);
+        expect(await connector.discoverTools(contextFor())).toMatchObject([
+          { name: "mcp__mail__unavailable" },
+        ]);
+        expect(launches).toHaveBeenCalledTimes(1);
+
+        // The API recovered between failure and cleanup. The next run must retry.
+        env = {};
+        server.healthCheckedAt = new Date(failure + 1_000);
+        expect((await connector.discoverTools(contextFor())).map((tool) => tool.name)).toEqual([
+          "mcp__mail__hello",
+        ]);
+        expect(launches).toHaveBeenCalledTimes(2);
+        release.resolve();
+        await first;
+        expect(healthWrites().at(-1)?.healthStatus).toBe("ok");
+      } finally {
+        release.resolve();
+        await first;
+        await connector.close();
+      }
+    });
+
+    it("lets a run go on while its package installs, and uses it on a later turn", async () => {
+      const publish = await holdPackageLock();
+      // Also bounds the launch once installed, so leave room for a loaded machine.
+      const connector = connectorFor({ discoveryTimeoutMs: 2_000 });
+      try {
+        const tools = await connector.discoverTools(contextFor());
+        expect(tools).toMatchObject([{ name: "mcp__mail__unavailable" }]);
+        expect(tools[0]?.description).toContain("still installing");
+        // Installing is not a failure: no error health and no backoff.
+        expect(await connector.discoverTools(contextFor())).toMatchObject([
+          { description: expect.stringContaining("still installing") },
+        ]);
+        expect(healthWrites()).not.toContainEqual(
+          expect.objectContaining({ healthStatus: "error" }),
+        );
+
+        await publish();
+        await vi.waitFor(
+          async () =>
+            expect((await connector.discoverTools(contextFor())).map((tool) => tool.name)).toEqual([
+              "mcp__mail__hello",
+            ]),
+          { timeout: 5_000, interval: 100 },
+        );
+      } finally {
+        await connector.close();
+      }
+    });
+  });
+
+  it("runs one process per server for every bot of the same user", async () => {
+    await publishPackage(root);
+    const launches = vi.spyOn(McpSession.prototype, "connectStdio");
+    const connector = connectorFor();
+    try {
+      await connector.discoverTools(contextFor("bot-1"));
+      await connector.discoverTools(contextFor("bot-2"));
+      expect(launches).toHaveBeenCalledTimes(1);
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("stops idle processes, never busy ones, and stops its timer on close", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.spyOn(McpSession.prototype, "connectStdio").mockResolvedValue(undefined);
+    vi.spyOn(McpSession.prototype, "listTools").mockResolvedValue({
+      tools: [{ name: "hello", inputSchema: { type: "object" } }],
+    });
+    const call = deferred<{ content: [] }>();
+    vi.spyOn(McpSession.prototype, "callTool").mockImplementation(() => call.promise);
+    const close = vi.spyOn(McpSession.prototype, "close").mockResolvedValue(undefined);
+    await publishPackage(root);
+    const connector = connectorFor({ idleMs: 1_000 });
+    try {
+      const [tool] = await connector.discoverTools(contextFor());
+      const calling = callTool(connector, tool!);
+      await vi.waitFor(() => expect(McpSession.prototype.callTool).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(close).not.toHaveBeenCalled();
+
+      call.resolve({ content: [] });
+      await calling;
+      // Reaped within one sweep interval after it went idle.
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(close).toHaveBeenCalledTimes(1);
+
+      await connector.discoverTools(contextFor());
+      expect(McpSession.prototype.connectStdio).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(1);
+    } finally {
+      await connector.close();
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("starts a ready server while the installing write is pending", async () => {
+    const publish = await holdPackageLock();
+    const release = deferred();
+    const writing = deferred();
+    updateMany.mockImplementationOnce(async () => {
+      writing.resolve();
+      await release.promise;
+      return { count: 1 };
+    });
+    const connector = connectorFor();
+    try {
+      const discovery = connector.discoverTools(contextFor());
+      await writing.promise;
+      await publish();
+      const tools = await discovery;
+      expect(tools).toHaveLength(1);
+      expect(healthWrites().map((write) => write.healthStatus)).toEqual(["installing"]);
+      const beforeRelease = Date.now();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(beforeRelease + 10_000);
+      release.resolve();
+      await vi.waitFor(() => expect(healthWrites().at(-1)?.healthStatus).toBe("ok"));
+      expect(Number(healthWrites().at(-1)?.healthCheckedAt)).toBeLessThanOrEqual(beforeRelease);
+    } finally {
+      release.resolve();
+      await connector.close();
+    }
+  });
+
+  it("clears discovery health on shutdown without waiting for shared npm", async () => {
+    const publish = await holdPackageLock();
+    const connector = connectorFor();
+    const discovery = connector.discoverTools(contextFor());
+    await vi.waitFor(() => expect(healthWrites()[0]?.healthStatus).toBe("installing"));
+    try {
+      await connector.close();
+      expect(healthWrites().at(-1)?.healthStatus).toBe("unknown");
+      expect(healthWrites().at(-1)?.healthCheckedAt).toBeUndefined();
+    } finally {
+      await publish();
+      await discovery;
+    }
+  });
+
+  it("resets installing health after a cancelled discovery's shared install settles", async () => {
+    const publish = await holdPackageLock();
+    const controller = new AbortController();
+    const connector = connectorFor();
+    try {
+      const discovery = connector.discoverTools({
+        operationId: "test",
+        traceId: "test",
+        spaceId: "w1",
+        userId: "u1",
+        botId: "bot-1",
+        signal: controller.signal,
+      });
+      await vi.waitFor(() => expect(healthWrites()[0]?.healthStatus).toBe("installing"));
+      controller.abort(new Error("cancelled"));
+      await discovery;
+      await publish();
+      await vi.waitFor(() => expect(healthWrites().at(-1)?.healthStatus).toBe("unknown"));
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it.each([
+    { revision: 1, healthStatus: "installing" },
+    { revision: 2, healthStatus: "installing" },
+    { revision: 1, healthStatus: "ok" },
+  ])(
+    "preserves another worker's $healthStatus result on revision $revision after a late install",
+    async (newer) => {
+      const stored = { revision: 1, healthStatus: "unknown" as unknown };
+      let checkedAt = 0;
+      updateMany.mockImplementation(async (args) => {
+        const revision = args.where?.revision;
+        if (revision !== undefined && revision !== stored.revision) return { count: 0 };
+        if (args.where?.healthStatus && args.where.healthStatus !== stored.healthStatus)
+          return { count: 0 };
+        if (args.where?.healthCheckedAt && args.where.healthCheckedAt.getTime() !== checkedAt)
+          return { count: 0 };
+        stored.healthStatus = args.data.healthStatus;
+        return { count: 1 };
+      });
+      const publish = await holdPackageLock();
+      const controller = new AbortController();
+      const connector = connectorFor();
+      try {
+        const discovery = connector.discoverTools({
+          operationId: "test",
+          traceId: "test",
+          spaceId: "w1",
+          userId: "u1",
+          botId: "bot-1",
+          signal: controller.signal,
+        });
+        await vi.waitFor(() => expect(healthWrites()[0]?.healthStatus).toBe("installing"));
+        // Change one guard at a time so each independently protects the newer result.
+        checkedAt = Number(healthWrites()[0]?.healthCheckedAt);
+        if (newer.revision === 1 && newer.healthStatus === "installing") checkedAt++;
+        Object.assign(stored, newer);
+        controller.abort(new Error("cancelled"));
+        await discovery;
+        await publish();
+        await vi.waitFor(() => expect(healthWrites().at(-1)?.healthStatus).toBe("unknown"));
+        expect(stored).toEqual(newer);
+      } finally {
+        updateMany.mockImplementation(async () => ({ count: 1 }));
+        await connector.close();
+      }
+    },
+  );
+
+  it("resets installing health after a timed out discovery's shared install settles", async () => {
+    const publish = await holdPackageLock();
+    const controller = new AbortController();
+    const connector = connectorFor({ discoveryTimeoutMs: 1_000 });
+    try {
+      const discovery = connector.discoverTools({
+        operationId: "test",
+        traceId: "test",
+        spaceId: "w1",
+        userId: "u1",
+        botId: "bot-1",
+        signal: controller.signal,
+      });
+      await vi.waitFor(() => expect(healthWrites()[0]?.healthStatus).toBe("installing"));
+      await discovery;
+      await publish();
+      await vi.waitFor(() => expect(healthWrites().at(-1)?.healthStatus).toBe("unknown"));
+    } finally {
+      controller.abort();
+      await connector.close();
+    }
+  });
+
+  it("rejects zero timeouts while preserving zero idle duration", () => {
+    expect(
+      mcpStdioOptionsFromEnv({
+        MCP_STDIO_INSTALL_TIMEOUT_MS: "0",
+        MCP_STDIO_STARTUP_TIMEOUT_MS: "0",
+        MCP_STDIO_IDLE_MS: "0",
+      }),
+    ).toMatchObject({
+      installTimeoutMs: 180_000,
+      startupTimeoutMs: DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS,
+      idleMs: 0,
+    });
+  });
+
+  describe("probe", () => {
+    it("starts a separate probe for a new server revision", async () => {
+      await publishPackage(root);
+      const launches = vi.spyOn(McpSession.prototype, "connectStdio");
+      const connector = connectorFor();
+      try {
+        const scope = { spaceId: "w1", userId: "u1" };
+        const first = connector.probe(SERVER as never, scope);
+        const second = connector.probe({ ...SERVER, revision: 2 } as never, scope);
+        expect(first).not.toBe(second);
+        await Promise.all([first, second]);
+        expect(launches).toHaveBeenCalledTimes(2);
+      } finally {
+        await connector.close();
+      }
+    });
+
+    it("starts an isolated process, records the result, and stops it", async () => {
+      await publishPackage(root);
+      const close = vi.spyOn(McpSession.prototype, "close");
+      const connector = connectorFor();
+      try {
+        const result = await connector.probe(SERVER as never, { spaceId: "w1", userId: "u1" });
+        expect(result).toEqual({
+          status: "ok",
+          observedAt: expect.any(Date),
+          message: null,
+          toolCount: 1,
+          tools: [{ name: "hello", description: "hello", approvalKey: "mcp__mail__hello" }],
+        });
+        expect(close).toHaveBeenCalledTimes(1);
+        expect(await connector.reapIdle(Number.MAX_SAFE_INTEGER)).toBe(0);
+        expect(healthWrites()).toEqual([
+          expect.objectContaining({ healthStatus: "ok", healthToolCount: 1 }),
+        ]);
+      } finally {
+        await connector.close();
+      }
+    });
+
+    it("reuses this process's live session instead of launching a second one", async () => {
+      await publishPackage(root);
+      const launches = vi.spyOn(McpSession.prototype, "connectStdio");
+      const connector = connectorFor();
+      try {
+        await connector.discoverTools(contextFor());
+        const result = await connector.probe(SERVER as never, { spaceId: "w1", userId: "u1" });
+        expect(result).toMatchObject({ status: "ok", toolCount: 1 });
+        expect(launches).toHaveBeenCalledTimes(1);
+      } finally {
+        await connector.close();
+      }
+    });
+
+    it("shares one launch between concurrent probes of a server", async () => {
+      await publishPackage(root);
+      const launches = vi.spyOn(McpSession.prototype, "connectStdio");
+      const connector = connectorFor();
+      try {
+        const scope = { spaceId: "w1", userId: "u1" };
+        const [first, second] = await Promise.all([
+          connector.probe(SERVER as never, scope),
+          connector.probe(SERVER as never, scope),
+        ]);
+        expect(first).toEqual(second);
+        expect(launches).toHaveBeenCalledTimes(1);
+      } finally {
+        await connector.close();
+      }
+    });
+
+    it("returns and records a redacted error", async () => {
+      await publishPackage(root);
+      env = { FAIL_LOUDLY: "1", MAIL_API_KEY: "sk-live-0123456789abcdef", MAIL_ACCOUNT: "x" };
+      const connector = connectorFor();
+      try {
+        const result = await connector.probe(SERVER as never, { spaceId: "w1", userId: "u1" });
+        expect(result.status).toBe("error");
+        expect(result.message).toContain("auth failed for [redacted]");
+        expect(JSON.stringify(healthWrites())).not.toContain("sk-live-0123456789abcdef");
+      } finally {
+        await connector.close();
+      }
+    });
+  });
+});

@@ -7,20 +7,24 @@ directory, so a copied database dump, backup or disk does not reveal it.
 
 | Data                                                                                                                                                                                                                         | Where                                                                         |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Chat messages                                                                                                                                                                                                                | `messages.blocks`                                                             |
+| Chat messages, including steering text                                                                                                                                                                                       | `messages.blocks`, `messages.replyQuotes`                                     |
+| Outbound messaging bodies after migration                                                                                                                                                                                    | `messaging_outbound.body`                                                     |
 | Thread events (they repeat message content)                                                                                                                                                                                  | `events.payload`                                                              |
 | Compacted history summaries                                                                                                                                                                                                  | `threads.historyCompactionSummary`                                            |
+| The text that starts each run, answers to a bot's questions included                                                                                                                                                         | `tasks.prompt`                                                                |
+| Team chat messages and voice note transcripts                                                                                                                                                                                | `external_messages.content`, `external_messages.voiceTranscripts`             |
+| Saved ambient prompts and engagement reasons that can quote team chat messages                                                                                                                                               | `external_messages.batchContext`, `external_messages.engagementReason`        |
+| Text of a direct message whose files are still downloading, in its backup job                                                                                                                                                | `graphile_worker.jobs` (`payload.text`)                                       |
 | Memory documents and their revisions                                                                                                                                                                                         | `memory_documents.content`, `memory_revisions.content`                        |
-| Uploaded and generated files                                                                                                                                                                                                 | `DATA_DIR/artifacts/<space>/<file>`                                           |
+| What a reader set on a page's controls (ticks, notes, answers)                                                                                                                                                               | `page_reader_states.values`                                                   |
+| Uploaded and generated files, and pictures shown on pages                                                                                                                                                                    | `DATA_DIR/artifacts/<space>/<file>`                                           |
 | Bot computer homes kept in [object storage](./self-host-storage.md#bot-homes-in-object-storage) (always, whatever `CONTENT_ENCRYPTION` says)                                                                                 | `homes/<id>/<revision>` in the bucket                                         |
 | Vault items (logins, cards, contacts, API credentials and command variables) that `migrate` moved, and later saves to the same vault while encryption is on and `SECRET_STORE` is the default ([vault items](#how-it-works)) | `vault_credentials.ciphertext`                                                |
 | Other credentials, and vault items not yet moved (unchanged scheme)                                                                                                                                                          | `secrets`, `bot_secrets`, `integration_provider_configs`, `vault_credentials` |
 
-Not yet encrypted, planned next: external conversation messages, outbound
-messaging bodies, steering messages, ticket comments, agent skills, taught
-skill playbooks and recordings, and bot instruction history. Names and other
-metadata stay plaintext: bot, group, file and thread names, routine prompts,
-memory paths, timestamps, ids, block kinds and statuses.
+Ticket comments, agent skills, taught skill playbooks and recordings, and bot
+instruction history still use plaintext. Names and other metadata also stay
+readable, including routine prompts, memory paths, timestamps, ids and statuses.
 
 ## Turning it off
 
@@ -43,6 +47,13 @@ read-only and runs across spaces.
 - **Envelope encryption.** Each space has a random 256-bit data key, stored in
   `space_keys` wrapped (AES-256-GCM) by a master key. New content uses the
   space's newest key version; every version still decrypts.
+- **Outbound messages.** Provider thread ids are external and a receipt can
+  outlive its messaging identity. The queue therefore has one installation-wide
+  data key in `space_keys` (`system:messaging_outbound`). Deleting a Space
+  does not shred retained queue bodies. The row id, idempotency key, kind,
+  identity and provider thread authenticate the body. Delivery metadata stays
+  readable. Steering rows reference the original encrypted message and store
+  no separate text.
 - **Master keys.** The default key provider reads them from the environment.
   `ENCRYPTION_MASTER_KEYS="k2:<key>,k1:<key>"` lists them, active first; each
   key is 32 bytes as 64 hex characters or base64 (`openssl rand -hex 32`).
@@ -90,24 +101,32 @@ read-only and runs across spaces.
 Postgres full-text search cannot read ciphertext. Messages carry a
 `searchTokens` integer array with a GIN index: keyed HMACs (per space) of each
 normalized word in the conversational text, plus word prefixes of 2 to 10
-characters from every string in the message. Agent history search matches
-whole words, as before. Space search matches word prefixes, then decrypts the
-candidates and applies its usual filter. Rows not yet migrated keep matching
-through the old full-text and substring predicates.
+characters from every string in the message. Chat writes also index adjacent
+letters or digits when at least one of the two characters is Han. Space search
+looks for these pairs as well as word prefixes, then decrypts candidates and
+checks the literal query. For example, `今晚部署API服务` can be found with `部署`,
+`部署API` or `署A`. Existing encrypted messages retain their original prefix
+coverage. Agent history search uses whole words, and email keeps its prefix
+index. Plaintext rows use the existing full-text and substring predicates.
 
 Tradeoffs:
 
 - Someone with the database but not the keys can see which encrypted messages
-  in the same space share a word or prefix, and how often tokens repeat. They
-  cannot recover the words without the space key.
-- Space search no longer finds text in the middle of a word ("elican" no longer
-  matches "pelican") once a row is encrypted. Queries of single characters scan
-  the 200 most recent messages instead of the index.
+  in the same space share a word, prefix or Han pair, and how often tokens repeat.
+  The tokens do not reveal text directly, but frequency analysis can guess
+  common ones, especially Han pairs, which come from a small, well-known set.
+- Encrypted words without Han characters still use prefix matching. Queries
+  with no indexable terms scan the 200 most recent messages.
+- Chat writes add at most 512 distinct pair tokens per message. A query whose
+  pairs first occur after that limit can reach the row through its original
+  prefix, but may otherwise miss it.
 - Tokens are 32-bit, so unrelated words occasionally collide; those candidates
   are discarded after decryption.
-- Space search checks at most 500 index candidates per query, newest first, so
-  a phrase whose words are common may need a more specific query to reach
-  older messages. Agent history search pages through cursors instead.
+- For direct and group messages, space search takes up to 500 prefix candidates
+  and, for queries with Han pairs, up to 500 pair candidates. It combines the
+  selected IDs and checks them newest first. Common pairs can fill their
+  candidate set before older messages. Agent history search uses its own
+  cursor-based pagination.
 
 ## Threat model
 
@@ -147,6 +166,17 @@ Does not protect against:
 
 ## Rollout
 
+The schema upgrade prepends a zero-width space to legacy message text
+that looks like an encrypted value. Run a dry run after old writers drain
+to catch any ambiguous values written during the overlap.
+
+Team chat text and outbound bodies start using encryption together when
+the first full migration creates the queue key. Team chat text uses the
+Space key. Voice notes keep their existing encryption during the upgrade.
+The `external_messages.content` line of `status` counts rows with plaintext in
+the message body, saved prompt or engagement reason. Voice notes have
+their own count. To roll back, run `decrypt` before starting old processes.
+
 1. **Back up first.** Take a PostgreSQL backup and a copy of `DATA_DIR`, and
    store `ENCRYPTION_KEY` (and `ENCRYPTION_MASTER_KEYS`, if set) separately.
    Encrypted content is unreadable without them: losing the keys loses the
@@ -154,7 +184,7 @@ Does not protect against:
 2. Optionally set `ENCRYPTION_MASTER_KEYS` on the API and worker so the master
    key is independent of `ENCRYPTION_KEY`.
 3. Deploy. Migrations add `space_keys` and the search index; new content is
-   encrypted from the first request.
+   encrypted from the first request except for team chat text, outbound bodies and vault items.
 4. Once the previous release has stopped (its worker runs until its jobs
    finish), encrypt existing content, then check nothing is left. Vault items
    move to their keys only here, since the previous release cannot read them
@@ -165,6 +195,15 @@ Does not protect against:
    pnpm --filter @rakazo/api content-encryption migrate
    pnpm --filter @rakazo/api content-encryption status
    ```
+
+   Only the first real `migrate` creates the outbound key, even on an empty
+   queue. Until then, old workers can read incoming messages and deliver replies.
+   **Drain all old API and worker processes before activating it.** An older
+   sender could deliver ciphertext to a recipient. After migration, check that
+   `messaging_outbound` reports zero plaintext rows and rerun `migrate --dry-run`
+   to authenticate every sealed body. Rerun migration if overlapping writes
+   left plaintext. A legacy body resembling `rkz1:<id>:…` can fail verification.
+   Investigate before proceeding. Never assume a failed decryption is plaintext.
 
    `migrate` works in batches, locks each batch while rewriting it, and can be
    interrupted and rerun. It also upgrades credentials still stored in the
@@ -201,8 +240,8 @@ ciphertext, and releases before this one cannot read vault items under a vault
 key. An item edited while it runs can keep its vault key, so rerun it until it
 reports none changed concurrently. After rolling back to a release that has content encryption, turn
 `CONTENT_ENCRYPTION` back on there and run its `migrate` to encrypt content
-again; vault items stay in the `ENCRYPTION_KEY` format on that release. Vault
-keys stay after `decrypt`, so when deploying this release again later, keep
+again. Vault items stay in the `ENCRYPTION_KEY` format on that release.
+Vault and outbound keys stay after `decrypt`, so when redeploying, keep
 `CONTENT_ENCRYPTION=off` until the previous release has stopped, then turn it on
 and run `migrate`.
 
@@ -237,7 +276,7 @@ process has just added.
 
 Rotation is not finished when `rotate --reencrypt` exits. Each API and worker
 process keeps the key versions it has read in memory for up to ten minutes
-(the default `ttlMs` of `ContentKeyRing` in `packages/db/src/content-keys.ts`).
+(the default `ttlMs` of `ContentKeyRing` in `packages/db/src/encryption/content-keys.ts`).
 For that long after a rotation, it may still seal new content and new vault
 saves with the previous version. Those stay under that version until the next
 `reencrypt`. An interrupted run also leaves items under the previous version.
@@ -331,6 +370,6 @@ without a key manager stops startup with the variable's name.
 
 Other key managers implement the `KeyProvider` interface in
 `@rakazo/adapter-kit` (`activeKeyId`, `wrap`, `unwrap`), pass the shared suite in
-`packages/adapters/src/key-provider-conformance.test.ts`, and are selected in
+`packages/adapters/src/secrets/key-provider-conformance.test.ts`, and are selected in
 `keyManagerFromEnv`. A provider only wraps 32-byte data keys: one per space
 key and one per wrapped setting, never per stored message or file.
