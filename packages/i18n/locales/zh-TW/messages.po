@@ -2183,6 +2183,11 @@ msgstr "已儲存過"
 msgid "Also on"
 msgstr "其他網站"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Also send replies to {messagingApp}"
+msgstr "同時將回覆傳送到 {messagingApp}"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "Always act"
@@ -12167,6 +12172,7 @@ msgstr "OAuth 連線失敗"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: packages/i18n/src/routine-approval.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Off"
 msgstr "關閉"
@@ -12188,6 +12194,10 @@ msgstr "較早留言"
 #: apps/mobile/app/(settings)/organization/activity.tsx
 msgid "Older events"
 msgstr "較舊的事件"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "On"
+msgstr "開啟"
 
 #: apps/mobile/components/calls/CallCard.tsx
 msgid "On a call with {name}"
@@ -15390,6 +15400,10 @@ msgstr "送出審核"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "傳送錄製內容"
+
+#: packages/i18n/src/routine-approval.ts
+msgid "Send replies to linked messaging app"
+msgstr "將回覆傳送到已連結的訊息應用程式"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
