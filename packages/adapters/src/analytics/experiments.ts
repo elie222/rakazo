@@ -58,6 +58,13 @@ const trialModelPickerEvents = new Set<AnalyticsEvent["name"]>([
   "model_connect_failed",
 ]);
 
+// Judged on a routine made in the first days and on whether people come back to message.
+const firstRoutineOfferEvents = new Set<AnalyticsEvent["name"]>([
+  "account_created",
+  "routine_created",
+  "message_sent",
+]);
+
 /** Use the account assignment even when billing syncs or a worker finishes the run later. */
 export function addExperimentTags(
   analytics: ProductAnalytics | undefined,
@@ -66,7 +73,9 @@ export function addExperimentTags(
   const walkthrough = experiments.running("onboarding-walkthrough");
   const replyMode = experiments.running("first-bot-reply-mode");
   const trialModelPicker = experiments.running("trial-model-picker");
-  if (!analytics || (!walkthrough && !replyMode && !trialModelPicker)) return analytics;
+  const routineOffer = experiments.running("first-routine-offer");
+  if (!analytics || (!walkthrough && !replyMode && !trialModelPicker && !routineOffer))
+    return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
@@ -79,6 +88,9 @@ export function addExperimentTags(
       }
       if (trialModelPicker && trialModelPickerEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("trial-model-picker", userId) };
+      }
+      if (routineOffer && firstRoutineOfferEvents.has(event.name)) {
+        extra = { ...extra, ...experiments.tags("first-routine-offer", userId) };
       }
       analytics.capture(userId, event, identity, extra ? { ...tags, ...extra } : tags);
     },
