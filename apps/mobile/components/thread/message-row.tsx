@@ -47,6 +47,7 @@ import { canSelectMessage } from "../../lib/messages/message-selection";
 import { selectableTextFromMarkdown } from "../../lib/messages/selectable-text";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
+import { canSetPlaceReminder, showPlaceReminder } from "../../lib/notifications/place-reminder";
 import { previewMessageText } from "../../lib/thread/thread-message-text";
 import { ThreadReadOnlyContext } from "../../lib/thread/thread-read-only";
 import { BotAvatar } from "../bots/bot-avatar";
@@ -295,10 +296,19 @@ export const MessageRow = memo(function MessageRow({
               ),
           }
         : undefined;
+    const placeReminder =
+      canSetPlaceReminder && !readOnly && includeCopyId && (groupId || botId)
+        ? {
+            name: "placeReminder",
+            text: t`Place reminder`,
+            onPress: () => void showPlaceReminder({ botId, groupId, messageId: message.id }),
+          }
+        : undefined;
     const menuActions = [
       ...(!readOnly ? [{ name: "reply", text: t`Reply`, onPress: reply }] : []),
       ...(includeUnread ? [{ name: "unread", text: t`Mark as unread`, onPress: markUnread }] : []),
       ...(pinAction ? [pinAction] : []),
+      ...(placeReminder ? [placeReminder] : []),
       ...(includeQuote ? [{ name: "quote", text: t`Cite`, onPress: quote }] : []),
       ...(includeReact
         ? [
@@ -344,6 +354,7 @@ export const MessageRow = memo(function MessageRow({
         copyId: t`Copy id`,
       },
       pin: pinAction,
+      placeReminder: placeReminder?.text,
       reactions: MESSAGE_REACTIONS,
       include: {
         reply: !readOnly,
@@ -478,6 +489,7 @@ export const MessageRow = memo(function MessageRow({
         if (id === "selectMessages") selectMessages();
         if (id === "unread") markUnread();
         if (id === pinAction?.name) pinAction.onPress();
+        if (id === placeReminder?.name) placeReminder.onPress();
       },
       actionProps: {
         onLongPress: Platform.OS === "ios" ? undefined : openSheet,

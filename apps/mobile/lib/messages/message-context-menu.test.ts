@@ -38,6 +38,16 @@ describe("message context menu", () => {
     expect(ids(menu)).not.toContain("cancel");
   });
 
+  it("only adds the optional place reminder inside the secondary menu", () => {
+    const menu = buildMessageContextMenu({
+      labels,
+      reactions,
+      placeReminder: "Place reminder",
+      include: { quote: false, react: false, speak: false, select: false },
+    });
+    expect(ids(menu)).toEqual(["reply", "copy", "secondary", "placeReminder"]);
+  });
+
   it("puts copying the message id last in the inline section", () => {
     const menu = buildMessageContextMenu({
       labels,

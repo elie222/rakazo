@@ -3,6 +3,7 @@
     "NSCameraUsageDescription": "Rakazo menggunakan kamera agar Anda dapat melampirkan foto ke pesan untuk bot.",
     "NSPhotoLibraryUsageDescription": "Rakazo menggunakan perpustakaan foto Anda agar Anda dapat melampirkan gambar ke pesan untuk bot.",
     "NSPhotoLibraryAddUsageDescription": "Rakazo menyimpan foto dan video yang Anda unduh dari Artefak ke perpustakaan foto Anda.",
+    "NSLocationWhenInUseUsageDescription": "Gunakan lokasi saat ini untuk pengingat satu kali saat Anda pergi atau kembali. Lokasi tetap di iPhone ini.",
     "NSLocalNetworkUsageDescription": "Rakazo terhubung ke server Rakazo yang di-host sendiri di jaringan lokal Anda.",
     "NSMicrophoneUsageDescription": "Rakazo menggunakan mikrofon untuk panggilan suara dengan bot Anda.",
     "NSSpeechRecognitionUsageDescription": "Rakazo mengubah ucapan Anda menjadi pesan selama panggilan suara.",
