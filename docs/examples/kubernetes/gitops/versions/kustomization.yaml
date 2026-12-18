@@ -40,6 +40,8 @@ replacements:
           name: rakazo-config
         fieldPaths:
           - data.KUBERNETES_SANDBOX_COMPUTER_IMAGE
+        options:
+          create: true
   - source:
       kind: ConfigMap
       name: rakazo-computer-images

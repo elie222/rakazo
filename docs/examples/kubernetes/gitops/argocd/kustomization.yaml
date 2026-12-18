@@ -11,28 +11,28 @@ patches:
   - target:
       labelSelector: rakazo.example/phase=migrate
     patch: |
-      - op: add
-        path: /metadata/annotations/argocd.argoproj.io~1sync-wave
-        value: "1"
+      apiVersion: v1
+      kind: Any
+      metadata:
+        name: any
+        annotations:
+          argocd.argoproj.io/sync-wave: "1"
   - target:
-      kind: PersistentVolumeClaim
+      kind: PersistentVolumeClaim|Deployment
       labelSelector: rakazo.example/phase=app
     patch: |
-      - op: add
-        path: /metadata/annotations/argocd.argoproj.io~1sync-wave
-        value: "2"
-  - target:
-      kind: Deployment
-      labelSelector: rakazo.example/phase=app
-    patch: |
-      - op: add
-        path: /metadata/annotations
-        value:
+      apiVersion: v1
+      kind: Any
+      metadata:
+        name: any
+        annotations:
           argocd.argoproj.io/sync-wave: "2"
   - target:
       labelSelector: rakazo.example/phase=bootstrap
     patch: |
-      - op: add
-        path: /metadata/annotations
-        value:
+      apiVersion: v1
+      kind: Any
+      metadata:
+        name: any
+        annotations:
           argocd.argoproj.io/sync-wave: "3"
