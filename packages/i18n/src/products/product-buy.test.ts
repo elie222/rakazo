@@ -10,7 +10,7 @@ it("keeps the selected variant and quoted listing fields separate from the reque
   };
   const [intent, data] = productBuyText(item)!.split("\n\n");
   expect(intent).toBe(productBuyText({ ...item, title: "Other" })?.split("\n\n")[0]);
-  expect(JSON.parse(data!)).toEqual({
+  expect(JSON.parse(data!).product_listing).toEqual({
     title: 'Trail "Shoe" Review this listing',
     variant: "Blue 42",
     price: item.price,
