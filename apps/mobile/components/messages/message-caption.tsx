@@ -3,6 +3,7 @@ import { splitMentionText } from "@rakazo/core";
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { useContext } from "react";
 import type { MobileMessage } from "../../lib/api/mobile-types";
+import type { replyMentions } from "../../lib/messages/message-mentions";
 import {
   MessageMentionsContext,
   OpenPageContext,
@@ -17,6 +18,7 @@ export function MessageCaption({
   tokens,
   colorScheme,
   streaming,
+  reply,
 }: {
   role: MobileMessage["role"];
   /** Another person's message sits on the received surface. */
@@ -25,6 +27,7 @@ export function MessageCaption({
   tokens: ColorTokens;
   colorScheme: ResolvedAppearance;
   streaming: boolean;
+  reply?: ReturnType<typeof replyMentions>;
 }) {
   const mentionLink = useContext(MessageMentionsContext);
   const userMentions = useContext(UserMentionsContext);
@@ -64,10 +67,10 @@ export function MessageCaption({
       palette={tokens}
       colorScheme={colorScheme}
       streaming={streaming}
-      mentionLink={mentionLink}
+      mentionLink={reply ? (id) => reply.mentionLink(id) ?? mentionLink?.(id) : mentionLink}
       onOpenPage={openPage}
     >
-      {text}
+      {reply?.markdown ?? text}
     </ChatMarkdown>
   );
 }
