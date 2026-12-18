@@ -2953,7 +2953,6 @@ describe("MCP connector session cache", () => {
         expect.objectContaining({ events: expect.anything() }),
         expect.objectContaining({ runId: "run-1", botId: "bot-1" }),
         SERVER,
-        expect.anything(),
       );
     });
 
