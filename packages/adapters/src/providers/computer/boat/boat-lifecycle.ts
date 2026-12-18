@@ -29,6 +29,10 @@ export const RUNNABLE_STATES: ReadonlySet<SandboxStateEnum> = new Set<SandboxSta
   "idle",
   "running",
 ]);
+/** Boat's non-final stop statuses: the guest may still answer while its stop keeps retrying. */
+export function boatStopInProgress(sandbox: Pick<BoatMachine, "stop">): boolean {
+  return sandbox.stop?.status === "pending" || sandbox.stop?.status === "failing";
+}
 const BOAT_NOT_RUNNING_CODES = new Set([
   "sandbox_not_ready",
   "machine_not_running",
@@ -127,7 +131,8 @@ export class BoatLifecycle {
         throw signal.reason ?? new Error("Boat preparation aborted");
       }
       const { sandbox } = await this.client.get({ sandboxId: id }, { signal });
-      if (RUNNABLE_STATES.has(sandbox.state)) {
+      // Commands do not cancel a pending stop. Only reconnect must wait before reusing the guest.
+      if (RUNNABLE_STATES.has(sandbox.state) && !(reconnect && boatStopInProgress(sandbox))) {
         if (started)
           getLogger().info("sandbox.deadline", {
             provider: "boat",

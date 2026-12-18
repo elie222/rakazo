@@ -322,7 +322,18 @@ export function ModelStep({
           <CreditAmountSelect monthly value={amount} onChange={setAmount} />
         </div>
       ) : null}
-      {error ? <p className="mt-3 text-body text-destructive">{error}</p> : null}
+      {error ? (
+        <div className="mt-3">
+          <p role="alert" className="text-body text-destructive">
+            {error}
+          </p>
+          {starterCredits && !credits && provider && !model.oauthPending ? (
+            <Button variant="text" onClick={continueWithCredits}>
+              <Trans>Try with Rakazo credits</Trans>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <Button
         className="mt-6"
         disabled={funding.pending || (credits ? !offerCredits : !canSaveModel)}

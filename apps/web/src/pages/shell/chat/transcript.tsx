@@ -42,7 +42,7 @@ import {
   useState,
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
-import { VoiceChatCard } from "../../../components/call/VoiceChatCard";
+import { LazyVoiceChatCard } from "../../../components/call/LazyVoiceChatCard";
 import {
   isDetachedRange,
   lastSelectedText,
@@ -556,7 +556,7 @@ export const Transcript = memo(function Transcript({
   // near-end follow re-arm only for the jump's own scroll events — scrollend
   // (or user input interrupting it, which also fires scrollend) ends the
   // suppression, with the timeout as fallback when no scroll happens.
-  useLayoutEffect(() => {
+  const scrollToRequestedMessage = useCallback(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
     const row = element?.querySelector(
@@ -584,7 +584,8 @@ export const Transcript = memo(function Transcript({
       { duration: 1200 },
     );
     onScrollRequestHandled();
-  }, [messages, scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
+  }, [scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
+  useLayoutEffect(scrollToRequestedMessage, [messages, scrollToRequestedMessage]);
 
   const pageNearEnd = useCallback(() => {
     const element = scrollRef.current;
@@ -809,9 +810,10 @@ export const Transcript = memo(function Transcript({
                       )}
                     />
                   ) : null}
-                  <VoiceChatCard
+                  <LazyVoiceChatCard
                     group={item}
                     revealMessageId={scrollRequest?.messageId}
+                    onReveal={scrollToRequestedMessage}
                     onCallBack={onCallBack}
                   />
                 </div>

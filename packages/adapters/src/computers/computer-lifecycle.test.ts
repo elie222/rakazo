@@ -2417,23 +2417,24 @@ describe("Team Computer wake", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const api = new FakeBoatApi();
-      const sandbox = fakeBoatProvider(api);
-      const ref = await sandbox.provision(
-        { botId: "team-workspace-1", homePath: "/unused" },
-        context,
+      const { sandbox } = await api.create({ createSandboxRequest: { ttlSeconds: 7200 } });
+      const harness = wakeHarness(
+        "running",
+        undefined,
+        {},
+        {
+          kind: "boat",
+          providerRef: sandbox.id,
+          scope: "dedicated",
+          runningSince: new Date(),
+        },
       );
-      const harness = wakeHarness("running", undefined, ref, {
-        kind: ref.kind,
-        providerRef: ref.providerRef,
-        scope: "dedicated",
-        runningSince: new Date(),
-      });
-      harness.sandbox = sandbox;
+      harness.sandbox = fakeBoatProvider(api);
       const start = Date.now();
       vi.setSystemTime(start + 91 * 60_000);
       await boot(harness);
       vi.setSystemTime(start + 121 * 60_000);
-      expect((await api.get({ sandboxId: ref.id })).sandbox.state).toBe("ready");
+      expect((await api.get({ sandboxId: sandbox.id })).sandbox.state).toBe("ready");
     } finally {
       vi.useRealTimers();
     }

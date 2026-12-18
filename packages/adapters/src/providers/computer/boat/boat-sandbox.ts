@@ -27,6 +27,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import {
   SandboxCwdMissingError,
+  SandboxUnavailableError,
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
 } from "@rakazo/adapter-kit";
@@ -93,6 +94,7 @@ import {
   BOAT_TTL_SECONDS,
   BoatLifecycle,
   boatSizeError,
+  boatStopInProgress,
   logRecovery,
   pollDelay,
   RUNNABLE_STATES,
@@ -318,6 +320,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       outcome: "created",
       archiveAfter: created.sandbox.archiveAfter?.toISOString(),
       ttlSeconds: created.ttlSeconds,
+    });
+    await recordUnreferencedMachine(this.machines, {
+      provider: "boat",
+      machineId: created.sandbox.id,
+      homeKey: request.botId,
     });
     return {
       ...this.ref(created.sandbox.id, request.botId, true),
@@ -649,21 +656,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
           ]),
         },
       );
-      const running = RUNNABLE_STATES.has(sandbox.state);
-      if (
-        context.forExecution &&
-        running &&
-        sandbox.archiveAfter &&
-        sandbox.archiveAfter.getTime() - Date.now() <= 30 * 60_000
-      ) {
-        // The idle job that normally sends heartbeats moves back on every short run.
-        // A failed extension is logged and retried on the next use, not a missing VM.
-        await bestEffort(
-          "extend active computer deadline",
-          this.lifecycle.extendDeadline(sandbox.id, "execution", sandbox.archiveAfter),
-        );
-      }
-      if (!running) {
+      if (!RUNNABLE_STATES.has(sandbox.state)) {
         getLogger().info("sandbox.deadline", {
           provider: "boat",
           "sandbox.id": sandbox.id,
@@ -674,8 +667,27 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
           stoppedAt: sandbox.stoppedAt?.toISOString(),
           snapshotCompletedAt: sandbox.snapshotCompletedAt?.toISOString(),
         });
+        return false;
       }
-      return running;
+      // The guest answers commands, but Boat still retries its stop; reuse is uncertain.
+      if (boatStopInProgress(sandbox)) {
+        throw new SandboxUnavailableError({
+          cause: new Error(`Boat ${this.id(computer)} has a stop in progress`),
+        });
+      }
+      if (
+        context.forExecution &&
+        sandbox.archiveAfter &&
+        sandbox.archiveAfter.getTime() - Date.now() <= 30 * 60_000
+      ) {
+        // The idle job that normally sends heartbeats moves back on every short run.
+        // A failed extension is logged and retried on the next use, not a missing VM.
+        await bestEffort(
+          "extend active computer deadline",
+          this.lifecycle.extendDeadline(sandbox.id, "execution", sandbox.archiveAfter),
+        );
+      }
+      return true;
     } catch (error) {
       if (isSandboxGoneError(error)) return false;
       throw error;

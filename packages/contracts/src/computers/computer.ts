@@ -94,6 +94,8 @@ export const ComputerStatusSchema = z.object({
   controlledByOther: z.boolean().optional(),
   /** This computer has work or a screen lease which would prevent repair. */
   repairBlocked: z.boolean().optional(),
+  /** Set only when force restart is not offered for this computer; absent when it is. */
+  forceRestartUnavailable: z.boolean().optional(),
   /** The viewer's own control lease, set only for the person holding it; closing hands it back. */
   controlLeaseId: Id.optional(),
 });

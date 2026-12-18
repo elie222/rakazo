@@ -9,7 +9,11 @@ export function botDetailsRoutes({ authed, deps, repos }: RouterContext) {
   return {
     get: authed.bots.get.handler(async ({ context, input }) => {
       const found = await repos.getBotView(context.actor, input.botId);
-      return { ...found, meetingsEnabled: await deps.meetings?.visible(context.actor, found.id) };
+      return {
+        ...found,
+        meetingVoiceAvailable: deps.meetings?.voiceAvailable(context.actor.spaceId),
+        meetingsEnabled: await deps.meetings?.visible(context.actor, found.id),
+      };
     }),
     browserEgress: authed.bots.browserEgress.handler(async ({ context, input }) => {
       const bot = await repos.getBot(context.actor, input.botId);
