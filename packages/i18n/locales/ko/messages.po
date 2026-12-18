@@ -3317,6 +3317,14 @@ msgstr "통화에는 텍스트 변환이 필요합니다"
 msgid "Calls, dictation, and replies read aloud."
 msgstr "통화, 받아쓰기, 답장 소리 내어 읽기."
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, known tokens: {tokens}"
+msgstr "호출: {calls}회, 확인된 토큰: {tokens}개"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, tokens: {tokens}"
+msgstr "호출: {calls}회, 토큰: {tokens}개"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Camera"
@@ -3444,6 +3452,7 @@ msgstr "이미지를 읽을 수 없음"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/pages/PageAppButton.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -4195,15 +4204,15 @@ msgstr "{host}의 코드"
 msgid "Coffee"
 msgstr "커피"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Collapse {0}"
-msgstr "{0} 접기"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Collapse {name}"
 msgstr "{name} 접기"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Collapse {title}"
+msgstr "{title} 접기"
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -6116,6 +6125,11 @@ msgstr "봇을 저장하지 못했습니다"
 msgid "Could not save browser routing"
 msgstr "브라우저 경로를 저장하지 못했습니다"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not save budget"
+msgstr "예산을 저장할 수 없습니다"
+
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not save computer settings"
 msgstr "컴퓨터 설정을 저장하지 못했습니다"
@@ -6963,6 +6977,14 @@ msgstr "크레딧"
 msgid "Credits ($)"
 msgstr "크레딧($)"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, budget: {limit}"
+msgstr "크레딧: {spent}, 예산: {limit}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, held: {held}, budget: {limit}"
+msgstr "크레딧: {spent}, 보류: {held}, 예산: {limit}"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
@@ -7787,8 +7809,10 @@ msgstr "갱신 시 다운그레이드"
 msgid "Download"
 msgstr "다운로드"
 
+#. placeholder {0}: image.name
 #. placeholder {0}: props.name
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
+#: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Download {0}"
 msgstr "{0} 다운로드"
 
@@ -7886,6 +7910,11 @@ msgstr "편집"
 #: apps/mobile/app/bot-settings.tsx
 msgid "Edit avatar"
 msgstr "아바타 편집"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Edit budget"
+msgstr "예산 편집"
 
 #. placeholder {0}: quote.text
 #: apps/mobile/components/thread/thread-composer-dock.tsx
@@ -8104,6 +8133,11 @@ msgstr "비밀번호를 입력하세요"
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "서버 URL을 입력하세요"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Enter a USD amount with up to two decimal places."
+msgstr "소수점 둘째 자리까지 USD 금액을 입력하세요."
 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
@@ -8328,15 +8362,15 @@ msgstr "제외됨"
 msgid "Expand"
 msgstr "펼치기"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Expand {0}"
-msgstr "{0} 펼치기"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Expand {name}"
 msgstr "{name} 펼치기"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Expand {title}"
+msgstr "{title} 펼치기"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Expand table"
@@ -10502,6 +10536,10 @@ msgstr "MCP 서버"
 msgid "MCP servers that use it"
 msgstr "이 클라이언트를 사용하는 MCP 서버"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Measured: {measured}, estimated: {estimated}"
+msgstr "측정: {measured}, 추정: {estimated}"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
 msgid "Medium"
@@ -10874,6 +10912,11 @@ msgstr "월"
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "매월"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Monthly credit budget (USD)"
+msgstr "월 크레딧 예산(USD)"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -11482,6 +11525,10 @@ msgstr "기록된 연동이 없습니다"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "No items yet."
 msgstr "아직 항목이 없습니다."
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "No limit"
+msgstr "제한 없음"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
@@ -12139,11 +12186,6 @@ msgstr "나만"
 msgid "Open"
 msgstr "열기"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Open {0}"
-msgstr "{0} 열기"
-
 #. placeholder {0}: new URL(server).host
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open {0} in a new window"
@@ -12162,6 +12204,7 @@ msgstr "{host} 열기"
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/mobile/components/messages/message-text-card.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Open {name}"
 msgstr "{name} 열기"
 
@@ -13836,6 +13879,11 @@ msgstr "액세스를 삭제할까요?"
 msgid "Remove bot event"
 msgstr "봇 이벤트 제거"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Remove budget"
+msgstr "예산 삭제"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "변경 트리거 제거"
@@ -14681,6 +14729,11 @@ msgstr "액세스 저장"
 msgid "Save and sign in"
 msgstr "저장하고 로그인"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Save budget"
+msgstr "예산 저장"
+
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Save mine"
 msgstr "내 것 저장"
@@ -15377,6 +15430,10 @@ msgstr "설정"
 msgid "Settings for {0}"
 msgstr "{0} 설정"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
+msgid "Settings for {name}"
+msgstr "{name} 설정"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/app/(settings)/spaces.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
@@ -15548,6 +15605,7 @@ msgstr "이 서버에서 공유됨"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Shared with guests"
 msgstr "게스트와 공유됨"
 
@@ -17899,6 +17957,10 @@ msgstr "사이드바 고정 해제"
 msgid "Unpin message"
 msgstr "메시지 고정 해제"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Unpriced calls: {unpriced}"
+msgstr "가격 미책정 호출: {unpriced}회"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "읽지 않음"
@@ -18105,6 +18167,16 @@ msgstr "사용량"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
 msgstr "기간별 사용량"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Usage this month (UTC)"
+msgstr "이번 달 사용량(UTC)"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "USD (blank for no limit)"
+msgstr "USD(비워 두면 제한 없음)"
 
 #. Switches the saved timezone to this device's, e.g. 'Use Pacific/Auckland'
 #. placeholder {0}: deviceTimezone.replaceAll("_", " ")

@@ -3317,6 +3317,14 @@ msgstr "Cuộc gọi cần phiên âm"
 msgid "Calls, dictation, and replies read aloud."
 msgstr "Cuộc gọi, đọc chính tả và đọc to câu trả lời."
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, known tokens: {tokens}"
+msgstr "Cuộc gọi: {calls}, token đã biết: {tokens}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Calls: {calls}, tokens: {tokens}"
+msgstr "Cuộc gọi: {calls}, token: {tokens}"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Camera"
@@ -3444,6 +3452,7 @@ msgstr "Không đọc được ảnh"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/pages/PageAppButton.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -4195,15 +4204,15 @@ msgstr "Mã từ {host}"
 msgid "Coffee"
 msgstr "Cà phê"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Collapse {0}"
-msgstr "Thu gọn {0}"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Collapse {name}"
 msgstr "Thu gọn {name}"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Collapse {title}"
+msgstr "Thu gọn {title}"
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -6116,6 +6125,11 @@ msgstr "Không lưu được trợ lý"
 msgid "Could not save browser routing"
 msgstr "Không lưu được định tuyến trình duyệt"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Could not save budget"
+msgstr "Không thể lưu ngân sách"
+
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not save computer settings"
 msgstr "Không lưu được cài đặt máy tính"
@@ -6963,6 +6977,14 @@ msgstr "Tín dụng"
 msgid "Credits ($)"
 msgstr "Tín dụng ($)"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, budget: {limit}"
+msgstr "Tín dụng: {spent}, ngân sách: {limit}"
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "Credits: {spent}, held: {held}, budget: {limit}"
+msgstr "Tín dụng: {spent}, đang giữ: {held}, ngân sách: {limit}"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
@@ -7787,8 +7809,10 @@ msgstr "Hạ gói khi gia hạn"
 msgid "Download"
 msgstr "Tải xuống"
 
+#. placeholder {0}: image.name
 #. placeholder {0}: props.name
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
+#: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Download {0}"
 msgstr "Tải xuống {0}"
 
@@ -7886,6 +7910,11 @@ msgstr "Sửa"
 #: apps/mobile/app/bot-settings.tsx
 msgid "Edit avatar"
 msgstr "Sửa ảnh đại diện"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Edit budget"
+msgstr "Sửa ngân sách"
 
 #. placeholder {0}: quote.text
 #: apps/mobile/components/thread/thread-composer-dock.tsx
@@ -8104,6 +8133,11 @@ msgstr "Nhập mật khẩu"
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "Nhập URL máy chủ"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Enter a USD amount with up to two decimal places."
+msgstr "Nhập số tiền USD với tối đa hai chữ số thập phân."
 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
@@ -8328,15 +8362,15 @@ msgstr "Đã loại trừ"
 msgid "Expand"
 msgstr "Mở rộng"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Expand {0}"
-msgstr "Mở rộng {0}"
-
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Expand {name}"
 msgstr "Mở rộng {name}"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Expand {title}"
+msgstr "Mở rộng {title}"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Expand table"
@@ -10502,6 +10536,10 @@ msgstr "Máy chủ MCP"
 msgid "MCP servers that use it"
 msgstr "Máy chủ MCP dùng client này"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Measured: {measured}, estimated: {estimated}"
+msgstr "Đã đo: {measured}, ước tính: {estimated}"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
 msgid "Medium"
@@ -10874,6 +10912,11 @@ msgstr "Tháng"
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "Hằng tháng"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Monthly credit budget (USD)"
+msgstr "Ngân sách tín dụng hằng tháng (USD)"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -11482,6 +11525,10 @@ msgstr "Chưa ghi nhận tích hợp nào"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "No items yet."
 msgstr "Chưa có mục nào."
+
+#: packages/i18n/src/account/member-usage.ts
+msgid "No limit"
+msgstr "Không giới hạn"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
@@ -12139,11 +12186,6 @@ msgstr "Chỉ bạn"
 msgid "Open"
 msgstr "Mở"
 
-#. placeholder {0}: headerName(group)
-#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-msgid "Open {0}"
-msgstr "Mở {0}"
-
 #. placeholder {0}: new URL(server).host
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open {0} in a new window"
@@ -12162,6 +12204,7 @@ msgstr "Mở {host}"
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/mobile/components/messages/message-text-card.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Open {name}"
 msgstr "Mở {name}"
 
@@ -13836,6 +13879,11 @@ msgstr "Gỡ quyền truy cập?"
 msgid "Remove bot event"
 msgstr "Xoá sự kiện của trợ lý"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Remove budget"
+msgstr "Xóa ngân sách"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "Gỡ kích hoạt khi thay đổi"
@@ -14681,6 +14729,11 @@ msgstr "Lưu quyền truy cập"
 msgid "Save and sign in"
 msgstr "Lưu và đăng nhập"
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Save budget"
+msgstr "Lưu ngân sách"
+
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Save mine"
 msgstr "Lưu bản của tôi"
@@ -15377,6 +15430,10 @@ msgstr "Cài đặt"
 msgid "Settings for {0}"
 msgstr "Cài đặt cho {0}"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
+msgid "Settings for {name}"
+msgstr "Cài đặt cho {name}"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/app/(settings)/spaces.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
@@ -15548,6 +15605,7 @@ msgstr "Được chia sẻ trên máy chủ này"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
 msgid "Shared with guests"
 msgstr "Đã chia sẻ với khách"
 
@@ -17899,6 +17957,10 @@ msgstr "Bỏ ghim khỏi thanh bên"
 msgid "Unpin message"
 msgstr "Bỏ ghim tin nhắn"
 
+#: packages/i18n/src/account/member-usage.ts
+msgid "Unpriced calls: {unpriced}"
+msgstr "Cuộc gọi chưa định giá: {unpriced}"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "chưa đọc"
@@ -18105,6 +18167,16 @@ msgstr "Mức sử dụng"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
 msgstr "Mức sử dụng theo thời gian"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Usage this month (UTC)"
+msgstr "Mức sử dụng tháng này (UTC)"
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "USD (blank for no limit)"
+msgstr "USD (để trống nếu không giới hạn)"
 
 #. Switches the saved timezone to this device's, e.g. 'Use Pacific/Auckland'
 #. placeholder {0}: deviceTimezone.replaceAll("_", " ")
