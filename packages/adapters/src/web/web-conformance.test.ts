@@ -149,7 +149,12 @@ describe("web provider conformance", () => {
       keyHeader: "Authorization",
       keyValue: "Bearer synthetic-key",
       body: undefined,
-      response: { organic_results: [{ title: source.title, link: source.url, snippet }] },
+      response: {
+        organic_results: [
+          { title: source.title, link: source.url, snippet, date: "Jul 28, 2026" },
+          { title: undated.title, link: undated.url, snippet, date: "3 days ago" },
+        ],
+      },
     },
     {
       provider: "searxng",

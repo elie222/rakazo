@@ -9,6 +9,7 @@ const responseSchema = z.union([
         link: z.string().max(8192),
         title: z.string().nullish(),
         snippet: z.string().nullish(),
+        date: z.unknown().optional(),
       }),
     ),
     error: z.never().optional(),
@@ -46,10 +47,25 @@ export const searchapiSearch: JsonWebSearch = async (query, _maxResults, request
       retryAfterMs: 0,
     });
   }
-  return pages.map(({ link, ...hit }) => ({ ...hit, url: link }));
+  return pages.map(({ link, date, ...hit }) => ({
+    ...hit,
+    url: link,
+    published: isoDay(date),
+  }));
 };
 
 const isGoogleRedirect = (link: string) => {
   const url = URL.parse(link);
   return url?.hostname === "www.google.com" && url.pathname === "/goto";
+};
+
+const MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
+
+/** Google dates read `Jul 28, 2026`. Relative ones (`3 days ago`) name no exact day: skip them. */
+const isoDay = (date: unknown) => {
+  const [, month, day, year] =
+    (typeof date === "string" && /^([A-Z][a-z]{2}) (\d{1,2}), (\d{4})$/.exec(date)) || [];
+  const index = month ? MONTHS.indexOf(month) : -1;
+  if (index < 0 || index % 3 || !day) return undefined;
+  return `${year}-${String(index / 3 + 1).padStart(2, "0")}-${day.padStart(2, "0")}`;
 };
