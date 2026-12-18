@@ -48,7 +48,7 @@ vi.mock("../../../lib/calls/dictation", () => ({
 }));
 
 function Harness({ onText, hasDraft }: { hasDraft?: boolean; onText: (text: string) => void }) {
-  const talk = useHoldToTalk({ transcribe: false, hasDraft, onText });
+  const talk = useHoldToTalk({ draftKey: "bot:one", transcribe: false, hasDraft, onText });
   return (
     <div>
       <HoldToTalkStrip talk={talk} />

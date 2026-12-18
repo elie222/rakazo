@@ -41,6 +41,7 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { pageWidget, widgetValues } from "@rakazo/page-kit/compile";
 import { MAX_SIDEBAR_PINS, SidebarPinLimitError } from "./sidebar-pins.js";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";
@@ -135,8 +136,7 @@ type ListCursor = { pin?: PinCursor; updatedAt: string; id: string };
 
 function encodeCursor(row: SummaryRow, pin: PinCursor | undefined): string {
   const cursor = {
-    // compat-shim(after v0.28.0): v0.28.0 reads a null pinnedAt as a cursor past the pinned pages.
-    ...(pin ? { pin } : { pinnedAt: null }),
+    ...(pin ? { pin } : {}),
     updatedAt: row.updatedAt.toISOString(),
     id: row.id,
   };
@@ -149,13 +149,9 @@ function validId(value: unknown): value is string {
 
 function decodeCursor(value: string): ListCursor {
   try {
-    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor & {
-      pinnedAt?: unknown;
-    };
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor;
     const pin = parsed.pin;
     const valid =
-      // compat-shim(after v0.28.0): a v0.28.0 cursor inside the pinned section has no pin to resume from.
-      (parsed.pinnedAt === undefined || parsed.pinnedAt === null) &&
       validId(parsed.id) &&
       !Number.isNaN(Date.parse(parsed.updatedAt)) &&
       (pin === undefined ||
@@ -254,6 +250,23 @@ async function shareUrlFor(
   return pageShareUrl(deps.webOrigin, row.title, token);
 }
 
+// A new tool, arguments or selected live fields need fresh Home Screen consent.
+export function storedWidget(source: string) {
+  try {
+    const widget = pageWidget(source);
+    if (!widget) return;
+    const binding = widget.live
+      ? createHash("sha256")
+          .update(JSON.stringify([widget.live, widget.fields.map((field) => field.path)]))
+          .digest("hex")
+      : "snapshot";
+    return { ...widget, binding };
+  } catch {
+    // Older pages could put arbitrary data under the widget key.
+    return;
+  }
+}
+
 export async function getPage(
   deps: PageDeps,
   actor: Actor,
@@ -265,7 +278,7 @@ export async function getPage(
   const [stored, owner, readerState] = await Promise.all([
     deps.prisma.pageVersion.findUnique({
       where: { pageId_version: { pageId: row.id, version } },
-      select: { id: true, code: true, images: true, abilities: true },
+      select: { id: true, source: true, code: true, images: true, abilities: true },
     }),
     deps.prisma.user.findUnique({
       where: { id: actor.userId },
@@ -278,8 +291,17 @@ export async function getPage(
       : undefined,
   ]);
   if (!stored) throw new IsolationError();
+  const widget = latest && row.visibility === "private" ? storedWidget(stored.source) : undefined;
   return {
     ...pageSummary(row),
+    ...(widget && {
+      widget: {
+        layout: widget.layout,
+        binding: widget.binding,
+        items: widgetValues(widget, widget.snapshot),
+      },
+    }),
+    viewerSpaceId: actor.spaceId,
     version,
     code: stored.code,
     images: pageVersionImages(stored),
@@ -367,12 +389,7 @@ export async function pinPage(
         });
         changed = deleted.count > 0;
       }
-      // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
-      const repaired = await tx.page.updateMany({
-        where: { id: pageId, pinnedAt: pinned ? null : { not: null } },
-        data: { pinnedAt: pinned ? new Date() : null },
-      });
-      return { page: current, pinsChanged: changed || repaired.count > 0 };
+      return { page: current, pinsChanged: changed };
     }),
   );
   if (events && pinsChanged) {

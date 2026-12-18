@@ -108,11 +108,6 @@ describe("connect_app execution", () => {
     expect(await f.call("unavailable")).toHaveProperty("error");
     expect(stored).toHaveLength(0);
   });
-  it("returns connected state without posting", async () => {
-    const f = fixture([{ ...entry, connected: true }]);
-    expect(await f.call()).toMatchObject({ status: "connected" });
-    expect(stored).toHaveLength(0);
-  });
   it("dedupes replay even after the original card connects", async () => {
     const f = fixture();
     await f.call();
@@ -156,7 +151,24 @@ it("falls back to the catalog when search does not recognize a featured alias", 
   });
 });
 
-it("treats an app connected through a later provider as connected", async () => {
+it("does not start a personal sign-in for a working organization-only connection", async () => {
+  const f = fixture();
+  Object.assign(f.context, {
+    connectedConnections: [
+      {
+        id: "shared",
+        organizationId: "org",
+        connectorId: "fake",
+        externalId: "gmail",
+        providerRef: "work",
+      },
+    ],
+  });
+  expect(await f.call()).toMatchObject({ status: "connected", accessVerified: false });
+  expect(stored).toHaveLength(0);
+});
+
+it("offers another account through the provider already in use", async () => {
   const f = fixture();
   const providers = [
     { describe: () => ({ id: "fake" }), catalog: async () => [entry] },
@@ -166,8 +178,8 @@ it("treats an app connected through a later provider as connected", async () => 
     },
   ] as unknown as ManagedConnectorProvider[];
   const result = await connectApp(f.deps, providers, f.context, f.target, "Gmail", "effect");
-  expect(result).toMatchObject({ status: "connected" });
-  expect(stored).toHaveLength(0);
+  expect(result).toMatchObject({ status: "pending" });
+  expect(stored[0]?.blocks[0]).toMatchObject({ connectorId: "other", status: "pending" });
 });
 
 describe("connected apps that need reconnecting", () => {
@@ -175,11 +187,11 @@ describe("connected apps that need reconnecting", () => {
     const f = fixture([{ ...entry, connected: true }]);
     const needsReconnect = vi.fn(async () => reconnect);
     f.providers[0]!.needsReconnect = needsReconnect;
-    expect(await f.call()).toMatchObject({ status: reconnect ? "pending" : "connected" });
+    const result = await f.call();
+    expect(result.status).toBe("pending");
+    expect(result.message?.includes("must reconnect")).toBe(reconnect);
     expect(needsReconnect).toHaveBeenCalledWith(f.context, entry.slug);
-    expect(stored.map((message) => message.blocks)).toEqual(
-      reconnect ? [[expect.objectContaining({ connectorId: "fake", status: "pending" })]] : [],
-    );
+    expect(stored[0]?.blocks[0]).toMatchObject({ connectorId: "fake", status: "pending" });
   });
   it("tells the bot to reconnect and reuses the pending card on replay", async () => {
     const f = fixture([{ ...entry, connected: true }]);
@@ -230,6 +242,8 @@ describe("built-in MCP presets", () => {
   function presetFixture(
     installs: { source: string; secretId: string | null; config?: unknown }[] = [],
     servers: {
+      id?: string;
+      spaceId?: string;
       endpoint: string | null;
       secretId: string | null;
       name?: string;
@@ -238,6 +252,8 @@ describe("built-in MCP presets", () => {
   ) {
     const f = fixture([]);
     Object.assign(f.deps.prisma, {
+      space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalMcp: true } }) },
+      spacePolicy: { findUnique: async () => null },
       capabilityInstall: { findMany: vi.fn(async () => installs) },
       mcpServer: { findMany: vi.fn(async () => servers) },
     });
@@ -296,7 +312,7 @@ describe("built-in MCP presets", () => {
     expect(stored).toHaveLength(0);
   });
 
-  it("requires a saved secret before treating an OAuth preset MCP server as connected", async () => {
+  it("offers another OAuth account even when the original server has a saved secret", async () => {
     const unsigned = presetFixture(
       [],
       [{ endpoint: "https://mcp.linear.app/mcp", secretId: null }],
@@ -310,14 +326,60 @@ describe("built-in MCP presets", () => {
 
     const signedIn = presetFixture(
       [],
-      [{ endpoint: "https://mcp.linear.app/mcp", secretId: "secret-1" }],
+      [
+        {
+          id: "original",
+          spaceId: "space",
+          endpoint: "https://mcp.linear.app/mcp",
+          secretId: "secret-1",
+        },
+      ],
     );
     expect(
       await connectApp(signedIn.deps, [], signedIn.context, signedIn.target, "linear", "e2", [
         linearPreset,
       ]),
-    ).toMatchObject({ status: "connected" });
-    expect(stored).toHaveLength(0);
+    ).toMatchObject({ status: "pending" });
+    expect(stored[0]?.blocks[0]).toMatchObject({ status: "pending", accountParentId: "original" });
+  });
+
+  it("keeps one pending card when the same run discovers a newly added server", async () => {
+    const servers: { id: string; spaceId: string; endpoint: string; secretId: null }[] = [];
+    const f = presetFixture([], servers);
+    await connectApp(f.deps, [], f.context, f.target, "linear", "first", [linearPreset]);
+    servers.push({ id: "new", spaceId: "space", endpoint: linearPreset.url!, secretId: null });
+    await connectApp(f.deps, [], f.context, f.target, "linear", "second", [linearPreset]);
+    expect(stored).toHaveLength(1);
+  });
+
+  it("shows the requester one personal card per run even if sign-in finishes mid-run", async () => {
+    const f = presetFixture();
+    const request = (runId: string, effect: string) =>
+      connectApp(f.deps, [], f.context, { ...f.target, id: runId }, "linear", effect, [
+        linearPreset,
+      ]);
+    await request("first", "show");
+    const card = stored[0]?.blocks[0];
+    expect(card).toMatchObject({ requestedByUserId: f.context.userId });
+    if (card?.kind !== "app_connect") throw new Error("Missing app card");
+    card.status = "connected";
+    expect(await request("first", "repeat")).toMatchObject({
+      status: "connected",
+      accessVerified: false,
+    });
+    expect(stored).toHaveLength(1);
+    expect(await request("next", "retry")).toMatchObject({ status: "pending" });
+    expect(stored).toHaveLength(2);
+  });
+
+  it("reopens the available server from another Space without offering to add accounts there", async () => {
+    const f = presetFixture(
+      [],
+      [{ id: "other", spaceId: "other-space", endpoint: linearPreset.url!, secretId: "saved" }],
+    );
+    await connectApp(f.deps, [], f.context, f.target, "linear", "reopen", [linearPreset]);
+    expect(stored[0]?.blocks[0]).toMatchObject({ accountServerId: "other" });
+    expect(stored[0]?.blocks[0]).not.toHaveProperty("accountParentId");
   });
 
   it("offers editable-URL presets and treats them as connected once signed in", async () => {
@@ -411,5 +473,67 @@ describe("built-in MCP presets", () => {
       githubPreset,
     ]);
     expect(stored[0]?.blocks[0]).toMatchObject({ connectorId: "composio", provider: "github" });
+  });
+
+  it("explains inline OAuth client setup and the Composio alternative when no default client is configured", async () => {
+    const gmailPreset: McpSourcePreset = {
+      id: "gmail",
+      name: "Gmail",
+      description: "Read, draft, and send email",
+      url: "https://gmailmcp.googleapis.com/mcp/v1",
+      signIn: true,
+    };
+    const composioPreset: McpSourcePreset = {
+      id: "composio",
+      name: "Composio",
+      description: "Use hundreds of apps through one connection",
+      url: "https://connect.composio.dev/mcp",
+      signIn: true,
+    };
+
+    const withoutDefault = presetFixture();
+    const res = await connectApp(
+      { ...withoutDefault.deps, hasDefaultMcpOAuthClient: async () => false },
+      [],
+      withoutDefault.context,
+      withoutDefault.target,
+      "gmail",
+      "e-gmail-1",
+      [gmailPreset, composioPreset],
+    );
+    expect(res).toMatchObject({ status: "pending" });
+    expect("message" in res && res.message).toContain("OAuth client ID and secret");
+    expect("message" in res && res.message).toContain("Composio");
+
+    const saved = presetFixture(
+      [],
+      [{ id: "saved", spaceId: "space", endpoint: gmailPreset.url!, secretId: "saved-client" }],
+    );
+    const retry = await connectApp(
+      saved.deps,
+      [],
+      saved.context,
+      { ...saved.target, id: "retry" },
+      "gmail",
+      "retry",
+      [gmailPreset, composioPreset],
+    );
+    expect(retry).toMatchObject({ status: "pending" });
+    expect("message" in retry && retry.message).not.toContain("OAuth client ID");
+
+    const withDefault = presetFixture();
+    const resDefault = await connectApp(
+      { ...withDefault.deps, hasDefaultMcpOAuthClient: async () => true },
+      [],
+      withDefault.context,
+      { ...withDefault.target, id: "run-2" },
+      "gmail",
+      "e-gmail-2",
+      [gmailPreset, composioPreset],
+    );
+    expect(resDefault).toMatchObject({
+      status: "pending",
+      message: "Connection card shown. Wait for the user to connect the app.",
+    });
   });
 });

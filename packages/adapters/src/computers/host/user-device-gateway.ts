@@ -479,10 +479,15 @@ export class UserDevices implements UserDeviceGateway {
     }));
   }
 
-  async pairedSince(userId: string): Promise<Date | null> {
+  async pairedSince(userId: string, deviceId?: string): Promise<Date | null> {
     const device = await runAsSystem("find a user's paired device", () =>
       this.deps.prisma.userDevice.findFirst({
-        where: { userId, revokedAt: null, kind: PAIRED_DEVICE_KIND.computer },
+        where: {
+          userId,
+          ...(deviceId !== undefined ? { id: deviceId } : {}),
+          revokedAt: null,
+          kind: PAIRED_DEVICE_KIND.computer,
+        },
         orderBy: { createdAt: "asc" },
         select: { createdAt: true },
       }),

@@ -74,15 +74,15 @@ describe("call requests", () => {
 });
 
 describe("phone call server settings", () => {
-  it("defaults to disabled, a two minute cooldown, and a 45 second ring", () => {
+  it("defaults to enabled, a two minute cooldown, and a 45 second ring", () => {
     expect(phoneCallSettings()).toEqual({
-      phoneCallsEnabled: false,
+      phoneCallsEnabled: true,
       phoneCallCooldownMinutes: 2,
       phoneCallRingSeconds: 45,
     });
   });
 
-  it("reads the worker settings with explicit opt-in", () => {
+  it("reads the worker settings and honors explicit opt-out", () => {
     expect(
       phoneCallSettings({
         PHONE_CALLS_ENABLED: "true",
@@ -90,7 +90,7 @@ describe("phone call server settings", () => {
         PHONE_CALL_RING_SECONDS: "90",
       }),
     ).toEqual({ phoneCallsEnabled: true, phoneCallCooldownMinutes: 1, phoneCallRingSeconds: 90 });
-    for (const value of ["TRUE", "1", "false", ""]) {
+    for (const value of ["false", "FALSE", "0", "off", "no"]) {
       expect(phoneCallSettings({ PHONE_CALLS_ENABLED: value }).phoneCallsEnabled).toBe(false);
     }
   });

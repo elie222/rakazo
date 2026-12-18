@@ -225,49 +225,7 @@ describe("agent memory context", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("reports hasArchive when an archive already exists or an entry is archived during load", async () => {
-    const empty = storeWith(vi.fn(async () => snapshot([])));
-    await expect(
-      loadAgentMemory(empty, "bot-1", context, { today: "2026-03-20" }),
-    ).resolves.toEqual({
-      documents: [],
-      hasArchive: false,
-    });
-
-    const withExisting = storeWith(
-      vi.fn(async ({ scope }: { scope: string }) =>
-        snapshot(
-          scope === "bot"
-            ? [document("arch", "ARCHIVE.md", "Ended rule.\n", 1, "2026-03-01T00:00:00.000Z")]
-            : [],
-        ),
-      ),
-    );
-    await expect(
-      loadAgentMemory(withExisting, "bot-1", context, { today: "2026-03-20" }),
-    ).resolves.toEqual({ documents: [], hasArchive: true });
-
-    const archivingNow = storeWith(
-      vi.fn(async ({ scope }: { scope: string }) =>
-        snapshot(
-          scope === "bot"
-            ? [
-                document(
-                  "mem",
-                  "MEMORY.md",
-                  "Pause sends. (saved 2026-03-01, ends 2026-03-10)\n",
-                  1,
-                  "2026-03-01T00:00:00.000Z",
-                ),
-              ]
-            : [],
-        ),
-      ),
-    );
-    await expect(
-      loadAgentMemory(archivingNow, "bot-1", context, { today: "2026-03-20" }),
-    ).resolves.toMatchObject({ hasArchive: true });
-
+  it("hides an expired entry even if the archive commits and the active revision conflicts", async () => {
     const archiveCommittedThenConflict = storeWith(
       vi.fn(async ({ scope }: { scope: string }) =>
         snapshot(
@@ -290,7 +248,7 @@ describe("agent memory context", () => {
       .mockRejectedValueOnce(new Error("revision conflict"));
     await expect(
       loadAgentMemory(archiveCommittedThenConflict, "bot-1", context, { today: "2026-03-20" }),
-    ).resolves.toMatchObject({ hasArchive: true });
+    ).resolves.toMatchObject({ documents: [{ content: "" }] });
   });
 });
 
@@ -439,11 +397,71 @@ describe("memory prompt budget", () => {
     );
   });
 
+  it("selects relevant older notes within the prompt window without displacing shared memory", () => {
+    const line = (fact: string) => `${fact} (saved 2026-08-01)`;
+    const entries = Array.from({ length: 180 }, (_, i) =>
+      line(`Branch ${i} delivery route is south`),
+    );
+    entries.unshift(line("Use metric units"));
+    entries[40] = line("Cedar orders travel via the canal");
+    entries[41] = line("上海仓库走东门");
+    const content = entries.join("\n");
+    const docs = [
+      doc("bot", "MEMORY.md", content, 1, OLD),
+      doc("user", "MEMORY.md", "Shared note", 1, NEW),
+    ];
+    const { text, plan } = buildAgentMemoryPrompt(
+      docs,
+      undefined,
+      undefined,
+      "Cedar delivery route and 上海仓库",
+    );
+    expect(text).toContain("Use metric units");
+    expect(text).toContain("Cedar orders");
+    expect(text).toContain("上海仓库走东门");
+    expect(text).toContain("Branch 179");
+    expect(text).toContain("Shared note");
+    expect(plan.documents[0]?.includedBytes).toBeLessThanOrEqual(4096);
+    expect(plan.documents[0]?.truncated).toBe(false);
+    expect(text).not.toContain("Branch 70 ");
+    expect(plan.usedBytes).toBe(Buffer.byteLength(text!));
+    expect(plan.omitted).toEqual([]);
+  });
+
+  it("keeps new notes visible alongside a large handwritten index and hides secrets before matching", () => {
+    const manual = "Overview\n".repeat(600);
+    const note = "Book freight via north quay (saved 2026-08-01)";
+    const { text } = buildAgentMemoryPrompt(
+      [
+        {
+          scope: "member",
+          path: "MEMORY.md",
+          revision: 1,
+          content: `${manual}${note}\nPrivate credential (saved 2026-08-02)`,
+        },
+      ],
+      undefined,
+      (value) => value.replace("Private credential", "[redacted]"),
+      "freight",
+    );
+    expect(text).toContain(manual);
+    expect(text).toContain(note);
+    expect(text).not.toContain("Private credential");
+  });
+
+  it("reserves early consolidation for notes that stay in every prompt", () => {
+    const render = (content: string) =>
+      buildAgentMemoryPrompt([doc("bot", "MEMORY.md", content, 1, OLD)]).text;
+    const notes = "A recurring project with a distinct reference (saved 2026-08-01)\n".repeat(60);
+    expect(render(notes)).not.toContain("nearly full");
+    expect(render("x".repeat(3800))).toContain("nearly full");
+  });
+
   it("tells the bot to make room in the same save when private memory is nearly full", () => {
-    const { text } = buildAgentMemoryPrompt([doc("bot", "MEMORY.md", "x".repeat(3700), 1, OLD)]);
+    const { text } = buildAgentMemoryPrompt([doc("bot", "MEMORY.md", "x".repeat(16000), 1, OLD)]);
 
     expect(text).toContain(
-      "(revision 1, 3700 of 4096 bytes, nearly full: make room in the same remember call by rewriting any dated history, all of it, as how things now stand, removing what ended or is outdated and merging duplicates, never by abbreviating)",
+      "(revision 1, 16000 of 16000 characters, nearly full: make room in the same remember call by rewriting any dated history, all of it, as how things now stand, removing what ended or is outdated and merging duplicates, never by abbreviating)",
     );
   });
 
@@ -453,7 +471,7 @@ describe("memory prompt budget", () => {
       doc("user", "a.md", "shared fact", 1, NEW),
     ]);
 
-    expect(text).toContain("## Your memory: MEMORY.md (revision 1, 0 of 4096 bytes)");
+    expect(text).toContain("## Your memory: MEMORY.md (revision 1, 0 of 16000 characters)");
     expect(plan.documents[0]).toMatchObject({
       scope: "bot",
       path: "MEMORY.md",

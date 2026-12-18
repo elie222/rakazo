@@ -202,6 +202,7 @@ function createStyles() {
       borderTopColor: native.separator,
     },
     label: {
+      flexShrink: 1,
       color: native.label,
       fontSize: 16,
     },

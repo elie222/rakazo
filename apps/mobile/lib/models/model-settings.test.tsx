@@ -76,6 +76,7 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     // A failed save either keeps the bot's own model or finds it already cleared elsewhere.
     failBotUpdates: {} as Record<string, "kept" | "changed elsewhere">,
     needsModel: false,
+    firstPicker: undefined as "quick" | "classic" | undefined,
     enabledModelIds: undefined as string[] | undefined,
     /** Procedures that answer with a failure. */
     failing: [] as string[],
@@ -113,7 +114,8 @@ vi.mock("../api/api", () => ({
         spaceId: "space-fixture",
         defaultProvider: "openai-compatible",
         defaultModel: "model-fixture",
-        needsModel: saved.needsModel,
+        needsModel: saved.needsModel || Boolean(saved.firstPicker),
+        classicModelPicker: saved.firstPicker === "classic",
       };
     if (procedure === "models/probeOpenAiCompatible" && saved.failProbe)
       throw new Error(saved.failProbe);
@@ -209,6 +211,7 @@ vi.mock("../api/api", () => ({
       };
       return {};
     }
+    if (procedure === "models/credentials" && saved.firstPicker) return [];
     if (procedure === "models/credentials")
       return [
         ...saved.extraCredentials,
@@ -421,6 +424,7 @@ beforeEach(async () => {
   saved.roleCatalog = [];
   saved.roleSettings = { primary: null, backups: [] };
   saved.extraCredentials = [];
+  saved.firstPicker = undefined;
   saved.organization = { connections: [], selectedId: null, canManage: false };
   saved.overrides = [];
   saved.media = { image: { options: [], selected: null }, video: { options: [], selected: null } };
@@ -499,6 +503,23 @@ async function remount(render: () => Promise<void>) {
   root = createRoot(container);
   await render();
 }
+
+it.each(["quick", "classic"] as const)("uses the %s first connection picker", async (picker) => {
+  saved.firstPicker = picker;
+  queryClient.clear();
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  const buttons = [...container.querySelectorAll("button")];
+  const direct = buttons.find((button) => button.textContent?.includes("Anthropic API"));
+  expect(Boolean(direct)).toBe(picker === "quick");
+  const action = direct ?? buttons.find((button) => button.textContent === "Connect a model");
+  push.mockClear();
+  await act(async () => action!.click());
+  expect(push.mock.calls[0]?.[0]).toMatchObject({
+    pathname: picker === "quick" ? "/model-connection" : "/model-picker",
+  });
+});
 
 async function notConnectedChoices() {
   await remount(async () => {
@@ -1146,6 +1167,11 @@ it("offers the image models the member's keys make and saves the one chosen", as
   await remount(async () => {
     await act(async () => root.render(createElement(Models)));
   });
+  expect(container.textContent).not.toContain("Image model");
+  const moreModels = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("More models"),
+  )!;
+  await act(async () => moreModels.click());
   expect(container.textContent).not.toContain("Video model");
   const row = [...container.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Draw 2"),
@@ -1170,6 +1196,21 @@ it("offers the image models the member's keys make and saves the one chosen", as
       ),
     ).toBe(true),
   );
+});
+
+it("promotes the computer-use model when the main model cannot see images", async () => {
+  saved.roleSettings = {
+    primary: { provider: "openai-compatible", modelId: "model-fixture", credentialId: "key" },
+    backups: [],
+    seesImages: false,
+  };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  await vi.waitFor(() => expect(container.textContent).toContain("Computer-use model"));
+  const text = container.textContent ?? "";
+  expect(text.indexOf("Computer-use model")).toBeLessThan(text.indexOf("Providers"));
+  expect(text).not.toContain("More models");
 });
 
 it("offers a retry when the first load fails, then shows the model lists", async () => {

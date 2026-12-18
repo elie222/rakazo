@@ -25,6 +25,30 @@ describe("mobile thread subscription", () => {
     vi.mocked(SecureStore.getItemAsync).mockResolvedValue("");
   });
 
+  it("distinguishes a paused Space from lost thread access", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ json: { code: "SPACE_PAUSED" } }, { status: 403 }),
+    );
+    await expect(
+      subscribeThread({ botId: "bot-1" }, -1, vi.fn(), new AbortController().signal),
+    ).rejects.toMatchObject({ status: 403, code: "SPACE_PAUSED" });
+  });
+
+  it("cancels a stalled refusal so the subscription can recover", async () => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response(new ReadableStream({ cancel }), { status: 403 }),
+    );
+    const outcome = expect(
+      subscribeThread({ botId: "bot-1" }, -1, vi.fn(), new AbortController().signal),
+    ).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS);
+    await outcome;
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("shares the bounded SSE transport for one account call stream", async () => {
     const call = {
       id: "bot-1",

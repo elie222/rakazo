@@ -60,6 +60,12 @@ export const BotAccessDetailsSchema = z.object({
   members: z.array(BotAccessMemberSchema),
   owners: z.array(BotAccessOwnerSchema),
   spaceMembers: z.array(BotAccessPersonSchema),
+  organizationSharing: z
+    .object({
+      spaceName: z.string(),
+      people: z.array(BotAccessPersonSchema),
+    })
+    .optional(),
   canRestrictReason: BotRestrictReasonSchema.nullable(),
   updatedAt: z.string(),
 });
@@ -202,6 +208,8 @@ export const BOT_NAME_MAX_LENGTH = 80;
 export const BOT_DESCRIPTION_MAX_LENGTH = 4000;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 20000;
 
+export const AVATAR_DESIGNER_PREFIX = "avatar-designer:";
+
 export const CreateBotInput = z.object({
   /** Optional reserved identity so a creation preview uses the final bot seed. */
   id: z
@@ -222,7 +230,13 @@ export const CreateBotInput = z.object({
   /** Unset follows the deployment's default computer. */
   computerMode: ComputerModeSchema.optional(),
   /** Idempotency key within a space (unique with spaceId). */
-  spawnKey: z.string().trim().min(1).max(120).optional(),
+  spawnKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .refine((key) => !key.startsWith(AVATAR_DESIGNER_PREFIX))
+    .optional(),
   conversationMode: ConversationModeSchema.optional(),
 });
 export type CreateBotInput = z.infer<typeof CreateBotInput>;

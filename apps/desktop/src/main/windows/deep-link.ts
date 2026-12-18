@@ -2,8 +2,8 @@ import { DESKTOP_MCP_OAUTH_STATE_PREFIX } from "@rakazo/contracts";
 import { isBotChatRouteId, isReservedAppSegment } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { BrowserWindow } from "electron";
-
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
+import { isOfflineRecovering } from "./offline-recovery.js";
 
 export const DEEP_LINK_SCHEME = "rakazo";
 
@@ -34,7 +34,7 @@ export type ParsedMcpOAuthLink = {
 
 // Windows can add a root slash when launching the protocol handler.
 const SSO_LINK = /^rakazo:\/\/sso\/?(?:[?#].*)?$/i;
-const MCP_OAUTH_LINK = /^rakazo:\/\/mcp-oauth(?:[?#].*)?$/i;
+const MCP_OAUTH_LINK = /^rakazo:\/\/mcp-oauth\/?(?:[?#].*)?$/i;
 const SSO_NONCE = /^[a-zA-Z0-9_-]{1,64}$/;
 const SSO_CODE = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -148,7 +148,7 @@ export function navigateWindowToDeepLink(
   deepLink: ParsedDeepLink,
   currentTargetUrl: string | null,
 ): boolean {
-  if (win.isDestroyed()) return false;
+  if (win.isDestroyed() || isOfflineRecovering(win)) return false;
   const targetUrl = resolveDeepLinkTarget(deepLink, currentTargetUrl);
   if (targetUrl === null) return false;
   const contents = win.webContents;

@@ -183,8 +183,16 @@ objects within the hour, along with any revision an interrupted save left behind
 **The cache.** `DATA_DIR/homes` holds a copy of homes in use. A copy whose revision matches the
 bucket is downloaded again whenever it is missing, so you can remove it. Docker computers work
 directly in their copy until their next save, so only remove the copy of a Docker computer that
-is stopped. Remote computers save straight from their files to the bucket; the worker removes
-their copies after an hour unread. Homes never saved to the bucket keep their only copy.
+is stopped. Remote computers save straight from their files to the bucket. Each API and worker
+cleans its local cache at startup and every ten minutes. The idle cutoff is an hour, or fifteen
+minutes when less than 25% of the disk is free. Homes never saved to the bucket keep their only copy.
+
+If a remote checkpoint wins a race with an import, the server keeps the conflicting import in
+version history before opening the checkpoint or clearing the idle copy. If saving fails, cleanup
+leaves the edit in place for a later attempt. If the rejected import is too large to save,
+the server sets its local copy aside in `DATA_DIR/homes/.recovery-*/<home key>` instead.
+An operator can recover files there until the next cleanup after the same idle cutoff.
+Import staging lives beside the homes so that scratch storage can use a separate volume.
 
 **Saving large homes.** A save streams files through `DATA_DIR/staging` on the data volume,
 so memory use does not grow with file or home size. A computer with more than 5 GiB (the

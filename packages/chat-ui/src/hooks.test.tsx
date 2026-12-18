@@ -3,7 +3,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useNow, useTimeout } from "./hooks";
+import { useNow, useTimeout, useVoiceChatDuration } from "./hooks";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -98,4 +98,54 @@ it("stops ticking after unmount", () => {
   act(() => vi.advanceTimersByTime(1_000));
   expect(seen).toHaveLength(renders);
   root = createRoot(container);
+});
+
+it("ticks only the current voice chat between messages and returns to recorded time on hang-up", () => {
+  const started = Date.now();
+  let active = true;
+  const listeners = new Set<() => void>();
+  const clock = {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    startedAt: (id: string) => (active && id === "current" ? started : null),
+  };
+  function Card({ id }: { id: string }) {
+    const seconds = useVoiceChatDuration(
+      {
+        kind: "voiceChat",
+        key: id,
+        callId: id,
+        messages: [],
+        marker:
+          active || id === "past"
+            ? undefined
+            : {
+                id: "end",
+                role: "bot",
+                blocks: [{ kind: "voice_call", title: "Call", farewell: "", durationSeconds: 12 }],
+              },
+      },
+      clock,
+    );
+    return <span>{seconds}</span>;
+  }
+  act(() =>
+    root.render(
+      <>
+        <Card id="past" />
+        <Card id="current" />
+      </>,
+    ),
+  );
+  act(() => vi.advanceTimersByTime(7000));
+  expect(container.lastElementChild?.textContent).toBe("7");
+  expect(container.firstElementChild?.textContent).toBe("0");
+  act(() => {
+    active = false;
+    for (const listener of listeners) listener();
+  });
+  act(() => vi.advanceTimersByTime(8000));
+  expect(container.lastElementChild?.textContent).toBe("12");
 });

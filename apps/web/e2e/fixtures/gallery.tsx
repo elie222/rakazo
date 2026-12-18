@@ -11,6 +11,7 @@ import { bootstrapI18n, i18n } from "../../src/lib/locale/i18n";
 import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
+import { toolApproval } from "./tool-approval";
 import "../../src/styles.css";
 import { emailDraftAsk, postDraftAsk } from "./draft-fixtures";
 import { productCards, restockChat } from "./product-fixtures";
@@ -272,6 +273,7 @@ const approvals: Scenario = {
         publicKey: "gallery-key",
       },
     ]),
+    bot([toolApproval]),
     bot([
       {
         kind: "ask",
@@ -430,6 +432,7 @@ const approvals: Scenario = {
         kind: "ask",
         approvalEffectId: "effect-4",
         text: "Delete 12 archived files?",
+        detail: "These files are in the Archive folder. This action cannot be undone.",
         status: "answered",
         answer: "deny",
         actions: approvalActions,
@@ -603,7 +606,7 @@ const team: Scenario = {
         kind: "handoff",
         fromBotId: BOT.botId,
         toBotId: LEDGER.botId,
-        text: "Budget check",
+        text: "## Budget check\nCan you confirm the **offsite budget**?\n\n1. Review `venues.csv`.\n2. Share the three best options.",
       },
     ]),
     say("The Loft fits the budget.", { botId: LEDGER.botId }),

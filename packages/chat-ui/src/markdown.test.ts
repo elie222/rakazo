@@ -234,6 +234,9 @@ describe("markdownLinkNeedsPrompt", () => {
   });
 
   it("rejects protocol-relative and slash-backslash URLs as relative and requires confirmation", () => {
+    expect(sanitizeMarkdownUrl("/\t/evil.example/a", true)).toBeUndefined();
+    expect(markdownLinkNeedsPrompt("/\n/evil.example/a", origin)).toBe(true);
+    expect(markdownLinkNeedsPrompt("/\\www.example.com/a", origin, ["example.com"])).toBe(false);
     expect(sanitizeMarkdownUrl("//evil.example/a", true)).toBeUndefined();
     expect(sanitizeMarkdownUrl("/\\evil.example/a", true)).toBeUndefined();
     expect(sanitizeMarkdownUrl("/threads/1", true)).toBe("/threads/1");

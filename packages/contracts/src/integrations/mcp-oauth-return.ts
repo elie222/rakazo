@@ -2,7 +2,7 @@ import * as z from "zod";
 
 /** Which native app starts an MCP sign-in. Omitted for a browser. */
 export const McpOAuthClientKindSchema = z.enum(["mobile", "exact", "desktop"]).optional();
-export type McpOAuthClientKind = z.infer<typeof McpOAuthClientKindSchema>;
+type McpOAuthClientKind = z.infer<typeof McpOAuthClientKindSchema>;
 
 /** The app can read the code from a loopback redirect itself, as the desktop app's sign-in
  * window does, so a server that registers only loopback redirects can still be signed in to. */

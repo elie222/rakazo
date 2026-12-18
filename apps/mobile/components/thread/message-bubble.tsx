@@ -1,4 +1,3 @@
-import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@rakazo/chat-ui/native";
 import type { LoginFieldInput, MessageBlock } from "@rakazo/contracts";
@@ -6,8 +5,8 @@ import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import { isApprovalAskBlock, isQuestionAskBlock, messagingProviderLabel } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
-import type { ComponentProps } from "react";
-import { memo, useContext, useMemo, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { memo, useMemo, useState } from "react";
 import type { PressableProps, TextProps } from "react-native";
 import { Alert, Pressable, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
@@ -18,12 +17,7 @@ import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
 import { attachmentGroups } from "../../lib/messages/attachment-groups";
 import { isInlineImageBlock } from "../../lib/messages/inline-image";
-import {
-  mentionedBots,
-  textWithMentions,
-  UserMentionsContext,
-  userMentionTargets,
-} from "../../lib/messages/message-mentions";
+import { UserMentionsContext, userMentionTargets } from "../../lib/messages/message-mentions";
 import {
   askOptions,
   hasMessageSenderContent,
@@ -60,6 +54,7 @@ import { ImageAttachmentDeck } from "../media/image-attachment-deck";
 import { InlineImageAttachment } from "../media/inline-image-attachment";
 import { MessageMentions } from "../messages/bot-mention";
 import { MessageCaption } from "../messages/message-caption";
+import { MessageTextCard } from "../messages/message-text-card";
 import { NativeSymbol } from "../native/native-symbol";
 import { AskBlock } from "./ask-block";
 import { McpAppCard } from "./mcp-app-card";
@@ -206,12 +201,19 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
       <MessageBubbleContent
         {...props}
         key={`content-${index}`}
+        quoteLines={index === firstContent ? props.quoteLines : undefined}
         hideSenderLabel={props.hideSenderLabel || index !== firstContent}
         message={{ ...message, blocks }}
         onAnswer={(_, ...answer) => props.onAnswer(message, ...answer)}
       />
     );
   });
+  if (props.quoteLines && firstContent === -1) {
+    // A standalone card has no caption in which to show the citations.
+    content.unshift(
+      <MessageBubbleContent {...props} key="quotes" message={{ ...message, blocks: [] }} />,
+    );
+  }
   return content.length === 1 ? (
     content[0]
   ) : (
@@ -244,6 +246,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   attachmentSwipe,
   surfaceGestures = false,
   userBubble,
+  quoteLines,
 }: {
   onHelperToggle?: MessageRowActions["helperToggle"];
   botId: string;
@@ -279,6 +282,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   attachmentSwipe?: Pick<PressableProps, "onPressIn" | "onMoveShouldSetResponderCapture">;
   surfaceGestures?: boolean;
   userBubble?: UserBubble;
+  quoteLines?: ReactNode;
 }) {
   const colorScheme = useResolvedAppearance();
   const tokens = withUserBubble(mobileTokens(), userBubble);
@@ -607,9 +611,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   }
   const attachments = attachmentGroups(message.blocks);
   if (attachments.length > 0) {
-    const caption = message.blocks
-      .flatMap((block) => (block.kind === "text" && block.text ? [block.text] : []))
-      .join("\n");
+    const caption = blockText({
+      ...message,
+      blocks: message.blocks.filter(
+        (block) => block.kind === "text" || block.kind === "point_source",
+      ),
+    });
     const speaker =
       message.role === "bot"
         ? (botDisplayName(members, bots, message.botId) ?? botName)
@@ -633,7 +640,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         onMoveShouldSetResponderCapture={attachmentSwipe?.onMoveShouldSetResponderCapture}
         style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
       >
-        {(showSpeaker && speaker) || caption ? (
+        {(showSpeaker && speaker) || caption || quoteLines ? (
           <View style={hasInlineImages ? bubbleStyle : undefined}>
             {showSpeaker && speaker ? (
               <Text
@@ -642,6 +649,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 {speaker}
               </Text>
             ) : null}
+            {quoteLines}
             {caption ? (
               <MessageCaption
                 role={message.role}
@@ -704,14 +712,22 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                         : undefined
                     }
                   >
-                    <Text
-                      style={{
-                        color: outgoing ? tokens.chatUserForeground : tokens.foreground,
-                        fontSize: 15,
-                      }}
-                    >
-                      🖼 {group.attachment.name ?? t`Image`}
-                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <NativeSymbol
+                        ios="photo"
+                        android="image-outline"
+                        size={16}
+                        color={outgoing ? tokens.chatUserForeground : tokens.foreground}
+                      />
+                      <Text
+                        style={{
+                          color: outgoing ? tokens.chatUserForeground : tokens.foreground,
+                          fontSize: 15,
+                        }}
+                      >
+                        {t`Image`}
+                      </Text>
+                    </View>
                   </Pressable>
                 )
               ) : group.attachment.artifactId &&
@@ -763,6 +779,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     );
   }
   const segments = messagePresentationSegments(message.blocks);
+  if (quoteLines && !segments.length) segments.push({ kind: "content", blocks: [] });
   const speaker =
     message.role === "bot" ? (botDisplayName(members, bots, message.botId) ?? botName) : authorName;
   const speakerColor =
@@ -783,6 +800,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       {segments.map((segment, index) => (
         <MessageTextCard
           key={`${message.id}-content-${index}`}
+          quoteLines={index === firstContent ? quoteLines : undefined}
           message={{ ...message, blocks: segment.blocks }}
           outgoing={outgoing}
           speaker={showSpeaker && index === firstContent ? speaker : undefined}
@@ -807,6 +825,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           key={`computer-${index}`}
           block={block}
           botId={computerBotId}
+          canRelease={canAnswer}
           runId={message.runId}
           onOpen={
             computerBotId ? () => onOpenComputer(computerBotId, speaker ?? t`Bot`) : undefined
@@ -839,93 +858,6 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     </View>
   );
 });
-
-const OPEN_BOT_ACTION = "open-bot:";
-
-function MessageTextCard({
-  message,
-  outgoing,
-  speaker,
-  speakerColor,
-  actionProps,
-  surfaceGestures = false,
-  userBubble,
-}: {
-  message: MobileMessage;
-  outgoing: boolean;
-  speaker?: string;
-  speakerColor?: string;
-  actionProps: MessageActionProps;
-  surfaceGestures?: boolean;
-  userBubble?: UserBubble;
-}) {
-  const colorScheme = useResolvedAppearance();
-  const tokens = withUserBubble(mobileTokens(), userBubble);
-  const contentText = blockText(message);
-  const { t } = useLingui();
-  const userMentions = useContext(UserMentionsContext);
-  if (!contentText) return null;
-  // The surface is one accessibility element, so the bots a message names are offered as its
-  // actions too; a tap on the name still opens the chat for everyone else.
-  const bots =
-    message.role === "user" && userMentions
-      ? mentionedBots(textWithMentions(contentText, userMentions.targets))
-      : [];
-  const accessibilityActions = bots.length
-    ? [
-        ...(actionProps.accessibilityActions ?? []),
-        ...bots.map((bot) => ({
-          name: `${OPEN_BOT_ACTION}${bot.id}`,
-          label: t`Open ${ph({ name: bot.name })}`,
-        })),
-      ]
-    : actionProps.accessibilityActions;
-  // The menu wrapper owns surface gestures; links and code controls remain responders.
-  const Surface = surfaceGestures ? View : Pressable;
-  return (
-    <Surface
-      {...actionProps}
-      accessible
-      accessibilityActions={accessibilityActions}
-      onAccessibilityAction={(event) => {
-        const actionName = event.nativeEvent.actionName;
-        const bot = bots.find((candidate) => `${OPEN_BOT_ACTION}${candidate.id}` === actionName);
-        if (bot) userMentions?.onOpenBot(bot.id, bot.name);
-        else actionProps.onAccessibilityAction?.(event);
-      }}
-      onLongPress={surfaceGestures ? undefined : actionProps.onLongPress}
-      style={{
-        flexShrink: 1,
-        minWidth: 0,
-        maxWidth: "100%",
-        backgroundColor: outgoing ? tokens.chatUser : tokens.muted,
-        paddingHorizontal: 14,
-        paddingVertical: 9,
-        borderRadius: 20,
-      }}
-    >
-      {speaker ? (
-        <Text
-          style={{
-            color: speakerColor ?? tokens.mutedForeground,
-            ...typeScale.footnote,
-            marginBottom: 4,
-          }}
-        >
-          {speaker}
-        </Text>
-      ) : null}
-      <MessageCaption
-        role={message.role}
-        received={!outgoing}
-        text={contentText}
-        tokens={tokens}
-        colorScheme={colorScheme}
-        streaming={message.id.startsWith("progress:")}
-      />
-    </Surface>
-  );
-}
 
 function AgentEventLabel({
   label,
