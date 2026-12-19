@@ -115,6 +115,7 @@ export const Transcript = memo(function Transcript({
   onQuoteShortcutChange,
   onReact,
   onJumpToMessage,
+  sideChats,
   onOpenPeerMessages,
   memberName,
   peerBot,
@@ -166,12 +167,13 @@ export const Transcript = memo(function Transcript({
     remember?: false,
   ) => Promise<void>;
   onReply: (message: ThreadMessage) => void;
-  onMarkUnread: (message: ThreadMessage) => void;
+  onMarkUnread?: (message: ThreadMessage) => void;
   markedUnreadMessageId?: string;
   onQuote: (message: ThreadMessage, quote: string) => void;
   onQuoteShortcutChange?: (handler: (() => boolean) | null) => void;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
   onJumpToMessage: (messageId: string) => void;
+  sideChats?: ReadonlyMap<string, React.ReactNode[]>;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   memberName?: (botId: string | undefined) => string | undefined;
   peerBot: (
@@ -931,6 +933,7 @@ export const Transcript = memo(function Transcript({
                       />
                     </div>
                   </div>
+                  {sideChats?.get(message.id)}
                   {!peerReceipt ? (
                     <MessageReactionChips
                       reactions={messageReactions}

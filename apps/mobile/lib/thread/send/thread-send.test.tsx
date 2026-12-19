@@ -69,6 +69,7 @@ async function chat(
   messages: object[],
   shown: { botId: string; threadId: string } | object = {},
   onScreen?: string,
+  sideThreadId?: string,
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const payloads: unknown[] = [];
@@ -86,6 +87,7 @@ async function chat(
   };
   function Harness() {
     sender = useThreadSend({
+      sideThreadId,
       botId: "bot-1",
       readOnly: false,
       threadKey: "bot-1",
@@ -442,6 +444,22 @@ it("refuses text over the message limit with an alert and keeps the draft", asyn
     view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH));
     expect(await view.sent()).toMatchObject({ text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH) });
     expect(Alert.alert).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("keeps a side chat follow-up in its own outbox and thread", async () => {
+  const view = await chat([], { botId: "bot-1", threadId: "side" }, "side", "side");
+  try {
+    view.sender().composerRef.current!.addReply("What about tomorrow?");
+    expect(await view.sent()).toMatchObject({
+      botId: "bot-1",
+      sideThreadId: "side",
+      expectedThreadId: "side",
+      text: "What about tomorrow?",
+    });
+    expect(view.payloads[0]).toMatchObject({ originThreadKey: "side" });
   } finally {
     await act(async () => view.root.unmount());
   }

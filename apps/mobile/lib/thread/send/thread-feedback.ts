@@ -36,6 +36,7 @@ export type SendPayload = {
   originThreadKey: string;
   displayText: string;
   replyPreview: string | null;
+  sideThreadId?: string;
   initialBotTarget?: string;
   botTarget?: string;
   groupTarget?: string;
@@ -156,6 +157,7 @@ export async function deliverSend(
   const deviceKey = groupTarget ? undefined : foregroundCalendarDeviceKey?.();
   const message = {
     ...target,
+    ...(payload.sideThreadId && { sideThreadId: payload.sideThreadId }),
     clientNonce: attempt.clientNonce,
     imageHandling: attempt.imageHandling ?? "confirm",
     text: plan.trimmed || undefined,
