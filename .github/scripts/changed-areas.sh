@@ -35,7 +35,7 @@ while IFS= read -r file; do
   case "$file" in
     packages/adapters/src/computers/computer-* | packages/adapters/src/providers/computer/boat/* | \
       packages/adapters/src/storage/home* | packages/adapters/src/storage/workspace-save-policy* | \
-      packages/db/src/computers/* | packages/db/prisma/schema.prisma | apps/api/src/computers/*)
+      packages/db/src/computers/* | packages/db/prisma/schema.prisma | packages/db/prisma/migrations/* | apps/api/src/computers/*)
       computer_lifecycle=true ;;
   esac
   case "$file" in
