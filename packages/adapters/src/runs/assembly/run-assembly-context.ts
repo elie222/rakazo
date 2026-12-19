@@ -161,7 +161,11 @@ export async function createRunContext(
   } = parts.tools;
   const { hostEnvironment } = parts.computerInstructions;
   const reply = await createReplyState(deps, run, runSecrets);
-  const script = scripted ? inferScript(task.prompt, takeoverResume?.checkpoint) : undefined;
+  // A Projects fixture needs the current plan, which only the assembled turn prompt contains.
+  const script =
+    scripted && !parts.records.devTask
+      ? inferScript(task.prompt, takeoverResume?.checkpoint)
+      : undefined;
   const state: RunState = {
     lease,
     computerUse,

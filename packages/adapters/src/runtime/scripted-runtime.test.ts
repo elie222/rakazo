@@ -1,10 +1,12 @@
 import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import type { DevPlanRevision } from "@rakazo/contracts";
 import {
   buildBotMessageWakePrompt,
   meetingTranscriptMessage,
   STEERING_CONTINUATION_PROMPT,
 } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
+import { devTaskSystemContext } from "../dev-workspace/dev-workspace.prompt.js";
 import { helperPrompt, resultPrompt } from "../tasks/background-helpers.prompt.js";
 import { inferScript, ScriptedAgentRuntime } from "./scripted-runtime.js";
 
@@ -83,6 +85,75 @@ describe("inferScript save_page", () => {
         expect.objectContaining({ name: "save_page" }),
       );
     }
+  });
+});
+
+describe("inferScript development tasks", () => {
+  const approvedPlan: DevPlanRevision = {
+    id: "plan-1",
+    taskId: "task-1",
+    version: 1,
+    workspaceGeneration: 1,
+    baseCommit: "0".repeat(40),
+    summary: 'Create alpha.md containing "alpha marker"',
+    planSteps: [{ id: "1", title: "Create alpha.md" }],
+    writeScope: ["alpha.md"],
+    namedChecks: ["patch-whitespace"],
+    status: "approved",
+    createdByActor: "bot",
+    approvedByUserId: "user-1",
+    approvedAt: "2026-12-18T00:00:00.000Z",
+    createdAt: "2026-12-18T00:00:00.000Z",
+  };
+  const taskTurn = (message: string, activePlan: DevPlanRevision | null) =>
+    `<dev_workspace>\n${devTaskSystemContext({
+      projectName: "Fixture",
+      repositoryKey: "workspace-roots/fixture",
+      taskTitle: "Alpha",
+      taskStatus: "planning",
+      baseRef: "main",
+      baseCommit: "0".repeat(40),
+      workspaceGeneration: 1,
+      isHelper: false,
+      activePlan,
+      approvedPlanVersion: activePlan?.status === "approved" ? activePlan.version : null,
+      approvedWorkspaceGeneration: activePlan?.status === "approved" ? 1 : null,
+      checkCommands: [{ name: "patch-whitespace", command: "builtin", args: ["patch-whitespace"] }],
+      projectPreferences: [],
+      taskPreferences: [],
+    })}\n</dev_workspace>\n\n${message}`;
+
+  it("plans the named file, writes it only once the plan is approved, and answers line feedback", () => {
+    expect(
+      inferScript(taskTurn('Plan it: create alpha.md containing "alpha marker".', null))[0]
+        ?.toolCalls,
+    ).toEqual([
+      {
+        name: "workspace_save_plan",
+        args: {
+          summary: approvedPlan.summary,
+          steps: [{ id: "1", title: "Create alpha.md" }],
+          write_scope: ["alpha.md"],
+          named_checks: ["patch-whitespace"],
+        },
+      },
+    ]);
+    const draftPlan = { ...approvedPlan, status: "draft" as const };
+    expect(inferScript(taskTurn("Go ahead.", draftPlan))[0]?.toolCalls).toBeUndefined();
+    expect(
+      inferScript(taskTurn("Plan v1 is approved. Continue implementing.", approvedPlan))[0]
+        ?.toolCalls,
+    ).toEqual([
+      {
+        name: "workspace_write_file",
+        args: { path: "alpha.md", content: "alpha marker\n", summary: "Create alpha.md" },
+      },
+    ]);
+    const feedback =
+      "Review feedback on alpha.md (L1, add, candidate abcd1234):\n> alpha marker\n\nTighten it";
+    expect(inferScript(taskTurn(feedback, approvedPlan))).toEqual([
+      { assistant: "Noted on alpha.md: Tighten it", complete: true },
+    ]);
   });
 });
 

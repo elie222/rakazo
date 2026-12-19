@@ -256,6 +256,8 @@ async function main() {
           ...process.env,
           CI: "1",
           DATABASE_URL: migrationUrl,
+          // The runtime login, for a spec that starts an API process of its own.
+          E2E_API_DATABASE_URL: databaseUrl,
           // Pin English so e2e selectors match source messages regardless of runner locale.
           VITE_DEFAULT_UI_LOCALE: "en",
         };

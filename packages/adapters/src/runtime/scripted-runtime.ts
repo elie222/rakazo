@@ -18,6 +18,7 @@ import {
 } from "@rakazo/core";
 
 import { BACKGROUND_HELPER_TASK_CUE } from "../tasks/background-helpers.prompt.js";
+import { devTaskScript } from "./scripted-dev-task.js";
 import { helperOutcomes, relayHelperOutcomes } from "./scripted-helper-results.js";
 
 const running = new Map<string, AbortController>();
@@ -187,9 +188,8 @@ export function inferScript(
   }
   const outcomes = helperOutcomes(prompt);
   if (outcomes.length) return [{ assistant: relayHelperOutcomes(outcomes), complete: true }];
-  // A bot-message wake embeds the sender's name and id around the peer's words, and an
-  // ordinary reply opens with the quoted target; a generated id can contain a journey
-  // keyword by chance ("crm" inside a cuid), so the branches key on the words alone.
+  if (prompt.startsWith("<dev_workspace>")) return devTaskScript(prompt);
+  // Exclude sender IDs and quoted replies that might contain a scripted keyword.
   const words = peerMessage(prompt)?.text ?? prompt.replace(REPLY_CONTEXT, "");
   const lower = words.toLowerCase();
   // In a group the words open with the mention that picked this bot.
