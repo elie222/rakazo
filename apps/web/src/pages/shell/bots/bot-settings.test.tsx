@@ -54,6 +54,8 @@ vi.mock("../../../lib/query/rpc", () => {
 });
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
+  Label: (await importOriginal<typeof UiWeb>()).Label,
+  FormActions: (await importOriginal<typeof UiWeb>()).FormActions,
   SectionHeading: ({ variant, ...props }: ComponentProps<"h3"> & { variant?: string }) => (
     <h3 data-variant={variant} {...props} />
   ),
@@ -659,5 +661,25 @@ describe("BotSettings local resources", () => {
     });
     expect(container.textContent).not.toContain("Local resources");
     expect(localResources()).not.toHaveBeenCalled();
+  });
+
+  it("keeps unsaved resource edits when the settings are folded and reopened", async () => {
+    localResources().mockResolvedValue(resources);
+    await renderSettings(
+      vi.fn(async () => undefined),
+      { ...bot, computerMode: "dedicated" },
+    );
+    await vi.waitFor(() => expect(container.textContent).toContain("Local resources"));
+    const press = (selector: string) =>
+      act(async () => container.querySelector<HTMLElement>(selector)!.click());
+    const recovery = () =>
+      container.querySelector('[data-testid="local-resources-form"] [role="switch"]');
+    await press('[aria-label="Edit local resources"]');
+    await press('[data-testid="local-resources-form"] [role="switch"]');
+    expect(recovery()?.getAttribute("aria-checked")).toBe("false");
+    const fold = '[aria-controls$="-settings"]';
+    await press(fold);
+    await press(fold);
+    expect(recovery()?.getAttribute("aria-checked")).toBe("false");
   });
 });

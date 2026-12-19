@@ -203,6 +203,9 @@ export function BotSettings({
   )
     setChangedBefore(changed);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Folding the settings must not drop unsaved resource edits.
+  const [settingsOpened, setSettingsOpened] = useState(false);
+  if (settingsOpen && !settingsOpened) setSettingsOpened(true);
   const [sharing, setSharing] = useState(false);
   useEffect(() => {
     if (!settingsOpen || !modelFocusPending.current) return;
@@ -575,7 +578,7 @@ export function BotSettings({
   // Own computer switch is still changing.
   const savedComputerMode = (JSON.parse(savedAdvanced) as ReturnType<typeof advancedValues>)[2];
   const showLocalResources =
-    settingsOpen && canEdit && computerMode === "dedicated" && savedComputerMode === "dedicated";
+    settingsOpened && canEdit && computerMode === "dedicated" && savedComputerMode === "dedicated";
   return (
     <div data-testid="bot-settings">
       {view !== "settings" ? (
