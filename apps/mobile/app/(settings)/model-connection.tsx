@@ -35,7 +35,6 @@ import {
   ActivityIndicator,
   Alert,
   Keyboard,
-  Linking,
   ScrollView,
   Text,
   TextInput,
@@ -67,6 +66,7 @@ import { useConfirmModelDisconnect } from "../../lib/models/model-disconnect";
 import { analyticsClient } from "../../lib/native/analytics-surface";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { openProviderPage } from "../../lib/platform/open-url";
 import { ACCOUNT_SETTINGS, settingsRpc } from "../../lib/query/settings-target";
 
 type ModelSelection = {
@@ -258,7 +258,7 @@ export default function ModelConnection() {
   async function openSignInSetup(url: string) {
     clearFeedback();
     try {
-      await Linking.openURL(url);
+      await openProviderPage(url);
     } catch {
       publishFeedback("connection", { error: t`Could not open security settings. Try again.` });
     }
