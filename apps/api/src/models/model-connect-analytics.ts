@@ -199,14 +199,24 @@ export function recordSignInStep(
 ): void {
   if (!analytics || !signIn.measure) return;
   const properties = signInProperties(signIn);
-  analytics.capture(
-    signIn.userId,
-    step === "code_issued"
-      ? { name: "model_connect_code_issued", ...properties }
-      : step === "page_opened"
-        ? { name: "model_connect_page_opened", ...properties }
-        : { name: "model_connect_code_copied", ...properties },
-  );
+  switch (step) {
+    case "code_issued":
+      return analytics.capture(signIn.userId, { name: "model_connect_code_issued", ...properties });
+    case "page_opened":
+      return analytics.capture(signIn.userId, { name: "model_connect_page_opened", ...properties });
+    case "code_copied":
+      return analytics.capture(signIn.userId, { name: "model_connect_code_copied", ...properties });
+    case "sheet_opened":
+      return analytics.capture(signIn.userId, {
+        name: "model_connect_sheet_opened",
+        ...properties,
+      });
+    case "sheet_closed":
+      return analytics.capture(signIn.userId, {
+        name: "model_connect_sheet_closed",
+        ...properties,
+      });
+  }
 }
 
 /** Reports a sign-in that gave the person a link or code and did not connect. */

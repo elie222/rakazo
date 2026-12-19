@@ -187,7 +187,13 @@ export type StarterCreditRecoveryInput = z.infer<typeof StarterCreditRecoveryInp
 
 /** A code typed on the provider's page, or a link whose code comes back to the app. */
 export const AnalyticsModelSignInFlow = z.enum(["device_code", "paste_code"]);
-export const AnalyticsModelSignInStep = z.enum(["page_opened", "code_copied"]);
+/** `sheet_*`: the Android page opened as a sheet below the app, or that sheet closed. */
+export const AnalyticsModelSignInStep = z.enum([
+  "page_opened",
+  "code_copied",
+  "sheet_opened",
+  "sheet_closed",
+]);
 /** Why a sign-in that issued a link or code did not connect. */
 export const AnalyticsModelSignInEndReason = z.enum([
   // The provider said the code ran out.
@@ -336,6 +342,8 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   z.object({ name: z.literal("model_connect_code_issued"), ...modelSignIn }).strict(),
   z.object({ name: z.literal("model_connect_page_opened"), ...modelSignIn }).strict(),
   z.object({ name: z.literal("model_connect_code_copied"), ...modelSignIn }).strict(),
+  z.object({ name: z.literal("model_connect_sheet_opened"), ...modelSignIn }).strict(),
+  z.object({ name: z.literal("model_connect_sheet_closed"), ...modelSignIn }).strict(),
   // Every sign-in that issued a link or code and did not connect, once. Its failures are
   // counted here only: model_connect_failed covers a try that never issued a link or code.
   z
