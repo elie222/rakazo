@@ -418,7 +418,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     integrationsOpen: overlay?.kind === "integrations",
     initialBotsLoaded,
   });
-  // Hide the prompt while navigating to onboarding or reopening a group chat.
   const showNewBotPrompt =
     initialBotsLoaded &&
     bots.length === 0 &&
@@ -428,7 +427,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       archivedBots.length > 0 ||
       archivedGroups.length > 0 ||
       spaces.some((space) => space.hasContent) ||
-      // Someone who has chatted before, in a new organization: nothing is on its way to them.
       !firstBotDue);
   const shellReady =
     initialBotsLoaded &&
