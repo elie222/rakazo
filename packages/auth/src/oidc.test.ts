@@ -595,7 +595,7 @@ describe("OIDC callbacks", () => {
       });
       const back = await request("/oidc/signed-out?state=https://elsewhere.example.test");
       expect(back.status).toBe(302);
-      expect(back.headers.get("location")).toBe(`${origin}/sign-in`);
+      expect(back.headers.get("location")).toBe(`${origin}/sign-in?signed-out=1`);
     });
 
     it("leaves out the hint when the stored token came from an earlier issuer", async () => {

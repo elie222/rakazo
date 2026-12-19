@@ -21,3 +21,14 @@ it("stays held for a tab still on the session being signed out", () => {
   releaseSsoAutoStart(new Date("2026-11-24T08:00:00Z"));
   expect(ssoAutoStartAllowed()).toBe(false);
 });
+
+it("holds in a browser that comes back from signing out at the provider", () => {
+  window.history.replaceState(null, "", "/sign-in?signed-out=1");
+  try {
+    expect(ssoAutoStartAllowed()).toBe(false);
+  } finally {
+    window.history.replaceState(null, "", "/sign-in");
+  }
+  // Later visits without the mark stay held too, until a new session releases it.
+  expect(ssoAutoStartAllowed()).toBe(false);
+});

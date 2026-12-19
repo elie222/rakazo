@@ -1,3 +1,5 @@
+import { PROVIDER_SIGNED_OUT_PARAM } from "@rakazo/contracts";
+
 /**
  * Set when sign-in starts SSO by itself or someone signs out, in any tab, so sign-in waits for a
  * click: Back from the provider stays on sign-in, and the provider's own session cannot sign a
@@ -9,6 +11,12 @@ const SSO_AUTO_START_HELD_KEY = "rakazo.sso-auto-start-held";
 const CLOCK_SKEW_MS = 5 * 60_000;
 
 export function ssoAutoStartAllowed(): boolean {
+  // Back from signing out at the provider, maybe in a browser that never signed out here (desktop
+  // sends it to the default browser): hold there too, as a sign-out does.
+  if (new URLSearchParams(window.location.search).has(PROVIDER_SIGNED_OUT_PARAM)) {
+    holdSsoAutoStart();
+    return false;
+  }
   try {
     return window.localStorage.getItem(SSO_AUTO_START_HELD_KEY) === null;
   } catch {

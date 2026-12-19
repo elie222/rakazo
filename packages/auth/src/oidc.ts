@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { PROVIDER_SIGNED_OUT_PARAM } from "@rakazo/contracts";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, getOAuthState } from "better-auth/api";
 import { genericOAuth } from "better-auth/plugins";
@@ -286,9 +287,13 @@ export function oidcDiscovery(config: OidcConfig, options: { webOrigin: string }
             oidcSignedOut: createAuthEndpoint(
               OIDC_SIGNED_OUT_PATH,
               { method: "GET" },
-              // A fixed destination: nothing the provider sends back picks where this goes.
+              // A fixed destination: nothing the provider sends back picks where this goes. The
+              // browser may not be the one that signed out (desktop uses the default browser), so
+              // the mark keeps its sign-in page from starting SSO again by itself.
               async (ctx) => {
-                throw ctx.redirect(new URL("/sign-in", options.webOrigin).href);
+                const signIn = new URL("/sign-in", options.webOrigin);
+                signIn.searchParams.set(PROVIDER_SIGNED_OUT_PARAM, "1");
+                throw ctx.redirect(signIn.href);
               },
             ),
           },
