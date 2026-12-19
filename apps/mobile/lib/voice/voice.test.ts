@@ -1441,6 +1441,21 @@ describe("call audio", () => {
     void reading;
   });
 
+  it("releases the session once the last clip of an ended call drains", async () => {
+    vi.mocked(captureApiRequestContext).mockReturnValueOnce(new Promise(() => undefined));
+    const reading = speakText("Read this", { botId: "bot-1" });
+    await waitFor(() => getVoicePlaybackState().status === "playing");
+    vi.mocked(setIsAudioActiveAsync).mockClear();
+
+    await setCallAudio(true);
+    await setCallAudio(false);
+    expect(setIsAudioActiveAsync).not.toHaveBeenCalledWith(false);
+
+    stopVoicePlayback();
+    await waitFor(() => expect(setIsAudioActiveAsync).toHaveBeenCalledWith(false));
+    void reading;
+  });
+
   it("keeps Android audio enabled after a call", async () => {
     platform.OS = "android";
     vi.mocked(setIsAudioActiveAsync).mockClear();

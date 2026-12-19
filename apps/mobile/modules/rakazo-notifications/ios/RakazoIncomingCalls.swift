@@ -31,6 +31,9 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
   private var accepted: Set<UUID> = []
   /** Whether CallKit has handed this app the audio session; a call has no sound before that. */
   private var audioActive = false
+  /** Set while RakazoLiveAudioModule's engine runs (app-initiated calls). That engine holds the
+   *  same `.playAndRecord`/`.voiceChat` session, so the teardown below must leave it alone. */
+  private var liveAudioEngineActive = false
   private var audioWaiters: [(id: UUID, resume: () -> Void)] = []
   /** Mute actions the app itself asked for, which it must not be told about. */
   private var appMutes: Set<UUID> = []
@@ -49,6 +52,21 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
     registry = PKPushRegistry(queue: .main)
     registry.delegate = self
     registry.desiredPushTypes = [.voIP]
+    // A swipe-away must not leave the call session holding the iPhone's audio: release it as
+    // soon as iOS backgrounds or terminates the app and no Rakazo call remains. The `.voiceChat`
+    // category an answered call sets otherwise outlives the call and re-routes later sound.
+    let center = NotificationCenter.default
+    for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        self?.deactivateAudioSessionIfIdle()
+      }
+    }
+    // Track the live-audio engine (app-initiated calls). Raw name mirrors the poster in
+    // rakazo-live-audio/ios/RakazoLiveAudioModule.swift.
+    center.addObserver(forName: Notification.Name("RakazoLiveAudioEngineState"), object: nil,
+      queue: .main) { [weak self] note in
+      self?.liveAudioEngineActive = (note.userInfo?["running"] as? Bool) ?? false
+    }
   }
 
   func pushRegistry(_ registry: PKPushRegistry, didUpdate pushCredentials: PKPushCredentials, for type: PKPushType) {
@@ -153,6 +171,7 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
   func providerDidReset(_ provider: CXProvider) {
     for id in Array(calls.keys) { end(id, reason: .failed) }
     pending.removeAll { $0["action"] == "answer" }
+    deactivateAudioSessionIfIdle()
     NotificationCenter.default.post(name: Self.changed, object: nil)
   }
   func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
@@ -162,6 +181,20 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
   }
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
     audioActive = false
+  }
+  /// Releases the audio session an answered call opened once no Rakazo call remains. Answering
+  /// sets the shared session to `.playAndRecord`/`.voiceChat`; without this the category and the
+  /// active session outlive the call — and with `UIBackgroundModes: audio` the process outlives
+  /// a swipe-away — ducking or re-routing every other sound the iPhone plays.
+  func deactivateAudioSessionIfIdle() {
+    // Leave the session to RakazoLiveAudioModule while its engine runs an app-initiated call.
+    guard active == nil, calls.isEmpty, accepted.isEmpty, joined.isEmpty,
+      !liveAudioEngineActive else { return }
+    let session = AVAudioSession.sharedInstance()
+    // Only the category answered calls set: sessions the app owns (calls made from it,
+    // dictation, read-aloud) use other modes and belong to their owners.
+    guard session.category == .playAndRecord, session.mode == .voiceChat else { return }
+    try? session.setActive(false, options: .notifyOthersOnDeactivation)
   }
   /// Resumes once the app may start the call's sound: when CallKit gives it the audio session, or
   /// at once for a call CallKit does not hold. A session that never comes is left to the start to
@@ -209,6 +242,7 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
     if active == id { active = nil }
     resumeAudioWaiters { $0 == id }
     provider.reportCall(with: id, endedAt: Date(), reason: reason)
+    deactivateAudioSessionIfIdle()
   }
   private static let credentialKey = "rakazo.incoming-session"
   func configure(_ base: String, headers: [String: String]) {
