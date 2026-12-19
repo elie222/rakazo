@@ -284,11 +284,13 @@ button.rk-table-sort {
 
 .rk-table-dialog .rk-table th,
 .rk-table-dialog .rk-table td,
+[data-handoff-body] .rk-table td:not(.rk-table-gutter),
 .rk-table-dialog .rk-table-cell-text {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
+[data-handoff-body] .rk-table td:not(.rk-table-gutter),
 .rk-table-dialog .rk-table-cell-text {
   max-width: min(60ch, 76vw);
   overflow: visible;

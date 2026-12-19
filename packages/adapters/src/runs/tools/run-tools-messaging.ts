@@ -5,6 +5,7 @@ import {
   BOT_MESSAGE_TOO_LONG,
   redactSecrets,
   resolveBotAddress,
+  trimHandoff,
 } from "@rakazo/core";
 import { isPrivateBot } from "@rakazo/db";
 import {
@@ -221,8 +222,7 @@ async function sharedFiles(
  * Checked before any file is read or copied: shared paths are added to the message, so a blank
  * one must be caught first, and an oversized one would leave copies behind for nothing.
  */
-function messageError(ctx: RunContext, message: unknown): string | undefined {
-  const text = redactSecrets(String(message ?? ""), ctx.secrets).trim();
+function messageError(text: string): string | undefined {
   if (!text) return "message is required";
   if (text.length > BOT_MESSAGE_MAX_LENGTH) return BOT_MESSAGE_TOO_LONG;
 }
@@ -232,20 +232,18 @@ function messageError(ctx: RunContext, message: unknown): string | undefined {
  * counts toward the message limit, so a message it would push over is refused with the room left.
  */
 function deliveredMessage(
-  ctx: RunContext,
-  message: unknown,
+  text: string,
   sharedPaths: string[],
 ): { error: string } | { message: string } {
-  const text = redactSecrets(String(message ?? ""), ctx.secrets);
   if (!sharedPaths.length) return { message: text };
   const list = `\n\nFiles on our shared computer:\n${sharedPaths.map((path) => `- ${path}`).join("\n")}`;
   const room = BOT_MESSAGE_MAX_LENGTH - list.length;
-  if (text.trim().length > room) {
+  if (text.length > room) {
     return {
       error: `with the file list added, the message must stay under ${Math.max(room, 0)} characters. Nothing was sent.`,
     };
   }
-  return { message: `${text.trim()}${list}` };
+  return { message: `${text}${list}` };
 }
 
 const PRIVATE_CHAT_STAYS =
@@ -363,14 +361,15 @@ export const messagingTools: ToolHandlers = {
   async message_bot(ctx, call) {
     const { deps, run, bot } = ctx;
     const { args, effectKey } = call;
-    const invalid = messageError(ctx, args.message);
+    const message = redactSecrets(String(args.message ?? ""), ctx.secrets).trim();
+    const invalid = messageError(message);
     if (invalid) return call.finish({ error: invalid });
     const stored = await prepareSentFiles(ctx, call, {
       botId: args.bot_id ? String(args.bot_id) : undefined,
       name: args.confirm_name ? String(args.confirm_name) : undefined,
     });
     if ("error" in stored) return call.finish({ error: stored.error });
-    const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
+    const delivered = deliveredMessage(message, stored.sharedPaths);
     if ("error" in delivered) return call.finish({ error: delivered.error });
     const sent = await messageBot(
       deps,
@@ -449,7 +448,8 @@ export const messagingTools: ToolHandlers = {
     const { args, effectKey } = call;
     const groupId = args.group_id ? String(args.group_id).trim() : thread.groupId;
     if (!groupId) return call.finish({ error: "group_id is required outside a group chat" });
-    const invalid = messageError(ctx, args.message);
+    const message = trimHandoff(redactSecrets(String(args.message ?? ""), ctx.secrets));
+    const invalid = messageError(message);
     if (invalid) return call.finish({ error: invalid });
     const stored = await prepareSentFiles(ctx, call, {
       botId: args.bot_id ? String(args.bot_id) : undefined,
@@ -457,7 +457,7 @@ export const messagingTools: ToolHandlers = {
       groupId,
     });
     if ("error" in stored) return call.finish({ error: stored.error });
-    const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
+    const delivered = deliveredMessage(message, stored.sharedPaths);
     if ("error" in delivered) return call.finish({ error: delivered.error });
     // A handoff in its own group ends the turn with no reply, so the stage's result is posted
     // first, where the next member reads it.
@@ -480,7 +480,8 @@ export const messagingTools: ToolHandlers = {
     if (ctx.privateMemberUserId) return call.finish({ error: PRIVATE_CHAT_STAYS });
     const { deps, run } = ctx;
     const { args, effectKey } = call;
-    const invalid = messageError(ctx, args.message);
+    const message = redactSecrets(String(args.message ?? ""), ctx.secrets).trim();
+    const invalid = messageError(message);
     if (invalid) return call.finish({ error: invalid });
     const group = await findPostableGroup(deps.prisma, run, {
       groupId: args.group_id ? String(args.group_id).trim() : undefined,
@@ -499,7 +500,7 @@ export const messagingTools: ToolHandlers = {
       : [];
     if ("error" in files) return call.finish({ error: files.error });
     const result = await postToGroup(deps, run, group, {
-      message: redactSecrets(String(args.message ?? ""), ctx.secrets),
+      message,
       deliveryKey: effectKey,
       files,
     });

@@ -32,10 +32,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  CopyTextFallback,
-  useCopyText,
 } from "@rakazo/ui-web";
-import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
+import { GlobeIcon, ImageIcon } from "./icons";
 import type { ChatMarkdownProps } from "./markdown";
 import {
   closeUnterminatedFence,
@@ -58,13 +56,14 @@ import {
   sanitizeMarkdownUrl,
   useLinkFavicon,
 } from "./markdown";
+import { CodeBlock, CopyButton } from "./markdown-code-block.web";
 import { useMarkdownCopy } from "./markdown-copy";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
 import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
-import { MarkdownMath } from "./markdown-math.web";
+import { MAX_EQUATION_LENGTH, MarkdownMath } from "./markdown-math.web";
 import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
-import { isMermaidFence, mermaidSvgImage } from "./mermaid";
-import { useMermaidSvg } from "./mermaid.web";
+import { useMermaidImage } from "./mermaid.web";
+import { isMermaidFence } from "./mermaid-fence";
 import { PAGE_ICON } from "./page-icon";
 import { majorityDirection } from "./text-direction";
 
@@ -126,48 +125,6 @@ function setMarkdownDirection() {
   };
 }
 
-function CopyButton({ read, label }: { read: () => string; label: string }) {
-  const copy = useMarkdownCopy();
-  const [copied, copyText, copyFailed, resetCopy, failedText] = useCopyText();
-
-  return (
-    <>
-      <button
-        type="button"
-        className="rk-chat-markdown-copy"
-        onClick={() => copyText(read())}
-        aria-label={copied ? copy.copied : label}
-      >
-        {copied ? <CheckIcon /> : <CopyIcon />}
-      </button>
-      <CopyTextFallback
-        open={copyFailed}
-        onOpenChange={resetCopy}
-        text={failedText}
-        label={label}
-      />
-    </>
-  );
-}
-
-function CodeBlock({
-  copyable,
-  prose,
-  ...props
-}: React.ComponentPropsWithoutRef<"pre"> & { copyable: boolean; prose: boolean }) {
-  const copy = useMarkdownCopy();
-  const preRef = useRef<HTMLPreElement>(null);
-  // The parser ends a fence's code with a newline the author didn't write.
-  const readCode = useCallback(() => (preRef.current?.textContent ?? "").replace(/\n$/, ""), []);
-
-  return (
-    <div className="rk-chat-markdown-pre-wrap">
-      <pre {...props} className={prose ? "rk-chat-markdown-pre-prose" : undefined} ref={preRef} />
-      {copyable ? <CopyButton read={readCode} label={copy.copyCode} /> : null}
-    </div>
-  );
-}
-
 /** Original markdown while streaming, before any display-only closing fence is appended. */
 const StreamingSourceContext = createContext<string | undefined>(undefined);
 
@@ -200,10 +157,13 @@ function mermaidFenceSource(node: MarkdownHast | undefined): string | undefined 
 
 function MermaidDiagram({ source, fallback }: { source: string; fallback: ReactNode }) {
   const copy = useMarkdownCopy();
-  const svg = useMermaidSvg(source);
+  const deferred = useContext(DeferredMarkdownContext);
+  const result = useMermaidImage(source, deferred === true);
+  const image = result?.image;
   const readSource = useCallback(() => source, [source]);
-  const image = svg ? mermaidSvgImage(svg) : undefined;
   // Rendering, or source Mermaid cannot draw: the code block keeps the content readable.
+  if (deferred && !result) return <span hidden data-search-boundary="" data-search-pending="" />;
+  if (deferred && image !== null) return deferredBoundary;
   if (!image) return fallback;
   return (
     <div className="rk-chat-markdown-pre-wrap">
@@ -222,17 +182,33 @@ function MermaidDiagram({ source, fallback }: { source: string; fallback: ReactN
   );
 }
 
+/**
+ * Any defined value marks a handoff: show HTML literally and keep all inline table rows searchable.
+ * Open handoffs use false. Closed handoffs defer media, parsing math and diagrams for active Find
+ * (true) but skipping both for passive browser search ("browser").
+ */
+export const DeferredMarkdownContext = createContext<boolean | "browser" | undefined>(undefined);
+
+// Leave a word boundary for Find without loading media or indexing renderer source.
+const deferredBoundary = <span hidden data-search-boundary="" />;
+
 function MarkdownPre({
   node,
   ...props
 }: React.ComponentPropsWithoutRef<"pre"> & { node?: MarkdownHast }) {
   const streamingSource = useContext(StreamingSourceContext);
+  const deferred = useContext(DeferredMarkdownContext);
   const diagram = mermaidFenceSource(node);
   const prose = diagram === undefined && isProseFence(fenceLanguage(node));
   const codeBlock = (
-    <CodeBlock {...props} copyable={/\S/.test(codeText(codeElement(node)))} prose={prose} />
+    <CodeBlock
+      {...props}
+      copyable={!deferred && /\S/.test(codeText(codeElement(node)))}
+      prose={prose}
+    />
   );
   if (diagram === undefined) return codeBlock;
+  if (deferred === "browser") return deferredBoundary;
   // Parser offsets identify the fence inside quotes and lists too. Inspect the original source,
   // since a display-only closing fence must never trigger a diagram render.
   if (streamingSource !== undefined) {
@@ -484,11 +460,14 @@ function MarkdownImage({ src = "", alt, title }: { src?: string; alt?: string; t
   const remote = remoteMarkdownImage(src);
   // Bumping this redraws after a tap. Whether the image shows is read from the current URL.
   const [, setRevision] = useState(0);
+  const deferred = useContext(DeferredMarkdownContext);
   const rejectedLink = enclosingLink === "rejected";
   if (inlineMarkdownImageSrc(src)) {
+    if (deferred) return deferredBoundary;
     return <img src={src} alt={alt ?? ""} title={title} loading="lazy" />;
   }
   if (remote && remoteImageRenders(remote.href, loadRemote, rejectedLink)) {
+    if (deferred) return deferredBoundary;
     return (
       <img
         src={remote.href}
@@ -604,7 +583,7 @@ function WebsiteLink({
       href={href}
       className={className ? `rk-chat-link ${className}` : "rk-chat-link"}
     >
-      <LinkFavicon href={href} />
+      {useContext(DeferredMarkdownContext) ? null : <LinkFavicon href={href} />}
       {/* bdi: direction characters in a label cannot reorder the text around the link. */}
       <bdi className="rk-chat-link-label">{children}</bdi>
     </ConfirmableAnchor>
@@ -617,6 +596,7 @@ function MarkdownAnchor({
 }: React.ComponentPropsWithoutRef<"a"> & { node?: MarkdownHast }) {
   const loadRemote = useContext(RemoteImagesContext);
   const { renderMention, onOpenPage: openPage } = useContext(InlineChipsContext);
+  const deferred = useContext(DeferredMarkdownContext);
   const href = typeof props.href === "string" ? props.href : "";
   const pageId = markdownPageId(href);
   if (pageId) {
@@ -638,6 +618,7 @@ function MarkdownAnchor({
   if (image && !remoteImageRenders(image.href, loadRemote, false)) {
     return <LinkedRemoteImage href={href} image={image} alt={image.alt} title={image.title} />;
   }
+  if (image && deferred) return deferredBoundary;
   // urlTransform blanks unsafe URLs. Keep their text without a link that opens the app again.
   const opens = Boolean(props.href);
   const link =
@@ -724,23 +705,37 @@ export function PageIcon({ className }: { className?: string }) {
 
 const components: Components = {
   a: MarkdownAnchor,
-  img({ node: _node, src, alt, title }) {
+  img: function Image({ node: _node, src, alt, title }) {
     return (
       <MarkdownImage src={typeof src === "string" ? src : undefined} alt={alt} title={title} />
     );
   },
   pre: MarkdownPre,
-  span({ node, children, ...props }) {
+  span: function Span({ node, children, ...props }) {
+    const deferred = useContext(DeferredMarkdownContext);
     const display = node?.properties["data-math"];
     const source = node?.properties["data-math-source"];
     if ((display === "inline" || display === "block") && typeof source === "string") {
-      return <MarkdownMath tex={codeText(node)} source={source} display={display === "block"} />;
+      const tex = codeText(node);
+      if (deferred === "browser" && tex.length <= MAX_EQUATION_LENGTH) return deferredBoundary;
+      return (
+        <MarkdownMath
+          deferred={Boolean(deferred)}
+          tex={tex}
+          source={source}
+          display={display === "block"}
+        />
+      );
     }
     return <span {...props}>{children}</span>;
   },
-  table({ node, children, ...props }) {
+  table: function Table({ node, children, ...props }) {
     return (
-      <MarkdownTable node={node} tableProps={props}>
+      <MarkdownTable
+        searchable={useContext(DeferredMarkdownContext) !== undefined}
+        node={node}
+        tableProps={props}
+      >
         {children}
       </MarkdownTable>
     );
@@ -823,35 +818,36 @@ function urlTransform(url: string, key: string) {
     : (sanitizeMarkdownUrl(url, true) ?? "");
 }
 
-function renderMarkdown(source: string) {
+function renderMarkdown(source: string, handoff = false) {
   return ReactMarkdown({
     children: source,
     components,
     remarkPlugins,
-    rehypePlugins,
-    skipHtml: true,
+    rehypePlugins: handoff ? [rehypeDisplayMath, setMarkdownDirection] : rehypePlugins,
+    skipHtml: !handoff,
     urlTransform,
   });
 }
 
 // Parsing is most of the cost of drawing a message, and opening a chat again draws every message
-// again. The output depends only on the source, so finished text is parsed once. The cache is
+// again. Each rendering mode has its own HTML policy, so include it in the key. The cache is
 // bounded by total text, and long documents are not kept.
 const renderedSources = new Map<string, ReactElement>();
 const RENDERED_TEXT_LIMIT = 2_000_000;
 const CACHED_SOURCE_LIMIT = 50_000;
 let renderedTextLength = 0;
 
-function renderFinishedMarkdown(source: string) {
-  if (source.length > CACHED_SOURCE_LIMIT) return renderMarkdown(source);
-  let rendered = renderedSources.get(source);
+function renderFinishedMarkdown(source: string, handoff: boolean) {
+  if (source.length > CACHED_SOURCE_LIMIT) return renderMarkdown(source, handoff);
+  const key = (handoff ? "h" : "m") + source;
+  let rendered = renderedSources.get(key);
   if (rendered) {
-    renderedSources.delete(source);
+    renderedSources.delete(key);
   } else {
-    rendered = renderMarkdown(source);
-    renderedTextLength += source.length;
+    rendered = renderMarkdown(source, handoff);
+    renderedTextLength += key.length;
   }
-  renderedSources.set(source, rendered);
+  renderedSources.set(key, rendered);
   for (const oldest of renderedSources.keys()) {
     if (renderedTextLength <= RENDERED_TEXT_LIMIT) break;
     renderedSources.delete(oldest);
@@ -868,10 +864,14 @@ const MarkdownBlock = memo(function MarkdownBlock({
   streaming: boolean;
 }) {
   const parsed = streaming ? closeUnterminatedFence(source) : source;
+  const handoff = useContext(DeferredMarkdownContext) !== undefined;
+  const rendered = streaming
+    ? renderMarkdown(parsed, handoff)
+    : renderFinishedMarkdown(parsed, handoff);
   return (
     <StreamingSourceContext.Provider value={streaming ? source : undefined}>
       <MarkdownTableSourceContext.Provider value={parsed}>
-        {streaming ? renderMarkdown(parsed) : renderFinishedMarkdown(parsed)}
+        {rendered}
       </MarkdownTableSourceContext.Provider>
     </StreamingSourceContext.Provider>
   );

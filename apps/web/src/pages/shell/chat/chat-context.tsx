@@ -8,7 +8,7 @@ import {
   replyLineLabel,
 } from "@rakazo/core";
 import { cn, SectionHeading } from "@rakazo/ui-web";
-import { ArrowUpLeft, ChevronDown, Quote, X } from "lucide-react";
+import { ArrowUpLeft, ChevronDown, Quote, Reply, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
@@ -187,7 +187,7 @@ export function ReplyLine({
         className="mb-1 flex min-w-0 max-w-full items-center gap-1 text-start text-label text-muted-foreground hover:text-foreground"
         dir="auto"
       >
-        <span aria-hidden="true">↩ </span>
+        <Reply aria-hidden size={14} strokeWidth={1.7} className="shrink-0 rtl:-scale-x-100" />
         {attachment?.kind === "image" && target ? (
           <ReplyThumbnail attachment={attachment} target={target} lazy />
         ) : null}

@@ -276,6 +276,48 @@ describe("explicit group destinations", () => {
     return h;
   }
 
+  it.each([
+    "    first\n    second",
+    "\tfirst\n\tsecond",
+    "  ```python\n  print(1)\n  ```",
+    "   ~~~js\n   run()\n   ~~~",
+    "  - first\n  - second",
+    "   1. first\n   2. second",
+  ])("preserves Markdown indentation in %j", async (message) => {
+    const h = privateTurn();
+    await handoffToGroupBot(h.deps as never, run, "group-1", { bot_id: "bot-b", message });
+    expect(h.messageCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          blocks: [expect.objectContaining({ text: `@bot-b ${message}` })],
+        }),
+      }),
+    );
+  });
+
+  it("preserves a longer group member mention after the recipient prefix", async () => {
+    const h = privateTurn();
+    h.tx.chatGroup.findFirst.mockResolvedValue({
+      id: "group-1",
+      name: "Project",
+      thread: { id: "group-thread" },
+      members: ["Sender", "Build", "Build Reviewer"].map((name) => ({
+        bot: { id: name === "Sender" ? "bot-a" : name, name },
+      })),
+    });
+    await handoffToGroupBot(h.deps as never, run, "group-1", {
+      bot_id: "Build",
+      message: "@Build Reviewer please check",
+    });
+    expect(h.messageCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          blocks: [expect.objectContaining({ text: "@Build @Build Reviewer please check" })],
+        }),
+      }),
+    );
+  });
+
   it("posts only the supplied task in the selected group and queues its next stage there", async () => {
     const h = privateTurn();
     const result = await handoffToGroupBot(h.deps as never, run, "group-1", {
@@ -294,6 +336,7 @@ describe("explicit group destinations", () => {
               kind: "handoff",
               fromBotId: "bot-a",
               toBotId: "bot-b",
+              toBotName: "bot-b",
               text: "@bot-b Review the public plan",
               hop: 1,
             },

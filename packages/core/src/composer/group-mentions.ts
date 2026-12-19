@@ -34,6 +34,7 @@ export const CJK_CHAR =
 // not "@王".
 const NAME_CHAR = `(?!${CJK_CHAR})[\\p{L}\\p{N}_-]`;
 const WORD_CHAR = "[\\p{L}\\p{N}_-]";
+const STARTS_IN_CJK = new RegExp(`^${CJK_CHAR}`, "u");
 const ENDS_IN_CJK = new RegExp(`${CJK_CHAR}$`, "u");
 const JOINS_BEFORE = new RegExp(`${NAME_CHAR}$`, "u");
 const JOINS_AFTER = new RegExp(`^${NAME_CHAR}`, "u");
@@ -97,6 +98,28 @@ export function mentionSpans(
     end: match.index + match[0].length,
     name: match[1]!,
   }));
+}
+
+/** Keep the saved addressee visible after a rename without repeating the mention in Markdown. */
+export function handoffText(
+  block: { text: string; toBotName?: string },
+  recipient: string | undefined,
+) {
+  const to =
+    recipient && block.toBotName && recipient !== block.toBotName
+      ? `${recipient} (${block.toBotName})`
+      : (recipient ?? block.toBotName);
+  // A renamed bot's current name may match only part of an older mention.
+  const name = block.toBotName ?? recipient;
+  const mention = name ? mentionSpans(block.text, [name])[0] : undefined;
+  if (mention?.start !== 0) return { to, body: block.text };
+  const rest = block.text.slice(mention.end);
+  // Preserve scoped packages and other literal handles. Legacy names are only safe before a fence.
+  const addressed = block.toBotName
+    ? /^(?:\s|[,，:：、]|$)/.test(rest) || STARTS_IN_CJK.test(rest)
+    : /^[ \t](?:`{3}|~~~)/.test(rest);
+  const body = addressed ? rest.replace(/^[,，:：、]?[ \t]?/, "") : block.text;
+  return { to, body };
 }
 
 /** Words that name every member. A member called "all" or "所有人" is named by that word instead. */

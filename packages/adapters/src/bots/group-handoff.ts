@@ -9,6 +9,7 @@ import {
   renderBotGroupDirectory,
   renderGroupMembersContext,
   resolveBotAddress,
+  trimHandoff,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -43,7 +44,7 @@ export async function handoffToGroupBot(
     files?: Array<Extract<MessageBlock, { kind: "image" | "file" }>>;
   },
 ) {
-  const text = input.message.trim();
+  const text = trimHandoff(input.message);
   if (!text) {
     return { error: `message must contain 1 to ${BOT_MESSAGE_MAX_LENGTH} characters` } as const;
   }
@@ -164,14 +165,19 @@ export async function handoffToGroupBot(
       } as const;
     }
 
+    const first = mentionSpans(
+      text,
+      group.members.map(({ bot }) => bot.name),
+    )[0];
+    const addressed =
+      first?.start === 0 && first.name.toLowerCase() === target.name.trim().toLowerCase();
     const handoffBlock: MessageBlock = {
       kind: "handoff",
       fromBotId: run.botId,
       toBotId: targetId,
+      toBotName: target.name,
       // History shows a handoff as its text alone, so the text names who takes over.
-      text: mentionSpans(text, [target.name]).some((mention) => mention.start === 0)
-        ? text
-        : `@${target.name} ${text}`,
+      text: addressed ? text : `@${target.name} ${text}`,
       hop,
     };
     const message = await createThreadMessageInTransaction(tx, {

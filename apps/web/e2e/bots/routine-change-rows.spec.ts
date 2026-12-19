@@ -25,6 +25,13 @@ test("routine changes leave one-line rows in the chat", async ({ page }, testInf
   });
   await expect(rows).toHaveText(['Created routine "Morning joke"']);
 
+  const offset = await rows.evaluate((row) => {
+    const frame = row.closest("[data-message-id]")!.getBoundingClientRect();
+    const notice = row.getBoundingClientRect();
+    return notice.left + notice.width / 2 - (frame.left + frame.width / 2);
+  });
+  expect(Math.abs(offset)).toBeLessThan(1);
+
   await openBotPanel(page);
   const toggle = page.getByRole("switch", { name: "Turn Morning joke on or off" });
   await expect(toggle).toBeChecked();

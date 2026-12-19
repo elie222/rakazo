@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pageReply } from "../messages/page-links.js";
 import {
+  handoffText,
   hasMentionToken,
   inferHandoffTargetBotId,
   inferHandoffTargetName,
@@ -551,4 +552,17 @@ describe("memberName", () => {
     expect(memberName(members, undefined)).toBeUndefined();
     expect(memberName(undefined, "b1")).toBeUndefined();
   });
+});
+
+it.each([
+  ["@Writer\t# Review", "# Review"],
+  ["@Writer:\t~~~js", "~~~js"],
+  ["@Writer     code", "    code"],
+  ["@Writer, please review", "please review"],
+  ["@Writer你看下", "你看下"],
+  ["@Writer：確認", "確認"],
+  ["@Writer/tools", "@Writer/tools"],
+  ["@Writers", "@Writers"],
+])("shows the handoff body for %s", (text, body) => {
+  expect(handoffText({ text, toBotName: "Writer" }, "Writer").body).toBe(body);
 });

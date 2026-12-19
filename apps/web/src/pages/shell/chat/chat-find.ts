@@ -1,5 +1,5 @@
 const MESSAGE = "[data-message-id]";
-const BLOCK = "p,li,div,pre,h1,h2,h3,h4,h5,h6,td,th,blockquote";
+const BLOCK = "p,li,div,pre,h1,h2,h3,h4,h5,h6,td,th,blockquote,.rk-chat-markdown-image > span";
 
 /**
  * Lowercase for matching, the same on every device rather than by the system's language
@@ -16,10 +16,30 @@ const SEPARATORS = new Set(["BR", "IMG", "svg", "VIDEO"]);
 /** One code unit of a message's lowercased text and the source character it came from. */
 type Unit = { node: Text; start: number; end: number } | null;
 
+/** Use the same immediate disclosure as the browser's find-in-page before measuring a hit. */
+export function revealHandoff(range: Range) {
+  const panel = range.startContainer.parentElement?.closest("[data-handoff-body][hidden]");
+  if (!panel) return;
+  panel.dispatchEvent(new Event("beforematch"));
+  panel.removeAttribute("hidden");
+}
+
 function searchable(node: Text) {
   const parent = node.parentElement;
   // Table announcements are clipped for sighted users but still pass checkVisibility().
-  if (!parent || parent.closest("button, [aria-hidden='true'], .rk-sr-only")) return false;
+  if (
+    !parent ||
+    parent.closest("[aria-hidden='true'], .rk-sr-only, .rk-table-gutter, .rk-table-footer")
+  )
+    return false;
+  if (
+    parent.closest("button") &&
+    !parent.closest(
+      "[data-handoff-label], [data-handoff-body] :is(.rk-chat-page-chip-title, .rk-chat-markdown-image, .rk-table-sort-label)",
+    )
+  )
+    return false;
+  if (parent.closest("[data-handoff-body][hidden]")) return true;
   // A collapsed tool step or other hidden text would be a match the user cannot see.
   return typeof parent.checkVisibility === "function" ? parent.checkVisibility() : true;
 }
@@ -42,13 +62,19 @@ function messageText(message: Element) {
   for (let current = walker.nextNode(); current; current = walker.nextNode()) {
     if (current.nodeType === Node.ELEMENT_NODE) {
       // A line break or an image separates the words either side of it.
-      if (SEPARATORS.has((current as Element).tagName)) {
+      const element = current as Element;
+      if (
+        element.hasAttribute("data-search-boundary") ||
+        (SEPARATORS.has(element.tagName) && !element.closest("[aria-hidden='true']"))
+      ) {
         text += "\n";
         units.push(null);
       }
       continue;
     }
     const node = current as Text;
+    // MathML annotations duplicate the equation as source, with no visible separator.
+    if (node.parentElement?.closest("math annotation")) continue;
     if (!searchable(node)) {
       // Skipped text (a page chip, a hidden step) still sits between its neighbours.
       if (units.at(-1) !== null) {
@@ -107,6 +133,6 @@ export function findTextRanges(root: ParentNode, query: string): Range[] {
 }
 
 /** Whether two ranges start at the same place, so a selection survives a fresh search. */
-export function sameStart(a: Range, b: Range) {
+export function sameStart(a: Range, b: Pick<Range, "startContainer" | "startOffset">) {
   return a.startContainer === b.startContainer && a.startOffset === b.startOffset;
 }

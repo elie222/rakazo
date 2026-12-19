@@ -1,4 +1,11 @@
-const RESERVED_APP_SEGMENTS = new Set(["artifacts", "board", "g", "x"]);
+import { WORKSPACE_APPS } from "@rakazo/contracts/labs";
+
+const RESERVED_APP_SEGMENTS = new Set([
+  "artifacts",
+  "g",
+  "x",
+  ...WORKSPACE_APPS.map((app) => app.id),
+]);
 
 export function isReservedAppSegment(segment: string): boolean {
   return RESERVED_APP_SEGMENTS.has(segment);

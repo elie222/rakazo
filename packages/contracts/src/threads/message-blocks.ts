@@ -490,6 +490,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("handoff"),
+    /** Name used for the inline recipient mention at send time. */
+    toBotName: z.string().optional(),
     fromBotId: Id,
     toBotId: Id,
     text: z.string(),

@@ -33,6 +33,7 @@ import {
 } from "../../../lib/bots/logo-avatar-activity.js";
 import { noteThreadCached, takeInflightThread } from "../../../lib/chat/preload-chats";
 import {
+  findNavigation,
   firstVisibleTranscriptRow,
   transcriptCanSnapAfterFrame,
   transcriptIsNearEnd,
@@ -458,11 +459,13 @@ export function useThreadSync({
       )
         return;
       expandedHistoryThread.current = page.threadId;
+      const beforePrepend = scrollElement ? findNavigation.get(scrollElement) : undefined;
       updateSnapshot((prev) => prependThreadMessagePage(prev, page));
       window.requestAnimationFrame(() => {
         const element = messageScroll.current;
         // The saved row and height belong to this history and this particular viewport.
         if (!element || element !== scrollElement || !stillCurrent()) return;
+        if (findNavigation.get(element) !== beforePrepend) return;
         element.scrollTop +=
           anchorRow?.isConnected && anchorTop !== null
             ? anchorRow.offsetTop - anchorTop

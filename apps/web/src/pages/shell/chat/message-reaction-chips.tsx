@@ -75,7 +75,7 @@ export function MessageReactionChips({
   align,
 }: {
   reactions: Reactions | undefined;
-  align: "start" | "end";
+  align: "start" | "end" | "center";
 }) {
   const next: Reactions = reactions ?? new Map();
   const [chips, setChips] = useState<ReactionChip[]>(() =>
@@ -129,6 +129,7 @@ export function MessageReactionChips({
         "relative flex flex-wrap gap-1",
         hasLive ? "mt-1" : "top-1",
         align === "end" && "justify-end",
+        align === "center" && "justify-center",
       )}
     >
       {chips.map((chip) => (

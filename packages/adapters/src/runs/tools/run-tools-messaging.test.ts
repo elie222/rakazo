@@ -145,7 +145,10 @@ describe("sending files to another bot", () => {
 
   it("hands off shared paths to a member of the group", async () => {
     const { ctx, findMany } = context("computer-team");
-    await messagingTools.handoff_to_bot!(ctx, callWith("handoff_to_bot", { files: ["site"] }));
+    await messagingTools.handoff_to_bot!(
+      ctx,
+      callWith("handoff_to_bot", { message: "    deploy this", files: ["site"] }),
+    );
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ groupMembers: { some: { groupId: "group-1" } } }),
@@ -156,7 +159,7 @@ describe("sending files to another bot", () => {
       expect.anything(),
       "group-1",
       expect.objectContaining({
-        message: "deploy this\n\nFiles on our shared computer:\n- bots/bot-coder/site",
+        message: "    deploy this\n\nFiles on our shared computer:\n- bots/bot-coder/site",
         files: [],
       }),
     );
@@ -350,7 +353,10 @@ describe("sending files to another bot", () => {
       await expect(
         messagingTools[tool]!(
           ctx,
-          callWith(tool, { message: "x".repeat(8_001), files: ["site.zip"] }),
+          callWith(tool, {
+            message: tool === "handoff_to_bot" ? `    ${"x".repeat(7_997)}` : "x".repeat(8_001),
+            files: ["site.zip"],
+          }),
         ),
       ).resolves.toEqual({
         error:
@@ -363,10 +369,11 @@ describe("sending files to another bot", () => {
     expect(mocks.handoffToGroupBot).not.toHaveBeenCalled();
   });
 
-  it("refuses a message the shared file list would push over the limit", async () => {
+  it.each(["    ", "  ~~~js\n"])("counts %j toward the file limit", async (prefix) => {
     const { ctx } = context("computer-team");
     const list = "\n\nFiles on our shared computer:\n- bots/bot-coder/site";
     const room = 8_000 - list.length;
+    const exact = prefix.padEnd(room, "x");
     await expect(
       messagingTools.message_bot!(
         ctx,
@@ -375,6 +382,25 @@ describe("sending files to another bot", () => {
     ).resolves.toEqual({
       error: `with the file list added, the message must stay under ${room} characters. Nothing was sent.`,
     });
+    await expect(
+      messagingTools.handoff_to_bot!(
+        ctx,
+        callWith("handoff_to_bot", { message: `${exact}x`, files: ["site"] }),
+      ),
+    ).resolves.toEqual({
+      error: `with the file list added, the message must stay under ${room} characters. Nothing was sent.`,
+    });
+    expect(mocks.handoffToGroupBot).not.toHaveBeenCalled();
+    await messagingTools.handoff_to_bot!(
+      ctx,
+      callWith("handoff_to_bot", { message: exact, files: ["site"] }),
+    );
+    expect(mocks.handoffToGroupBot).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      "group-1",
+      expect.objectContaining({ message: exact + list }),
+    );
     await messagingTools.message_bot!(
       ctx,
       callWith("message_bot", { message: "x".repeat(room), files: ["site"] }),

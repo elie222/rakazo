@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mermaid = {
   initialize: vi.fn(),
   parse: vi.fn(async () => true),
-  render: vi.fn(async () => ({ svg: "<svg/>" })),
+  render: vi.fn(async () => ({ svg: '<svg viewBox="0 0 10 20"/>' })),
 };
 
 beforeEach(() => {
@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.resetAllMocks();
   mermaid.parse.mockResolvedValue(true);
-  mermaid.render.mockResolvedValue({ svg: "<svg/>" });
+  mermaid.render.mockResolvedValue({ svg: '<svg viewBox="0 0 10 20"/>' });
 });
 
 afterEach(() => {
@@ -31,17 +31,23 @@ describe("Mermaid render timeout", () => {
       await loadGate.promise;
       return { default: mermaid };
     });
-    const { renderMermaidSvg, MERMAID_RENDER_TIMEOUT_MS } = await import("./mermaid.web");
-    const stuck = renderMermaidSvg("graph LR; A-->B", "dark");
+    const { renderMermaidImage, MERMAID_RENDER_TIMEOUT_MS } = await import("./mermaid.web");
+    const stuck = renderMermaidImage("graph LR; A-->B", "dark");
     await loadStarted.promise;
     await vi.advanceTimersByTimeAsync(MERMAID_RENDER_TIMEOUT_MS);
     await expect(stuck).resolves.toBeNull();
     expect(mermaid.render).not.toHaveBeenCalled();
 
     loadGate.resolve();
-    await expect(renderMermaidSvg("graph LR; B-->C", "dark")).resolves.toBe("<svg/>");
+    await expect(renderMermaidImage("graph LR; B-->C", "dark")).resolves.toMatchObject({
+      width: 10,
+      height: 20,
+    });
     // The timed-out source is retried too, rather than remembered as invalid.
-    await expect(renderMermaidSvg("graph LR; A-->B", "dark")).resolves.toBe("<svg/>");
+    await expect(renderMermaidImage("graph LR; A-->B", "dark")).resolves.toMatchObject({
+      width: 10,
+      height: 20,
+    });
     expect(mermaid.render).toHaveBeenCalledTimes(2);
   });
 });

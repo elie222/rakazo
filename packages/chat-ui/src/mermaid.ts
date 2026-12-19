@@ -1,9 +1,6 @@
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 
-/** True for a fence whose info string names Mermaid (```mermaid, ```Mermaid title="x"). */
-export function isMermaidFence(info: string | undefined | null): boolean {
-  return (info ?? "").trim().split(/\s+/)[0]?.toLowerCase() === "mermaid";
-}
+export { isMermaidFence } from "./mermaid-fence";
 
 const XML_ENTITIES: Record<string, string> = {
   "&amp;": "&",
@@ -62,7 +59,7 @@ export type ChatMermaidConfig = {
 
 // A system font: the diagram is drawn as an image, which cannot use the page's web font, and
 // Mermaid sizes each box for the font it measured with.
-export const CHAT_DIAGRAM_FONT =
+const CHAT_DIAGRAM_FONT =
   'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
 /**

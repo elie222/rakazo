@@ -4,11 +4,13 @@ import { CallReturnBar } from "../../../components/call/CallCard";
 import type { CartComposer } from "../../../lib/composer/cart-composer";
 import { CartComposerContext } from "../../../lib/composer/cart-composer";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import type { PointAsk } from "../point-ask/use-point-ask";
 import { ChatCartProvider } from "./chat-cart";
-import { ChatFindBar } from "./chat-find-bar";
+import { ChatFindOverlay } from "./chat-find-overlay";
+import { SearchClosedHandoffs } from "./handoff-search";
 import { MessagePinsProvider } from "./message-pins";
 import "./chat-top-fade.css";
 
@@ -45,6 +47,8 @@ export function ChatColumn({
   const chatColumnRef = useRef<HTMLDivElement>(null);
   const cartComposer = useRef<CartComposer | null>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
+  const [searching, setSearching] = useState(false);
+  if (searching && (!findOpen || pointAsk)) setSearching(false);
   if (pointAsk)
     return pointAsk.Column ? (
       <pointAsk.Column
@@ -90,7 +94,12 @@ export function ChatColumn({
         />
         {findOpen ? (
           <div className="absolute end-3 top-14 z-20">
-            <ChatFindBar scope={chatColumnRef} inputRef={findInputRef} onClose={onCloseFind} />
+            <ChatFindOverlay
+              scope={chatColumnRef}
+              inputRef={findInputRef}
+              onClose={onCloseFind}
+              onSearchingChange={setSearching}
+            />
           </div>
         ) : null}
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
@@ -102,7 +111,11 @@ export function ChatColumn({
           >
             {header}
             <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
-              {children}
+              <SearchClosedHandoffs
+                value={searching || (!desktopBridge() && "onbeforematch" in document && "browser")}
+              >
+                {children}
+              </SearchClosedHandoffs>
             </AttachmentPlaybackPausedContext>
           </ChatCartProvider>
         </MessagePinsProvider>

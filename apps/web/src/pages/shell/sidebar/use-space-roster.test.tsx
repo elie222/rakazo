@@ -216,6 +216,7 @@ function page(name: string): ComponentType {
 }
 const OnboardingPage = page("onboarding");
 const ArtifactsPage = page("artifacts");
+const CalendarPage = page("calendar");
 
 /** A page whose code is still loading, until the returned `finish` is called. */
 function stillLoading(Page: ComponentType) {
@@ -235,7 +236,7 @@ function stillLoading(Page: ComponentType) {
  */
 async function openApp(
   path: string,
-  { Onboarding = OnboardingPage, Artifacts = ArtifactsPage } = {},
+  { Onboarding = OnboardingPage, Artifacts = ArtifactsPage, Calendar = CalendarPage } = {},
 ) {
   window.history.replaceState({ idx: 0 }, "", path);
   await act(async () =>
@@ -247,6 +248,7 @@ async function openApp(
             <Route path="/app/:botId" element={<ShellPage />} />
             <Route path="/onboarding" element={<Onboarding />} />
             <Route path="/app/artifacts" element={<Artifacts />} />
+            <Route path="/app/calendar" element={<Calendar />} />
           </Routes>
         </Suspense>
       </BrowserRouter>,
@@ -536,6 +538,16 @@ describe("a first load that sends an empty space to onboarding", () => {
 });
 
 describe("another page under /app whose code is still loading", () => {
+  it("keeps Calendar open when the roster refreshes while its code loads", async () => {
+    const calendar = stillLoading(CalendarPage);
+    await openApp("/app/home", { Calendar: calendar.Loading });
+    act(() => void shell.navigate("/app/calendar"));
+    await rosterSignal();
+    expect(window.location.pathname).toBe("/app/calendar");
+    await calendar.finish();
+    expect(pageShown).toBe("calendar");
+  });
+
   it("stays on the page when the chat the shell had open is gone", async () => {
     const artifacts = stillLoading(ArtifactsPage);
     await openApp("/app/home", { Artifacts: artifacts.Loading });

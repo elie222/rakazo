@@ -395,6 +395,9 @@ it("paints a chat's latest rows first, then mounts its history", async () => {
   const first = await renderFirstFrame({ ...baseProps(messages), running: false });
   expect(first).toEqual(messages.slice(-20).map((message) => message.id));
   expect(container.querySelectorAll("[data-message-id]")).toHaveLength(30);
+  expect(container.querySelector("[data-history-loading]")).toBeNull();
+  render({ ...baseProps(messages), loadingOlder: true });
+  expect(container.querySelector("[data-history-loading]")).not.toBeNull();
 });
 
 it("does not spend the first frame on rows hidden tool activity would leave blank", async () => {
@@ -483,6 +486,69 @@ function measuredTranscript(rowTops: Record<string, number>) {
   return { transcript, size, scrollTo };
 }
 
+it.each([false, true])("pauses a stream on table scroll up (released: %s)", (released) => {
+  const sent = history();
+  render(baseProps(sent));
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  transcript.scrollTop = size.content - transcript.clientHeight;
+  const table = transcript.appendChild(document.createElement("section"));
+  table.className = "rk-table-scroll";
+  const cell = table.appendChild(document.createElement("span"));
+  act(() => {
+    cell.dispatchEvent(new TouchEvent("touchstart", { bubbles: true }));
+  });
+  const reply = [...sent, textMessage("m5", "bot", "First line")];
+  size.content += 20;
+  render(baseProps(reply));
+  act(() => {
+    transcript.scrollTop = size.content - transcript.clientHeight;
+    transcript.dispatchEvent(new Event("scroll"));
+    if (released) cell.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
+    transcript.scrollTop -= 30;
+    transcript.dispatchEvent(new Event("scroll"));
+  });
+  scrollTo.mockClear();
+  size.content += 20;
+  render(baseProps([...reply, textMessage("m6", "bot", "Next line")]));
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
+it("pauses streaming while selecting text inside a table cell", () => {
+  const sent = history();
+  render(baseProps(sent));
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  transcript.scrollTop = size.content - transcript.clientHeight;
+  const table = transcript.appendChild(document.createElement("section"));
+  table.className = "rk-table-scroll";
+  table.innerHTML = "<table><tbody><tr><td><strong>Selectable</strong></td></tr></tbody></table>";
+  act(() => {
+    table.querySelector("strong")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+  });
+  scrollTo.mockClear();
+  size.content += 20;
+  render(baseProps([...sent, textMessage("m5", "bot", "First line")]));
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
+it("keeps the start of a pending reply in view when sorting a table", () => {
+  const sent = history();
+  render(baseProps(sent));
+  render({ ...baseProps(sent), followRequest: 1 });
+  const { transcript, size, scrollTo } = measuredTranscript({ m5: 200 });
+  transcript.scrollTop = 500;
+  transcript.style.scrollPaddingTop = "64px";
+  const table = transcript.appendChild(document.createElement("section"));
+  table.className = "rk-table-scroll";
+  const sort = table.appendChild(document.createElement("button"));
+  act(() => {
+    sort.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+  size.content = 2500;
+  render({ ...baseProps([...sent, textMessage("m5", "bot", "Long reply")]), followRequest: 1 });
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 636, behavior: "auto" });
+});
+
 it("keeps holding a reply whose start sits near the end", () => {
   const sent = history();
   render(baseProps(sent));
@@ -527,13 +593,70 @@ it("follows later messages to the end once a reply that fit has finished", () =>
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 5_000, behavior: "auto" });
 });
 
-it("keeps following until Page preview input scrolls the transcript", () => {
+it("pauses live following while the reader presses a Page preview button", () => {
+  const sent = history();
+  render(baseProps(sent));
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  const preview = transcript.appendChild(document.createElement("section"));
+  preview.dataset.pagePreviewScroll = "";
+  const button = preview.appendChild(document.createElement("button"));
+  act(() => {
+    button.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+  });
+  scrollTo.mockClear();
+  size.content += 20;
+  render(baseProps([...sent, textMessage("m5", "bot", "Update")]));
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
+it.each(["Page preview", "Markdown table"])(
+  "keeps following until %s input scrolls the transcript",
+  checkNestedScroll,
+);
+
+it.each(["wheel", "swipe", "second touch"])(
+  "tracks table input for its lifetime: %s",
+  async (input) => {
+    const sent = history();
+    render(baseProps(sent));
+    const { transcript, size, scrollTo } = measuredTranscript({});
+    const table = transcript.appendChild(document.createElement("div"));
+    table.className = "rk-table-scroll";
+    transcript.scrollTop = size.content - transcript.clientHeight;
+    act(() => {
+      transcript.dispatchEvent(new Event("scroll"));
+      if (input === "wheel")
+        table.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -1 }));
+      else {
+        table.dispatchEvent(new TouchEvent("touchstart", { bubbles: true }));
+        table.scrollLeft = 20;
+        table.dispatchEvent(new Event("scroll"));
+        table.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
+        if (input === "second touch")
+          table.dispatchEvent(new TouchEvent("touchstart", { bubbles: true }));
+      }
+    });
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    act(() => {
+      transcript.scrollTop -= 10;
+      transcript.dispatchEvent(new Event("scroll"));
+    });
+    scrollTo.mockClear();
+    size.content = 1400;
+    render(baseProps([...sent, textMessage("reply", "bot", "Update")]));
+    if (input === "second touch") expect(scrollTo).not.toHaveBeenCalled();
+    else expect(scrollTo).toHaveBeenLastCalledWith({ top: 1400, behavior: "auto" });
+  },
+);
+
+function checkNestedScroll(kind: string) {
   const sent = history();
   render(baseProps(sent));
   const { transcript, size, scrollTo } = measuredTranscript({});
   transcript.scrollTop = size.content - transcript.clientHeight;
   const preview = document.createElement("div");
-  preview.setAttribute("data-page-preview-scroll", "");
+  if (kind === "Page preview") preview.setAttribute("data-page-preview-scroll", "");
+  else preview.className = "rk-table-scroll";
   preview.scrollTop = 60;
   const previewBody = preview.appendChild(document.createElement("span"));
   transcript.appendChild(preview);
@@ -558,10 +681,24 @@ it("keeps following until Page preview input scrolls the transcript", () => {
 
   act(() => {
     preview.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    previewBody.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+  });
+  const afterDrag = textMessage("after-drag", "bot", "After drag");
+  size.content = 1_600;
+  render(baseProps([...sent, reply, afterDrag]));
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_600, behavior: "auto" });
+  act(() => {
+    previewBody.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }),
+    );
+    previewBody.dispatchEvent(new TouchEvent("touchstart", { bubbles: true }));
+    preview.scrollTop = 40;
+    preview.dispatchEvent(new Event("scroll"));
+    previewBody.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
   });
   const next = textMessage("next-reply", "bot", "A new notification");
   size.content = 1_800;
-  render(baseProps([...sent, reply, next]));
+  render(baseProps([...sent, reply, afterDrag, next]));
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_800, behavior: "auto" });
 
   // At the preview's top the next wheel moves the transcript, even within its near-end band.
@@ -574,7 +711,13 @@ it("keeps following until Page preview input scrolls the transcript", () => {
   });
   scrollTo.mockClear();
   size.content = 1_820;
-  const later = [...sent, reply, next, textMessage("last-reply", "bot", "Another update")];
+  const later = [
+    ...sent,
+    reply,
+    afterDrag,
+    next,
+    textMessage("last-reply", "bot", "Another update"),
+  ];
   render(baseProps(later));
   expect(scrollTo).not.toHaveBeenCalled();
 
@@ -584,7 +727,7 @@ it("keeps following until Page preview input scrolls the transcript", () => {
   size.content = 1_860;
   render(baseProps([...later, textMessage("followed-reply", "bot", "Followed update")]));
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_860, behavior: "auto" });
-});
+}
 
 it.each(["mouse", "touch", "fling", "carousel"])(
   "follows near the end only after %s input settles",

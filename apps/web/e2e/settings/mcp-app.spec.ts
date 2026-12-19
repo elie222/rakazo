@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Frame, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import { deferred } from "@rakazo/core/test-async";
 import { captureScreenshot } from "../helpers/helpers";
 
 const fixture = "/e2e/fixtures/mcp-app.html";
@@ -32,6 +33,44 @@ function appFrame(page: Page): Frame {
     .find((candidate) => candidate.parentFrame()?.url().endsWith("/mcp-app-viewer.html"));
   if (!frame) throw new Error("app frame not found");
   return frame;
+}
+
+for (const fails of [false, true]) {
+  test(`the following reply stays in place when the app module ${fails ? "fails" : "loads"}`, async ({
+    page,
+  }) => {
+    const moduleReady = deferred<void>();
+    const artifactReady = deferred<void>();
+    await page.route("**/McpAppCard.tsx*", async (route) => {
+      await moduleReady.promise;
+      if (fails) await route.abort();
+      else await route.continue();
+    });
+    await page.route("**/api/artifacts/*", async (route) => {
+      await artifactReady.promise;
+      await route.fulfill({ body: appHtml, contentType: "text/html;profile=mcp-app" });
+    });
+    try {
+      await page.goto(fixture, { waitUntil: "domcontentloaded" });
+      const reply = page.getByText(/A wet Friday/);
+      await expect(reply).toBeVisible();
+      const replyTop = () => reply.evaluate((node) => node.getBoundingClientRect().top);
+      const before = await replyTop();
+      const requested = fails ? null : page.waitForRequest("**/api/artifacts/*");
+      moduleReady.resolve();
+      if (requested) await requested;
+      else {
+        const card = page.getByTestId("mcp-app");
+        await expect(card).toContainText("Could not load");
+        await expect(card).toContainText("Forecast");
+      }
+      expect(await replyTop()).toBe(before);
+    } finally {
+      moduleReady.resolve();
+      artifactReady.resolve();
+    }
+    if (!fails) await expect(page.locator('iframe[title="Forecast"]')).toBeVisible();
+  });
 }
 
 test("an MCP server's app shows its tool result in the chat", async ({ page }, testInfo) => {

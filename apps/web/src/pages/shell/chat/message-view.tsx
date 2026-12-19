@@ -13,6 +13,7 @@ import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
+  handoffText,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
@@ -30,6 +31,7 @@ import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBound
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
 import { AskCard } from "../../../components/messages/AskCard";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
+import { McpAppFrame } from "../../../components/messages/McpAppFrame";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
@@ -48,6 +50,7 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
+import { isStandaloneHandoff } from "../../../lib/chat/transcript-layout";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -61,6 +64,7 @@ import { PointSourceCard } from "../point-ask/point-ask-lazy";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
+import { Handoff } from "./handoff";
 import type { GalleryImage } from "./image-gallery";
 import { MessageImageRow } from "./image-gallery";
 import {
@@ -158,7 +162,7 @@ export const MessageView = memo(function MessageView({
   peerExchange?: PeerExchange;
   hideSenderLabel?: boolean;
   speakerName?: string;
-  memberName?: (botId: string | undefined) => string | undefined;
+  memberName?: (botId: string | undefined, savedName?: string) => string | undefined;
   peerBot: (
     botId: string,
   ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
@@ -264,6 +268,8 @@ export const MessageView = memo(function MessageView({
     message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
+  const standaloneHandoff = isStandaloneHandoff(message);
+  const handoffOwnsActions = !quotesOnly && standaloneHandoff;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
   const hoverActions =
     peerReceipt || pointPanel ? null : (
@@ -455,17 +461,31 @@ export const MessageView = memo(function MessageView({
           if (isToolActivityBlock(block)) return null;
           if (block.kind === "handoff") {
             const from = memberName?.(block.fromBotId) ?? t`bot`;
-            const to = memberName?.(block.toBotId) ?? t`bot`;
+            const recipient = memberName?.(block.toBotId, block.toBotName);
+            const { to: target, body } = handoffText(block, recipient);
+            const to = target ?? t`bot`;
+            const label = t`${from} messaged ${to}`;
+            const actions = handoffOwnsActions ? hoverActions : null;
+            // Nothing to expand: show the label, with any actions beside it as for other bot messages.
+            if (!body.trim()) {
+              return (
+                <div
+                  key={i}
+                  className={`text-center wrap-anywhere text-body-sm text-muted-foreground ${actions ? "relative mx-auto w-fit max-w-full" : ""}`}
+                >
+                  {label}
+                  {actions}
+                </div>
+              );
+            }
             return (
-              <div
-                key={i}
-                className="flex items-center justify-center gap-2 py-1 text-body text-muted-foreground"
-              >
-                <span>
-                  ↪ {to} ← {from}
-                </span>
-                <span>{block.text}</span>
-              </div>
+              <Handoff key={i} label={label} actions={actions}>
+                {body.trim() ? (
+                  <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
+                    {body}
+                  </ChatMarkdown>
+                ) : null}
+              </Handoff>
             );
           }
           if (block.kind === "bot_message_sent" || block.kind === "bot_message_received") {
@@ -623,9 +643,11 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "app") {
             return (
               <div key={i} className="flex justify-start">
-                <Suspense fallback={null}>
-                  <McpAppCard block={block} target={artifactTarget} />
-                </Suspense>
+                <ErrorBoundary fallback={<McpAppFrame block={block} failed />}>
+                  <Suspense fallback={<McpAppFrame block={block} />}>
+                    <McpAppCard block={block} target={artifactTarget} />
+                  </Suspense>
+                </ErrorBoundary>
               </div>
             );
           }
@@ -709,6 +731,7 @@ export const MessageView = memo(function MessageView({
                 className={cn(
                   "flex flex-col gap-1",
                   message.role === "user" ? "items-end" : "items-start",
+                  standaloneHandoff && "items-center",
                 )}
               >
                 {pictures.length === 1 ? (
@@ -745,7 +768,11 @@ export const MessageView = memo(function MessageView({
             return (
               <div
                 key={i}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+                className={cn(
+                  "flex",
+                  message.role === "user" && "justify-end",
+                  standaloneHandoff && "justify-center",
+                )}
               >
                 <ArtifactFileCard
                   target={artifactTarget}
@@ -895,7 +922,7 @@ export const MessageView = memo(function MessageView({
           }
           return null;
         })}
-        {hoverAnchorIndex === -1 && !quotesOnly ? hoverActions : null}
+        {hoverAnchorIndex === -1 && !quotesOnly && !handoffOwnsActions ? hoverActions : null}
       </div>
       {pageCards}
     </>
