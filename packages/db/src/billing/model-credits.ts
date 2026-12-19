@@ -154,8 +154,15 @@ export async function reconcileCreditPurchase(
       existing.disputedMicros === disputedMicros &&
       previousLot &&
       (!expiresAt || previousLot.expiresAt?.getTime() === expiresAt.getTime())
-    )
+    ) {
+      // Fence older reads even before this sync finishes the rest of its purchases.
+      if (read !== undefined && read > existing.purchaseRead)
+        await tx.modelCreditEntry.update({
+          where: { id: existing.id },
+          data: { purchaseRead: read },
+        });
       return 0;
+    }
     const entry = await tx.modelCreditEntry.upsert({
       where: { source },
       create: { source, organizationId, amountMicros, disputedMicros, purchaseRead: read },
