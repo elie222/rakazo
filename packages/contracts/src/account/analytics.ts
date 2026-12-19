@@ -187,7 +187,10 @@ export type StarterCreditRecoveryInput = z.infer<typeof StarterCreditRecoveryInp
 
 /** A code typed on the provider's page, or a link whose code comes back to the app. */
 export const AnalyticsModelSignInFlow = z.enum(["device_code", "paste_code"]);
-/** `sheet_*`: the Android page opened as a sheet below the app, or that sheet closed. */
+/**
+ * `sheet_*`: the Android page was requested as a sheet below the app (a browser without sheets
+ * shows it full height), or it closed. A close after the sign-in connected is not counted.
+ */
 export const AnalyticsModelSignInStep = z.enum([
   "page_opened",
   "code_copied",
