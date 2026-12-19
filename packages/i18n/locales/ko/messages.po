@@ -18522,6 +18522,10 @@ msgstr "URL"
 msgid "Usage"
 msgstr "사용량"
 
+#: packages/i18n/src/run-error.ts
+msgid "Usage limit reached. Retrying at {time}. Switch models to continue now."
+msgstr "사용 한도에 도달했습니다. {time}에 다시 시도합니다. 지금 계속하려면 모델을 전환하세요."
+
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
 msgstr "기간별 사용량"
