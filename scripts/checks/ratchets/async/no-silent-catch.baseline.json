@@ -48,7 +48,6 @@
   "apps/mobile/app/sign-in.tsx": 1,
   "apps/mobile/components/calls/IncomingCall.tsx": 1,
   "apps/mobile/components/messages/code-copy-button.tsx": 1,
-  "apps/mobile/components/native/native-provider-button.tsx": 1,
   "apps/mobile/components/thread/message-row.tsx": 2,
   "apps/mobile/components/ui/app-error-boundary.tsx": 1,
   "apps/mobile/components/vault/vault-item-sheet.tsx": 1,
