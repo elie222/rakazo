@@ -76,3 +76,30 @@ export function pageSectionChoices(sections: readonly PageSectionAnchor[]) {
     anchor,
   }));
 }
+
+export type PageSelection = { anchor: PageSectionAnchor; text: string };
+
+export function pageCommentTarget(
+  selection: PageSelection | undefined,
+  anchor: PageSectionAnchor | undefined,
+) {
+  const prefix = selection ? `“${selection.text}”\n\n` : "";
+  return { anchor: selection?.anchor ?? anchor, prefix, maxLength: 4000 - prefix.length };
+}
+
+export function selectionPlacement(
+  rect: { top: number; bottom: number; left: number; width: number },
+  width: number,
+  height: number,
+  viewportWidth: number,
+) {
+  const above = rect.top >= height + 8;
+  return {
+    top: above ? rect.top - 8 : rect.bottom + 8,
+    left: Math.min(
+      Math.max(rect.left + rect.width / 2, width / 2 + 8),
+      viewportWidth - width / 2 - 8,
+    ),
+    above,
+  };
+}

@@ -152,12 +152,13 @@ it("reports repeated headings separately and finds a pending anchor after a reve
     window.RakazoPage!.mount({
       code: pageViewerCode(`
         export default function Report() {
-          return <><h2>Timeline</h2><div className="collapsed"><h2>Timeline</h2></div></>;
+          return <><h2>Timeline</h2><div className="collapsed"><h2>Timeline</h2><p>Launch in August</p></div></>;
         }
       `),
       theme: "light",
       errorTitle: "Page error",
       review: true,
+      commentLabel: "Comment",
       reviewAnchor: "Timeline",
       reviewAnchorOccurrence: 1,
     });
@@ -193,4 +194,20 @@ it("reports repeated headings separately and finds a pending anchor after a reve
     },
     "*",
   );
+
+  const range = document.createRange();
+  const text = wrapper.querySelector("p")!.firstChild!;
+  range.setStart(text, 10);
+  range.setEnd(text, 16);
+  range.getBoundingClientRect = () => new DOMRect(20, 60, 100, 20);
+  window.getSelection()!.addRange(range);
+  document.dispatchEvent(new Event("selectionchange"));
+  const action = document.querySelector<HTMLButtonElement>(".rk-selection-comment")!;
+  expect(action.hidden).toBe(false);
+  action.click();
+  expect(posted).toHaveBeenCalledWith(
+    { type: "rakazo-page:comment", text: "August", section: "Timeline", sectionOccurrence: 1 },
+    "*",
+  );
+  expect(action.hidden).toBe(true);
 });

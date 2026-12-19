@@ -10,6 +10,7 @@ import {
   pageLinkRequest,
   pageReplyText,
   pageRoutineActionRequest,
+  pageSelectionRequest,
   pageSourceAnswer,
   pageSourceRequest,
   pageStateRequest,
@@ -35,13 +36,14 @@ import { usePageStateSaver } from "../lib/pages/page-state";
 import { openWidgetSpace, usePageWidgetAction } from "../lib/pages/page-widget";
 import {
   getLatestPage,
+  offerPageComment,
   offerPageReply,
   pageActionAllowed,
   pageChat,
   pageDocument,
   pageMessage,
-  pageTapStart,
 } from "../lib/pages/pages";
+import { usePageTap } from "../lib/pages/use-page-tap";
 
 type Loaded =
   | { status: "loading" }
@@ -67,6 +69,7 @@ export default function PageScreen() {
   const contentTop = Platform.OS === "ios" ? topBarInset : insets.top + HEADER_CONTROL_SIZE;
   const round = [styles.round, { backgroundColor: tokens.card }];
   const close = () => (router.canGoBack() ? router.back() : router.replace("/"));
+  const { tappedAt, touchHandlers } = usePageTap();
   const review = () => router.push({ pathname: "/page-review", params: { pageId } });
   const share = () => router.push({ pathname: "/page-share", params: { pageId } });
 
@@ -107,6 +110,7 @@ export default function PageScreen() {
           theme,
           t`This page couldn't be shown.`,
           {
+            commentLabel: t`Comment`,
             reply: pageChat(page) !== null,
             ask: pageAsks(page),
             runRoutine: pageOffersRoutine(page),
@@ -127,10 +131,6 @@ export default function PageScreen() {
   }, [pageId, widgetOpen, theme, t, attempt]);
 
   const openLink = useNativeLinkConfirm();
-  // The app sees every touch on the WebView too (React Native's root handler, on iOS and Android),
-  // and the page can't fake one.
-  const tapStart = useRef<ReturnType<typeof pageTapStart>>(null);
-  const tappedAt = useRef<number | null>(null);
   const stateSaver = usePageStateSaver(pageId);
   // A page still on screen while another loads saves nothing under the new page.
   const saving =
@@ -173,6 +173,13 @@ export default function PageScreen() {
         return;
       }
       if (!allowed) return;
+      const selection = pageSelectionRequest(message);
+      if (selection && page?.id === pageId) {
+        tappedAt.current = null;
+        offerPageComment(pageId, page.version, selection);
+        router.push({ pathname: "/page-review", params: { pageId } });
+        return;
+      }
       const routineId = pageRoutineActionRequest(message);
       if (routineId && page?.id === pageId && pageOffersRoutine(page)) {
         tappedAt.current = null;
@@ -212,23 +219,7 @@ export default function PageScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: pageBackground }, sideInsets]}>
       {loaded.status === "ready" ? (
-        <View
-          style={[styles.screen, { paddingTop: contentTop }]}
-          onTouchStart={({ nativeEvent }) => {
-            // A second finger makes it a pinch.
-            const { pageX, pageY, touches } = nativeEvent;
-            tapStart.current = touches.length === 1 ? { pageX, pageY } : null;
-          }}
-          onTouchMove={({ nativeEvent }) => {
-            tapStart.current = pageTapStart(tapStart.current, nativeEvent);
-          }}
-          onTouchEnd={({ nativeEvent }) => {
-            if (pageTapStart(tapStart.current, nativeEvent)) tappedAt.current = Date.now();
-          }}
-          onTouchCancel={() => {
-            tapStart.current = null;
-          }}
-        >
+        <View style={[styles.screen, { paddingTop: contentTop }]} {...touchHandlers}>
           <SandboxedHtmlPreview
             html={loaded.document}
             background={pageBackground}

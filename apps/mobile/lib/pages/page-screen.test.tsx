@@ -25,6 +25,7 @@ const host = vi.hoisted(() => ({
   theme: "light",
   readError: null as unknown,
   headerAction: undefined as { label: string; onPress: () => void } | undefined,
+  reviewQuote: undefined as string | undefined,
   reviewSections: [] as PageSectionAnchor[],
   documentReady: undefined as Promise<void> | undefined,
   sharedListFails: false,
@@ -157,12 +158,15 @@ vi.mock("../../components/settings/settings-group", () => ({
 }));
 vi.mock("./page-review-comments", () => ({
   PageReviewComments: ({
+    selection,
     sections,
     onDraft,
   }: {
+    selection?: { text: string };
     sections: PageSectionAnchor[];
     onDraft: (requestId: string) => void;
   }) => {
+    host.reviewQuote = selection?.text;
     host.reviewSections = sections;
     return ["first draft", "second draft"].map((draft) =>
       createElement("button", { type: "button", key: draft, onClick: () => onDraft(draft) }, draft),
@@ -505,6 +509,31 @@ it("does not let a page that reloads right after a tap act on that tap", async (
   await act(async () => root.unmount());
 });
 
+it("opens the selected quote only after a tap and keeps it out of navigation params", async () => {
+  host.went = [];
+  queryClient.clear();
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(PageScreen)));
+    const comment = () =>
+      host.message?.(
+        JSON.stringify({ type: "rakazo-page:comment", text: "Launch window", section: "Timeline" }),
+        () => {},
+      );
+    await act(async () => comment());
+    expect(host.went).toEqual([]);
+    host.touch.onTouchStart?.(at(50, 50));
+    host.touch.onTouchEnd?.(at(50, 50));
+    await act(async () => comment());
+    expect(host.went).toEqual([{ pathname: "/page-review", params: { pageId: "page-1" } }]);
+    await act(async () => root.render(createElement(PageReviewScreen)));
+    await act(flush);
+    expect(host.reviewQuote).toBe("Launch window");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("puts a tapped reply in the page's own chat unsent, closing the page or opening that chat", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const now = vi.spyOn(Date, "now").mockReturnValue(2_000_000);
@@ -527,7 +556,7 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   // Opened from its chat: the reply goes back there.
   host.routes = [{ name: "thread", params: { botId: "bot-1" } }];
   let root = await show();
-  expect(host.html).toContain('{"reply":true,"ask":true,"runRoutine":true,"live":true}');
+  expect(host.html).toContain('"reply":true,"ask":true,"runRoutine":true,"live":true');
   await act(async () =>
     host.message?.(JSON.stringify({ type: "rakazo-page:reply", text: "B" }), () => {}),
   );
@@ -560,7 +589,7 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   host.went = [];
   host.page = { ...host.page, botId: null, groupId: null };
   root = await show();
-  expect(host.html).toContain('{"reply":false,"ask":false,"runRoutine":false,"live":true}');
+  expect(host.html).toContain('"reply":false,"ask":false,"runRoutine":false,"live":true');
   await tapThenReply("Orphan");
   expect(host.went).toEqual([]);
   host.page = { ...host.page, botId: "bot-1" };
