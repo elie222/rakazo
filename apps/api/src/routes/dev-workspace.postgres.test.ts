@@ -1434,14 +1434,16 @@ describePostgres(
             expect((await read()).checks.find((c) => c.id === checkId)?.status).toBe("running");
           },
         );
+        expect(changes).not.toHaveBeenCalled();
         if (first === "read") await read();
-        await repair({ checkId });
+        else await repair({ checkId });
+        expect(changes.mock.calls, first).toEqual([[ownerActor.spaceId, "projects"]]);
         await repair({ checkId });
         const check = (await read()).checks.find((c) => c.id === checkId);
         expect(check?.status).toBe("interrupted");
         expect(check?.finishedAt).toBeTruthy();
-        expect.soft(changes.mock.calls, first).toEqual([[ownerActor.spaceId, "projects"]]);
-        expect.soft(check?.output, first).toContain("partial output");
+        expect(changes).toHaveBeenCalledTimes(1);
+        expect(check?.output, first).toContain("partial output");
       }
       changes.mockRestore();
 

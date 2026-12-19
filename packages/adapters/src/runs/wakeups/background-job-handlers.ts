@@ -22,7 +22,7 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { heldLeases, runAsSystem, runAsTenant, SpacePausedError, spacePaused } from "@rakazo/db";
+import { runAsSystem, runAsTenant, SpacePausedError, spacePaused } from "@rakazo/db";
 import { enrichLogContext, getLogger } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
@@ -49,7 +49,7 @@ import {
   expireComputerControl,
   scheduleComputerControlExpiry,
 } from "../../computers/screens/computer-control.js";
-import { taskWriterLeaseKey } from "../../dev-workspace/workspace-service-shared.js";
+import { recoverOrphanedChecks } from "../../dev-workspace/workspace-check-recovery.js";
 import {
   deviceInvocationDue,
   expireDeviceInvocation,
@@ -626,23 +626,10 @@ export function createWorkspaceCheckRecoveryHandler(deps: {
       });
       return check ? { spaceId: check.spaceId, userId: check.ownerUserId } : null;
     },
-    async ({ checkId }, _execution, { spaceId }) => {
-      const check = await deps.prisma.devTaskCheck.findFirst({
-        where: { id: checkId, status: "running" },
-        select: { taskId: true },
-      });
-      if (!check) return;
-      const key = taskWriterLeaseKey(check.taskId);
-      if ((await heldLeases(deps.prisma, [key])).has(key)) throw new RetryJobLaterError(30_000);
-      const changed = await deps.prisma.devTaskCheck.updateMany({
-        where: { id: checkId, status: "running" },
-        data: {
-          status: "interrupted",
-          finishedAt: new Date(),
-          output: "Check was interrupted before completion.",
-        },
-      });
-      if (changed.count) await deps.events.publishSpaceChange?.(spaceId, "projects");
+    async ({ checkId }) => {
+      if ((await recoverOrphanedChecks({ deps, checkId })) === "writer-active") {
+        throw new RetryJobLaterError(30_000);
+      }
     },
   );
 }
