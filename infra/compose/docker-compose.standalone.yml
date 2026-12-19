@@ -6,6 +6,11 @@ services:
   postgres:
     image: ${POSTGRES_IMAGE:-postgres:16@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     security_opt:
       - no-new-privileges:true
     pids_limit: 512
@@ -22,7 +27,7 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}
+        - pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}
       interval: 5s
       timeout: 5s
       retries: 20
@@ -42,6 +47,11 @@ services:
       - "true"
     network_mode: none
     restart: "no"
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
   data-init:
     image: ${BUSYBOX_IMAGE:-busybox:1}
     command:
@@ -62,11 +72,21 @@ services:
       - +
     network_mode: none
     restart: "no"
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     volumes:
       - appdata:/data
   supervisor:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     command:
       - pnpm
       - --filter
@@ -145,6 +165,11 @@ services:
       - pnpm
       - db:deploy
     restart: "no"
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -154,6 +179,7 @@ services:
     environment:
       DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-rakazo}
       DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-rakazo}
+      RAKAZO_DEPLOYED_MIGRATIONS:
     networks:
       - data
     depends_on:
@@ -170,11 +196,17 @@ services:
   api:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     working_dir: /app/apps/api
     command:
       - node
       - --enable-source-maps
       - dist/index.js
+    stop_grace_period: 30s
     init: true
     security_opt:
       - no-new-privileges:true
@@ -211,6 +243,7 @@ services:
       OBJECT_STORAGE_CERTIFICATE:
       OBJECT_STORAGE_FEDERATED_TOKEN_FILE:
       HOME_STORAGE:
+      HOME_STORAGE_COMPRESSION:
       REMOTE_DISK_PROVIDER:
       REMOTE_DISK_API_KEY:
       REMOTE_DISK_REGION:
@@ -229,6 +262,10 @@ services:
       USER_DEVICES_ENABLED:
       RAKAZO_MESSAGE_USER_MAX_CHARS:
       RAKAZO_BOT_MEMORY_MAX_KB:
+      RAKAZO_EMBEDDING_MODEL:
+      RAKAZO_EMBEDDING_BASE_URL:
+      RAKAZO_EMBEDDING_API_KEY:
+      RAKAZO_MAX_PARALLEL_SUBAGENTS:
       TEACH_RECORDING_TTL_MS:
       STUCK_WORK_NOTIFY_AFTER_MS:
       STUCK_WORK_EXPIRE_AFTER_MS:
@@ -251,6 +288,7 @@ services:
       APNS_VOIP_PRIVATE_KEY:
       APNS_VOIP_ENVIRONMENT:
       APNS_VOIP_BUNDLE_ID:
+      APNS_VOIP_ADDITIONAL_BUNDLE_IDS:
       SECRET_STORE: ${SECRET_STORE:-encrypted}
       INFISICAL_URL: ${INFISICAL_URL:-}
       INFISICAL_ALLOW_INSECURE_HTTP: ${INFISICAL_ALLOW_INSECURE_HTTP:-false}
@@ -297,6 +335,7 @@ services:
       TYPESAFE_API_KEY:
       MAX_TOOL_CALLS_PER_TURN:
       CODE_MODE_DENO:
+      CODE_MODE_BOT_IDS:
       MODEL_STREAM_MAX_RETRIES:
       MODEL_STREAM_TIMEOUT_MS:
       MODEL_CONNECT_TIMEOUT_MS:
@@ -309,6 +348,7 @@ services:
       RAKAZO_LOCAL_VISION_MODELS:
       RAKAZO_LOCAL_REASONING_MODELS:
       RAKAZO_LOCAL_CONTEXT_WINDOW:
+      RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES:
       RAKAZO_LOCAL_MAX_TOKENS:
       RAKAZO_LOCAL_TOKENS_PER_MINUTE:
       RAKAZO_LOCAL_PROMPT_CACHE:
@@ -595,6 +635,7 @@ services:
       SIGNUPS_ENABLED:
       RAKAZO_FIRST_ACCOUNT_SETUP:
       SIGNUP_ALLOWLIST:
+      BLOCK_DISPOSABLE_EMAILS:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:-}
       RAKAZO_DESKTOP_STACK_TOKEN: ${RAKAZO_DESKTOP_STACK_TOKEN:-}
       RAKAZO_DESKTOP_PHONE_PAIRING: ${RAKAZO_DESKTOP_PHONE_PAIRING:-}
@@ -602,6 +643,7 @@ services:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
+      STORE_BILLING_CONFIG:
       STRIPE_SECRET_KEY:
       STRIPE_WEBHOOK_SECRET:
       STRIPE_PRICE_ID:
@@ -657,6 +699,11 @@ services:
   worker:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     working_dir: /app/apps/worker
     command:
       - node
@@ -709,6 +756,7 @@ services:
       OBJECT_STORAGE_CERTIFICATE:
       OBJECT_STORAGE_FEDERATED_TOKEN_FILE:
       HOME_STORAGE:
+      HOME_STORAGE_COMPRESSION:
       REMOTE_DISK_PROVIDER:
       REMOTE_DISK_API_KEY:
       REMOTE_DISK_REGION:
@@ -727,6 +775,10 @@ services:
       USER_DEVICES_ENABLED:
       RAKAZO_MESSAGE_USER_MAX_CHARS:
       RAKAZO_BOT_MEMORY_MAX_KB:
+      RAKAZO_EMBEDDING_MODEL:
+      RAKAZO_EMBEDDING_BASE_URL:
+      RAKAZO_EMBEDDING_API_KEY:
+      RAKAZO_MAX_PARALLEL_SUBAGENTS:
       TEACH_RECORDING_TTL_MS:
       STUCK_WORK_NOTIFY_AFTER_MS:
       STUCK_WORK_EXPIRE_AFTER_MS:
@@ -749,6 +801,7 @@ services:
       APNS_VOIP_PRIVATE_KEY:
       APNS_VOIP_ENVIRONMENT:
       APNS_VOIP_BUNDLE_ID:
+      APNS_VOIP_ADDITIONAL_BUNDLE_IDS:
       SECRET_STORE: ${SECRET_STORE:-encrypted}
       INFISICAL_URL: ${INFISICAL_URL:-}
       INFISICAL_ALLOW_INSECURE_HTTP: ${INFISICAL_ALLOW_INSECURE_HTTP:-false}
@@ -795,6 +848,7 @@ services:
       TYPESAFE_API_KEY:
       MAX_TOOL_CALLS_PER_TURN:
       CODE_MODE_DENO:
+      CODE_MODE_BOT_IDS:
       MODEL_STREAM_MAX_RETRIES:
       MODEL_STREAM_TIMEOUT_MS:
       MODEL_CONNECT_TIMEOUT_MS:
@@ -807,6 +861,7 @@ services:
       RAKAZO_LOCAL_VISION_MODELS:
       RAKAZO_LOCAL_REASONING_MODELS:
       RAKAZO_LOCAL_CONTEXT_WINDOW:
+      RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES:
       RAKAZO_LOCAL_MAX_TOKENS:
       RAKAZO_LOCAL_TOKENS_PER_MINUTE:
       RAKAZO_LOCAL_PROMPT_CACHE:
@@ -1085,6 +1140,11 @@ services:
   web:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     working_dir: /app/apps/web
     command:
       - node_modules/.bin/vite
@@ -1135,6 +1195,11 @@ services:
     profiles:
       - tailscale-ingress
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     security_opt:
       - no-new-privileges:true
     environment:
@@ -1157,6 +1222,11 @@ services:
     profiles:
       - tailscale
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     security_opt:
       - no-new-privileges:true
     environment:

@@ -1,15 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import {
-  BotAvatar,
-  Button,
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@rakazo/ui-web";
-import { ChevronDown } from "lucide-react";
+import { BotAvatar, DropdownMenuCheckboxItem, DropdownMenuSeparator } from "@rakazo/ui-web";
+import { AccessPicker } from "./access-picker";
 
 export type AgentAccess = { allBots: boolean; botIds: string[] };
 
@@ -65,7 +57,9 @@ export function AgentAccessControl({
       {picked.length > SHOWN_AVATARS ? (
         <span className="text-muted-foreground">+{picked.length - SHOWN_AVATARS}</span>
       ) : null}
-      <span className="sr-only">{picked.map((bot) => bot.name).join(", ")}</span>
+      <span className={picked.length === 1 ? "max-w-32 truncate" : "sr-only"}>
+        {picked.map((bot) => bot.name).join(", ")}
+      </span>
     </>
   );
   const toggle = (botId: string) =>
@@ -75,46 +69,32 @@ export function AgentAccessControl({
     });
 
   return (
-    <div data-testid="agent-access" className="flex flex-wrap items-center gap-1 text-label">
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={disabled}
-              className="gap-1 px-1.5 text-label font-normal text-foreground"
-            />
-          }
+    <AccessPicker
+      label={<Trans>Bots</Trans>}
+      summary={summary}
+      disabled={disabled}
+      testId="agent-access"
+    >
+      <DropdownMenuCheckboxItem
+        disabled={disabled}
+        checked={access.allBots}
+        onCheckedChange={(allBots) => onChange({ ...access, allBots })}
+      >
+        <Trans>All bots</Trans>
+      </DropdownMenuCheckboxItem>
+      <DropdownMenuSeparator />
+      {bots.map((bot) => (
+        <DropdownMenuCheckboxItem
+          key={bot.id}
+          disabled={disabled}
+          checked={chosen.includes(bot.id)}
+          onCheckedChange={() => toggle(bot.id)}
         >
-          {summary}
-          <ChevronDown className="size-3.5 text-muted-foreground" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-56">
-          <DropdownMenuCheckboxItem
-            disabled={disabled}
-            checked={access.allBots}
-            onCheckedChange={(allBots) => onChange({ ...access, allBots })}
-          >
-            <Trans>All bots</Trans>
-          </DropdownMenuCheckboxItem>
-          <DropdownMenuSeparator />
-          {bots.map((bot) => (
-            <DropdownMenuCheckboxItem
-              key={bot.id}
-              disabled={disabled}
-              checked={chosen.includes(bot.id)}
-              onCheckedChange={() => toggle(bot.id)}
-            >
-              <BotAvatar color={bot.color} avatarSet={bot.avatarSet} identity={bot.id} size={18} />
-              {bot.name}
-              {bot.spaceName ? (
-                <span className="text-muted-foreground">{bot.spaceName}</span>
-              ) : null}
-            </DropdownMenuCheckboxItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+          <BotAvatar color={bot.color} avatarSet={bot.avatarSet} identity={bot.id} size={18} />
+          {bot.name}
+          {bot.spaceName ? <span className="text-muted-foreground">{bot.spaceName}</span> : null}
+        </DropdownMenuCheckboxItem>
+      ))}
+    </AccessPicker>
   );
 }

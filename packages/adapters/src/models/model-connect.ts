@@ -119,8 +119,6 @@ export function buildModelConnectPlaintext(
       input.maxImagesPerPrompt === null
         ? undefined
         : (input.maxImagesPerPrompt ?? (sameEndpoint ? previous.maxImagesPerPrompt : undefined));
-    // A model's effort is chosen where it is used; only older apps still send one here.
-    const thinkingLevel = input.thinkingLevel;
     const maxTokens = connectMaxTokens(
       input.maxTokens,
       sameEndpoint ? previous.maxTokens : undefined,
@@ -164,7 +162,6 @@ export function buildModelConnectPlaintext(
         ? { cacheCapabilities: compatibleCacheCapabilities }
         : {}),
       ...(reasoning !== undefined ? { reasoning } : {}),
-      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(prepared.apiKey ? { apiKey: prepared.apiKey } : {}),

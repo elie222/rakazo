@@ -30,10 +30,11 @@ export function messageRowLayout(
       block.kind === "page" ||
       block.kind === "phone_call" ||
       block.kind === "products" ||
-      // An answered question still shows its options, so it keeps the card width too.
+      // Stacked approval buttons stretch to the iOS menu trigger and cannot size it themselves.
+      // Answered questions keep their options, while answered approvals lose their buttons.
       (block.kind === "ask" &&
         Boolean(block.actions?.length) &&
-        !isApprovalAskBlock(block) &&
+        (block.status !== "answered" || !isApprovalAskBlock(block)) &&
         !block.instructionUpdate &&
         !block.settingsUpdate),
   );

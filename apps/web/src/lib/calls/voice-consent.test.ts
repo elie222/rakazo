@@ -2,13 +2,19 @@ import { AI_CONSENT_REQUIRED, AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  approveLiveControl,
   cancelVoiceConsent,
   ensureVoiceConsent,
   invalidateVoiceConsent,
   pendingVoiceConsent,
 } from "./voice-consent";
 
-const api = vi.hoisted(() => ({ status: vi.fn(), allow: vi.fn(), client: vi.fn() }));
+const api = vi.hoisted(() => ({
+  status: vi.fn(),
+  allow: vi.fn(),
+  decline: vi.fn(),
+  client: vi.fn(),
+}));
 vi.mock("../query/rpc", () => ({ createSpaceRpc: api.client }));
 const recipient = {
   key: "speech-example",
@@ -23,7 +29,9 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 function setup() {
-  api.client.mockReturnValue({ aiConsent: { status: api.status, allow: api.allow } });
+  api.client.mockReturnValue({
+    aiConsent: { status: api.status, allow: api.allow, decline: api.decline },
+  });
   api.status.mockResolvedValue({
     scope: "account-space",
     version: AI_DISCLOSURE_VERSION,
@@ -87,10 +95,11 @@ it("dismisses an aborted speech request's disclosure without a grant", async () 
   setup();
   const controller = new AbortController();
   const checking = ensureVoiceConsent("space-a", undefined, controller.signal);
-  const rejected = expect(checking).rejects.toThrow();
+  const reason = new Error("caller aborted");
+  const rejected = expect(checking).rejects.toThrow("caller aborted");
   await flush();
   expect(pendingVoiceConsent()).not.toBeNull();
-  controller.abort();
+  controller.abort(reason);
   await rejected;
   expect(pendingVoiceConsent()).toBeNull();
   expect(api.allow).not.toHaveBeenCalled();
@@ -132,4 +141,60 @@ it("reuses successful consent briefly per Space and copy, and clears it on inval
   invalidateVoiceConsent();
   await ensureVoiceConsent("space-a");
   expect(api.status).toHaveBeenCalledTimes(5);
+});
+
+it("lets a live call continue when the caller declines a backup", async () => {
+  setup();
+  api.status.mockResolvedValueOnce({
+    scope: "account-space",
+    version: AI_DISCLOSURE_VERSION,
+    recipients: [{ ...recipient, optional: true }],
+  });
+  const call = ensureVoiceConsent("space-a", undefined, undefined, undefined, true);
+  await flush();
+  pendingVoiceConsent()!.finish(false);
+  await call;
+  expect(api.decline).toHaveBeenCalledWith(
+    { scope: "account-space", version: AI_DISCLOSURE_VERSION, keys: [recipient.key] },
+    { signal: undefined },
+  );
+  expect(api.allow).not.toHaveBeenCalled();
+});
+
+it("only grants required voice recipients after accepting Live setup", async () => {
+  const voice = {
+    use: "voice" as const,
+    key: "primary",
+    name: "Speech",
+    detail: "",
+    allowed: false,
+  };
+  const status = {
+    scope: "space",
+    version: "1",
+    recipients: [voice, { ...voice, key: "backup", optional: true }],
+  };
+  const allow = vi.fn(async () => {});
+  expect(await approveLiveControl(status, async () => undefined, allow)).toBeUndefined();
+  expect(allow).not.toHaveBeenCalled();
+  const grant = await approveLiveControl(
+    status,
+    async (consent) => {
+      expect(consent.recipients.map((r) => r.key)).toEqual(["primary"]);
+      return "session";
+    },
+    allow,
+  );
+  expect(grant).toBe("session");
+  expect(allow).toHaveBeenCalledExactlyOnceWith({
+    scope: "space",
+    version: "1",
+    keys: ["primary"],
+  });
+  await approveLiveControl(
+    { ...status, recipients: [{ ...voice, allowed: true }] },
+    async () => "next",
+    allow,
+  );
+  expect(allow).toHaveBeenCalledOnce();
 });

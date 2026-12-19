@@ -3,12 +3,18 @@ import {
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   MODEL_REQUIRED_CONTEXT_ERROR,
   shortenedTextLength,
+  sliceWellFormed,
   textBoundary,
   truncatePlainText,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "@rakazo/core";
 import type { VerbatimMcpServers } from "../../mcp/verbatim-mcp-result.js";
 import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
+import {
+  SECRET_PAGE_GET_ONLY_NOTE,
+  SECRET_PAGE_READ_ON_NOTE,
+} from "../../secrets/bot-secret-request.prompt.js";
+import { USE_TOOL } from "../../tools/bridge-tool-names.js";
 import { providerContextPrefix } from "./context-cache-tracker.js";
 import {
   OMITTED_AFTER_USE,
@@ -534,6 +540,53 @@ function shortenMcpEnvelope(source: string, size: number, marker: string): strin
 }
 
 /**
+ * A secret_request response cut before the model reads it keeps the start of its body, and
+ * nextOffset points just past the kept text, so reading on with it skips nothing. Body offsets
+ * count in the same text secret_request pages: a string body as is, any other as its JSON.
+ */
+function shortenSecretRequestResult(
+  source: string,
+  size: number,
+  tool: { name?: string; arguments?: unknown },
+): string | undefined {
+  if (tool.name !== "secret_request") return;
+  let result: Record<string, unknown>;
+  try {
+    result = JSON.parse(source);
+  } catch {
+    return;
+  }
+  if (!result || typeof result !== "object" || !("body" in result)) return;
+  const text = typeof result.body === "string" ? result.body : JSON.stringify(result.body);
+  const offset = Number.isSafeInteger(result.offset) ? (result.offset as number) : 0;
+  const method = (tool.arguments as { method?: unknown } | undefined)?.method ?? "GET";
+  // Reading on repeats the request, so the method decides, even for a cut last page.
+  const readOn = method === "GET";
+  const encode = (length: number) => {
+    const body = sliceWellFormed(text, length);
+    return JSON.stringify({
+      ...result,
+      body,
+      offset,
+      totalChars: result.totalChars ?? text.length,
+      truncated: true,
+      ...(readOn
+        ? { nextOffset: offset + body.length, note: SECRET_PAGE_READ_ON_NOTE }
+        : { note: SECRET_PAGE_GET_ONLY_NOTE }),
+    });
+  };
+  if (!text || encode(0).length > size) return;
+  let low = 0;
+  let high = text.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (encode(middle).length <= size) low = middle;
+    else high = middle - 1;
+  }
+  return encode(low);
+}
+
+/**
  * Shorten evidence cheaply while keeping structured controls and original-history offsets.
  * Pass afterUse when the model already read the result on an earlier step.
  */
@@ -543,6 +596,17 @@ export function shortenToolResultText(
   tool: { name?: string; arguments?: unknown } = {},
   options: { afterUse?: boolean; recoveryNotice?: string; requireFit?: boolean } = {},
 ): string {
+  // A tool loaded by find_tool runs through use_tool; its result is shortened as that tool's.
+  if (tool.name === USE_TOOL) {
+    const call = tool.arguments as { name?: unknown; arguments?: unknown } | undefined;
+    if (typeof call?.name === "string")
+      return shortenToolResultText(
+        source,
+        size,
+        { name: call.name, arguments: call.arguments },
+        options,
+      );
+  }
   if (tool.name === READ_TOOL_RESULT) {
     const page = shortenToolResultPage(source, size);
     if (page) return page;
@@ -552,6 +616,8 @@ export function shortenToolResultText(
   const budget = recoveryNotice ? Math.max(128, size - lead.length) : size;
   const evidence = lead && source.startsWith(lead) ? source.slice(lead.length) : source;
   const afterUse = options.afterUse || source.includes(OMITTED_AFTER_USE);
+  const page = afterUse ? undefined : shortenSecretRequestResult(evidence, budget, tool);
+  if (page) return lead + page;
   const marker = recoveryNotice
     ? RECOVERABLE_TEXT_OMITTED
     : afterUse

@@ -80,13 +80,17 @@ const PROVIDER_QUOTA_MIN_RESET_MS = 60 * 60_000;
 const MAX_DATE_TIMESTAMP_MS = 8_640_000_000_000_000;
 
 /**
- * When a provider error says its exhausted limit resets. Gateways
+ * Read reset fields from provider errors or headers copied by gateways. Gateways
  * copy the response's `X-RateLimit-Reset` (an epoch in seconds or milliseconds) or `Retry-After`
  * (seconds) headers into the error body, which is all a model runtime passes on.
  */
 export function providerRateLimitResetAt(text: string, now = Date.now()): number | undefined {
-  const epoch = text.match(/\bx-ratelimit-reset\\?"?\s*[:=]\s*\\?"?(\d{10,13})(?!\d)/i)?.[1];
-  const delay = text.match(/\bretry-after\\?"?\s*[:=]\s*\\?"?(\d+)(?![\d.])/i)?.[1];
+  const epoch = text.match(
+    /\b(?:x-ratelimit-reset|resets?_at)\\?"?\s*[:=]\s*\\?"?(\d{10,13})(?!\d)/i,
+  )?.[1];
+  const delay = text.match(
+    /\b(?:retry-after|resets_in_seconds|reset_after_seconds)\\?"?\s*[:=]\s*\\?"?(\d+)(?![\d.])/i,
+  )?.[1];
   const resetAt = epoch
     ? Number(epoch) * (epoch.length > 10 ? 1 : 1000)
     : delay
@@ -95,6 +99,11 @@ export function providerRateLimitResetAt(text: string, now = Date.now()): number
   return resetAt !== undefined && Math.abs(resetAt) <= MAX_DATE_TIMESTAMP_MS && resetAt > now
     ? resetAt
     : undefined;
+}
+
+/** A retiring model server can request another instance without returning an HTTP status. */
+export function isDrainingModelInstance(text: string): boolean {
+  return /instance is draining[;,.:]? retry against the next instance/i.test(text);
 }
 
 export function providerQuotaResetAt(text: string, now = Date.now()): number | undefined {
@@ -135,6 +144,7 @@ export const RunActivityChatFilterSchema = z.object({
 export type RunActivityChatFilter = z.infer<typeof RunActivityChatFilterSchema>;
 
 const RunActivityRowSchema = z.object({
+  waitingMessageId: Id.optional(),
   runId: Id,
   botId: Id,
   botName: z.string(),

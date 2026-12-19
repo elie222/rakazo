@@ -1,4 +1,5 @@
 import { REMOTE_IMAGES_STORAGE_KEY } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, string>();
@@ -36,5 +37,23 @@ describe("mobile remote images preference", () => {
     await expect(loadRemoteImagesPreference()).resolves.toBe("on");
     expect(getCachedRemoteImagesEnabled()).toBe(true);
     expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a choice made while startup is reading storage", async () => {
+    const { loadRemoteImagesPreference, setRemoteImagesPreference, getCachedRemoteImagesEnabled } =
+      await import("./remote-images-preference");
+    const { getItemAsync } = await import("expo-secure-store");
+    const read = deferred<string | null>();
+    const started = deferred();
+    vi.mocked(getItemAsync).mockImplementationOnce(() => {
+      started.resolve();
+      return read.promise;
+    });
+    const loading = loadRemoteImagesPreference();
+    await started.promise;
+    await setRemoteImagesPreference("on");
+    read.resolve("off");
+    await expect(loading).resolves.toBe("on");
+    expect(getCachedRemoteImagesEnabled()).toBe(true);
   });
 });

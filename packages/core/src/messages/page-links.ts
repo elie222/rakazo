@@ -36,7 +36,7 @@ function codeSkips(text: string): Int32Array {
       while (containers.length < depth + 1) containers.push({ end: text.length });
     }
     const char = text.charCodeAt(at);
-    if (char === 10) lineStart = at + 1;
+    if (char === 10 || (char === 13 && text.charCodeAt(at + 1) !== 10)) lineStart = at + 1;
     if ((char !== 96 && char !== 126) || text.charCodeAt(at - 1) === char) continue;
     let end = at + 1;
     while (text.charCodeAt(end) === char) end++;

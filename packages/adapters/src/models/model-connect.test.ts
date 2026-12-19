@@ -817,7 +817,7 @@ it.each([true, false])(
 );
 
 it.each([null, "low", "high"] as const)(
-  "stores an older app's connection effort %s without showing it as the model's",
+  "ignores an older app's connection effort %s",
   (thinkingLevel) => {
     const plaintext = connectAsOwner({
       provider: "openai-compatible",
@@ -826,10 +826,7 @@ it.each([null, "low", "high"] as const)(
       reasoning: true,
       thinkingLevel,
     });
-    expect(parseModelSecret(plaintext)).toMatchObject({
-      kind: "openai_compatible",
-      thinkingLevel,
-    });
+    expect(JSON.parse(plaintext)).not.toHaveProperty("thinkingLevel");
     expect(
       modelCredentialDto(
         {

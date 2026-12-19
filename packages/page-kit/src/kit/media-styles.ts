@@ -16,7 +16,7 @@ export const MEDIA_CSS = `
 .rk-zoom{display:block;width:100%;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:inherit;cursor:zoom-in;border-radius:16px}
 @container (min-width:560px){.rk-zoom{border-radius:8px}.rk-zoom>.rk-picture{border-radius:8px}}
 .rk-zoom:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-.rk-lightbox{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:color-mix(in srgb,var(--background) 92%,transparent);cursor:zoom-out;animation:rk-fade .18s ease-out}
+.rk-lightbox{position:fixed;inset:var(--rk-top-inset,0px) 0 0;z-index:100;display:grid;place-items:center;padding:24px;background:color-mix(in srgb,var(--background) 92%,transparent);cursor:zoom-out;animation:rk-fade .18s ease-out}
 .rk-lightbox img{max-width:100%;max-height:100%;border-radius:12px;object-fit:contain}
 .rk-lightbox-close{position:absolute;top:12px;right:12px;display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:9999px;background:var(--rk-control);color:var(--foreground);cursor:pointer}
 .rk-lightbox-close svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}

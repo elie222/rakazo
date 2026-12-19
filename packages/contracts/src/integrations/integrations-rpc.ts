@@ -199,9 +199,29 @@ export const integrationsRpc = {
   mcp: {
     servers: {
       list: oc.output(z.array(McpServerSchema)),
+      spaceAccess: oc.output(
+        z.object({
+          spaces: z.array(z.object({ id: Id, name: z.string() })),
+          servers: z.array(
+            z.object({
+              id: Id,
+              name: z.string(),
+              availability: z.object({ allSpaces: z.boolean(), spaceIds: z.array(Id) }),
+            }),
+          ),
+        }),
+      ),
       create: oc.input(McpServerConfigInput).output(McpServerSchema),
-      /** `create` for only the chosen agents, so a server too old to know them rejects it
-       * instead of adding a server every agent can use. */
+      /** Separate procedures keep older servers from ignoring access restrictions. */
+      createInSpaces: oc
+        .input(
+          z.object({
+            config: McpServerConfigInput,
+            access: McpServerAccessInput,
+            spaceIds: z.array(Id).min(1),
+          }),
+        )
+        .output(McpServerSchema),
       createForBots: oc
         .input(
           z.object({ config: McpServerConfigInput, botIds: McpServerAccessInput.shape.botIds }),
@@ -428,7 +448,7 @@ export const integrationsRpc = {
         .output(PersonalLinqConnectionSchema),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     },
-    /** Admins only: live DB-backed deployment messaging configuration (no .env edits or restarts). */
+    /** Server admins and messaging managers: live DB-backed deployment messaging configuration (no .env edits or restarts). */
     deployment: {
       list: oc.output(
         z.object({

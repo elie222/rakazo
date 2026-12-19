@@ -115,7 +115,6 @@ describe("spawned bot creation", () => {
           userId: "user-1",
         },
         runId: "run-retry",
-        spawnKey: "tool-call-1",
         name: " Scout ",
         description: "Ignored on a retry",
         prompt: "Do not enqueue this twice",
@@ -126,7 +125,7 @@ describe("spawned bot creation", () => {
       where: {
         spaceId_spawnKey: {
           spaceId: "workspace-1",
-          spawnKey: "tool-call-1",
+          spawnKey: expect.stringMatching(/^run-retry:spawn_bot:/),
         },
       },
       include: { thread: true },
@@ -142,10 +141,13 @@ describe("spawned bot creation", () => {
   });
 
   it("passes computerMode through to createBot", async () => {
-    const createBot = vi.fn().mockResolvedValue({
-      id: "child-2",
-      name: "Painter",
-      threadId: "thread-2",
+    const createBot = vi.fn(async (_actor, input) => {
+      await input.seed({}, "child-2");
+      return {
+        id: "child-2",
+        name: "Painter",
+        threadId: "thread-2",
+      };
     });
     const createReposSpy = vi.spyOn(await import("@rakazo/db"), "createRepos").mockReturnValue({
       createBot,
@@ -164,7 +166,6 @@ describe("spawned bot creation", () => {
           userId: "user-1",
         },
         runId: "run-1",
-        spawnKey: "tool-call-2",
         name: "Painter",
         description: " Paints murals. ",
         instructions: " Ask before using the shared screen. ",
@@ -2966,7 +2967,7 @@ describe("archiveBot", () => {
     expect(stop).toHaveBeenCalledOnce();
     expect(updateMany).toHaveBeenLastCalledWith({
       where: { id: "computer-1", state: "running", providerRef: "provider-1" },
-      data: { state: "stopped", runningSince: null },
+      data: { state: "stopped", awakeUntil: null, lastForegroundAt: null, runningSince: null },
     });
   });
 
@@ -3006,7 +3007,7 @@ describe("archiveBot", () => {
       expect(updates.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: "c-1", state: { notIn: ["running", "quarantined"] } },
-          data: { state: "stopped", runningSince: null },
+          data: { state: "stopped", awakeUntil: null, lastForegroundAt: null, runningSince: null },
         }),
       );
 

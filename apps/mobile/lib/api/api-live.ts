@@ -39,7 +39,7 @@ type ThreadEvent = {
   payload?: Record<string, unknown>;
 };
 export async function subscribeThread(
-  target: { botId: string } | { groupId: string },
+  target: { botId: string; sideThreadId?: string } | { groupId: string },
   cursor: number,
   onEvent: (event: ThreadEvent) => void,
   signal: AbortSignal,
@@ -321,6 +321,7 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
             appendFrameBytes(frame);
             frame = scratch!.subarray(0, used);
           }
+          if (signal.aborted) return;
           emitFrame(frame);
           used = 0;
           previousLf = false;

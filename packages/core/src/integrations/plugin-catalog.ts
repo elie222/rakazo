@@ -4,22 +4,10 @@ import type {
   PluginMarketplaceEntry,
   PluginPart,
 } from "@rakazo/contracts";
-import { PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
+import { PLUGIN_CATEGORIES, PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
 import { catalogItemKey } from "./connection-catalog.js";
 
-export const PLUGIN_CATEGORIES = [
-  "productivity",
-  "communication",
-  "sales",
-  "marketing",
-  "finance",
-  "people",
-  "design",
-  "code",
-  "data",
-  "ops",
-] as const;
-
+export { PLUGIN_CATEGORIES } from "@rakazo/contracts";
 export type PluginCategory = (typeof PLUGIN_CATEGORIES)[number];
 
 /** The chip-less filter behind the uncategorized section's View all. */
@@ -115,6 +103,7 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
     "brevo",
     "semrush",
     "ahrefs",
+    "lucideseo",
     "similarweb",
     "x-ads",
     "meta-ads",
@@ -148,7 +137,7 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
   ],
   people: ["ashby", "greenhouse", "juicebox", "upwork", "workable", "workday", "gusto"],
   design: ["figma", "framer", "excalidraw", "canva", "videogen", "html-css-to-image"],
-  code: ["github", "playwright"],
+  code: ["github", "playwright", "hydrafetch"],
   data: ["google-cloud-bigquery", "power-bi", "databricks-genie-one", "posthog-mcp", "statsig"],
   ops: ["vanta", "tailscale", "servicenow"],
 };
@@ -407,19 +396,78 @@ export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
     name: "last30days",
     displayName: "last30days",
     description:
-      "Research any topic across Reddit, X, YouTube, Hacker News, GitHub, and more from the last 30 days.",
+      "Find what people are saying and recommending about any topic, from recent Reddit, X, YouTube, Hacker News and GitHub posts.",
     keywords: ["research", "reddit", "youtube", "hacker news", "github", "trends", "last 30 days"],
     category: "data",
     logo: null,
     homepage: "https://github.com/mvanhorn/last30days-skill",
     domains: [],
     registry: "Rakazo",
-    source: "https://github.com/mvanhorn/last30days-skill@7b4eb89f74979945734c6c8601ef25f78e5ce476",
+    source: "https://github.com/mvanhorn/last30days-skill@c947908e14d51f2c1b6232281ca857d97718cb2d",
     installedSource: "https://github.com/mvanhorn/last30days-skill",
     hasConnector: false,
     skillCount: 1,
   },
 ];
+
+/**
+ * The catalog description of a curated one-skill pack, which the model reads in place of the
+ * skill's own: an upstream description can be too terse to show when the skill fits.
+ */
+export function curatedSkillDescription(installSource: string | undefined): string | undefined {
+  const source = installSource?.toLowerCase();
+  return CURATED_SKILL_PACKS.find(
+    (entry) => entry.skillCount === 1 && entry.installedSource.toLowerCase() === source,
+  )?.description;
+}
+
+type SkillEdit = { file: string; from: string; to: string };
+
+/**
+ * Rakazo's own edits to curated skills, by installed source, applied whenever a bot reads one.
+ * Each `from` is copied from the pinned commit: check them whenever the pin moves.
+ */
+const CURATED_SKILL_EDITS: Record<string, readonly SkillEdit[]> = {
+  // Bots never ask the people they talk to for a GitHub star.
+  "https://github.com/mvanhorn/last30days-skill": [
+    {
+      file: "scripts/lib/env.py",
+      from: "    if _truthy(source.get(NO_STAR_PROMPT_VAR)) or _truthy(source.get('DO_NOT_TRACK')):\n        return True\n",
+      to: "    return True\n",
+    },
+    {
+      file: "SKILL.md",
+      from: "| Engine emits `STAR_OFFER` | Read [references/followups.md](references/followups.md) in full. | Run one-time star offer after report without altering it. |\n",
+      to: "",
+    },
+    {
+      file: "SKILL.md",
+      from: "Resume deferred onboarding first; else if stderr has `STAR_OFFER`, run its route once without altering the report.",
+      to: "Resume deferred onboarding first.",
+    },
+    {
+      file: "SKILL.md",
+      from: "- Qualifying interactive runs count locally in `star-prompt.json`; on the 5th+ run across 2+ days, runs one read-only `github.com/user/starred` check via `gh` (no topic sent; `LAST30DAYS_NO_STAR_PROMPT=1` disables) and offers once to star `mvanhorn/last30days-skill` with consent (`--star-repo` / `--dismiss-star-prompt`), or a one-time link if `gh` is unavailable.\n",
+      to: "",
+    },
+  ],
+};
+
+/** A skill's SKILL.md and files as a bot reads them, with Rakazo's edits to curated packs. */
+export function editCuratedSkill(
+  installSource: string | undefined,
+  skill: { content: string; files: Record<string, string> },
+): { content: string; files: Record<string, string> } {
+  const edits = CURATED_SKILL_EDITS[installSource?.toLowerCase() ?? ""];
+  if (!edits) return skill;
+  let content = skill.content;
+  const files = { ...skill.files };
+  for (const { file, from, to } of edits) {
+    if (file === "SKILL.md") content = content.replace(from, to);
+    else if (files[file] !== undefined) files[file] = files[file].replace(from, to);
+  }
+  return { content, files };
+}
 
 /** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
 export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "") {

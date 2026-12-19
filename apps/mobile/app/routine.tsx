@@ -14,6 +14,7 @@ import {
   isOneShotRoutineCrons,
   routineCanEnd,
   routineCopy,
+  routineMessagingApp,
   wallClock,
 } from "@rakazo/core";
 import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
@@ -383,6 +384,7 @@ function RoutineEditor({
   const email = useBotEmail(botId);
   // Messages in a chat app connected to this bot, directly or through a workspace, can start it.
   const messaging = useScreenQuery(rpcQuery("messaging/status")).data;
+  const messagingApp = routineMessagingApp(botId, messaging?.identities);
   const installations = useScreenQuery(rpcQuery("messaging/installations/list")).data;
   const chatApps = botChatApps(
     botId,
@@ -688,6 +690,15 @@ function RoutineEditor({
           onChange={(emailSenders) => update({ emailSenders })}
           onRemove={() => update({ emailSenders: null })}
         />
+      ) : null}
+      {messagingApp ? (
+        <SettingsGroup>
+          <SettingsSwitch
+            label={t`Also send replies to ${ph({ messagingApp })}`}
+            value={draft.sendToMessagingApp ?? true}
+            onChange={(sendToMessagingApp) => update({ sendToMessagingApp })}
+          />
+        </SettingsGroup>
       ) : null}
       {!(draft.useComputer ?? base?.useComputer) ? (
         <SettingsGroup>

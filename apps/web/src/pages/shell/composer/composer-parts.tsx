@@ -3,8 +3,18 @@ import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
-import { ArrowUp, AudioLines, Box, Paperclip, Plus, Settings, Square, X } from "lucide-react";
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import {
+  ArrowUp,
+  AudioLines,
+  Box,
+  MessagesSquare,
+  Paperclip,
+  Plus,
+  Settings,
+  Square,
+  X,
+} from "lucide-react";
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import type { PendingAttachment } from "../chat/chat-shared";
@@ -83,14 +93,16 @@ function PendingAttachmentChip({
           file={attachment.file}
           onError={() => setFailedUrl(previewUrl)}
         />
-        <button
-          type="button"
-          aria-label={t`Remove ${attachment.file.name}`}
-          onClick={() => onRemove(attachment)}
-          className="absolute -end-2 -top-2 grid size-6 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-xs hover:text-foreground"
-        >
-          <X size={12} strokeWidth={2} />
-        </button>
+        {attachment.sending ? null : (
+          <button
+            type="button"
+            aria-label={t`Remove ${attachment.file.name}`}
+            onClick={() => onRemove(attachment)}
+            className="absolute -end-2 -top-2 grid size-6 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-xs hover:text-foreground"
+          >
+            <X size={12} strokeWidth={2} />
+          </button>
+        )}
       </div>
     );
   }
@@ -100,19 +112,21 @@ function PendingAttachmentChip({
       <span className="max-w-[180px] truncate" dir="auto">
         {attachment.file.name}
       </span>
-      <button
-        type="button"
-        aria-label={t`Remove ${attachment.file.name}`}
-        onClick={() => onRemove(attachment)}
-        className="text-muted-foreground hover:text-foreground"
-      >
-        <X size={13} strokeWidth={2} />
-      </button>
+      {attachment.sending ? null : (
+        <button
+          type="button"
+          aria-label={t`Remove ${attachment.file.name}`}
+          onClick={() => onRemove(attachment)}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <X size={13} strokeWidth={2} />
+        </button>
+      )}
     </div>
   );
 }
 
-/** The files waiting to go with the next message, each with its remove button. */
+/** The files waiting to go with the next message, each with its remove button until it is sending. */
 export function PendingAttachmentChips({
   attachments,
   onRemove,
@@ -304,12 +318,34 @@ export function SlashPicker({
               index === activeIndex ? "bg-accent" : ""
             }`}
           >
-            <Settings size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
+            {action.id === "side-chat" ? (
+              <MessagesSquare
+                size={16}
+                strokeWidth={1.7}
+                className="shrink-0 text-muted-foreground"
+              />
+            ) : (
+              <Settings size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
+            )}
             <span className="text-body text-foreground">{label}</span>
           </button>
         );
       })}
     </div>
+  );
+}
+
+/** Escape on its own: not repeated, ending an IME composition, or with a modifier. */
+export function isBareEscape(event: KeyboardEvent) {
+  return (
+    event.key === "Escape" &&
+    !event.repeat &&
+    !event.nativeEvent.isComposing &&
+    event.keyCode !== 229 &&
+    !event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey
   );
 }
 
@@ -356,6 +392,7 @@ export function ComposerActions({
   talkDisabled,
   sendDisabled,
   sending,
+  stopping,
   sendColors,
   modelPicker,
   onSend,
@@ -371,6 +408,7 @@ export function ComposerActions({
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
   sending: boolean;
+  stopping: boolean;
   /** The bot's color, as your messages to it wear it; the send button matches them. */
   sendColors?: { background: string; foreground: string };
   modelPicker?: ReactNode;
@@ -418,7 +456,7 @@ export function ComposerActions({
                 aria-label={callLabel}
                 data-testid="call-button"
                 data-voice-ready={voiceCall.ready ? "" : undefined}
-                disabled={sending || Boolean(talk.recording) || talk.transcribing}
+                disabled={sending || stopping || Boolean(talk.recording) || talk.transcribing}
                 onClick={voiceCall.open}
                 style={sendStyle}
                 className={sendClassName}
@@ -434,7 +472,7 @@ export function ComposerActions({
               variant="outline"
               size="icon"
               aria-label={t`Stop`}
-              disabled={sending}
+              disabled={stopping}
               onClick={onStop}
               className="rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
             >

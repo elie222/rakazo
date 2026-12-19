@@ -27,6 +27,7 @@ describe("model setup gate", () => {
     const prisma = {
       spacePolicy: { findUnique: async () => null },
       user: {
+        findFirst: async () => null,
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           email: "user@rakazo.test",
           name: "Test User",
@@ -1151,6 +1152,7 @@ describe("bot model auth on save", () => {
       event: { create: vi.fn(async () => ({ seq: 1 })) },
     };
     const prisma = {
+      run: { updateManyAndReturn: vi.fn(async () => []) },
       spacePolicy: { findUnique: async () => null },
       $queryRaw: vi.fn(async () => []),
       bot: {

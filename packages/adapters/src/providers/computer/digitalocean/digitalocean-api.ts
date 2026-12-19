@@ -108,18 +108,30 @@ export class DigitalOceanApi {
 
   /** The session, or a `SandboxNotFoundError` once DigitalOcean no longer has it running or paused. */
   async session(sessionId: string, signal?: AbortSignal): Promise<DigitalOceanSession> {
-    const reply = await this.sessionCall("GET", sessionId, "", signal);
+    const reply = await this.sessionCall(sessionId, signal);
     if (ENDED.has(reply.session.status))
       throw sandboxNotFoundError(`DigitalOcean sandbox ${sessionId} not found`);
     return reply.session;
   }
 
   async pause(sessionId: string, signal?: AbortSignal): Promise<void> {
-    await this.sessionCall("POST", sessionId, "/pause", signal);
+    await this.sessionAction(sessionId, "/pause", signal);
   }
 
   async resume(sessionId: string, signal?: AbortSignal): Promise<void> {
-    await this.sessionCall("POST", sessionId, "/resume", signal);
+    await this.sessionAction(sessionId, "/resume", signal);
+  }
+
+  /** DigitalOcean answers a session action with an empty 204. */
+  private async sessionAction(sessionId: string, action: string, signal?: AbortSignal) {
+    try {
+      const response = await this.send("POST", `${sessionPath(sessionId)}${action}`, {
+        signal: deadlineSignal(REQUEST_TIMEOUT_MS, signal),
+      });
+      cancelResponseBody(response);
+    } catch (error) {
+      throw sessionGone(error, sessionId);
+    }
   }
 
   /** False when the session was already gone. */
@@ -192,16 +204,9 @@ export class DigitalOceanApi {
     return reply.configs.find((config) => config.name.toLowerCase() === name.toLowerCase())?.id;
   }
 
-  private async sessionCall(
-    method: string,
-    sessionId: string,
-    action: string,
-    signal?: AbortSignal,
-  ) {
+  private async sessionCall(sessionId: string, signal?: AbortSignal) {
     try {
-      return await this.json(method, `${sessionPath(sessionId)}${action}`, SessionReply, {
-        signal,
-      });
+      return await this.json("GET", sessionPath(sessionId), SessionReply, { signal });
     } catch (error) {
       throw sessionGone(error, sessionId);
     }

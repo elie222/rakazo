@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { createAdapterContext, runJobKey } from "@rakazo/adapter-kit";
 import {
@@ -6,10 +7,11 @@ import {
   nativeCalendarDeviceDigest,
   pendingNativeCalendar,
   settleCallRequest,
+  stopThreadRuns,
   wakeRun,
 } from "@rakazo/adapters";
 import type { Actor, CardAnswer } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY, sendHasContent } from "@rakazo/contracts";
+import { FIRST_BOT_SPAWN_KEY, MAC_DEVICE_PREFIX, sendHasContent } from "@rakazo/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
@@ -39,6 +41,7 @@ import {
 import { bestEffort } from "@rakazo/logging";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed, teachingHoldsChat } from "../bots/taught-skills.js";
+import { createReplyPage } from "../content/reply-page.js";
 import {
   createRoutineTestRun,
   manualRoutineInstructions,
@@ -47,6 +50,12 @@ import {
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
+import {
+  addThreadCartItem,
+  assertCartCheckoutTarget,
+  clearThreadCart,
+  listThreadCart,
+} from "../threads/thread-cart.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
@@ -69,7 +78,6 @@ import { retryThreadRun } from "../threads/thread-retry.js";
 import type { UserSendInput } from "../threads/thread-send.js";
 import { sendAsUser } from "../threads/thread-send.js";
 import { threadSnapshot } from "../threads/thread-snapshot.js";
-import { stopThreadRuns } from "../threads/thread-stop.js";
 import { takeoverReleaser } from "../threads/thread-takeover.js";
 import type { ThreadTarget } from "../threads/thread-target.js";
 import { resolveThreadTarget, threadHead } from "../threads/thread-target.js";
@@ -92,10 +100,15 @@ export function callMarkerClientNonce(callId: string): string {
 /** A send with routines that already has runs saved under its nonce. */
 class SavedSubmission extends Error {}
 
-function calendarDevice(
-  { actor, nativeSessionId }: { actor: Actor; nativeSessionId?: string },
-  key: string,
-) {
+type DeviceContext = { nativeSessionId?: string; desktopDevice?: boolean };
+function originatingSession(context: DeviceContext, key?: string) {
+  return key && key.startsWith(MAC_DEVICE_PREFIX) === Boolean(context.desktopDevice)
+    ? context.nativeSessionId
+    : undefined;
+}
+function calendarDevice(context: DeviceContext & { actor: Actor }, key: string) {
+  const { actor } = context;
+  const nativeSessionId = originatingSession(context, key);
   return nativeSessionId
     ? {
         spaceId: actor.spaceId,
@@ -198,6 +211,7 @@ export function threadsRoutes(ctx: RouterContext) {
         runId: input.runId,
         messageId: input.messageId,
         answeredByUserId: actor.userId,
+        approvalEffectId: input.approvalEffectId,
         answer: input.answer,
         clientNonce: input.clientNonce,
         fields: input.fields,
@@ -227,6 +241,61 @@ export function threadsRoutes(ctx: RouterContext) {
   };
   return {
     threads: {
+      sideChats: authed.threads.sideChats.handler(async ({ context: { actor }, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, actor, input);
+        const chats = await deps.prisma.thread.findMany({
+          where: { memberUserId: actor.userId, sideChatOfMessage: { threadId } },
+          select: {
+            id: true,
+            sideChatOfMessageId: true,
+            messages: {
+              where: { role: "user" },
+              orderBy: { seq: "asc" },
+              take: 1,
+              select: { id: true, blocks: true },
+            },
+          },
+          orderBy: { createdAt: "asc" },
+        });
+        return chats.flatMap(({ id, sideChatOfMessageId, messages: [first] }) =>
+          first && sideChatOfMessageId
+            ? [
+                {
+                  id,
+                  messageId: sideChatOfMessageId,
+                  question:
+                    storedMessageBlocks(first).find((block) => block.kind === "text")?.text ?? "",
+                },
+              ]
+            : [],
+        );
+      }),
+      startSideChat: authed.threads.startSideChat.handler(async ({ context: { actor }, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, actor, input);
+        const anchor = await deps.prisma.message.findFirst({
+          where: { id: input.messageId, threadId },
+          select: { id: true, blocks: true },
+        });
+        if (!anchor || !canReadThreadBlocks(anchor.blocks, actor.userId))
+          throw new IsolationError();
+        const data = {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          memberUserId: actor.userId,
+          sideChatOfMessageId: anchor.id,
+        };
+        if (!input.clientNonce) return deps.prisma.thread.create({ data, select: { id: true } });
+        // A retry must reach the same thread for the send receipt to deduplicate it.
+        const id = createHash("sha256")
+          .update(JSON.stringify([threadId, actor.userId, input.clientNonce]))
+          .digest("hex");
+        return deps.prisma.thread.upsert({
+          where: { id },
+          create: { id, ...data },
+          update: {},
+          select: { id: true },
+        });
+      }),
       head: authed.threads.head.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,
@@ -248,9 +317,34 @@ export function threadsRoutes(ctx: RouterContext) {
         });
         return listMessagePins(deps.prisma, threadId);
       }),
+      createReplyPage: authed.threads.createReplyPage.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return createReplyPage(deps, context.actor, threadId, input.messageId);
+      }),
       setPin: authed.threads.setPin.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
         await setMessagePin(deps.prisma, threadId, input.messageId, input.pinned);
+        return { ok: true };
+      }),
+      cart: authed.threads.cart.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: !input.checkout,
+        });
+        assertShownThread(target, input.expectedThreadId);
+        if (input.checkout)
+          await assertCartCheckoutTarget(deps.prisma, context.actor, target, input.checkout);
+        return listThreadCart(deps.prisma, target.threadId);
+      }),
+      addCartItem: authed.threads.addCartItem.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        assertShownThread(target, input.expectedThreadId);
+        await addThreadCartItem(deps.prisma, target.threadId, input);
+        return { ok: true };
+      }),
+      clearCart: authed.threads.clearCart.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        assertShownThread(target, input.expectedThreadId);
+        await clearThreadCart(deps.prisma, target.threadId, input.only);
         return { ok: true };
       }),
       messages: authed.threads.messages.handler(async ({ context, input }) => {
@@ -322,7 +416,12 @@ export function threadsRoutes(ctx: RouterContext) {
         }
       }),
       send: authed.threads.send.handler(({ context, input }) =>
-        send(context.actor, input, undefined, context.nativeSessionId),
+        send(
+          context.actor,
+          input,
+          undefined,
+          originatingSession(context, input.nativeCalendarDeviceKey),
+        ),
       ),
       nativeCalendarPending: authed.threads.nativeCalendarPending.handler(({ context, input }) => {
         const device = calendarDevice(context, input.deviceKey);
@@ -390,7 +489,12 @@ export function threadsRoutes(ctx: RouterContext) {
         try {
           if (sendHasContent(input)) {
             // A saved message for this nonce is replayed before any of this runs.
-            sent = await send(actor, input, startRoutines, context.nativeSessionId);
+            sent = await send(
+              actor,
+              input,
+              startRoutines,
+              originatingSession(context, input.nativeCalendarDeviceKey),
+            );
           } else {
             // Only the routines: they all commit or none does.
             const started = await withTransactionRetry(() =>
@@ -800,15 +904,20 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       markRead: authed.threads.markRead.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const unreadAfterSeq = await markThreadRead(deps.prisma, context.actor, target, {
+        const read = await markThreadRead(deps.prisma, context.actor, target, {
           displayedSeq: input.displayedSeq,
         });
-        return { ok: true as const, unreadAfterSeq };
+        if (read.unreadAfterSeq !== null) {
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "runs");
+        }
+        return { ok: true as const, ...read };
       }),
       markUnread: authed.threads.markUnread.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         if (input.messageId) {
           await markThreadUnreadFrom(deps.prisma, context.actor, target, input.messageId);
+          // The read position moved back, so a waiting question past it is listed again.
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "runs");
         } else {
           await setThreadUnreadState(deps.prisma, context.actor, target, true);
         }

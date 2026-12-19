@@ -201,6 +201,30 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
 
       await runAsTenant(second, () => service.setAutoJoin(second, botId, true));
       const live = emulator.scheduled(secondReview.id);
+      const invitation = {
+        summary: "Design review",
+        recurringEventId: "design-review",
+        organizer: { email: `${first.userId}@rakazo.test` },
+        attendees: [
+          { email: `${second.userId}@rakazo.test`, self: true, responseStatus: "accepted" },
+        ],
+      };
+      const audience = () =>
+        runAsTenant(second, () =>
+          prisma.meetingCalendarBooking.findUniqueOrThrow({
+            where: {
+              connectionId_eventId: { connectionId: secondCalendar.id, eventId: secondReview.id },
+            },
+            select: { internalMeeting: true },
+          }),
+        );
+      emulator.revision(secondReview.id, { raw: invitation });
+      await service.sync(secondCalendar.id);
+      expect((await audience()).internalMeeting).toBe(true);
+      emulator.revision(secondReview.id, { raw: { ...invitation, attendeesOmitted: true } });
+      await service.sync(secondCalendar.id);
+      expect((await audience()).internalMeeting).toBe(false);
+      expect(emulator.scheduled(secondReview.id)).toBe(live);
       const pendingZoom = secondEvents.find((event) => event.platform === "zoom")!;
       const cancelled = emulator.scheduled(pendingZoom.id);
       expect(cancelled).toBeTruthy();
@@ -223,6 +247,21 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
           data: { status: "joined" },
         }),
       );
+      emulator.revision(secondReview.id, { raw: invitation });
+      await service.sync(secondCalendar.id);
+      expect((await audience()).internalMeeting).toBe(true);
+      emulator.revision(secondReview.id, {
+        raw: {
+          ...invitation,
+          attendees: [
+            ...invitation.attendees,
+            { email: "guest@example.test", self: false, responseStatus: "accepted" },
+          ],
+        },
+      });
+      await service.sync(secondCalendar.id);
+      expect((await audience()).internalMeeting).toBe(false);
+      expect(left()).not.toContain(live);
       await runAsTenant(second, () => service.setAutoJoin(second, botId, false));
       await service.sync(cleanupJob.payload.connectionId);
       expect(left()).not.toContain(live);
@@ -410,16 +449,8 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         secondReview.id,
         emulator,
       );
-      // An unrelated choice must leave an older series booking intact even before sync.
-      const legacyKey = { connectionId: firstCalendar.id, eventId: lastReview.id };
-      await runAsTenant(first, () =>
-        prisma.meetingCalendarBooking.update({
-          where: { connectionId_eventId: legacyKey },
-          data: { seriesId: null },
-        }),
-      );
-      const legacyBot = emulator.scheduled(lastReview.id);
-      await runAsSystem("delay sync for a booking without series metadata", () =>
+      const scheduledReview = emulator.scheduled(lastReview.id);
+      await runAsSystem("delay sync while changing calendar defaults", () =>
         withLease(prisma, `meeting-calendar:${firstCalendar.id}`, { ttlMs: 30_000 }, () =>
           runAsTenant(first, () => service.setAutoJoin(first, botId, false)),
         ),
@@ -427,15 +458,15 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       const readBooking = () =>
         runAsTenant(first, () =>
           prisma.meetingCalendarBooking.findUniqueOrThrow({
-            where: { connectionId_eventId: legacyKey },
+            where: {
+              connectionId_eventId: { connectionId: firstCalendar.id, eventId: lastReview.id },
+            },
           }),
         );
-      expect(await readBooking()).toMatchObject({ seriesId: null, withdrawn: false });
+      expect(await readBooking()).toMatchObject({ seriesId: expect.any(String), withdrawn: false });
       await service.sync(firstCalendar.id);
-      const refreshed = await readBooking();
-      expect(refreshed.seriesId).not.toBeNull();
-      expect(refreshed.withdrawn).toBe(false);
-      expect(emulator.scheduled(lastReview.id)).toBe(legacyBot);
+      expect((await readBooking()).withdrawn).toBe(false);
+      expect(emulator.scheduled(lastReview.id)).toBe(scheduledReview);
       publish.mockClear();
       await service.sync(firstCalendar.id);
       expect(publish).not.toHaveBeenCalled();

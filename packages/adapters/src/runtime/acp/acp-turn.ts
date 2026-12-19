@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import type { AgentInputImage, AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentInputImage, AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
+import { midTaskMessageFromPrompt } from "../../runs/assembly/run-replies.prompt.js";
+import { withoutSteeringMessages } from "../pi/pi-runtime-history.js";
+import { withInitialSteering } from "../runtime.prompt.js";
 import type { AgentSession } from "./acp-sessions.js";
 import {
   conversationClose,
@@ -43,6 +46,43 @@ function unsentImages(
   });
   if (sent.size) session.imaged.set(id, sent);
   return unsent;
+}
+
+/**
+ * The turn's request with its claimed steering moved from the history into the message. Only the
+ * person's own messages go in as theirs; anyone else's is framed by origin.
+ */
+export function withClaimedSteering(
+  request: AgentRunRequest,
+  steering: AgentSteeringMessage[],
+): AgentRunRequest {
+  if (steering.length === 0) return request;
+  return {
+    ...request,
+    history: withoutSteeringMessages(request.history, steering),
+    prompt: withInitialSteering(
+      request.prompt,
+      steering.map((item) =>
+        item.origin === "user" ? item.text : midTaskMessageFromPrompt(item.text, item.origin),
+      ),
+    ),
+    currentTurnImages: [
+      ...(request.currentTurnImages ?? []),
+      ...steering.flatMap((item) => item.images ?? []),
+    ],
+  };
+}
+
+/** Claimed steering went out in the message, so the session does not see it again as history. */
+export function markSteeringSent(
+  session: AgentSession,
+  steering: AgentSteeringMessage[],
+  withImages: boolean,
+): void {
+  for (const item of steering) {
+    session.seen.add(item.messageId);
+    if (withImages) unsentImages(session, item.messageId, item.images ?? []);
+  }
 }
 
 export function contentHash(text: string): string {

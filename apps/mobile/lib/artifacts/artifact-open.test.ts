@@ -47,7 +47,10 @@ vi.mock("expo-file-system", () => {
     text() {
       return Promise.resolve(this.textSync());
     }
-    copySync() {}
+    copySync(dest?: { uri: string }) {
+      const bytes = state.files.get(this.uri);
+      if (dest && bytes !== undefined) state.files.set(dest.uri, bytes);
+    }
   }
   class Directory extends Node {}
   return { File, Directory, Paths: { cache: { uri: "file:///cache" } } };
@@ -313,5 +316,59 @@ describe("artifact preview caches", () => {
     await expect(api.imageArtifactUri(target, "art-2", "image/png")).rejects.toThrow("offline");
     await api.imageArtifactUri(target, "art-2", "image/png");
     expect(artifactFetches()).toBe(3);
+  });
+
+  it("seeds uploaded image previews locally so chat renders without re-downloading", async () => {
+    const api = await load();
+    state.files.set("file:///picker/photo.jpg", "local-bytes");
+    const onUpdate = vi.fn();
+    const unsubscribe = api.subscribeImageArtifactPreview(
+      target,
+      "art-local",
+      "image/jpeg",
+      onUpdate,
+    );
+    const seeding = api.seedImageArtifactPreview(target, "art-local", "image/jpeg", {
+      previewUri: "file:///picker/photo.jpg",
+      contentBase64: "bG9jYWw=",
+      size: { width: 800, height: 600 },
+    });
+    // Available synchronously before the disk copy settles.
+    expect(api.peekImageArtifactPreview(target, "art-local", "image/jpeg")).toEqual({
+      uri: "file:///picker/photo.jpg",
+      size: { width: 800, height: 600 },
+    });
+    await seeding;
+    // Subscribers are notified when the temporary picker URI upgrades to the durable cache file.
+    const durable = api.peekImageArtifactPreview(target, "art-local", "image/jpeg");
+    expect(durable?.uri).not.toBe("file:///picker/photo.jpg");
+    expect(durable?.uri).toContain("artifact-previews");
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    const preview = await api.imageArtifactPreview(target, "art-local", "image/jpeg");
+    expect(preview.size).toEqual({ width: 800, height: 600 });
+    expect(artifactFetches()).toBe(0);
+    // A session change invalidates the synchronous preview cache.
+    state.generation += 1;
+    expect(api.peekImageArtifactPreview(target, "art-local", "image/jpeg")).toBeUndefined();
+  });
+
+  it("refuses to seed an uploaded photo into a different account's cache", async () => {
+    const api = await load();
+    state.files.set("file:///picker/old-account.jpg", "secret-bytes");
+    await api.seedImageArtifactPreview(target, "art-old", "image/jpeg", {
+      previewUri: "file:///picker/old-account.jpg",
+      contentBase64: "c2VjcmV0",
+      size: { width: 400, height: 300 },
+      expectedScope: {
+        apiBase: state.apiBase,
+        selectionId: null,
+        userId: "user-other",
+        cacheSession: "old-session",
+        generation: state.generation,
+      },
+    });
+    expect(api.peekImageArtifactPreview(target, "art-old", "image/jpeg")).toBeUndefined();
+    expect([...state.files.keys()].some((uri) => uri.includes("art-old"))).toBe(false);
   });
 });

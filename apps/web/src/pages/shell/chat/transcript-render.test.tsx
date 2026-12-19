@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
-import { MODEL_RETRY_ACTIVITY } from "@rakazo/core";
+import type { Bot, MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import { MODEL_RETRY_ACTIVITY, reduceLiveMessageBlocks } from "@rakazo/core";
 import { act, useCallback, useMemo, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { pointPanelParts } from "../point-ask/point-panel-parts";
+import { useBotCall } from "../use-bot-call";
 import { Transcript } from "./transcript";
 
 const messageRenders = vi.hoisted(() => new Map<string, number>());
@@ -130,6 +131,28 @@ function Host({
     />
   );
 }
+
+it("keeps search context between calls until the next activity or reply", () => {
+  let blocks: MessageBlock[] = [];
+  const update = (event: Parameters<typeof reduceLiveMessageBlocks>[1]) => {
+    blocks = reduceLiveMessageBlocks(blocks, event);
+    act(() =>
+      root.render(<Host running messages={[{ ...message("progress:run", ""), blocks }]} />),
+    );
+  };
+  update({ type: "tool", name: "web_search" });
+  update({ type: "tool", name: "web_search" });
+  update({ type: "progress", payload: { activity: true, text: "" } });
+  update({ type: "progress", payload: { thinkingDelta: "private" } });
+  expect(container.textContent).toContain("Web searches · 2");
+  expect(container.textContent).not.toContain("private");
+  update({ type: "progress", payload: { activity: true, text: "Reading example.org" } });
+  expect(container.textContent).toContain("Reading example.org");
+  expect(container.textContent).not.toContain("Web searches");
+  update({ type: "progress", payload: { delta: "Here are the results." } });
+  expect(container.textContent).not.toContain("Reading example.org");
+  expect(container.textContent).not.toContain("Web searches");
+});
 
 it("keeps an active retry visible while another bot writes and hides it once cleared", () => {
   const retry: ThreadMessage = {
@@ -354,4 +377,28 @@ it("shows only the pointed exchange in the point panel, the bot alone first and 
   show([{ kind: "steps", steps: [{ label: "Used Linear", count: 1 }] }]);
   expect(working()?.textContent).toBe("Putting it together");
   expect(dots()?.children).toHaveLength(3);
+});
+
+it("keeps the transcript callback stable and opens the current voice settings", () => {
+  const bot = { id: "bot", name: "Helper" } as Bot;
+  const first = vi.fn();
+  const latest = vi.fn();
+  let callback: (() => void) | undefined;
+  function CallHost({ open }: { open: () => void }) {
+    callback = useBotCall({
+      bot,
+      phoneCallsEnabled: true,
+      voiceStatus: null,
+      openVoiceSettings: open,
+      spaceId: null,
+    }).onCallBack;
+    return null;
+  }
+  act(() => root.render(<CallHost open={first} />));
+  const original = callback;
+  act(() => root.render(<CallHost open={latest} />));
+  expect(callback).toBe(original);
+  act(() => callback?.());
+  expect(latest).toHaveBeenCalledOnce();
+  expect(first).not.toHaveBeenCalled();
 });

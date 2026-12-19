@@ -43,6 +43,7 @@ type Rpc = {
     send: ReturnType<typeof vi.fn>;
     sendWithRoutines: ReturnType<typeof vi.fn>;
     retry: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
   };
 };
 
@@ -83,8 +84,8 @@ function Harness({ extras }: { extras?: Record<string, unknown> }) {
     spaceId: me?.spaceId ?? null,
     pageSession,
     activeId: activeChat,
-    inGroup: false,
-    groupId: undefined,
+    inGroup: Boolean(activeGroupId.current),
+    groupId: activeGroupId.current,
     activeBotId,
     activeGroupId,
     botsRef,
@@ -104,9 +105,10 @@ function Harness({ extras }: { extras?: Record<string, unknown> }) {
   return null;
 }
 
-function switchChat(activeId: string) {
+function switchChat(activeId: string, groupId?: string) {
   activeChat = activeId;
-  activeBotId.current = activeId;
+  activeBotId.current = groupId ? undefined : activeId;
+  activeGroupId.current = groupId;
   act(() => root.render(<Harness />));
 }
 
@@ -134,7 +136,13 @@ beforeEach(() => {
   rpc = {
     routines: { testRun: vi.fn() },
     artifacts: { create: vi.fn() },
-    threads: { get: vi.fn(), send: vi.fn(), sendWithRoutines: vi.fn(), retry: vi.fn() },
+    threads: {
+      get: vi.fn(),
+      send: vi.fn(),
+      sendWithRoutines: vi.fn(),
+      retry: vi.fn(),
+      stop: vi.fn(),
+    },
   };
   root = createQueryRoot(document.createElement("div"));
   act(() => root.render(<Harness />));
@@ -196,6 +204,11 @@ it("keeps an attachment added while a send is in flight", async () => {
   });
   await flush();
   act(() => void latest.onAttachmentPick([fileB]));
+  // Only the file going out is locked; one picked after can still be removed.
+  expect(latest.activePendingAttachments.map((pending) => pending.sending)).toEqual([
+    true,
+    undefined,
+  ]);
   finishSend();
   await act(async () => void (await sent));
 
@@ -435,6 +448,51 @@ it("opens a mentioned group without running anything", async () => {
   expect(navigate).toHaveBeenCalledWith("/app/g/group-2");
   expect(rpc.threads.sendWithRoutines).not.toHaveBeenCalled();
   expect(rpc.threads.send).not.toHaveBeenCalled();
+});
+
+it("blocks writes through a group mention during Stop but still allows navigation", async () => {
+  const team = { kind: "group" as const, id: "group-2", name: "Team" };
+  const stop = deferred<unknown>();
+  rpc.threads.stop.mockReturnValue(stop.promise);
+  switchChat("bot-1", team.id);
+  act(() => void latest.stopRun());
+  switchChat("bot-1");
+  await act(async () => {
+    expect(await latest.sendMessage("@Team hello", [team], "nonce-1")).toBe(false);
+  });
+  expect(latest.sendError).toBeTruthy();
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+  await act(async () => {
+    expect(await latest.sendMessage("@Team", [team], "nonce-2")).toBe(true);
+  });
+  expect(navigate).toHaveBeenCalledWith("/app/g/group-2");
+  stop.resolve({});
+  await flush();
+  rpc.threads.send.mockResolvedValue({ runId: "run-1" });
+  await act(async () => {
+    expect(await latest.sendMessage("@Team hello", [team], "nonce-1")).toBe(true);
+  });
+});
+
+it("reserves the destination of a group mention until the send settles", async () => {
+  const team = { kind: "group" as const, id: "group-2", name: "Team" };
+  const send = deferred<unknown>();
+  rpc.threads.send.mockReturnValueOnce(send.promise);
+  act(() => void latest.sendMessage("@Team hello", [team], "nonce-1"));
+  switchChat("bot-2");
+  await act(async () => {
+    expect(await latest.sendMessage("@Team again", [team], "nonce-2")).toBe(false);
+    expect(await latest.sendMessage("@Team", [team], "nonce-3")).toBe(true);
+  });
+  switchChat("bot-2", team.id);
+  expect(latest.sending).toBe(true);
+  expect(await latest.sendMessage("Next", [], "nonce-4")).toBe(false);
+  expect(rpc.threads.send).toHaveBeenCalledTimes(1);
+  send.reject(new Error("offline"));
+  await flush();
+  expect(latest.sending).toBe(false);
+  switchChat("bot-1");
+  expect(latest.sending).toBe(false);
 });
 
 it.each(["bot-2", "bot-1"])(
@@ -757,6 +815,47 @@ it("holds the retry while a new message is sending", async () => {
   act(() => void latest.sendMessage("Never mind.", [], "nonce-retry"));
   await flush();
   expect(latest.retryRun).toBeUndefined();
+});
+
+it("keeps a send in one chat from blocking another", async () => {
+  const send = deferred<unknown>();
+  rpc.threads.send.mockReturnValueOnce(send.promise).mockResolvedValue({ runId: "run-2" });
+  act(() => void latest.sendMessage("First", [], "nonce-a"));
+  await flush();
+  expect(latest.sending).toBe(true);
+
+  switchChat("bot-2");
+  expect(latest.sending).toBe(false);
+  let accepted!: boolean;
+  await act(async () => {
+    accepted = await latest.sendMessage("Second", [], "nonce-b");
+  });
+  expect(accepted).toBe(true);
+  expect(rpc.threads.send).toHaveBeenLastCalledWith(expect.objectContaining({ botId: "bot-2" }));
+
+  switchChat("bot-1");
+  expect(latest.sending).toBe(true);
+  // The other chat's finished send leaves this one's reply awaited for read-aloud.
+  expect(latest.pendingSendBotId).toBe("bot-1");
+  send.resolve({ runId: "run-1" });
+  await flush();
+  expect(latest.sending).toBe(false);
+});
+
+it("refuses a send while the chat's stop is out", async () => {
+  const stop = deferred<unknown>();
+  rpc.threads.stop.mockReturnValue(stop.promise);
+  act(() => void latest.stopRun());
+  expect(latest.stopping).toBe(true);
+  let accepted!: boolean;
+  await act(async () => {
+    accepted = await latest.sendMessage("Again", [], "nonce-stop");
+  });
+  expect(accepted).toBe(false);
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+  stop.resolve({});
+  await flush();
+  expect(latest.stopping).toBe(false);
 });
 
 it("shows a text send at once and keeps it when the follow-up refresh fails", async () => {
