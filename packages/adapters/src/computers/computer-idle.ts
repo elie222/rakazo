@@ -11,6 +11,7 @@ import {
   SandboxDiskTooLargeError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
+  SandboxSnapshotPendingError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
@@ -862,16 +863,10 @@ async function changedSinceSave(
 
 export { announceUnsavedHome } from "./computer-notes.js";
 
-/**
- * The machine itself does not answer or cannot start, as opposed to a provider rate limit or a
- * provider account only the operator can fix.
- */
 function isUnreachableComputer(error: unknown): boolean {
-  return (
-    (error instanceof SandboxUnresponsiveError &&
-      !(error instanceof SandboxProviderAccountError)) ||
-    error instanceof SandboxUnavailableError
-  );
+  if (error instanceof SandboxSnapshotPendingError || error instanceof SandboxProviderAccountError)
+    return false;
+  return error instanceof SandboxUnresponsiveError || error instanceof SandboxUnavailableError;
 }
 
 type SuspensionCheckpoint = "ready" | "paused" | "damaged";
@@ -953,6 +948,7 @@ function deferSleep(error: unknown, computer: { id: string; kind: string }): boo
 
 /** Why a save or stop that failed with `error` left the computer up, to be tried again later. */
 export function sleepDeferReason(error: unknown): string | undefined {
+  if (error instanceof SandboxSnapshotPendingError) return "snapshot_pending";
   return error instanceof SandboxRateLimitError
     ? "rate_limited"
     : error instanceof SandboxUnresponsiveError

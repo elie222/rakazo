@@ -4,6 +4,7 @@ import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import {
   SandboxDiskTooLargeError,
   SandboxSizeUnavailableError,
+  SandboxSnapshotPendingError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
@@ -33,6 +34,25 @@ export const RUNNABLE_STATES: ReadonlySet<SandboxStateEnum> = new Set<SandboxSta
 export function boatStopInProgress(sandbox: Pick<BoatMachine, "stop">): boolean {
   return sandbox.stop?.status === "pending" || sandbox.stop?.status === "failing";
 }
+
+// Boat persists the attempt time across workers. Do not start another five-minute
+// wait for the same snapshot. A newer retry never extends this caller's deadline.
+function snapshotWaitExpired(sandbox: BoatMachine, deadline: number): boolean {
+  if (
+    sandbox.lastSnapshotStatus !== "in_progress" ||
+    !(
+      sandbox.state === "archiving" ||
+      (RUNNABLE_STATES.has(sandbox.state) && boatStopInProgress(sandbox))
+    )
+  )
+    return false;
+  const attempt = Math.max(
+    sandbox.lastSnapshotAttemptAt?.getTime() ?? 0,
+    boatStopInProgress(sandbox) ? (sandbox.stop?.requestedAt?.getTime() ?? 0) : 0,
+  );
+  return Date.now() >= Math.min(deadline, attempt ? attempt + BOAT_READY_TIMEOUT_MS : deadline);
+}
+
 const BOAT_NOT_RUNNING_CODES = new Set([
   "sandbox_not_ready",
   "machine_not_running",
@@ -163,6 +183,11 @@ export class BoatLifecycle {
       // `cancelled` is terminal, and a stopped sandbox whose data Boat deleted cannot resume.
       if (sandbox.state === "cancelled" || sandbox.dataExpiredAt)
         throw gone(sandbox, sandbox.dataExpiredAt ? "data_expired" : "cancelled");
+      if (snapshotWaitExpired(sandbox, deadline)) {
+        const error = new SandboxSnapshotPendingError();
+        logWait(sandbox, "failed", error);
+        throw error;
+      }
       const snapshotAt = sandbox.snapshotCompletedAt;
       if (sandbox.state === "archived" && !started) {
         // A stop forced past a failing save, or one whose last save failed, keeps an older
@@ -382,6 +407,11 @@ export class BoatLifecycle {
       }
       if (response.sandbox.state === "error") {
         const error = new Error(`Boat ${id} entered the error state`);
+        logWait(response.sandbox, "failed", error);
+        throw error;
+      }
+      if (snapshotWaitExpired(response.sandbox, deadline)) {
+        const error = new SandboxSnapshotPendingError();
         logWait(response.sandbox, "failed", error);
         throw error;
       }

@@ -62,9 +62,33 @@ try {
       assert.equal(new TextDecoder().decode(await provider.readFile(ref, "marker", context)), pass);
       process.stdout.write(`${pass} verified in ${Math.round(performance.now() - start)} ms\n`);
     }
+    const stopStarted = performance.now();
+    await provider.stop(guest, context);
+    assert.ok(await provider.isStopped(guest, context));
+    const resumeStarted = performance.now();
+    const resumed = await provider.provision(
+      { botId, homePath, providerKind: guest.kind, providerRef: guest.providerRef },
+      context,
+    );
+    if (resumed.id !== guest.id) {
+      await provider.destroy(
+        resumed,
+        { ...context, signal: AbortSignal.timeout(120000) },
+        { requireRemoval: true },
+      );
+      assert.fail("Expected the original guest to resume");
+    }
+    assert.equal(resumed.fresh, false);
+    assert.equal(
+      new TextDecoder().decode(await provider.readFile(resumed, "marker", context)),
+      "incremental",
+    );
+    process.stdout.write(
+      `stop verified in ${Math.round(resumeStarted - stopStarted)} ms, same guest resumed in ${Math.round(performance.now() - resumeStarted)} ms\n`,
+    );
     const backup = "round-trip";
     const start = performance.now();
-    assert.ok(await checkpointComputerWorkspace(store, provider, backup, guest, context));
+    assert.ok(await checkpointComputerWorkspace(store, provider, backup, resumed, context));
     const saved = store.pathFor(backup);
     const actual = createHash("sha256");
     for await (const chunk of createReadStream(path.join(saved, "payload"))) actual.update(chunk);
@@ -72,7 +96,7 @@ try {
     assert.equal(await readFile(path.join(saved, "marker"), "utf8"), "incremental");
     process.stdout.write(`checkpoint verified in ${Math.round(performance.now() - start)} ms\n`);
     await assert.rejects(
-      checkpointComputerWorkspace(store, provider, backup, guest, context, undefined, {
+      checkpointComputerWorkspace(store, provider, backup, resumed, context, undefined, {
         maxBytes: 1024,
         maxFiles: 100_000,
       }),

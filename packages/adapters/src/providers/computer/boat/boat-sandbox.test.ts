@@ -1675,6 +1675,44 @@ describe("BoatSandboxProvider", () => {
   );
 
   describe("wait diagnostics", () => {
+    it("shares an active snapshot's wait budget across a stop and a new worker's reconnect", async () => {
+      const api = new FakeBoatApi();
+      const read = api.get.bind(api);
+      const stop = vi.spyOn(api, "stop");
+      const resume = vi.spyOn(api, "resume");
+      const started = Date.now();
+      const attempt = new Date(started - 295_000);
+      const get = vi.spyOn(api, "get").mockImplementation(async (request) => {
+        const response = await read(request);
+        Object.assign(response.sandbox, {
+          state: "ready",
+          lastSnapshotStatus: "in_progress",
+          lastSnapshotAttemptAt: attempt,
+          stop: { id: "stop-1", status: "pending", requestedAt: attempt },
+        });
+        return response;
+      });
+      const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+      const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+      await expect(provider.stop(computer, context)).rejects.toMatchObject({
+        name: "SandboxSnapshotPendingError",
+      });
+      expect(get.mock.calls.length).toBeLessThan(10);
+      expect(stop).not.toHaveBeenCalled();
+      const worker = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+      const retry = Date.now();
+      await expect(reconnect(worker, computer)).rejects.toMatchObject({
+        name: "SandboxSnapshotPendingError",
+      });
+      expect(Date.now()).toBe(retry);
+      expect(resume).not.toHaveBeenCalled();
+      expect(api.creates).toHaveLength(1);
+      get.mockImplementation(read);
+      api.setState(computer.id, "archived");
+      await expect(reconnect(worker, computer)).resolves.toMatchObject({ id: computer.id });
+      expect(resume).toHaveBeenCalledOnce();
+    });
+
     it("reports a stuck start once with safe provider state and keeps the same failure", async () => {
       const api = new FakeBoatApi();
       const read = api.get.bind(api);
@@ -1726,7 +1764,7 @@ describe("BoatSandboxProvider", () => {
         hydrated: false,
         lastSnapshotStatus: "in_progress",
         stopStatus: "pending",
-        error: { name: "SandboxUnavailableError" },
+        error: { name: "SandboxSnapshotPendingError" },
       });
       expect(events[1]?.durationMs).toBeGreaterThanOrEqual(5 * 60_000);
       expect(events[1]).toMatchObject({
