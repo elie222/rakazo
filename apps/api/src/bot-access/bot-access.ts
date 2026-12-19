@@ -76,7 +76,7 @@ type HistoryCursor = {
   threadId: string;
   seq: number;
   kind: "message" | "event";
-  /** 事件游标签发时的历史裁剪水位；用于识别已被保留策略删除的本地消息。 */
+  /** 事件游标签发时的历史清理水位；用于识别已被保留策略或清空删除的本地消息。 */
   prunedUpTo?: number | null;
 };
 
@@ -482,7 +482,7 @@ export function createBotAccess(deps: BotAccessDeps) {
             const staleCursor =
               cursor?.kind === "event" && (cursor.prunedUpTo ?? null) !== prunedUpTo;
             if (staleCursor) {
-              // 保留策略删过消息：丢弃本地记录并从最新一页重新开始，避免漏掉仍存活但早于游标的消息。
+              // 保留策略或清空删过消息：丢弃本地记录并从最新一页重新开始，避免漏掉仍存活但早于游标的消息。
               const eventHead = await tx.event.findFirst({
                 where: { threadId: thread.id },
                 orderBy: { seq: "desc" },

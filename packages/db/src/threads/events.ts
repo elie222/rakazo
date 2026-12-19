@@ -406,13 +406,12 @@ export async function clearThread(
       data: { historyCompactionSummary: null, historyCompactionGeneration: { increment: 1 } },
     });
     if (thread.nextMessageSeq > 0) {
-      // nextMessageSeq is not reset, so mark every deleted message as already compacted.
-      // Leaving the cursor behind would let compaction re-summarize deleted history (or, reset
-      // to null, immediately re-fire on the fresh conversation).
+      // nextMessageSeq 不重置：标记消息已压缩并记录清空水位，避免重总结已清空历史或同步游标漏重置。
       await tx.thread.update({
         where: { id: input.threadId },
         data: {
           historyCompactedUpToSeq: thread.nextMessageSeq - 1,
+          historyPrunedUpToSeq: thread.nextMessageSeq - 1,
           historyCompactionSummary: null,
           historyCompactionGeneration: { increment: 1 },
         },
