@@ -28,6 +28,8 @@ export type Db = PrismaClient;
 
 export interface DbClientOptions {
   poolMax?: number;
+  /** Close a client idle this many ms. 0 (the default) keeps idle clients open. */
+  idleTimeoutMillis?: number;
   applicationName?: string;
   /** Wraps per-space content keys. Defaults to master keys from the environment. */
   keyProvider?: KeyProvider;
@@ -74,8 +76,9 @@ function connectionPool(connectionString: string, options: DbClientOptions): Poo
     // max_connections (53300) or the pool is saturated.
     connectionTimeoutMillis: CHECKOUT_TIMEOUT_MS,
     // 0 disables idle eviction. Dropping idle clients and reopening them on the
-    // next job burst is how a tight Postgres hits 53300; keep what we already have.
-    idleTimeoutMillis: 0,
+    // next job burst is how a tight Postgres hits 53300; keep what we already have
+    // unless the deployment asks for it (DB_POOL_IDLE_MS).
+    idleTimeoutMillis: options.idleTimeoutMillis ?? 0,
     application_name: options.applicationName,
     query_timeout: QUERY_TIMEOUT_MS,
     ...DATABASE_KEEPALIVE,
