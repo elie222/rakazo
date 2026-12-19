@@ -24,8 +24,8 @@ export function ComposerMentionPicker({
 }: {
   mentions: ComposerMention[];
   highlightedIndex: number | null;
-  scrollRef: Ref<ScrollViewInstance>;
-  onRowLayout: (index: number, y: number) => void;
+  scrollRef?: Ref<ScrollViewInstance>;
+  onRowLayout?: (index: number, y: number) => void;
   onPick: (mention: ComposerMention) => void;
 }) {
   const { t } = useLingui();
@@ -51,7 +51,7 @@ export function ComposerMentionPicker({
         <View
           key={mentionChipKey(mention)}
           onLayout={(event) => {
-            onRowLayout(index, event.nativeEvent.layout.y);
+            onRowLayout?.(index, event.nativeEvent.layout.y);
           }}
         >
           {index > 0 ? (
