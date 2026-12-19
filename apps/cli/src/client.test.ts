@@ -63,6 +63,11 @@ describe("createClient", () => {
     expect(() => createClient({ url: "http://localhost:5173", key: "rkz_key" })).not.toThrow();
   });
 
+  it("rejects a successful HTTP response without a reply stream", async () => {
+    const client = createClient(config, async () => new Response(null, { status: 204 }));
+    await expect(client.chat("Scout", "hi").next()).rejects.toMatchObject({ status: 502 });
+  });
+
   it("fails a reply whose stream ends before it finishes", async () => {
     const client = createClient(
       config,

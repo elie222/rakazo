@@ -95,7 +95,7 @@ export function createClient(config: CliConfig, fetchImpl: typeof fetch = fetch)
         { model: bot, stream: true, messages: [{ role: "user", content: message }] },
         true,
       );
-      if (!response.body) return;
+      if (!response.body) throw new ApiError(502, "The reply stopped before it finished");
       for await (const event of readEvents(response.body)) {
         if (event.data === "[DONE]") return;
         const chunk = JSON.parse(event.data) as {
