@@ -25,7 +25,18 @@ it already has routines. To edit a routine, select it from the list.
 3. Choose **Save**.
 
 Under **Advanced** you can give a routine its own **Model** and **Thinking** level, for example a
-cheaper model for a simple daily check.
+cheaper model for a simple daily check, or turn on **Remember reported and skipped items** to track
+items over the past 30 days and avoid repeating them.
+
+### Where replies go
+
+Results stay in Rakazo. New routines also send the final reply to your linked messaging app
+when a schedule, a change watch or **Run now** starts the run in your bot chat. A silent run
+sends nothing. Group conversations and incoming events stay in their original context.
+
+Ask the bot to keep a routine’s replies in Rakazo or to send them to your linked app again.
+You can also change **Also send replies to Telegram** in the editor (under **Advanced** on web
+and desktop). The label names your linked app. Existing routines start with this off.
 
 ## Triggers
 

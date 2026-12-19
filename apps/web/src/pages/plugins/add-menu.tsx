@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { McpSourcePreset } from "@rakazo/contracts";
+import { addMenuPresets } from "@rakazo/core";
 import {
   Button,
   DropdownMenu,
@@ -18,7 +19,7 @@ export function AddMenu({
   onSource,
   onBrowseMcp,
   onDomainSearch,
-  onOpenMcp,
+  onAddMcp,
 }: {
   presets: McpSourcePreset[];
   onGithub: () => void;
@@ -26,7 +27,7 @@ export function AddMenu({
   onBrowseMcp: () => void;
   /** Only where the deployment offers the domain catalog. */
   onDomainSearch?: () => void;
-  onOpenMcp?: () => void;
+  onAddMcp: () => void;
 }) {
   const { t } = useLingui();
   return (
@@ -37,20 +38,20 @@ export function AddMenu({
         <Plus />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuItem onClick={onGithub}>
-          <Trans>From GitHub</Trans>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => onSource("mcp")}>
+        <DropdownMenuItem onClick={onAddMcp}>
           <Trans>MCP server</Trans>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onSource("api")}>OpenAPI</DropdownMenuItem>
         <DropdownMenuItem onClick={() => onSource("graphql")}>GraphQL</DropdownMenuItem>
-        {presets.map((preset) => (
+        {addMenuPresets(presets).map((preset) => (
           <DropdownMenuItem key={preset.id} onClick={() => onSource("mcp", preset)}>
             {preset.name}
           </DropdownMenuItem>
         ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={onGithub}>
+          <Trans>From GitHub</Trans>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onBrowseMcp}>
           <Trans>Browse MCP servers</Trans>
@@ -58,11 +59,6 @@ export function AddMenu({
         {onDomainSearch ? (
           <DropdownMenuItem onClick={onDomainSearch}>
             <Trans>Search by domain</Trans>
-          </DropdownMenuItem>
-        ) : null}
-        {onOpenMcp ? (
-          <DropdownMenuItem onClick={onOpenMcp}>
-            <Trans>Manage MCP servers</Trans>
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>

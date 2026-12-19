@@ -1,8 +1,12 @@
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
 import { privateProfile } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
 
 const PROFILE_DIRECTORY = ".rakazo-antigravity";
+
+export const ANTIGRAVITY_SIGN_IN_COMMAND = `agy acp --gemini-dir "$HOME/${PROFILE_DIRECTORY}" --login`;
 
 /**
  * The operator signs in through `agy acp --login` using the same profile as the bots. Every
@@ -16,11 +20,19 @@ export const antigravityAgent: AcpAgentDescriptor = {
   acceptsImages: true,
   notInstalled:
     "The Antigravity CLI is not installed on this server. Install it for the user that runs the Rakazo worker.",
-  signIn: `Run \`agy acp --gemini-dir "$HOME/${PROFILE_DIRECTORY}" --login\` as the user that runs the Rakazo worker.`,
+  signIn: `Run \`${ANTIGRAVITY_SIGN_IN_COMMAND}\` as the user that runs the Rakazo worker.`,
   async launch({ env }) {
     const profile = await privateProfile(PROFILE_DIRECTORY, "Antigravity");
+    const cliBinDir = join(homedir(), ".antigravity", "antigravity", "bin");
+    const pathKey =
+      process.platform === "win32" && !("PATH" in env) && "Path" in env ? "Path" : "PATH";
+    const currentPath = env[pathKey] ?? "";
+    const parts = currentPath.split(delimiter).filter(Boolean);
+    const nextEnv = parts.includes(cliBinDir)
+      ? env
+      : { ...env, [pathKey]: [...parts, cliBinDir].join(delimiter) };
     // The CLI advertises HTTP MCP support only with a process per session.
-    return { args: ["acp", "--gemini-dir", profile, "--process-per-session"], env };
+    return { args: ["acp", "--gemini-dir", profile, "--process-per-session"], env: nextEnv };
   },
   sessionMeta: ({ instructions, toolServer }) => ({
     antigravity: {

@@ -1,4 +1,5 @@
 import { constants } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { mkdir, open, rm, statfs } from "node:fs/promises";
 import path from "node:path";
 import type {
@@ -25,7 +26,7 @@ import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
-import { isSandboxDamagedError } from "./sandbox/sandbox-errors.js";
+import { isSandboxDamagedError, isSandboxPausedError } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
 
@@ -419,26 +420,6 @@ export async function deletedTeamBotFolders(
   return folders;
 }
 
-const SLOW_CHECKPOINT_WARN_MS = 15_000;
-
-function logWorkspaceCheckpoint(
-  startedAt: number,
-  computerId?: string,
-  exported?: { bytes: number; files: number },
-) {
-  const durationMs = Date.now() - startedAt;
-  const fields = {
-    ...(computerId ? { "computer.id": computerId } : {}),
-    durationMs,
-    ...(exported ? { exportedBytes: exported.bytes, exportedFiles: exported.files } : {}),
-  };
-  if (durationMs >= SLOW_CHECKPOINT_WARN_MS) {
-    getLogger().warn("computer.checkpoint_slow", fields);
-  } else {
-    getLogger().info("computer.checkpoint_completed", fields);
-  }
-}
-
 export async function checkpointComputerWorkspace(
   home: AgentHomeStore,
   sandbox: SandboxProvider,
@@ -466,24 +447,20 @@ export async function checkpointComputerWorkspace(
     });
   const before = await lifecycle();
   if (before?.restorePending || before?.state === "booting") return undefined;
-  const startedAt = Date.now();
   if (
     home instanceof LocalAgentHomeStore &&
     (await homeIsMounted(home, sandbox, computer, context))
   ) {
-    const revision = await home.revise(homeKey);
-    if (revision !== undefined) logWorkspaceCheckpoint(startedAt, record?.computer.id);
-    return revision;
+    return home.revise(homeKey);
   }
   // On the data volume, never a container's own disk, and removed later if this process dies.
   const staging =
     home instanceof LocalAgentHomeStore
       ? await home.createStaging()
       : await createStagingDirectory();
-  let revision: string | undefined;
-  const copied = { bytes: 0, files: 0, unchecked: 0 };
   try {
     const limits = await withinFreeDisk(saveLimits, staging.path);
+    const copied = { bytes: 0, files: 0, unchecked: 0 };
     // Other saves share the volume, so free space is checked again as the disk use grows.
     const use = async (diskBytes: number) => {
       copied.unchecked += diskBytes;
@@ -509,23 +486,17 @@ export async function checkpointComputerWorkspace(
     for (const folder of excluded ?? []) {
       await rm(path.join(staging.path, folder), { recursive: true, force: true });
     }
-    revision = await home.commit(homeKey, staging.path, context);
+    const revision = await home.commit(homeKey, staging.path, context);
     if (
       home instanceof RemoteDiskAgentHomeStore &&
       sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
     ) {
       await home.markHostCacheRevision(homeKey, revision);
     }
+    return revision;
   } finally {
     await staging.remove();
   }
-  if (revision !== undefined) {
-    logWorkspaceCheckpoint(startedAt, record?.computer.id, {
-      bytes: copied.bytes,
-      files: copied.files,
-    });
-  }
-  return revision;
 }
 
 /** The save limits, lowered to the disk space left on the volume that stages the files. */
@@ -552,12 +523,16 @@ export async function checkpointRunComputerWorkspace(
   computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
   computer: ComputerRef,
   context: AdapterContext,
+  /** Saves only while no person has the screen, and lets nobody take it until the save ends. */
+  options: { requireNoUserControl?: boolean } = {},
 ): Promise<string | undefined> {
-  if (computerRecord.scope !== "team")
+  const shared = computerRecord.scope === "team";
+  if (!shared && !options.requireNoUserControl)
     return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
   const { home, prisma } = deps;
   const { id, homeKey } = computerRecord;
   if (
+    shared &&
     home instanceof LocalAgentHomeStore &&
     (await homeIsMounted(home, deps.sandbox, computer, context))
   ) {
@@ -614,23 +589,26 @@ export async function checkpointRunComputerWorkspace(
       id: computerRecord.id,
       state: "running",
       providerRef: computer.providerRef,
-      executionLeases: {
-        none: {
-          expiresAt: { gt: now },
-          ...(ownLease ? { NOT: { runId: ownLease.ownerId, fence: ownLease.fence } } : {}),
-        },
-      },
+      ...(shared
+        ? {
+            executionLeases: {
+              none: {
+                expiresAt: { gt: now },
+                ...(ownLease ? { NOT: { runId: ownLease.ownerId, fence: ownLease.fence } } : {}),
+              },
+            },
+          }
+        : {}),
       OR: [
         { controlHolder: { not: "user" } },
         { controlLeaseId: null },
         { controlLeaseExpiresAt: null },
         { controlLeaseExpiresAt: { lte: now } },
-        ...(context.botId ? [{ controlBotId: context.botId }] : []),
       ],
     },
     data: { state: "suspending", updatedAt: now },
   });
-  // The last finishing run or the already scheduled idle job will checkpoint the shared home.
+  // The last finishing run or the already scheduled idle job will checkpoint the home.
   if (claimed.count !== 1) return undefined;
   try {
     return await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
@@ -666,9 +644,8 @@ export async function checkpointAndRecordComputerWorkspace(
 }
 
 /**
- * Saves the computer's workspace, then stops it. Nothing on a damaged computer can be read, so it
- * stops without the save and keeps the provider's last good copy; any other save failure throws
- * before anything is stopped. `onStop` runs just before the provider is asked to stop it.
+ * A paused computer keeps its current disk. Only a damaged one falls back to its last good copy.
+ * Other save failures abort the stop. `onStop` runs just before asking the provider to stop.
  */
 export async function checkpointAndStopComputer(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
@@ -676,17 +653,22 @@ export async function checkpointAndStopComputer(
   computer: ComputerRef,
   context: AdapterContext,
   onStop?: () => void,
-): Promise<void> {
+): Promise<"gone" | "stopped"> {
+  let paused = false;
   try {
     await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
   } catch (error) {
-    if (!isSandboxDamagedError(error)) throw error;
-    onStop?.();
-    await deps.sandbox.stop(computer, context, { discardUnsaved: true });
-    return;
+    if (isSandboxDamagedError(error)) {
+      onStop?.();
+      await deps.sandbox.stop(computer, context, { discardUnsaved: true });
+      return "stopped";
+    }
+    if (!isSandboxPausedError(error)) throw error;
+    paused = true;
   }
   onStop?.();
-  await deps.sandbox.stop(computer, context);
+  const result = await deps.sandbox.stop(computer, context);
+  return paused || result === "paused" ? "gone" : "stopped";
 }
 
 /** Writes one exported file; a streamed one goes to disk chunk by chunk. */
@@ -703,11 +685,19 @@ async function writePortableFile(
     throw new Error("Workspace snapshot path escapes its staging directory");
   }
   await mkdir(path.dirname(target), { recursive: true });
-  const handle = await open(
-    target,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0),
-    file.executable ? 0o700 : 0o600,
-  );
+  let handle: FileHandle;
+  try {
+    handle = await open(
+      target,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0),
+      file.executable ? 0o700 : 0o600,
+    );
+  } catch (error) {
+    // A Unix workspace can yield a path whose normalized form collides with a directory already
+    // staged for sibling files (e.g. a trailing backslash); keep the directory and skip the entry.
+    if ((error as NodeJS.ErrnoException).code === "EISDIR") return;
+    throw error;
+  }
   try {
     for await (const chunk of "body" in file ? file.body : [file.content]) {
       await count(chunk.byteLength);

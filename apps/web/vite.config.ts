@@ -49,6 +49,11 @@ export default defineConfig(({ command, mode }) => {
             // config only lands in time when it ships inside Zod's own chunk.
             groups: [
               { name: "zod", test: /[\\/]node_modules[\\/]zod[\\/]|[\\/]src[\\/]zod-config\.ts$/ },
+              // Group the startup bot and thread schemas with their dependencies. Leave search and history independent.
+              {
+                name: "chat-contracts",
+                test: /[\\/]packages[\\/]contracts[\\/]src[\\/](?:threads[\\/]thread|bots[\\/]bot)\.ts$/,
+              },
             ],
           },
         },

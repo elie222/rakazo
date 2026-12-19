@@ -15,15 +15,9 @@ import type {
   ScreenRequest,
   ScreenSession,
   UnreferencedMachine,
-  UnreferencedMachineRecords,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError, SandboxUnavailableError } from "@rakazo/adapter-kit";
-import {
-  deadlineSignal,
-  ResponseTooLargeError,
-  readErrorTextWithin,
-  readResponseWithin,
-} from "@rakazo/core";
+import { ResponseTooLargeError } from "@rakazo/core";
 import {
   browserProfilePathForScreen,
   DEFAULT_DESKTOP_ENV,
@@ -35,16 +29,11 @@ import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
 } from "../../../computers/sandbox/sandbox-cleanup.js";
-import { sandboxCommandArgv } from "../../../computers/sandbox/sandbox-command-environment.js";
 import {
   abortedCommandEvents,
   timedOutCommandEvents,
 } from "../../../computers/sandbox/sandbox-command-events.js";
-import {
-  isSandboxNotFoundError,
-  sandboxNotFoundError,
-} from "../../../computers/sandbox/sandbox-errors.js";
-import { shellExportScript } from "../../../computers/sandbox/sandbox-shell-environment.js";
+import { isSandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
 import { screenSessionKey } from "../../../computers/screens/computer-screens.js";
 import {
   boundedComputerActions,
@@ -52,7 +41,6 @@ import {
   computerObservation,
   normalizeWorkspacePath,
   shellQuote,
-  workspaceCwd,
   workspacePath,
   workspaceRelativePath,
 } from "../../../computers/screens/computer-support.js";
@@ -61,8 +49,30 @@ import {
   observationSnapshot,
 } from "../../../computers/screens/linux-desktop.js";
 import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
+import { CHROME_OPEN_TAB_SCRIPT, launchChromeCommand } from "./createos-browser.js";
+import type {
+  CreateOSExecResponse,
+  CreateOSSandboxProviderOptions,
+  CreateOSView,
+} from "./createos-client.js";
+import {
+  CREATEOS_WORKSPACE,
+  CreateOSClient,
+  CreateOSHttpError,
+  createosSandboxGone,
+  ignoreMissingCreateOSResource,
+} from "./createos-client.js";
+import { MAX_CREATEOS_SUCCESS_RESPONSE_BYTES, readCreateOSBody } from "./createos-response.js";
+import { CreateOSScreens } from "./createos-screens.js";
 
-const CREATEOS_WORKSPACE = "/home/desktop/rakazo-home";
+export { CHROME_OWNS_DEBUG_PORT_SCRIPT } from "./createos-browser.js";
+export {
+  CreateOSHttpError,
+  type CreateOSSandboxProviderOptions,
+  isAllowedCreateOSScreenUrl,
+} from "./createos-client.js";
+export { CREATEOS_SCREEN_MAP_SCRIPT, CREATEOS_SCREEN_MAP_SENTINEL } from "./createos-screens.js";
+
 const CREATEOS_BROWSER_PROFILES = `${CREATEOS_WORKSPACE}/.browser-profiles`;
 const CREATEOS_FIREFOX_PROFILE = `${CREATEOS_BROWSER_PROFILES}/firefox`;
 
@@ -79,320 +89,31 @@ function createosDesktopEnv() {
 function createosChromiumProfile(screenId: string) {
   return browserProfilePathForScreen(screenId, createosDesktopEnv());
 }
-const CREATEOS_DRAINING_SCREEN = "draining:";
-const CREATEOS_SCREEN_MAP_PATH = `${CREATEOS_WORKSPACE}/.rakazo/screens.json`;
-export const CREATEOS_SCREEN_MAP_SENTINEL = "RAKAZO_SCREEN_MAP_V1";
-const CREATEOS_SCREEN_MAP_NEED_CREATE = "NEED_CREATE";
-const DEFAULT_CREATEOS_BASE_URL = "https://api.sb.createos.sh";
-const CREATEOS_INGRESS_ZONE = "sb.createos.sh";
+
 const DEFAULT_CREATEOS_SHAPE = "s-2vcpu-2gb";
 const DEFAULT_CREATEOS_ROOTFS = "desktop:1";
-export const MAX_CREATEOS_ERROR_RESPONSE_BYTES = 8 * 1024;
-export const MAX_CREATEOS_SUCCESS_RESPONSE_BYTES = 16 * 1024 * 1024;
-const MAX_ERROR_BODY_CHARS = 2_000;
-const CREATEOS_ERROR_RESPONSE_TIMEOUT_MS = 1_000;
-const CREATEOS_SUCCESS_RESPONSE_TIMEOUT_MS = 30_000;
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const MAX_CREATEOS_AUTO_PAUSE_SECONDS = 86_400;
+
 /** Statuses CreateOS moves out of on its own. */
 const TRANSITIONAL_CREATEOS_STATUSES = new Set(["creating", "pausing", "resuming", "forking"]);
 /** Statuses from which a sandbox never runs again. */
 const GONE_CREATEOS_STATUSES = new Set(["destroying", "destroyed", "failed"]);
-const MAX_CREATEOS_AUTO_PAUSE_SECONDS = 86_400;
-/** Sandbox id and the sub-resource after it, from a control-plane path. */
-const CREATEOS_SANDBOX_PATH = /^\/v1\/sandboxes\/([^/?]+)([^?]*)/;
-/**
- * Shared by the API and worker. Screen ids are claimed under a file lock so two
- * processes cannot assign the same session to different displays.
- */
-export const CREATEOS_SCREEN_MAP_SCRIPT = `
-import fcntl, json, os, sys
-
-def write_map(path, data):
-    temporary = path + ".tmp"
-    with open(temporary, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
-    os.replace(temporary, path)
-
-op, key, screen_id, path = sys.argv[2:6]
-os.makedirs(os.path.dirname(path), exist_ok=True)
-with open(path + ".lock", "a", encoding="utf-8") as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    try:
-        with open(path, encoding="utf-8") as handle:
-            data = json.load(handle)
-    except (OSError, ValueError):
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
-    data = {
-        item_key: item_value
-        for item_key, item_value in data.items()
-        if isinstance(item_key, str) and isinstance(item_value, str) and item_value
-    }
-    if op == "remove":
-        current = data.get(key) or ""
-        if screen_id and current != screen_id:
-            print("mismatch")
-        else:
-            data.pop(key, None)
-            write_map(path, data)
-            print("ok")
-    elif op == "begin-release":
-        current = data.get(key) or ""
-        if current.startswith("draining:"):
-            print(current[len("draining:"):])
-        elif current:
-            data[key] = "draining:" + current
-            write_map(path, data)
-            print(current)
-        else:
-            print("")
-    elif op == "abort-release":
-        current = data.get(key) or ""
-        if screen_id and current == "draining:" + screen_id:
-            data[key] = screen_id
-            write_map(path, data)
-        print("ok")
-    elif op == "commit-release":
-        current = data.get(key) or ""
-        if screen_id and current == "draining:" + screen_id:
-            data.pop(key, None)
-            write_map(path, data)
-        print("ok")
-    elif op == "put":
-        current = data.get(key) or ""
-        if current and not current.startswith("draining:"):
-            print(current)
-        elif screen_id == "screen-0" and "screen-0" in data.values():
-            print("NEED_CREATE")
-        else:
-            data[key] = screen_id
-            write_map(path, data)
-            print(screen_id)
-    else:
-        print(json.dumps(data))
-`;
-
-const CHROME_CLEAN_EXIT_SCRIPT = `
-import json, os, sys
-profile = sys.argv[1]
-for relative in ("Default/Preferences", "Local State"):
-    path = os.path.join(profile, relative)
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-    except Exception:
-        continue
-    data.setdefault("profile", {})
-    data["profile"]["exited_cleanly"] = True
-    data["profile"]["exit_type"] = "Normal"
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
-`;
-
-/**
- * Python helpers the profile scripts start with. `profile_pids` yields this profile's browser
- * processes as (pid, args, cmdline without the profile flag); renderers carry --type= and do not
- * count. `debug_port` reads one's --remote-debugging-port, and `owns_port` is whether that process
- * holds the port's listening socket. An unreadable process list raises, so no script mistakes it
- * for a profile with no browser.
- */
-const CHROME_PROFILE_PRELUDE = `
-import os
-
-def profile_pids(profile, root="/proc"):
-    flag = "--user-data-dir=" + profile
-    for pid in os.listdir(root):
-        if not pid.isdigit():
-            continue
-        try:
-            raw = open(root + "/" + pid + "/cmdline", "rb").read()
-        except OSError:
-            continue
-        text = raw.replace(b"\\0", b"\\n").decode("utf-8", "replace")
-        args = [line for line in text.split("\\n") if line]
-        joined = " " + text.replace("\\n", " ") + " "
-        if flag not in args and (" " + flag + " ") not in joined:
-            continue
-        stripped = text.replace(flag, "")
-        if "--type=" in stripped:
-            continue
-        yield pid, args, stripped
-
-def debug_port(args, stripped):
-    for arg in args:
-        if arg.startswith("--remote-debugging-port=") and arg.split("=", 1)[1].isdigit():
-            return int(arg.split("=", 1)[1])
-    marker = "--remote-debugging-port="
-    start = stripped.rfind(marker)
-    if start < 0:
-        return None
-    digits = []
-    index = start + len(marker)
-    while index < len(stripped) and stripped[index].isdigit():
-        digits.append(stripped[index])
-        index += 1
-    return int("".join(digits)) if digits else None
-
-def owns_port(pid, port, root="/proc"):
-    hexport = format(port, "X")
-    inodes = set()
-    for net in (root + "/net/tcp", root + "/net/tcp6"):
-        try:
-            handle = open(net, encoding="utf-8")
-        except OSError:
-            continue
-        with handle:
-            next(handle, None)
-            for line in handle:
-                fields = line.split()
-                if len(fields) < 10 or fields[1].rsplit(":", 1)[-1].upper() != hexport:
-                    continue
-                inodes.add(fields[9])
-    try:
-        fds = os.listdir(root + "/" + pid + "/fd")
-    except OSError:
-        return False
-    for name in fds:
-        try:
-            link = os.readlink(root + "/" + pid + "/fd/" + name)
-        except OSError:
-            continue
-        if link.startswith("socket:[") and link[8:-1] in inodes:
-            return True
-    return False
-`;
-
-/** True when this profile's browser is running. */
-const CHROME_PROFILE_RUNNING_SCRIPT = `${CHROME_PROFILE_PRELUDE}
-import sys
-for _ in profile_pids(sys.argv[1]):
-    raise SystemExit(0)
-raise SystemExit(1)
-`;
-
-/** A free loopback debugger port, starting from a stable offset of this profile path. */
-const CHROME_DEBUG_PORT_SCRIPT = `
-import socket, sys
-profile = sys.argv[1]
-digest = 0
-for byte in profile.encode():
-    digest = (digest * 131 + byte) & 0xFFFFFFFF
-span = 65535 - 9222 + 1
-start = digest % span
-for offset in range(span):
-    port = 9222 + ((start + offset) % span)
-    sock = socket.socket()
-    try:
-        sock.bind(("127.0.0.1", port))
-    except OSError:
-        sock.close()
-        continue
-    sock.close()
-    print(port)
-    raise SystemExit(0)
-raise SystemExit(1)
-`;
-
-/**
- * Exit 0 when this profile's browser process owns its debugger socket.
- * argv: profile [port] [proc_root]. An empty port accepts the port on the command line.
- */
-export const CHROME_OWNS_DEBUG_PORT_SCRIPT = `${CHROME_PROFILE_PRELUDE}
-import sys
-profile = sys.argv[1]
-expect = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "" else None
-root = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] != "" else "/proc"
-for pid, args, stripped in profile_pids(profile, root):
-    found = debug_port(args, stripped)
-    if found is None or (expect is not None and str(found) != expect):
-        continue
-    if owns_port(pid, found, root):
-        raise SystemExit(0)
-raise SystemExit(1)
-`;
-
-/** Stop this profile's browser so a failed debugger bind cannot keep the profile. */
-const CHROME_STOP_PROFILE_SCRIPT = `${CHROME_PROFILE_PRELUDE}
-import signal, sys, time
-pids = [int(pid) for pid, _, _ in profile_pids(sys.argv[1])]
-for pid in pids:
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except OSError:
-        pass
-deadline = time.time() + 1
-while time.time() < deadline and pids:
-    alive = []
-    for pid in pids:
-        try:
-            os.kill(pid, 0)
-        except OSError:
-            continue
-        alive.append(pid)
-    pids = alive
-    if pids:
-        time.sleep(0.05)
-for pid in pids:
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except OSError:
-        pass
-`;
-
-export interface CreateOSSandboxProviderOptions {
-  apiKey: string;
-  baseUrl?: string;
-  shape?: string;
-  rootfs?: string;
-  fetch?: typeof fetch;
-  unreferencedMachines?: UnreferencedMachineRecords;
-}
-
-interface CreateOSView {
-  id: string;
-  status: string;
-}
-
-interface CreateOSExecResponse {
-  result?: {
-    stdout?: string;
-    stderr?: string;
-    exit_code?: number;
-    error?: string;
-  };
-}
-
-interface CreateOSScreenConnection {
-  screen_id: string;
-  url?: string;
-  path?: string;
-  token?: string;
-}
 
 export class CreateOSSandboxProvider implements SandboxProvider {
   billsWhileRunning(): boolean {
     return true;
   }
 
-  private readonly baseUrl: string;
+  private readonly client: CreateOSClient;
+  private readonly screens: CreateOSScreens;
   private readonly shape: string;
   private readonly rootfs: string;
-  private readonly fetchImpl: typeof fetch;
-  private readonly screenAssignments = new Map<string, Map<string, string>>();
-  /** Serializes assignment changes with the connect decision for one session. */
-  private readonly screenGates = new Map<string, Promise<void>>();
-  /** Sessions whose remote screen is being torn down. Checked before a URL is returned. */
-  private readonly retiringSessions = new Set<string>();
-  /** Connect calls that already resolved a screen id and have not finished yet. */
-  private readonly activeScreenConnections = new Map<string, Set<Promise<void>>>();
 
   constructor(private readonly options: CreateOSSandboxProviderOptions) {
-    this.baseUrl = (options.baseUrl?.trim() || DEFAULT_CREATEOS_BASE_URL).replace(/\/+$/, "");
-    assertSecureCreateOSBaseUrl(this.baseUrl);
+    this.client = new CreateOSClient(options, (id, context) => this.ensureRunning(id, context));
+    this.screens = new CreateOSScreens(this.client);
     this.shape = options.shape?.trim() || DEFAULT_CREATEOS_SHAPE;
     this.rootfs = options.rootfs?.trim() || DEFAULT_CREATEOS_ROOTFS;
-    this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   }
 
   describe() {
@@ -427,23 +148,25 @@ export class CreateOSSandboxProvider implements SandboxProvider {
         await this.ensureRunning(id, context);
         // Sandboxes created under earlier idle settings keep their old auto-pause otherwise.
         // Best-effort: a running sandbox stays usable without it.
-        await this.requestJson(
-          "PATCH",
-          `/v1/sandboxes/${encodeURIComponent(id)}`,
-          autoPause === undefined
-            ? { disable_auto_pause: true }
-            : { auto_pause_after_seconds: autoPause },
-          context,
-        ).catch((error: unknown) => {
-          if (isSandboxNotFoundError(error)) throw error;
-        });
+        await this.client
+          .requestJson(
+            "PATCH",
+            `/v1/sandboxes/${encodeURIComponent(id)}`,
+            autoPause === undefined
+              ? { disable_auto_pause: true }
+              : { auto_pause_after_seconds: autoPause },
+            context,
+          )
+          .catch((error: unknown) => {
+            if (isSandboxNotFoundError(error)) throw error;
+          });
         return this.ref(id, request.botId, false);
       } catch (error) {
         if (!isSandboxNotFoundError(error)) throw error;
       }
     }
 
-    const created = await this.postJson<CreateOSView>(
+    const created = await this.client.postJson<CreateOSView>(
       "/v1/sandboxes",
       {
         shape: this.shape,
@@ -472,7 +195,7 @@ export class CreateOSSandboxProvider implements SandboxProvider {
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
     if (computer.kind !== "createos") return false;
     try {
-      return (await this.getSandbox(computer.providerRef, context)).status === "running";
+      return (await this.client.getSandbox(computer.providerRef, context)).status === "running";
     } catch (error) {
       if (isSandboxNotFoundError(error)) return false;
       throw error;
@@ -510,7 +233,7 @@ export class CreateOSSandboxProvider implements SandboxProvider {
     const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
     let result: CreateOSExecResponse;
     try {
-      result = await this.runCommand(computer, request, context, timeoutMs);
+      result = await this.client.runCommand(computer, request, context, timeoutMs);
     } catch (error) {
       if (context.signal.aborted) {
         yield* abortedCommandEvents();
@@ -531,7 +254,7 @@ export class CreateOSSandboxProvider implements SandboxProvider {
     request: ScreenRequest,
     context: AdapterContext,
   ): Promise<ScreenSession> {
-    return this.connectAssignedScreen(computer, request, context, 0);
+    return this.screens.connectScreen(computer, request, context);
   }
 
   async setScreenControl(
@@ -557,25 +280,31 @@ export class CreateOSSandboxProvider implements SandboxProvider {
   }
 
   async observe(computer: ComputerRef, context: AdapterContext): Promise<ComputerObservation> {
-    const screenId = await this.resolveScreen(computer, context);
+    const screenId = await this.screens.resolveScreen(computer, context);
     const [image, size, cursor, window] = await Promise.all([
       this.getBytes(
         `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/computer/screenshot?screen_id=${encodeURIComponent(screenId)}`,
         context,
         "image/png",
       ),
-      this.getJson<{ width: number; height: number }>(
-        `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/computer/screen?screen_id=${encodeURIComponent(screenId)}`,
-        context,
-      ).catch(() => undefined),
-      this.getJson<{ x: number; y: number }>(
-        `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/computer/cursor?screen_id=${encodeURIComponent(screenId)}`,
-        context,
-      ).catch(() => undefined),
-      this.getJson<{ id: string; title?: string }>(
-        `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/computer/windows/current?screen_id=${encodeURIComponent(screenId)}`,
-        context,
-      ).catch(() => undefined),
+      this.client
+        .getJson<{ width: number; height: number }>(
+          `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/computer/screen?screen_id=${encodeURIComponent(screenId)}`,
+          context,
+        )
+        .catch(() => undefined),
+      this.client
+        .getJson<{ x: number; y: number }>(
+          `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/computer/cursor?screen_id=${encodeURIComponent(screenId)}`,
+          context,
+        )
+        .catch(() => undefined),
+      this.client
+        .getJson<{ id: string; title?: string }>(
+          `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/computer/windows/current?screen_id=${encodeURIComponent(screenId)}`,
+          context,
+        )
+        .catch(() => undefined),
     ]);
     return computerObservation(image, {
       mimeType: "image/png",
@@ -632,7 +361,7 @@ for name in os.listdir(root):
     out.append({"name": name, "kind": "dir" if stat.S_ISDIR(st.st_mode) else "file", "size": st.st_size, "executable": bool(st.st_mode & stat.S_IXUSR)})
 print(json.dumps(out))
 `;
-    const result = await this.runCommand(
+    const result = await this.client.runCommand(
       computer,
       { argv: ["python3", "-I", "-c", script, target] },
       context,
@@ -662,7 +391,7 @@ print(json.dumps(out))
   ) {
     const target = workspacePath(CREATEOS_WORKSPACE, filePath);
     if (options?.maxBytes !== undefined) {
-      const stat = await this.runCommand(
+      const stat = await this.client.runCommand(
         computer,
         { argv: ["stat", "-c", "%s", target] },
         context,
@@ -735,50 +464,22 @@ print(json.dumps(out))
       userId: "createos",
       signal: AbortSignal.timeout(15_000),
     };
-    await this.runCommand(computer, { argv: ["true"] }, context, 10_000);
+    await this.client.runCommand(computer, { argv: ["true"] }, context, 10_000);
   }
 
   async releaseScreen(computer: ComputerRef, context: AdapterContext): Promise<void> {
-    // Releasing a screen must not resume a stopped sandbox. Its assignment stays for reuse.
-    if ((await this.getSandbox(computer.providerRef, context)).status !== "running") return;
-    const screenKey = screenSessionKey(context);
-    const gateKey = this.screenGateKey(computer.providerRef, screenKey);
-    const screenId = await this.withScreenGate(gateKey, async () => {
-      // Visible before the map update returns, so a connect does not hand back this screen.
-      this.retiringSessions.add(gateKey);
-      try {
-        return await this.runScreenMap(computer, "begin-release", screenKey, "", context);
-      } catch (error) {
-        this.retiringSessions.delete(gateKey);
-        throw error;
-      }
-    });
-    this.screenAssignments.get(computer.providerRef)?.delete(screenKey);
-    if (!screenId) {
-      this.retiringSessions.delete(gateKey);
-      return;
-    }
-    try {
-      // The assignment is draining, so a new connect will not adopt this id.
-      // Wait until connects that already resolved it finish or rebind, then delete.
-      if (screenId !== "screen-0") {
-        await this.waitForScreenConnections(computer.providerRef, screenId);
-        await this.deleteScreen(computer, screenId, context);
-      }
-    } catch (error) {
-      await this.runScreenMap(computer, "abort-release", screenKey, screenId, context);
-      throw error;
-    } finally {
-      this.retiringSessions.delete(gateKey);
-    }
-    await this.runScreenMap(computer, "commit-release", screenKey, screenId, context);
+    return this.screens.releaseScreen(computer, context);
   }
 
   async stop(computer: ComputerRef, context: AdapterContext): Promise<void> {
-    this.forget(computer.providerRef);
+    this.screens.forget(computer.providerRef);
     const id = computer.providerRef;
     try {
-      await this.postJson(`/v1/sandboxes/${encodeURIComponent(id)}/pause`, undefined, context);
+      await this.client.postJson(
+        `/v1/sandboxes/${encodeURIComponent(id)}/pause`,
+        undefined,
+        context,
+      );
     } catch (error) {
       if (isSandboxNotFoundError(error)) return;
       // Pause is only valid while running; CreateOS may already be pausing it on its own.
@@ -794,303 +495,18 @@ print(json.dumps(out))
   }
 
   async destroy(computer: ComputerRef, context: AdapterContext): Promise<void> {
-    this.forget(computer.providerRef);
-    await this.request(
-      "DELETE",
-      `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}`,
-      context,
-    ).catch(ignoreMissingCreateOSResource);
-  }
-
-  private forget(id: string): void {
-    this.screenAssignments.delete(id);
-  }
-
-  /**
-   * Bind a session to its current screen. A release marks that assignment draining
-   * before the remote screen disappears; this either returns a live connection or
-   * allocates a replacement instead of a null URL.
-   */
-  private async connectAssignedScreen(
-    computer: ComputerRef,
-    request: ScreenRequest,
-    context: AdapterContext,
-    attempt: number,
-  ): Promise<ScreenSession> {
-    const screenKey = screenSessionKey(context);
-    const gateKey = this.screenGateKey(computer.providerRef, screenKey);
-    const screenId = await this.resolveScreen(computer, context);
-    const endConnection = this.trackScreenConnection(computer.providerRef, screenId);
-    let outcome: "keep" | "retry" | "empty" = "empty";
-    let session: ScreenSession | undefined;
-    try {
-      let missed = false;
-      const connection = await this.getJson<CreateOSScreenConnection>(
-        `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/computer/screens/${encodeURIComponent(screenId)}/connect`,
-        context,
-      ).catch((error) => {
-        if (!isMissingCreateOSResource(error)) throw error;
-        missed = true;
-        return null;
-      });
-      const rawUrl = connection?.url ?? connection?.path;
-      if (!missed && !rawUrl) {
-        outcome = "empty";
-      } else {
-        outcome = await this.withScreenGate(gateKey, async () => {
-          const recorded = await this.readScreenMap(computer, context);
-          const current = liveScreenId(recorded[screenKey]);
-          if (this.retiringSessions.has(gateKey) || missed || current !== screenId) {
-            if (missed && recorded[screenKey] === screenId) {
-              await this.runScreenMap(computer, "remove", screenKey, screenId, context);
-              this.screenAssignments.get(computer.providerRef)?.delete(screenKey);
-            }
-            return attempt < 1 ? "retry" : "empty";
-          }
-          return "keep";
-        });
-        if (outcome === "keep" && connection && rawUrl) {
-          // A release queued on this gate marks the session before its map update returns.
-          await Promise.resolve();
-          const current = liveScreenId((await this.readScreenMap(computer, context))[screenKey]);
-          if (this.retiringSessions.has(gateKey) || current !== screenId) {
-            outcome = attempt < 1 ? "retry" : "empty";
-          } else {
-            session = this.screenSession(rawUrl, connection.token, request);
-          }
-        }
-      }
-    } finally {
-      endConnection();
-    }
-    if (outcome === "keep" && session) return session;
-    if (outcome === "retry") {
-      try {
-        return await this.connectAssignedScreen(computer, request, context, attempt + 1);
-      } catch (error) {
-        if (isMissingCreateOSResource(error)) return emptyScreenSession();
-        throw error;
-      }
-    }
-    return emptyScreenSession();
-  }
-
-  private screenSession(
-    rawUrl: string,
-    token: string | undefined,
-    request: ScreenRequest,
-  ): ScreenSession {
-    const url = new URL(rawUrl, this.baseUrl);
-    if (!isAllowedCreateOSScreenUrl(url, this.baseUrl)) {
-      throw new Error("CreateOS screen URL host is not allowed");
-    }
-    url.searchParams.set("autoconnect", "true");
-    url.searchParams.set("resize", "scale");
-    if (token && !url.searchParams.has("token")) url.searchParams.set("token", token);
-    if (!request.interactive) url.searchParams.set("view_only", "true");
-    return { url: url.toString(), mimeType: "text/html", close: async () => undefined };
-  }
-
-  private screenGateKey(providerRef: string, screenKey: string): string {
-    return `${providerRef}\0${screenKey}`;
-  }
-
-  private async withScreenGate<T>(key: string, run: () => Promise<T>): Promise<T> {
-    const previous = this.screenGates.get(key) ?? Promise.resolve();
-    let releaseCurrent!: () => void;
-    const current = new Promise<void>((resolve) => {
-      releaseCurrent = resolve;
-    });
-    const tail = previous.then(() => current);
-    this.screenGates.set(key, tail);
-    await previous;
-    try {
-      return await run();
-    } finally {
-      releaseCurrent();
-      if (this.screenGates.get(key) === tail) this.screenGates.delete(key);
-    }
-  }
-
-  private trackScreenConnection(providerRef: string, screenId: string): () => void {
-    const key = `${providerRef}\0${screenId}`;
-    let connections = this.activeScreenConnections.get(key);
-    if (!connections) {
-      connections = new Set();
-      this.activeScreenConnections.set(key, connections);
-    }
-    let finish!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    const active = connections;
-    active.add(pending);
-    let ended = false;
-    return () => {
-      if (ended) return;
-      ended = true;
-      finish();
-      active.delete(pending);
-      if (active.size === 0 && this.activeScreenConnections.get(key) === active) {
-        this.activeScreenConnections.delete(key);
-      }
-    };
-  }
-
-  private async waitForScreenConnections(providerRef: string, screenId: string): Promise<void> {
-    const key = `${providerRef}\0${screenId}`;
-    for (;;) {
-      const pending = [...(this.activeScreenConnections.get(key) ?? [])];
-      if (pending.length === 0) return;
-      await Promise.all(pending);
-    }
+    this.screens.forget(computer.providerRef);
+    await this.client
+      .request("DELETE", `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}`, context)
+      .catch(ignoreMissingCreateOSResource);
   }
 
   private ref(id: string, botId: string, fresh: boolean): ComputerRef {
     return { id, botId, kind: "createos", providerRef: id, fresh };
   }
 
-  private async resolveScreen(computer: ComputerRef, context: AdapterContext): Promise<string> {
-    const screenKey = screenSessionKey(context);
-    // Another process can release and reassign this session. The shared map is
-    // the assignment; the process-local cache is only a copy of the last read.
-    const recorded = await this.readScreenMap(computer, context);
-    const existing = liveScreenId(recorded[screenKey]);
-    if (existing) {
-      this.rememberScreen(computer.providerRef, screenKey, existing);
-      return existing;
-    }
-    const screenId = Object.values(recorded).includes("screen-0")
-      ? await this.createScreen(computer, context)
-      : "screen-0";
-    const stored = await this.claimScreen(computer, screenKey, screenId, context);
-    this.rememberScreen(computer.providerRef, screenKey, stored);
-    return stored;
-  }
-
-  private rememberScreen(providerRef: string, screenKey: string, screenId: string): void {
-    let assignments = this.screenAssignments.get(providerRef);
-    if (!assignments) {
-      assignments = new Map();
-      this.screenAssignments.set(providerRef, assignments);
-    }
-    assignments.set(screenKey, screenId);
-  }
-
-  private async claimScreen(
-    computer: ComputerRef,
-    screenKey: string,
-    screenId: string,
-    context: AdapterContext,
-  ): Promise<string> {
-    let stored = await this.runScreenMap(computer, "put", screenKey, screenId, context);
-    if (stored !== CREATEOS_SCREEN_MAP_NEED_CREATE) return stored;
-    const created = await this.createScreen(computer, context);
-    stored = await this.runScreenMap(computer, "put", screenKey, created, context);
-    if (stored !== created) await this.deleteScreen(computer, created, context);
-    if (stored === CREATEOS_SCREEN_MAP_NEED_CREATE) {
-      throw new Error("CreateOS screen assignment failed");
-    }
-    return stored;
-  }
-
-  private async createScreen(computer: ComputerRef, context: AdapterContext): Promise<string> {
-    const created = await this.postJson<{ screen_id?: string }>(
-      `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/computer/screens`,
-      { width: 1280, height: 800 },
-      context,
-    );
-    if (!created?.screen_id) throw new Error("CreateOS did not return a screen id");
-    return created.screen_id;
-  }
-
-  private async deleteScreen(
-    computer: ComputerRef,
-    screenId: string,
-    context: AdapterContext,
-  ): Promise<void> {
-    if (screenId === "screen-0") return;
-    await this.request(
-      "DELETE",
-      `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/computer/screens/${encodeURIComponent(screenId)}`,
-      context,
-    ).catch(ignoreMissingCreateOSResource);
-  }
-
-  private async readScreenMap(
-    computer: ComputerRef,
-    context: AdapterContext,
-  ): Promise<Record<string, string>> {
-    const stdout = await this.runScreenMap(computer, "read", "", "", context);
-    if (!stdout) return {};
-    const parsed = JSON.parse(stdout) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const entries: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === "string" && value) entries[key] = value;
-    }
-    return entries;
-  }
-
-  private async runScreenMap(
-    computer: ComputerRef,
-    op: "read" | "put" | "remove" | "begin-release" | "abort-release" | "commit-release",
-    key: string,
-    screenId: string,
-    context: AdapterContext,
-  ): Promise<string> {
-    const result = await this.runCommand(
-      computer,
-      {
-        argv: [
-          "python3",
-          "-I",
-          "-c",
-          CREATEOS_SCREEN_MAP_SCRIPT,
-          CREATEOS_SCREEN_MAP_SENTINEL,
-          op,
-          key,
-          screenId,
-          CREATEOS_SCREEN_MAP_PATH,
-        ],
-      },
-      context,
-      boundedSandboxCommandTimeoutMs(undefined),
-    );
-    if ((result.result?.exit_code ?? 1) !== 0) {
-      throw new Error(
-        result.result?.stderr || result.result?.error || "CreateOS screen map failed",
-      );
-    }
-    return (result.result?.stdout ?? "").trim();
-  }
-
-  /** Deletes a sandbox that will not run, so it stops counting against the quota. */
-  private abandonSandbox(id: string, homeKey?: string): Promise<void> {
-    return deleteUnreferencedMachine(
-      this.options.unreferencedMachines,
-      { provider: "createos", machineId: id, ...(homeKey && { homeKey }) },
-      (signal) => this.deleteSandbox(id, signal),
-    );
-  }
-
   async deleteMachine(machine: UnreferencedMachine, signal: AbortSignal): Promise<void> {
     await this.deleteSandbox(machine.machineId, signal);
-  }
-
-  private async deleteSandbox(id: string, signal: AbortSignal): Promise<void> {
-    const context: AdapterContext = {
-      operationId: "createos.abandon",
-      traceId: "createos.abandon",
-      spaceId: "createos",
-      userId: "createos",
-      signal,
-    };
-    try {
-      await this.request("DELETE", `/v1/sandboxes/${encodeURIComponent(id)}`, context);
-    } catch (error) {
-      if (!isSandboxNotFoundError(error)) throw error;
-    }
   }
 
   private async applyAction(
@@ -1098,11 +514,11 @@ print(json.dumps(out))
     action: ComputerAction | ComputerInput,
     context: AdapterContext,
   ): Promise<void> {
-    const screenId = await this.resolveScreen(computer, context);
+    const screenId = await this.screens.resolveScreen(computer, context);
     const root = `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/computer`;
     const query = `screen_id=${encodeURIComponent(screenId)}`;
     if (action.kind === "key") {
-      await this.postJson(
+      await this.client.postJson(
         `${root}/keyboard/press?${query}`,
         { keys: [...(action.modifiers ?? []), action.key] },
         context,
@@ -1110,14 +526,18 @@ print(json.dumps(out))
       return;
     }
     if (action.kind === "clipboard") {
-      await this.putJson(`${root}/clipboard?${query}`, { text: action.text }, context);
+      await this.client.putJson(`${root}/clipboard?${query}`, { text: action.text }, context);
       return;
     }
     if (action.kind === "pointer") {
       if (action.type === "move")
-        await this.postJson(`${root}/mouse/move?${query}`, { x: action.x, y: action.y }, context);
+        await this.client.postJson(
+          `${root}/mouse/move?${query}`,
+          { x: action.x, y: action.y },
+          context,
+        );
       else if (action.type === "click") {
-        await this.postJson(
+        await this.client.postJson(
           `${root}/mouse/click?${query}`,
           {
             x: action.x,
@@ -1127,7 +547,7 @@ print(json.dumps(out))
           context,
         );
       } else {
-        await this.postJson(
+        await this.client.postJson(
           `${root}/mouse/${action.type}?${query}`,
           { button: action.button ?? "left" },
           context,
@@ -1141,9 +561,13 @@ print(json.dumps(out))
       }
       // Given a point, the pointer moves there first, so the wheel scrolls what is under it.
       if (action.x !== undefined && action.y !== undefined) {
-        await this.postJson(`${root}/mouse/move?${query}`, { x: action.x, y: action.y }, context);
+        await this.client.postJson(
+          `${root}/mouse/move?${query}`,
+          { x: action.x, y: action.y },
+          context,
+        );
       }
-      await this.postJson(
+      await this.client.postJson(
         `${root}/mouse/scroll?${query}`,
         {
           direction: action.direction,
@@ -1165,14 +589,14 @@ print(json.dumps(out))
         await this.launchBrowser(computer, target, context);
         return;
       }
-      await this.postJson(`${root}/open?${query}`, { target }, context);
+      await this.client.postJson(`${root}/open?${query}`, { target }, context);
       return;
     }
     if (isBrowserApplication(action.application)) {
       await this.launchBrowser(computer, action.uri ?? "about:blank", context);
       return;
     }
-    await this.postJson(
+    await this.client.postJson(
       `${root}/launch?${query}`,
       {
         application: action.application,
@@ -1195,94 +619,9 @@ print(json.dumps(out))
       return;
     }
     const settleMs = clampRounded(options.settleMs ?? 1_000, 0, 5_000);
-    const profileQuoted = shellQuote(profile);
-    const chromeEnv = [
-      "setsid",
-      "runuser -u desktop --",
-      "nohup",
-      "env",
-      "HOME=/home/desktop",
-      "USER=desktop",
-      "LOGNAME=desktop",
-      "DISPLAY=:0",
-      "XDG_RUNTIME_DIR=/tmp/runtime-desktop",
-      "google-chrome",
-    ];
-    // The port probe closes its socket before Chrome binds it, so two launches can
-    // pick the same port. A loser that stays up must not count as a healthy profile.
-    const launchBrowser = [
-      `if python3 -I -c ${shellQuote(CHROME_PROFILE_RUNNING_SCRIPT)} ${profileQuoted} && python3 -I -c ${shellQuote(CHROME_OWNS_DEBUG_PORT_SCRIPT)} ${profileQuoted}; then`,
-      [
-        ...chromeEnv,
-        `--user-data-dir=${profileQuoted}`,
-        "--new-tab",
-        shellQuote(uri),
-        ">/tmp/rakazo-chrome.log 2>&1 </dev/null &",
-      ].join(" "),
-      "else",
-      `python3 -I -c ${shellQuote(CHROME_STOP_PROFILE_SCRIPT)} ${profileQuoted}`,
-      "&&",
-      [
-        "rm -f",
-        shellQuote(`${profile}/SingletonLock`),
-        shellQuote(`${profile}/SingletonSocket`),
-        shellQuote(`${profile}/SingletonCookie`),
-      ].join(" "),
-      "&&",
-      `python3 -I -c ${shellQuote(CHROME_CLEAN_EXIT_SCRIPT)} ${profileQuoted}`,
-      "&&",
-      "owned=0",
-      "&&",
-      "attempt=0",
-      "&&",
-      'while [ "$attempt" -lt 2 ]; do',
-      `debug_port=$(python3 -I -c ${shellQuote(CHROME_DEBUG_PORT_SCRIPT)} ${profileQuoted}) || exit 1`,
-      [
-        ...chromeEnv,
-        "--disable-dev-shm-usage",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-crash-reporter",
-        "--disable-session-crashed-bubble",
-        "--disable-infobars",
-        "--disable-gpu",
-        "--remote-debugging-address=127.0.0.1",
-        "--remote-debugging-port=$debug_port",
-        `--user-data-dir=${profileQuoted}`,
-        shellQuote(uri),
-        ">/tmp/rakazo-chrome.log 2>&1 </dev/null &",
-      ].join(" "),
-      "probe=0",
-      'while [ "$probe" -lt 8 ]; do',
-      `if python3 -I -c ${shellQuote(CHROME_OWNS_DEBUG_PORT_SCRIPT)} ${profileQuoted} "$debug_port"; then owned=1; break; fi`,
-      "sleep 0.25",
-      "probe=$((probe + 1))",
-      "done",
-      'if [ "$owned" = 1 ]; then break; fi',
-      `python3 -I -c ${shellQuote(CHROME_STOP_PROFILE_SCRIPT)} ${profileQuoted}`,
-      "attempt=$((attempt + 1))",
-      "done",
-      'test "$owned" = 1',
-      "fi",
-    ].reduce((script, part) => {
-      if (part === "&&") return script.replace(/\n?$/, " &&\n");
-      return script ? `${script}\n${part}` : part;
-    }, "");
     await this.executeChecked(
       computer,
-      [
-        "bash",
-        "-lc",
-        [
-          `mkdir -p ${profileQuoted} /home/desktop/.config /tmp/runtime-desktop`,
-          `ln -sfn ${profileQuoted} /home/desktop/.config/google-chrome`,
-          `ln -sfn ${profileQuoted} /home/desktop/.config/chromium`,
-          `chown -R desktop:desktop ${profileQuoted} /tmp/runtime-desktop`,
-          "chmod 700 /tmp/runtime-desktop",
-          launchBrowser,
-          ...(settleMs > 0 ? [`sleep ${shellQuote(String(settleMs / 1_000))}`] : []),
-        ].join(" && "),
-      ],
+      launchChromeCommand(profile, uri, settleMs),
       context,
       16_000 + settleMs,
     );
@@ -1294,31 +633,9 @@ print(json.dumps(out))
     profile: string,
     context: AdapterContext,
   ): Promise<boolean> {
-    const script = `${CHROME_PROFILE_PRELUDE}
-import sys, urllib.parse, urllib.request
-uri, profile = sys.argv[1], sys.argv[2]
-port = None
-owner = None
-for pid, args, stripped in profile_pids(profile):
-    port = debug_port(args, stripped)
-    if port is not None:
-        owner = pid
-        break
-if owner is None or not owns_port(owner, port):
-    raise SystemExit(1)
-target = "http://127.0.0.1:" + str(port) + "/json/new?" + urllib.parse.quote(uri, safe="")
-for method in ("PUT", "GET"):
-    try:
-        req = urllib.request.Request(target, method=method)
-        with urllib.request.urlopen(req, timeout=1):
-            raise SystemExit(0)
-    except Exception:
-        pass
-raise SystemExit(1)
-`;
-    const result = await this.runCommand(
+    const result = await this.client.runCommand(
       computer,
-      { argv: ["python3", "-I", "-c", script, uri, profile] },
+      { argv: ["python3", "-I", "-c", CHROME_OPEN_TAB_SCRIPT, uri, profile] },
       context,
       3_000,
     );
@@ -1327,7 +644,7 @@ raise SystemExit(1)
 
   private async putFile(computer: ComputerRef, file: PortableFile, context: AdapterContext) {
     const target = workspacePath(CREATEOS_WORKSPACE, file.path);
-    await this.request(
+    await this.client.request(
       "PUT",
       `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/files?path=${encodeURIComponent(target)}`,
       context,
@@ -1372,51 +689,28 @@ raise SystemExit(1)
     return false;
   }
 
-  private async executeChecked(
-    computer: ComputerRef,
-    argv: string[],
-    context: AdapterContext,
-    timeoutMs = boundedSandboxCommandTimeoutMs(undefined),
-  ) {
-    const result = await this.runCommand(computer, { argv }, context, timeoutMs);
-    if ((result.result?.exit_code ?? 1) !== 0) {
-      throw new Error(result.result?.stderr || result.result?.error || "CreateOS command failed");
-    }
-  }
-
-  private async runCommand(
-    computer: ComputerRef,
-    request: CommandRequest,
-    context: AdapterContext,
-    timeoutMs: number,
-  ): Promise<CreateOSExecResponse> {
-    const cwd = request.outsideWorkspace
-      ? "/tmp"
-      : workspaceCwd(CREATEOS_WORKSPACE, request.cwd, ["/home/desktop"]);
-    // Exec's env field only takes names declared when the sandbox was created, and command text
-    // shows in `ps`, so the env travels on stdin. Loading it leaves `argv` with an empty stdin.
-    const environment = shellExportScript(request.env ?? {});
-    const command = [
-      `mkdir -p ${shellQuote(cwd)}`,
-      `cd ${shellQuote(cwd)}`,
-      ...(environment ? ['eval "$(cat)"'] : []),
-      sandboxCommandArgv(request).map(shellQuote).join(" "),
-    ].join(" && ");
-    const seconds = Math.max(1, Math.ceil(timeoutMs / 1_000));
-    return this.postJson<CreateOSExecResponse>(
-      `/v1/sandboxes/${encodeURIComponent(computer.providerRef)}/exec`,
-      {
-        cmd: "timeout",
-        args: [`${seconds}s`, "bash", "-lc", command],
-        ...(environment ? { stdin: environment } : {}),
-      },
-      context,
-      timeoutMs + 5_000,
+  /** Deletes a sandbox that will not run, so it stops counting against the quota. */
+  private abandonSandbox(id: string, homeKey?: string): Promise<void> {
+    return deleteUnreferencedMachine(
+      this.options.unreferencedMachines,
+      { provider: "createos", machineId: id, ...(homeKey && { homeKey }) },
+      (signal) => this.deleteSandbox(id, signal),
     );
   }
 
-  private async getSandbox(id: string, context: AdapterContext): Promise<CreateOSView> {
-    return this.getJson<CreateOSView>(`/v1/sandboxes/${encodeURIComponent(id)}`, context);
+  private async deleteSandbox(id: string, signal: AbortSignal): Promise<void> {
+    const context: AdapterContext = {
+      operationId: "createos.abandon",
+      traceId: "createos.abandon",
+      spaceId: "createos",
+      userId: "createos",
+      signal,
+    };
+    try {
+      await this.client.request("DELETE", `/v1/sandboxes/${encodeURIComponent(id)}`, context);
+    } catch (error) {
+      if (!isSandboxNotFoundError(error)) throw error;
+    }
   }
 
   /**
@@ -1441,14 +735,12 @@ raise SystemExit(1)
   private async ensureRunning(id: string, context: AdapterContext): Promise<void> {
     let current = await this.waitUntilSettled(id, context);
     if (current.status === "paused" || current.status === "error") {
-      await this.postJson(
-        `/v1/sandboxes/${encodeURIComponent(id)}/resume`,
-        undefined,
-        context,
-      ).catch((error: unknown) => {
-        // Another caller resumed it first.
-        if (!(error instanceof CreateOSHttpError && error.status === 409)) throw error;
-      });
+      await this.client
+        .postJson(`/v1/sandboxes/${encodeURIComponent(id)}/resume`, undefined, context)
+        .catch((error: unknown) => {
+          // Another caller resumed it first.
+          if (!(error instanceof CreateOSHttpError && error.status === 409)) throw error;
+        });
       current = await this.waitUntilSettled(id, context);
       if (current.status === "error") {
         await this.abandonSandbox(id);
@@ -1467,65 +759,13 @@ raise SystemExit(1)
     context: AdapterContext,
   ): Promise<CreateOSView | undefined> {
     try {
-      return await this.getSandbox(id, context);
+      return await this.client.getSandbox(id, context);
     } catch (error) {
       if (error instanceof CreateOSHttpError && isTransientCreateOSHttpStatus(error.status)) {
         return undefined;
       }
       throw error;
     }
-  }
-
-  private getJson<T>(path: string, context: AdapterContext): Promise<T> {
-    return this.requestJson<T>("GET", path, undefined, context);
-  }
-
-  private postJson<T>(
-    path: string,
-    body: unknown,
-    context: AdapterContext,
-    timeoutMs?: number,
-  ): Promise<T> {
-    return this.requestJson<T>("POST", path, body, context, timeoutMs);
-  }
-
-  private putJson<T>(path: string, body: unknown, context: AdapterContext): Promise<T> {
-    return this.requestJson<T>("PUT", path, body, context);
-  }
-
-  private async requestJson<T>(
-    method: string,
-    path: string,
-    body: unknown,
-    context: AdapterContext,
-    timeoutMs?: number,
-  ): Promise<T> {
-    const response = await this.request(
-      method,
-      path,
-      context,
-      body === undefined
-        ? { timeoutMs }
-        : { body: JSON.stringify(body), contentType: "application/json", timeoutMs },
-    );
-    const payload = await readCreateOSJson<{ status?: string; data?: T; message?: string }>(
-      response,
-      context.signal,
-    );
-    if (payload.status === "success") {
-      if (payload.data === undefined) throw new Error("CreateOS response did not include data");
-      return payload.data as T;
-    }
-    if (payload.status && payload.status !== "success") {
-      throw new Error(
-        payload.message ||
-          (typeof payload.data === "string"
-            ? payload.data
-            : "CreateOS response was not successful"),
-      );
-    }
-    if (payload.data !== undefined) return payload.data as T;
-    throw new Error(payload.message || "CreateOS response was not successful");
   }
 
   private async getBytes(
@@ -1536,7 +776,7 @@ raise SystemExit(1)
   ): Promise<Uint8Array> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        const response = await this.request("GET", path, context, { accept });
+        const response = await this.client.request("GET", path, context, { accept });
         return await readCreateOSBody(response, maxBytes, context.signal);
       } catch (error) {
         if (
@@ -1552,90 +792,17 @@ raise SystemExit(1)
     throw new Error("CreateOS byte request failed");
   }
 
-  /**
-   * CreateOS answers 404 both for a sandbox that no longer exists and for one that is
-   * paused or still starting. On a 404 inside a sandbox, look the sandbox up: resume it and
-   * retry once, or report it gone only when that lookup also 404s.
-   */
-  private async request(
-    method: string,
-    path: string,
+  private async executeChecked(
+    computer: ComputerRef,
+    argv: string[],
     context: AdapterContext,
-    init: CreateOSRequestInit = {},
-  ): Promise<Response> {
-    try {
-      return await this.send(method, path, context, init);
-    } catch (error) {
-      const sandbox = isMissingCreateOSResource(error) ? CREATEOS_SANDBOX_PATH.exec(path) : null;
-      if (!sandbox) throw error;
-      const id = decodeURIComponent(sandbox[1] ?? "");
-      const resource = sandbox[2] ?? "";
-      if (!resource || resource === "/pause" || resource === "/resume") {
-        throw createosSandboxGone(id, "not found", error);
-      }
-      await this.ensureRunning(id, context);
-      try {
-        return await this.send(method, path, context, init);
-      } catch (retryError) {
-        if (!isMissingCreateOSResource(retryError)) throw retryError;
-        // The sandbox runs, so this is not sandbox loss. Keep CreateOS's "sandbox not found
-        // or not running" wording out of the message, where shared gone checks would match it.
-        throw new CreateOSHttpError(404, `${resource} is missing`, retryError.code, retryError);
-      }
-    }
-  }
-
-  private async send(
-    method: string,
-    path: string,
-    context: AdapterContext,
-    { body, contentType, timeoutMs = 30_000, accept }: CreateOSRequestInit,
-  ): Promise<Response> {
-    const url = new URL(path, `${this.baseUrl}/`);
-    const headers = new Headers({
-      "X-Api-Key": this.options.apiKey,
-      ...(accept ? { Accept: accept } : {}),
-      ...(contentType ? { "Content-Type": contentType } : {}),
-    });
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const signal = AbortSignal.any([context.signal, timeout]);
-    const response = await this.fetchImpl(url, { method, headers, body, signal });
-    if (!response.ok) {
-      const failure = parseCreateOSFailure(await readCreateOSErrorBody(response, signal));
-      throw new CreateOSHttpError(
-        response.status,
-        failure.detail || response.statusText,
-        failure.code,
-      );
-    }
-    return response;
-  }
-}
-
-interface CreateOSRequestInit {
-  body?: BodyInit;
-  contentType?: string;
-  timeoutMs?: number;
-  accept?: string;
-}
-
-/** A non-2xx control-plane response. `code` is the stable `data.code` of a JSend fail. */
-export class CreateOSHttpError extends Error {
-  override readonly name = "CreateOSHttpError";
-
-  constructor(
-    readonly status: number,
-    detail: string,
-    readonly code?: string,
-    cause?: unknown,
+    timeoutMs = boundedSandboxCommandTimeoutMs(undefined),
   ) {
-    super(`CreateOS request failed (${status})${detail ? `: ${detail}` : ""}`, { cause });
+    const result = await this.client.runCommand(computer, { argv }, context, timeoutMs);
+    if ((result.result?.exit_code ?? 1) !== 0) {
+      throw new Error(result.result?.stderr || result.result?.error || "CreateOS command failed");
+    }
   }
-}
-
-/** Named so the shared isSandboxGoneError lets the lifecycle replace the sandbox. */
-function createosSandboxGone(id: string, reason: string, cause?: unknown): Error {
-  return sandboxNotFoundError(`CreateOS sandbox ${id} is gone (${reason})`, { cause });
 }
 
 /**
@@ -1650,129 +817,13 @@ function createosAutoPauseSeconds(): number | undefined {
   return seconds <= MAX_CREATEOS_AUTO_PAUSE_SECONDS ? seconds : undefined;
 }
 
-/**
- * CreateOS fails with a JSend envelope: `{"status":"fail","data":{...}}` for client errors,
- * where `data.code` is stable, and `{"status":"error","message":...}` for server faults.
- */
-function parseCreateOSFailure(text: string): { detail: string; code?: string } {
-  let envelope: unknown;
-  try {
-    envelope = JSON.parse(text);
-  } catch {
-    return { detail: text.trim() };
-  }
-  const { status, data, message } = (envelope ?? {}) as {
-    status?: unknown;
-    data?: unknown;
-    message?: unknown;
-  };
-  if (status === "error") return { detail: typeof message === "string" ? message : "" };
-  if (status !== "fail") return { detail: "" };
-  if (typeof data === "string") return { detail: data };
-  if (!data || typeof data !== "object") return { detail: "" };
-  const code = (data as { code?: unknown }).code;
-  return {
-    detail: Object.entries(data)
-      .map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`)
-      .join(", "),
-    ...(typeof code === "string" && code ? { code } : {}),
-  };
-}
-
-function assertSecureCreateOSBaseUrl(baseUrl: string): void {
-  const { protocol, hostname } = new URL(baseUrl);
-  if (protocol === "https:") return;
-  if (protocol === "http:" && LOOPBACK_HOSTS.has(hostname)) return;
-  throw new Error("CreateOS base URL must use https unless it points at loopback");
-}
-
-async function readCreateOSJson<T>(response: Response, signal: AbortSignal): Promise<T> {
-  const bytes = await readCreateOSBody(response, MAX_CREATEOS_SUCCESS_RESPONSE_BYTES, signal);
-  return JSON.parse(new TextDecoder().decode(bytes)) as T;
-}
-
-function readCreateOSBody(
-  response: Response,
-  maxBytes: number,
-  signal: AbortSignal,
-): Promise<Uint8Array> {
-  return readResponseWithin(response, {
-    maxBytes,
-    tooLargeMessage: `CreateOS response exceeds ${maxBytes} bytes`,
-    signal: deadlineSignal(CREATEOS_SUCCESS_RESPONSE_TIMEOUT_MS, signal),
-  });
-}
-
-async function readCreateOSErrorBody(response: Response, signal: AbortSignal): Promise<string> {
-  const text = await readErrorTextWithin(response, {
-    maxBytes: MAX_CREATEOS_ERROR_RESPONSE_BYTES,
-    timeoutMs: CREATEOS_ERROR_RESPONSE_TIMEOUT_MS,
-    signal,
-  });
-  return text.slice(0, MAX_ERROR_BODY_CHARS);
-}
-
-/** Once request() has ruled out a stopped sandbox, a 404 means a screen or file inside it is missing. */
-function isMissingCreateOSResource(error: unknown): error is CreateOSHttpError {
-  return error instanceof CreateOSHttpError && error.status === 404;
-}
-
-function ignoreMissingCreateOSResource(error: unknown): void {
-  if (!isMissingCreateOSResource(error) && !isSandboxNotFoundError(error)) throw error;
-}
-
 function isTimeoutAbort(error: unknown): boolean {
   return error instanceof Error && error.name === "TimeoutError";
-}
-
-function isTransientCreateOSHttpStatus(status: number): boolean {
-  return status === 408 || status === 429 || status === 502 || status === 503 || status === 504;
 }
 
 function shouldSkipCreateOSWorkspaceFile(relative: string, isDirectory = false): boolean {
   if (relative === ".rakazo" || relative.startsWith(".rakazo/")) return true;
   return shouldSkipPortableWorkspaceFile(relative, isDirectory);
-}
-
-export function isAllowedCreateOSScreenUrl(resolved: URL, baseUrl: string): boolean {
-  let base: URL;
-  try {
-    base = new URL(baseUrl);
-  } catch {
-    return false;
-  }
-  if (resolved.username || resolved.password) return false;
-  if (resolved.protocol !== "https:" && resolved.protocol !== "http:") return false;
-  if (
-    resolved.protocol === "http:" &&
-    (!LOOPBACK_HOSTS.has(resolved.hostname) || !LOOPBACK_HOSTS.has(base.hostname))
-  ) {
-    return false;
-  }
-  if (!isAllowedCreateOSScreenHost(resolved.hostname, base.hostname)) return false;
-  if (LOOPBACK_HOSTS.has(resolved.hostname)) return true;
-  if (resolved.protocol !== "https:") return false;
-  if (resolved.port === "" || resolved.port === "443") return true;
-  return resolved.hostname === base.hostname && resolved.port === base.port;
-}
-
-function isAllowedCreateOSScreenHost(hostname: string, baseHost: string): boolean {
-  const host = hostname.toLowerCase();
-  const base = baseHost.toLowerCase();
-  if (host === base || host.endsWith(`.${base}`)) return true;
-  if (base === "api.sb.createos.sh" || base.endsWith(`.${CREATEOS_INGRESS_ZONE}`)) {
-    return host === CREATEOS_INGRESS_ZONE || host.endsWith(`.${CREATEOS_INGRESS_ZONE}`);
-  }
-  return false;
-}
-
-function emptyScreenSession(): ScreenSession {
-  return { url: null, mimeType: "text/html", close: async () => undefined };
-}
-
-function liveScreenId(value: string | undefined): string | undefined {
-  if (!value || value.startsWith(CREATEOS_DRAINING_SCREEN)) return undefined;
-  return value;
 }
 
 function isBrowserApplication(application: string): boolean {
@@ -1783,4 +834,8 @@ function isBrowserApplication(application: string): boolean {
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+function isTransientCreateOSHttpStatus(status: number): boolean {
+  return status === 408 || status === 429 || status === 502 || status === 503 || status === 504;
 }

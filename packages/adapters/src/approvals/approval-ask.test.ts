@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { composioOutgoingDraft } from "../providers/integration/composio/composio-batch.js";
 import {
   approvalActionName,
   approvalDetailLength,
@@ -156,6 +157,90 @@ describe("buildApprovalAskBlock", () => {
         options,
       ),
     ).not.toHaveProperty("outgoingDraft");
+  });
+
+  it("previews array-recipient Gmail MCP replies and falls back on hidden fields", () => {
+    const outgoingDraft = {
+      kind: "email" as const,
+      source: "Gmail",
+      keys: { to: "to", subject: "subject", body: "body" },
+      defaults: { cc: [] as const, bcc: [] as const, attachments: [] as const },
+      preservedKeys: ["replyThreadId", "includeSignature"],
+    };
+    const options = { outgoingDraft, allowOutgoingDraft: true };
+    expect(
+      buildApprovalAskBlock(
+        "effect",
+        "mcp__gmail__send_message",
+        {
+          to: ["sam@example.test"],
+          subject: "Re: Intro",
+          body: "Book here",
+          cc: [],
+          bcc: [],
+          attachments: [],
+          replyThreadId: "thread-42",
+          includeSignature: true,
+        },
+        [],
+        options,
+      ),
+    ).toMatchObject({
+      outgoingDraft: {
+        source: "Gmail",
+        keys: { to: "to", subject: "subject", body: "body" },
+        values: {
+          kind: "email",
+          to: "sam@example.test",
+          subject: "Re: Intro",
+          body: "Book here",
+        },
+      },
+    });
+    // Omitted subject, multiple recipients, non-empty cc, draftId, or htmlBody stay on the full card.
+    for (const extra of [
+      { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },
+      { to: ["a@example.test", "b@example.test"], subject: "Hi", body: "Hello" },
+      { to: ["a@example.test"], cc: ["b@example.test"], subject: "Hi", body: "Hello" },
+      { to: ["a@example.test"], subject: "Hi", body: "Hello", draftId: "draft-1" },
+      { to: ["a@example.test"], subject: "Hi", body: "Hello", htmlBody: "<p>Hi</p>" },
+    ]) {
+      expect(
+        buildApprovalAskBlock("effect", "mcp__gmail__send_message", extra, [], options),
+      ).not.toHaveProperty("outgoingDraft");
+    }
+  });
+
+  it("drafts a public post or reply with no recipient and keeps other post options on the full card", () => {
+    const options = {
+      outgoingDraft: composioOutgoingDraft("TWITTER_CREATION_OF_A_POST"),
+      allowOutgoingDraft: true,
+    };
+    const post = (args: Record<string, unknown>) =>
+      buildApprovalAskBlock("effect", "TWITTER_CREATION_OF_A_POST", args, [], options);
+    expect(post({ text: "Launch day" })).toMatchObject({
+      outgoingDraft: { keys: { body: "text" }, values: { kind: "post", body: "Launch day" } },
+      actions: [
+        { id: "allow", label: "Post" },
+        { id: "deny", label: "Discard" },
+      ],
+    });
+    expect(post({ text: "Launch day" })).not.toHaveProperty("outgoingDraft.keys.replyTo");
+    expect(post({ text: "Launch day" })).not.toHaveProperty("outgoingDraft.replyLink");
+    expect(post({ text: "Thanks", reply_in_reply_to_tweet_id: "190" })).toMatchObject({
+      outgoingDraft: {
+        values: { kind: "post", replyTo: "190", body: "Thanks" },
+        replyLink: "https://x.com/i/web/status/190",
+      },
+    });
+    expect(post({ text: "Thanks", reply_in_reply_to_tweet_id: "1?x=/../" })).toHaveProperty(
+      "outgoingDraft.replyLink",
+      "https://x.com/i/web/status/1%3Fx%3D%2F..%2F",
+    );
+    expect(post({ text: "Look", quote_tweet_id: "190" })).not.toHaveProperty("outgoingDraft");
+    expect(post({ text: "Look", reply_in_reply_to_tweet_id: null })).not.toHaveProperty(
+      "outgoingDraft",
+    );
   });
 
   it("offers no Always allow on an approval that asks every time", () => {
@@ -552,6 +637,7 @@ describe("approval card arguments", () => {
     ["web_fetch", "Web fetch"],
     ["createIssue", "Create issue"],
     ["mcp__tasklog__add_task", "Tasklog add task"],
+    ["installed__srv_fastmail__read_email", "Read email"],
   ])("reads the tool name %s as words", (name, words) => {
     expect(readableToolName(name)).toBe(words);
   });
@@ -685,11 +771,24 @@ describe("approval card arguments", () => {
       body: "{}",
     });
     expect(detail.split("\n")).toEqual([
-      "URL: https://api.example.test/v1/items",
-      "Method: POST",
+      "POST https://api.example.test/v1/items",
       'Headers: {"x-account":"other-account"}',
       "Body: {}",
     ]);
+  });
+
+  it("formats web_fetch with a plain site title and bare URL detail", () => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "web_fetch",
+      { url: "https://github.com/pingdotgg/t3code" },
+      [],
+    );
+    expect(block).toMatchObject({
+      text: "Fetch github.com?",
+      detail: "https://github.com/pingdotgg/t3code",
+      site: "github.com",
+    });
   });
 
   it("redacts a secret in a tool name or argument key before rewording it", () => {

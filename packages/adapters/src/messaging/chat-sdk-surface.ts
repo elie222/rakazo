@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { createMemoryState } from "@chat-adapter/state-memory";
 import type {
   AdapterContext,
@@ -115,6 +116,13 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
     idempotencyKey: string,
   ) => Promise<{ id: string; transport?: string }>;
   /**
+   * Posts a thread reply that also shows in the parent channel, for platforms with
+   * `broadcastReply`. `threadId` is the adapter's own.
+   */
+  postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
+  /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
+  getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
+  /**
    * Send-time eligibility check for a direct recipient (re-run on retries, e.g. market or pilot
    * allowlist checks). Returning false permanently suppresses the send.
    */
@@ -142,6 +150,11 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    */
   departures?: (raw: unknown) => { addresses: string[]; botLeft: boolean } | undefined;
   channelName?: (raw: unknown) => string | null;
+  /**
+   * Looks up a group conversation's name when its raw payload carries none (Slack events name
+   * only the channel id). `threadId` is the adapter's own.
+   */
+  fetchChannelName?: (threadId: string) => Promise<string | null>;
   /**
    * Group-shaped raw payloads this platform still refuses (Telegram broadcast
    * channel posts, which are not group conversations). Omitted by platforms
@@ -214,13 +227,13 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       });
       const mounted: MountedPlatform = { platform, adapterName, chat };
       this.byProvider.set(platform.provider, mounted);
-      const deliver = async (thread: Thread, message: Message) => {
+      const send = async (thread: Thread, message: Message, edited: boolean) => {
         if (
           platform.provider === "slack" &&
           message.isMention &&
           message.attachments.length > 0 &&
           inboundAttachments(message).length === 0 &&
-          (message.raw as { type?: unknown }).type === "app_mention"
+          (edited || (message.raw as { type?: unknown }).type === "app_mention")
         ) {
           try {
             const fetchMessage = platform.adapter.fetchMessage;
@@ -229,7 +242,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
             if (!fetched || inboundAttachments(fetched).length === 0) {
               throw new Error("Slack mention attachments are not available from message history");
             }
-            // Preserve app_mention-only routing metadata while replacing the
+            // Preserve the mention’s routing metadata while replacing the
             // incomplete file stubs with Slack's authenticated history objects.
             message.attachments = fetched.attachments;
           } catch {
@@ -241,8 +254,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
           }
         }
         await fillAttachmentSizes(platform, message);
-        const event = this.toInbound(mounted, thread.id, thread.isDM, message);
-        if (!event) return;
+        const inbound = this.toInbound(mounted, thread.id, thread.isDM, message, edited);
+        if (!inbound) return;
+        const event =
+          inbound.isDirect || inbound.channelName
+            ? inbound
+            : { ...inbound, channelName: await lookUpChannelName(platform, thread.id) };
         try {
           await this.sink?.(event);
         } catch (error) {
@@ -253,6 +270,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
           throw error;
         }
       };
+      const deliver = (thread: Thread, message: Message) => send(thread, message, false);
       // Priority routing makes these disjoint: DMs, then @-mentions in
       // unsubscribed threads, then the catch-all pattern for everything else.
       // Subscribed threads skip the catch-all and only fire onSubscribedMessage
@@ -261,6 +279,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       chat.onNewMention(deliver);
       chat.onSubscribedMessage(deliver);
       chat.onNewMessage(/(?:)/, deliver);
+      // Slack sends no app_mention for an edit, so an edit that adds the bot's mention arrives
+      // only here. It goes on as that message's mention, under the message's own id.
+      chat.onMessageUpdated(async (thread, message, previous) => {
+        if (thread.isDM || message.isMention !== true || previous?.isMention !== false) return;
+        await send(thread, message, true);
+      });
     }
   }
 
@@ -347,12 +371,19 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         retryAfterMs: null,
       });
     }
+    const { postBroadcast } = mounted.platform;
+    if (request.broadcastToChannel) {
+      if (attachment) throw permanentSendError("Broadcast replies do not support file attachments");
+      if (!mounted.platform.capabilities.broadcastReply || !postBroadcast)
+        throw permanentSendError("Platform does not support broadcasting thread replies");
+    }
     const text = outbound?.markdown ? { markdown: request.body } : request.body;
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
       const postOnce = mounted.platform.postOnce;
-      const sent =
-        postOnce && request.idempotencyKey && !attachment
+      const sent = request.broadcastToChannel
+        ? await postBroadcast!(threadId, text)
+        : postOnce && request.idempotencyKey && !attachment
           ? await postOnce(threadId, text, request.idempotencyKey)
           : await mounted.chat
               .thread(threadId)
@@ -402,6 +433,43 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     // The Chat SDK adapter API takes no abort signal, so the underlying
     // request cannot be cancelled — but the caller's wait is still bounded.
     await raceWithSignal(sends[receipt](), context.signal);
+  }
+
+  async getMessageLink(
+    threadId: string,
+    handle: string,
+    context: AdapterContext,
+  ): Promise<string | null> {
+    const mounted = this.byProvider.get(providerOfThreadId(threadId));
+    const getMessageLink = mounted?.platform.getMessageLink;
+    if (!mounted?.platform.capabilities.messageLinks || !getMessageLink) return null;
+    await this.ensureInitialized();
+    context.signal.throwIfAborted();
+    try {
+      return await raceWithSignal(
+        getMessageLink(toAdapterThreadId(mounted, threadId), handle),
+        context.signal,
+      );
+    } catch (error) {
+      throw sendError(mounted.platform, error);
+    }
+  }
+
+  async deleteMessage(threadId: string, handle: string, context: AdapterContext): Promise<boolean> {
+    const mounted = this.byProvider.get(providerOfThreadId(threadId));
+    if (!mounted?.platform.capabilities.deleteOwnMessage) return false;
+    const { adapter } = mounted.platform;
+    await this.ensureInitialized();
+    context.signal.throwIfAborted();
+    try {
+      await raceWithSignal(
+        adapter.deleteMessage(toAdapterThreadId(mounted, threadId), handle),
+        context.signal,
+      );
+    } catch (error) {
+      throw sendError(mounted.platform, error);
+    }
+    return true;
   }
 
   async fetchThreadHistory(
@@ -563,6 +631,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     threadId: string,
     isDirect: boolean,
     message: Message,
+    edited = false,
   ): MessagingInboundMessage | null {
     if (message.author.isMe || message.author.isSystem) return null;
     const { platform } = mounted;
@@ -579,6 +648,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       provider: platform.provider,
       ...(transport ? { transport } : {}),
       handle: message.id,
+      ...(edited ? { editId: message.metadata.editedAt?.toISOString() ?? randomUUID() } : {}),
       ...(sentAt && !Number.isNaN(sentAt.getTime()) ? { sentAt } : {}),
       threadId: toProviderThreadId(
         mounted,
@@ -627,6 +697,25 @@ function attachmentMessage(
     };
   }
   return { markdown: body, files: [{ data, filename: file.name, mimeType: file.mimeType }] };
+}
+
+/** Time the platform has to name a group conversation, within its webhook. */
+const CHANNEL_NAME_LOOKUP_MS = 1_000;
+
+/** A group conversation's name from the platform, or null when it is slow, fails or has none. */
+async function lookUpChannelName(
+  platform: MessagingPlatform,
+  threadId: string,
+): Promise<string | null> {
+  const lookup = platform.fetchChannelName;
+  if (!lookup) return null;
+  const signal = deadlineSignal(CHANNEL_NAME_LOOKUP_MS);
+  // Async so a lookup that throws before returning still only leaves the name empty.
+  const name = await bestEffort(
+    "look up a group conversation's name",
+    withAbort((async () => lookup(threadId))(), signal),
+  );
+  return name ?? null;
 }
 
 /** Time the platform has to tell a message's file sizes, within its webhook. */
@@ -837,6 +926,10 @@ export class MessagingSendError extends Error {
     this.retryAfterMs = options.retryAfterMs;
     this.paused = options.paused ?? false;
   }
+}
+
+function permanentSendError(message: string): MessagingSendError {
+  return new MessagingSendError(new Error(message), { permanent: true, retryAfterMs: null });
 }
 
 function sendError(platform: MessagingPlatform, error: unknown): MessagingSendError {

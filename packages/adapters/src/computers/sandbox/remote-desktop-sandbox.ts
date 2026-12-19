@@ -16,7 +16,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { deadlineSignal, retry, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { installPageBrowserCommand, privatePageInput } from "../../browser/page-browser-install.js";
@@ -36,6 +36,7 @@ import {
   workspaceRelativePath,
 } from "../screens/computer-support.js";
 import {
+  INSTALL_LINUX_BROWSER,
   LinuxDesktop,
   LinuxDesktopSandbox,
   onBotScreen,
@@ -165,6 +166,7 @@ export interface RemoteDesktopSdk {
   ): Promise<RemoteDesktop>;
   keepAlive?(id: string, options: { apiKey: string; timeoutMs: number }): Promise<void>;
   /** Reads the sandbox's status without resuming it. */
+  isStopped?(id: string, options: { apiKey: string; signal: AbortSignal }): Promise<boolean>;
   isRunning?(id: string, options: { apiKey: string; signal: AbortSignal }): Promise<boolean>;
   pause(id: string, options: { apiKey: string }): Promise<unknown>;
   kill(id: string, options: { apiKey: string }): Promise<boolean>;
@@ -254,6 +256,8 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
       template: string;
       fallbackTemplate?: string;
       isTimeoutError: (error: unknown) => boolean;
+      /** The provider's stock image has no browser, so setup installs one. */
+      installsBrowser?: boolean;
       /** Installs and serves the page tools; set only where they were verified on its computers. */
       pageBrowser?: boolean;
     },
@@ -421,14 +425,32 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
-    if (computer.kind !== this.config.id || !this.config.sdk.isRunning) return false;
+    return this.checkState(computer, context, "isRunning");
+  }
+
+  async isStopped(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
+    return this.checkState(computer, context, "isStopped");
+  }
+
+  private async checkState(
+    computer: ComputerRef,
+    context: AdapterContext,
+    check: "isRunning" | "isStopped",
+  ) {
+    const sdk = this.config.sdk;
+    if (computer.kind !== this.config.id || !sdk[check]) return false;
     try {
-      return await this.config.sdk.isRunning(sandboxId(computer), {
-        apiKey: this.config.apiKey,
-        signal: context.signal,
-      });
+      const signal =
+        check === "isStopped" ? deadlineSignal(15_000, context.signal) : context.signal;
+      return await withAbort(
+        sdk[check](sandboxId(computer), {
+          apiKey: this.config.apiKey,
+          signal,
+        }),
+        signal,
+      );
     } catch (error) {
-      if (isSandboxGoneError(error)) return false;
+      if (check === "isRunning" && isSandboxGoneError(error)) return false;
       throw error;
     }
   }
@@ -436,7 +458,10 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
     if (computer.fresh)
       await this.use(computer, (desktop) => desktop.files.makeDir(REMOTE_WORKSPACE));
-    const result = await this.runSetupCommand(computer, PREPARE_LINUX_DESKTOP, context.signal);
+    const setup = this.config.installsBrowser
+      ? [PREPARE_LINUX_DESKTOP, INSTALL_LINUX_BROWSER].join("\n")
+      : PREPARE_LINUX_DESKTOP;
+    const result = await this.runSetupCommand(computer, setup, context.signal);
     if (result.exitCode !== 0)
       throw new Error(result.stderr || "could not prepare computer desktop tools");
     if (this.config.pageBrowser) await this.installPageBrowser(computer, context);

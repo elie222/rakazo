@@ -1,10 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ThreadMessage, ToolQuestionDraft, ToolQuestionField } from "@rakazo/contracts";
 import {
+  toolApprovalChoices,
+  toolApprovalText,
   toolQuestionInitialDraft,
+  toolQuestionReceipt,
   toolQuestionSentValues,
   toolQuestionShownStatus,
 } from "@rakazo/contracts";
+import { toolApprovalLabel, toolApprovalSource } from "@rakazo/i18n/approval-action";
 import {
   Button,
   Checkbox,
@@ -14,12 +18,13 @@ import {
   Input,
   OptionSelect,
 } from "@rakazo/ui-web";
-import { Check } from "lucide-react";
 import { useId, useState } from "react";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
-import { BuiCard } from "../ai/primitives";
+import { Notice } from "../Notice";
+import { ChatCard, ChatCardActions, ChatCardHeader } from "./ChatCard";
+import { ChatCardStatus } from "./ChatCardStatus";
 
 type ToolQuestionBlock = Extract<ThreadMessage["blocks"][number], { kind: "tool_question" }>;
 
@@ -99,7 +104,7 @@ function QuestionField({
 
 /**
  * A question a tool's server asked while its call waits. Every word of it is the server's: it is
- * shown as plain text, never as markdown or links.
+ * shown as inert text, including the emphasized parts of approval prompts.
  */
 export function ToolQuestionCard({
   block,
@@ -128,56 +133,104 @@ export function ToolQuestionCard({
   });
   const sent = answer.input && !answer.pending && !answer.error ? answer.input.action : undefined;
   const status = toolQuestionShownStatus(block.status, sent);
+  const approval = toolApprovalChoices(question.fields);
+  const receipt = toolQuestionReceipt(
+    status,
+    approval && sent === "accept" ? answer.input?.values?.approval_choice : undefined,
+  );
   const open = status === "pending" && canAnswer;
   return (
-    <BuiCard data-testid="tool-question-card" className="w-full min-w-0 max-w-xl px-5 py-4">
-      <div className="text-body-sm text-muted-foreground">{question.source}</div>
+    <ChatCard data-testid="tool-question-card">
+      <ChatCardHeader
+        label={
+          approval ? toolApprovalSource(question.source, question.requestedBy) : question.source
+        }
+        className="font-normal"
+      />
       <p className="mt-1 whitespace-pre-wrap break-words text-body-lg leading-[1.5] text-foreground">
-        {question.message}
+        {approval
+          ? toolApprovalText(question.message).map((part, i) =>
+              part.strong ? (
+                <strong className="font-semibold" key={i}>
+                  {part.text}
+                </strong>
+              ) : (
+                part.text
+              ),
+            )
+          : question.message}
       </p>
       {open ? (
-        <form
-          className="mt-3 space-y-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            answer.run({ action: "accept", values });
-          }}
-        >
-          {question.fields.map((field) => (
-            <QuestionField
-              key={field.name}
-              field={field}
-              value={values[field.name]}
-              disabled={answer.pending}
-              onChange={(value) => setValues((now) => ({ ...now, [field.name]: value }))}
-            />
-          ))}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={answer.pending}>
-              <Trans>Accept</Trans>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={answer.pending}
-              onClick={() => answer.run({ action: "decline" })}
+        <>
+          {approval ? (
+            <div className="mt-3 flex flex-col gap-2">
+              {approval.label || approval.description ? (
+                <div className="break-words text-body text-muted-foreground">
+                  {approval.label}
+                  {approval.description ? <p>{approval.description}</p> : null}
+                </div>
+              ) : null}
+              {approval.actions.map((option) => (
+                <Button
+                  key={option.value}
+                  type="button"
+                  className="h-auto min-h-9 whitespace-normal break-words py-2"
+                  variant={option.primary ? "default" : "secondary"}
+                  disabled={answer.pending}
+                  onClick={() => answer.run({ action: "accept", values: option.values })}
+                >
+                  {toolApprovalLabel(option.value)}
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <form
+              className="mt-3 space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                answer.run({ action: "accept", values });
+              }}
             >
-              <Trans>Decline</Trans>
-            </Button>
-          </div>
+              {question.fields.map((field) => (
+                <QuestionField
+                  key={field.name}
+                  field={field}
+                  value={values[field.name]}
+                  disabled={answer.pending}
+                  onChange={(value) => setValues((now) => ({ ...now, [field.name]: value }))}
+                />
+              ))}
+              <ChatCardActions className="mt-0">
+                <Button type="submit" disabled={answer.pending}>
+                  <Trans>Accept</Trans>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={answer.pending}
+                  onClick={() => answer.run({ action: "decline" })}
+                >
+                  <Trans>Decline</Trans>
+                </Button>
+              </ChatCardActions>
+            </form>
+          )}
           {answer.error ? (
-            <p className="text-body-sm text-destructive">
-              {errorText(answer.error, t`Could not submit this answer`)}
-            </p>
+            <Notice tone="error">{errorText(answer.error, t`Could not submit this answer`)}</Notice>
           ) : null}
-        </form>
+        </>
       ) : status === "pending" ? null : (
-        <div className="mt-3.5 flex items-center gap-1.5 text-body font-medium text-muted-foreground">
-          {status === "accepted" ? <Check aria-hidden className="size-4" /> : null}
-          {status === "accepted" ? t`Sent` : status === "declined" ? t`Declined` : t`Expired`}
-        </div>
+        <ChatCardStatus checked={receipt === "approved"}>
+          {receipt === "approved"
+            ? t`Approved`
+            : receipt === "answered"
+              ? t`Answered`
+              : receipt === "declined"
+                ? t`Declined`
+                : t`Expired`}
+        </ChatCardStatus>
       )}
-    </BuiCard>
+    </ChatCard>
   );
 }
 

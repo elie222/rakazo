@@ -1,0 +1,207 @@
+import type {
+  RealtimeVoiceEvent,
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
+} from "@rakazo/adapter-kit";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import { LIVE_VOICE_HANDED_OVER, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.prompt.js";
+
+/** A session that lasted less than this is not renewed, so a failing service ends the call. */
+const MIN_SESSION_MS = 10_000;
+/** The end of the conversation that a renewed session is told. */
+const MAX_SAID_CHARS = 4_000;
+
+export interface OpenedLiveVoice {
+  provider: string;
+  session: RealtimeVoiceSession;
+  maxDurationSeconds?: number;
+  /** The connection and model that pay for the session. */
+  account?: string;
+}
+
+type SessionRequest = Omit<RealtimeVoiceSessionRequest, "apiKey">;
+
+interface LiveVoiceModelHost {
+  request: Omit<SessionRequest, "onEvent">;
+  /** Opens a session; with `account`, only on that connection and model. */
+  open(request: SessionRequest, account?: string): Promise<OpenedLiveVoice>;
+  /** The per-call facts for a session that takes over a conversation. */
+  renewedContext(said: string): string;
+  onEvent(event: RealtimeVoiceEvent): void;
+}
+
+/**
+ * The live model of one call. When its session breaks off and the provider can go on in a new
+ * one, the call gets that, with what was said so far; what it is given meanwhile waits.
+ */
+export class LiveVoiceModel {
+  session: RealtimeVoiceSession | undefined;
+  private account: string | undefined;
+  private openedAt = 0;
+  private closed = false;
+  /** What waits for the next session. */
+  private pending: ((session: RealtimeVoiceSession) => void)[] = [];
+  /** Delegations and tool calls that this session can still be answered in. */
+  private readonly answerable = new Set<string>();
+  private said = "";
+  private lastSpeaker: "agent" | "party" | undefined;
+  /** A renewed session remarks on what it was told, which is not for the caller to hear. */
+  private muted = false;
+  /** What the model was given to say and has not said; `marked` when it marks that line. */
+  private unsaid: { text: string; marked: boolean }[] = [];
+
+  constructor(private readonly host: LiveVoiceModelHost) {}
+
+  get delegates(): boolean {
+    return this.session?.delegates ?? false;
+  }
+
+  /** Whether the model has yet to say something it was given, so this may be it. */
+  get owesWords(): boolean {
+    return this.unsaid.length > 0;
+  }
+
+  async open(): Promise<Pick<OpenedLiveVoice, "provider" | "maxDurationSeconds">> {
+    const { provider, maxDurationSeconds } = await this.openSession(this.host.request);
+    return { provider, maxDurationSeconds };
+  }
+
+  appendAudio(payload: string): void {
+    this.give((session) => session.appendAudio(payload));
+  }
+
+  instruct(text: string): void {
+    this.give((session) => {
+      this.muted = false;
+      this.unsaid.push({ text, marked: false });
+      session.instruct(text);
+    });
+  }
+
+  /** Answers a delegation or tool call; news its session cannot take is said another way. */
+  answer(callId: string, text: string, speak: boolean): void {
+    const news = LIVE_VOICE_TOOL_REPLIES.laterNews(text);
+    if (this.session && this.answerable.has(callId)) {
+      if (speak) this.unsaid.push({ text: news, marked: this.session.delegates ?? false });
+      // A tool call takes one answer, a delegation any number.
+      if (!this.session.delegates) this.answerable.delete(callId);
+      this.session.toolResult(callId, text, speak);
+    } else if (speak) {
+      this.instruct(news);
+    }
+  }
+
+  /** Reports the last unfinished lines before it returns. */
+  close(): Promise<void> | undefined {
+    const closing = this.session?.close();
+    this.closed = true;
+    this.session = undefined;
+    this.pending = [];
+    return closing;
+  }
+
+  private give(words: (session: RealtimeVoiceSession) => void): void {
+    if (this.session) words(this.session);
+    else if (!this.closed) this.pending.push(words);
+  }
+
+  private async openSession(request: LiveVoiceModelHost["request"]): Promise<OpenedLiveVoice> {
+    let current = true;
+    const opened = await this.host.open(
+      {
+        ...request,
+        onCaption: (speaker, text) => {
+          if (current && !this.closed && !(this.muted && speaker === "agent"))
+            request.onCaption?.(speaker, text);
+        },
+        onEvent: (event) => {
+          if (!current) return;
+          if (event.type === "closed") current = false;
+          this.take(event);
+        },
+      },
+      this.account,
+    );
+    if (this.closed) {
+      await bestEffort("live-voice.close-after-abort", opened.session.close());
+      return opened;
+    }
+    this.session = opened.session;
+    this.account = opened.account;
+    this.openedAt = Date.now();
+    for (const words of this.pending.splice(0)) words(opened.session);
+    return opened;
+  }
+
+  private take(event: RealtimeVoiceEvent): void {
+    // A reply can start before the caller's transcript, with no pause after an interruption.
+    if (
+      event.type === "party_speaking" ||
+      event.type === "speech_started" ||
+      (event.type === "transcript" && event.speaker === "party")
+    )
+      this.muted = false;
+    if (
+      this.muted &&
+      (event.type === "audio" || (event.type === "transcript" && event.speaker === "agent"))
+    )
+      return;
+    if (event.type === "transcript") {
+      this.note(`${event.speaker === "party" ? "User" : "You"}: ${event.text}`);
+      this.lastSpeaker = event.speaker;
+      if (event.speaker === "agent") {
+        const spoken = this.unsaid.findIndex(({ marked }) => !marked || event.relayed);
+        if (spoken >= 0) this.unsaid.splice(spoken, 1);
+      }
+    } else if (event.type === "delegation" || event.type === "tool_call") {
+      this.answerable.add(event.callId);
+      // Otherwise a new session takes the request for its own to carry out.
+      this.note(LIVE_VOICE_HANDED_OVER);
+    } else if (
+      event.type === "closed" &&
+      event.renewable &&
+      this.session &&
+      Date.now() - this.openedAt >= MIN_SESSION_MS
+    ) {
+      void this.renew(this.session);
+      return;
+    }
+    this.host.onEvent(event);
+  }
+
+  private note(line: string): void {
+    this.said += `${line}\n`;
+    // Oldest lines first, and whole ones.
+    if (this.said.length > MAX_SAID_CHARS) {
+      this.said = this.said.slice(this.said.indexOf("\n", this.said.length - MAX_SAID_CHARS) + 1);
+    }
+  }
+
+  private async renew(broken: RealtimeVoiceSession): Promise<void> {
+    this.session = undefined;
+    this.answerable.clear();
+    this.muted = this.lastSpeaker === "agent";
+    for (const { text } of this.unsaid.splice(0)) this.instruct(text);
+    getLogger().warn("live voice session broke off; opening another");
+    // It settles what the broken session cost.
+    await bestEffort("live-voice.close-broken-session", broken.close());
+    if (this.closed) return;
+    const { request } = this.host;
+    try {
+      await this.openSession({
+        ...request,
+        ...(request.delegation
+          ? {
+              delegation: {
+                ...request.delegation,
+                context: this.host.renewedContext(this.said.trim()),
+              },
+            }
+          : {}),
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "The voice service ended the call.";
+      if (!this.closed) this.host.onEvent({ type: "closed", error: reason });
+    }
+  }
+}

@@ -7,9 +7,11 @@ import {
   canPinMessage,
   copyableMessageText,
   formatTimeSeparator,
+  replyPageBlocks,
   skippableMessageImages,
 } from "@rakazo/core";
 import { imageSkipActionLabel, imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
+import { replyPageDescription } from "@rakazo/i18n/page-review";
 import {
   CopyTextFallback,
   DropdownMenu,
@@ -24,6 +26,7 @@ import {
 import {
   Check,
   Copy,
+  FilePlus2,
   Hash,
   ImageOff,
   MessageSquareDot,
@@ -36,11 +39,12 @@ import {
   Volume2,
 } from "lucide-react";
 import { useState } from "react";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
 import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { useOpenPage } from "../../../lib/pages/pages";
 import { useSave } from "../../../lib/query/query";
-
 import { useMessagePins } from "./message-pins";
 
 type MessageHoverActionsProps = {
@@ -51,6 +55,7 @@ type MessageHoverActionsProps = {
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
+  pageTarget?: ArtifactTarget;
   skipImageTarget?: ArtifactTarget;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
   speech?: { speaking: boolean; disabled: boolean; onSpeak: () => void };
@@ -82,7 +87,54 @@ function MessageHoverActionsWithSkip({
   return <MessageActions {...props} skipImage={{ ...save, images }} />;
 }
 
+function PinMessageMenuItem({ message }: { message: ThreadMessage }) {
+  const messagePins = useMessagePins();
+  const pinned = messagePins?.ids.has(message.id) ?? false;
+  if (!messagePins?.setPin || (!pinned && !canPinMessage(message))) return null;
+  return (
+    <DropdownMenuItem
+      onClick={() => messagePins.setPin?.({ messageId: message.id, pinned: !pinned })}
+    >
+      {pinned ? <PinOff size={14} /> : <Pin size={14} />}
+      {pinned ? <Trans>Unpin message</Trans> : <Trans>Pin message</Trans>}
+    </DropdownMenuItem>
+  );
+}
+
+function ReplyPageDialog({
+  message,
+  target,
+  close,
+}: {
+  message: ThreadMessage;
+  target: ArtifactTarget;
+  close: () => void;
+}) {
+  const { t } = useLingui();
+  const openPage = useOpenPage();
+  const save = useSave({
+    save: (_, rpc) => rpc.threads.createReplyPage({ ...target, messageId: message.id }),
+    onSaved: ({ pageId }) => {
+      close();
+      openPage(pageId, { share: true });
+    },
+    failed: t`Could not create page`,
+  });
+  return (
+    <ConfirmDialog
+      title={t`Create a private page?`}
+      description={replyPageDescription(message.blocks.some((block) => block.kind === "chart"))}
+      confirmLabel={t`Create page`}
+      variant="default"
+      busy={save.pending}
+      onCancel={close}
+      onConfirm={() => save.run()}
+    />
+  );
+}
+
 function MessageActions({
+  pageTarget,
   message,
   side,
   speakerName,
@@ -100,12 +152,11 @@ function MessageActions({
   };
 }) {
   const { t } = useLingui();
-  const messagePins = useMessagePins();
-  const pinned = messagePins?.ids.has(message.id) ?? false;
   const [copiedNow, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
   // The text the last successful copy put on the clipboard: a message that changes during the
   // confirmation no longer shows as copied.
   const [copiedText, setCopiedText] = useState("");
+  const [sharing, setSharing] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [reactionsOpen, setReactionsOpen] = useState(false);
 
@@ -208,58 +259,61 @@ function MessageActions({
             )}
           </DropdownMenuTrigger>
           <DropdownMenuContent align={side === "end" ? "start" : "end"} className="w-auto">
-            {canMarkMessageUnread(message) && !markedUnread ? (
-              <DropdownMenuItem
-                onClick={() => {
-                  setMoreOpen(false);
-                  onMarkUnread(message);
-                }}
-              >
-                <MessageSquareDot size={14} strokeWidth={1.7} />
-                <Trans>Mark as unread</Trans>
-              </DropdownMenuItem>
-            ) : null}
-            {messagePins?.setPin && (pinned || canPinMessage(message)) ? (
-              <DropdownMenuItem
-                onClick={() => messagePins.setPin?.({ messageId: message.id, pinned: !pinned })}
-              >
-                {pinned ? <PinOff size={14} /> : <Pin size={14} />}
-                {pinned ? <Trans>Unpin message</Trans> : <Trans>Pin message</Trans>}
-              </DropdownMenuItem>
-            ) : null}
-            {skipImage
-              ? skipImage.images.map((image) => (
+            {moreOpen ? (
+              <>
+                {canMarkMessageUnread(message) && !markedUnread ? (
                   <DropdownMenuItem
-                    key={image.artifactId}
-                    disabled={skipImage.pending}
-                    onClick={() => skipImage.run(image.artifactId)}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onMarkUnread(message);
+                    }}
                   >
-                    <ImageOff size={14} />
-                    {imageSkipActionLabel(image.name)}
+                    <MessageSquareDot size={14} strokeWidth={1.7} />
+                    <Trans>Mark as unread</Trans>
                   </DropdownMenuItem>
-                ))
-              : null}
-            <DropdownMenuItem onClick={copyMessage}>
-              <Copy size={14} strokeWidth={1.7} />
-              <Trans>Copy</Trans>
-            </DropdownMenuItem>
-            {canMarkMessageUnread(message) ? (
-              <DropdownMenuItem onClick={copyMessageId}>
-                <Hash size={14} strokeWidth={1.7} />
-                <Trans>Copy id</Trans>
-              </DropdownMenuItem>
-            ) : null}
-            {speech && !speech.speaking ? (
-              <DropdownMenuItem
-                disabled={speech.disabled}
-                onClick={() => {
-                  setMoreOpen(false);
-                  speech.onSpeak();
-                }}
-              >
-                <Volume2 size={14} strokeWidth={1.7} />
-                <Trans>Read aloud</Trans>
-              </DropdownMenuItem>
+                ) : null}
+                <PinMessageMenuItem message={message} />
+                {skipImage
+                  ? skipImage.images.map((image) => (
+                      <DropdownMenuItem
+                        key={image.artifactId}
+                        disabled={skipImage.pending}
+                        onClick={() => skipImage.run(image.artifactId)}
+                      >
+                        <ImageOff size={14} />
+                        {imageSkipActionLabel(image.name)}
+                      </DropdownMenuItem>
+                    ))
+                  : null}
+                {pageTarget && replyPageBlocks(message).length > 0 ? (
+                  <DropdownMenuItem onClick={() => setSharing(true)}>
+                    <FilePlus2 size={14} strokeWidth={1.7} />
+                    <Trans>Share as page</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem onClick={copyMessage}>
+                  <Copy size={14} strokeWidth={1.7} />
+                  <Trans>Copy</Trans>
+                </DropdownMenuItem>
+                {canMarkMessageUnread(message) ? (
+                  <DropdownMenuItem onClick={copyMessageId}>
+                    <Hash size={14} strokeWidth={1.7} />
+                    <Trans>Copy id</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+                {speech && !speech.speaking ? (
+                  <DropdownMenuItem
+                    disabled={speech.disabled}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      speech.onSpeak();
+                    }}
+                  >
+                    <Volume2 size={14} strokeWidth={1.7} />
+                    <Trans>Read aloud</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+              </>
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -267,6 +321,9 @@ function MessageActions({
           {copied ? t`Copied` : null}
         </span>
       </div>
+      {sharing && pageTarget ? (
+        <ReplyPageDialog message={message} target={pageTarget} close={() => setSharing(false)} />
+      ) : null}
       <CopyTextFallback
         open={copyFailed}
         onOpenChange={resetCopy}

@@ -8,6 +8,7 @@ import {
   eventFiltersFromDraft,
   routineDefaults,
   watchFromDraft,
+  withoutMessageTrigger,
 } from "./routine-draft";
 
 describe("watchFromDraft", () => {
@@ -66,6 +67,33 @@ it("saves an HTTPS watch with its URL and tracked fields", () => {
   expect(
     watchFromDraft({ ...emptyWatchDraft(), kind: "http", url: "http://localhost" }),
   ).toHaveProperty("error");
+});
+
+it("saves a restock watch with its page and its variant when given", () => {
+  const draft = {
+    ...emptyWatchDraft(),
+    kind: "restock" as const,
+    url: " https://shop.example.com/item ",
+    variant: " Blue / M ",
+    track: "id",
+  };
+  const saved = watchFromDraft(draft);
+  expect(saved).toEqual({
+    watch: {
+      kind: "restock",
+      url: "https://shop.example.com/item",
+      variant: "Blue / M",
+      everyMinutes: 15,
+      loud: false,
+    },
+  });
+  expect(watchFromDraft({ ...draft, variant: " " })).toEqual({
+    watch: { kind: "restock", url: "https://shop.example.com/item", everyMinutes: 15, loud: false },
+  });
+  expect(watchFromDraft({ ...draft, url: "http://shop.example.com/item" })).toHaveProperty("error");
+  expect(watchFromDraft({ ...draft, variant: "x".repeat(201) })).toEqual({
+    error: "Variant must be at most 200 characters",
+  });
 });
 
 it("leaves non-URL watch validation to the server, as other watch kinds do", () => {
@@ -137,6 +165,16 @@ it("reads each trigger's words as a comma list, keeping only the triggers it sti
   expect(read(Array.from({ length: 11 }, (_, index) => `word ${index}`).join(","))).toHaveProperty(
     "error",
   );
+});
+
+it("drops the chat condition with its trigger, so another chat app added after starts without it", () => {
+  const draft = {
+    ...emptyRoutineDraftState(),
+    messageProvider: "slack",
+    savedEventFilters: { chat: { contains: ["deploy"], where: { from: ["U123"] } } },
+  };
+  const swapped = { ...withoutMessageTrigger(draft), messageProvider: "teams" };
+  expect(eventFiltersFromDraft(swapped)).toEqual({ filters: {}, edited: true });
 });
 
 it("keeps a trigger's field conditions with its words, and sends the change when one is removed", () => {

@@ -14,6 +14,7 @@ import { OutgoingDraft } from "../integrations/outgoing-draft.js";
 import { ToolQuestionSchema } from "../integrations/tool-question.js";
 import { PhoneCallEndReason, PhoneCallStatus } from "../phone-calls/phone-calls.js";
 import { MAX_CHART_DATA_ROWS } from "./chart-limits.js";
+import { PointSourceBlock } from "./point-sources.js";
 
 export const MessageRole = z.enum(["user", "bot", "system"]);
 export const BotMessageIntent = z.enum(["request", "result", "question", "status", "fyi"]);
@@ -52,12 +53,19 @@ const ChartBlock = z
 export const ProductItemSchema = z.strictObject({
   title: z.string().trim().min(1).max(200),
   href: z.string().max(2_048).optional(),
-  images: z.array(z.string().max(2_048)).min(1).max(5),
+  /** The store's page for the order this item is in, once it is bought. */
+  orderHref: z.string().max(2_048).optional(),
+  images: z.array(z.string().max(2_048)).max(5),
+  isHotel: z.boolean().optional(),
   price: z.string().max(80).optional(),
   badge: z.string().max(80).optional(),
   store: z.string().max(120).optional(),
   rating: z.number().min(0).max(5).optional(),
   reviews: z.number().int().nonnegative().optional(),
+  /** False for a sold-out item, which can offer to watch for its restock. */
+  inStock: z.boolean().optional(),
+  /** The option shown, such as a size or color. */
+  variant: z.string().trim().min(1).max(120).optional(),
 });
 
 const MAX_PRODUCTS = 10;
@@ -119,6 +127,7 @@ export const RoutineApprovalField = z.enum([
   "schedule",
   "timezone",
   "nextRun",
+  "sendToMessagingApp",
   "inChat",
   "prompt",
 ]);
@@ -169,6 +178,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
       .optional(),
     detail: z.string().optional(),
     detailFormat: z.enum(["text", "code"]).optional(),
+    /** Older clients keep showing the text literally. */
+    detailMarkdown: z.literal(true).optional(),
     /** A proposed routine edit. The detail remains readable by clients using the plain card. */
     routineUpdate: RoutineUpdateApproval.optional(),
     /** On a payment card, the order as the page shows it, drawn as a receipt in place of `detail`. */
@@ -190,6 +201,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     sharedBrowser: z.literal(true).optional(),
     /** On a fetch approval, the site an "always" answer allows. */
     site: z.string().optional(),
+    /** On a fetch approval, the card may also be answered to allow every site. */
+    anySite: z.literal(true).optional(),
     status: z.enum(["pending", "answered"]).optional(),
     answer: z.string().optional(),
     /** Composer message that durably records this answer; absent on older or card-only replies. */
@@ -223,6 +236,9 @@ export const MessageBlock = z.discriminatedUnion("kind", [
         description, and an Authorize button that flips to connected. */
     kind: z.literal("app_connect"),
     organizationConnectionId: z.string().optional(),
+    requestedByUserId: z.string().optional(),
+    accountParentId: z.string().optional(),
+    accountServerId: z.string().optional(),
     /** Absent on cards stored before connector ids; the server reads those as its default. */
     connectorId: z.string().optional(),
     provider: z.string(),
@@ -319,9 +335,15 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     text: z.string(),
     /** Provider-generated tool status rather than assistant-authored narration. */
     activity: z.literal(true).optional(),
+    modelRetry: z.literal(true).optional(),
     /** The person sees this text as the reply while it is written, so a call can say it then. */
     shown: z.literal(true).optional(),
     pendingToolNames: z.array(z.string()).optional(),
+  }),
+  z.object({
+    /** Transient live reasoning text shown when tool activity is on; never persisted. */
+    kind: z.literal("thinking"),
+    text: z.string(),
   }),
   z.object({
     kind: z.literal("steps"),
@@ -391,6 +413,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
   }),
   ChartBlock,
   ProductsBlock,
+  PointSourceBlock,
   z.object({
     /** Approval card for an agent-created MCP server. The user completes the
         OAuth popup (or confirms no authorization is needed) in the UI. The
@@ -490,6 +513,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     toBotName: z.string(),
     text: z.string(),
     intent: BotMessageIntent.optional(),
+    /** True when delivery explicitly left the sender's chat unread. */
+    markUnread: z.literal(true).optional(),
   }),
   z.object({
     /** Delivered into the receiving bot's own chat as the prompt that woke it. */
@@ -502,9 +527,24 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     returnToMessageId: Id.optional(),
     /** Links in a bot-started chain; absent when a person started it. */
     hop: z.number().int().nonnegative().optional(),
+    /** The update includes files on a shared computer instead of attachment blocks. */
+    hasSharedFiles: z.literal(true).optional(),
+    /** True when delivery explicitly left the recipient's chat unread. */
+    markUnread: z.literal(true).optional(),
   }),
 ]);
 export type MessageBlock = z.infer<typeof MessageBlock>;
+
+export function peerReceiptMarksUnread(blocks: unknown): boolean {
+  return (
+    Array.isArray(blocks) &&
+    blocks.some(
+      (block) =>
+        (block?.kind === "bot_message_received" || block?.kind === "bot_message_sent") &&
+        block.markUnread === true,
+    )
+  );
+}
 
 /** One call a reply kept for the bot's later turns: what it was sent and what came back. */
 export const ToolStepCallSchema = z.object({

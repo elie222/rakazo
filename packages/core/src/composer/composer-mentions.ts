@@ -25,6 +25,8 @@ export type ComposerMention = {
   /** Connected connection row id when kind is connector + connected. */
   connectionId?: string;
   authStatus?: "connected" | "needs_auth";
+  /** App logo URL for connector mentions when available. */
+  logo?: string | null;
   /** On `everyone`: the words that name it in this group (see everyoneWords). */
   aliases?: readonly string[];
   /** Catalog position before promoting group members for the empty picker. */
@@ -50,41 +52,63 @@ export type MentionPickerConnector = {
   name: string;
   authStatus: "connected" | "needs_auth";
   connectionId?: string;
+  logo?: string | null;
 };
 
+function catalogLogoFor(
+  row: Pick<Connection, "displayName" | "provider"> & { connectorId?: string },
+  catalog: readonly (Pick<ConnectionCatalogItem, "slug" | "name"> & {
+    connectorId?: string;
+    logo?: string | null;
+  })[],
+): string | null | undefined {
+  const provider = row.provider.toLowerCase();
+  const display = row.displayName.toLowerCase();
+  const exact = row.connectorId
+    ? catalog.find(
+        (item) =>
+          item.connectorId === row.connectorId && item.slug.toLowerCase() === provider && item.logo,
+      )
+    : undefined;
+  if (exact?.logo) return exact.logo;
+  const fallback = catalog.find(
+    (item) =>
+      item.logo && (item.slug.toLowerCase() === provider || item.name.toLowerCase() === display),
+  );
+  return fallback?.logo;
+}
+
 /**
- * Connected apps first, then catalog apps the user could still connect. A catalog
- * entry already covered by a connected row (same provider or name) is skipped.
+ * Real user connections only (never unconnected catalog apps), connected first then connections
+ * needing auth. The catalog is used only to attach app logos when available.
  */
 export function mentionConnectorsFrom(
-  connections: readonly Pick<Connection, "id" | "displayName" | "provider" | "status">[],
-  catalog: readonly Pick<
-    ConnectionCatalogItem,
-    "connectorId" | "slug" | "name" | "connected" | "noAuth"
-  >[],
+  connections: readonly (Pick<Connection, "id" | "displayName" | "provider" | "status"> & {
+    connectorId?: string;
+  })[],
+  catalog: readonly (Pick<ConnectionCatalogItem, "slug" | "name"> & {
+    connectorId?: string;
+    logo?: string | null;
+    connected?: boolean;
+    noAuth?: boolean;
+  })[] = [],
 ): MentionPickerConnector[] {
-  const connected = connections.filter((row) => row.status === "connected");
-  const options: MentionPickerConnector[] = connected.map((row) => ({
-    id: row.id,
-    name: row.displayName,
-    authStatus: "connected",
-    connectionId: row.id,
-  }));
-  for (const item of catalog) {
-    if (item.connected || item.noAuth) continue;
-    const covered = connected.some(
-      (row) =>
-        row.provider.toLowerCase() === item.slug.toLowerCase() ||
-        row.displayName.toLowerCase() === item.name.toLowerCase(),
-    );
-    if (covered) continue;
-    options.push({
-      id: `catalog:${item.connectorId}:${item.slug}`,
-      name: item.name,
-      authStatus: "needs_auth",
-    });
+  const connected: MentionPickerConnector[] = [];
+  const needsAuth: MentionPickerConnector[] = [];
+  for (const row of connections) {
+    const logo = catalogLogoFor(row, catalog);
+    const isConnected = row.status === "connected";
+    const entry: MentionPickerConnector = {
+      id: row.id,
+      name: row.displayName,
+      authStatus: isConnected ? "connected" : "needs_auth",
+      ...(isConnected ? { connectionId: row.id } : {}),
+      ...(logo ? { logo } : {}),
+    };
+    if (isConnected) connected.push(entry);
+    else needsAuth.push(entry);
   }
-  return options;
+  return [...connected, ...needsAuth];
 }
 
 export function mentionChipKey(mention: Pick<ComposerMention, "kind" | "id">): string {
@@ -352,8 +376,8 @@ export function toThreadMentionPayload(
       continue;
     }
     if (mention.kind === "connector") {
+      if (mention.authStatus === "needs_auth") continue;
       const connectionId = mention.connectionId ?? mention.id;
-      if (mention.authStatus === "needs_auth" && !mention.connectionId) continue;
       if (!connectionId || connectionId.startsWith("catalog:")) continue;
       payload.push({ kind: "connector", id: connectionId });
     }
@@ -446,6 +470,19 @@ export function buildComposerMentionOptions(input: {
   }
   for (const bot of otherBots) options.push(bot);
 
+  for (const connector of input.connectors) {
+    if (!matches(connector.name)) continue;
+    options.push({
+      kind: "connector",
+      id: connector.id,
+      name: connector.name,
+      connectionId: connector.connectionId,
+      authStatus: connector.authStatus,
+      ...(connector.logo ? { logo: connector.logo } : {}),
+      subtitle: connector.authStatus === "connected" ? "Connected" : "Needs auth",
+    });
+  }
+
   for (const group of input.groups) {
     if (input.currentGroupId && group.id === input.currentGroupId) continue;
     const name = displayName(group.name, "Group");
@@ -477,18 +514,6 @@ export function buildComposerMentionOptions(input: {
         duplicate ? routine.botName : undefined,
         input.cronLabels,
       ),
-    });
-  }
-
-  for (const connector of input.connectors) {
-    if (!matches(connector.name)) continue;
-    options.push({
-      kind: "connector",
-      id: connector.id,
-      name: connector.name,
-      connectionId: connector.connectionId,
-      authStatus: connector.authStatus,
-      subtitle: connector.authStatus === "connected" ? "Connected" : "Needs auth",
     });
   }
 

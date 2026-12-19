@@ -1,4 +1,4 @@
-import type { AgentContextStrategy } from "@rakazo/adapter-kit";
+import type { AgentContextStrategy, ComputerRef } from "@rakazo/adapter-kit";
 import type { RunStatus } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isTerminal } from "@rakazo/core";
 import {
@@ -27,6 +27,7 @@ import {
   renewComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
 import { runComputerTarget } from "../../computers/member-computers.js";
+import { sandboxAllowanceUsedUp } from "../../computers/sandbox/sandbox-allowance.js";
 import { lateRoutineRunDueAt } from "../../routines/routine-lateness.js";
 import type {
   RunComputerUseState,
@@ -43,7 +44,7 @@ import { takeoverContinuePlan } from "../turn/takeover-resume.js";
 import { wakeRun } from "../wakeups/wake-run.js";
 import { claimRun, finishRunAttempt, renewRunLease, requeueComputerRun } from "./run-lifecycle.js";
 
-export const RUN_HEARTBEAT_MS = 60_000;
+const RUN_HEARTBEAT_MS = 60_000;
 
 /** What createRunExecutor builds once; every run it continues shares these. */
 export interface RunExecutorServices extends Omit<RunProviders, "cloudAgent" | "media"> {
@@ -303,6 +304,8 @@ export interface RunHold extends RunClaim {
   settleHelpers: () => Promise<void>;
   heartbeat: ReturnType<typeof setInterval>;
   stopHeartbeatAfterCompletion: () => void;
+  /** Stops renewing the computer's lease and waits out any renewal already started. */
+  pauseComputerLeaseRenewal: () => Promise<void>;
   /** Every value redacted from what the run shows or stores. Grows during setup and the turn. */
   secrets: string[];
   /** Replaced when a takeover is released while the turn is being assembled. */
@@ -338,16 +341,49 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const runningHelpers = new Map<string, RunningHelper>();
   const settleHelpers = () => settleRunningHelpers(deps, run, runningHelpers);
 
+  const renewProvider = async (ref: ComputerRef) => {
+    if (await sandboxAllowanceUsedUp(deps, { ...ref, spaceId: run.spaceId })) return;
+    if (
+      lease.valid &&
+      !lease.completed &&
+      !computerRenewalPaused &&
+      computerUse.screenRelease?.computer === ref
+    )
+      await deps.sandbox.keepAlive?.(ref);
+  };
+  let lastProviderHeartbeat = Date.now();
+  let computerRenewalPaused = false;
+  let computerRenewals = Promise.resolve();
+  const renewComputerLease = () => {
+    if (computerRenewalPaused) return true;
+    const renewal = renewComputerExecutionLease(deps.prisma, hold.computerLease);
+    // Renewals overlap when the database is slow, so wait for the earlier ones too.
+    computerRenewals = Promise.allSettled([computerRenewals, renewal]).then(() => undefined);
+    return renewal;
+  };
+  const pauseComputerLeaseRenewal = () => {
+    computerRenewalPaused = true;
+    return computerRenewals;
+  };
+
   const heartbeat = setInterval(() => {
     if (lease.completed) return;
-    void Promise.all([
-      renewRunLease(deps, runId, workerId, fence),
-      renewComputerExecutionLease(deps.prisma, hold.computerLease),
-    ])
+    void Promise.all([renewRunLease(deps, runId, workerId, fence), renewComputerLease()])
       .then(([runRenewed, computerRenewed]) => {
         if (lease.completed) return;
         if (runRenewed && computerRenewed) {
           lease.renewedAt = Date.now();
+          const ref = computerUse.screenRelease?.computer;
+          // A single command can outlast a provider deadline even with idle sleep disabled.
+          if (
+            ref &&
+            hold.computerLease &&
+            !computerRenewalPaused &&
+            lease.renewedAt - lastProviderHeartbeat >= 10 * 60_000
+          ) {
+            lastProviderHeartbeat = lease.renewedAt;
+            void bestEffort("extend executing computer", renewProvider(ref));
+          }
           return;
         }
         lease.valid = false;
@@ -382,6 +418,7 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
     settleHelpers,
     heartbeat,
     stopHeartbeatAfterCompletion,
+    pauseComputerLeaseRenewal,
     secrets: runSecrets,
     abort,
     detachShutdown: undefined,

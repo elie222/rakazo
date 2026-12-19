@@ -12,7 +12,6 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent, ScrollViewInstance } from "react-native";
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
@@ -25,6 +24,8 @@ import {
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { NativeSegmentedControl } from "../components/native/native-segmented-control";
 import { NativeSymbol } from "../components/native/native-symbol";
+import { EmptyState } from "../components/ui/empty-state";
+import { LoadingIndicator } from "../components/ui/loading-indicator";
 import type { MobileBot } from "../lib/api/mobile-types";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
@@ -383,11 +384,7 @@ export default function ArtifactsScreen() {
         ListEmptyComponent={
           items === null ? (
             <View style={styles.centered}>
-              {loadError ? (
-                <Text style={styles.empty}>{loadError}</Text>
-              ) : (
-                <ActivityIndicator color={native.secondaryLabel} />
-              )}
+              {loadError ? <EmptyState message={loadError} /> : <LoadingIndicator />}
             </View>
           ) : queryActive && filtered?.length === 0 && nextCursor && searchPageFailed ? (
             <Pressable
@@ -406,18 +403,18 @@ export default function ArtifactsScreen() {
             nextCursor &&
             (loadingMore || autoFetchedCursorRef.current !== nextCursor) ? (
             <View style={styles.centered}>
-              <ActivityIndicator color={native.secondaryLabel} />
+              <LoadingIndicator />
             </View>
           ) : (
-            <Text style={styles.empty}>
-              {queryActive || madeByBots ? t`No matching artifacts` : t`No artifacts yet`}
-            </Text>
+            <EmptyState
+              message={queryActive || madeByBots ? t`No matching artifacts` : t`No artifacts yet`}
+            />
           )
         }
         ListFooterComponent={
           loadingMore ? (
             <View style={styles.footer}>
-              <ActivityIndicator color={native.secondaryLabel} />
+              <LoadingIndicator />
             </View>
           ) : undefined
         }

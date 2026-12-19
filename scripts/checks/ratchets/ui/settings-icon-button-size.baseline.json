@@ -1,7 +1,1 @@
-{
-  "apps/web/src/components/settings/ApiKeysSettings.tsx": 1,
-  "apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx": 2,
-  "apps/web/src/pages/settings/OrganizationSettingsPanel.tsx": 1,
-  "apps/web/src/pages/settings/PeerMessagesOverlay.tsx": 1,
-  "apps/web/src/pages/settings/VoiceSettingsOverlay.tsx": 1
-}
+{}

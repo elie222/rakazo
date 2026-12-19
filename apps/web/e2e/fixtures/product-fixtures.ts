@@ -54,6 +54,7 @@ export const productCards: MessageBlock = {
       images: [productPhoto("thermos-1")],
       href: "https://campco.example.test/thermos",
       store: "Camp Co",
+      orderHref: "https://campco.example.test/orders/1042",
     },
     {
       title: "Ceramic lined tumbler 20 oz",
@@ -72,4 +73,64 @@ export const productCards: MessageBlock = {
       store: "Camp Co",
     },
   ],
+};
+
+const restockProductCards: MessageBlock = {
+  kind: "products",
+  items: [
+    {
+      title: "Trail tumbler",
+      price: "$24.00",
+      href: "https://trail.example.test/cup",
+      images: [productPhoto("tumbler-1")],
+      store: "Trail Supply",
+      inStock: false,
+      variant: "Sage / 30 oz",
+    },
+    {
+      title: "Metro travel mug",
+      price: "$30.00",
+      href: "https://metrogoods.example.test/mug",
+      images: [productPhoto("mug-1")],
+      store: "Metro Goods",
+      inStock: true,
+    },
+  ],
+};
+
+// The gallery's restock scenario: a sold-out card with a variant beside an in-stock one.
+export const restockChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
+  user("Can you find me a travel tumbler?"),
+  bot([
+    { kind: "text", text: "The sage tumbler is sold out. This travel mug is available." },
+    restockProductCards,
+  ]),
+];
+
+export const hotelCards: MessageBlock = {
+  kind: "products",
+  items: [
+    {
+      title: "Harbor House",
+      badge: "4-star",
+      rating: 4.3,
+      reviews: 432,
+      price: "$189/night",
+      href: "https://stay.example.test/harbor",
+    },
+    {
+      title: "Bay Lodge",
+      rating: 4.7,
+      reviews: 298,
+      price: "$165/night",
+      href: "https://stay.example.test/bay",
+    },
+    {
+      title: "Old Town Courtyard Hotel and Gardens",
+      rating: 4.5,
+      reviews: 914,
+      price: "$205/night",
+      href: "https://stay.example.test/gardens",
+    },
+  ].map((item) => ({ ...item, isHotel: true, images: [], variant: "May 12–15 · 2 guests" })),
 };

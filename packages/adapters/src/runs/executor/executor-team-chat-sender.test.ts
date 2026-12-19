@@ -250,7 +250,7 @@ async function teamChatRun(input: {
     task: {
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.taskId,
-        prompt: "Use @Private recipe and @Rakazo and @Interrogate",
+        prompt: "Use @Private recipe and @Rakazo and @Grill Me",
       })),
     },
     connection: { findMany: vi.fn(async () => []) },
@@ -287,7 +287,7 @@ async function teamChatRun(input: {
         },
         {
           id: "shadow-1",
-          name: "Interrogate",
+          name: "Grill Me",
           description: "PRIVATE_SKILL_SHADOW",
           content: "PRIVATE_SKILL_OVERRIDE",
           source: "user",
@@ -333,14 +333,17 @@ async function teamChatRun(input: {
           where,
         }: {
           where: {
-            externalConversationId_providerEventId: { providerEventId: string };
+            externalConversationId_providerEventId?: { providerEventId: string };
           };
-        }) =>
-          externalMessages.find(
-            (message) =>
-              message.providerEventId ===
-              where.externalConversationId_providerEventId.providerEventId,
-          ) ?? null,
+        }) => {
+          // These rows link no run, so a lookup by run finds none.
+          const key = where.externalConversationId_providerEventId;
+          if (!key) return null;
+          return (
+            externalMessages.find((message) => message.providerEventId === key.providerEventId) ??
+            null
+          );
+        },
       ),
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
         externalMessages.filter((message) => where.id.in.includes(message.id)),
@@ -517,7 +520,7 @@ describe("private skills in shared-channel prompts", () => {
     expect(result.context).not.toContain("PRIVATE_SKILL");
     expect(result.context).not.toContain("PRIVATE_TAUGHT");
     expect(result.context).toContain("Use skill: Rakazo");
-    expect(result.context).toContain("Use skill: Interrogate");
+    expect(result.context).toContain("Use skill: Grill Me");
   });
 
   it("keeps private skills available to the owner", async () => {

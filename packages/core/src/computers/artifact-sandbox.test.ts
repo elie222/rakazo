@@ -1,3 +1,4 @@
+import { PAGE_LIVE_RESULT_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   chartViewerDocument,
@@ -6,6 +7,8 @@ import {
   pageCopyRequest,
   pageLinkRequest,
   pageReplyText,
+  pageSourceAnswer,
+  pageSourceRequest,
   pageStateRequest,
   pageViewerDocument,
   SANDBOXED_ARTIFACT_CSP,
@@ -135,6 +138,115 @@ describe("pageViewerDocument", () => {
     const injected = pageViewerDocument({ ...base, surface: "red}</style><script>x()</script>" });
     expect(injected).not.toContain("<style>");
     expect(injected).not.toContain("x()");
+  });
+});
+
+describe("pageViewerDocument live sources", () => {
+  const base = { runtime: "", code: "", theme: "dark" as const, errorTitle: "x" };
+
+  it("marks the document live only when the host fetches sources", () => {
+    expect(pageViewerDocument({ ...base, live: true })).toContain("<html data-live>");
+    expect(pageViewerDocument(base)).not.toContain("data-live");
+    expect(pageViewerDocument({ ...base, ask: true, live: true })).toContain(
+      "<html data-ask data-live>",
+    );
+  });
+
+  it("keeps the sandbox policy as it was", () => {
+    expect(SANDBOXED_ARTIFACT_CSP).toBe(
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'",
+    );
+  });
+});
+
+describe("pageSourceRequest", () => {
+  const fetch = { type: "rakazo-page:source-fetch", id: "sales" };
+
+  it("keeps only the source id, whatever else the page puts in the message", () => {
+    expect(pageSourceRequest(fetch)).toEqual({ id: "sales" });
+    const hostile = {
+      ...fetch,
+      tool: "gmail.send",
+      args: { to: "x" },
+      pageId: "other",
+      sourceId: "other",
+      userId: "u2",
+    };
+    expect(pageSourceRequest(hostile)).toEqual({ id: "sales" });
+    expect(Object.keys(pageSourceRequest(hostile) ?? {})).toEqual(["id"]);
+  });
+
+  it("refuses anything that is not a short string id", () => {
+    for (const unusable of [
+      { ...fetch, id: "" },
+      { ...fetch, id: "i".repeat(65) },
+      { ...fetch, id: 7 },
+      { ...fetch, id: { toString: () => "sales" } },
+      { ...fetch, id: ["sales"] },
+      { ...fetch, type: "rakazo-page:source" },
+      { id: "sales" },
+      "rakazo-page:source-fetch",
+      null,
+      undefined,
+    ])
+      expect(pageSourceRequest(unusable)).toBeNull();
+    expect(pageSourceRequest({ ...fetch, id: "i".repeat(64) })).toEqual({ id: "i".repeat(64) });
+  });
+});
+
+describe("pageSourceAnswer", () => {
+  it("answers a reading with its value and time, and nothing else", () => {
+    const read = { value: { rows: [1, 2] }, asOf: "2026-10-31T12:00:00.000Z" };
+    expect(pageSourceAnswer("sales", read)).toEqual({
+      type: "rakazo-page:source",
+      id: "sales",
+      ok: true,
+      value: { rows: [1, 2] },
+      asOf: "2026-10-31T12:00:00.000Z",
+    });
+    const wider = { ...read, userId: "u1", connection: "acct-1", token: "t" };
+    expect(Object.keys(pageSourceAnswer("sales", wider)).sort()).toEqual([
+      "asOf",
+      "id",
+      "ok",
+      "type",
+      "value",
+    ]);
+  });
+
+  it("answers a failure with a known code only, never the failure's own text", () => {
+    expect(pageSourceAnswer("sales", { error: "not_connected" })).toEqual({
+      type: "rakazo-page:source",
+      id: "sales",
+      ok: false,
+      error: "not_connected",
+    });
+    for (const odd of ["connected as bob@example.com", "", undefined, 4, { code: "x" }]) {
+      expect(pageSourceAnswer("sales", { error: odd })).toMatchObject({
+        ok: false,
+        error: "failed",
+      });
+    }
+    expect(pageSourceAnswer("sales", null)).toMatchObject({ ok: false, error: "failed" });
+  });
+
+  it("refuses a value over the cap and one that cannot travel as JSON", () => {
+    const big = { value: "x".repeat(PAGE_LIVE_RESULT_MAX_BYTES), asOf: "2026-10-31T12:00:00.000Z" };
+    expect(pageSourceAnswer("sales", big)).toMatchObject({ ok: false, error: "too_large" });
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    expect(
+      pageSourceAnswer("sales", { value: loop, asOf: "2026-10-31T12:00:00.000Z" }),
+    ).toMatchObject({ ok: false, error: "failed" });
+  });
+
+  it("does not trust an asOf that is not a date", () => {
+    expect(pageSourceAnswer("sales", { value: 1, asOf: "<b>now</b>" })).toEqual({
+      type: "rakazo-page:source",
+      id: "sales",
+      ok: true,
+      value: 1,
+    });
   });
 });
 

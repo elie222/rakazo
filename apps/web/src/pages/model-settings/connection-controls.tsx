@@ -1,8 +1,24 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Button, Disclosure, Input, Label, OptionSelect, Switch } from "@rakazo/ui-web";
-import { useEffect, useState } from "react";
+import { cliSelfHostSetupAdvice } from "@rakazo/i18n/model-provider";
+import {
+  Button,
+  Disclosure,
+  Field,
+  FieldLabel,
+  FormActions,
+  Input,
+  Label,
+  OptionSelect,
+  Spinner,
+  Switch,
+} from "@rakazo/ui-web";
+import { Check, Copy } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
+import { Notice } from "../../components/Notice";
+import { useCopyText } from "../../lib/copy-text";
 import { CompatibleKeyField } from "./compatible-key-field";
+import { ModelApiKeyAdvice } from "./ModelApiKeyAdvice";
 
 import type { ModelSettingsState } from "./use-model-settings";
 
@@ -29,6 +45,11 @@ export function ConnectionControls({
   modelsForProvider,
   setModelId,
   setThinkingLevel,
+  isCli,
+  cliModels,
+  cliProbing,
+  cliProbeError,
+  probeCli,
   isOpenAiCompatible,
   oauth,
   oauthPending,
@@ -70,6 +91,11 @@ export function ConnectionControls({
   | "modelsForProvider"
   | "setModelId"
   | "setThinkingLevel"
+  | "isCli"
+  | "cliModels"
+  | "cliProbing"
+  | "cliProbeError"
+  | "probeCli"
   | "isOpenAiCompatible"
   | "oauth"
   | "oauthPending"
@@ -89,6 +115,8 @@ export function ConnectionControls({
   | "zeroDataRetention"
 >) {
   const { t } = useLingui();
+  const adviceId = useId();
+  const [commandCopied, copyCommand] = useCopyText();
   // Signed in with a subscription, a key is an alternative, so it stays folded until asked for.
   const [keyShownFor, setKeyShownFor] = useState<string | null>(null);
   const keyFolded =
@@ -126,6 +154,7 @@ export function ConnectionControls({
             onPasteCodeChange={setPasteCode}
             onSubmitCode={() => void submitOAuthCode()}
             onPageOpened={() => reportSignInStep("page_opened")}
+            endAligned
           />
         </div>
       ) : null}
@@ -144,8 +173,13 @@ export function ConnectionControls({
         <div className="mt-5 first:mt-0">
           {needsRouting ? (
             <>
-              <label className="block text-body text-muted-foreground" htmlFor="model-account-id">
-                {needsProject ? <Trans>Project ID</Trans> : <Trans>Account ID</Trans>}
+              <Field>
+                <FieldLabel
+                  htmlFor="model-account-id"
+                  className="font-normal text-muted-foreground"
+                >
+                  {needsProject ? <Trans>Project ID</Trans> : <Trans>Account ID</Trans>}
+                </FieldLabel>
                 <Input
                   id="model-account-id"
                   value={needsProject ? projectId : accountId}
@@ -155,15 +189,16 @@ export function ConnectionControls({
                   autoComplete="off"
                   spellCheck={false}
                   size="lg"
-                  className="mt-2 text-foreground"
                 />
-              </label>
+              </Field>
               {needsGateway || needsProject ? (
-                <label
-                  className="mt-4 block text-body text-muted-foreground"
-                  htmlFor="model-gateway-id"
-                >
-                  {needsProject ? <Trans>Region</Trans> : <Trans>Gateway ID</Trans>}
+                <Field className="mt-4">
+                  <FieldLabel
+                    htmlFor="model-gateway-id"
+                    className="font-normal text-muted-foreground"
+                  >
+                    {needsProject ? <Trans>Region</Trans> : <Trans>Gateway ID</Trans>}
+                  </FieldLabel>
                   <Input
                     id="model-gateway-id"
                     value={needsProject ? region : gatewayId}
@@ -173,42 +208,43 @@ export function ConnectionControls({
                     autoComplete="off"
                     spellCheck={false}
                     size="lg"
-                    className="mt-2 text-foreground"
                   />
-                </label>
+                </Field>
               ) : null}
             </>
           ) : null}
           {acceptsKey ? (
-            <label
-              className={`block text-body text-muted-foreground ${needsRouting ? "mt-4" : ""}`}
-              htmlFor="model-api-key"
-            >
-              {credential?.hasKey ? (
-                <Trans>Replace API key</Trans>
-              ) : subscriptionSignIn ? (
-                <Trans>Or paste an API key</Trans>
-              ) : (
-                <Trans>API key</Trans>
-              )}
+            <Field className={needsRouting ? "mt-4" : undefined}>
+              <FieldLabel htmlFor="model-api-key" className="font-normal text-muted-foreground">
+                {credential?.hasKey ? (
+                  <Trans>Replace API key</Trans>
+                ) : subscriptionSignIn ? (
+                  <Trans>Or paste an API key</Trans>
+                ) : (
+                  <Trans>API key</Trans>
+                )}
+              </FieldLabel>
               <Input
                 id="model-api-key"
+                aria-describedby={adviceId}
                 value={apiKey}
                 onChange={(event) => updateApiKey(event.target.value)}
                 placeholder={credential?.hasKey ? t`Paste a replacement key` : "sk-…"}
                 type="password"
                 autoComplete="new-password"
                 size="lg"
-                className="mt-2 text-foreground"
               />
-            </label>
+              <ModelApiKeyAdvice
+                id={adviceId}
+                show={!subscriptionSignIn || Boolean(apiKey.trim())}
+              />
+            </Field>
           ) : null}
           {!credential && acceptsKey && modelsForProvider.length ? (
-            <label
-              className="mt-4 block text-body text-muted-foreground"
-              htmlFor="connection-model"
-            >
-              <Trans>Model</Trans>
+            <Field className="mt-4">
+              <FieldLabel htmlFor="connection-model" className="font-normal text-muted-foreground">
+                <Trans>Model</Trans>
+              </FieldLabel>
               <OptionSelect
                 id="connection-model"
                 aria-label={t`Model`}
@@ -224,9 +260,8 @@ export function ConnectionControls({
                 }}
                 disabled={busy}
                 size="lg"
-                className="mt-2 text-foreground"
               />
-            </label>
+            </Field>
           ) : null}
           {selected?.dataRetentionControl ? (
             <div className="mt-4 flex items-center justify-between gap-3">
@@ -241,7 +276,7 @@ export function ConnectionControls({
               />
             </div>
           ) : null}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <FormActions className="mt-3">
             <Button
               type="button"
               variant="secondary"
@@ -257,7 +292,101 @@ export function ConnectionControls({
                 <Trans>Connect API key</Trans>
               )}
             </Button>
-          </div>
+          </FormActions>
+        </div>
+      ) : null}
+
+      {isCli ? (
+        <div className="mt-5 first:mt-0 space-y-4">
+          {cliProbeError ? <Notice tone="error">{cliProbeError}</Notice> : null}
+          {cliProbeError && selected?.cliSetup?.signInCommand ? (
+            <div className="space-y-2">
+              <p className="text-body-sm text-muted-foreground">{cliSelfHostSetupAdvice()}</p>
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
+                <code className="min-w-0 flex-1 overflow-x-auto text-body-sm text-foreground">
+                  {selected.cliSetup.signInCommand}
+                </code>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t`Copy command`}
+                  onClick={() => void copyCommand(selected.cliSetup!.signInCommand)}
+                >
+                  {commandCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          {cliProbing && cliModels.length === 0 ? (
+            <div className="flex items-center gap-2 text-body-sm text-muted-foreground">
+              <Spinner />
+              <Trans>Checking local CLI…</Trans>
+            </div>
+          ) : null}
+          {!credential && cliModels.length > 0 ? (
+            <Field>
+              <FieldLabel htmlFor="connection-model" className="font-normal text-muted-foreground">
+                <Trans>Model</Trans>
+              </FieldLabel>
+              <OptionSelect
+                id="connection-model"
+                aria-label={t`Model`}
+                options={cliModels.map((entry) => ({
+                  value: entry.id,
+                  label: entry.label,
+                }))}
+                value={modelId}
+                onValueChange={(value) => {
+                  selectionRevisionRef.current += 1;
+                  setModelId(value);
+                  setThinkingLevel(null);
+                }}
+                disabled={busy || cliProbing}
+                size="lg"
+              />
+            </Field>
+          ) : null}
+          {cliModels.length > 0 ? (
+            <FormActions>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy || cliProbing}
+                onClick={() => void probeCli()}
+              >
+                {cliProbing ? <Trans>Checking…</Trans> : <Trans>Refresh models</Trans>}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={busy || cliProbing || !modelId}
+                onClick={() => void connectKey()}
+              >
+                {pending === "connect" ? (
+                  <Trans>Saving…</Trans>
+                ) : credential ? (
+                  <Trans>Save</Trans>
+                ) : (
+                  <Trans>Connect</Trans>
+                )}
+              </Button>
+            </FormActions>
+          ) : !cliProbing ? (
+            <FormActions>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => void probeCli()}
+              >
+                <Trans>Verify</Trans>
+              </Button>
+            </FormActions>
+          ) : null}
         </div>
       ) : null}
 
@@ -280,6 +409,7 @@ export function CompatibleKeyInput({
   updateApiKey,
 }: Pick<ModelSettingsState, "apiKey" | "credential" | "compatibleKeyRequired" | "updateApiKey">) {
   const { t } = useLingui();
+  const adviceId = useId();
   return (
     <div className="mt-5">
       <CompatibleKeyField
@@ -288,6 +418,7 @@ export function CompatibleKeyInput({
       >
         <Input
           aria-label={t`API key`}
+          aria-describedby={adviceId}
           value={apiKey}
           onChange={(event) => updateApiKey(event.target.value)}
           required={compatibleKeyRequired}
@@ -304,6 +435,7 @@ export function CompatibleKeyInput({
           className="mt-2 text-foreground"
         />
       </CompatibleKeyField>
+      <ModelApiKeyAdvice id={adviceId} show={compatibleKeyRequired || Boolean(apiKey.trim())} />
     </div>
   );
 }

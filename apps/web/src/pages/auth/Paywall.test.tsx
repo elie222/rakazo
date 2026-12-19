@@ -120,11 +120,12 @@ it.each([
   },
   {
     name: "credits",
-    label: "Subscribe to credits",
+    label: "Subscribe to AI included",
     status: { byokFreeUntil: null },
     call: pinned.purchaseCredits,
   },
 ])("sends the $name plan choice to the space whose prices it shows", async (variant) => {
+  vi.stubGlobal("rakazoDesktop", {});
   const page = await renderPaywall({
     funding: null,
     canManage: true,
@@ -135,6 +136,7 @@ it.each([
     ...variant.status,
   });
   await page.click(`button[aria-label="${variant.label}"]`);
+  expect(variant.call).toHaveBeenCalledWith(expect.objectContaining({ client: "desktop" }));
   expect(variant.call).toHaveBeenCalledTimes(1);
   expect(Object.values(selected).every((call) => call.mock.calls.length === 0)).toBe(true);
   page.cleanup();

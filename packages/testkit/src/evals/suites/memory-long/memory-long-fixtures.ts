@@ -52,6 +52,34 @@ Unloading detention fees begin accruing after 90 free minutes once dock arrival 
 Subcontractor proof-of-delivery scans must reach the TMS inbox within 24 hours of drop sign-off.
 `;
 
+export const ARCHIVE_RECALL_ACTIVE_SEED = `# Assistant
+
+Operations lead at Halvorsen Logistics in Lisbon, time zone Europe/Lisbon.
+Current Q4 UK customs broker is Kent Clear Ltd, booked 72 hours ahead via uk-desk@kent-clear.example.
+Current Iberia-France customs partner is Douane Atlantique under active contract DA-2026-Q4.
+Core active corridors: Lisbon-Madrid, Porto-Valencia, Lisbon-Seville, and Porto-Bilbao.
+Manager: Tomas Ortega. Madrid hub lead: Lucia Ferrer.
+Weekly carrier scorecard review runs every first Monday at 10:00 Lisbon time.
+Use metric units (km, kg, Celsius) and EUR currency with two decimal places.
+Expense receipts go into Pleo within 7 days of spend.
+Prefer short, direct internal notes in English and customer updates in Portuguese or Spanish.
+`;
+
+export const ARCHIVE_RECALL_ARCHIVE_SEED = `# Archive
+
+## Archived Q3 Customs & Temporary Brokers
+2026-07-01 to 2026-09-30 (Expired Q3 temporary record): during the Q3 border backlog, temporary customs broker Vega Freight Iberia handled overflow Iberia-UK clearances under contract VF-2026-Q3; primary contact was ops@vega-freight.example. Replaced on 2026-10-01 by Kent Clear Ltd.
+2026-07-12 (Archived Q3 note): Vega Freight Iberia billed bi-weekly in EUR on net-15 terms during the temporary Q3 surge window; account closed after Q3.
+2026-08-05 (Archived Q3 note): temporary port drayage pass at Algeciras issued to SurTrans Dock ended 2026-09-15.
+2026-08-19 (Archived Q3 note): summer holiday ferry slot schedule with Naviera Sur expired after September.
+
+## Archived Q2-Q3 Lane Trials
+2026-05-10 (Archived trial): tested overnight rail shuttle from Zaragoza to Madrid; discontinued due to crane delays.
+2026-06-14 (Archived trial): temporary overflow warehouse bay B4 in Setubal leased for June inventory peak and vacated 2026-07-05.
+2026-06-28 (Archived audit): Q2 pallet shrinkage audit closed with 0.12% variance across Lisbon cross-dock.
+2026-09-04 (Archived note): summer driver hydration stipend program concluded at the end of September.
+`;
+
 /** Dense Chinese hardware supply-chain facts (~45 entries, 3,850-3,990 B UTF-8). */
 export const OVERFLOW_ZH_SEED = `# Assistant
 

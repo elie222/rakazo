@@ -39,6 +39,8 @@ export const ar: Messages = {
   asOf: "حتى {date}",
   updating: "جارٍ التحديث…",
   refreshFailed: "فشل التحديث، تُعرض آخر قيمة",
+  refresh: "تحديث",
+  notConnected: "اربط التطبيق لعرض البيانات المباشرة",
   noDataToChart: "لا توجد بيانات للمخطط",
   noData: "لا توجد بيانات",
   edge: "من {from} إلى {to}",

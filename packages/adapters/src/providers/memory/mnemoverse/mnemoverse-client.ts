@@ -84,7 +84,7 @@ function parseItems(data: unknown): MnemoverseItem[] | null {
     if (!content) continue;
     parsed.push({
       atomId: row.atom_id,
-      content: sliceWellFormed(content, MAX_MEMORY_CONTENT_CHARS),
+      content,
       relevance: typeof row.relevance === "number" ? row.relevance : 0,
       domain: row.domain,
     });

@@ -21,6 +21,12 @@ function setup() {
   const findFirst = vi.fn().mockResolvedValue(stored);
   const readStoppedFile = vi.fn().mockResolvedValue(new TextEncoder().encode("saved SECRET"));
   const readFile = vi.fn().mockResolvedValue(new TextEncoder().encode("live contents"));
+  const listStoppedFiles = vi
+    .fn()
+    .mockResolvedValue([{ path: "bots/bot-1/notes-SECRET.txt", kind: "file", size: 12 }]);
+  const listFiles = vi
+    .fn()
+    .mockResolvedValue([{ path: "bots/bot-1/live.txt", kind: "file", size: 4 }]);
   const get = vi.fn().mockResolvedValue(stored);
   const controller = new AbortController();
   const ctx = {
@@ -29,12 +35,17 @@ function setup() {
     run: { spaceId: "space-1" },
     computer: { stored, kind: stored.kind, mode: "team", lazy: {}, get },
     context: { signal: controller.signal },
-    deps: { prisma: { computer: { findFirst } }, sandbox: { readStoppedFile, readFile } },
+    deps: {
+      prisma: { computer: { findFirst } },
+      sandbox: { readStoppedFile, readFile, listStoppedFiles, listFiles },
+    },
     secrets: ["SECRET"],
   } as unknown as RunContext;
   const read = (path: string) =>
     fileTools.read_file!(ctx, { name: "read_file", args: { path } } as unknown as ToolCall);
-  return { read, readStoppedFile, get, findFirst, stored, controller };
+  const list = (path = "") =>
+    fileTools.list_files!(ctx, { name: "list_files", args: { path } } as unknown as ToolCall);
+  return { read, list, readStoppedFile, listStoppedFiles, get, findFirst, stored, controller };
 }
 
 describe("read_file with a suspended computer", () => {
@@ -105,6 +116,29 @@ describe("read_file with a suspended computer", () => {
       content: "live contents",
     });
     expect(findFirst).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledOnce();
+  });
+
+  it("lists files from the stopped disk without waking the computer", async () => {
+    const { list, listStoppedFiles, get, stored } = setup();
+    const result = await list("");
+    expect(listStoppedFiles).toHaveBeenCalledWith(
+      expect.objectContaining({ providerRef: stored.providerRef }),
+      "bots/bot-1",
+      expect.anything(),
+      expect.objectContaining({ savedAt: stored.homeRevisionAt }),
+    );
+    expect(result).toMatchObject({ path: "" });
+    expect(JSON.stringify(result)).not.toContain("SECRET");
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("falls back to live list_files when stopped listing returns undefined", async () => {
+    const { list, listStoppedFiles, get } = setup();
+    listStoppedFiles.mockResolvedValueOnce(undefined);
+    await expect(list("")).resolves.toMatchObject({
+      entries: [expect.objectContaining({ path: "live.txt" })],
+    });
     expect(get).toHaveBeenCalledOnce();
   });
 });
@@ -204,6 +238,8 @@ describe("show_products", () => {
       images: ["https://images.example.test/mug.png", "https://images.example.test/mug-2.png"],
       rating: 4.5,
       reviews: 12,
+      inStock: false,
+      variant: "Blue / M",
     };
     expect(
       await show([{ title: "Kettle", images: ["http://shop.example.test/kettle.png"] }, mug]),
@@ -234,9 +270,25 @@ describe("show_products", () => {
     });
   });
 
+  it("keeps linked stays without photos and drops listings with neither", async () => {
+    const stay = {
+      title: "Park Hotel",
+      isHotel: true,
+      href: "https://stay.example.test/park",
+      images: [],
+      variant: "May 12–15, two guests",
+    };
+    expect(await show([stay, { ...stay, href: "javascript:void(0)" }])).toEqual({ shown: 1 });
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [stay],
+    });
+  });
+
   it("refuses products when none is left with a safe photo", async () => {
     const result = await show([
       { title: "Kettle", images: ["http://shop.example.test/kettle.png"] },
+      { title: "Lamp", images: ["https://169.254.169.254/photo"] },
       { title: "Mug", images: ["https://user@shop.example.test/mug.png"] },
     ]);
     expect(result).toEqual({ error: expect.stringContaining("No product can be shown") });
@@ -304,6 +356,28 @@ describe("show_products", () => {
       });
     },
   );
+
+  it("keeps an ordered item's order page, and leaves out one that holds a secret", async () => {
+    const orderHref = "https://shop.example.test/orders/7";
+    const href = "https://shop.example.test/kettle";
+    await show(
+      [
+        { title: "Mug", orderHref, images },
+        { title: "Kettle", href, orderHref: `${orderHref}?t=synthetic-secret-value`, images },
+        { title: "Pot", href, orderHref: "http://shop.example.test/orders/8", images },
+      ],
+      ["synthetic-secret-value"],
+    );
+    // An item already ordered must not offer to be bought again once its order page is dropped.
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [
+        { title: "Mug", orderHref, images },
+        { title: "Kettle", images },
+        { title: "Pot", images },
+      ],
+    });
+  });
 
   it("keeps a URL with a malformed escape that holds no secret", async () => {
     const href = "https://shop.example.test/100%/mug";

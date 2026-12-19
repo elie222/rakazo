@@ -33,7 +33,9 @@ vi.mock("@rakazo/core", async (importOriginal) => ({
 }));
 vi.mock("./lib/calls/call-pickup.js", () => ({ pickUp: () => new Promise(() => undefined) }));
 vi.mock("./lib/calls/dictation.js", () => ({
-  dictation: { listen: vi.fn(), stop: vi.fn(), subscribe: () => () => undefined },
+  dictation: { state: { status: "idle" }, stop: vi.fn() },
+  callDictation: { listen: vi.fn(), stop: vi.fn(), subscribe: () => () => undefined },
+  callInputAvailable: () => false,
   usesServerDictation: () => false,
 }));
 vi.mock("./lib/calls/tts.js", () => ({
@@ -219,6 +221,10 @@ it("rings for an incoming call on a page outside the shell", async () => {
     "Test bot is calling you",
   );
 
+  const answer = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === "Answer",
+  );
+  expect(answer?.disabled).toBe(true);
   const decline = [...container.querySelectorAll("button")].find(
     (candidate) => candidate.textContent === "Decline",
   );

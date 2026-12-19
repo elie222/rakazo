@@ -40,6 +40,24 @@ vi.mock("@rakazo/ui-web", () => {
     DialogDescription: Container,
     DialogHeader: Container,
     DialogTitle: Container,
+    Disclosure: ({
+      summary,
+      open,
+      onOpenChange,
+      children,
+    }: {
+      summary?: ReactNode;
+      open?: boolean;
+      onOpenChange?: (next: boolean) => void;
+      children?: ReactNode;
+    }) => (
+      <div>
+        <button type="button" onClick={() => onOpenChange?.(!open)}>
+          {summary}
+        </button>
+        {open ? children : null}
+      </div>
+    ),
     Select: Container,
     SelectContent: Container,
     SelectGroup: Container,

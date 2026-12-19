@@ -1,5 +1,9 @@
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
-import { MODEL_CONTEXT_TOO_SMALL_ERROR, VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR } from "@rakazo/core";
+import {
+  MODEL_CONTEXT_TOO_SMALL_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
+  VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
+} from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import {
   ContextBudgetError,
@@ -27,7 +31,7 @@ describe("bounded context selection", () => {
     ).toThrow(MODEL_CONTEXT_TOO_SMALL_ERROR);
     expect(() =>
       selectContext([user("long ".repeat(2000))], { budget, strategy: "current" }),
-    ).toThrow("Required context exceeds the model context budget");
+    ).toThrow(MODEL_REQUIRED_CONTEXT_ERROR);
   });
   it("accounts for instructions, tools, images and output reserve", () => {
     expect(estimateContextTokens([{ type: "image", data: "base64" }], 1000)).toBeGreaterThan(1000);
@@ -139,7 +143,7 @@ describe("bounded context selection", () => {
         protectedIndexes: [0, 2],
         verbatimMcpServers: { ids: [], slugs: ["mail"] },
       }),
-    ).toThrow("Required context exceeds the model context budget");
+    ).toThrow(MODEL_REQUIRED_CONTEXT_ERROR);
   });
   it("keeps and shortens the unread tool step after steering", () => {
     const oldCall = {
@@ -511,6 +515,37 @@ describe("bounded context selection", () => {
     const read = JSON.stringify(selected.messages[2]!.content);
     expect(read).toContain("Earlier result shortened after you read it");
     expect(read).not.toContain("unavailable");
+  });
+  it("cuts an unread secret_request body to its start and moves nextOffset past what is kept", () => {
+    const text = "a".repeat(4_000) + "b".repeat(4_000);
+    const page = { status: 200, body: text, offset: 500, totalChars: 9_000, truncated: true };
+    const shorten = (result: object, args?: object) =>
+      JSON.parse(
+        shortenToolResultText(JSON.stringify(result), 2_000, {
+          name: "secret_request",
+          arguments: args,
+        }),
+      );
+    const cut = shorten({ ...page, nextOffset: 8_500 });
+    expect(text.startsWith(cut.body)).toBe(true);
+    expect(cut.nextOffset).toBe(500 + cut.body.length);
+    // Loaded by find_tool, it runs as use_tool and is cut the same way.
+    expect(
+      JSON.parse(
+        shortenToolResultText(JSON.stringify({ ...page, nextOffset: 8_500 }), 2_000, {
+          name: "use_tool",
+          arguments: { name: "secret_request", arguments: {} },
+        }),
+      ),
+    ).toEqual(cut);
+    // The last page, cut, still says where its unread end starts.
+    expect(shorten(page).nextOffset).toBe(500 + shorten(page).body.length);
+    // A whole response becomes its first page; a POST one cannot be read on.
+    const whole = { status: 200, body: { items: [text] }, truncated: false };
+    const first = shorten(whole);
+    expect(JSON.stringify(whole.body).startsWith(first.body)).toBe(true);
+    expect(first).toMatchObject({ offset: 0, nextOffset: first.body.length, truncated: true });
+    expect(shorten(whole, { method: "POST" })).not.toHaveProperty("nextOffset");
   });
   it("keeps history snapshot topic and outcome within whole Unicode characters", () => {
     const payload = {

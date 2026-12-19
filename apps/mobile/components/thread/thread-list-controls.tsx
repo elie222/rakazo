@@ -10,25 +10,28 @@ import { ScrollToBottomButton } from "./scroll-to-bottom-button";
 export function ThreadWorkingFooter({
   bots,
   label,
+  startedAt,
   atBottom,
 }: {
   bots: ReadonlyArray<ActivityMarkBot & { name?: string }>;
   label: string;
+  startedAt?: string | null;
   atBottom: boolean;
 }) {
   const { t } = useLingui();
   if (bots.length === 0) return null;
+  const working =
+    bots.length === 1
+      ? t`${ph({ name: bots[0]?.name ?? t`Agent` })} is working`
+      : t`${ph({ count: bots.length })} agents working`;
   return (
     <View
-      accessibilityLabel={
-        bots.length === 1
-          ? t`${ph({ name: bots[0]?.name ?? t`Agent` })} is working`
-          : t`${ph({ count: bots.length })} agents working`
-      }
+      accessible
+      accessibilityLabel={`${working}. ${label}`}
       accessibilityRole="text"
       style={{ minHeight: 40, marginTop: 12, justifyContent: "center" }}
     >
-      <ActivityMark bots={bots} atBottom={atBottom} label={label} />
+      <ActivityMark bots={bots} atBottom={atBottom} label={label} startedAt={startedAt} />
     </View>
   );
 }

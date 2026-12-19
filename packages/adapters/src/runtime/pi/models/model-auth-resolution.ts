@@ -248,6 +248,8 @@ export function matchesFailedOAuthSecret(
   };
 }
 
+export const CODEX_RESIDENCY_HEADER = "x-openai-internal-codex-residency";
+
 /**
  * Forwarded unvalidated so future regions work without a client update. Never
  * throws: a malformed token fails later in pi's own claim extraction.
@@ -296,6 +298,9 @@ export async function resolveModelAuth(
   if (parsed.kind === "api_key") return { secret: parsed, apiKey: parsed.key };
   if (parsed.kind === "openai_compatible") {
     return { secret: parsed, apiKey: parsed.apiKey ?? "" };
+  }
+  if (parsed.kind === "cli") {
+    return { secret: parsed, apiKey: "" };
   }
   if (parsed.reconnectRequired) {
     throw new RetiredModelCredentialError(OAUTH_RECONNECT_REQUIRED_ERROR);

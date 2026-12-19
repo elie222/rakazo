@@ -320,10 +320,14 @@ saved there as `<fingerprint>/report.json.gz` with one line in `index.jsonl`
 
 Every report records a fingerprint per case and strategy: a hash of the first
 model request as sent (system prompt, tool definitions and replayed history,
-with record ids, dates and loopback ports normalized), the model settings, the
-case's fixture version and data, the reply mode and the tool-call limit. The
-run's fingerprint combines them. A commit that changes none of these, such as a
-UI or mobile change, keeps the fingerprint. The judge's model and rubric
+with record ids, dates and loopback ports normalized), the source of the
+packages a run executes (`packages/adapters`, `adapter-kit`, `contracts`, `core`,
+`db` and `memory`, with the database schema and migrations, tests left out), the
+model settings, the case's fixture version and data, the reply mode and the
+tool-call limit. The source is hashed as a whole, so a change
+to what a tool returns or how history is built reruns every case. The run's
+fingerprint combines them. A commit that changes none of these, such as a UI or
+mobile change, keeps the fingerprint. The judge's model and rubric
 version are kept apart.
 
 With a store, each case's first request is fingerprinted before it is sent. If
@@ -338,9 +342,9 @@ the summary say what was reused or regraded, and `workflowTotals` counts only
 new spend. Reports imported with `--import <report.json>` from before
 fingerprints are listed as legacy and never reused.
 
-The fingerprint sees what the model is asked first and the case's data, not
-code: when only a tool's output, a fake service's behaviour or a case's
-deterministic checks change, bump the case's fixture version or use `--fresh`.
+The fingerprint sees the product code but not the eval harness: when only a
+fake service's behaviour or a case's deterministic checks change, bump the
+case's fixture version or use `--fresh`.
 A case whose data states a date relative to the day it runs gets a new
 fingerprint each day.
 
@@ -647,12 +651,13 @@ The six synthetic cases check that the bot's own memory stays short and correct
 across conversations: a move from London to Berlin replaces the old home and a
 fresh conversation recalls Berlin, a forgotten code leaves memory, a preference
 restated in other words is kept once, chatty personal details become short
-entries, and a save into memory seeded close to its 4 KB limit consolidates the
-existing notes instead of dropping them. A sixth starts from the same full seed:
+entries, and a save into memory seeded close to the 4,000-character prompt window consolidates the
+existing notes instead of dropping them. A sixth starts from the same seed:
 the user corrects a fact held in two entries and adds a new one, and the bot must
 do both in a single `remember` call. Conversations are separated by clearing
 history, so only durable memory carries over. The full-memory seed is written
-through the memory API before the first step; no model authors it.
+through the memory API before the first step. Set `RAKAZO_BOT_MEMORY_MAX_KB=4` to
+also exercise the original hard storage limit.
 
 Deterministic checks read the stored memory and the model's `remember` calls:
 each earlier fact must have been saved before it can count as updated or

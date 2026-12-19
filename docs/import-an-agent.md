@@ -6,7 +6,7 @@ have.
 
 Open **Settings → General** and choose **Import an agent**, then pick where the agent comes from.
 Your first bot's opening question also offers **Move from another assistant**, which opens it.
-Import is available in the web app and the desktop app.
+Import is available in the web app, the desktop app, and for Grok Bot `.zip` exports on iOS and Android.
 
 ## From OpenClaw or Hermes
 
@@ -31,8 +31,11 @@ Grok Bot has no export button, so one Bot writes down every Bot's setup:
    together.
 3. Every Bot in the export is ticked. Untick any you don't want and choose **Import**. Each one
    comes over with what its review would tick by default. Open a Bot with its arrow to review
-   and change its choices before it is imported. If some Bots can't be imported, the others
-   still are, and the list says why for each one left.
+   and change its choices before it is imported, including opting into any workspace text files
+   from the archive (workspace files start unticked, and credentials are never imported as
+   workspace files). Explicit groups in the export are listed below the Bots and restored with
+   the members you import (a group needs at least 2 imported bots). If some Bots or groups can't
+   be imported, the others still are, and the list says why for each one left.
 
 Exports written for Hermes Agent's or OpenMausBot's Grok Bot importers use the same format and
 import here too.
@@ -113,6 +116,7 @@ not want:
 | Model                                        | The bot's model, when you have that provider connected or import its key |
 | MCP servers                                  | MCP servers the bot asks before using                                    |
 | Scheduled jobs, Grok Bot and Rakazo routines | Routines, paused until you turn them on                                  |
+| Workspace files (Grok Bot)                   | Files in the new bot's own workspace, only when you tick them            |
 | API keys                                     | Model connections, only when you tick **Include API keys**               |
 
 Routines arrive paused, and the bot asks before it uses an MCP server. A skill that carries

@@ -205,6 +205,32 @@ describe("security events in the audit log", () => {
     ]);
   });
 
+  it("attributes an operator account security event to the operator targeting the user", async () => {
+    await recordSecurityEvent({
+      type: "auth.password.changed",
+      userId: "user-1",
+      metadata: { by: "operator", via: "admin-cli" },
+    });
+    expect(store.rows).toEqual([
+      expect.objectContaining({
+        organizationId: "org-1",
+        action: "auth.password.changed",
+        actorType: "system",
+        actorLabel: "operator",
+        targetType: "user",
+        targetId: "user-1",
+      }),
+      expect.objectContaining({
+        organizationId: "org-2",
+        action: "auth.password.changed",
+        actorType: "system",
+        actorLabel: "operator",
+        targetType: "user",
+        targetId: "user-1",
+      }),
+    ]);
+  });
+
   // Each vault event as its route or tool builds it; scope is undefined where an app that predates
   // Space overrides leaves it out of a save or a removal.
   const vaultEvents = {
@@ -444,6 +470,8 @@ describe("listAuditEvents", () => {
     };
     const page = await listAuditEvents(db as never, "org-1", {
       cursor: "event-9",
+      actorLabel: "Helper",
+      outcome: "denied",
       limit: 2,
       action: "space.created",
     });
@@ -454,7 +482,12 @@ describe("listAuditEvents", () => {
     );
     const where = (db.auditEvent.findMany.mock.calls[0]![0] as { where: Record<string, unknown> })
       .where;
-    expect(where).toMatchObject({ organizationId: "org-1", action: "space.created" });
+    expect(where).toMatchObject({
+      actorLabel: { equals: "Helper", mode: "insensitive" },
+      outcome: "denied",
+      organizationId: "org-1",
+      action: "space.created",
+    });
   });
 
   it("answers an empty page for a filter or cursor with a NUL byte, without reading", async () => {

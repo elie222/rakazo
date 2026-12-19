@@ -1,7 +1,15 @@
-import type { ProductItem } from "@rakazo/contracts";
+import type { MessageBlock, ProductItem } from "@rakazo/contracts";
 import { ProductsBlock } from "@rakazo/contracts";
-import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { stripDirectionalControls } from "./text-safety.js";
+
+export function messageProductItems(blocks: readonly MessageBlock[]): ProductItem[] {
+  return blocks.flatMap((block) => (block.kind === "products" ? block.items : []));
+}
+
+/** Cart positions count every product in the message, including those in preceding blocks. */
+export function productOffset(blocks: readonly MessageBlock[], blockIndex: number) {
+  return messageProductItems(blocks.slice(0, blockIndex)).length;
+}
 
 /**
  * A product field as text-only readers show it: one line, directional controls dropped. Joiners
@@ -14,31 +22,25 @@ export const flatProductText = (value: string | undefined) =>
       .trim()) ||
   undefined;
 
-/** A products block as plain lines (title, price, store, link), one per item, for text-only readers. */
+/**
+ * A products block as plain lines (title, variant, price, stock, store, link, order link), one per
+ * item, for text-only readers, so a sold-out item never reads as one to buy.
+ */
 export function productTextLines(block: unknown, { links = true } = {}): string[] {
   const parsed = ProductsBlock.safeParse(block);
   if (!parsed.success) return [];
   return parsed.data.items.flatMap((item) => {
     const title = flatProductText(item.title);
     if (!title) return [];
-    const price = flatProductText(item.price);
+    const variant = flatProductText(item.variant);
+    const details = [flatProductText(item.price), item.inStock === false ? "out of stock" : ""]
+      .filter(Boolean)
+      .join(", ");
     const store = flatProductText(item.store);
     const href = links ? flatProductText(item.href) : undefined;
+    const order = links ? flatProductText(item.orderHref) : undefined;
     return [
-      `${title}${price ? `: ${price}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}`,
+      `${title}${variant ? ` (${variant})` : ""}${details ? `: ${details}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}${order ? ` (order: ${order})` : ""}`,
     ];
   });
 }
-
-/** The store a card names: the one the bot gave, else the link's host, or nothing if it has neither. */
-export function productStoreName({ store, href }: Pick<ProductItem, "store" | "href">) {
-  if (store) return store;
-  return href && URL.canParse(href) ? new URL(href).hostname.replace(/^www\./, "") : undefined;
-}
-
-/** The link a card may open: a credential-free HTTPS address, whatever a stored block holds. */
-export const productLinkHref = (href: string | undefined) => cloudAgentHttpsUrl(href);
-
-/** The photos a card may load: a stored or imported block can hold any address. */
-export const productPhotos = (item: Pick<ProductItem, "images">) =>
-  item.images.filter((src) => cloudAgentHttpsUrl(src));

@@ -100,9 +100,12 @@ export function jumpOffset(
     bottomInset: number;
     pillSpace: number;
     isLast: boolean;
+    /** The list's scroll offset at rest (`-topInset` for native insets, `0` for content padding). */
+    minOffset?: number;
   },
 ): number {
   const { viewportHeight, contentHeight, topInset, bottomInset, pillSpace } = metrics;
+  const minOffset = metrics.minOffset ?? -topInset;
   const offset =
     direction === "below" && !metrics.isLast
       ? layout.y - topInset - pillSpace
@@ -111,8 +114,8 @@ export function jumpOffset(
         viewportHeight +
         bottomInset +
         (direction === "above" ? pillSpace : 0);
-  const max = Math.max(-topInset, contentHeight - viewportHeight + bottomInset);
-  return Math.min(Math.max(offset, -topInset), max);
+  const max = Math.max(minOffset, contentHeight - viewportHeight + bottomInset);
+  return Math.min(Math.max(offset, minOffset), max);
 }
 
 /** Where an unmeasured row probably is: rows so far average their measured height. */

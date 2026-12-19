@@ -20,6 +20,10 @@ const scheduleCreateProperties = {
       'Concrete steps for when the schedule fires: what to use, what to extract, and how to report. Name the connected plugin tools to call when one covers the data (e.g. GITHUB_LIST_RELEASES for owner/repo), preferring them over the computer browser or web search; for a website without one, describe the pages and actions to take in the computer\'s browser. Write the prompt so it makes sense without this chat. It runs in new circumstances: write the user\'s lasting request in full, keeping every standing item and preference, including their swap and skip rules. A decision that only fit this time, such as an item swapped or skipped because it was out of stock or anything the user said "this week" or "this time" about, becomes a condition, never a permanent change ("skip sourdough if it is out of stock", not "skip sourdough").',
   },
   timezone: { type: "string", description: "IANA timezone (default: the user's timezone)." },
+  sendToMessagingApp: {
+    type: "boolean",
+    description: "Also send final replies to the owner's linked messaging app (default on).",
+  },
   inChat: {
     type: "boolean",
     description: "Run as a turn in this chat.",
@@ -69,12 +73,13 @@ const scheduleTimingSpecs = {
   watch: {
     type: "object",
     description:
-      'Run on change. Quiet checks use no model. everyMinutes: 5–1440, default 15. No cron/every/startAt. files: computer paths. command: repeat a shell command in your folder without per-run approval. tool: read-only tool with args ({{today}} and {{today+2d}} work). http: public HTTPS GET without headers or redirects. mcp: use find_tool for schedule_events to discover event inputs. Watch one resource. For JSON lists, track names the identity then changed fields, e.g. ["id","modifiedTime"]. contains/where as for on, by item. Prefer tool/http for network checks.',
+      'Run on change. Quiet checks use no model. everyMinutes: 5–1440, default 15. No cron/every/startAt. files: computer paths. command: repeat a shell command in your folder without per-run approval. tool: read-only tool with args ({{today}} and {{today+2d}} work). http: public HTTPS GET without headers or redirects. mcp: use find_tool for schedule_events to discover event inputs. restock: product page url, optional variant; runs when back in stock. Watch one resource. For JSON lists, track names the identity then changed fields, e.g. ["id","modifiedTime"]. contains/where as for on, by item. Prefer tool/http for network checks.',
     properties: {
-      kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp"] },
+      kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp", "restock"] },
       paths: { type: "array", items: { type: "string" } },
       command: { type: "string" },
       url: { type: "string" },
+      variant: { type: "string" },
       tool: { type: "string" },
       args: { type: "object" },
       mcpEvent: mcpEventSpec,
@@ -261,17 +266,6 @@ export const workTools: ConnectorTool[] = [
     },
   },
   {
-    name: "scratchpad_complete",
-    description: "Mark a scratchpad item done.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        itemId: { type: "string" },
-      },
-      required: ["itemId"],
-    },
-  },
-  {
     name: "scratchpad_remove",
     description: "Permanently remove a scratchpad item.",
     inputSchema: {
@@ -389,8 +383,16 @@ export const workTools: ConnectorTool[] = [
   },
   {
     name: "schedule_list",
-    description: "List this bot's active and inactive schedules (routines), or another bot's.",
-    inputSchema: { type: "object", properties: otherBotRoutineProperties },
+    description:
+      "List this or another bot's schedules (routines). Pass routineId to read one in full. Continue either with nextOffset as offset.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...otherBotRoutineProperties,
+        routineId: { type: "string" },
+        offset: { type: "integer" },
+      },
+    },
   },
   {
     name: "schedule_update",
@@ -446,7 +448,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "schedule_cancel",
     description:
-      "Cancel a schedule by routineId or exact name; another bot's by bot_id or exact bot_name.",
+      "Cancel by routineId or exact name; another bot's by bot_id or exact bot_name. Check the previous exchange first. If drafting a note asking someone to cancel, leave schedules untouched and return the note instead.",
     inputSchema: {
       type: "object",
       properties: {

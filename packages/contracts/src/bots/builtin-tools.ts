@@ -31,6 +31,7 @@ export const BUILTIN_TOOL_NAMES = [
   "write_file",
   "attach_file",
   "shell",
+  "sandbox",
   "user_computer_list",
   "user_computer_shell",
   "user_computer_observe",
@@ -70,6 +71,9 @@ export const BUILTIN_TOOL_NAMES = [
   "search_history",
   "read_history",
   "read_meeting_transcript",
+  "broadcast_team_chat_reply",
+  "get_team_chat_message_link",
+  "delete_team_chat_message",
   "list_calendars",
   "list_calendar_events",
   "create_calendar_event",
@@ -77,6 +81,17 @@ export const BUILTIN_TOOL_NAMES = [
   "create_reminder",
   "complete_reminder",
   "phone_app_usage",
+  "read_usage",
+  "search_notes",
+  "search_contacts",
+  "read_note",
+  "create_note",
+  "read_mac_messages",
+  "send_mac_message",
+  "search_mac_mail",
+  "read_mac_mail",
+  "draft_mac_mail",
+  "get_current_location",
   "read_email",
   "delete_email",
   "claim_email_address",
@@ -89,13 +104,15 @@ export const BUILTIN_TOOL_NAMES = [
   "scratchpad_list",
   "scratchpad_add",
   "scratchpad_update",
-  "scratchpad_complete",
   "scratchpad_remove",
   "board_tickets",
   "ticket_get",
   "ticket_create",
   "ticket_update",
   "ticket_comment",
+  "collections",
+  "save_collection",
+  "workspace_calendar",
   "schedule_create",
   "schedule_list",
   "schedule_events",
@@ -111,6 +128,7 @@ export const BUILTIN_TOOL_NAMES = [
   "skill_update",
   "skill_delete",
   "run_subagent",
+  "stop_subagent",
   "create_space",
   "spawn_bot",
   "update_bot",
@@ -120,6 +138,7 @@ export const BUILTIN_TOOL_NAMES = [
   "handoff_to_bot",
   "post_to_group",
   "update_preferences",
+  "suggest_approval_rule",
   "feedback",
   "connect_agent",
   "respond_agent_connection",
@@ -130,7 +149,7 @@ export const BuiltinToolNameSchema = z.enum(BUILTIN_TOOL_NAMES);
 export type BuiltinToolName = z.infer<typeof BuiltinToolNameSchema>;
 
 const builtinToolNameSet: ReadonlySet<string> = new Set(BUILTIN_TOOL_NAMES);
-const RETIRED_SERVICE_SEARCH = "service_search";
+const retiredTools = new Set(["service_search", "scratchpad_complete", "read_memory_archive"]);
 
 export function isBuiltinToolName(name: string): name is BuiltinToolName {
   return builtinToolNameSet.has(name);
@@ -142,18 +161,19 @@ export function disabledBuiltinToolSet(names: readonly string[] | undefined): Se
   for (const raw of names) {
     const name = raw.trim();
     // Keep the old paid discovery opt-out through the remaining paid tool's setting.
-    if (name === RETIRED_SERVICE_SEARCH) disabled.add("service_call");
-    else if (isBuiltinToolName(name)) disabled.add(name);
+    if (name === "service_search") disabled.add("service_call");
+    // The archive opt-out still guards past notes without disabling current recall.
+    else if (name === "read_memory_archive" || isBuiltinToolName(name)) disabled.add(name);
   }
   return disabled;
 }
 
 export const DisabledBuiltinToolsSchema = z
   .array(z.string().trim().min(1).max(64))
-  .max(BUILTIN_TOOL_NAMES.length + 1)
+  .max(BUILTIN_TOOL_NAMES.length + retiredTools.size)
   .superRefine((names, ctx) => {
     names.forEach((name, index) => {
-      if (name !== RETIRED_SERVICE_SEARCH && !isBuiltinToolName(name)) {
+      if (!retiredTools.has(name) && !isBuiltinToolName(name)) {
         ctx.addIssue({
           code: "custom",
           message: `Unknown built-in tool: ${name}`,

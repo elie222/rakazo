@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
-import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
-import { selectedSpaceId, selectSpace } from "../../lib/query/rpc";
+import type { RpcClient } from "../../lib/query/rpc";
+import { rpcForSpace, selectedSpaceId, selectSpace } from "../../lib/query/rpc";
 import { commitSpaceRename } from "./sidebar/space-sidebar";
 import type { useSpaceRoster } from "./sidebar/use-space-roster";
 
@@ -8,14 +8,12 @@ type Roster = ReturnType<typeof useSpaceRoster>;
 
 /** Renaming, removing, and leaving a space; leaving the open one reloads like a space switch. */
 export function useSpaceActions({
-  rpc,
   alive,
   setSpaces,
   refreshBots,
   bootstrapMe,
   closePanel,
 }: {
-  rpc: ReturnType<typeof createSpaceRpc>;
   alive: RefObject<boolean>;
   setSpaces: Roster["setSpaces"];
   refreshBots: Roster["refreshBots"];
@@ -37,7 +35,7 @@ export function useSpaceActions({
   }
 
   async function removeSpace(spaceId: string) {
-    const result = await rpc.spaces.remove({ spaceId });
+    const result = await rpcForSpace(spaceId).spaces.remove({ spaceId });
     if (!alive.current) return;
     closePanel();
     const effectiveSpaceId = selectedSpaceId() ?? bootstrapMe?.spaceId;
