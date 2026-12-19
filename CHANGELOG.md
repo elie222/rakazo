@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-19
+
+### Added
+
+- **Self-host:** Connect DigitalOcean once from **Admin → Server defaults** with one token. Rakazo uses it for bot computers, the default model for everyone (Kimi K2.6) and the Action Gateway for apps. **Disconnect** puts all three back to the server's defaults. See [models](docs/self-host-models.md).
+- When a model hits a usage limit during a direct chat, pick another model to continue the same reply or wait for the reported reset, without starting over.
+- **Desktop:** Opt into hands-free Live to compare named tabs or rows, switch to a named app and fill an empty field in one spoken request. A batch that presses a button still asks for approval.
+- **Android:** The ChatGPT sign-in page opens as a sheet, so the Rakazo sign-in code stays visible above it.
+- Mistral 5 Nano and Mistral 5 Flash are available in model pickers.
+- **Self-host:** Try Code Mode with selected bots by setting `CODE_MODE_BOT_IDS`. The Compose and Railway app images now include Deno at `/usr/local/bin/deno` for `CODE_MODE_DENO`. See [Code Mode](docs/code-mode.md).
+- **Self-host:** Optional compressed computer backups with `HOME_STORAGE_COMPRESSION=zstd`. See [storage](docs/self-host-storage.md).
+- **Self-host:** Optional byte budget for tool text replayed from earlier turns, `RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES`, for gateways that limit request size.
+
+### Changed
+
+- **Self-host:** The account created through the first-account setup link is a server admin, so it can open Admin right away.
+- Bots are offered page browser tools only when their own computer can run them.
+- Large Boat computers restore from verified compressed parts, and repeated restore failures pause new starts.
+- Chat activity shows the bot and its current step without a ticking timer.
+- Pinned chats in the web and desktop sidebar are centered and fill the sidebar width.
+- **Mobile:** Sign-in buttons share one style across Google, Apple, email and passkey.
+- **Mobile:** Markdown tables fill the message width and wrap long cells before scrolling sideways.
+
+### Fixed
+
+- Bots running on an agent CLI no longer reply to a mid-run message again and again.
+- **Web:** Voice calls stay in the Space where they started when another tab switches Spaces.
+- Stopping a bot can no longer be overtaken by an earlier message when a server's clock lags behind the database.
+- Memory edits no longer delete a neighboring fact when a quote wraps across lines, and saving the same multiline fact on a later day no longer adds a duplicate.
+- Pending sends stay visible until their chat catches up, and a late receipt no longer shows a waiting run twice.
+- Deleting a chat removes its saved drafts.
+- Realtime updates keep flowing when one listener fails, and reconnects respect the server's requested delay.
+- Routine schedules with extra cron fields keep them when opened.
+- Git diff previews keep full file names for mode changes, renames and copies.
+- The weekly files filter no longer includes files from later weeks.
+- Teaching recordings keep characters such as 𠮷 as typed text.
+- Live speech keeps punctuation when the recognizer repeats a word.
+- Page links after a code block resolve again when text uses carriage returns.
+- Search results no longer show empty links such as `https://`.
+- Prompt cache hints survive tool replay, so follow-up turns rebuild less history.
+- Context limits written with separators, such as 8,192, are no longer misread in model errors.
+- Computers stop retrying background saves of an oversized workspace for 30 minutes, and Boat computers no longer wait twice on the same snapshot.
+- Readiness probes report a store outage that begins during the check.
+
 ## [0.36.0] - 2026-12-19
 
 ### Security
