@@ -190,7 +190,7 @@ export class MessagingOutboundQueue {
     options: { replace?: boolean } = {},
   ): Promise<string[]> {
     if (rows.length === 0) return [];
-    const [{ now }] = await lockLane(tx, lane);
+    const now = await lockLane(tx, lane);
     if (options.replace) {
       await tx.messagingOutbound.deleteMany({
         where: { idempotencyKey: { in: rows.map((row) => row.idempotencyKey) } },
@@ -907,14 +907,15 @@ export class MessagingOutboundQueue {
  * identity or the group's channel row, which the previous release locks too, and on an advisory
  * lock for threads with no such row (team chat). Always in that order.
  */
-export async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane) {
+export async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane): Promise<Date> {
   if (lane.identityId === null)
     await tx.$queryRaw`SELECT id FROM messaging_channels WHERE "threadId" = ${lane.threadId} FOR UPDATE`;
   else
     await tx.$queryRaw`SELECT id FROM messaging_identities WHERE id = ${lane.identityId} FOR UPDATE`;
   // Stop receipts must use the same clock as inbound arrivals, even across different hosts.
-  return tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"
+  const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"
     FROM pg_advisory_xact_lock(hashtextextended(${`messaging_outbound:${laneKey(lane)}`}, 0))`;
+  return now;
 }
 
 function laneKey(lane: OutboundLane): string {
