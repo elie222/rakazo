@@ -71,15 +71,26 @@ export function restoreCommand(home: string, parts: string, count: number, diges
 const unpack = String.raw`
 import gzip, hashlib, os, shutil, struct, sys, tempfile
 from pathlib import Path
+phase = 'stage'
+part = 0
+def failure(kind, error, traceback):
+    # Never emit an exception message or traceback containing user paths.
+    print('RKZH', phase, getattr(error, 'errno', None) or 0, part, file=sys.stderr)
+sys.excepthook = failure
 home, parts = map(Path, sys.argv[1:3])
 home = home.parent.resolve() / home.name
 count, digest = int(sys.argv[3]), sys.argv[4]
 os.umask(0o077)
 def frames():
+    global phase, part
     for part in range(count):
+        previous, phase = phase, 'transfer'
         with gzip.open(parts / str(part), 'rb') as f:
             while chunk := f.read(1024 * 1024):
+                phase = previous
                 yield memoryview(chunk)
+                previous, phase = phase, 'transfer'
+        phase = previous
 stream = frames()
 pending = memoryview(b'')
 verified = hashlib.sha256()
@@ -98,15 +109,18 @@ def read(n, header=True):
 with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as tmp:
     stage = Path(tmp) / 'new'
     stage.mkdir()
+    phase = 'decode'
     if read(5) != b'RKZH\x01':
         raise ValueError('invalid archive')
     while True:
+        phase = 'decode'
         kind = read(1)[0]
         if kind == 0:
             break
         name = read(int.from_bytes(read(2),'big')).decode()
         if any(p in ('','.','..') for p in name.split('/')):
             raise ValueError('invalid path')
+        phase = 'stage'
         target = stage / name
         if kind == 1:
             target.mkdir()
@@ -116,6 +130,7 @@ with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as 
         mode,size = struct.unpack('>HQ',read(10))
         with target.open('x+b') as f:
             if kind == 3:
+                phase = 'reuse'
                 expected = read(32)
                 src = home / name
                 if src.resolve() != src:
@@ -136,8 +151,10 @@ with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as 
                 check.update(data)
             if kind == 3 and check.digest() != expected:
                 raise ValueError('restore base changed')
+    phase = 'verify'
     if pending or next(stream,None) or verified.hexdigest() != digest:
         raise ValueError('restore verification failed')
+    phase = 'exchange'
     if os.path.lexists(home):
         # Swap in one operation. A kill between two renames must never lose the old home.
         import ctypes
@@ -150,6 +167,7 @@ with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as 
             raise OSError(ctypes.get_errno(),'could not exchange workspace')
     else:
         stage.rename(home)
+    phase = 'cleanup'
 `;
 
 // Only path-bound digests leave the guest. Limit the index to 100k files; a miss

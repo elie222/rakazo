@@ -104,7 +104,10 @@ export function isSandboxProviderOutage(error: unknown): error is Error {
 /** A computer's workspace is over the size or file count a save allows, so it is not saved. */
 export class WorkspaceTooLargeError extends Error {
   readonly code = "WORKSPACE_TOO_LARGE";
-  constructor(readonly limit: "bytes" | "files") {
+  constructor(
+    readonly limit: "bytes" | "files",
+    readonly selected?: { bytes: number; files: number },
+  ) {
     super(
       limit === "bytes"
         ? "The computer's files are too large to save"

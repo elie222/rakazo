@@ -8873,8 +8873,8 @@ msgid "Forget"
 msgstr "清除"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Forget to stop Live and ask again next time."
-msgstr "清除後 Live 會停止運作，下次會再詢問。"
+msgid "Forget this approval to choose hands-free or manual control next time."
+msgstr "清除此核准後，下次即可選擇免持或手動控制。"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9160,6 +9160,10 @@ msgstr "訪客"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
 msgstr "交還控制權"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Hands-free Live on this device"
+msgstr "在此裝置上使用免持 Live"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx

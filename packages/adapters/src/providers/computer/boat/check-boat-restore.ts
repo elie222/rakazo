@@ -76,7 +76,10 @@ try {
         maxBytes: 1024,
         maxFiles: 100_000,
       }),
-      WorkspaceTooLargeError,
+      (error: unknown) =>
+        error instanceof WorkspaceTooLargeError &&
+        error.limit === "bytes" &&
+        (error.selected?.bytes ?? 0) >= 32 * 1024 * 1024,
     );
     assert.equal(await readFile(path.join(saved, "marker"), "utf8"), "incremental");
     process.stdout.write("over-limit protection verified\n");
