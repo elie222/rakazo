@@ -15,8 +15,10 @@ import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
   callClientNonce,
+  deadlineSignal,
   QUEUE_HOLDING_RUN_STATUSES,
   resolveAskChoice,
+  withAbort,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -59,6 +61,7 @@ import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
   canReadThreadBlocks,
   createThreadRunClassifier,
+  findFirstUnreadMessageId,
   loadMessagePage,
   loadWaitingAskMessages,
   shouldForwardBackgroundThreadEvent,
@@ -94,6 +97,8 @@ import {
 export function callMarkerClientNonce(callId: string): string {
   return `${CALL_CLIENT_NONCE_PREFIX}${callId}:marker`;
 }
+
+const FIRST_UNREAD_LOOKUP_TIMEOUT_MS = 2_000;
 
 /** A send with routines that already has runs saved under its nonce. */
 class SavedSubmission extends Error {}
@@ -848,7 +853,31 @@ export function threadsRoutes(ctx: RouterContext) {
         if (read.unreadAfterSeq !== null) {
           await deps.events.publishSpaceChange?.(context.actor.spaceId, "runs");
         }
-        return { ok: true as const, ...read };
+        if (!input.includeFirstUnread) {
+          return { ok: true as const, ...read };
+        }
+        if (read.unreadAfterSeq === null) {
+          return { ok: true as const, ...read, firstUnreadMessageId: null };
+        }
+        const signal = deadlineSignal(FIRST_UNREAD_LOOKUP_TIMEOUT_MS, context.signal);
+        const firstUnreadMessageId = await bestEffort(
+          "find first unread message",
+          withAbort(
+            findFirstUnreadMessageId(
+              deps.prisma,
+              target.threadId,
+              read.unreadAfterSeq,
+              context.actor.userId,
+              { signal },
+            ),
+            signal,
+          ),
+        );
+        return {
+          ok: true as const,
+          ...read,
+          ...(firstUnreadMessageId !== undefined ? { firstUnreadMessageId } : {}),
+        };
       }),
       markUnread: authed.threads.markUnread.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);

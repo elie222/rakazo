@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { Bot } from "@rakazo/contracts";
+import type { Bot, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { foldPeerReplies } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { act, lazy, StrictMode, Suspense, useEffect, useRef } from "react";
@@ -55,6 +55,28 @@ function heldRpc() {
     },
   } as unknown as ReturnType<typeof createSpaceRpc>;
   return { rpc, release: held.resolve };
+}
+
+function textMessage(id: string, seq: number): ThreadMessage {
+  return {
+    id,
+    threadId: "t1",
+    seq,
+    role: "bot",
+    createdAt: "2026-01-01T00:00:00Z",
+    blocks: [{ kind: "text", text: id }],
+  };
+}
+
+function liveSnapshot(): ThreadSnapshot {
+  return {
+    threadId: "t1",
+    botId: "bot-a",
+    cursor: 200,
+    olderCursor: 190,
+    messages: [textMessage("m190", 190), textMessage("m200", 200)],
+    run: null,
+  } as unknown as ThreadSnapshot;
 }
 
 function Harness({
@@ -257,4 +279,241 @@ it.each([
   });
 
   expect(locations.at(-1)).toBe("/app/artifacts?view=grid");
+});
+
+it("jumpToUnread handles in-page, cross-page folded child_bot targets, stale cancellation, and failure", async () => {
+  let held = deferred<void>();
+  let failNext = false;
+  const childAnnouncement = {
+    id: "m119",
+    threadId: "t1",
+    seq: 119,
+    role: "bot" as const,
+    createdAt: "2026-01-01T00:00:00Z",
+    blocks: [{ kind: "child_bot" as const, botId: "c1", name: "Helper", status: "created" }],
+  };
+  const liveSnap = liveSnapshot();
+  const jumpedPage = {
+    threadId: "t1",
+    olderCursor: 100,
+    messages: [childAnnouncement, textMessage("m120", 120)],
+  };
+  const rpc = {
+    threads: {
+      get: vi.fn(async () => liveSnap),
+      messages: vi.fn(async () => {
+        await held.promise;
+        if (failNext) throw new Error("offline");
+        return jumpedPage;
+      }),
+    },
+  } as unknown as ReturnType<typeof createSpaceRpc>;
+  const commitSnapshot = vi.fn();
+  const pinnedAroundRef: { current: ThreadState["pinnedAroundRef"]["current"] } = { current: null };
+  const expandedHistoryThread: { current: string | null } = { current: null };
+  let jump!: ReturnType<typeof useMessageJump>;
+
+  function Probe() {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const thread = {
+      snapshot: liveSnap,
+      commitSnapshot,
+      routines: [],
+      setRoutines: () => undefined,
+      routinesBotId: null,
+      setRoutinesBotId: () => undefined,
+      expandedHistoryThread,
+      historyEpoch: useRef(0),
+      messageScroll: useRef(null),
+      pinnedAroundRef,
+    } as unknown as ThreadState;
+    jump = useMessageJump({
+      rpc,
+      queries,
+      thread,
+      commitComputer: () => undefined,
+      transcript: foldPeerReplies(liveSnap.messages, { includePeerReceipts: true }),
+      active: { id: "bot-a" } as Bot,
+      inGroup: false,
+      groupId: undefined,
+      activeBotId: useRef("bot-a"),
+      activeGroupId: useRef(undefined),
+      searchParams,
+      setSearchParams,
+      setPanel: () => undefined,
+      setPanelState: () => undefined,
+      editRoutine: () => undefined,
+      resetRoutineTarget: () => undefined,
+    });
+    return null;
+  }
+
+  root = createRoot(document.createElement("div"));
+  act(() =>
+    root?.render(
+      <MemoryRouter initialEntries={["/app/bot/bot-a"]}>
+        <Routes>
+          <Route path="/app/bot/:id" element={<Probe />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+
+  // An in-page jump cancels an in-flight cross-page fetch and scrolls directly.
+  let cancelledCross!: Promise<boolean>;
+  act(() => {
+    cancelledCross = jump.jumpToUnread("cross-page", "m119");
+  });
+  expect(rpc.threads.messages).toHaveBeenCalledWith({
+    botId: "bot-a",
+    around: { messageId: "m119" },
+  });
+  let inPageResult = false;
+  await act(async () => {
+    inPageResult = await jump.jumpToUnread("in-page", "m200");
+  });
+  expect(inPageResult).toBe(true);
+  expect(jump.scrollRequest?.messageId).toBe("m200");
+
+  await act(async () => {
+    held.resolve();
+    expect(await cancelledCross).toBe(false);
+    await flush();
+  });
+  expect(commitSnapshot).not.toHaveBeenCalled();
+
+  // Cross-page jump targeting a folded child_bot announcement lands on its prose host (m120).
+  held = deferred<void>();
+  let landedCross!: Promise<boolean>;
+  act(() => {
+    landedCross = jump.jumpToUnread("cross-page", "m119");
+  });
+  await act(async () => {
+    held.resolve();
+    expect(await landedCross).toBe(true);
+    await flush();
+  });
+  expect(commitSnapshot).toHaveBeenCalledTimes(1);
+  expect(pinnedAroundRef.current).toEqual({
+    botId: "bot-a",
+    messageId: "m120",
+    threadId: "t1",
+    newerCursor: 120,
+  });
+  expect(jump.scrollRequest?.messageId).toBe("m120");
+
+  // Network failure returns false so the pill stays retryable.
+  held = deferred<void>();
+  failNext = true;
+  let failedCross!: Promise<boolean>;
+  act(() => {
+    failedCross = jump.jumpToUnread("cross-page", "m119");
+  });
+  await act(async () => {
+    held.resolve();
+    expect(await failedCross).toBe(false);
+    await flush();
+  });
+});
+
+it("returns false and does not record landedJump when targetInPage is false or in-page target is missing (M2, M4)", async () => {
+  const liveSnap = liveSnapshot();
+  let pageMessages = [textMessage("m190", 190), textMessage("m200", 200)];
+  const rpc = {
+    threads: {
+      get: vi.fn(async () => liveSnap),
+      messages: vi.fn(async () => ({
+        threadId: "t1",
+        olderCursor: 190,
+        messages: pageMessages,
+      })),
+    },
+  } as unknown as ReturnType<typeof createSpaceRpc>;
+  const commitSnapshot = vi.fn();
+  const pinnedAroundRef: { current: ThreadState["pinnedAroundRef"]["current"] } = { current: null };
+  let jump!: ReturnType<typeof useMessageJump>;
+
+  function Probe({ botId }: { botId: string }) {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const activeBotId = useRef<string | undefined>(botId);
+    activeBotId.current = botId;
+    const thread = {
+      snapshot: liveSnap,
+      commitSnapshot,
+      routines: [],
+      setRoutines: () => undefined,
+      routinesBotId: null,
+      setRoutinesBotId: () => undefined,
+      expandedHistoryThread: useRef<string | null>(null),
+      historyEpoch: useRef(0),
+      messageScroll: useRef(null),
+      pinnedAroundRef,
+    } as unknown as ThreadState;
+    jump = useMessageJump({
+      rpc,
+      queries,
+      thread,
+      commitComputer: () => undefined,
+      transcript: foldPeerReplies(liveSnap.messages, { includePeerReceipts: true }),
+      active: { id: botId } as Bot,
+      inGroup: false,
+      groupId: undefined,
+      activeBotId,
+      activeGroupId: useRef(undefined),
+      searchParams,
+      setSearchParams,
+      setPanel: () => undefined,
+      setPanelState: () => undefined,
+      editRoutine: () => undefined,
+      resetRoutineTarget: () => undefined,
+    });
+    return null;
+  }
+
+  root = createRoot(document.createElement("div"));
+  const renderBot = (botId: string) =>
+    act(() =>
+      root?.render(
+        <MemoryRouter initialEntries={[`/app/bot/${botId}`]}>
+          <Routes>
+            <Route path="/app/bot/:id" element={<Probe botId={botId} />} />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+  renderBot("bot-a");
+
+  // Missing target in fetched page falls back to latest: must return false and not record landing.
+  let fallbackResult = true;
+  await act(async () => {
+    fallbackResult = await jump.jumpToUnread("cross-page", "m101");
+    await flush();
+  });
+  expect(fallbackResult).toBe(false);
+  expect(jump.landedJump).toBeNull();
+  expect(jump.scrollRequest).toBeNull();
+
+  // Missing in-page target returns false without setting scrollRequest or landedJump.
+  let missingInPage = true;
+  await act(async () => {
+    missingInPage = await jump.jumpToUnread("in-page", "m-missing");
+  });
+  expect(missingInPage).toBe(false);
+  expect(jump.landedJump).toBeNull();
+  expect(jump.scrollRequest).toBeNull();
+
+  // Confirmed cross-page landing returns true and records landedJump, then clears on chat switch.
+  pageMessages = [textMessage("m100", 100), textMessage("m101", 101)];
+  let landedResult = false;
+  await act(async () => {
+    landedResult = await jump.jumpToUnread("cross-page", "m101");
+    await flush();
+  });
+  expect(landedResult).toBe(true);
+  expect(jump.landedJump?.ids).toEqual(["m101"]);
+
+  renderBot("bot-b");
+  expect(jump.landedJump).toBeNull();
+  renderBot("bot-a");
+  expect(jump.landedJump).toBeNull();
 });
