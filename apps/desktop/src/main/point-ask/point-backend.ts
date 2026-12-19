@@ -40,6 +40,7 @@ export type PointBackend = {
     signal: AbortSignal,
   ): Promise<{ pid: number; appId: string; name: string } | undefined>;
   application?: HostScreenScope["application"];
+  fill?: HostScreenScope["fill"];
   hit(point: Point, signal: AbortSignal): Promise<RawHit>;
   focusedApp?(signal: AbortSignal): Promise<RawHit>;
   windowsIn(rect: Rect, signal: AbortSignal): Promise<CoveredWindow[] | null>;
@@ -202,6 +203,16 @@ export function helperBackend(helper: LineHelper, scale: ScreenScale | null): Po
     ...(scale
       ? {}
       : {
+          async fill(
+            pid: number,
+            window: number,
+            label: string,
+            value: string,
+            signal: AbortSignal,
+          ) {
+            const reply = await helper.request({ op: "fill", pid, window, label, value }, signal);
+            return reply.status === "ok";
+          },
           async focusedApp(signal: AbortSignal) {
             return readHelperHit(await helper.request({ op: "focusedApp" }, signal), place);
           },
@@ -488,6 +499,9 @@ export function createLineHelper(start: () => ChildProcessWithoutNullStreams) {
         const line = JSON.stringify({ ...message, id });
         const onAbort = () => {
           if (!pending.has(id)) return;
+          // Dropping a late reply is enough for reads. A queued write must
+          // not run after Stop or a switch to another app.
+          if (message.op === "fill") return stop();
           reject(new Error("aborted"));
           const stuck = setTimeout(() => {
             if (pending.has(id)) stop();

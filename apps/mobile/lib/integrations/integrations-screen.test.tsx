@@ -1182,7 +1182,7 @@ it("marks an organization's server and offers its sign-in only to who can manage
 it("saves native MCP API key auth as a named encrypted header", async () => {
   const fallback = state.rpc.getMockImplementation();
   state.rpc.mockImplementation((proc: string, args: unknown) =>
-    proc === "capabilities/install"
+    proc === "mcp/servers/create"
       ? Promise.resolve({ id: "source-key", kind: "mcp", name: "Custom connector" })
       : fallback?.(proc, args),
   );
@@ -1206,11 +1206,9 @@ it("saves native MCP API key auth as a named encrypted header", async () => {
       ?.click();
   });
   expect(state.rpc).toHaveBeenCalledWith(
-    "capabilities/install",
+    "mcp/servers/create",
     expect.objectContaining({
-      kind: "mcp",
-      credential: "demo-secret-not-real",
-      config: { preset: "custom", auth: { type: "header", name: "x-api-key" } },
+      headers: { "x-api-key": "demo-secret-not-real" },
     }),
     expect.anything(),
   );
@@ -1452,7 +1450,7 @@ it("starts the browser sign-in for a new OAuth server when the following refresh
 it("keeps the form open and reports a source that could not be added", async () => {
   const fallback = state.rpc.getMockImplementation();
   state.rpc.mockImplementation((proc: string, args: unknown) =>
-    proc === "capabilities/install" ? Promise.reject(new Error()) : fallback?.(proc, args),
+    proc === "mcp/servers/create" ? Promise.reject(new Error()) : fallback?.(proc, args),
   );
   await openMcpSource();
   await press("Verify and add");
@@ -1487,7 +1485,7 @@ it.each(["Space", "form"])(
     const fallback = state.rpc.getMockImplementation();
     const installed = deferred<unknown>();
     state.rpc.mockImplementation((proc: string, args: unknown) =>
-      proc === "capabilities/install" ? installed.promise : fallback?.(proc, args),
+      proc === "mcp/servers/create" ? installed.promise : fallback?.(proc, args),
     );
     await openMcpSource();
     await press("Verify and add");
@@ -1510,7 +1508,7 @@ it("adds a source once when tapped again while a sign-in is still starting", asy
   const unanswered = new Promise(() => undefined);
   state.rpc.mockImplementation((proc: string, args: unknown) => {
     if (proc === "mcp/servers/list") return Promise.resolve([expiredServer]);
-    if (proc === "mcp/oauth/begin" || proc === "capabilities/install") return unanswered;
+    if (proc === "mcp/oauth/begin" || proc === "mcp/servers/create") return unanswered;
     return fallback?.(proc, args);
   });
   await render();
@@ -1520,7 +1518,7 @@ it("adds a source once when tapped again while a sign-in is still starting", asy
   await press("MCP server");
   await press("Verify and add");
   await press("Verify and add");
-  expect(state.rpc.mock.calls.filter(([proc]) => proc === "capabilities/install")).toHaveLength(1);
+  expect(state.rpc.mock.calls.filter(([proc]) => proc === "mcp/servers/create")).toHaveLength(1);
 });
 
 it("keeps a failed MCP sign-in through a refresh until Retry", async () => {
@@ -1696,7 +1694,7 @@ it("clears a failed add when another type is picked from the header menu", async
   state.headerMenu = true;
   const fallback = state.rpc.getMockImplementation();
   state.rpc.mockImplementation((proc: string, args: unknown) =>
-    proc === "capabilities/install" ? Promise.reject(new Error()) : fallback?.(proc, args),
+    proc === "mcp/servers/create" ? Promise.reject(new Error()) : fallback?.(proc, args),
   );
   const pick = (label: string) =>
     act(async () =>

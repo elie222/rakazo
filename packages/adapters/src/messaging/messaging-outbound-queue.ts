@@ -19,6 +19,7 @@ import {
   spacePaused,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { isLinkedChat } from "../threads/linked-chat-thread.js";
 import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
 import {
   applyMessagingOutboundStatus,
@@ -669,6 +670,31 @@ export class MessagingOutboundQueue {
       if (platform?.capabilities.replyOnly && isUnsolicitedDirectKey(row.idempotencyKey)) {
         return { kind: "failed" };
       }
+      // A link can move or lose access while a routine reply waits for a retry.
+      if (row.idempotencyKey.startsWith("routine:")) {
+        if (!row.sourceMessageId) return { kind: "failed" };
+        const allowed = await this.deps.prisma.$transaction(async (tx) => {
+          const source = await tx.message.findUnique({
+            where: { id: row.sourceMessageId! },
+            select: { runId: true, threadId: true },
+          });
+          if (!source?.runId) return false;
+          const run = await tx.run.findFirst({
+            where: {
+              id: source.runId,
+              botId: identity.botId,
+              routineReplyMessageId: row.sourceMessageId,
+              routineReplyIdentityId: identity.id,
+              userId: identity.userId,
+              spaceId: identity.spaceId,
+              OR: [{ routineId: null }, { routine: { sendToMessagingApp: true } }],
+            },
+            select: { id: true },
+          });
+          return run && isLinkedChat(tx, { ...identity, threadId: source.threadId });
+        });
+        if (!allowed) return { kind: "failed" };
+      }
       // Enforce customer service window at send time (including retries); answers stay in Rakazo.
       if (platform?.outbound?.windowMs !== undefined) {
         const lastInbound = identity.lastInboundAt?.getTime();
@@ -946,6 +972,7 @@ function connectInvitePair(
 /** Outbox keys for unsolicited DMs that reply-only platforms keep inside Rakazo. */
 function isUnsolicitedDirectKey(idempotencyKey: string): boolean {
   return (
+    idempotencyKey.startsWith("routine:") ||
     idempotencyKey.startsWith("connect:") ||
     idempotencyKey.startsWith("command:connected:") ||
     idempotencyKey.startsWith("invite:")

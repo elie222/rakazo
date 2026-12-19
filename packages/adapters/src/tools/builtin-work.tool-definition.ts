@@ -20,6 +20,10 @@ const scheduleCreateProperties = {
       'Concrete steps for when the schedule fires: what to use, what to extract, and how to report. Name the connected plugin tools to call when one covers the data (e.g. GITHUB_LIST_RELEASES for owner/repo), preferring them over the computer browser or web search; for a website without one, describe the pages and actions to take in the computer\'s browser. Write the prompt so it makes sense without this chat. It runs in new circumstances: write the user\'s lasting request in full, keeping every standing item and preference, including their swap and skip rules. A decision that only fit this time, such as an item swapped or skipped because it was out of stock or anything the user said "this week" or "this time" about, becomes a condition, never a permanent change ("skip sourdough if it is out of stock", not "skip sourdough").',
   },
   timezone: { type: "string", description: "IANA timezone (default: the user's timezone)." },
+  sendToMessagingApp: {
+    type: "boolean",
+    description: "Also send final replies to the owner's linked messaging app (default on).",
+  },
   inChat: {
     type: "boolean",
     description: "Run as a turn in this chat.",
@@ -257,17 +261,6 @@ export const workTools: ConnectorTool[] = [
           maxLength: SCRATCHPAD_NOTES_MAX_LENGTH,
           description: "Replaces the current notes.",
         },
-      },
-      required: ["itemId"],
-    },
-  },
-  {
-    name: "scratchpad_complete",
-    description: "Mark a scratchpad item done.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        itemId: { type: "string" },
       },
       required: ["itemId"],
     },

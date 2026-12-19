@@ -29,6 +29,10 @@ export const RUNNABLE_STATES: ReadonlySet<SandboxStateEnum> = new Set<SandboxSta
   "idle",
   "running",
 ]);
+/** Boat's non-final stop statuses: the guest may still answer while its stop keeps retrying. */
+export function boatStopInProgress(sandbox: Pick<BoatMachine, "stop">): boolean {
+  return sandbox.stop?.status === "pending" || sandbox.stop?.status === "failing";
+}
 const BOAT_NOT_RUNNING_CODES = new Set([
   "sandbox_not_ready",
   "machine_not_running",
@@ -50,6 +54,43 @@ export type BoatTarget = Pick<ComputerRef, "startSize" | "trial"> & {
 
 export class BoatLifecycle {
   constructor(private readonly client: BoatSandboxSdk) {}
+  private readonly renewals = new Map<string, Promise<void>>();
+
+  extendDeadline(sandboxId: string, reason: "heartbeat" | "execution", previous?: Date) {
+    const pending = this.renewals.get(sandboxId);
+    if (pending) return pending;
+    const log = getLogger().child({
+      provider: "boat",
+      "sandbox.id": sandboxId,
+      reason,
+      previousDeadline: previous?.toISOString(),
+      ttlSeconds: BOAT_TTL_SECONDS,
+    });
+    const renewal = this.client
+      .update(
+        {
+          sandboxId,
+          updateSandboxRequest: { ttlSeconds: BOAT_TTL_SECONDS },
+        },
+        { signal: AbortSignal.timeout(10_000) },
+      )
+      .then(
+        ({ sandbox }) => {
+          log.info("sandbox.deadline", {
+            outcome: "renewed",
+            archiveAfter: sandbox.archiveAfter?.toISOString(),
+            state: sandbox.state,
+          });
+        },
+        (error: unknown) => {
+          log.warn("sandbox.deadline", { outcome: "failed", error });
+          throw error;
+        },
+      )
+      .finally(() => this.renewals.delete(sandboxId));
+    this.renewals.set(sandboxId, renewal);
+    return renewal;
+  }
 
   /**
    * Waits until the sandbox can run commands, resuming or recovering it on the way. Throws a
@@ -90,7 +131,16 @@ export class BoatLifecycle {
         throw signal.reason ?? new Error("Boat preparation aborted");
       }
       const { sandbox } = await this.client.get({ sandboxId: id }, { signal });
-      if (RUNNABLE_STATES.has(sandbox.state)) {
+      // Commands do not cancel a pending stop. Only reconnect must wait before reusing the guest.
+      if (RUNNABLE_STATES.has(sandbox.state) && !(reconnect && boatStopInProgress(sandbox))) {
+        if (started)
+          getLogger().info("sandbox.deadline", {
+            provider: "boat",
+            "sandbox.id": id,
+            outcome: "started",
+            archiveAfter: sandbox.archiveAfter?.toISOString(),
+            ttlSeconds: sandbox.ttlSeconds,
+          });
         logWait(sandbox, "completed");
         if (recovering) logRecovery(forced ? "resumed" : "answered");
         return { started, size: boatComputerSize(sandbox.type) };
@@ -339,6 +389,8 @@ function sandboxWaitLog(id: string, operation: "start" | "stop") {
     if (outcome === "completed" && previous === undefined) return;
     const state = {
       state: sandbox.state,
+      archiveAfter: sandbox.archiveAfter?.toISOString() ?? null,
+      stoppedAt: sandbox.stoppedAt?.toISOString() ?? null,
       hydrated: sandbox.hydrated ?? null,
       lastSnapshotStatus: sandbox.lastSnapshotStatus ?? null,
       stopStatus: sandbox.stop?.status ?? null,

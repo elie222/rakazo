@@ -85,6 +85,7 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       react: (message, reaction) => rowActionsRef.current.react(message, reaction),
       markUnread: (message) => rowActionsRef.current.markUnread(message),
       setPin: (pin) => rowActionsRef.current.setPin(pin),
+      sharePage: (id, hasChart) => rowActionsRef.current.sharePage(id, hasChart),
       skipImage: (input) => rowActionsRef.current.skipImage(input),
       answer: (message, answer, fields, dismiss, remember) =>
         rowActionsRef.current.answer(message, answer, fields, dismiss, remember),

@@ -719,3 +719,19 @@ it("follows an attachment send past existing replies when leaving older history"
   render({ ...baseProps(latest), followRequest: 1 });
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 2_000, behavior: "auto" });
 });
+
+it("centers a linked call message when the lazy transcript first mounts", async () => {
+  const messages = history().map((message) => ({ ...message, callId: "call-1" }));
+  const props = { ...baseProps(messages), scrollRequest: { messageId: "m2", nonce: 1 } };
+  vi.stubGlobal("CSS", { ...globalThis.CSS, escape: (id: string) => id });
+  HTMLElement.prototype.animate = vi.fn();
+  await act(async () => {
+    flushSync(() => root.render(<Transcript {...props} />));
+    expect(container.querySelector('[data-message-id="m2"]')).toBeNull();
+    await import("../../../components/call/VoiceChatCard");
+  });
+  const row = container.querySelector('[data-message-id="m2"]');
+  expect(row).not.toBeNull();
+  expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toEqual([row]);
+  expect(props.onScrollRequestHandled).toHaveBeenCalledTimes(1);
+});

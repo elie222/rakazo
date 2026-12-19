@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { Bot, MessageBlock, ThreadMessage } from "@rakazo/contracts";
-import { MODEL_RETRY_ACTIVITY } from "@rakazo/core";
+import { MODEL_RETRY_ACTIVITY, reduceLiveMessageBlocks } from "@rakazo/core";
 import { act, useCallback, useMemo, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -131,6 +131,28 @@ function Host({
     />
   );
 }
+
+it("keeps search context between calls until the next activity or reply", () => {
+  let blocks: MessageBlock[] = [];
+  const update = (event: Parameters<typeof reduceLiveMessageBlocks>[1]) => {
+    blocks = reduceLiveMessageBlocks(blocks, event);
+    act(() =>
+      root.render(<Host running messages={[{ ...message("progress:run", ""), blocks }]} />),
+    );
+  };
+  update({ type: "tool", name: "web_search" });
+  update({ type: "tool", name: "web_search" });
+  update({ type: "progress", payload: { activity: true, text: "" } });
+  update({ type: "progress", payload: { thinkingDelta: "private" } });
+  expect(container.textContent).toContain("Web searches · 2");
+  expect(container.textContent).not.toContain("private");
+  update({ type: "progress", payload: { activity: true, text: "Reading example.org" } });
+  expect(container.textContent).toContain("Reading example.org");
+  expect(container.textContent).not.toContain("Web searches");
+  update({ type: "progress", payload: { delta: "Here are the results." } });
+  expect(container.textContent).not.toContain("Reading example.org");
+  expect(container.textContent).not.toContain("Web searches");
+});
 
 it("keeps an active retry visible while another bot writes and hides it once cleared", () => {
   const retry: ThreadMessage = {

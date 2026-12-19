@@ -27,6 +27,7 @@ import {
   withResolvedFirstUnread,
 } from "@rakazo/core";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
+import { workingFallback } from "@rakazo/i18n/working-label";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowDown, Reply } from "lucide-react";
@@ -44,7 +45,7 @@ import {
   useState,
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
-import { VoiceChatCard } from "../../../components/call/VoiceChatCard";
+import { LazyVoiceChatCard } from "../../../components/call/LazyVoiceChatCard";
 import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
@@ -105,6 +106,7 @@ export const Transcript = memo(function Transcript({
   running,
   workingBots,
   workingRoutine,
+  workingStartedAt,
   userBubble,
   onCallBack,
   onLoadOlder,
@@ -162,6 +164,7 @@ export const Transcript = memo(function Transcript({
   running: boolean;
   workingBots: GroupAvatarMember[];
   workingRoutine?: string;
+  workingStartedAt?: string | null;
   /** Your bubbles take the bot's color in its own chat. */
   userBubble?: { background: string; foreground: string };
   /** Calls the bot back from a missed call in the transcript. */
@@ -407,8 +410,8 @@ export const Transcript = memo(function Transcript({
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;
   const activityLine = retrying ? modelRetryLabel() : activity?.text.trim() || undefined;
-  const workingLabel =
-    activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
+  const workingLabel = activityLine ?? workingFallback(messages, workingRoutine);
+
   // A click, selection or small nudge that ends near the end leaves the reader at the
   // latest message, so new messages keep following; scrolling away beyond it does not.
   const followIfNearEnd = useCallback(() => {
@@ -479,7 +482,7 @@ export const Transcript = memo(function Transcript({
   // near-end follow re-arm only for the jump's own scroll events — scrollend
   // (or user input interrupting it, which also fires scrollend) ends the
   // suppression, with the timeout as fallback when no scroll happens.
-  useLayoutEffect(() => {
+  const scrollToRequestedMessage = useCallback(() => {
     if (!scrollRequest || !resolvedScrollTargetId || scrolledJump.current === scrollRequest.nonce)
       return;
     const element = scrollRef.current;
@@ -510,14 +513,8 @@ export const Transcript = memo(function Transcript({
       { duration: 1200 },
     );
     onScrollRequestHandled();
-  }, [
-    messages,
-    scrollRequest,
-    resolvedScrollTargetId,
-    scrollRef,
-    onScrollRequestHandled,
-    unreadDividerId,
-  ]);
+  }, [scrollRequest, resolvedScrollTargetId, scrollRef, onScrollRequestHandled, unreadDividerId]);
+  useLayoutEffect(scrollToRequestedMessage, [messages, scrollToRequestedMessage]);
 
   const pageNearEnd = useCallback(() => {
     const element = scrollRef.current;
@@ -775,9 +772,10 @@ export const Transcript = memo(function Transcript({
                       )}
                     />
                   ) : null}
-                  <VoiceChatCard
+                  <LazyVoiceChatCard
                     group={item}
                     revealMessageId={scrollRequest?.messageId}
+                    onReveal={scrollToRequestedMessage}
                     onCallBack={onCallBack}
                   />
                 </div>
@@ -919,7 +917,11 @@ export const Transcript = memo(function Transcript({
                 messages={messages}
               />
             ) : (
-              <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+              <ActiveBotGlyph
+                bots={workingBots}
+                label={workingLabel}
+                startedAt={workingStartedAt}
+              />
             )
           ) : null}
         </div>

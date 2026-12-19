@@ -369,7 +369,6 @@
   "packages/adapters/src/providers/cloud-agent/t3code/t3code-mcp-emulator.test-support.ts:T3_TOOLS",
   "packages/adapters/src/providers/computer/daytona/daytona-sandbox.test-support.ts:fileInfo",
   "packages/adapters/src/providers/computer/desktop/desktop-sandbox-win32-path.ts:fileHandleFromFd",
-  "packages/adapters/src/providers/computer/digitalocean/digitalocean-api.ts:DigitalOceanApiError",
   "packages/adapters/src/providers/computer/digitalocean/digitalocean-api.ts:DigitalOceanSession",
   "packages/adapters/src/providers/computer/digitalocean/digitalocean-api.ts:ExecOutcome",
   "packages/adapters/src/providers/computer/digitalocean/digitalocean-sandbox.ts:DigitalOceanSandboxOptions",

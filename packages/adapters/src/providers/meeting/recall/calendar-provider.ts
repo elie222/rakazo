@@ -35,8 +35,16 @@ const rawEvent = z
     summary: z.string().optional(),
     recurringEventId: z.string().optional(),
     status: z.string().optional(),
+    organizer: z.object({ email: z.string().nullish() }).nullish(),
+    attendeesOmitted: z.boolean().optional(),
     attendees: z
-      .array(z.object({ self: z.boolean().optional(), responseStatus: z.string().optional() }))
+      .array(
+        z.object({
+          email: z.string().nullish(),
+          self: z.boolean().optional(),
+          responseStatus: z.string().optional(),
+        }),
+      )
       .optional(),
   })
   .nullish();
@@ -103,6 +111,10 @@ function toEvent(row: z.output<typeof eventSchema>): MeetingCalendarEvent {
     endsAt: row.end_time,
     meetingUrl: row.meeting_url ?? null,
     cancelled: row.is_deleted || row.raw?.status === "cancelled",
+    participantEmails:
+      row.raw?.attendees?.length && !row.raw.attendeesOmitted
+        ? [row.raw.organizer?.email ?? "", ...row.raw.attendees.map((person) => person.email ?? "")]
+        : undefined,
     declined:
       row.raw?.attendees?.some((person) => person.self && person.responseStatus === "declined") ??
       false,
