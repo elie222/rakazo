@@ -4959,6 +4959,7 @@ describe("MCP sign-in on a loopback redirect", () => {
   /** Persisting in-memory store for multi-step DCR redirect compatibility tests. */
   function persistingDcrServer(
     options: {
+      visible?: () => boolean;
       allowWeb?: () => boolean;
       initialMaterial?: Record<string, unknown>;
       defaultClients?: Parameters<typeof fixedMcpOAuthDefaultClients>[0];
@@ -5080,7 +5081,7 @@ describe("MCP sign-in on a loopback redirect", () => {
     }
 
     const mcpServer = {
-      findFirst: vi.fn(async () => ({ ...serverRow })),
+      findFirst: vi.fn(async () => (options.visible?.() === false ? null : { ...serverRow })),
       update: vi.fn(
         async ({
           data,
@@ -5195,6 +5196,16 @@ describe("MCP sign-in on a loopback redirect", () => {
     };
     return { broker, newBroker, begin, complete, registrations, tokenRequests, storedMaterial };
   }
+
+  it("stops before exchanging a code when the Space loses server access during sign-in", async () => {
+    let visible = true;
+    const server = persistingDcrServer({ visible: () => visible, allowWeb: () => true });
+    const started = await server.begin(false);
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    visible = false;
+    await expect(server.complete(started.sessionId)).rejects.toThrow("session is invalid");
+    expect(server.tokenRequests).toHaveLength(0);
+  });
 
   it("registers a web client instead of reusing a loopback DCR client after an aborted desktop sign-in", async () => {
     let webAllowed = false;

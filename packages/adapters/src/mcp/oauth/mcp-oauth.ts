@@ -537,16 +537,12 @@ export class McpOAuthBroker {
       where: { id: pending.serverId, ...mcpServerIn(input) },
       select: { id: true, endpoint: true, secretId: true },
     });
-    let deferPreGrant = true;
-    if (current) {
-      const stored = await this.loadMaterial(current, input);
-      pending.provider.adoptClientBinding(stored.material.oauthClient);
-      deferPreGrant = shouldDeferPreGrantOnComplete(
-        stored.material,
-        pending.provider.sessionClientInformation,
-      );
-    }
-    pending.provider.prepareForCompletion(deferPreGrant);
+    if (!current) throw new McpOAuthRefusedError(SESSION_INVALID);
+    const stored = await this.loadMaterial(current, input);
+    pending.provider.adoptClientBinding(stored.material.oauthClient);
+    pending.provider.prepareForCompletion(
+      shouldDeferPreGrantOnComplete(stored.material, pending.provider.sessionClientInformation),
+    );
     const networkFetch = oauthFetch(
       pending.endpoint,
       this.network,
