@@ -15,6 +15,7 @@ picks the provider and `PI_DEFAULT_MODEL` the model:
 | `openrouter` (default) | `OPENROUTER_API_KEY` | `anthropic/claude-haiku-5.5` |
 | `anthropic`            | `ANTHROPIC_API_KEY`  | `claude-sonnet-5`            |
 | `deepseek`             | `DEEPSEEK_API_KEY`   | `deepseek-flash`             |
+| `digitalocean`         | `DIGITALOCEAN_TOKEN` | `kimi-k2.6`                  |
 
 Pick a vision-capable model so screenshot computer tools stay available.
 
@@ -50,6 +51,14 @@ deployment's approval checker, keep using the environment's keys. Messaging apps
 are turned on at startup only when the environment configures a model.
 
 `RAKAZO_LIVE_MODEL_CATALOG=off` (or `false`, `0`, `no`) disables provider and Codex live catalog probing; the default is on, and an unrecognized value stops the API at startup.
+
+### DigitalOcean models
+
+DigitalOcean serverless inference runs models from several makers through one DigitalOcean API
+token. With `PI_DEFAULT_PROVIDER=digitalocean`, the deployment model uses `DIGITALOCEAN_TOKEN`, the
+same token as [DigitalOcean computers](./self-host-sandbox-providers.md#digitalocean-computers)
+and Action Gateway. People can also connect DigitalOcean in **Settings → Models** with their own
+token, and the model list comes from their account.
 
 ## Approvals
 

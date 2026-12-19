@@ -20,6 +20,7 @@ import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/
 import { ContextBudgetError } from "../context/context-selection.js";
 import type { RuntimeContextDecision } from "../context/runtime-context.js";
 import { createRuntimeContextPolicy, withLeadingUser } from "../context/runtime-context.js";
+import { turnHistorySignals } from "../context/turn-cache.js";
 import type { RejectedProviderRequest } from "../provider-request-shape.js";
 import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-shape.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
@@ -332,6 +333,26 @@ export class PiAgentRuntime implements AgentRuntime {
           onUsage: (usage: AgentUsage) => {
             contextPolicy.onUsage(usage);
             const decision = contextPolicy.getDecision();
+            if (decision?.turnReuse) {
+              const { previousInputTokens, ...diagnostic } = decision.turnReuse;
+              getLogger().info("model.turn_cache", {
+                ...diagnostic,
+                userTriggered: request.userTriggered,
+                operation: request.usageOperationKind ?? "answer",
+                api: activeStreamTarget.model.api,
+                strategy: decision.strategy,
+                ...turnHistorySignals(request.history),
+                droppedMessages: decision.droppedMessages,
+                truncatedToolResults: decision.truncatedToolResults,
+                // Log numeric buckets together. Keys containing "token" are secret-redacted.
+                promptUsage: {
+                  previousTotal: previousInputTokens,
+                  uncached: usage.inputTokens,
+                  read: usage.cacheReadTokens,
+                  write: usage.cacheWriteTokens,
+                },
+              });
+            }
             if (decision)
               this.onContextDecision?.({
                 ...decision,

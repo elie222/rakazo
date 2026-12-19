@@ -16,17 +16,33 @@ const fixtureKey = "offline-team-learning-eval-key";
 const LEARNING = "Production deploys go out on Tuesdays, once QA has signed off.";
 const lastTool = (request: ModelEmulatorRequest) =>
   request.messages.findLast((m) => m.role === "tool");
+const discover: ModelEmulatorStep = {
+  expect(request) {
+    expect(request.tools?.map((tool) => tool.function.name)).toEqual(
+      expect.arrayContaining(["find_tool", "use_tool"]),
+    );
+  },
+  response: {
+    type: "tool",
+    id: "find-learning",
+    name: "find_tool",
+    arguments: { names: ["suggest_team_learning"] },
+  },
+};
 const offered = (request: ModelEmulatorRequest) =>
-  expect(request.tools?.map((tool) => tool.function.name)).toContain("suggest_team_learning");
+  expect(JSON.parse(String(lastTool(request)?.content))).toMatchObject({
+    tools: [{ name: "suggest_team_learning", next: "use_tool" }],
+  });
 
 const suggested: ModelEmulatorStep[] = [
+  discover,
   {
     expect: offered,
     response: {
       type: "tool",
       id: "suggest-deploys",
-      name: "suggest_team_learning",
-      arguments: { content: LEARNING },
+      name: "use_tool",
+      arguments: { name: "suggest_team_learning", arguments: { content: LEARNING } },
     },
   },
   {
@@ -37,6 +53,7 @@ const suggested: ModelEmulatorStep[] = [
   },
 ];
 const repliedOnly: ModelEmulatorStep[] = [
+  discover,
   { expect: offered, response: { type: "text", text: "That sounds like a lot. I'm here." } },
 ];
 

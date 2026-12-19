@@ -86,6 +86,7 @@ export function useComputerControls({
     computerOpenRef,
     computerBotIdRef,
     computerRef,
+    inputLease,
     computerError,
     setComputerError,
     computerErrorFromScreen,
@@ -337,7 +338,13 @@ export function useComputerControls({
     // control, which lapses about a minute and a half after it was hidden.
     const ping = () => {
       if (document.visibilityState !== "visible") return;
-      void rpc.computer.heartbeat({ botId: heartbeatBotId }).catch((error) => {
+      const lease = inputLease.current;
+      inputLease.current = undefined;
+      const activity =
+        hasControl && lease && lease === computerRef.current?.controlLeaseId
+          ? { controlLeaseId: lease, userInput: true }
+          : {};
+      void rpc.computer.heartbeat({ botId: heartbeatBotId, ...activity }).catch((error) => {
         if (!isRetryableError(error)) window.clearInterval(timer);
       });
     };
@@ -352,7 +359,15 @@ export function useComputerControls({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", ping);
     };
-  }, [computerOpen, computerBot?.id, active?.id, computer?.state, hasControl]);
+  }, [
+    computerOpen,
+    computerBot?.id,
+    active?.id,
+    computer?.state,
+    hasControl,
+    computerRef,
+    inputLease,
+  ]);
 
   // Control ends with the screen: closing it, switching chats, or leaving the page hands it back.
   // The server tells the holder their lease, from Take control or teaching alike; the hand back

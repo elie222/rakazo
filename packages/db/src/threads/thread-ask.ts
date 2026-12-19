@@ -12,7 +12,6 @@ import {
   connectionToolRuleValue,
   encodeLoginSecret,
   loginAnswerValue,
-  MessageBlock as MessageBlockSchema,
   normalizeOneTimeCode,
 } from "@rakazo/contracts";
 import {
@@ -60,6 +59,7 @@ import {
   changeMessageBlocks,
   isRecordingTurn,
   isRunStatusEcho,
+  pendingAskIn,
   readMessageBlocks,
 } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
@@ -141,6 +141,7 @@ function resumePrompt(
 }
 
 export interface AnswerRunInput {
+  approvalEffectId?: string;
   /** A composer message already accepted in this transaction, never client-supplied. */
   answerMessageId?: string;
   spaceId: string;
@@ -193,22 +194,6 @@ export interface RunSecretWriter {
     plaintext: string;
     tx: Prisma.TransactionClient;
   }): Promise<void>;
-}
-
-/**
- * The first unanswered ask in one stored message, read entry by entry so a sibling block the current
- * schema rejects cannot hide the card. `entry` is the row's own object, so a write-back can replace
- * exactly that block with `changeMessageBlocks` and leave the rest as they were stored.
- */
-export function pendingAskIn(message: { id: string; blocks: unknown }) {
-  for (const block of readMessageBlocks(message).blocks) {
-    if (block.kind !== "ask" || block.status === "answered") continue;
-    const parsed = MessageBlockSchema.safeParse(block);
-    if (parsed.success && parsed.data.kind === "ask") {
-      return { entry: block, ask: parsed.data };
-    }
-  }
-  return undefined;
 }
 
 /** How many of a run's newest bot messages a card lookup scans. */
@@ -291,6 +276,14 @@ async function commitAnswerRunInput(
   const { entry: pendingAskEntry, ask: pendingAsk } = found;
   const approvalAsk = isApprovalAskBlock(pendingAsk);
   const secretAsk = isSecretAskBlock(pendingAsk);
+  const callId = callIdFromClientNonce(input.clientNonce);
+  // Another client may have answered the previous question while this answer was in flight.
+  if (callId && (approvalAsk || secretAsk)) return null;
+  if (
+    input.approvalEffectId &&
+    (!approvalAsk || input.approvalEffectId !== pendingAsk.approvalEffectId)
+  )
+    return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);
@@ -442,7 +435,6 @@ async function commitAnswerRunInput(
   }
 
   const recordedAnswer = secretAsk ? "" : (selectedChoice?.id ?? approvalAnswer);
-  const callId = callIdFromClientNonce(input.clientNonce);
   const recordsCallUtterance = Boolean(callId && !secretAsk);
 
   // Give spoken answers the same durable, call-scoped user utterance as other voice turns.

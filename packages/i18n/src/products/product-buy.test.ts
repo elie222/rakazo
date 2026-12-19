@@ -47,3 +47,18 @@ it("offers no checkout for an empty or partly unavailable selection", () => {
   expect(cartCheckoutText([])).toBeUndefined();
   expect(cartCheckoutText([item, { ...item, inStock: false }])).toBeUndefined();
 });
+
+it("carries the stay into a booking draft but never into cart checkout", () => {
+  const stay = {
+    isHotel: true,
+    title: "Park Hotel",
+    price: "$125/night",
+    variant: "May 12–15, two guests",
+    href: "https://stay.example.test/park",
+  };
+  expect(listingRows(productBuyText(stay))).toEqual([
+    { title: stay.title, price: stay.price, variant: stay.variant, url: stay.href },
+  ]);
+  expect(cartCheckoutText([stay])).toBeUndefined();
+  expect(productBuyText({ ...stay, inStock: false })).toBeUndefined();
+});
