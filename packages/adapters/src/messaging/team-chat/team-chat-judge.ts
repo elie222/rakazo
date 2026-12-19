@@ -14,6 +14,7 @@ import {
   loadAdminDeploymentModelKey,
   matchingAdminDeploymentModel,
 } from "../../models/deployment-model.js";
+import { managedModelDefaults } from "../../models/managed-model.js";
 import { readModelCredential } from "../../models/model-credential-read.js";
 import {
   persistRefreshedModelCredential,
@@ -223,10 +224,13 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
       where: { id: "default" },
     });
     const scope = { userId: bot.userId, spaceId: bot.spaceId };
-    const member = await resolveMemberMainModel(
-      { prisma: this.deps.prisma, secretStore: this.deps.secrets },
-      scope,
-    );
+    const managedDefaults = await managedModelDefaults(this.deps.prisma, scope);
+    const member = managedDefaults.managedOnly
+      ? null
+      : await resolveMemberMainModel(
+          { prisma: this.deps.prisma, secretStore: this.deps.secrets },
+          scope,
+        );
     const requestedProvider = this.deps.providerOverride ?? bot.modelProvider;
     const requestedModel = this.deps.modelOverride ?? bot.modelId;
     const allowlist = modelProviderAllowlist();
@@ -273,6 +277,7 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
       unspentCreditGrant:
         settings?.modelCreditsEnabled === true &&
         (await memberHoldsUnspentCreditGrant(this.deps.prisma, scope)),
+      ...managedDefaults,
     }).primary;
     // The operator's own judge setting is deployment configuration, not a user choice, so
     // the allowlist never refuses it. Any other pin the list refuses is skipped rather than

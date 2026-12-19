@@ -4,6 +4,7 @@ import {
   cloudAgentsEnabled,
   cloudAgentsForActor,
   findEffectiveMemoryProvider,
+  managedModelDefaults,
   modelAiRecipient,
   OPENAI_COMPATIBLE_VOICE_PROVIDER_ID,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
@@ -205,9 +206,12 @@ export async function aiConsentStatus(
             deploymentAccess.creditsAvailable && deps.billing?.modelCreditsEnabled
               ? deps.env.defaultProvider
               : undefined,
-          defaults: deploymentAccess.hasDeployment
-            ? { settings, deployment }
-            : { settings: null, deployment: null, env: {} },
+          defaults: {
+            ...(deploymentAccess.hasDeployment
+              ? { settings, deployment }
+              : { settings: null, deployment: null, env: {} }),
+            ...(await managedModelDefaults(deps.prisma, actor)),
+          },
         });
       }),
     );

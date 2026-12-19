@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import {
   chooseModelCredential,
   defaultModelCredentialCandidates,
   findModelCredential,
   newestModelCredentialOrder,
+  personalModelIn,
   saveModelPreference,
 } from "./model-credentials.js";
 
@@ -350,4 +351,40 @@ it.each([
       credentials: [credential],
     }),
   ).toEqual([credential]);
+});
+
+describe("personalModelIn with a managed model", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("hides personal connections for matched accounts when the managed model is required", () => {
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_PROVIDER", "local");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL", "qwen3-vl");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_FOR", "@company.com");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_ONLY", "true");
+    const where = personalModelIn({ userId: "user", spaceId: "space" });
+    expect(where).toMatchObject({
+      userId: "user",
+      user: {
+        NOT: { OR: [{ email: { endsWith: "@company.com", mode: "insensitive" } }] },
+      },
+    });
+  });
+
+  it("matches no personal connection when every account is managed-only", () => {
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_PROVIDER", "local");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL", "qwen3-vl");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_ONLY", "true");
+    expect(personalModelIn({ userId: "user", spaceId: "space" })).toEqual({
+      userId: "user",
+      id: { in: [] },
+    });
+  });
+
+  it("keeps personal connections when the managed model is not enforced", () => {
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_PROVIDER", "local");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL", "qwen3-vl");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_FOR", "@company.com");
+    const where = personalModelIn({ userId: "user", spaceId: "space" });
+    expect(where).not.toHaveProperty("user.NOT");
+  });
 });

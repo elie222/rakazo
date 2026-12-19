@@ -30,6 +30,8 @@ import {
   McpOAuthBroker,
   McpOAuthDefaultClientSettings,
   mainProviderReviewModel,
+  managedModelDefaults,
+  managedModelForUser,
   memberHoldsUnspentCreditGrant,
   modelCredentialAuthKindsForSpace,
   modelCreditOfferings,
@@ -366,7 +368,8 @@ export function createRouterContext(deps: RouterDeps) {
       const settings = await deps.prisma.deploymentSettings.findUnique({
         where: { id: "default" },
       });
-      if (!deps.env.deploymentModelConfigured && !adminDeploymentModel(settings))
+      const managed = await managedModelForUser(deps.prisma, actor);
+      if (!managed && !deps.env.deploymentModelConfigured && !adminDeploymentModel(settings))
         return { deploymentPrimary: null };
       const access = await bestEffort(
         "read main model default funding",
@@ -380,6 +383,7 @@ export function createRouterContext(deps: RouterDeps) {
               unspentCreditGrant:
                 deps.billing?.modelCreditsEnabled === true &&
                 (await memberHoldsUnspentCreditGrant(deps.prisma, actor)),
+              ...(await managedModelDefaults(deps.prisma, actor)),
             }).primary
           : null,
       };

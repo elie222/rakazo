@@ -44,6 +44,7 @@ import type { RunMediaSources } from "../../media/media-sources.js";
 import { teamChatRunCapabilities } from "../../messaging/team-chat/team-chat-tools.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
+import { managedModelDefaults } from "../../models/managed-model.js";
 import {
   memberHoldsUnspentCreditGrant,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
@@ -134,6 +135,7 @@ export async function startTurnModel(
     unspentCreditGrant:
       (await modelCreditBillingEnabled(deps)) &&
       (await memberHoldsUnspentCreditGrant(deps.prisma, run)),
+    ...(await managedModelDefaults(deps.prisma, run)),
   };
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =
