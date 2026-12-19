@@ -16,10 +16,21 @@ export function useTrustedLinkSites(): readonly string[] {
   return useQuery({ ...trustedLinkSitesRead(), enabled: false }, queryClient).data ?? none;
 }
 
-/** Reads the list again when someone is signed in. */
+/** Whether the signed-in user turned the external-link prompt off, as the last account read left it. */
+export function useOpenLinksWithoutPrompt(): boolean {
+  return (
+    useQuery({ ...accountRpcQuery("me"), enabled: false }, queryClient).data?.chatPreferences
+      ?.openLinksWithoutPrompt === true
+  );
+}
+
+/** Reads the list, and the account that may turn the prompt off, when someone is signed in. */
 export async function loadTrustedLinkSites(): Promise<void> {
   if (await loadSessionToken())
-    await fetchFresh(queryClient, trustedLinkSitesRead(), { reuse: true });
+    await Promise.all([
+      fetchFresh(queryClient, trustedLinkSitesRead(), { reuse: true }),
+      fetchFresh(queryClient, accountRpcQuery("me"), { reuse: true }),
+    ]);
 }
 
 // Each change takes the list's key before it sends, so a reply that lands after someone else
