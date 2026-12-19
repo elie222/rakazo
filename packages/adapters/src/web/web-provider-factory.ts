@@ -50,7 +50,7 @@ export function createWebProvider(
 
   const fallbacks = fallbackKinds.map((name) => singleWebProvider(name, direct, options));
   if ([primary, ...fallbacks].filter(({ usesSharedSearchKey }) => usesSharedSearchKey).length > 1) {
-    throw new Error("Choose only one of Brave, Exa, or Octen per WEB_SEARCH_API_KEY");
+    throw new Error("Choose only one of Brave, Exa, Octen, or SearchApi per WEB_SEARCH_API_KEY");
   }
   const otherReaders = new Set([...fallbacks.map(({ reader }) => reader), direct]);
   otherReaders.delete(primary.reader);
@@ -97,6 +97,11 @@ function singleWebProvider(
     case "octen":
       return jsonSearch(
         async () => (await import("../providers/web/octen/octen-web.js")).octenSearch,
+        true,
+      );
+    case "searchapi":
+      return jsonSearch(
+        async () => (await import("../providers/web/searchapi/searchapi-web.js")).searchapiSearch,
         true,
       );
     case "searxng":
