@@ -1,10 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
+import type { LayoutChangeEvent } from "react-native";
 import { StyleSheet, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 
 /** Marks where the messages the user hadn't seen yet begin. */
-export function UnreadDivider({ afterSeparator = false }: { afterSeparator?: boolean }) {
+export function UnreadDivider({
+  afterSeparator = false,
+  onLayout,
+}: {
+  afterSeparator?: boolean;
+  onLayout?: (event: LayoutChangeEvent) => void;
+}) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const line = [styles.line, { backgroundColor: tokens.unread }];
@@ -12,6 +19,7 @@ export function UnreadDivider({ afterSeparator = false }: { afterSeparator?: boo
     <View
       accessibilityLabel={t`New messages`}
       accessible
+      onLayout={onLayout}
       style={[styles.row, afterSeparator && { paddingTop: 0 }]}
     >
       <View style={line} />

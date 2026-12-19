@@ -85,7 +85,6 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       react: (message, reaction) => rowActionsRef.current.react(message, reaction),
       markUnread: (message) => rowActionsRef.current.markUnread(message),
       setPin: (pin) => rowActionsRef.current.setPin(pin),
-      sharePage: (id, hasChart) => rowActionsRef.current.sharePage(id, hasChart),
       skipImage: (input) => rowActionsRef.current.skipImage(input),
       answer: (message, answer, fields, dismiss, remember) =>
         rowActionsRef.current.answer(message, answer, fields, dismiss, remember),
@@ -98,6 +97,7 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       dismissChoice: (id, question) => rowActionsRef.current.dismissChoice(id, question),
       openPeerChat: (peer) => rowActionsRef.current.openPeerChat(peer),
       layout: (id, y, index, height) => rowActionsRef.current.layout(id, y, index, height),
+      dividerLayout: (id, y, height) => rowActionsRef.current.dividerLayout(id, y, height),
     }),
     [],
   );

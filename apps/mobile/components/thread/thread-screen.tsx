@@ -2,7 +2,6 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import {
-  activeThreadRuns,
   buildComposerMentionOptions,
   chatUserBubbleColors,
   isRunWaitingOnUser,
@@ -21,9 +20,7 @@ import {
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
-import { replyPageDescription } from "@rakazo/i18n/page-review";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
-import { workingFallback } from "@rakazo/i18n/working-label";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -378,8 +375,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   useEffect(() => {
     if (focused && retryLabel) announceToScreenReader(retryLabel);
   }, [focused, retryLabel]);
-  const workingRuns = activeThreadRuns(snap ?? null).filter((run) => isRunWorking(run.status));
-  const workingRoutine = workingRoutineName(workingRuns);
+  const workingRoutine = workingRoutineName(snap?.activeRuns ?? (snap?.run ? [snap.run] : []));
   const userBubble = useMemo(
     () => (!inGroup && titleBot ? chatUserBubbleColors(titleBot.color, titleBot.id) : undefined),
     [inGroup, titleBot?.color, titleBot?.id],
@@ -601,12 +597,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     save: () => refresh(),
     onFailed: (err) => setFetchError(errorText(err)),
   });
-  const replyPage = useSave({
-    save: (messageId: string, send) =>
-      send("threads/createReplyPage", { ...(groupId ? { groupId } : { botId }), messageId }),
-    onSaved: ({ pageId }) => router.push({ pathname: "/page-share", params: { pageId } }),
-    onFailed: (error) => Alert.alert(t`Could not create page`, errorText(error, t`Try again.`)),
-  });
   const skipImage = useSave<{ messageId: string; artifactId: string }>({
     save: (input, send) =>
       send("threads/skipImage", { ...(groupId ? { groupId } : { botId }), ...input }),
@@ -615,12 +605,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const pinnedRowLayoutRef = useRef<
     ((messageId: string, y: number, height: number) => void) | null
   >(null);
+  const pinnedDividerLayoutRef = useRef<
+    ((messageId: string, y: number, height: number) => void) | null
+  >(null);
   const rowActions = useLatestRowActions({
-    sharePage: (id, hasChart) =>
-      Alert.alert(t`Create a private page?`, replyPageDescription(hasChart), [
-        { text: t`Cancel`, style: "cancel" },
-        { text: t`Create page`, onPress: () => replyPage.run(id) },
-      ]),
     skipImage: skipImage.run,
     helperToggle: scroll.helperToggle,
     reply: replyToMessage,
@@ -677,6 +665,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     layout: (id, y, index, height) => {
       scroll.layoutJumpRow(id, y, index);
       pinnedRowLayoutRef.current?.(id, y, height ?? 0);
+    },
+    dividerLayout: (id, y, height) => {
+      pinnedDividerLayoutRef.current?.(id, y, height);
     },
   });
 
@@ -752,6 +743,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     applyMessageJump,
   });
   pinnedRowLayoutRef.current = unreadJump.onPinnedRowLayout;
+  pinnedDividerLayoutRef.current = unreadJump.onPinnedDividerLayout;
 
   const workingBots =
     !inGroup && titleBot && isRunWorking(currentBotStatus) && !hasLiveProgress
@@ -775,13 +767,15 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         : [];
   const workingFooter = (
     <ThreadWorkingFooter
-      startedAt={workingRuns.length === 1 ? workingRuns[0]?.startedAt : undefined}
       bots={workingBots.map((bot) => ({
         ...bot,
         composing: composingBots.split(",").includes(bot.id),
       }))}
       atBottom={!scroll.state.detached}
-      label={activityLine ?? workingFallback(snap?.messages ?? [], workingRoutine)}
+      label={
+        activityLine ??
+        (workingRoutine ? t`Running ${ph({ name: workingRoutine })}…` : t`Thinking…`)
+      }
     />
   );
 

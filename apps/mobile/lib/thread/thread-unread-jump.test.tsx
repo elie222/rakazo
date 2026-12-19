@@ -746,6 +746,7 @@ describe("mobile unread jump", () => {
       });
       act(() => {
         jump.onPinnedRowLayout("m101", 100, 60);
+        jump.onPinnedDividerLayout("m101", 100, 20);
         jump.onPinnedRowLayout("m160", 900, 60);
         jump.onPinnedViewportChange(700, 400);
       });
@@ -768,6 +769,7 @@ describe("mobile unread jump", () => {
       });
       act(() => {
         jump.onPinnedRowLayout("m101", 100, 60);
+        jump.onPinnedDividerLayout("m101", 100, 20);
         jump.onPinnedViewportChange(700, 400);
         jump.onPinnedViewportChange(80, 400);
       });
@@ -791,6 +793,7 @@ describe("mobile unread jump", () => {
       });
       act(() => {
         jump.onPinnedRowLayout("m102", 120, 60);
+        jump.onPinnedDividerLayout("m102", 120, 20);
         jump.onPinnedViewportChange(100, 400);
       });
       render({

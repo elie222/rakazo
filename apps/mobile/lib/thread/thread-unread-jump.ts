@@ -128,6 +128,7 @@ export function useUnreadJump({
   }));
   const viewabilityRef = useRef<ViewabilitySnapshot>({ signature: null, keys: new Set() });
   const pinnedRowBoundsRef = useRef<Map<string, { top: number; bottom: number }>>(new Map());
+  const pinnedDividerBoundsRef = useRef<Map<string, { top: number; bottom: number }>>(new Map());
   const pinnedViewportRef = useRef<{ offset: number; height: number }>({ offset: 0, height: 0 });
   const liveItemsRef = useRef(liveItems);
   liveItemsRef.current = liveItems;
@@ -185,7 +186,7 @@ export function useUnreadJump({
     }
     const { offset, height } = pinnedViewportRef.current;
     if (height <= 0) return;
-    const bounds = pinnedRowBoundsRef.current.get(current.unreadDividerId);
+    const bounds = pinnedDividerBoundsRef.current.get(current.unreadDividerId);
     if (!bounds) return;
     if (bounds.bottom > offset && bounds.top < offset + height) {
       recordSeenDivider(current.visit, current.unreadDividerId);
@@ -197,6 +198,16 @@ export function useUnreadJump({
       if (!latestRef.current.viewingJumpedWindow) return;
       if (!Number.isFinite(y) || !Number.isFinite(height) || height <= 0) return;
       pinnedRowBoundsRef.current.set(messageId, { top: y, bottom: y + height });
+      checkPinnedDividerVisible();
+    },
+    [checkPinnedDividerVisible],
+  );
+
+  const onPinnedDividerLayout = useCallback(
+    (messageId: string, y: number, height: number) => {
+      if (!latestRef.current.viewingJumpedWindow) return;
+      if (!Number.isFinite(y) || !Number.isFinite(height) || height <= 0) return;
+      pinnedDividerBoundsRef.current.set(messageId, { top: y, bottom: y + height });
       checkPinnedDividerVisible();
     },
     [checkPinnedDividerVisible],
@@ -218,6 +229,7 @@ export function useUnreadJump({
   useLayoutEffect(() => {
     crossPagePendingRef.current = false;
     pinnedRowBoundsRef.current.clear();
+    pinnedDividerBoundsRef.current.clear();
     pinnedViewportRef.current = { offset: 0, height: 0 };
   }, [threadKey, visit]);
 
@@ -228,6 +240,7 @@ export function useUnreadJump({
       setViewportReady(false);
       viewabilityRef.current = { signature: null, keys: new Set() };
       pinnedRowBoundsRef.current.clear();
+      pinnedDividerBoundsRef.current.clear();
       pinnedViewportRef.current = { offset: 0, height: 0 };
       return;
     }
@@ -424,6 +437,7 @@ export function useUnreadJump({
     viewabilityConfig,
     onViewableItemsChanged,
     onPinnedRowLayout,
+    onPinnedDividerLayout,
     onPinnedViewportChange,
     onPress,
   };
