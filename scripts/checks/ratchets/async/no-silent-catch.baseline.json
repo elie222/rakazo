@@ -166,7 +166,6 @@
   "packages/adapters/src/computers/computer-idle.ts": 5,
   "packages/adapters/src/computers/computer-lifecycle.ts": 1,
   "packages/adapters/src/computers/computer-update.ts": 5,
-  "packages/adapters/src/computers/computer-workspace.ts": 1,
   "packages/adapters/src/computers/host/host-computer-runner.ts": 1,
   "packages/adapters/src/computers/host/host-computer-sandbox.ts": 2,
   "packages/adapters/src/computers/host/user-device-gateway.ts": 1,

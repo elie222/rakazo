@@ -11,7 +11,7 @@
   "packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts": 13,
   "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 294,
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 226,
-  "packages/adapters/src/runtime/scripted-runtime.ts": 66,
+  "packages/adapters/src/runtime/scripted-runtime.ts": 24,
   "packages/auth/src/index.ts": 269,
   "packages/core/src/node/desktop-runtime.ts": 253,
   "packages/db/src/threads/events.ts": 75
