@@ -198,12 +198,14 @@ export function setComposerUnsavedWork(work: { sending: boolean; attachments: bo
 
 /** A pending send, attachments or a draft that could not be saved. */
 export function composerHoldsUnsavedWork(): boolean {
-  return composerBlocksRequiredReload() || attachmentWork || citationDrafts.size > 0;
+  return composerBlocksRequiredReload() || attachmentWork;
 }
 
-/** A refused build can still save a draft locally while a send waits for its answer. */
+/** Even a required update must wait for pending sends and drafts held only in memory. */
 export function composerBlocksRequiredReload(): boolean {
-  return pendingSubmissions.size > 0 || sendingWork || unsavedDrafts.size > 0;
+  return (
+    pendingSubmissions.size > 0 || sendingWork || unsavedDrafts.size > 0 || citationDrafts.size > 0
+  );
 }
 
 /** Unsaved composer work, or saved text in any composer that has not been sent. */
