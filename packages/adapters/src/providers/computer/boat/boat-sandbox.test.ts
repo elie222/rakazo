@@ -12,7 +12,6 @@ import {
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
-  WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
 import {
   desktopWorkCommand,
@@ -3039,10 +3038,10 @@ describe("BoatSandboxProvider", () => {
 
     await expect(
       readExport(provider.exportWorkspace(computer, context, { maxBytes: 29, maxFiles: 10 })),
-    ).rejects.toEqual(new WorkspaceTooLargeError("bytes"));
+    ).rejects.toMatchObject({ limit: "bytes", selected: { files: 3, bytes: 30 } });
     await expect(
       readExport(provider.exportWorkspace(computer, context, { maxBytes: 100, maxFiles: 2 })),
-    ).rejects.toEqual(new WorkspaceTooLargeError("files"));
+    ).rejects.toMatchObject({ limit: "files", selected: { files: 3, bytes: 30 } });
     expect(createDownloadUrl).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(archivesLeft(api, computer)).toEqual([]);

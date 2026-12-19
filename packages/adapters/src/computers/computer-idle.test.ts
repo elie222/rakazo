@@ -2463,7 +2463,7 @@ function idleHarness(
     },
     computer: {
       findFirst: vi.fn(async () => ({
-        state: "running",
+        ...computer,
         restorePending: false,
         screenGeneration: 0,
       })),

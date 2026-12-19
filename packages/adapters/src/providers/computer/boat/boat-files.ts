@@ -135,11 +135,18 @@ export class BoatFiles {
         context.signal,
         true,
       );
-      if (!result.timedOut && result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES) {
-        throw new WorkspaceTooLargeError("files");
-      }
-      if (!result.timedOut && result.exitCode === BOAT_ARCHIVE_TOO_MANY_BYTES) {
-        throw new WorkspaceTooLargeError("bytes");
+      if (
+        !result.timedOut &&
+        (result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES ||
+          result.exitCode === BOAT_ARCHIVE_TOO_MANY_BYTES)
+      ) {
+        const counts = /^(\d+) (\d+)$/.exec(result.stdout.trim());
+        const files = Number(counts?.[1]);
+        const bytes = Number(counts?.[2]);
+        throw new WorkspaceTooLargeError(
+          result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES ? "files" : "bytes",
+          Number.isSafeInteger(files) && Number.isSafeInteger(bytes) ? { files, bytes } : undefined,
+        );
       }
       if (result.exitCode !== 0 || result.timedOut) {
         const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
@@ -783,8 +790,10 @@ export function archiveBoatWorkspaceCommand(
     "exec 3>&-",
     ...(limits
       ? [
-          `if [ "$(wc -l < "$archive.sizes")" -gt ${Math.floor(limits.maxFiles)} ]; then ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_FILES}; fi`,
-          `if [ "$(awk '{ total += $1 } END { printf "%.0f", total }' "$archive.sizes")" -gt ${Math.floor(limits.maxBytes)} ]; then ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_BYTES}; fi`,
+          `counts=$(awk '{ total += $1 } END { printf "%d %.0f", NR, total }' "$archive.sizes") || { ${cleanup}; exit 2; }`,
+          'read -r files bytes <<< "$counts"',
+          `if [ "$files" -gt ${Math.floor(limits.maxFiles)} ]; then echo "$counts"; ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_FILES}; fi`,
+          `if [ "$bytes" -gt ${Math.floor(limits.maxBytes)} ]; then echo "$counts"; ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_BYTES}; fi`,
         ]
       : []),
     'tar --create --format=pax --null --no-recursion --hard-dereference --files-from="$archive.list" --use-compress-program="gzip -1" --file="$archive" 2> "$archive.errors"',
