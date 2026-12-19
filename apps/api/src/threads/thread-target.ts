@@ -148,7 +148,7 @@ export function sendTargetBotIds(
 export async function resolveThreadTarget(
   prisma: PrismaClient,
   actor: Actor,
-  input: { botId?: string; groupId?: string },
+  input: { botId?: string; groupId?: string; sideThreadId?: string },
   options: { includeArchived?: boolean } = {},
 ): Promise<ThreadTarget> {
   const repos = createRepos(prisma);
@@ -156,6 +156,18 @@ export async function resolveThreadTarget(
   if (input.botId) {
     const bot = await repos.getBot(actor, input.botId, options);
     if (!bot.thread) throw new IsolationError();
+    if (input.sideThreadId) {
+      const thread = await prisma.thread.findFirst({
+        where: {
+          id: input.sideThreadId,
+          spaceId: actor.spaceId,
+          memberUserId: actor.userId,
+          sideChatOfMessage: { threadId: bot.thread.id },
+        },
+      });
+      if (!thread) throw new IsolationError();
+      return { kind: "bot", botId: bot.id, threadId: thread.id, bot: { ...bot, thread } };
+    }
     return {
       kind: "bot",
       botId: bot.id,

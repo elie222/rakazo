@@ -49,6 +49,10 @@ the current run.
   send the picture as a file for the bot to work with.
 - Type **@** to mention another bot, a group, a routine or a connected app.
 - Type **/** at the start of a message to use a [skill](./skills.md).
+- Type **/btw** and a question to ask on the side. The bot answers in a
+  **Side chat** panel using the conversation up to that point. Click the private **Side chat**
+  link below the message to reopen it and continue. Each **/btw** starts a separate conversation.
+  Clearing the original conversation removes its side chats.
 - Hover a message to **React**, **Reply**, **Copy**, or **Pin** (up to 20 pinned messages per chat,
   accessible from the chat header). Select text in a reply to quote just that part; you can quote
   several passages in one reply. On an image message, you can skip the image in future model turns

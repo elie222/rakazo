@@ -116,6 +116,7 @@ const ComposerBody = memo(function Composer({
   agentSkills,
   onSlashOpen,
   onSlashAction,
+  hiddenSlashActions,
   draftKey,
   groupMembers,
   pickKeys,
@@ -169,6 +170,7 @@ const ComposerBody = memo(function Composer({
   agentSkills?: AgentSkillCatalogEntry[];
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
+  hiddenSlashActions?: readonly SlashActionId[];
   draftKey: string;
   groupMembers?: readonly { botId: string; name: string }[];
   pickKeys?: string;
@@ -269,6 +271,7 @@ const ComposerBody = memo(function Composer({
     commitComposition,
     onSlashOpen,
     onSlashAction,
+    hiddenSlashActions,
   });
   const onCall = useCallSession() !== null;
   const pageSession = usePageSession();
@@ -535,10 +538,9 @@ const ComposerBody = memo(function Composer({
       }
     } catch {
       settleComposerDraftSubmission(draftKey, submission, false);
-      // A rejected callback leaves acceptance unknown; do not restore a possible
-      // send. The saved draft still holds the words; only a recoverable plain
-      // text send keeps its nonce with them, so the retry is not mistaken for
-      // a reply-linked or otherwise different message.
+      // A rejected callback leaves acceptance unknown; do not restore a possible send. The saved
+      // draft still holds the words; only a recoverable plain text send keeps its nonce with
+      // them, so the retry is not mistaken for a reply-linked or otherwise different message.
       if (nonceRecoverable) keepComposerRetryNonce(draftKey, submission, clientNonce);
       return;
     }

@@ -48,6 +48,7 @@ export const NL_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Zoeken naar updates…",
   "Downloading Update…": "Update downloaden…",
   "Restart to Update…": "Herstart om bij te werken…",
+  "Installing Update…": "Update installeren…",
   "Downloading Rakazo {version}…": "Rakazo {version} downloaden…",
   "Rakazo {version} is ready to install.": "Rakazo {version} is klaar om te installeren.",
   Restart: "Herstart",
