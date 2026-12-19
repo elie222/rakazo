@@ -321,6 +321,7 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
             appendFrameBytes(frame);
             frame = scratch!.subarray(0, used);
           }
+          if (signal.aborted) return;
           emitFrame(frame);
           used = 0;
           previousLf = false;
