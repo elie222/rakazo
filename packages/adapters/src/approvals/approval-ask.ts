@@ -24,7 +24,7 @@ import {
   USER_COMPUTER_SCREEN_TOOLS,
   userComputerAppName,
 } from "../computers/host/user-computer-tools.js";
-import { unscopedConnectorToolName } from "../integrations/connector-accounts.js";
+import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;

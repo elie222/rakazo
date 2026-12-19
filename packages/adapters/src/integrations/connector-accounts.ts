@@ -36,11 +36,6 @@ export function connectorAccountRoute(
   };
 }
 
-/** The action a scoped tool name stands for, without the account hash `scopeConnectorTools` adds. */
-export function unscopedConnectorToolName(name: string): string {
-  return name.replace(/^account_[0-9a-f]{16}__/, "").replace(/__[0-9a-f]{16}$/, "");
-}
-
 /** Each account gets stable tool names and an opaque local route, even when siblings change. */
 export function scopeConnectorTools(
   tools: ConnectorTool[],
