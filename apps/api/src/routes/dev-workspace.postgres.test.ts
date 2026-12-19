@@ -1057,6 +1057,16 @@ describePostgres(
       expect(recovered.activeCandidate?.changedFiles.map((f) => f.path)).toContain(
         "src/untracked-drift.mjs",
       );
+      const nextEdit = await ownerClient.devWorkspace.workspace.applyEdit({
+        taskId: taskA.id,
+        planVersion: 2,
+        workspaceGeneration: 1,
+        operationKey: "edit-after-capture",
+        path: "src/formatter.mjs",
+        content: "export const formatSize = String;\n",
+      });
+      expect(nextEdit.sequence).toBe(4);
+      expect((await capture()).activeCandidateId).toBe(nextEdit.id);
 
       await runAsSystem("simulate interrupted in-flight write", () =>
         system.devTask.update({
@@ -1300,6 +1310,20 @@ describePostgres(
           operationKey: "check-unplanned",
         }),
       ).rejects.toThrow(/not listed in the current approved plan/i);
+
+      const checkWithGrant = (operationKey: string) =>
+        runAsTenant(ownerActor, () =>
+          runDevTaskCheck({ ...serviceDeps, jobs }, ownerActor, {
+            taskId: defaultTask.id,
+            candidateId: firstGrantEdit.id,
+            checkName: "patch-whitespace",
+            consumeGrantKey: "check-only-grant",
+            operationKey,
+          }),
+        );
+      const checked = await checkWithGrant("check-consume-1");
+      expect((await checkWithGrant("check-consume-1")).id).toBe(checked.id);
+      await expect(checkWithGrant("check-consume-2")).rejects.toThrow(/already consumed/i);
 
       await expect(
         ownerClient.devWorkspace.workspace.applyEdit({
