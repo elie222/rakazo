@@ -672,7 +672,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   };
   const transcriptProps: React.ComponentProps<typeof Transcript> = {
     sideChats: sideChats.receipts,
-    meId: userId,
     scrollRef: thread.messageScroll,
     scrollRequest,
     onScrollRequestHandled: clearScrollRequest,
@@ -685,12 +684,10 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     userBubble,
     onCallBack,
     onOpenBot: openBot,
-    onAnswer: composer.answerMessage,
     onReply: replyToMessage,
     onMarkUnread: markMessageUnread,
     onQuote: quoteMessage,
     onQuoteShortcutChange: registerQuoteShortcut,
-    onReact: composer.reactToMessage,
     onJumpToMessage: jumpToReplyMessage,
     onOpenPeerMessages: setPeerConversation,
     onRefresh: refreshActiveThread,
@@ -705,7 +702,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     onOpenImportSetup: openImportSetup,
     onOpenAgentImport: openAgentImport,
     onOpenApprovalSettings: openApprovalSettings,
-    rpc,
   };
   const shell = (
     <BotsSidebarLayout

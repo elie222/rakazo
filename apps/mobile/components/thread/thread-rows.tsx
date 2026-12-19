@@ -105,6 +105,7 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
 
 /** Renders the chat's message rows and voice call cards for the live list and pinned pages. */
 export function useThreadRows({
+  receipts,
   snap,
   userId,
   transcript,
@@ -126,6 +127,7 @@ export function useThreadRows({
   highlightedMessageId,
   selectedIds,
 }: {
+  receipts?: ReadonlyMap<string, React.ReactNode[]>;
   snap: MobileSnapshot | null;
   userId: string;
   transcript: ReturnType<typeof useThreadTranscript>;
@@ -237,58 +239,62 @@ export function useThreadRows({
           (snap?.run?.botId === activityBotId ? snap.run.status : currentBotStatus))
         : undefined;
       return (
-        <MessageRow
-          key={message.id}
-          message={message}
-          separateAnswers={separateAnswers.get(message.id)}
-          actions={rowActions}
-          botId={botId}
-          bubbleBotId={botId ?? snap?.members?.[0]?.botId ?? ""}
-          groupId={groupId}
-          botName={displayName}
-          hideSenderLabel={!options?.enableJump && continuedSenderIds.has(message.id)}
-          showBotSenderName={showBotSenderName}
-          bots={mentionBots}
-          members={snap?.members}
-          readOnly={readOnly}
-          canSkipImage={Boolean(userId && message.author?.id === userId)}
-          onCall={onCall}
-          canAnswer={!readOnly && answerableAskIds.has(message.id)}
-          canDismiss={dismissableAskIds.has(message.id)}
-          highlighted={highlightedMessageId === message.id}
-          separator={separatorIds.has(message.id)}
-          headerAdjacent={threadHeaderFloats() && message.id === visibleMessages[0]?.id}
-          unreadDivider={message.id === unreadDividerId}
-          markedUnread={message.id === markedUnreadMessageId}
-          pinned={pinnedIds?.has(message.id)}
-          authorName={
-            message.role === "user" ? otherAuthor(message.author, userId)?.name : undefined
-          }
-          replyAuthor={replyAuthor}
-          replyFallbackText={parent ? previewMessageText(parent) : undefined}
-          waitingForUser={[...(snap?.activeRuns ?? []), ...(snap?.run ? [snap.run] : [])].some(
-            (run) =>
-              run.id === message.runId &&
-              (run.status === "waiting_input" || run.status === "waiting_takeover"),
-          )}
-          messageReactions={messageReactions}
-          mentions={reactionView.mentions.get(message.id)}
-          peerExchange={exchanges.lines.get(message.id)}
-          activityBotId={activityBotId}
-          activityColor={activityBot?.color}
-          activityAvatarSet={activityBot?.avatarSet}
-          activityStatus={activityStatus}
-          userBubble={userBubble}
-          inGroup={inGroup}
-          columnWidth={columnWidth}
-          enableJump={options?.enableJump ?? false}
-          index={options?.index ?? 0}
-          selecting={selectedIds !== null}
-          selected={selectedIds?.has(message.id) ?? false}
-        />
+        <>
+          <MessageRow
+            key={message.id}
+            message={message}
+            separateAnswers={separateAnswers.get(message.id)}
+            actions={rowActions}
+            botId={botId}
+            bubbleBotId={botId ?? snap?.members?.[0]?.botId ?? ""}
+            groupId={groupId}
+            botName={displayName}
+            hideSenderLabel={!options?.enableJump && continuedSenderIds.has(message.id)}
+            showBotSenderName={showBotSenderName}
+            bots={mentionBots}
+            members={snap?.members}
+            readOnly={readOnly}
+            canSkipImage={Boolean(userId && message.author?.id === userId)}
+            onCall={onCall}
+            canAnswer={!readOnly && answerableAskIds.has(message.id)}
+            canDismiss={dismissableAskIds.has(message.id)}
+            highlighted={highlightedMessageId === message.id}
+            separator={separatorIds.has(message.id)}
+            headerAdjacent={threadHeaderFloats() && message.id === visibleMessages[0]?.id}
+            unreadDivider={message.id === unreadDividerId}
+            markedUnread={message.id === markedUnreadMessageId}
+            pinned={pinnedIds?.has(message.id)}
+            authorName={
+              message.role === "user" ? otherAuthor(message.author, userId)?.name : undefined
+            }
+            replyAuthor={replyAuthor}
+            replyFallbackText={parent ? previewMessageText(parent) : undefined}
+            waitingForUser={[...(snap?.activeRuns ?? []), ...(snap?.run ? [snap.run] : [])].some(
+              (run) =>
+                run.id === message.runId &&
+                (run.status === "waiting_input" || run.status === "waiting_takeover"),
+            )}
+            messageReactions={messageReactions}
+            mentions={reactionView.mentions.get(message.id)}
+            peerExchange={exchanges.lines.get(message.id)}
+            activityBotId={activityBotId}
+            activityColor={activityBot?.color}
+            activityAvatarSet={activityBot?.avatarSet}
+            activityStatus={activityStatus}
+            userBubble={userBubble}
+            inGroup={inGroup}
+            columnWidth={columnWidth}
+            enableJump={options?.enableJump ?? false}
+            index={options?.index ?? 0}
+            selecting={selectedIds !== null}
+            selected={selectedIds?.has(message.id) ?? false}
+          />
+          {receipts?.get(message.id)}
+        </>
       );
     },
     [
+      receipts,
       messagesById,
       separateAnswers,
       continuedSenderIds,
@@ -395,6 +401,7 @@ export function useThreadRows({
   // Only cross-row inputs that affect already-settled rows invalidate FlatList cells.
   const listExtraData = useMemo(
     () => ({
+      receipts,
       continuedSenderIds,
       showBotSenderName,
       members: snap?.members,
@@ -428,6 +435,7 @@ export function useThreadRows({
       locale,
     }),
     [
+      receipts,
       continuedSenderIds,
       showBotSenderName,
       snap?.members,

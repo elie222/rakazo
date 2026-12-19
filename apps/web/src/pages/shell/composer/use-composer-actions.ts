@@ -964,7 +964,12 @@ export function useComposerActions({
     pendingSends,
     sentCount,
     /** Laid over the transcript's own props: scroll on send, and the sends not stored yet. */
+    sideThreadId,
     transcriptProps: {
+      onAnswer: answerMessage,
+      onReact: reactToMessage,
+      meId,
+      rpc,
       followRequest: sentCount,
       ...(pendingTranscript ? { transcript: pendingTranscript } : {}),
     },

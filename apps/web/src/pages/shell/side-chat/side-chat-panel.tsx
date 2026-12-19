@@ -137,11 +137,9 @@ export function SideChatPanel({
             onLoadOlder={older}
             onLoadNewer={undefined}
             onShowLatest={undefined}
-            onAnswer={composer.answerMessage}
             onReply={composer.replyToMessage}
             onQuote={composer.addQuote}
             onQuoteShortcutChange={undefined}
-            onReact={composer.reactToMessage}
             onJumpToMessage={(messageId) => setJump({ messageId, nonce: Date.now() })}
             onRefresh={async () => {
               await refresh();

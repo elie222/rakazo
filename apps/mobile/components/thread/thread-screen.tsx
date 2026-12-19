@@ -105,6 +105,7 @@ import { FailedSendBubble } from "./failed-send-bubble";
 import { createThreadHeaderStyles } from "./header/thread-header-styles";
 import { QuoteSheet } from "./quote-sheet";
 import { SelectionBar } from "./selection-bar";
+import { useSideChats } from "./side-chats";
 import { useThreadCart } from "./thread-cart";
 import { ThreadCartContext } from "./thread-cart-context";
 import { ThreadComposerDock } from "./thread-composer-dock";
@@ -161,6 +162,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     name,
     messageId,
     threadId,
+    sideThreadId,
     readOnly: readOnlyParam,
   } = useLocalSearchParams<{
     botId?: string;
@@ -168,6 +170,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     name?: string;
     messageId?: string;
     threadId?: string;
+    sideThreadId?: string;
     readOnly?: string;
   }>();
   const readOnly = readOnlyParam === "1";
@@ -177,7 +180,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const contentBottomInset = useContentBottomInset();
   const onCall = Boolean(botId) && call?.botId === botId;
-  useDeviceCalendar(botId, focused && !readOnly && !inGroup && !onCall);
+  useDeviceCalendar(botId, !sideThreadId && focused && !readOnly && !inGroup && !onCall);
   // The composer floats over the list, which scrolls underneath; this keeps the newest message
   // clear of it. A read-only chat has no composer.
   const [dockHeight, setDockHeight] = useState(0);
@@ -229,6 +232,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     markUnreadFrom,
     markReadIfVisible,
   } = useThreadRead({
+    sideThreadId,
     botId,
     groupId,
     focused,
@@ -271,12 +275,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const inboxBot = useInboxBot(botId);
   const currentBot =
     botId && rosterSource ? mentionBots.find((bot) => bot.id === botId) : undefined;
-  const chatThreadId = groupId
-    ? undefined
-    : ((rosterSource === "live" ? currentBot?.threadId : undefined) ??
-      requestedThreadId ??
-      (inboxBot && "threadId" in inboxBot ? inboxBot.threadId : undefined) ??
-      currentBot?.threadId);
+  const chatThreadId =
+    sideThreadId ??
+    (groupId
+      ? undefined
+      : ((rosterSource === "live" ? currentBot?.threadId : undefined) ??
+        requestedThreadId ??
+        (inboxBot && "threadId" in inboxBot ? inboxBot.threadId : undefined) ??
+        currentBot?.threadId));
   // The bot's thread on screen; switching between its shared and private chats changes it.
   const shownThreadId = groupId ? undefined : shownBotThreadId(botId, snap, chatThreadId);
   const shownThreadIdRef = useRef(shownThreadId);
@@ -297,7 +303,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         : undefined,
     [snap, threadKey],
   );
-  const feedback = useThreadFeedback(threadKey, newClientId, echoed);
+  const feedback = useThreadFeedback(sideThreadId ?? threadKey, newClientId, echoed);
   const { error, errorFromFetch, setError } = feedback;
   const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
@@ -352,7 +358,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const titleName = currentBot?.name ?? name ?? inboxBot?.name;
   const displayName = safeDisplayName(titleName, inGroup ? t`Group` : t`Bot`);
   const composerPrompt = displayName ? t`Message ${ph({ name: displayName })}` : t`Message…`;
-  const notificationThreadId = snap?.threadId ?? requestedThreadId ?? currentBot?.threadId;
+  const notificationThreadId =
+    sideThreadId ?? snap?.threadId ?? requestedThreadId ?? currentBot?.threadId;
   activeThreadId.current = notificationThreadId;
   const currentBotStatus =
     snap && (!showingSaved || error)
@@ -429,6 +436,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   }, [inGroup, onMentionRequested, refreshMentionGroups]);
 
   const { isCurrentTarget, refresh, applyMessageJump, showLatest } = useThreadSync({
+    sideThreadId,
     history,
     scroll,
     botId,
@@ -451,6 +459,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
 
   const paging = useThreadPaging({
+    sideThreadId,
     history,
     scroll,
     botId,
@@ -461,11 +470,17 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     showLatest,
   });
 
+  const sideChats = useSideChats(
+    !inGroup && !sideThreadId && !readOnly ? botId : undefined,
+    visibleMessages,
+  );
   const composer = useThreadSend({
+    startSideChat: sideChats.start,
+    sideThreadId,
     botId,
     groupId,
     readOnly,
-    threadKey,
+    threadKey: sideThreadId ?? threadKey,
     history,
     scroll,
     feedback,
@@ -524,7 +539,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
 
   const { runError, normalizedRunError, runErrorAction, retry, detailsOpen, setDetailsOpen } =
-    useThreadRunError(snap?.run, { botId, groupId, userId, isCurrentTarget });
+    useThreadRunError(snap?.run, { botId, sideThreadId, groupId, userId, isCurrentTarget });
 
   // Event actions read the latest committed screen state without invalidating settled rows.
   const jump = useCallback(
@@ -541,14 +556,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     [applyMessageJump, botId, groupId, reactionView.foldedInto],
   );
   const pins = useThreadPins({
-    target: groupId ? { groupId } : { botId },
+    target: groupId ? { groupId } : { botId, sideThreadId },
     enabled: Boolean(botId || groupId),
     focused,
     readOnly,
     jump,
   });
   const cart = useThreadCart({
-    target: groupId ? { groupId } : { botId },
+    target: groupId ? { groupId } : { botId, sideThreadId },
     expectedThreadId:
       snap && (groupId ? snap.groupId === groupId : botId && snap.botId === botId)
         ? snap.threadId
@@ -583,13 +598,16 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
   const replyPage = useSave({
     save: (messageId: string, send) =>
-      send("threads/createReplyPage", { ...(groupId ? { groupId } : { botId }), messageId }),
+      send("threads/createReplyPage", {
+        ...(groupId ? { groupId } : { botId, sideThreadId }),
+        messageId,
+      }),
     onSaved: ({ pageId }) => router.push({ pathname: "/page-share", params: { pageId } }),
     onFailed: (error) => Alert.alert(t`Could not create page`, errorText(error, t`Try again.`)),
   });
   const skipImage = useSave<{ messageId: string; artifactId: string }>({
     save: (input, send) =>
-      send("threads/skipImage", { ...(groupId ? { groupId } : { botId }), ...input }),
+      send("threads/skipImage", { ...(groupId ? { groupId } : { botId, sideThreadId }), ...input }),
     onFailed: (error) => Alert.alert(imageSkipFailedLabel(), errorText(error, t`Try again.`)),
   });
   const rowActions = useLatestRowActions({
@@ -655,6 +673,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
 
   const { liveItems, renderMessageRow, renderItem, listExtraData } = useThreadRows({
+    receipts: sideChats.receipts,
     snap,
     userId,
     transcript,
@@ -747,7 +766,13 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   return (
     <ThreadCartContext value={cart.context}>
       <Animated.View style={[{ flex: 1, backgroundColor: tokens.background }, keyboardPadding]}>
-        <Stack.Screen options={headerOptions} />
+        <Stack.Screen
+          options={
+            sideThreadId
+              ? { title: t`Side chat`, headerRight: () => null, headerBackVisible: true }
+              : headerOptions
+          }
+        />
         {/* The keyboard's padding shrinks this, so the floating composer rides above it. */}
         <View style={{ flex: 1 }}>
           <NewestPageCards.Provider value={newestPages}>
@@ -844,7 +869,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               attachmentIds={attachments.activePendingAttachments.map(
                 (attachment) => attachment.id,
               )}
-              botId={botId}
+              botId={sideThreadId ? undefined : botId}
               onCall={call !== null}
               // Until the bot's chat is known, a send could land in a chat a mode switch replaced.
               sending={attachments.shareImporting || Boolean(botId && !shownThreadId)}
@@ -853,6 +878,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               attachFrom={attachments.attachFrom}
               send={composer.send}
               startVoiceCall={startVoiceCall}
+              allowSideChat={Boolean(sideChats.start)}
               onSlashAction={composer.runSlashAction}
               onEmptied={composer.composerEmptied}
               model={composerModel}

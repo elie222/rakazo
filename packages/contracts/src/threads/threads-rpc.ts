@@ -66,7 +66,7 @@ const answersOrDismisses = (input: CardAnswer) =>
 const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });
-const cartTarget = threadTarget.safeExtend({ expectedThreadId: Id });
+const cartTarget = chatTarget.safeExtend({ expectedThreadId: Id });
 
 export const threadsRpc = {
   threads: {
@@ -132,12 +132,12 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ accepted: z.boolean() })),
-    pins: oc.input(threadTarget).output(z.array(PinnedMessageSchema)),
+    pins: oc.input(chatTarget).output(z.array(PinnedMessageSchema)),
     createReplyPage: oc
-      .input(threadTarget.safeExtend({ messageId: Id }))
+      .input(chatTarget.safeExtend({ messageId: Id }))
       .output(z.object({ pageId: Id })),
     setPin: oc
-      .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
+      .input(chatTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
       .output(z.object({ ok: z.literal(true) })),
     cart: oc
       .input(cartTarget.safeExtend({ checkout: z.object({ botId: Id.optional() }).optional() }))
@@ -272,7 +272,7 @@ export const threadsRpc = {
     /** `unreadAfterSeq`: the seq read up to before this call, null when nothing was unread. */
     markRead: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           // Highest sequence the client has actually rendered. Caps the advance so a cached
           // transcript cannot acknowledge unseen messages (rakazo#8449); omitted reads to latest.
           displayedSeq: z.number().int().nonnegative().optional(),
@@ -287,7 +287,7 @@ export const threadsRpc = {
       ),
     /** With `messageId`, the chat reads as unread from that message: the next open puts New above it. */
     markUnread: oc
-      .input(threadTarget.and(z.object({ messageId: Id.optional() })))
+      .input(chatTarget.and(z.object({ messageId: Id.optional() })))
       .output(z.object({ ok: z.literal(true) })),
     /** Hides the chat from the caller's list until `until`; null wakes it now. */
     snooze: oc

@@ -95,10 +95,10 @@ export function ChatComposerArea({
   const draftKey = inGroup
     ? chatKey
     : chatThreadKey(chatKey, shownBotThreadId(active?.id, activeSnapshot, active?.threadId));
-  const pointWindow = Boolean(point);
+  const acceptsOffers = !point && !composer.sideThreadId;
   useEffect(
-    () => (pointWindow ? undefined : forwardComposerOffers(chatKey, draftKey)),
-    [chatKey, draftKey, pointWindow],
+    () => (acceptsOffers ? forwardComposerOffers(chatKey, draftKey) : undefined),
+    [chatKey, draftKey, acceptsOffers],
   );
   if (!active && !activeGroup) return null;
   const { replyTarget } = composer;

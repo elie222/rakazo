@@ -102,6 +102,7 @@ type ThreadComposerProps = {
   attachFrom: (source: string) => void;
   send: () => Promise<void>;
   startVoiceCall: () => Promise<void>;
+  allowSideChat?: boolean;
   onSlashAction: (action: SlashActionId) => void;
   /** The composer holds no text: the last of it was deleted or sent. */
   onEmptied?: () => void;
@@ -128,6 +129,7 @@ export function ThreadComposer({
   send,
   startVoiceCall,
   onSlashAction,
+  allowSideChat,
   onEmptied,
   model,
 }: ThreadComposerProps) {
@@ -326,7 +328,7 @@ export function ThreadComposer({
           agentSkills,
           (action) => slashActionLabel(action.id),
           selectedSkills,
-          ["side-chat"],
+          allowSideChat ? [] : ["side-chat"],
         )
       : { skills: [], actions: [] };
   const pickerScroll = useRef<ScrollViewInstance>(null);
