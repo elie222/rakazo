@@ -57,6 +57,13 @@ Introduced in #3694, which also carries the regression test.
 
 ## `react-native-enriched-markdown@1.2.0.patch`
 
+On iOS and Android, tables size each column independently, so even two
+columns can overflow a message. Spread spare width across compact tables.
+For wider tables, keep narrow columns at their content width
+and split the remaining space between wider ones, allowing scrolling
+when wrapping would leave less than 76 points per wide column. Drop when both
+native measurement and drawing fit columns to the available width upstream.
+
 On Android, wide code blocks and tables reserve the first motion events to
 distinguish sideways drags from vertical chat scrolling. Once a block takes
 a horizontal drag, it cancels the chat’s swipe-to-reply gesture. The viewports
