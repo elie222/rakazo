@@ -113,7 +113,8 @@ export function localModelFetch(baseFetch?: typeof globalThis.fetch): typeof glo
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
     for (const [name, value] of Object.entries(extra)) headers.set(name, value);
-    return transport(input, { ...init, headers, dispatcher } as RequestInit & {
+    // Never forward extra headers to another origin a redirect points at.
+    return transport(input, { ...init, headers, redirect: "error", dispatcher } as RequestInit & {
       dispatcher: Dispatcher;
     });
   };

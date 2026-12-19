@@ -1,8 +1,11 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   LOCAL_PROVIDER_ID,
   localBaseUrl,
+  localModelFetch,
   localProvider,
   registerLocalProvider,
 } from "./pi-local-provider.js";
@@ -223,6 +226,32 @@ describe("local model provider", () => {
       expect(() => localProvider(), `provider with headers ${bad}`).toThrow(
         /RAKAZO_LOCAL_MODELS_HEADERS/,
       );
+    }
+  });
+});
+
+describe("local model fetch", () => {
+  it("refuses redirects when extra headers are set, so they stay on the configured server", async () => {
+    process.env.RAKAZO_LOCAL_MODELS_HEADERS = '{"api-key":"local-header-key"}';
+    const server = createServer((_request, response) => {
+      response.writeHead(307, { location: "http://127.0.0.1:1/v1/other" });
+      response.end();
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Fixture endpoint unavailable");
+    try {
+      await expect(
+        localModelFetch()(`http://127.0.0.1:${address.port}/v1/chat/completions`, {
+          method: "POST",
+          body: "{}",
+        }),
+      ).rejects.toThrow();
+    } finally {
+      server.close();
+      server.closeAllConnections();
+      await once(server, "close");
     }
   });
 });

@@ -61,6 +61,7 @@ import {
   deploymentModelUsageLookup,
   resolveDeploymentModel,
 } from "../../models/deployment-model.js";
+import { headerValuesToRedact } from "../../models/model-secret.js";
 import { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { createPageRevisions } from "../../pages/page-revision.js";
 import { paidServicesProviderId } from "../../payments/paid-services-factory.js";
@@ -408,7 +409,7 @@ export function createRunRuntime(
     secrets: [
       env.deploymentModelKey ?? "",
       localModelsApiKey() ?? "",
-      ...Object.values(localModelHeaders() ?? {}),
+      ...headerValuesToRedact(localModelHeaders()),
       env.composioApiKey ?? "",
       env.cursorApiKey ?? "",
       process.env.TYPESAFE_API_KEY ?? "",
