@@ -36,6 +36,7 @@ import {
   resolveAuthorizedProjectChecks,
   resolveAuthorizedRepository,
   resolveSavedProjectCheckAtCommit,
+  safeGitEnv,
   validateProjectCheckCommand,
 } from "./workspace-security.js";
 
@@ -76,13 +77,12 @@ function createSampleGitRepo(parentDir: string, name: string): { repoPath: strin
   writeFileSync(path.join(repoPath, ".env"), "SECRET_TOKEN=super-secret-value\n", "utf8");
   writeFileSync(path.join(repoPath, ".env.example"), "SECRET_TOKEN=replace-me\n", "utf8");
 
-  const gitEnv = {
-    ...process.env,
+  const gitEnv = safeGitEnv({
     GIT_AUTHOR_NAME: "Test Dev",
     GIT_AUTHOR_EMAIL: "test@example.com",
     GIT_COMMITTER_NAME: "Test Dev",
     GIT_COMMITTER_EMAIL: "test@example.com",
-  };
+  });
   execFileSync("git", ["init", "-b", "main"], { cwd: repoPath, env: gitEnv });
   execFileSync(
     "git",
@@ -101,6 +101,7 @@ function createSampleGitRepo(parentDir: string, name: string): { repoPath: strin
   execFileSync("git", ["commit", "-m", "initial commit"], { cwd: repoPath, env: gitEnv });
   const head = execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: repoPath,
+    env: gitEnv,
     encoding: "utf8",
   }).trim();
   return { repoPath, head };
@@ -188,7 +189,7 @@ describe("dev-workspace security and real git operations", () => {
   it("detects regular pnpm lockfiles at the pinned commit and confines legacy npm to saved checks", async () => {
     const { repoPath } = createSampleGitRepo(makeTempDir("rakazo-package-"), "scripts");
     const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd: repoPath, encoding: "utf8" }).trim();
+      execFileSync("git", args, { cwd: repoPath, env: safeGitEnv(), encoding: "utf8" }).trim();
     const commit = () => {
       git("add", "package.json", "pnpm-lock.yaml");
       git(
@@ -354,8 +355,11 @@ describe("dev-workspace security and real git operations", () => {
     const hookPath = path.join(repoPath, ".git/hooks/post-checkout");
     writeFileSync(hookPath, `#!/bin/sh\necho ran > "${hookMarker}"\n`, "utf8");
     chmodSync(hookPath, 0o755);
-    execFileSync("git", ["config", "diff.noprefix", "true"], { cwd: repoPath });
-    execFileSync("git", ["config", "diff.mnemonicPrefix", "true"], { cwd: repoPath });
+    execFileSync("git", ["config", "diff.noprefix", "true"], { cwd: repoPath, env: safeGitEnv() });
+    execFileSync("git", ["config", "diff.mnemonicPrefix", "true"], {
+      cwd: repoPath,
+      env: safeGitEnv(),
+    });
 
     const worktreePath = await ensureTaskWorktree({
       stateDir,
@@ -503,10 +507,10 @@ describe("dev-workspace security and real git operations", () => {
     }
 
     const clonePath = path.join(freshCloneDir, "clone");
-    execFileSync("git", ["clone", repoPath, clonePath]);
+    execFileSync("git", ["clone", repoPath, clonePath], { env: safeGitEnv() });
     const patchFile = path.join(freshCloneDir, "candidate.patch");
     writeFileSync(patchFile, snapA.patchText, "utf8");
-    execFileSync("git", ["apply", "--check", patchFile], { cwd: clonePath });
+    execFileSync("git", ["apply", "--check", patchFile], { cwd: clonePath, env: safeGitEnv() });
 
     expect(() =>
       verifyLineFeedbackAnchor({

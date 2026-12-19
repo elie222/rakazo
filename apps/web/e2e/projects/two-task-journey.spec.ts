@@ -111,8 +111,8 @@ test("one bot works two Projects tasks in isolation, and both survive an API res
     await inspector(page).getByRole("tab", { name: "Changes (1)" }).click();
     await expect(inspector(page).getByRole("button", { name: task.line })).toBeVisible();
   }
-  await expectTaskIsolated(page, alpha, [beta.marker]);
-  await expectTaskIsolated(page, beta, [alpha.marker]);
+  await expectTaskIsolated(page, alpha, beta);
+  await expectTaskIsolated(page, beta, alpha);
 
   await openTask(page, alpha);
   await inspector(page).getByRole("tab", { name: "Changes (1)" }).click();
@@ -145,13 +145,13 @@ test("one bot works two Projects tasks in isolation, and both survive an API res
   await projectsApi.restart();
   await page.goto("/app/projects");
 
-  await expectTaskIsolated(page, alpha, [beta.marker]);
+  await expectTaskIsolated(page, alpha, beta);
   await expect(conversation(page).getByText(`Noted on ${alpha.file}: ${feedback}`)).toBeVisible();
   await expectFeedbackAnchored(page, alpha, feedback);
   expect(await exportPatch(page)).toBe(patchBeforeRestart);
   // A second run reads the restored worktree, which must still match the saved candidate.
   await runBuiltInCheck(page, 2);
-  await expectTaskIsolated(page, beta, [alpha.marker, feedback]);
+  await expectTaskIsolated(page, beta, alpha, feedback);
 
   expect(await git(repository.path, "status", "--porcelain")).toBe("");
   expect(await git(repository.path, "rev-parse", "HEAD")).toBe(repository.head);
@@ -173,15 +173,20 @@ async function openTask(page: Page, task: ProjectTask) {
   await expect(page.getByLabel(`Message for ${task.title}`, { exact: true })).toBeVisible();
 }
 
-async function expectTaskIsolated(page: Page, task: ProjectTask, foreignText: string[]) {
+async function expectTaskIsolated(
+  page: Page,
+  task: ProjectTask,
+  other: ProjectTask,
+  ...foreignText: string[]
+) {
   await openTask(page, task);
   await expect(conversation(page).getByText(task.marker).first()).toBeVisible();
-  for (const text of foreignText) await expect(conversation(page).getByText(text)).toHaveCount(0);
+  for (const text of [other.marker, ...foreignText])
+    await expect(conversation(page).getByText(text)).toHaveCount(0);
   await inspector(page).getByRole("tab", { name: "Changes (1)" }).click();
   await expect(inspector(page).getByRole("button", { name: task.file })).toBeVisible();
   await expect(inspector(page).getByRole("button", { name: task.line })).toBeVisible();
-  const otherFile = task.file === "alpha.md" ? "beta.md" : "alpha.md";
-  await expect(inspector(page).getByRole("button", { name: otherFile })).toHaveCount(0);
+  await expect(inspector(page).getByRole("button", { name: other.file })).toHaveCount(0);
 }
 
 async function expectFeedbackAnchored(page: Page, task: ProjectTask, comment: string) {
@@ -232,7 +237,8 @@ async function seedRepository(root: string) {
 async function git(repositoryPath: string, ...args: string[]) {
   const { stdout } = await execute("git", ["-C", repositoryPath, ...args], {
     env: {
-      ...process.env,
+      PATH: process.env.PATH,
+      GIT_TERMINAL_PROMPT: "0",
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_AUTHOR_NAME: "Projects Journey",

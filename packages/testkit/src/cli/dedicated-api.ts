@@ -1,6 +1,7 @@
 import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
 import { createApp } from "@rakazo/api/app";
+import { drainUnscopedDatabaseAccess } from "@rakazo/db";
 
 if (
   !process.send ||
@@ -22,6 +23,12 @@ async function shutdown() {
   // Open event streams would otherwise hold the stop until they time out.
   server.closeAllConnections();
   await handles.stop();
+  const unscoped = drainUnscopedDatabaseAccess();
+  if (unscoped.length) {
+    throw new Error(
+      `Database access without a tenant or system context:\n\n${unscoped.join("\n\n")}`,
+    );
+  }
   process.exit(0);
 }
 process.once("SIGTERM", shutdown);

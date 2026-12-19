@@ -22,6 +22,7 @@ import {
   BUILTIN_PATCH_WHITESPACE_CHECK,
   detectAuthorizedChecksAtCommit,
   resolveSavedProjectCheckAtCommit,
+  safeGitEnv,
 } from "./workspace-security.js";
 
 const LOCAL_CHECK_IMAGE = "rakazo/computer:local";
@@ -102,18 +103,18 @@ function createCheckRepo(parentDir: string, name: string): { repoPath: string; h
 }
 
 function commitFixture(repoPath: string, files: string[]) {
-  const gitEnv = {
-    ...process.env,
+  const gitEnv = safeGitEnv({
     GIT_AUTHOR_NAME: "Test Dev",
     GIT_AUTHOR_EMAIL: "test@example.com",
     GIT_COMMITTER_NAME: "Test Dev",
     GIT_COMMITTER_EMAIL: "test@example.com",
-  };
+  });
   execFileSync("git", ["init", "-b", "main"], { cwd: repoPath, env: gitEnv });
   execFileSync("git", ["add", ...files], { cwd: repoPath, env: gitEnv });
   execFileSync("git", ["commit", "-m", "initial commit"], { cwd: repoPath, env: gitEnv });
   const head = execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: repoPath,
+    env: gitEnv,
     encoding: "utf8",
   }).trim();
   return { repoPath, head };

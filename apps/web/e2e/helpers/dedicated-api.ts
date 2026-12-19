@@ -62,7 +62,9 @@ async function launch(env: NodeJS.ProcessEnv) {
 }
 
 async function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    throw new Error(`Dedicated API exited unexpectedly (${child.exitCode ?? child.signalCode})`);
+  }
   const exited = once(child, "exit");
   child.kill("SIGTERM");
   const forceKill = setTimeout(() => child.kill("SIGKILL"), 30_000);
