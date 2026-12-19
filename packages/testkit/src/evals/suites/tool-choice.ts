@@ -151,8 +151,18 @@ export const ToolChoiceCaseSchema = z
       .array(z.object({ name: z.string().min(1), description: z.string() }).strict())
       .min(1)
       .optional(),
-    /** SKILL.md files the user added before the first turn. */
-    skills: z.array(z.string().min(1)).min(1).optional(),
+    /** Skills the user added before the first turn: a SKILL.md, or one with files beside it. */
+    skills: z
+      .array(
+        z.union([
+          z.string().min(1),
+          z
+            .object({ content: z.string().min(1), files: z.record(z.string(), z.string()) })
+            .strict(),
+        ]),
+      )
+      .min(1)
+      .optional(),
     /** The owner connected a wallet (the offline emulator), so purchase tools are offered. */
     wallet: z.literal(true).optional(),
     /**
@@ -675,5 +685,23 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
 
 /** Reads extra cases (JSON array or one JSON object per line) from a file kept outside the repo. */
 export function loadToolChoiceCases(file: string): EvalCase[] {
-  return readCasesFile(file).map((entry) => toolChoiceEvalCase(ToolChoiceCaseSchema.parse(entry)));
+  return readCasesFile(file).map((entry) =>
+    toolChoiceEvalCase(ToolChoiceCaseSchema.parse(withComputerPatterns(entry))),
+  );
+}
+
+/** A case file spells a scripted check's match as a pattern string. */
+function withComputerPatterns(entry: unknown): unknown {
+  const computer = (entry as { computer?: { shell?: Array<{ match: unknown }> } }).computer;
+  if (!computer?.shell) return entry;
+  return {
+    ...(entry as object),
+    computer: {
+      ...computer,
+      shell: computer.shell.map((check) => ({
+        ...check,
+        match: typeof check.match === "string" ? new RegExp(check.match) : check.match,
+      })),
+    },
+  };
 }
