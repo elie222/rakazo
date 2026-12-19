@@ -6,7 +6,12 @@ import type {
   ModelHeaderRow,
   ThinkingLevel,
 } from "@rakazo/contracts";
-import { providerDisplayName } from "@rakazo/contracts/model-backups";
+import {
+  compatibleModelLabel,
+  modelMenuLabels,
+  providerDisplayName,
+  visibleModelLabel,
+} from "@rakazo/contracts/model-backups";
 import {
   MAX_ENABLED_MODEL_IDS,
   MODEL_API_PROTOCOLS,
@@ -31,7 +36,7 @@ import {
   modelConnectRequest,
 } from "@rakazo/core/model-connection-form";
 import { waitForModelOAuthCompletion } from "@rakazo/core/model-oauth";
-import { compatibleModelDiscovery } from "@rakazo/core/model-probe";
+import { compatibleModelDiscovery, discoveredModelLabels } from "@rakazo/core/model-probe";
 import {
   clampCatalogThinkingLevel,
   compatibleModelRows,
@@ -58,6 +63,7 @@ const NO_FORM: Form = {
   credentialId: "",
   compatible: false,
   presetUrls: [],
+  publicModels: false,
   baseUrl: "",
   apiProtocol: "auto",
   protocols: PROTOCOL_CHOICES,
@@ -257,6 +263,7 @@ export const connectionSources: Pick<
       providerKey: key,
       credentialId: credential?.id ?? "",
       compatible,
+      publicModels: preset?.publicModels === true,
       presetUrls: compatible
         ? compatibleEndpointPresets(catalog).map((entry) => entry.baseUrl)
         : [],
@@ -296,8 +303,16 @@ export const connectionSources: Pick<
       retention: !compatible && selected?.dataRetentionControl === true,
       retentionOn: fields.zeroDataRetention === true,
       modelId,
-      models:
-        !compatible && !credential && acceptsKey
+      models: compatible
+        ? fields.enabledModelIds.map((key) => ({
+            key,
+            title: compatibleModelLabel(
+              credential?.originalModelNames,
+              key,
+              compatibleModelLabel(credential?.modelLabels, key),
+            ),
+          }))
+        : !credential && acceptsKey
           ? models.map((entry) => ({ key: entry.id, title: entry.label }))
           : [],
       ownModels: credential
@@ -318,8 +333,27 @@ export const connectionSources: Pick<
     };
   },
 
-  compatibleModels: ([saved, enabled, discovered, defaultId]) =>
-    compatibleModelRows(saved, enabled, discovered).filter((modelId) => modelId !== defaultId),
+  compatibleModels: ([saved, enabled, previous, discovered, preferSaved]) => {
+    const found = discovered.map(({ key }) => key);
+    const ids = compatibleModelRows(saved, enabled, found);
+    const titles = (rows: typeof previous) =>
+      Object.fromEntries(
+        rows.filter(({ key, title }) => key !== title).map(({ key, title }) => [key, title]),
+      );
+    const names = discoveredModelLabels(
+      ids,
+      titles(previous),
+      found,
+      titles(discovered),
+      preferSaved,
+    );
+    const labels = modelMenuLabels(ids, names, "Other model…");
+    const choice = (key: string) => ({
+      key,
+      title: visibleModelLabel(compatibleModelLabel(labels, key)),
+    });
+    return { rows: ids.map(choice), menu: found.map(choice) };
+  },
 
   validateModelHeaders: ([headerRows, revision]) => {
     if (headerRows.some(({ name, value }) => !name.trim() || !value))
@@ -373,10 +407,14 @@ export const connectionSources: Pick<
           : undefined,
       });
       if (!input) return { asked, models: [], error: "" };
-      const { models } = await rpc(store, "models/probeOpenAiCompatible", input, {
+      const { models, modelLabels } = await rpc(store, "models/probeOpenAiCompatible", input, {
         timeout: CONNECT_TIMEOUT_MS,
       });
-      return { asked, models, error: "" };
+      return {
+        asked,
+        models: models.map((key) => ({ key, title: compatibleModelLabel(modelLabels, key) })),
+        error: "",
+      };
     } catch (error) {
       rethrowBake(error);
       const message =

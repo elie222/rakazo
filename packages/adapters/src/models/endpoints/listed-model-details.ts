@@ -1,11 +1,16 @@
-import type { ModelSettings } from "@rakazo/contracts";
 import { ModelSettingsSchema, modelOutputLeavesInputRoom } from "@rakazo/contracts";
+import * as z from "zod";
 
-/** What a server's model list says one model can do. */
-export type ListedModelDetails = Pick<
-  ModelSettings,
-  "contextWindow" | "maxTokens" | "images" | "reasoning"
->;
+const modelName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(256)
+  .regex(/^[^\p{Cc}\p{Cf}\p{Cs}]+$/u);
+export const ListedModelDetailsSchema = ModelSettingsSchema.safeExtend({
+  displayName: modelName.optional(),
+});
+export type ListedModelDetails = z.infer<typeof ListedModelDetailsSchema>;
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -33,7 +38,10 @@ function listed(values: unknown, name: string): boolean | undefined {
  * Anthropic-style list, and the modalities and parameters of the OpenRouter-style one. Limits
  * out of range are left out, so the model falls back to its defaults for them.
  */
-export function listedModelDetails(entry: unknown): ListedModelDetails {
+export function listedModelDetails(
+  entry: unknown,
+  containsSecret?: (name: string) => boolean,
+): ListedModelDetails {
   const model = record(entry);
   if (!model) return {};
   const capabilities = record(model.capabilities);
@@ -53,9 +61,13 @@ export function listedModelDetails(entry: unknown): ListedModelDetails {
   if (!modelOutputLeavesInputRoom(details.maxTokens, details.contextWindow))
     details.maxTokens = undefined;
   const parsed = ModelSettingsSchema.safeParse(details);
-  return listedDetails(
-    parsed.success ? parsed.data : { images: details.images, reasoning: details.reasoning },
-  );
+  const displayName = [model.display_name, model.name]
+    .map((value) => modelName.safeParse(value).data)
+    .find((name) => name && !containsSecret?.(name));
+  return listedDetails({
+    ...(parsed.success ? parsed.data : { images: details.images, reasoning: details.reasoning }),
+    displayName,
+  });
 }
 
 /** Token prices in USD per 1M tokens, matching pi-ai's `Model["cost"]`. */
@@ -146,13 +158,14 @@ export function listedModelPricing(
 
 /** The fields a model list can describe, without the ones it left out. */
 export function listedDetails({
+  displayName,
   contextWindow,
   maxTokens,
   images,
   reasoning,
-}: ModelSettings): ListedModelDetails {
+}: ListedModelDetails): ListedModelDetails {
   return Object.fromEntries(
-    Object.entries({ contextWindow, maxTokens, images, reasoning }).filter(
+    Object.entries({ displayName, contextWindow, maxTokens, images, reasoning }).filter(
       ([, value]) => value !== undefined,
     ),
   );

@@ -65,7 +65,7 @@ export function pickCliModelId(
 export function connectionFormModelId(input: {
   catalog: readonly CatalogModel[];
   provider: string;
-  credential?: Pick<ModelCredential, "modelId">;
+  credential?: Pick<ModelCredential, "modelId" | "displayOnlyModelId" | "preferenceModelId">;
   defaults?: DefaultModel | null;
   current?: string;
 }): string {
@@ -74,6 +74,7 @@ export function connectionFormModelId(input: {
     provider === OPENAI_COMPATIBLE_PROVIDER_ID ||
     catalog.some((entry) => entry.provider === provider && entry.auth === "cli")
   ) {
+    if (credential?.displayOnlyModelId) return credential.preferenceModelId ?? "";
     return credential?.modelId ?? "";
   }
   return (

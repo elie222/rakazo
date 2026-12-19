@@ -2,6 +2,22 @@ import { describe, expect, it } from "vitest";
 import { listedModelDetails } from "./listed-model-details.js";
 
 describe("listedModelDetails", () => {
+  it("prefers a display name and ignores invalid labels without losing capabilities", () => {
+    expect(listedModelDetails({ display_name: "  Fast Chat ", name: "Other" })).toEqual({
+      displayName: "Fast Chat",
+    });
+    expect(listedModelDetails({ display_name: " ", name: "Local Chat" })).toEqual({
+      displayName: "Local Chat",
+    });
+    expect(
+      listedModelDetails({ display_name: 42, name: "x".repeat(600), max_tokens: 1000 }),
+    ).toEqual({ maxTokens: 1000 });
+  });
+
+  it.each(["\ud800", "\u200b", "Local\u202eChat"])("ignores unsafe names: %j", (name) => {
+    expect(listedModelDetails({ name, max_tokens: 1000 })).toEqual({ maxTokens: 1000 });
+  });
+
   it("reads capabilities and token limits from an Anthropic-style list", () => {
     expect(
       listedModelDetails({

@@ -1,9 +1,11 @@
 import { i18n } from "@lingui/core";
 import type { BillingStatus } from "@rakazo/contracts";
+import { usageModelKey } from "@rakazo/core/usage-model-labels";
 import { beforeAll, expect, it } from "vitest";
 import { messages as french } from "../locales/fr/messages.po";
 import {
   billingDateLabel,
+  customUsageNote,
   formatBillingAmount,
   formatBillingDate,
   formatBillingPrice,
@@ -13,6 +15,14 @@ import {
 
 beforeAll(() => {
   i18n.activate("en");
+});
+
+it("explains current names only for usage rows with a display name", () => {
+  const row = { provider: "openai-compatible", model: "local-1" };
+  const names = new Map([[usageModelKey(row), row.model]]);
+  expect(customUsageNote([row], names)).toBeUndefined();
+  names.set(usageModelKey(row), "Local Chat");
+  expect(customUsageNote([row], names)).toContain("current names");
 });
 
 it("shows whole prices without cents and others with them", () => {
