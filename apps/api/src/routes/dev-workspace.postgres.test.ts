@@ -1068,6 +1068,31 @@ describePostgres(
       expect(nextEdit.sequence).toBe(4);
       expect((await capture()).activeCandidateId).toBe(nextEdit.id);
 
+      const checkLastEdit = (operationKey: string) =>
+        ownerClient.devWorkspace.checks.run({
+          taskId: taskA.id,
+          candidateId: nextEdit.id,
+          checkName: "patch-whitespace",
+          operationKey,
+        });
+      await ownerClient.devWorkspace.plans.save({
+        taskId: taskA.id,
+        summary: "Revise the plan before checking the same patch",
+        planSteps: [{ id: "s1", title: "Check whitespace" }],
+        writeScope: ["src/"],
+        namedChecks: ["patch-whitespace"],
+      });
+      await expect(checkLastEdit("check-superseded-plan")).rejects.toThrow(
+        /approved current plan/i,
+      );
+      await ownerClient.devWorkspace.plans.approve({
+        taskId: taskA.id,
+        planVersion: 3,
+        workspaceGeneration: 1,
+        operation: "workspace.write",
+        operationKey: "approve-before-reset",
+      });
+
       await runAsSystem("simulate interrupted in-flight write", () =>
         system.devTask.update({
           where: { id: taskA.id },
@@ -1086,7 +1111,7 @@ describePostgres(
       await expect(
         ownerClient.devWorkspace.workspace.applyEdit({
           taskId: taskA.id,
-          planVersion: 2,
+          planVersion: 3,
           workspaceGeneration: 1,
           operationKey: "edit-while-interrupted",
           path: "src/formatter.mjs",
@@ -1109,6 +1134,7 @@ describePostgres(
       expect(resetTask.latestCheckStatus).toBeNull();
       expect(resetTask.grants.every((grant) => grant.status !== "granted")).toBe(true);
       expect(existsSync(gen1WorkspacePath)).toBe(true);
+      await expect(checkLastEdit("check-reset-candidate")).rejects.toThrow(/active candidate/i);
 
       const listedAfterReset = await ownerClient.devWorkspace.tasks.list({ projectId: project.id });
       const listedTaskA = listedAfterReset.find((item) => item.id === taskA.id);
@@ -1119,7 +1145,7 @@ describePostgres(
       await expect(
         ownerClient.devWorkspace.workspace.applyEdit({
           taskId: taskA.id,
-          planVersion: 2,
+          planVersion: 3,
           workspaceGeneration: 1,
           operationKey: "edit-stale-gen",
           path: "src/formatter.mjs",
@@ -1429,6 +1455,7 @@ describePostgres(
 
       const repair = createWorkspaceCheckRecoveryHandler({ prisma: db.prisma, events });
       const changes = vi.spyOn(events, "publishSpaceChange");
+      const orphanIds = new Set<string>();
       for (const first of ["read", "backup"]) {
         const { id: checkId } = await runAsSystem("seed orphaned check", () =>
           system.devTaskCheck.create({
@@ -1447,6 +1474,7 @@ describePostgres(
             },
           }),
         );
+        orphanIds.add(checkId);
         const read = () => ownerClient.devWorkspace.tasks.get({ taskId: defaultTask.id });
         changes.mockClear();
         await withLease(
@@ -1463,7 +1491,9 @@ describePostgres(
         else await repair({ checkId });
         expect(changes.mock.calls, first).toEqual([[ownerActor.spaceId, "projects"]]);
         await repair({ checkId });
-        const check = (await read()).checks.find((c) => c.id === checkId);
+        const checks = (await read()).checks.filter((c) => c.candidateId === gen2Candidate.id);
+        expect(new Set(checks.map((c) => c.id))).toEqual(orphanIds);
+        const check = checks.find((c) => c.id === checkId);
         expect(check?.status).toBe("interrupted");
         expect(check?.finishedAt).toBeTruthy();
         expect(changes).toHaveBeenCalledTimes(1);
@@ -1603,10 +1633,9 @@ describePostgres(
           taskId: defaultTask.id,
         });
         expect(taskAfterLeaseLoss.status).not.toBe("verified");
-        const lostCheck = taskAfterLeaseLoss.checks.find(
-          (check) => check.operationKey === "check-lease-lost",
-        );
-        expect(lostCheck?.status).toBe("interrupted");
+        expect(
+          taskAfterLeaseLoss.checks.filter((check) => check.candidateId === slowTestCandidate.id),
+        ).toMatchObject([{ id: unfinished.id, status: "interrupted" }]);
       }
 
       await expect(
