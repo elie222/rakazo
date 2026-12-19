@@ -27,6 +27,7 @@ export type DesktopUpdatePhase =
   | "available"
   | "downloading"
   | "ready"
+  | "installing"
   | "unsupported"
   | "error";
 
