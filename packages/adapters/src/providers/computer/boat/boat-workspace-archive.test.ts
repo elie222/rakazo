@@ -14,6 +14,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
 import { SandboxUnresponsiveError } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it } from "vitest";
@@ -163,6 +164,25 @@ describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
 });
 
 describe.skipIf(process.platform === "win32")("Boat restore", () => {
+  it("sends compressible frames together within the upload budget", async () => {
+    const input = Buffer.alloc(4096, 1);
+    const parts: Buffer[] = [];
+    async function* archive() {
+      yield input;
+    }
+    const result = await uploadRestore(
+      archive(),
+      async (_, bytes) => {
+        parts.push(Buffer.from(bytes));
+      },
+      new AbortController().signal,
+      256,
+    );
+    expect(result.count).toBeLessThan(5);
+    expect(parts.every((part) => part.length <= 256)).toBe(true);
+    expect(Buffer.concat(parts.map((part) => gunzipSync(part)))).toEqual(input);
+  });
+
   it("retries only an interrupted chunk and verifies the staged home before replacing the disk", async () => {
     const { dir, home, put } = await workspace();
     await put("bin/run me", "hello", 0o700);
