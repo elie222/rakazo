@@ -9,6 +9,7 @@ import {
 import {
   isPartialReplyClientNonce,
   loadCurrentRunImageMessages,
+  loadRunHistoryMessages,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { loadAgentMemory } from "../../memory/memory-context.js";
@@ -64,7 +65,41 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
           })
         ).historyCompactedUpToSeq
       : null;
-  const readable = cursor == null ? messages : messages.filter((message) => message.seq > cursor);
+  const readable =
+    cursor == null ? [...messages] : messages.filter((message) => message.seq > cursor);
+  if (
+    thread.sideChatOfMessageId &&
+    historyReach === "all" &&
+    !nonOwnerChatRun &&
+    !thread.historyCompactionSummary
+  ) {
+    const anchor = await deps.prisma.message.findUniqueOrThrow({
+      where: { id: thread.sideChatOfMessageId },
+      select: { threadId: true, seq: true },
+    });
+    const parent = await loadRunHistoryMessages(
+      deps.prisma,
+      { ...run, threadId: anchor.threadId },
+      40,
+      undefined,
+      undefined,
+      { throughSeq: anchor.seq, includeToolHistory: false },
+    );
+    // Keep inherited context before the side thread's own zero-based sequence.
+    for (const message of parent) {
+      if (
+        message.role === "system" ||
+        storedMessageBlocks(message).some(
+          (block) =>
+            block.kind === "app_connect" &&
+            block.requestedByUserId &&
+            block.requestedByUserId !== run.userId,
+        )
+      )
+        continue;
+      readable.push({ ...message, seq: message.seq - anchor.seq - 1 });
+    }
+  }
   const boundedReplay = historyReach === "recent";
   // Group threads and spaces several people share: who wrote each message, so the model can
   // tell the bots and the people apart. A personal space's direct chat stays plain turns.

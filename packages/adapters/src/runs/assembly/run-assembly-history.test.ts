@@ -40,6 +40,36 @@ async function routineHistory(messages: ReturnType<typeof reply>[], cursor: numb
   return { ...compactedHistory, includeSemanticRecall: threadContext.includeSemanticRecall };
 }
 
+it("places the original conversation through the anchor before side replies", async () => {
+  const main = [reply(8, "Before"), reply(9, "Anchor"), reply(10, "Later")];
+  const prisma = {
+    message: {
+      findUniqueOrThrow: async () => ({ threadId: "main", seq: 9 }),
+      findMany: async ({ where }: { where: { threadId: string; seq: { lte: number } } }) =>
+        where.threadId === "main" ? main.filter((m) => m.seq <= where.seq.lte).reverse() : [],
+    },
+  };
+  const { compactedHistory } = await readThreadHistory(
+    {
+      deps: { prisma },
+      run: { trigger: "user", botId: "bot", threadId: "side" },
+    } as unknown as ReadHistoryInput[0],
+    {
+      records: {
+        bot: { id: "bot" },
+        historyReach: "all",
+        messages: [reply(0, "Side reply")],
+        thread: { id: "side", sideChatOfMessageId: "message-9" },
+      } as unknown as ReadHistoryInput[1]["records"],
+    },
+  );
+  expect(compactedHistory.history.map((m) => m.content)).toEqual([
+    "Before",
+    "Anchor",
+    "Side reply",
+  ]);
+});
+
 describe("routine history alongside chat", () => {
   it("clips oversized chat replies and earlier results", async () => {
     const text = "A".repeat(30_000);

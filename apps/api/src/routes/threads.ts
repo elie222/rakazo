@@ -238,6 +238,53 @@ export function threadsRoutes(ctx: RouterContext) {
   };
   return {
     threads: {
+      sideChats: authed.threads.sideChats.handler(async ({ context: { actor }, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, actor, input);
+        const chats = await deps.prisma.thread.findMany({
+          where: { memberUserId: actor.userId, sideChatOfMessage: { threadId } },
+          select: {
+            id: true,
+            sideChatOfMessageId: true,
+            messages: {
+              where: { role: "user" },
+              orderBy: { seq: "asc" },
+              take: 1,
+              select: { id: true, blocks: true },
+            },
+          },
+          orderBy: { createdAt: "asc" },
+        });
+        return chats.flatMap(({ id, sideChatOfMessageId, messages: [first] }) =>
+          first && sideChatOfMessageId
+            ? [
+                {
+                  id,
+                  messageId: sideChatOfMessageId,
+                  question:
+                    storedMessageBlocks(first).find((block) => block.kind === "text")?.text ?? "",
+                },
+              ]
+            : [],
+        );
+      }),
+      startSideChat: authed.threads.startSideChat.handler(async ({ context: { actor }, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, actor, input);
+        const anchor = await deps.prisma.message.findFirst({
+          where: { id: input.messageId, threadId },
+          select: { id: true, blocks: true },
+        });
+        if (!anchor || !canReadThreadBlocks(anchor.blocks, actor.userId))
+          throw new IsolationError();
+        return deps.prisma.thread.create({
+          data: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            memberUserId: actor.userId,
+            sideChatOfMessageId: anchor.id,
+          },
+          select: { id: true },
+        });
+      }),
       head: authed.threads.head.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,

@@ -23,6 +23,7 @@ import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
 import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
 import {
+  chatTarget,
   threadSendInput,
   threadSendOutput,
   threadSendWithRoutinesInput,
@@ -67,16 +68,20 @@ const cartTarget = threadTarget.safeExtend({ expectedThreadId: Id });
 
 export const threadsRpc = {
   threads: {
-    head: oc.input(threadTarget).output(
+    sideChats: oc
+      .input(botId)
+      .output(z.array(z.object({ id: Id, messageId: Id, question: z.string() }))),
+    startSideChat: oc.input(botId.extend({ messageId: Id })).output(z.object({ id: Id })),
+    head: oc.input(chatTarget).output(
       z.object({
         threadId: Id,
         cursor: z.number().int().min(-1),
       }),
     ),
-    get: oc.input(threadTarget).output(ThreadSnapshotSchema),
+    get: oc.input(chatTarget).output(ThreadSnapshotSchema),
     messages: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           before: z.number().int().nonnegative().optional(),
           includePeerRuns: z.boolean().optional(),
           includePeerReceipts: z.boolean().optional(),
@@ -94,7 +99,7 @@ export const threadsRpc = {
       .input(threadTarget)
       .output(z.object({ fileName: z.string(), markdown: z.string() })),
     subscribe: oc
-      .input(threadTarget.safeExtend({ cursor: z.number().int().min(-1) }))
+      .input(chatTarget.safeExtend({ cursor: z.number().int().min(-1) }))
       .output(eventIterator(ProductEventSchema)),
     send: oc.input(threadSendInput).output(threadSendOutput),
     /**
@@ -149,7 +154,7 @@ export const threadsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     react: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           messageId: Id,
           reaction: MessageReactionSchema,
           clientNonce: z.string().min(1).max(200),
@@ -157,14 +162,14 @@ export const threadsRpc = {
       )
       .output(z.object({ ok: z.literal(true), runIds: z.array(Id).optional() })),
     skipImage: oc
-      .input(threadTarget.safeExtend({ messageId: Id, artifactId: Id }))
+      .input(chatTarget.safeExtend({ messageId: Id, artifactId: Id }))
       .output(z.object({ ok: z.literal(true) })),
-    stop: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
+    stop: oc.input(chatTarget).output(z.object({ ok: z.literal(true) })),
     /** Runs a failed reply again from the message that started it. */
-    retry: oc.input(threadTarget.safeExtend({ runId: Id })).output(z.object({ runId: Id })),
+    retry: oc.input(chatTarget.safeExtend({ runId: Id })).output(z.object({ runId: Id })),
     // Its own route, so a server without it refuses rather than stopping the whole chat.
     stopHelper: oc
-      .input(threadTarget.safeExtend({ messageId: Id }))
+      .input(chatTarget.safeExtend({ messageId: Id }))
       .output(z.object({ ok: z.literal(true) })),
     followUp: oc
       .input(
@@ -236,7 +241,7 @@ export const threadsRpc = {
     clear: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
     answer: oc
       .input(
-        threadTarget
+        chatTarget
           .safeExtend({
             ...answerFields,
             /** The chat a call is in; refused when the bot's chat for this person moved. */

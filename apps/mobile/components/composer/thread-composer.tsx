@@ -315,6 +315,8 @@ export function ThreadComposer({
         return t`Settings: General`;
       case "settings-usage":
         return t`Settings: Usage`;
+      case "side-chat":
+        return t`Side chat`;
     }
   }
   const { skills: slashSkillOptions, actions: slashActionOptions } =
@@ -324,6 +326,7 @@ export function ThreadComposer({
           agentSkills,
           (action) => slashActionLabel(action.id),
           selectedSkills,
+          ["side-chat"],
         )
       : { skills: [], actions: [] };
   const pickerScroll = useRef<ScrollViewInstance>(null);
