@@ -93,6 +93,7 @@ describe("mcpSourcePresetsFor", () => {
     expect(ids("http://127.0.0.1:5173")).toContain("postiz");
     expect(ids("https://rakazo.self-hosted.example")).not.toContain("postiz");
     expect(ids("https://rakazo.self-hosted.example")).toContain("linear");
+    expect(ids("https://rakazo.self-hosted.example")).toContain("shoplist");
   });
 
   it("leaves out an aggregator the deployment already runs as its integration provider", () => {
