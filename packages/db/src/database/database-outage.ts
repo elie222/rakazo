@@ -135,8 +135,10 @@ export async function retryWhileDatabaseUnavailable<T>(
         !outage.failed(error, options.source, { fromDatabaseConnection: true })
       )
         throw error;
-      await sleep(Math.min(5_000, databaseCapacityBackoffMs(attempt)));
-      if (options.signal?.aborted) throw error;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw error;
+      await sleep(Math.min(remaining, 5_000, databaseCapacityBackoffMs(attempt)));
+      if (options.signal?.aborted || Date.now() >= deadline) throw error;
     }
   }
 }
