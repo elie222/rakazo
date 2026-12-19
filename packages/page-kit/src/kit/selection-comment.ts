@@ -50,6 +50,8 @@ export function installSelectionComment(
     const text = selected.length > 1000 ? `${selected.slice(0, 999).trimEnd()}…` : selected;
     let anchor: PageSectionAnchor | undefined;
     for (const [heading, target] of targets) {
+      const section = heading.closest("section");
+      if (section && !section.contains(range.startContainer)) continue;
       if (
         heading.contains(range.startContainer) ||
         heading.compareDocumentPosition(range.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING
