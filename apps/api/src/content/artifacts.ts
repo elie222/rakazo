@@ -319,6 +319,8 @@ async function persistOwnedArtifactRow(
   context: ReturnType<typeof createAdapterContext>,
   memberUserId: string | null,
 ) {
+  // Once the callback returns, a lost commit response can hide a committed row.
+  let mayHaveCommitted = false;
   const { row, replay } = await withResolvedArtifactVersion(
     deps.prisma,
     {
@@ -361,9 +363,11 @@ async function persistOwnedArtifactRow(
           clientNonce: input.clientNonce,
         },
       });
+      mayHaveCommitted = true;
       return { row: created, replay: false };
     },
   ).catch(async (error) => {
+    if (mayHaveCommitted) throw error;
     await deps.artifacts.remove(stored.storageKey, context).catch(() => undefined);
     throw error;
   });
@@ -466,10 +470,7 @@ export async function findClientArtifact(
 }
 
 export async function getOwnedArtifact(
-  deps: {
-    prisma: PrismaClient;
-    artifacts: ArtifactStore;
-  },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   actor: Actor,
   input: { botId: string; artifactId: string },
 ) {
@@ -478,10 +479,7 @@ export async function getOwnedArtifact(
 }
 
 export async function getSpaceArtifact(
-  deps: {
-    prisma: PrismaClient;
-    artifacts: ArtifactStore;
-  },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   actor: Actor,
   input: { artifactId: string; groupId: string; contextBotId: string },
 ) {
