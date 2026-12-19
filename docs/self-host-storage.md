@@ -211,6 +211,19 @@ API and worker at start. 100 GiB is the most a saved home can be restored from. 
 stays one million. Set it in `.env` for both the API and the worker, then restart them. The
 volume's free space still applies, so keep the data volume larger than the limit.
 
+### Compressed home backups
+
+Deploy a release with the compressed home reader to every API, worker and recovery host
+before setting `HOME_STORAGE_COMPRESSION=zstd`. Leave it unset during a rolling upgrade.
+New object storage saves then compress blocks of up to 2 MiB before encryption, keeping
+incompressible blocks raw. Each save reads the uploaded object back and verifies the
+uncompressed archive digest before publishing it. Budget for that extra download.
+The save limit still applies to the original file bytes. Each revision remains a full copy.
+
+Unset the variable to resume writing the original format. Both formats remain readable.
+Keep reader support while any compressed revision is retained, including older versions
+and copies transferred to another deployment.
+
 ### Moving existing homes
 
 After setting the bucket, restart the API and worker. Each home is uploaded the next time it is
