@@ -138,6 +138,15 @@ export class RunStarter {
       return;
     }
     this.inFlight.add(runId);
+    // A failure before claim reaches both dispatch cleanup and the admission catch.
+    // Only the first may release this slot, which a successor can take immediately.
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      this.inFlight.delete(runId);
+      if (this.dueAgain.delete(runId)) void this.begin(runId, true);
+    };
     let admitted = false;
     try {
       admitted = await this.executions.execute(
@@ -147,8 +156,8 @@ export class RunStarter {
             payload: { runId },
             run: () =>
               runAsSystem("run dispatch", () =>
-                dispatchBackgroundJob(handlers, "run.continue", { runId }, execution).finally(() =>
-                  this.finished(runId),
+                dispatchBackgroundJob(handlers, "run.continue", { runId }, execution).finally(
+                  finish,
                 ),
               ),
           }),
@@ -157,18 +166,13 @@ export class RunStarter {
     } catch {
       // The durable run remains discoverable. Lease expiry handles failures
       // after a claim; the normal executor handles bounded setup retries.
-      this.finished(runId);
+      finish();
       return;
     }
     if (admitted) return;
     this.inFlight.delete(runId);
     this.dueAgain.delete(runId);
     if (local) this.handOff(runId);
-  }
-
-  private finished(runId: string): void {
-    this.inFlight.delete(runId);
-    if (this.dueAgain.delete(runId)) void this.begin(runId, true);
   }
 }
 
