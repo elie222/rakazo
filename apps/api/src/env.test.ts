@@ -650,6 +650,19 @@ describe("social sign-in environment", () => {
     });
   });
 
+  it("turns Google and Apple off when SSO is the only way in", () => {
+    const ssoOnly = {
+      OIDC_ISSUER: "https://identity.example.test",
+      OIDC_CLIENT_ID: "client",
+      OIDC_CLIENT_SECRET: "secret",
+      AUTH_PASSWORD_ENABLED: "false",
+    };
+    expect(
+      loadEnv({ ...base, ...apple, ...ssoOnly, GOOGLE_CLIENT_ID: "c", GOOGLE_CLIENT_SECRET: "s" })
+        .social,
+    ).toBeUndefined();
+  });
+
   it("reads the Apple private key from a file", () => {
     const dir = mkdtempSync(join(tmpdir(), "rakazo-apple-"));
     const file = join(dir, "key.p8");

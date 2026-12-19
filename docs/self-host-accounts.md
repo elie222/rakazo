@@ -374,6 +374,8 @@ sign in while registration is closed.
 
 Set `AUTH_PASSWORD_ENABLED=false` for SSO-only operation. Password sign-in, signup, password
 reset and password mutation endpoints are disabled server-side, and sign-in forms are hidden.
+Emailed sign-in codes, passkeys, phone pairing, and Google and Apple sign-in are off too, so the
+identity provider is the only way in.
 The API refuses to start in this mode unless all OIDC credentials are configured. It can still
 start while discovery is temporarily unavailable: the provider remains registered, sign-in
 returns a temporary error, and background retries recover without restarting. Discovery is lazy
@@ -424,7 +426,7 @@ database job runner (`WAKEUP_DRIVER=graphile`).
 Google and Apple sign-in are off until you set their credentials on the API. With nothing set,
 sign-in stays email and password (and any OpenID Connect provider you already configured). Each
 provider turns on only when its own values are complete. Email and password stay available next
-to the buttons.
+to the buttons. With `AUTH_PASSWORD_ENABLED=false` ([SSO-only](#openid-connect-sso)), both stay off.
 
 ```env
 GOOGLE_CLIENT_ID=replace-with-client-id

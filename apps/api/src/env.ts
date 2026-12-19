@@ -340,7 +340,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
           authorizationParams: oidcAuthorizationParams(source.OIDC_AUTHORIZATION_PARAMS),
         }
       : undefined;
-  const social = socialAuthFromFields({
+  const configuredSocial = socialAuthFromFields({
     googleClientId: optional(source.GOOGLE_CLIENT_ID),
     googleClientSecret: optional(source.GOOGLE_CLIENT_SECRET),
     appleClientId: optional(source.APPLE_CLIENT_ID),
@@ -348,6 +348,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     appleKeyId: optional(source.APPLE_KEY_ID),
     applePrivateKey: applePrivateKey(source),
   });
+  // SSO-only keeps the identity provider as the only way in, so Google and Apple stay off.
+  if (!passwordAuth && configuredSocial)
+    getLogger().warn("AUTH_PASSWORD_ENABLED=false turns off Google and Apple sign-in");
+  const social = passwordAuth ? configuredSocial : undefined;
   const scimBearerToken = optional(source.SCIM_BEARER_TOKEN);
   if (scimBearerToken && (scimBearerToken.length < 32 || /\s/.test(scimBearerToken)))
     throw new Error("SCIM_BEARER_TOKEN must be at least 32 characters with no spaces");
