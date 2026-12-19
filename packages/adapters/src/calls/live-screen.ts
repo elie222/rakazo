@@ -48,10 +48,11 @@ import {
 } from "../devices/transport/desktop-forwarding.js";
 import { lastDeviceValue, screenApprovalId } from "../runs/tools/run-tools-user-computer.js";
 import {
+  canNavigate,
   controlRows,
   inspectControls,
   liveDestination,
-  mentionsApp,
+  mentionsName,
   observe,
   requestedControl,
   requestedFill,
@@ -247,7 +248,7 @@ export function liveScreenSession(input: {
   let previewed = false;
 
   type Operation =
-    | { kind: "inspect"; raw: Record<string, unknown>; navigate: boolean }
+    | { kind: "inspect"; raw: Record<string, unknown>; request?: string }
     | z.infer<typeof liveFill>
     | z.infer<typeof screenCommand>
     | "refresh"
@@ -457,7 +458,8 @@ export function liveScreenSession(input: {
         action.raw,
         signal,
         () => view,
-        action.navigate ? undefined : (control) => confirm(control, undefined, signal),
+        action.request,
+        (control) => confirm(control, undefined, signal),
         (element) =>
           performAction({ kind: "click", element }, signal).catch((error: unknown) => {
             if (signal.aborted || refusal(error)) throw error;
@@ -870,7 +872,7 @@ export function liveScreenSession(input: {
             return await run({ kind: "observe" }, signal);
           }
           if (
-            !(navigate && mentionsApp(requestText, name)) &&
+            !(navigate && mentionsName(requestText, name)) &&
             !matches() &&
             !(await confirm(name, undefined, signal, matches, true))
           )
@@ -925,7 +927,8 @@ export function liveScreenSession(input: {
         if (!currentResponse || !input.onApp) return;
         busy = true;
         try {
-          return await run({ kind: "inspect", raw, navigate }, signal);
+          const request = navigate ? requestText : undefined;
+          return await run({ kind: "inspect", raw, request }, signal);
         } finally {
           if (current === turn) busy = false;
         }
@@ -968,12 +971,10 @@ export function liveScreenSession(input: {
               action.kind === "click" && !acted
                 ? () => requestedControl(requestText, rows) === control
                 : undefined;
+            const skipPrompt =
+              navigate && action.kind === "click" && canNavigate(requestText, control.role, label);
             if (
-              !(
-                navigate &&
-                action.kind === "click" &&
-                /^(button|tab|link|row|listitem)$/i.test(control.role)
-              ) &&
+              !skipPrompt &&
               !direct?.() &&
               !(await confirm(
                 label,

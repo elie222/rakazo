@@ -179,7 +179,8 @@ export async function inspectControls(
   current: () =>
     | { tree: string; treeComplete?: boolean; guideWindow?: string; snapshot?: string }
     | undefined,
-  confirm: ((control: string) => Promise<boolean>) | undefined,
+  request: string | undefined,
+  confirm: (control: string) => Promise<boolean>,
   click: (
     element: number,
   ) => Promise<
@@ -192,11 +193,13 @@ export async function inspectControls(
     return SCREEN_REPLIES.ambiguous;
   const batch = inspectionTargets(initial.tree, plan.data.elements);
   if (!batch) return SCREEN_REPLIES.ambiguous;
-  if (confirm && !(await confirm(batch.control)))
+  const automatic =
+    request && batch.targets.every(({ role, label }) => canNavigate(request, role, label));
+  if (!automatic && !(await confirm(batch.control)))
     return signal.aborted ? undefined : SCREEN_REPLIES.declined;
   // A hands-free batch may reveal new text. If controls change, return the
   // fresh view to the model before it chooses another action.
-  const contextOf = confirm
+  const contextOf = !automatic
     ? inspectionContext
     : (tree: string) =>
         JSON.stringify(
@@ -217,10 +220,10 @@ export async function inspectControls(
     const id = resolveInspection(controlRows(view.tree), target);
     if (id === undefined) break;
     if (grouped && contextOf(view.tree) !== context) {
-      if (!confirm) break;
+      if (automatic) break;
       grouped = false;
     }
-    if (confirm && !grouped && !(await confirm(target.label))) {
+    if (!grouped && !(await confirm(target.label))) {
       signal.throwIfAborted();
       error = SCREEN_REPLIES.declined;
       break;
@@ -246,8 +249,13 @@ export async function inspectControls(
   });
 }
 
-export function mentionsApp(request: string, app: string): boolean {
-  const name = app.toLowerCase();
+// A tool-provided intent alone cannot authorize a button or link.
+export function canNavigate(request: string, role: string, label: string) {
+  return /^(tab|row|listitem)$/i.test(role) && mentionsName(request, label);
+}
+
+export function mentionsName(request: string, label: string): boolean {
+  const name = label.trim().toLowerCase();
   if (!name) return false;
   for (let start = request.indexOf(name); start >= 0; start = request.indexOf(name, start + 1)) {
     if (
