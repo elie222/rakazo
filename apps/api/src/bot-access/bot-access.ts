@@ -27,8 +27,10 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
   conversationModeOf,
+  GUEST_ROLE,
   isOwnerRole,
   LIVE_ORGANIZATION,
+  organizationRole,
   parseComputerMode,
   recordAuditEvent,
   runAsSystem,
@@ -392,11 +394,50 @@ export function createBotAccess(deps: BotAccessDeps) {
     caller: BotCaller,
     organizationId: string,
   ): Promise<ManagedOrganization> {
-    const organization = (await listOrganizations(caller)).find(
-      (listed) => listed.id === organizationId,
+    // 显式组织 ID 直接按成员关系校验，不依赖可能隐藏个人组织的导航列表。
+    const membership = await runAsSystem("find an API caller's organization", () =>
+      prisma.member.findFirst({
+        where: {
+          organizationId,
+          userId: caller.userId,
+          role: { not: GUEST_ROLE },
+          organization: LIVE_ORGANIZATION,
+        },
+        select: {
+          role: true,
+          organization: {
+            select: {
+              id: true,
+              name: true,
+              spaces: { where: { isDefault: true }, select: { id: true }, take: 1 },
+            },
+          },
+        },
+      }),
     );
-    if (!organization) throw new ClientError("NOT_FOUND", "No organization with that id");
-    return organization;
+    if (!membership) throw new ClientError("NOT_FOUND", "No organization with that id");
+    const spaces = await runAsSystem("list a caller's Spaces in an organization", () =>
+      prisma.spaceMember.findMany({
+        where: { userId: caller.userId, organizationId, space: { deletingAt: null } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { spaceId: true, role: true, space: { select: { pausedAt: true } } },
+      }),
+    );
+    const organization = membership.organization;
+    const defaultSpace = organization.spaces[0];
+    if (!defaultSpace) throw new ClientError("NOT_FOUND", "No organization with that id");
+    const active = spaces.filter((space) => space.space.pausedAt === null);
+    const landing = active.length ? active : spaces;
+    return {
+      id: organization.id,
+      name: organization.name,
+      role: organizationRole(membership.role),
+      defaultSpaceId:
+        landing.find((space) => space.spaceId === defaultSpace.id)?.spaceId ??
+        landing.find((space) => isOwnerRole(space.role))?.spaceId ??
+        landing[0]?.spaceId ??
+        defaultSpace.id,
+    };
   }
 
   async function createOrganization(

@@ -107,6 +107,13 @@ type SetupOptions = {
   organizationRoles?: Record<string, string>;
   alreadyRemoved?: boolean;
   removeMembershipOnBotRead?: boolean;
+  hiddenPersonalOrganization?: boolean;
+};
+
+const ORGANIZATIONS: Record<string, { name: string; defaultSpaceId: string }> = {
+  "org-1": { name: "Acme", defaultSpaceId: "space-owner" },
+  "org-paused": { name: "Paused Co", defaultSpaceId: "space-paused-only" },
+  "org-2": { name: "Other Co", defaultSpaceId: "space-other" },
 };
 
 function setup(options: SetupOptions = {}) {
@@ -155,29 +162,34 @@ function setup(options: SetupOptions = {}) {
     organizations: {
       list: scoped.handler(({ context }) => {
         calls.organizationListActor = context.actor.spaceId;
-        return {
-          activeOrganizationId: "org-1",
-          organizations: [
-            {
-              id: "org-1",
-              name: "Acme",
-              role: "owner",
-              defaultSpaceId: "space-owner",
-              spaceIds: memberOf.filter((id) => SPACES[id]!.organizationId === "org-1"),
-              memberCount: 2,
-              canManage: true,
-            },
-            {
-              id: "org-paused",
-              name: "Paused Co",
-              role: "owner",
-              defaultSpaceId: "space-paused-only",
-              spaceIds: ["space-paused-only"],
-              memberCount: 1,
-              canManage: true,
-            },
-          ],
-        };
+        const organizations = [
+          {
+            id: "org-1",
+            name: "Acme",
+            role: "owner",
+            defaultSpaceId: "space-owner",
+            spaceIds: memberOf.filter((id) => SPACES[id]!.organizationId === "org-1"),
+            memberCount: 2,
+            canManage: true,
+          },
+          {
+            id: "org-paused",
+            name: "Paused Co",
+            role: "owner",
+            defaultSpaceId: "space-paused-only",
+            spaceIds: ["space-paused-only"],
+            memberCount: 1,
+            canManage: true,
+          },
+        ].filter(
+          (organization) =>
+            !(
+              options.hiddenPersonalOrganization &&
+              organization.id === "org-paused" &&
+              context.actor.spaceId !== "space-paused-only"
+            ),
+        );
+        return { activeOrganizationId: "org-1", organizations };
       }),
       create: scoped.handler(({ context, input }) => {
         const request = input as { name: string };
@@ -273,6 +285,7 @@ function setup(options: SetupOptions = {}) {
           : memberOf;
         return ids.map((spaceId) => ({
           spaceId,
+          role: SPACES[spaceId]!.role,
           space: {
             name: SPACE_NAMES[spaceId],
             pausedAt: SPACES[spaceId]!.paused ? new Date() : null,
@@ -324,10 +337,30 @@ function setup(options: SetupOptions = {}) {
       ),
     },
     member: {
-      findFirst: vi.fn(async ({ where }: { where: { organizationId: string } }) => {
-        const role = organizationRoles[where.organizationId];
-        return role && role !== "guest" ? { role } : null;
-      }),
+      findFirst: vi.fn(
+        async ({
+          where,
+          select,
+        }: {
+          where: { organizationId: string };
+          select?: Record<string, unknown>;
+        }) => {
+          const role = organizationRoles[where.organizationId];
+          if (!role || role === "guest") return null;
+          if (select && Object.hasOwn(select, "organization")) {
+            const organization = ORGANIZATIONS[where.organizationId];
+            return {
+              role,
+              organization: {
+                id: where.organizationId,
+                name: organization?.name ?? where.organizationId,
+                spaces: organization ? [{ id: organization.defaultSpaceId }] : [],
+              },
+            };
+          }
+          return { role };
+        },
+      ),
     },
     space: {
       findMany: vi.fn(async ({ where }: { where: { organizationId: string } }) =>
@@ -443,6 +476,29 @@ describe("API key management", () => {
     await expect(access.getOrganization(CALLER, "org-2")).rejects.toMatchObject({
       kind: "NOT_FOUND",
     });
+  });
+
+  it("read explicit organization directly while it is hidden from the navigation list", async () => {
+    const { access, calls } = setup({
+      memberOf: ["space-owner", "space-paused-only"],
+      hiddenPersonalOrganization: true,
+    });
+    await expect(access.getOrganization(CALLER, "org-paused")).resolves.toEqual({
+      id: "org-paused",
+      name: "Paused Co",
+      role: "owner",
+      defaultSpaceId: "space-paused-only",
+    });
+    expect(calls.organizationListActor).toBeUndefined();
+    await expect(access.listSpaces(CALLER, "org-paused")).resolves.toEqual([
+      {
+        id: "space-paused-only",
+        name: "Paused Only",
+        organizationId: "org-paused",
+        isDefault: true,
+        canManage: true,
+      },
+    ]);
   });
 
   it("creates an organization for its creator as owner", async () => {
