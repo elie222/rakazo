@@ -48,44 +48,109 @@ const SPACE_NAMES: Record<string, string> = {
   "space-deleting": "Deleting Space",
 };
 
-const BOT_CREATOR: Record<string, string> = {
-  "bot-own": "user-1",
-  "bot-peer": "user-2",
-  "bot-other": "user-1",
+type FakeBot = {
+  id: string;
+  spaceId: string;
+  userId: string;
+  name: string;
+  description: string;
+  instructions: string;
+  color: string;
+  notifyOnFinish: boolean;
+  access: string;
+  members: Array<{ userId: string; role?: string }>;
+  modelProvider: string | null;
+  modelId: string | null;
+  thinkingLevel: string | null;
+  conversationMode: string;
+  archivedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  pinned: boolean;
+  position: number;
+  computer: { scope: string } | null;
 };
 
-type FakeBot = { id: string; spaceId: string };
-
-function bot(id: string, spaceId: string, overrides: Record<string, unknown> = {}) {
+function bot(
+  id: string,
+  spaceId: string,
+  userId: string,
+  overrides: Partial<FakeBot> = {},
+): FakeBot {
   return {
     id,
     spaceId,
+    userId,
     name: id,
     description: "",
     instructions: "",
     color: "#123456",
     notifyOnFinish: true,
-    computerMode: "team",
+    access: "space",
+    members: [],
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
     conversationMode: "shared",
     archivedAt: null,
-    createdAt: "2026-12-01T00:00:00.000Z",
-    updatedAt: "2026-12-01T00:00:00.000Z",
+    createdAt: new Date("2026-12-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+    pinned: false,
+    position: 0,
+    computer: { scope: "team" },
     ...overrides,
   };
 }
 
-function setup() {
+type SetupOptions = {
+  memberOf?: string[];
+  organizationRoles?: Record<string, string>;
+  alreadyRemoved?: boolean;
+  removeMembershipOnBotRead?: boolean;
+};
+
+function setup(options: SetupOptions = {}) {
   const calls: Record<string, unknown> = {};
+  const memberOf = [...(options.memberOf ?? MEMBER_OF)];
+  const organizationRoles: Record<string, string> = {
+    "org-1": "owner",
+    "org-paused": "owner",
+    ...options.organizationRoles,
+  };
+  let removeMembershipOnBotRead = Boolean(options.removeMembershipOnBotRead);
   const bots: Record<string, FakeBot[]> = {
-    "space-owner": [bot("bot-own", "space-owner"), bot("bot-peer", "space-owner")],
-    "space-member": [bot("bot-member", "space-member")],
-    "space-other": [bot("bot-other", "space-other")],
+    "space-owner": [
+      bot("bot-own", "space-owner", "user-1", { position: 0 }),
+      bot("bot-peer", "space-owner", "user-2", { position: 1 }),
+    ],
+    "space-member": [bot("bot-member", "space-member", "user-1")],
+    "space-other": [bot("bot-other", "space-other", "user-1")],
+  };
+  const isBotVisible = (row: FakeBot, visibleWhere: unknown) => {
+    if (!visibleWhere || typeof visibleWhere !== "object") return true;
+    const where = visibleWhere as { OR?: Array<Record<string, unknown>> };
+    if (!where.OR) return true;
+    return where.OR.some((branch) => {
+      if (Object.keys(branch).length === 0) return true;
+      if (typeof branch.access === "string") return row.access === branch.access;
+      if (typeof branch.userId === "string") return row.userId === branch.userId;
+      const members = branch.members as { some?: { userId?: string } } | undefined;
+      return Boolean(
+        members?.some?.userId &&
+          row.members.some((member) => member.userId === members.some!.userId),
+      );
+    });
+  };
+  const removeMembershipBeforeBotRead = () => {
+    if (!removeMembershipOnBotRead) return;
+    removeMembershipOnBotRead = false;
+    memberOf.splice(0, memberOf.length);
   };
 
-  const scoped = os.$context<{ actor: Actor }>();
+  const scoped = os.$context<{
+    actor: Actor;
+    publicApiAudit?: { keyId?: string; fields: string };
+  }>();
   const router = scoped.router({
     organizations: {
       list: scoped.handler(({ context }) => {
@@ -98,7 +163,7 @@ function setup() {
               name: "Acme",
               role: "owner",
               defaultSpaceId: "space-owner",
-              spaceIds: MEMBER_OF.filter((id) => SPACES[id]!.organizationId === "org-1"),
+              spaceIds: memberOf.filter((id) => SPACES[id]!.organizationId === "org-1"),
               memberCount: 2,
               canManage: true,
             },
@@ -127,9 +192,14 @@ function setup() {
     },
     spaces: {
       create: scoped.handler(({ context, input }) => {
-        const request = input as { name: string };
+        const request = input as { name: string; organizationId?: string };
         calls.spaceCreateActor = context.actor.spaceId;
-        return { id: "space-new", name: request.name };
+        calls.spaceCreateInput = request;
+        return {
+          id: "space-new",
+          name: request.name,
+          organizationId: request.organizationId ?? "org-1",
+        };
       }),
       rename: scoped.handler(({ context, input }) => {
         const request = input as { spaceId: string; name: string };
@@ -147,29 +217,44 @@ function setup() {
       }),
     },
     bots: {
-      list: scoped.handler(({ context }) => bots[context.actor.spaceId] ?? []),
-      get: scoped.handler(({ context, input }) => {
-        const request = input as { botId: string };
-        const found = bots[context.actor.spaceId]?.find((row) => row.id === request.botId);
-        if (!found) throw new ClientError("NOT_FOUND", "No bot with that id");
-        return found;
-      }),
       create: scoped.handler(({ context, input }) => {
         const request = input as { name: string };
         calls.botCreateActor = context.actor.spaceId;
-        return bot("bot-new", context.actor.spaceId, { name: request.name });
+        const created = bot("bot-new", context.actor.spaceId, CALLER.userId, {
+          name: request.name,
+        });
+        (bots[context.actor.spaceId] ??= []).push(created);
+        return created;
       }),
       update: scoped.handler(({ context, input }) => {
-        const request = input as { botId: string; name?: string };
+        const request = input as {
+          botId: string;
+          name?: string;
+          description?: string;
+          instructions?: string;
+          notifyOnFinish?: boolean;
+          color?: string;
+        };
         calls.botUpdate = { spaceId: context.actor.spaceId, input: request };
-        return bot(request.botId, context.actor.spaceId, {
-          name: request.name ?? "bot",
-        });
+        calls.botUpdateAudit = context.publicApiAudit;
+        const row = bots[context.actor.spaceId]?.find((entry) => entry.id === request.botId);
+        if (!row) throw new ClientError("NOT_FOUND", "No bot with that id");
+        if (request.name !== undefined) row.name = request.name;
+        if (request.description !== undefined) row.description = request.description;
+        if (request.instructions !== undefined) row.instructions = request.instructions;
+        if (request.notifyOnFinish !== undefined) row.notifyOnFinish = request.notifyOnFinish;
+        if (request.color !== undefined) row.color = request.color;
+        row.updatedAt = new Date("2026-12-02T00:00:00.000Z");
+        return { ...row, updatedAt: "chat-recency-time" };
       }),
       remove: scoped.handler(({ context, input }) => {
         const request = input as { botId: string };
         calls.botRemove = { spaceId: context.actor.spaceId, botId: request.botId };
-        return { ok: true };
+        if (options.alreadyRemoved) return { ok: true as const, alreadyRemoved: true };
+        const rows = bots[context.actor.spaceId] ?? [];
+        const index = rows.findIndex((entry) => entry.id === request.botId);
+        if (index >= 0) rows.splice(index, 1);
+        return { ok: true as const };
       }),
     },
   });
@@ -178,12 +263,12 @@ function setup() {
     spaceMember: {
       findMany: vi.fn(async ({ where }: { where?: { organizationId?: string } } = {}) => {
         const ids = where?.organizationId
-          ? MEMBER_OF.filter(
+          ? memberOf.filter(
               (spaceId) =>
                 SPACES[spaceId]!.organizationId === where.organizationId &&
                 !SPACES[spaceId]!.deletingAt,
             )
-          : MEMBER_OF;
+          : memberOf;
         return ids.map((spaceId) => ({
           spaceId,
           space: {
@@ -201,37 +286,49 @@ function setup() {
           select?: Record<string, unknown>;
         }) => {
           if (where.organizationId) {
-            const spaceId = MEMBER_OF.find(
-              (id) => SPACES[id]!.organizationId === where.organizationId,
+            const spaceId = memberOf.find(
+              (id) => SPACES[id]?.organizationId === where.organizationId,
             );
             return spaceId ? { spaceId } : null;
           }
-          if (!where.spaceId) return null;
-          const deleting = Boolean(SPACES[where.spaceId]?.deletingAt);
+          const spaceId = where.spaceId;
+          if (!spaceId) return null;
+          const space = SPACES[spaceId];
+          if (!space) return null;
+          const deleting = Boolean(space.deletingAt);
+          if (deleting) {
+            if (!select?.space && !where.space && (memberOf.includes(spaceId) || DELETING.includes(spaceId)))
+              return { spaceId };
+            return null;
+          }
+          if (!memberOf.includes(spaceId)) return null;
           if (select?.space) {
-            if (deleting || !MEMBER_OF.includes(where.spaceId)) return null;
-            const space = SPACES[where.spaceId]!;
             return {
               role: space.role,
               organizationId: space.organizationId,
-              space: { name: SPACE_NAMES[where.spaceId], isDefault: space.isDefault },
+              space: {
+                name: SPACE_NAMES[spaceId],
+                isDefault: space.isDefault,
+                pausedAt: space.paused ? new Date() : null,
+              },
             };
           }
-          if (where.space) {
-            if (deleting || !MEMBER_OF.includes(where.spaceId)) return null;
-            return { spaceId: where.spaceId };
-          }
-          if (!MEMBER_OF.includes(where.spaceId) && !DELETING.includes(where.spaceId)) return null;
-          return { spaceId: where.spaceId };
+          return { spaceId };
         },
       ),
+    },
+    member: {
+      findFirst: vi.fn(async ({ where }: { where: { organizationId: string } }) => {
+        const role = organizationRoles[where.organizationId];
+        return role && role !== "guest" ? { role } : null;
+      }),
     },
     space: {
       findMany: vi.fn(async ({ where }: { where: { organizationId: string } }) =>
         Object.entries(SPACES)
           .filter(
             ([spaceId, space]) =>
-              space.organizationId === where.organizationId && MEMBER_OF.includes(spaceId),
+              space.organizationId === where.organizationId && memberOf.includes(spaceId),
           )
           .map(([spaceId, space]) => ({
             id: spaceId,
@@ -242,16 +339,49 @@ function setup() {
       ),
     },
     bot: {
-      findFirst: vi.fn(async ({ where }: { where: { id: string; spaceId: string } }) => {
-        if (!MEMBER_OF.includes(where.spaceId)) return null;
-        if (!bots[where.spaceId]?.some((row) => row.id === where.id)) return null;
-        return { userId: BOT_CREATOR[where.id] };
-      }),
-      findMany: vi.fn(async ({ where }: { where: { spaceId: string; userId: string } }) =>
-        (bots[where.spaceId] ?? [])
-          .filter((row) => BOT_CREATOR[row.id] === where.userId)
-          .map((row) => ({ id: row.id })),
+      findFirst: vi.fn(
+        async ({
+          where,
+          select,
+        }: {
+          where: {
+            id: string;
+            spaceId: string;
+            archivedAt?: null;
+            AND?: Array<Record<string, unknown>>;
+          };
+          select?: Record<string, unknown>;
+        }) => {
+          removeMembershipBeforeBotRead();
+          if (!memberOf.includes(where.spaceId)) return null;
+          const row = bots[where.spaceId]?.find((entry) => entry.id === where.id);
+          if (!row) return null;
+          if (where.archivedAt === null && row.archivedAt !== null) return null;
+          const visibleWhere = where.AND?.[0];
+          if (visibleWhere && !isBotVisible(row, visibleWhere)) return null;
+          if (select && Object.hasOwn(select, "instructions")) return row;
+          return { userId: row.userId, name: row.name };
+        },
       ),
+      findMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { spaceId: string; archivedAt?: null; AND?: Array<Record<string, unknown>> };
+        }) => {
+          removeMembershipBeforeBotRead();
+          if (!memberOf.includes(where.spaceId)) return [];
+          const visibleWhere = where.AND?.[0];
+          return (bots[where.spaceId] ?? [])
+            .filter((row) => (where.archivedAt === null ? row.archivedAt === null : true))
+            .filter((row) => !visibleWhere || isBotVisible(row, visibleWhere));
+        },
+      ),
+    },
+    thread: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      createMany: vi.fn(),
     },
   } as unknown as PrismaClient;
 
@@ -262,7 +392,25 @@ function setup() {
     jobs: { enqueue: vi.fn(), enqueueIn: vi.fn() },
     taskCallbackRootKey: "root",
   });
-  return { access, calls };
+  return { access, calls, prisma };
+}
+
+function auditStore(rows: Array<Record<string, unknown>>) {
+  installAuditEventStore({
+    auditEvent: {
+      createMany: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
+        rows.push(...data);
+      }),
+    },
+    space: {
+      findUnique: vi.fn(async () => ({ organizationId: "org-1", name: "Owner Space" })),
+    },
+    user: { findUnique: vi.fn(async () => ({ email: CALLER.email })) },
+    member: {
+      findMany: vi.fn(async () => []),
+      findUnique: vi.fn(async () => ({ role: "member" })),
+    },
+  } as never);
 }
 
 describe("API key management", () => {
@@ -273,6 +421,15 @@ describe("API key management", () => {
       { id: "org-paused", name: "Paused Co", role: "owner", defaultSpaceId: "space-paused-only" },
     ]);
     expect(calls.organizationListActor).toBe("space-owner");
+  });
+
+  it("lists organizations while every Space of the person is paused", async () => {
+    const { access, calls } = setup({ memberOf: ["space-paused-only"] });
+    await expect(access.listOrganizations(CALLER)).resolves.toHaveLength(2);
+    expect(calls.organizationListActor).toBe("space-paused-only");
+    await expect(access.createOrganization(CALLER, { name: "New Co" })).rejects.toMatchObject({
+      code: "SPACE_PAUSED",
+    });
   });
 
   it("hides an organization the person does not belong to", async () => {
@@ -300,6 +457,24 @@ describe("API key management", () => {
       name: "Renamed",
     });
     await expect(access.removeOrganization(CALLER, "org-1")).resolves.toEqual({ ok: true });
+  });
+
+  it("answers 403 for a member and 404 for an outsider when changing an organization", async () => {
+    const member = setup({ organizationRoles: { "org-1": "member" } });
+    await expect(
+      member.access.renameOrganization(CALLER, "org-1", { name: "Renamed" }),
+    ).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    await expect(member.access.removeOrganization(CALLER, "org-1")).rejects.toMatchObject({
+      kind: "FORBIDDEN",
+    });
+
+    const outsider = setup();
+    await expect(
+      outsider.access.renameOrganization(CALLER, "org-2", { name: "Renamed" }),
+    ).rejects.toMatchObject({ kind: "NOT_FOUND" });
+    await expect(outsider.access.removeOrganization(CALLER, "org-2")).rejects.toMatchObject({
+      kind: "NOT_FOUND",
+    });
   });
 
   it("lists only the organizations' Spaces the person belongs to, with their role", async () => {
@@ -350,6 +525,7 @@ describe("API key management", () => {
       canManage: true,
     });
     expect(calls.spaceCreateActor).toBe("space-owner");
+    expect(calls.spaceCreateInput).toEqual({ name: "New Space", organizationId: "org-1" });
   });
 
   it("refuses to create a Space when all its Spaces are paused", async () => {
@@ -385,12 +561,34 @@ describe("API key management", () => {
     expect(calls.spaceRemoveActor).toBe("space-deleting");
   });
 
-  it("lists a Space's bots and marks the person's own", async () => {
-    const { access } = setup();
+  it("lists a Space's bots and marks the person's own without creating chats", async () => {
+    const { access, prisma } = setup();
     await expect(access.listBotsInSpace(CALLER, "space-owner")).resolves.toEqual([
       expect.objectContaining({ id: "bot-own", createdByYou: true }),
       expect.objectContaining({ id: "bot-peer", createdByYou: false }),
     ]);
+    expect(prisma.thread.findMany).not.toHaveBeenCalled();
+    expect(prisma.thread.createMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses bot reads in a paused Space", async () => {
+    const { access } = setup();
+    await expect(access.listBotsInSpace(CALLER, "space-paused")).rejects.toMatchObject({
+      code: "SPACE_PAUSED",
+    });
+    await expect(access.getBot(CALLER, "space-paused", "bot-own")).rejects.toMatchObject({
+      code: "SPACE_PAUSED",
+    });
+  });
+
+  it("scopes management bot reads to live membership", async () => {
+    const list = setup({ removeMembershipOnBotRead: true });
+    await expect(list.access.listBotsInSpace(CALLER, "space-owner")).resolves.toEqual([]);
+
+    const read = setup({ removeMembershipOnBotRead: true });
+    await expect(read.access.getBot(CALLER, "space-owner", "bot-own")).rejects.toMatchObject({
+      kind: "NOT_FOUND",
+    });
   });
 
   it("creates a bot in the Space as the person", async () => {
@@ -407,7 +605,7 @@ describe("API key management", () => {
   });
 
   it("reads and updates a bot only through its Space", async () => {
-    const { access, calls } = setup();
+    const { access, calls, prisma } = setup();
     await expect(access.getBot(CALLER, "space-owner", "bot-peer")).resolves.toMatchObject({
       id: "bot-peer",
       createdByYou: false,
@@ -416,41 +614,32 @@ describe("API key management", () => {
       access.updateBot(CALLER, "space-owner", "bot-own", { name: "Renamed" }),
     ).resolves.toMatchObject({ id: "bot-own", name: "Renamed", createdByYou: true });
     expect(calls.botUpdate).toMatchObject({ spaceId: "space-owner" });
+    expect(calls.botUpdateAudit).toEqual({ keyId: CALLER.keyId, fields: "name" });
+    expect(prisma.thread.findMany).not.toHaveBeenCalled();
+    expect(prisma.thread.createMany).not.toHaveBeenCalled();
     await expect(access.getBot(CALLER, "space-owner", "bot-other")).rejects.toMatchObject({
       kind: "NOT_FOUND",
     });
   });
 
-  it("records bot edits on the audit log", async () => {
+  it("returns persisted bot timestamps instead of chat recency", async () => {
+    const { access } = setup();
+    const before = await access.getBot(CALLER, "space-owner", "bot-own");
+    expect(before.updatedAt).toBe("2026-12-01T00:00:00.000Z");
+
+    const edited = await access.updateBot(CALLER, "space-owner", "bot-own", { name: "Renamed" });
+    expect(edited.updatedAt).toBe("2026-12-02T00:00:00.000Z");
+  });
+
+  it("skips the delete audit when the bot was already removed", async () => {
     const rows: Array<Record<string, unknown>> = [];
-    installAuditEventStore({
-      auditEvent: {
-        createMany: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
-          rows.push(...data);
-        }),
-      },
-      space: {
-        findUnique: vi.fn(async () => ({ organizationId: "org-1", name: "Owner Space" })),
-      },
-      user: { findUnique: vi.fn(async () => ({ email: CALLER.email })) },
-      member: {
-        findMany: vi.fn(async () => []),
-        findUnique: vi.fn(async () => ({ role: "member" })),
-      },
-    } as never);
+    auditStore(rows);
     try {
-      const { access } = setup();
-      await access.updateBot(CALLER, "space-owner", "bot-own", { name: "Renamed" });
-      expect(rows).toMatchObject([
-        {
-          action: "bot.updated",
-          spaceId: "space-owner",
-          targetType: "bot",
-          targetId: "bot-own",
-          actorId: CALLER.userId,
-          metadata: expect.objectContaining({ via: "api_key", key_id: CALLER.keyId }),
-        },
-      ]);
+      const { access } = setup({ alreadyRemoved: true });
+      await expect(access.removeBot(CALLER, "space-owner", "bot-own")).resolves.toEqual({
+        ok: true,
+      });
+      expect(rows).toEqual([]);
     } finally {
       installAuditEventStore(undefined);
     }

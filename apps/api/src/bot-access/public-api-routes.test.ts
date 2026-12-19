@@ -164,4 +164,20 @@ describe("public management routes", () => {
       name: "Renamed",
     });
   });
+
+  it("rejects empty and misspelled bot edits before calling the update", async () => {
+    const { app, access } = setup();
+    for (const body of [{}, { nam: "Renamed" }]) {
+      const response = await app.request("/api/v1/spaces/space-1/bots/bot-1", {
+        ...json(body),
+        method: "PATCH",
+      });
+      expect(response.status).toBe(400);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      await expect(response.json()).resolves.toMatchObject({
+        error: { status: 400, message: expect.any(String) },
+      });
+    }
+    expect(access.updateBot).not.toHaveBeenCalled();
+  });
 });

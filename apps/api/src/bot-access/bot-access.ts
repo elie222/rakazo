@@ -12,9 +12,7 @@ import type { Auth } from "@rakazo/auth";
 import type { McpOAuthGrant } from "@rakazo/auth/mcp-oauth";
 import type {
   Actor,
-  Bot,
   CreateManagedBotInput,
-  ListedBot,
   ManagedBot,
   ManagedNameInput,
   ManagedOrganization,
@@ -23,12 +21,15 @@ import type {
   PublicTask,
   UpdateManagedBotInput,
 } from "@rakazo/contracts";
-import { taskSettled } from "@rakazo/contracts";
+import { canonicalPiProviderId, taskSettled } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
+  conversationModeOf,
   isOwnerRole,
+  LIVE_ORGANIZATION,
+  parseComputerMode,
   recordAuditEvent,
   runAsSystem,
   runAsTenant,
@@ -47,6 +48,44 @@ export const MAX_OPEN_FOLLOWS_PER_KEY = 20;
 /** The person a request's API key acts for. */
 export type KeyCaller = { userId: string; email: string; keyId: string };
 export type BotCaller = KeyCaller | McpOAuthGrant;
+
+const MANAGED_BOT_SELECT = {
+  id: true,
+  spaceId: true,
+  userId: true,
+  name: true,
+  description: true,
+  instructions: true,
+  color: true,
+  notifyOnFinish: true,
+  modelProvider: true,
+  modelId: true,
+  thinkingLevel: true,
+  conversationMode: true,
+  archivedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  computer: { select: { scope: true } },
+} as const;
+
+type ManagedBotRecord = {
+  id: string;
+  spaceId: string;
+  userId: string;
+  name: string;
+  description: string;
+  instructions: string;
+  color: string;
+  notifyOnFinish: boolean;
+  modelProvider: string | null;
+  modelId: string | null;
+  thinkingLevel: string | null;
+  conversationMode: string;
+  archivedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  computer: { scope: string } | null;
+};
 
 /** Why a request was refused before it reached a bot, answered as each surface's own error. */
 export class ApiKeyRefusal extends ClientError {
@@ -164,13 +203,19 @@ export function createBotAccess(deps: BotAccessDeps) {
     );
   }
 
-  function client(caller: BotCaller, actor: Actor, signal?: AbortSignal) {
+  function client(
+    caller: BotCaller,
+    actor: Actor,
+    signal?: AbortSignal,
+    publicApiAudit?: { keyId?: string; fields: string },
+  ) {
     return createRouterClient(deps.router, {
       // Domain errors become the same answers the app's own requests get.
       interceptors: [onError((error, { path }) => handleRpcError(error, path, signal))],
       context: {
         actor,
         signal,
+        ...(publicApiAudit ? { publicApiAudit } : {}),
         // A long wait ends when the key is revoked, the account is turned off or the person
         // leaves the Space.
         stillAuthorized: () => stillGrants(caller, actor.spaceId),
@@ -240,25 +285,64 @@ export function createBotAccess(deps: BotAccessDeps) {
     return managementActor(caller, spaceId);
   }
 
-  function botDto(bot: Bot | ListedBot, createdByYou: boolean): ManagedBot {
+  /** Live membership with the Space's current owner and pause state for management reads. */
+  async function spaceAccess(caller: BotCaller, spaceId: string) {
+    const membership = await prisma.spaceMember.findFirst({
+      where: { userId: caller.userId, spaceId, space: { deletingAt: null } },
+      select: { role: true, space: { select: { pausedAt: true } } },
+    });
+    if (!membership) throw new ClientError("NOT_FOUND", "No Space with that id");
+    return {
+      actor: managementActor(caller, spaceId),
+      isOwner: isOwnerRole(membership.role),
+      paused: Boolean(membership.space.pausedAt),
+    };
+  }
+
+  function managedBotDto(bot: ManagedBotRecord, userId: string): ManagedBot {
     return {
       id: bot.id,
       spaceId: bot.spaceId,
       name: bot.name,
       description: bot.description,
-      instructions: bot.instructions,
+      instructions: bot.instructions ?? "",
       color: bot.color,
       notifyOnFinish: bot.notifyOnFinish,
-      computerMode: bot.computerMode,
-      modelProvider: bot.modelProvider,
-      modelId: bot.modelId,
-      thinkingLevel: bot.thinkingLevel,
-      conversationMode: bot.conversationMode,
-      createdByYou,
-      archivedAt: bot.archivedAt,
-      createdAt: bot.createdAt,
-      updatedAt: bot.updatedAt,
+      computerMode: bot.computer ? parseComputerMode(bot.computer.scope) : "team",
+      modelProvider: bot.modelProvider ? canonicalPiProviderId(bot.modelProvider) : null,
+      modelId: bot.modelId ?? null,
+      thinkingLevel: (bot.thinkingLevel as ManagedBot["thinkingLevel"]) ?? null,
+      conversationMode: conversationModeOf(bot),
+      createdByYou: bot.userId === userId,
+      archivedAt: bot.archivedAt?.toISOString() ?? null,
+      createdAt: bot.createdAt.toISOString(),
+      updatedAt: bot.updatedAt.toISOString(),
     };
+  }
+
+  /**
+   * Reads a bot's settings for management without loading chat previews or provisioning
+   * private threads; membership, deletion, archive and bot visibility all hold in the query.
+   */
+  async function loadManagedBot(
+    caller: BotCaller,
+    actor: Actor,
+    spaceId: string,
+    botId: string,
+    isOwner: boolean,
+  ): Promise<ManagedBotRecord | null> {
+    return runAsTenant(actor, () =>
+      prisma.bot.findFirst({
+        where: {
+          id: botId,
+          spaceId,
+          archivedAt: null,
+          space: { deletingAt: null, memberships: { some: { userId: caller.userId } } },
+          AND: [visibleBotWhere(caller.userId, isOwner)],
+        },
+        select: MANAGED_BOT_SELECT,
+      }),
+    );
   }
 
   /** A Space the person belongs to, with the bot's creator, or a refusal that hides it. */
@@ -286,8 +370,16 @@ export function createBotAccess(deps: BotAccessDeps) {
     return active.actor;
   }
 
+  /** Organization reads stay available while every Space is paused, as in the app. */
+  async function organizationReadActor(caller: BotCaller): Promise<Actor> {
+    const spaces = await spaceActors(caller);
+    const space = spaces.find((entry) => !entry.paused) ?? spaces[0];
+    if (!space) throw new ClientError("NOT_FOUND", "No organization");
+    return space.actor;
+  }
+
   async function listOrganizations(caller: BotCaller): Promise<ManagedOrganization[]> {
-    const listed = await client(caller, await activeSpaceActor(caller)).organizations.list();
+    const listed = await client(caller, await organizationReadActor(caller)).organizations.list();
     return listed.organizations.map((organization) => ({
       id: organization.id,
       name: organization.name,
@@ -322,11 +414,41 @@ export function createBotAccess(deps: BotAccessDeps) {
     };
   }
 
+  async function organizationMemberRole(
+    caller: BotCaller,
+    organizationId: string,
+  ): Promise<string | null> {
+    const member = await runAsSystem("find an API caller's organization role", () =>
+      prisma.member.findFirst({
+        where: {
+          organizationId,
+          userId: caller.userId,
+          role: { not: "guest" },
+          organization: LIVE_ORGANIZATION,
+        },
+        select: { role: true },
+      }),
+    );
+    return member?.role ?? null;
+  }
+
+  async function requireOrganizationOwner(
+    caller: BotCaller,
+    organizationId: string,
+    verb: "rename" | "delete",
+  ) {
+    const role = await organizationMemberRole(caller, organizationId);
+    if (!role) throw new ClientError("NOT_FOUND", "No organization with that id");
+    if (!isOwnerRole(role))
+      throw new ClientError("FORBIDDEN", `Only an organization owner can ${verb} it`);
+  }
+
   async function renameOrganization(
     caller: BotCaller,
     organizationId: string,
     input: ManagedNameInput,
   ) {
+    await requireOrganizationOwner(caller, organizationId, "rename");
     return client(caller, await activeSpaceActor(caller)).organizations.rename({
       organizationId,
       name: input.name,
@@ -334,6 +456,7 @@ export function createBotAccess(deps: BotAccessDeps) {
   }
 
   async function removeOrganization(caller: BotCaller, organizationId: string) {
+    await requireOrganizationOwner(caller, organizationId, "delete");
     await client(caller, await activeSpaceActor(caller)).organizations.remove({ organizationId });
     return { ok: true as const };
   }
@@ -406,12 +529,12 @@ export function createBotAccess(deps: BotAccessDeps) {
       throw new ClientError("NOT_FOUND", "No Space in that organization");
     }
     const created = await client(caller, managementActor(caller, membership.spaceId)).spaces.create(
-      input,
+      { ...input, organizationId },
     );
     return {
       id: created.id,
       name: created.name,
-      organizationId,
+      organizationId: created.organizationId,
       isDefault: false,
       canManage: true,
     };
@@ -429,16 +552,21 @@ export function createBotAccess(deps: BotAccessDeps) {
   }
 
   async function listBotsInSpace(caller: BotCaller, spaceId: string): Promise<ManagedBot[]> {
-    const actor = await memberActorOrThrow(caller, spaceId);
-    const bots = await client(caller, actor).bots.list();
-    const own = await runAsTenant(actor, () =>
+    const access = await spaceAccess(caller, spaceId);
+    if (access.paused) throw new SpacePausedError();
+    const bots = await runAsTenant(access.actor, () =>
       prisma.bot.findMany({
-        where: { spaceId, userId: caller.userId },
-        select: { id: true },
+        where: {
+          spaceId,
+          archivedAt: null,
+          space: { deletingAt: null, memberships: { some: { userId: caller.userId } } },
+          AND: [visibleBotWhere(caller.userId, access.isOwner)],
+        },
+        orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
+        select: MANAGED_BOT_SELECT,
       }),
     );
-    const ownIds = new Set(own.map((bot) => bot.id));
-    return bots.map((bot) => botDto(bot, ownIds.has(bot.id)));
+    return bots.map((bot) => managedBotDto(bot, caller.userId));
   }
 
   async function createBot(
@@ -455,13 +583,17 @@ export function createBotAccess(deps: BotAccessDeps) {
       target: { type: "bot", id: bot.id, label: bot.name },
       metadata: { via: "api_key", key_id: apiKeyId(caller) },
     });
-    return botDto(bot, true);
+    const row = await loadManagedBot(caller, actor, spaceId, bot.id, false);
+    if (!row) throw new ClientError("NOT_FOUND", "No bot with that id");
+    return managedBotDto(row, caller.userId);
   }
 
   async function getBot(caller: BotCaller, spaceId: string, botId: string): Promise<ManagedBot> {
-    const existing = await findBotInSpace(caller, spaceId, botId);
-    const bot = await client(caller, managementActor(caller, spaceId)).bots.get({ botId });
-    return botDto(bot, existing.userId === caller.userId);
+    const access = await spaceAccess(caller, spaceId);
+    if (access.paused) throw new SpacePausedError();
+    const row = await loadManagedBot(caller, access.actor, spaceId, botId, access.isOwner);
+    if (!row) throw new ClientError("NOT_FOUND", "No bot with that id");
+    return managedBotDto(row, caller.userId);
   }
 
   async function updateBot(
@@ -470,38 +602,35 @@ export function createBotAccess(deps: BotAccessDeps) {
     botId: string,
     input: UpdateManagedBotInput,
   ): Promise<ManagedBot> {
-    const existing = await findBotInSpace(caller, spaceId, botId);
-    const bot = await client(caller, managementActor(caller, spaceId)).bots.update({
+    await findBotInSpace(caller, spaceId, botId);
+    const fields = Object.keys(input).sort().join(",");
+    await client(caller, managementActor(caller, spaceId), undefined, {
+      keyId: apiKeyId(caller),
+      fields,
+    }).bots.update({
       botId,
       ...input,
     });
-    await recordAuditEvent({
-      action: "bot.updated",
-      actor: { type: "user", id: caller.userId },
-      spaceId,
-      target: { type: "bot", id: botId, label: bot.name },
-      metadata: {
-        via: "api_key",
-        key_id: apiKeyId(caller),
-        fields: Object.keys(input).sort().join(","),
-      },
-    });
-    return botDto(bot, existing.userId === caller.userId);
+    const access = await spaceAccess(caller, spaceId);
+    const row = await loadManagedBot(caller, access.actor, spaceId, botId, access.isOwner);
+    if (!row) throw new ClientError("NOT_FOUND", "No bot with that id");
+    return managedBotDto(row, caller.userId);
   }
 
   async function removeBot(caller: BotCaller, spaceId: string, botId: string) {
     const existing = await findBotInSpace(caller, spaceId, botId);
-    await client(caller, managementActor(caller, spaceId)).bots.remove({
+    const result = await client(caller, managementActor(caller, spaceId)).bots.remove({
       botId,
       deleteMemories: false,
     });
-    await recordAuditEvent({
-      action: "bot.deleted",
-      actor: { type: "user", id: caller.userId },
-      spaceId,
-      target: { type: "bot", id: botId, label: existing.name },
-      metadata: { via: "api_key", key_id: apiKeyId(caller) },
-    });
+    if (!result.alreadyRemoved)
+      await recordAuditEvent({
+        action: "bot.deleted",
+        actor: { type: "user", id: caller.userId },
+        spaceId,
+        target: { type: "bot", id: botId, label: existing.name },
+        metadata: { via: "api_key", key_id: apiKeyId(caller) },
+      });
     return { ok: true as const };
   }
 

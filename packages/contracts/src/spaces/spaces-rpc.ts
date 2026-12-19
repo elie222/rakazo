@@ -33,7 +33,9 @@ export const spacesRpc = {
         z.object({ avatarFiles: z.boolean().optional(), inbox: z.boolean().optional() }).optional(),
       )
       .output(SpaceNavigationSchema),
-    create: oc.input(z.object({ name: spaceName })).output(SpaceSchema),
+    create: oc
+      .input(z.object({ name: spaceName, organizationId: Id.optional() }))
+      .output(SpaceSchema.extend({ organizationId: Id })),
     rename: oc
       .input(z.object({ spaceId: Id, name: spaceName }))
       .output(z.object({ id: Id, name: z.string() })),

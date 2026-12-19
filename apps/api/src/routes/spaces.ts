@@ -191,6 +191,7 @@ export function spacesRoutes(ctx: RouterContext) {
             currentSpaceId: context.actor.spaceId,
             userId: context.actor.userId,
             name: input.name,
+            expectedOrganizationId: input.organizationId,
           });
           await recordAuditEvent({
             action: "space.created",
@@ -201,6 +202,7 @@ export function spacesRoutes(ctx: RouterContext) {
           return {
             id: space.id,
             name: space.name,
+            organizationId: space.organizationId,
             isDefault: false,
             hasContent: false,
             canRename: true,

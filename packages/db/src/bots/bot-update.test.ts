@@ -6,7 +6,9 @@ vi.mock("../threads/events.js", async (importOriginal) => ({
   appendEventInTransaction: vi.fn(),
 }));
 vi.mock("./bot-instructions.js", () => ({ writeBotInstructions: vi.fn() }));
+vi.mock("../account/audit-events.js", () => ({ recordAuditEventInTransaction: vi.fn() }));
 
+import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 import { botProfileLabelsChanged, commitBotUpdate } from "./bot-update.js";
 
@@ -404,4 +406,82 @@ it("fans out bot.updated to the bot's shared thread and every member's private t
     ["thread-alice", 2],
     ["thread-bob", 3],
   ]);
+});
+
+describe("commitBotUpdate public API audit", () => {
+  const actor = { spaceId: "space-1", userId: "user-1" };
+
+  function actorHarness(updated: { id: string; name: string; description: string }) {
+    const update = vi.fn().mockResolvedValue(updated);
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([
+        {
+          id: "thread-1",
+          userId: "user-1",
+          conversationMode: "shared",
+          access: "space",
+          spaceRole: "editor",
+          computerId: null,
+          computerSwitching: false,
+          updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+        },
+      ]),
+      spaceMember: {
+        findUnique: vi.fn(async () => ({
+          role: "owner",
+          organizationId: "org-1",
+          space: { deletingAt: null, pausedAt: null },
+        })),
+      },
+      bot: { update },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx)),
+    };
+    return { prisma: prisma as never, tx, update };
+  }
+
+  it.each(["simple", "emit"] as const)(
+    "records the edit in the %s transaction and keeps the membership lock first",
+    async (path) => {
+      const recordAudit = vi.mocked(recordAuditEventInTransaction);
+      recordAudit.mockClear();
+      const updated = { id: "bot-1", name: "Renamed", description: "" };
+      const { prisma, tx } = actorHarness(updated);
+      const appendEvent = vi.fn().mockResolvedValue({ seq: 8 });
+      await commitBotUpdate(
+        {
+          prisma,
+          notify: vi.fn().mockResolvedValue(undefined),
+          actor,
+          spaceId: "space-1",
+          threadId: "thread-1",
+          botId: "bot-1",
+          data: path === "simple" ? { notifyOnFinish: false } : { name: "Renamed" },
+          emitBotUpdated: path === "emit",
+          audit: {
+            keyId: "key-1",
+            fields: path === "simple" ? "notifyOnFinish" : "name",
+          },
+        },
+        appendEvent,
+      );
+
+      expect(tx.spaceMember.findUnique).toHaveBeenCalledOnce();
+      expect(recordAudit).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          action: "bot.updated",
+          actor: { type: "user", id: "user-1" },
+          spaceId: "space-1",
+          target: { type: "bot", id: "bot-1", label: "Renamed" },
+          metadata: expect.objectContaining({
+            via: "api_key",
+            key_id: "key-1",
+            fields: path === "simple" ? "notifyOnFinish" : "name",
+          }),
+        }),
+      );
+    },
+  );
 });

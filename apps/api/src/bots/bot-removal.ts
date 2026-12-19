@@ -49,6 +49,7 @@ export function createBotRemoval(deps: RouterDeps, repos: ReturnType<typeof crea
         signal: new AbortController().signal,
       },
       options,
+      actor,
     );
   };
   return removeBot;

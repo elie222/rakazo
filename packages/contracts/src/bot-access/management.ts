@@ -65,11 +65,16 @@ export const CreateManagedBotInputSchema = CreateBotInput.pick({
 export type CreateManagedBotInput = z.infer<typeof CreateManagedBotInputSchema>;
 
 /** A bot's general settings; a private bot stays its creator's or a Space owner's to change. */
-export const UpdateManagedBotInputSchema = z.object({
-  name: UpdateBotInput.shape.name,
-  description: UpdateBotInput.shape.description,
-  instructions: UpdateBotInput.shape.instructions,
-  notifyOnFinish: UpdateBotInput.shape.notifyOnFinish,
-  color: UpdateBotInput.shape.color,
-});
+export const UpdateManagedBotInputSchema = z
+  .object({
+    name: UpdateBotInput.shape.name,
+    description: UpdateBotInput.shape.description,
+    instructions: UpdateBotInput.shape.instructions,
+    notifyOnFinish: UpdateBotInput.shape.notifyOnFinish,
+    color: UpdateBotInput.shape.color,
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Provide at least one setting to update",
+  });
 export type UpdateManagedBotInput = z.infer<typeof UpdateManagedBotInputSchema>;

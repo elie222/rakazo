@@ -176,14 +176,16 @@ export async function createSpaceForMember(
     currentSpaceId: string;
     userId: string;
     name: string;
+    /** 公开 API 指定目标组织；浏览器调用的自有组织回退保持不变。 */
+    expectedOrganizationId?: string;
   },
-): Promise<{ id: string; name: string }> {
+): Promise<{ id: string; name: string; organizationId: string }> {
   const name = normalizeSpaceName(input.name);
   const spaceId = randomUUID();
   const spaceMembershipId = randomUUID();
   const createdAt = new Date();
 
-  await withTransactionRetry(() =>
+  const created = await withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
         // From a Space someone shared, a new Space goes in the person's own organization.
@@ -191,6 +193,8 @@ export async function createSpaceForMember(
           userId: input.userId,
           spaceId: input.currentSpaceId,
         });
+        if (input.expectedOrganizationId && organizationId !== input.expectedOrganizationId)
+          throw new SpaceCreationForbiddenError();
         await lockOrganizationSpaces(tx, organizationId);
         // Manual additions and automatic enrollment lock the same member. Count in
         // a fresh statement after the lock so a waiting creator sees the last slot taken.
@@ -220,6 +224,7 @@ export async function createSpaceForMember(
           name,
           createdAt,
         });
+        return { organizationId };
       },
       {
         ...spaceCreationOptions(prisma),
@@ -228,7 +233,7 @@ export async function createSpaceForMember(
     ),
   );
 
-  return { id: spaceId, name };
+  return { id: spaceId, name, organizationId: created.organizationId };
 }
 
 /**
