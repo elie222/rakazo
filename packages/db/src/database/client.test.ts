@@ -37,6 +37,15 @@ describe("createDb", () => {
     expect(() => pool.emit("error", new Error("idle client lost"))).not.toThrow();
   });
 
+  it("closes idle clients only when the deployment asks for it", () => {
+    const { pool } = createDb("postgres://rakazo:rakazo@127.0.0.1:9/rakazo", {
+      idleTimeoutMillis: 30_000,
+    });
+    pools.push(pool);
+
+    expect(pool.options.idleTimeoutMillis).toBe(30_000);
+  });
+
   it("defaults to a four-connection pool", () => {
     const { pool } = createDb("postgres://rakazo:rakazo@127.0.0.1:9/rakazo");
     pools.push(pool);
