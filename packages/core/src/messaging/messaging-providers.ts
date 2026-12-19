@@ -22,7 +22,16 @@ export function messagingProviderName(provider: string): string {
 }
 
 /** A chat app one of the person's bots answers: their own link, or a workspace's channels. */
-export type BotChatConnection = { botId: string; provider: string };
+export type BotChatConnection = { botId: string; provider: string; replyOnly?: boolean };
+
+/** Only a linked direct conversation can receive a personal routine's replies. */
+export function routineMessagingApp(
+  botId: string,
+  identities: readonly BotChatConnection[] | undefined,
+) {
+  const identity = identities?.find((link) => link.botId === botId && !link.replyOnly);
+  return identity && messagingProviderName(identity.provider);
+}
 
 /**
  * Every chat app the person's bots answer, from the messaging status and the Space's workspaces.

@@ -97,6 +97,8 @@ export function captureTurnTranscript(
     ...(promptId ? { prompt: { at: promptAt - start, id: promptId } } : {}),
   };
   let serialized = JSON.stringify(transcript);
+  if (cache?.diagnostics && serialized.length > MAX_TRANSCRIPT_CHARS)
+    serialized = JSON.stringify({ ...transcript, cache: { ...cache, diagnostics: undefined } });
   // The optional hint must never cost a turn its full-fidelity replay.
   if (cache && serialized.length > MAX_TRANSCRIPT_CHARS)
     serialized = JSON.stringify({ ...transcript, cache: undefined });

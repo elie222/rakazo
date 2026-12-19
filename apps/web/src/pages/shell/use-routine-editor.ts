@@ -10,11 +10,12 @@ import {
   routineCopy,
   routineDraftEndsAt,
   routineEndUpdate,
-  routineItemTrackingUpdate,
+  routinePreferenceUpdate,
   zonedDateTime,
 } from "@rakazo/core";
 import type { BotChatConnection } from "@rakazo/core/messaging-providers";
-import { botChatApps } from "@rakazo/core/messaging-providers";
+import { botChatApps, routineMessagingApp } from "@rakazo/core/messaging-providers";
+import { toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { REVEAL_MS } from "../../components/vault/VaultItemDetail";
@@ -46,6 +47,7 @@ export function useRoutineEditor({
   refreshThread,
   openGroup,
   setPanel,
+  messagingIdentities,
   chatConnections,
   messagingProviders,
 }: {
@@ -56,6 +58,7 @@ export function useRoutineEditor({
   /** The deployment's published inbound origin; unset means the app's own. */
   inboundOrigin?: string;
   /** The person's chat apps and the bots each reaches. */
+  messagingIdentities?: BotChatConnection[];
   chatConnections: BotChatConnection[];
   /** The chat apps this server receives now. */
   messagingProviders: string[];
@@ -183,6 +186,25 @@ export function useRoutineEditor({
     routineSaveRequest.current += 1;
     setRoutineError(null);
   }
+  async function runRoutine(routine: Routine, onError: (message: string) => void) {
+    if (routineRunPending.current) return;
+    routineRunPending.current = true;
+    setRunningRoutine(true);
+    try {
+      const { groupId } = await rpc.routines.testRun({ routineId: routine.id });
+      // A group routine runs in its group; follow it there unless they've moved on.
+      if (groupId) {
+        if (activeBotId.current === routine.botId) openGroup(groupId);
+      } else {
+        await refreshThread(routine.botId);
+      }
+    } catch (error) {
+      onError(errorText(error, t`Could not run routine`));
+    } finally {
+      routineRunPending.current = false;
+      setRunningRoutine(false);
+    }
+  }
   const editorProps = active
     ? ({
         bot: { id: active.id, name: active.name },
@@ -196,6 +218,7 @@ export function useRoutineEditor({
           configured: active.webhookConfigured || Boolean(routineWebhookSecret),
         },
         githubPath: appBotInboundUrl(inboundOrigin, active.id, "github"),
+        messagingApp: routineMessagingApp(active.id, messagingIdentities),
         messageProviders: botChatApps(active.id, chatConnections, messagingProviders),
         saving: savingRoutine,
         running: runningRoutine,
@@ -322,7 +345,7 @@ export function useRoutineEditor({
                 // Sent only when edited: the server drops a removed trigger's condition itself.
                 ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
                 watch,
-                ...routineItemTrackingUpdate(routineDraft, targetRoutine),
+                ...routinePreferenceUpdate(routineDraft, targetRoutine),
                 ...(routineDraft.inChat !== targetRoutine.inChat
                   ? { inChat: routineDraft.inChat }
                   : {}),
@@ -358,6 +381,7 @@ export function useRoutineEditor({
                 eventFilters: conditions.filters,
                 watch,
                 inChat: routineDraft.inChat,
+                sendToMessagingApp: routineDraft.sendToMessagingApp,
                 rememberItems: routineDraft.rememberItems,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
                 ...routineModel,
@@ -430,30 +454,12 @@ export function useRoutineEditor({
           setEditingRoutine(null);
           setRoutineError(null);
         },
-        onTestRun: async () => {
-          if (routineRunPending.current) return;
-          const targetBotId = active.id;
-          const targetRoutine = editingRoutine;
-          if (!targetRoutine) return;
-          routineRunPending.current = true;
-          setRunningRoutine(true);
+        onTestRun: () => {
+          if (!editingRoutine) return;
           setRoutineError(null);
-          try {
-            const { groupId } = await rpc.routines.testRun({ routineId: targetRoutine.id });
-            // A group routine runs in its group; follow it there unless they've moved on.
-            if (groupId) {
-              if (activeBotId.current === targetBotId) openGroup(groupId);
-            } else {
-              await refreshThread(targetBotId);
-            }
-          } catch (error) {
-            if (activeBotId.current === targetBotId) {
-              setRoutineError(errorText(error, t`Could not run routine`));
-            }
-          } finally {
-            routineRunPending.current = false;
-            setRunningRoutine(false);
-          }
+          return runRoutine(editingRoutine, (message) => {
+            if (activeBotId.current === editingRoutine.botId) setRoutineError(message);
+          });
         },
         onDelete: () => {
           if (editingRoutine) {
@@ -487,6 +493,9 @@ export function useRoutineEditor({
     restoreRoutine,
     editRoutine,
     startRoutine,
+    runFromList: runningRoutine
+      ? undefined
+      : (routine: Routine) => runRoutine(routine, toast.error),
     resetRoutineTarget,
     leaveRoutine,
     addSkillRoutine,

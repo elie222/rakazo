@@ -13,6 +13,7 @@ export interface ICalOccurrence {
   meetingUrl: string | null;
   cancelled: boolean;
   declined: boolean;
+  participantEmails: string[];
 }
 
 interface ICalWindow {
@@ -144,6 +145,10 @@ function occurrence(
     meetingUrl: findMeetingUrl(component, matches),
     cancelled: status === "CANCELLED",
     declined: declinedBy(component, emails),
+    participantEmails: [
+      textValue(component, "organizer"),
+      ...component.getAllProperties("attendee").map((property) => property.getFirstValue()),
+    ].map((value) => (typeof value === "string" && /^mailto:/iu.test(value) ? value.slice(7) : "")),
   };
 }
 

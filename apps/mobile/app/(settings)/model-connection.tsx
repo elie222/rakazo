@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useListSearch } from "@rakazo/chat-ui/hooks";
+import { useListSearch, useStarterCreditRecovery } from "@rakazo/chat-ui/hooks";
 import { useCompatibleModelDiscovery } from "@rakazo/chat-ui/model-discovery";
 import type { ModelApiProtocol, ModelHeaderRow, ThinkingLevel } from "@rakazo/contracts";
 import {
@@ -35,7 +35,6 @@ import {
   ActivityIndicator,
   Alert,
   Keyboard,
-  Linking,
   ScrollView,
   Text,
   TextInput,
@@ -64,9 +63,10 @@ import {
   modelConnectionRequest,
 } from "../../lib/models/model-connection-request";
 import { useConfirmModelDisconnect } from "../../lib/models/model-disconnect";
-import { analyticsClient } from "../../lib/native/analytics-surface";
+import { analyticsClient, reportStarterCreditRecovery } from "../../lib/native/analytics-surface";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { openProviderPage } from "../../lib/platform/open-url";
 import { ACCOUNT_SETTINGS, settingsRpc } from "../../lib/query/settings-target";
 
 type ModelSelection = {
@@ -74,6 +74,22 @@ type ModelSelection = {
 };
 
 type FeedbackAnchor = "model" | "connection";
+
+function StarterCreditRecoveryButton() {
+  const { t } = useLingui();
+  const router = useRouter();
+  const clicked = useStarterCreditRecovery(analyticsClient().surface, reportStarterCreditRecovery);
+  return (
+    <NativeActionButton
+      label={t`Try with Rakazo credits`}
+      prominence="plain"
+      onPress={() => {
+        clicked();
+        router.dismissTo("/");
+      }}
+    />
+  );
+}
 
 /** Connects or manages one provider for the model list that opened it. */
 export default function ModelConnection() {
@@ -258,7 +274,7 @@ export default function ModelConnection() {
   async function openSignInSetup(url: string) {
     clearFeedback();
     try {
-      await Linking.openURL(url);
+      await openProviderPage(url);
     } catch {
       publishFeedback("connection", { error: t`Could not open security settings. Try again.` });
     }
@@ -514,7 +530,12 @@ export default function ModelConnection() {
   }
 
   const feedback = error ? (
-    <Text style={styles.error}>{error}</Text>
+    <>
+      <Text style={styles.error}>{error}</Text>
+      {me?.starterCredits && target.scope === "account" && makeDefault && !credentialId && !busy ? (
+        <StarterCreditRecoveryButton />
+      ) : null}
+    </>
   ) : savedNotice ? (
     <Text style={styles.secondary}>{savedNotice}</Text>
   ) : null;

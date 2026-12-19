@@ -1,6 +1,7 @@
 import type { Run, RunStatus, RunTrigger, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { RUN_TRIGGERS } from "@rakazo/contracts";
 import {
+  clearQuotaWaitActivity,
   isRunTerminalEvent,
   progressMessageId,
   reduceLiveMessageBlocks,
@@ -165,6 +166,13 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const previousRun =
       prev.activeRuns?.find((candidate) => candidate.id === runId) ??
       (prev.run?.id === runId ? prev.run : undefined);
+    const liveId = progressMessageId(event);
+    const messages = prev.messages.flatMap((message) => {
+      if (message.id !== liveId) return [message];
+      const blocks = clearQuotaWaitActivity(message.blocks);
+      if (blocks === message.blocks) return [message];
+      return blocks.length ? [{ ...message, blocks }] : [];
+    });
     const run = runFromStartedEvent(event, runId, previousRun);
     if (!run.userId && prev.run?.id === run.id) run.userId = prev.run.userId;
     // Paused cards remain answerable when new work starts in any thread.
@@ -178,6 +186,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       ...prev,
       cursor,
       members,
+      messages,
       run: prev.groupId && prev.run?.status === "failed" && prev.run.id !== run.id ? prev.run : run,
       activeRuns,
     };

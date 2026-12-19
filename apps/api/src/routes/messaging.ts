@@ -185,7 +185,13 @@ export function messagingRoutes(ctx: RouterContext) {
           ...(canManageDeployment && { canManageDeployment }),
           ...(setupApps.length && { setupApps }),
           identities: await Promise.all(
-            identities.map((identity) => messagingIdentityDto(deps.prisma, userId, identity)),
+            identities.map(async (identity) => ({
+              ...(await messagingIdentityDto(deps.prisma, userId, identity)),
+              ...((await deps.messagingDelivery?.allowsUnsolicitedDirect?.(identity.provider)) ===
+              false
+                ? { replyOnly: true }
+                : {}),
+            })),
           ),
           ...(bots && {
             linkableBots: bots

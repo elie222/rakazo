@@ -40,6 +40,7 @@ import {
 import { bestEffort } from "@rakazo/logging";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed, teachingHoldsChat } from "../bots/taught-skills.js";
+import { createReplyPage } from "../content/reply-page.js";
 import {
   createRoutineTestRun,
   manualRoutineInstructions,
@@ -48,6 +49,12 @@ import {
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
+import {
+  addThreadCartItem,
+  assertCartCheckoutTarget,
+  clearThreadCart,
+  listThreadCart,
+} from "../threads/thread-cart.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
@@ -203,6 +210,7 @@ export function threadsRoutes(ctx: RouterContext) {
         runId: input.runId,
         messageId: input.messageId,
         answeredByUserId: actor.userId,
+        approvalEffectId: input.approvalEffectId,
         answer: input.answer,
         clientNonce: input.clientNonce,
         fields: input.fields,
@@ -253,9 +261,34 @@ export function threadsRoutes(ctx: RouterContext) {
         });
         return listMessagePins(deps.prisma, threadId);
       }),
+      createReplyPage: authed.threads.createReplyPage.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return createReplyPage(deps, context.actor, threadId, input.messageId);
+      }),
       setPin: authed.threads.setPin.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
         await setMessagePin(deps.prisma, threadId, input.messageId, input.pinned);
+        return { ok: true };
+      }),
+      cart: authed.threads.cart.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: !input.checkout,
+        });
+        assertShownThread(target, input.expectedThreadId);
+        if (input.checkout)
+          await assertCartCheckoutTarget(deps.prisma, context.actor, target, input.checkout);
+        return listThreadCart(deps.prisma, target.threadId);
+      }),
+      addCartItem: authed.threads.addCartItem.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        assertShownThread(target, input.expectedThreadId);
+        await addThreadCartItem(deps.prisma, target.threadId, input);
+        return { ok: true };
+      }),
+      clearCart: authed.threads.clearCart.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        assertShownThread(target, input.expectedThreadId);
+        await clearThreadCart(deps.prisma, target.threadId, input.only);
         return { ok: true };
       }),
       messages: authed.threads.messages.handler(async ({ context, input }) => {

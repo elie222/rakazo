@@ -169,6 +169,30 @@ func rectInfo(_ rect: CGRect) -> [String: Double] {
   ["x": rect.origin.x, "y": rect.origin.y, "width": rect.width, "height": rect.height]
 }
 
+// A shortcut targets the active app even when a menu or overlay covers the pointer.
+func focusedApp(_ id: Int) {
+  if screenLocked() { return emit(["id": id, "status": "locked"]) }
+  guard AXIsProcessTrusted() else { return emit(["id": id, "status": "denied"]) }
+  guard let app = NSWorkspace.shared.frontmostApplication,
+    let appId = app.bundleIdentifier, !appId.isEmpty
+  else { return emit(["id": id, "status": "none"]) }
+  let pid = app.processIdentifier
+  if pid == ownPid { return emit(["id": id, "status": "own"]) }
+  let ax = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(ax, 0.2)
+  guard let window: AXUIElement = attribute(ax, kAXFocusedWindowAttribute),
+    let bounds = frame(of: window), app.isActive
+  else { return emit(["id": id, "status": "none"]) }
+  let focused: AXUIElement? = attribute(ax, kAXFocusedUIElementAttribute)
+  let title: String? = attribute(window, kAXTitleAttribute)
+  let info: [String: Any] = [
+    "pid": Int(pid), "appId": appId, "app": app.localizedName ?? appId,
+    "title": bounded(title) ?? "", "frame": bounds,
+  ]
+  emit(["id": id, "status": "ok", "window": info,
+        "chain": [["protected": focused.map(isProtected) ?? false]]])
+}
+
 func hit(_ id: Int, _ x: Double, _ y: Double) {
   if screenLocked() { return emit(["id": id, "status": "locked"]) }
   guard AXIsProcessTrusted() else { return emit(["id": id, "status": "denied"]) }
@@ -309,9 +333,7 @@ func highlight(_ id: Int, _ pid: pid_t, _ label: String, _ number: CGWindowID) {
   emit(["id": id, "status": "ok", "frame": rectInfo(match)])
 }
 
-// Read locally without replacing the driver's numbered snapshot. Skip images if the
-// capture cannot be matched to one accessible window or the scan is incomplete.
-func liveText(_ pid: pid_t, _ number: CGWindowID) -> String? {
+func liveWindow(_ pid: pid_t, _ number: CGWindowID) -> AXUIElement? {
   let app = AXUIElementCreateApplication(pid)
   AXUIElementSetMessagingTimeout(app, 0.15)
   guard let info = (CGWindowListCopyWindowInfo(.optionIncludingWindow, number)
@@ -320,8 +342,50 @@ func liveText(_ pid: pid_t, _ number: CGWindowID) -> String? {
     let bounds = info[kCGWindowBounds as String] as? NSDictionary,
     let rect = CGRect(dictionaryRepresentation: bounds),
     let windows = elements(app, kAXWindowsAttribute) else { return nil }
-  var stack = windows.filter { frame(of: $0) == rectInfo(rect) }
-  guard stack.count == 1 else { return nil }
+  let matches = windows.filter { frame(of: $0) == rectInfo(rect) }
+  return matches.count == 1 ? matches.first : nil
+}
+
+// The driver can present placeholder text as a value. Check the actual AX value
+// on the same element we write, without focusing it or sending keystrokes.
+func fillEmptyField(_ request: [String: Any]) -> Bool {
+  guard let pid = request["pid"] as? pid_t, pid > 0, pid != ownPid,
+    let number = request["window"] as? CGWindowID,
+    let label = request["label"] as? String, !label.isEmpty,
+    let value = request["value"] as? String, !value.isEmpty, value.utf16.count <= 500,
+    !screenLocked(), AXIsProcessTrusted(), let root = liveWindow(pid, number)
+  else { return false }
+  var stack = [root]
+  var field: AXUIElement?
+  let deadline = ProcessInfo.processInfo.systemUptime + 0.8
+  var seen = 0
+  while let item = stack.popLast() {
+    seen += 1
+    guard seen <= maxGuard, ProcessInfo.processInfo.systemUptime < deadline,
+      !isProtected(item), let children = elements(item, kAXChildrenAttribute)
+    else { return false }
+    stack.append(contentsOf: children)
+    guard let role: String = attribute(item, kAXRoleAttribute), role == kAXTextFieldRole,
+      let name: String = attribute(item, kAXDescriptionAttribute), name == label
+    else { continue }
+    guard field == nil else { return false }
+    field = item
+  }
+  guard let field, let box = frame(of: field),
+    let top = topWindow(at: CGPoint(x: box["x"]! + box["width"]! / 2, y: box["y"]! + box["height"]! / 2)),
+    top.pid == pid, top.number == number, top.over == nil,
+    let owner: AXUIElement = attribute(field, kAXWindowAttribute), CFEqual(owner, root),
+    !screenLocked(), !isProtected(field),
+    let previous: String = attribute(field, kAXValueAttribute), previous.isEmpty
+  else { return false }
+  return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, value as CFString) == .success
+}
+
+// Read locally without replacing the driver's numbered snapshot. Skip images if the
+// capture cannot be matched to one accessible window or the scan is incomplete.
+func liveText(_ pid: pid_t, _ number: CGWindowID) -> String? {
+  guard let root = liveWindow(pid, number) else { return nil }
+  var stack = [root]
   var text = ""
   var remaining = 128_000
   var seen = 0
@@ -378,7 +442,7 @@ final class LiveWindow: NSObject, SCStreamOutput, SCStreamDelegate {
     config.width = max(1, Int(window.frame.width * scale))
     config.height = max(1, Int(window.frame.height * scale))
     config.showsCursor = false
-    config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+    config.minimumFrameInterval = CMTime(value: 1, timescale: 2)
     config.queueDepth = 3
     let capture = SCStream(filter: SCContentFilter(desktopIndependentWindow: window),
                            configuration: config, delegate: self)
@@ -424,6 +488,102 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--live-window"
   withExtendedLifetime(window) { dispatchMain() }
 }
 
+// Navigation is constrained to Maps. Never accept a URL or a shell command from the model.
+func mapsURL(_ request: [String: Any]) -> URL? {
+  guard var parts = URLComponents(string: "https://www.google.com/maps") else { return nil }
+  if let route = request["route"] {
+    guard let points = route as? [String: String],
+      let origin = points["origin"], let destination = points["destination"],
+      !origin.isEmpty, !destination.isEmpty, origin.count <= 120, destination.count <= 120
+    else { return nil }
+    parts.path = "/maps/dir/"
+    parts.queryItems = [URLQueryItem(name: "api", value: "1"),
+      URLQueryItem(name: "origin", value: origin), URLQueryItem(name: "destination", value: destination)]
+  }
+  return parts.url
+}
+
+func openMaps(_ request: [String: Any]) -> NSRunningApplication? {
+  guard !screenLocked(), let url = mapsURL(request),
+    let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") else { return nil }
+  return launch(chrome, opening: url)
+}
+
+func launch(_ application: URL, opening url: URL? = nil) -> NSRunningApplication? {
+  guard !screenLocked() else { return nil }
+  let config = NSWorkspace.OpenConfiguration()
+  config.activates = true
+  var result: NSRunningApplication?
+  var done = false
+  let completion: (NSRunningApplication?, Error?) -> Void = { app, _ in
+    DispatchQueue.main.async { result = app; done = true }
+  }
+  if let url {
+    NSWorkspace.shared.open([url], withApplicationAt: application, configuration: config, completionHandler: completion)
+  } else {
+    NSWorkspace.shared.openApplication(at: application, configuration: config, completionHandler: completion)
+  }
+  // A cold browser launch can take several seconds. Return on completion even for warm launches.
+  let end = Date().addingTimeInterval(8)
+  while !done && Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+  return result
+}
+
+// Resolve an exact app name locally. Never pass dictated text to a shell or use it as a path.
+func switchApp(_ name: String) -> NSRunningApplication? {
+  guard !screenLocked(), !name.isEmpty, name.count <= 120 else { return nil }
+  func matches(_ value: String?) -> Bool {
+    value?.localizedCaseInsensitiveCompare(name) == .orderedSame
+  }
+  // Notes is a command in a menu-bar app, not a separate application bundle.
+  if matches("Raycast Notes") {
+    // The deep link toggles Notes. Raise an existing window instead of closing it.
+    if let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.raycast.macos").first {
+      let ax = AXUIElementCreateApplication(running.processIdentifier)
+      AXUIElementSetMessagingTimeout(ax, 0.2)
+      if let notes = elements(ax, kAXWindowsAttribute)?.first(where: {
+        let title: String? = attribute($0, kAXTitleAttribute)
+        return title == "Notes"
+      }) {
+        guard running.activate(options: []),
+          AXUIElementPerformAction(notes, kAXRaiseAction as CFString) == .success else { return nil }
+        return running
+      }
+    }
+    guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.raycast.macos"),
+      let command = URL(string: "raycast://extensions/raycast/raycast-notes/raycast-notes")
+    else { return nil }
+    return launch(app, opening: command)
+  }
+  let running = NSWorkspace.shared.runningApplications.filter {
+    $0.activationPolicy == .regular && !$0.isTerminated &&
+      (matches($0.localizedName) || matches($0.bundleURL?.deletingPathExtension().lastPathComponent))
+  }
+  if !running.isEmpty {
+    guard running.count == 1, let app = running.first, app.processIdentifier != ownPid,
+      app.bundleIdentifier != nil, let url = app.bundleURL else { return nil }
+    // Reopening restores a minimized or hidden window. Activation alone can leave it offscreen.
+    return launch(url)
+  }
+  let roots = ["/Applications", "/System/Applications", "/System/Applications/Utilities",
+    "/Applications/Utilities", NSHomeDirectory() + "/Applications"]
+  let installed = roots.flatMap { root in
+    (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: root),
+      includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+  }.filter { $0.pathExtension == "app" && matches($0.deletingPathExtension().lastPathComponent) }
+  guard installed.count == 1, let url = installed.first, !screenLocked(),
+    let bundle = Bundle(url: url)?.bundleIdentifier,
+    // The accessory exception below is only for the explicit Notes command.
+    bundle != "com.raycast.macos",
+    bundle != NSRunningApplication(processIdentifier: ownPid)?.bundleIdentifier else { return nil }
+  return launch(url)
+}
+
+func canSelect(_ app: NSRunningApplication) -> Bool {
+  app.activationPolicy == .regular ||
+    (app.activationPolicy == .accessory && app.bundleIdentifier == "com.raycast.macos")
+}
+
 while let line = readLine(strippingNewline: true) {
   guard line.utf8.count <= 4096,
     let data = line.data(using: .utf8),
@@ -432,17 +592,33 @@ while let line = readLine(strippingNewline: true) {
     let op = request["op"] as? String
   else { continue }
   let number = { (key: String) in (request[key] as? NSNumber)?.doubleValue ?? .nan }
+  // readLine blocks the main run loop. Drain pending workspace changes before
+  // querying it, or a relaunched app can still have its previous process ID.
+  CFRunLoopRunInMode(.defaultMode, 0, false)
   switch op {
+  case "switchApp", "openMaps":
+    let selected = op == "openMaps" ? openMaps(request) : (request["name"] as? String).flatMap(switchApp)
+    guard let app = selected, !screenLocked(),
+      app.processIdentifier != ownPid, !app.isTerminated,
+      canSelect(app),
+      let bundle = app.bundleIdentifier, let label = app.localizedName else {
+        emit(["id": id, "status": "none"]); continue
+      }
+    emit(["id": id, "status": "ok", "pid": Int(app.processIdentifier), "appId": bundle, "app": label])
   case "application":
     guard let value = request["pid"] as? Int, let pid = pid_t(exactly: value), pid > 0,
       let app = NSRunningApplication(processIdentifier: pid),
       NSWorkspace.shared.runningApplications.contains(app),
-      app.activationPolicy == .regular, !app.isTerminated,
+      !app.isTerminated, canSelect(app),
       let bundle = app.bundleIdentifier, !bundle.isEmpty, let name = app.localizedName
     else { emit(["id": id, "status": "none"]); continue }
     emit(["id": id, "status": "ok", "pid": Int(app.processIdentifier), "appId": bundle, "app": name])
+  case "fill":
+    emit(["id": id, "status": fillEmptyField(request) ? "ok" : "none"])
   case "highlight":
     highlight(id, (request["pid"] as? NSNumber)?.int32Value ?? 0, request["label"] as? String ?? "", CGWindowID(request["window"] as? String ?? "") ?? 0)
+  case "focusedApp":
+    focusedApp(id)
   case "hit":
     let x = number("x")
     let y = number("y")

@@ -199,7 +199,10 @@ it("auto-searches the public catalog when local catalogs have no match, and wait
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <PluginsOverlay onClose={() => {}} />
+        <PluginsOverlay
+          onClose={() => {}}
+          renderMcpForm={(catalog) => <output>{catalog?.source}</output>}
+        />
       </QueryClientProvider>,
     ),
   );
@@ -221,8 +224,7 @@ it("auto-searches the public catalog when local catalogs have no match, and wait
   const add = host.querySelector<HTMLButtonElement>('button[aria-label="Add Canva"]');
   expect(add).not.toBeNull();
   await act(async () => add?.click());
-  expect(host.textContent).toContain("Verify and add");
-  expect(host.textContent).not.toContain("Save and sign in");
+  expect(host.querySelector("output")?.textContent).toBe("https://mcp.canva.example.test/mcp");
 });
 
 it("shows progress while retrying a failed public directory search", async () => {

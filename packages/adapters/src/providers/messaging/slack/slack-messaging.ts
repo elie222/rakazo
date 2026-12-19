@@ -237,6 +237,9 @@ export function enrichSlackTeamRoom(
   const threadTs = stringField(event, "thread_ts");
   const channel = stringField(event, "channel");
   const enrichment: Partial<MessagingInboundMessage> = {};
+  // Keep Slack's full revision timestamp. The SDK's Date drops sub-millisecond digits.
+  const revision = stringField(asRecord(event.edited) ?? {}, "ts");
+  if (base.editId && revision) enrichment.editId = revision;
   if (teamId) enrichment.workspaceId = teamId;
   if (channel) enrichment.conversationKey = channel;
   if (botId) enrichment.senderIsBot = true;

@@ -91,6 +91,7 @@ model User {
   homeNoticeRetryAfter        DateTime?
   modelConnectStarts          Int                          @default(0)
   pendingCreditsConnect       Int?
+  starterCreditRecovery       Json?
   /// When an organization this person owns first subscribed; uses up every trial kind.
   billingTrialUsedAt          DateTime?
   /// Assigned only when a new trial enters the onboarding experiment.
@@ -1217,7 +1218,7 @@ model DeploymentSettings {
   deploymentModelId               String?
   deploymentModelCredentialCipher String?
   computerHost                    String?
-  /// When host access last turned on. Null while it is off; other settings writes do not move it.
+  /// Start of remembered host approvals. Switching to Docker preserves it. Clearing the choice resets it.
   computerHostEnabledAt           DateTime?
   /// Provider id for new computers chosen in Settings; null keeps SANDBOX_PROVIDER.
   computerProvider                String?
@@ -1430,6 +1431,8 @@ model Bot {
   computerSwitching Boolean           @default(false)
   browserEgress     Json?
   voiceId           String?
+  speakInInternalMeetings Boolean @default(false)
+  speakInExternalMeetings Boolean @default(false)
   autoSpeak         Boolean           @default(false)
   modelProvider     String?
   modelId           String?
@@ -1672,6 +1675,9 @@ model Message {
   externalTranscriptFor  ExternalMessage?
   steeringMessages SteeringMessage[]
   pinnedAt         DateTime?
+  /// Each addition has its own position, ID and time. cartedAt indexes the newest.
+  cartEntries      Json      @default("[]")
+  cartedAt         DateTime?
   createdAt        DateTime  @default(now())
 
   @@unique([threadId, seq])
@@ -1679,7 +1685,8 @@ model Message {
   @@index([replyToMessageId])
   @@index([runId, seq])
   @@index([searchTokens], type: Gin)
-  // Partial indexes messages_tool_work_idx and messages_thread_pins_idx are created in SQL.
+  // Partial indexes messages_tool_work_idx, messages_thread_pins_idx and messages_thread_cart_idx
+  // are created in SQL.
   @@map("messages")
 }
 
@@ -1814,6 +1821,8 @@ model Run {
   completedAt          DateTime?
   botOutcomeReturnedAt DateTime?
   messagingMirroredAt  DateTime?
+  routineReplyMessageId String?
+  routineReplyIdentityId String?
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   attempts             Attempt[]
@@ -2103,6 +2112,7 @@ model Routine {
   /// Runs as a turn in its chat, with the whole conversation, waiting while the bot is busy there.
   /// Otherwise it runs on time alongside other work, with its recent results and the chat's last messages.
   inChat         Boolean   @default(false)
+  sendToMessagingApp Boolean @default(true)
   rememberItems  Boolean   @default(false)
   /// While set, a run may use the owner's own computer if its prompt hashes to this (see
   /// routineRunUsesOwnerComputer). Only the owner sets it, in the app. A database trigger clears it
@@ -2590,6 +2600,8 @@ model Computer {
   /// The machine at `providerRef` came from a start whose restore never finished, so it holds no
   /// full copy of the saved home: nothing is saved from it, and the next start restores it.
   restorePending          Boolean                  @default(false)
+  /// A failed workspace import should not allocate another billed guest on every run.
+  restoreRetryAt          DateTime?
   /// Object storage only: random id naming the home's objects, its data key (wrapped by the
   /// space key) and the revision stored there. Deleting the computer deletes the key.
   homeStorageId           String?                  @unique
@@ -2614,6 +2626,8 @@ model Computer {
   controlFence            Int                      @default(0)
   screenUrl               String?
   runningSince            DateTime?
+  lastForegroundAt        DateTime?
+  awakeUntil              DateTime?
   /// Chosen for this computer alone before sizes were set per account and Space. Anything
   /// but Standard still wins until a size choice that covers the computer resets it.
   size                    String                   @default("standard")
@@ -4229,6 +4243,7 @@ model MeetingCalendarRule {
 }
 
 model MeetingCalendarBooking {
+  internalMeeting Boolean @default(false)
   connectionId String
   connection   MeetingCalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   eventId      String

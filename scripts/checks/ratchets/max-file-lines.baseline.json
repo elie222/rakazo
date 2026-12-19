@@ -1,19 +1,18 @@
 {
   "apps/mobile/modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications/RakazoNotificationService.kt": 111,
-  "apps/web/src/pages/space/Artifacts.tsx": 124,
   "apps/www/src/components/ProductDemo.tsx": 422,
   "apps/www/src/styles/global.css": 5047,
-  "infra/sandboxes/supervisor/src/routes.ts": 254,
+  "infra/sandboxes/supervisor/src/routes.ts": 251,
   "packages/adapters/src/bots/child-bots.ts": 56,
-  "packages/adapters/src/computers/computer-idle.ts": 232,
+  "packages/adapters/src/computers/computer-idle.ts": 139,
   "packages/adapters/src/integrations/installed-connectors.ts": 220,
   "packages/adapters/src/models/model-selection.ts": 373,
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 260,
   "packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts": 13,
   "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 294,
-  "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 261,
+  "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 233,
   "packages/adapters/src/runtime/scripted-runtime.ts": 66,
   "packages/auth/src/index.ts": 269,
   "packages/core/src/node/desktop-runtime.ts": 253,
-  "packages/db/src/threads/events.ts": 150
+  "packages/db/src/threads/events.ts": 90
 }

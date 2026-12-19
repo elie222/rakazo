@@ -22,6 +22,7 @@ import {
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
   messageBlockForArtifact,
+  productPhotoUrl,
   productTextLines,
   redactSecrets,
   selectableMessageText,
@@ -531,22 +532,45 @@ export const fileTools: ToolHandlers = {
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;
     const items = parsed.data.items.map(
-      ({ title, price, badge, store, href, images, rating, reviews, inStock, variant }) => ({
-        title: clean(title),
-        price: clean(price),
-        badge: clean(badge),
-        store: clean(store),
-        href: safeUrl(href),
-        images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
-        rating: safeNumber(rating),
-        reviews: safeNumber(reviews),
+      ({
+        title,
+        price,
+        badge,
+        store,
+        href,
+        orderHref,
+        images,
+        isHotel,
+        rating,
+        reviews,
         inStock,
-        variant: clean(variant),
-      }),
+        variant,
+      }) => {
+        const order = safeUrl(orderHref);
+        return {
+          title: clean(title),
+          price: clean(price),
+          badge: clean(badge),
+          store: clean(store),
+          // Cards offer to buy a linked item with no order page, so an item already ordered whose
+          // order page is dropped loses its link too rather than offer a second purchase.
+          href: orderHref?.trim() && !order ? undefined : safeUrl(href),
+          orderHref: order,
+          isHotel,
+          images: [
+            ...new Set(images.filter(productPhotoUrl).flatMap((image) => safeUrl(image) ?? [])),
+          ],
+          rating: safeNumber(rating),
+          reviews: safeNumber(reviews),
+          inStock,
+          variant: clean(variant),
+        };
+      },
     );
-    // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),
+    // Drop items left without a safe listing or photo,
     // and any whose clean fields still join into a secret in the line text readers show.
     const usable = items.flatMap((item) => {
+      if (!item.href && !item.orderHref && !item.images.length) return [];
       const checked = ProductItemSchema.safeParse(item);
       return checked.success &&
         !containsSecret(productTextLines({ kind: "products", items: [checked.data] }), secrets)
@@ -558,7 +582,7 @@ export const fileTools: ToolHandlers = {
       return call.finish({
         error: usable.length
           ? z.prettifyError(checked.error)
-          : "No product can be shown: each needs a title and a photo at an https address.",
+          : "No product can be shown: each needs a title and an HTTPS link or photo.",
       });
     // Readers also join the items (one line each, or titles in a reply preview), which can form
     // a secret no single item holds.

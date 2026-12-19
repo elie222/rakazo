@@ -15,7 +15,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
-import { endCall, getSnapshot, startCall, toggleMute } from "./call-session";
+import {
+  answerCallApproval,
+  endCall,
+  forgetSignedInUser,
+  getSnapshot,
+  startCall,
+  syncCallIdentity,
+  toggleMute,
+} from "./call-session";
 import {
   dictation as composerDictation,
   callDictation as dictation,
@@ -805,6 +813,53 @@ describe("call session", () => {
       "Finished.",
       expect.objectContaining({ messageId: "message-1" }),
     );
+  });
+
+  it("speaks the reply to a pending approval tapped before the caller speaks", async () => {
+    vi.stubGlobal("window", { addEventListener: () => undefined });
+    try {
+      syncCallIdentity("me");
+      await answeredCall({ botId: "call-bot", botName: "Ada" });
+      const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+      const card = approvalMessage();
+      const waiting = { ...waitingRun!, userId: "me" };
+      getThread.mockResolvedValue(snapshot([card], { ...waiting, userId: "other" }));
+      await feed.refresh();
+      expect(getSnapshot()?.approval).toBeUndefined();
+
+      getThread.mockResolvedValue(snapshot([card], waiting));
+      await feed.refresh();
+      const approval = getSnapshot()?.approval;
+      expect(approval?.block.approvalEffectId).toBe("effect-1");
+      const submitted = deferred<{ ok: true }>();
+      answer.mockReturnValueOnce(submitted.promise);
+      const tap = answerCallApproval(approval!, "allow");
+      expect(answer).toHaveBeenCalledExactlyOnceWith({
+        botId: "call-bot",
+        expectedThreadId: "thread-1",
+        messageId: card.id,
+        runId: card.runId,
+        approvalEffectId: "effect-1",
+        answer: "allow",
+      });
+
+      getThread.mockResolvedValue(snapshot([answered(card)], waiting));
+      await feed.refresh();
+      expect(getSnapshot()?.approval).toBeUndefined();
+      await expect(answerCallApproval(approval!, "deny")).rejects.toThrow();
+      expect(answer).toHaveBeenCalledOnce();
+      getThread.mockResolvedValue(snapshot([answered(card), botMessage("after", "Fetched it.")]));
+      await feed.refresh();
+      submitted.resolve({ ok: true });
+      await tap;
+      expect(speak).toHaveBeenCalledExactlyOnceWith(
+        "Fetched it.",
+        expect.objectContaining({ messageId: "after" }),
+      );
+    } finally {
+      forgetSignedInUser();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("speaks only an approval's own reply to the tap, and keeps spoken answers off it", async () => {
