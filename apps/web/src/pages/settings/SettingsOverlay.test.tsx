@@ -25,6 +25,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
     "children"
   >) => <div {...props}>{children}</div>,
   DialogTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
+  SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
   DialogDescription: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
 }));
 
@@ -42,10 +43,12 @@ vi.mock("../../lib/query/rpc", () => ({
   rpc: { updater: { status: updaterStatus } },
   createSpaceRpc: (spaceId: string | null) => ({
     memory: { providerConfig: () => providerConfig(spaceId) },
+    serverVersion: async () => ({ version: "0.30.0" }),
   }),
   selectedSpaceId: () => null,
   rpcForSpace: (spaceId: string) => ({
     memory: { providerConfig: () => providerConfig(spaceId) },
+    serverVersion: async () => ({ version: "0.30.0" }),
   }),
 }));
 vi.mock("./BillingSettingsPanel", () => ({ BillingSettingsPanel: () => null }));
@@ -328,6 +331,21 @@ it("shows Updates in the desktop app", async () => {
   const { container, cleanup } = await render({});
   try {
     expect(updatesNav(container)).not.toBeNull();
+  } finally {
+    await cleanup();
+  }
+});
+
+it("shows the server version beside the desktop app's", async () => {
+  vi.stubGlobal("rakazoDesktop", { update: {} });
+  const { container, cleanup } = await render({ section: "updates" });
+  try {
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="server-version"]')?.textContent).toContain(
+        "v0.30.0",
+      ),
+    );
+    expect(updaterStatus).not.toHaveBeenCalled();
   } finally {
     await cleanup();
   }

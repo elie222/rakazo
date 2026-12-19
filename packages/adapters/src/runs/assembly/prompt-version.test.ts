@@ -95,6 +95,7 @@ it.each(["api", "worker"])(
     expect(config.tasks.build.inputs.toSorted()).toEqual(
       [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/desktop/package.json",
         "$TURBO_ROOT$/packages/core/src/node/prompt-source-version.ts",
         ...PROMPT_SOURCE_GLOBS.map((pattern) => `$TURBO_ROOT$/${pattern}`),
       ].toSorted(),

@@ -26,6 +26,7 @@ import {
 import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
 import { PhonePairingSettings } from "../../components/computers/PhonePairingSettings";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
+import { ServerVersionSection } from "../../components/ServerVersionSection";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { VaultSettings } from "../../components/vault/VaultSettings";
@@ -588,7 +589,12 @@ export function SettingsOverlay({
                   {section === "billing" && billingEnabled ? (
                     <BillingSettingsPanel client={shellRpc} />
                   ) : null}
-                  {section === "updates" && showUpdates ? <DesktopUpdateSection /> : null}
+                  {section === "updates" && showUpdates ? (
+                    <>
+                      <DesktopUpdateSection />
+                      <ServerVersionSection />
+                    </>
+                  ) : null}
                   {section === "models" ? (
                     <ModelSettingsOverlay
                       embedded

@@ -75,7 +75,8 @@ import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-ver
 import { openExternalUrl, openMailto } from "../../lib/platform/open-url";
 import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
 import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/store-update";
-import { useSave } from "../../lib/query/query";
+import { accountRpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { useApprovalSettings } from "../../lib/settings/approval-settings";
 import {
@@ -131,7 +132,11 @@ export default function Account() {
   const styles = useThemedStyles(createAccountStyles);
   const versionInfo = getAppVersionInfo();
   const updateLabel = formatUpdateLabel(versionInfo.update);
-  const versionAccessibility = [versionInfo.nativeLabel, updateLabel].filter(Boolean).join(". ");
+  const serverVersion = useScreenQuery(accountRpcQuery("serverVersion")).data?.version;
+  const serverLabel = serverVersion ? t`Server v${serverVersion}` : null;
+  const versionAccessibility = [versionInfo.nativeLabel, updateLabel, serverLabel]
+    .filter(Boolean)
+    .join(". ");
   const storeUpdateAvailable = useStoreUpdateAvailable();
   const approvals = useApprovalSettings(ACCOUNT_SETTINGS);
   const spending = useSpendingStatus();
@@ -700,7 +705,7 @@ export default function Account() {
 
         <View style={styles.about}>
           <AppMark />
-          {versionInfo.nativeLabel || updateLabel ? (
+          {versionAccessibility ? (
             <View
               accessibilityLabel={versionAccessibility}
               accessibilityRole="summary"
@@ -710,6 +715,7 @@ export default function Account() {
                 <Text style={styles.versionLine}>{versionInfo.nativeLabel}</Text>
               ) : null}
               {updateLabel ? <Text style={styles.versionLine}>{updateLabel}</Text> : null}
+              {serverLabel ? <Text style={styles.versionLine}>{serverLabel}</Text> : null}
             </View>
           ) : null}
           {storeUpdateAvailable ? (

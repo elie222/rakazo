@@ -69,6 +69,7 @@ test("desktop update can be checked, deferred, and installed from settings", asy
   await openUserSettings(page, "updates");
   const settings = page.getByTestId("desktop-update-settings");
   await expect(settings.getByText("v0.1.2")).toBeVisible();
+  await expect(page.getByTestId("server-version")).toContainText(/v\d+\.\d+\.\d+/);
   await expect(settings.getByText("Up to date", { exact: true })).toHaveCount(0);
   await settings.getByRole("button", { name: "Check for updates" }).click();
   await expect(settings.getByRole("status")).toHaveText("Up to date");
