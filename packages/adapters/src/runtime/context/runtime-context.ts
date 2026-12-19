@@ -958,7 +958,9 @@ export function createRuntimeContextPolicy(
         pending.prefixTokens >= (request.model.cacheCapabilities?.minimumTokens ?? 0)
       ) {
         const retention = turnRetentionMs(pendingModel, request.model.cacheCapabilities);
-        if (retention === undefined ? (usage?.cacheReadTokens ?? 0) > 0 : retention > 0)
+        const observedCache =
+          (usage?.cacheReadTokens ?? 0) > 0 || (usage?.cacheWriteTokens ?? 0) > 0;
+        if (retention === undefined ? observedCache : retention > 0)
           lastRequest = {
             model: pendingModel,
             startedAt: pending.startedAt,

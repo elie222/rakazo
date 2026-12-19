@@ -223,11 +223,6 @@ msgstr "{0}（超过 {1}）"
 msgid "{0} / {1} claimed"
 msgstr "已领取 {0} / {1}"
 
-#. placeholder {0}: block.name
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "{0} connection"
-msgstr "{0} 连接"
-
 #. placeholder {0}: draft.source
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -626,6 +621,10 @@ msgstr "每月 {hours} 小时 Bot 电脑时长"
 msgid "{hours} bot computer hours/month at Standard size · Up to {size}"
 msgstr "每月 {hours} 小时 Bot 电脑时长（标准规格）· 最高 {size}"
 
+#: packages/i18n/src/computer-usage.ts
+msgid "{hours} hours"
+msgstr "{hours} 小时"
+
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 msgid "{inviterName} invited you"
@@ -731,6 +730,8 @@ msgid "{name} asked: {text}"
 msgstr "{name} 问：{text}"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/cards/McpApprovalCard.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "{name} connection"
 msgstr "{name} 连接"
 
@@ -1231,6 +1232,7 @@ msgstr "已获得 1 个月免费"
 
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "1 hour"
 msgstr "1 小时"
 
@@ -1933,6 +1935,7 @@ msgstr "全部"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/artifacts.tsx
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/integrations/agent-access.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
@@ -1971,6 +1974,7 @@ msgstr "所有公开网站"
 msgid "All set"
 msgstr "全部完成"
 
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "All spaces"
@@ -2401,6 +2405,7 @@ msgstr "API 密钥"
 msgid "API key for {provider}"
 msgstr "{provider} 的 API 密钥"
 
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "API key header"
 msgstr "API 密钥请求头"
@@ -2489,11 +2494,9 @@ msgid "Approvals"
 msgstr "审批"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
-#: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
-#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Approve"
 msgstr "批准"
 
@@ -2509,11 +2512,6 @@ msgstr "批准一次"
 #: apps/web/src/lib/calls/call-session.ts
 msgid "Approve or deny it on screen."
 msgstr "请在屏幕上批准或拒绝。"
-
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Approve this server to let your agent use its tools."
-msgstr "批准此服务器后，智能体才能使用它的工具。"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
@@ -2714,6 +2712,7 @@ msgid "Attended by {names} and possibly others"
 msgstr "参会者：{names}，可能还有其他人"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Authentication"
 msgstr "认证"
@@ -2737,15 +2736,6 @@ msgstr "授权参数（可选）"
 msgid "Authorization server"
 msgstr "授权服务器"
 
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Authorize"
-msgstr "授权"
-
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Authorize this server so agents can use its tools. A popup opens."
-msgstr "授权此服务器后，智能体才能使用其工具。将打开弹窗。"
-
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "Auto"
@@ -2765,6 +2755,10 @@ msgstr "自动加入日历会议"
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "Automated senders"
 msgstr "自动发送方"
+
+#: packages/i18n/src/computer-usage.ts
+msgid "Automatic sleep"
+msgstr "自动休眠"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -2938,6 +2932,7 @@ msgstr "Bearer"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Bearer token"
@@ -3138,8 +3133,10 @@ msgstr "两者"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/integrations/agent-access.tsx
 #: apps/web/src/components/vault/VaultItemAccess.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
@@ -4128,7 +4125,6 @@ msgstr "要点击 {0} 吗？"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
 msgid "Client ID"
 msgstr "客户端 ID"
 
@@ -4140,7 +4136,6 @@ msgstr "客户端密钥"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
 msgid "Client secret (optional)"
 msgstr "客户端密钥（可选）"
 
@@ -4516,6 +4511,7 @@ msgstr "确认移除"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -4635,14 +4631,6 @@ msgstr "重新连接"
 msgid "Connect it to {app}"
 msgstr "将其连接到 {app}"
 
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Connect MCP server “{name}”"
-msgstr "连接 MCP 服务器“{name}”"
-
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-msgid "Connect MCP server {name}"
-msgstr "连接 MCP 服务器 {name}"
-
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Connect my own"
 msgstr "连接自己的 AI"
@@ -4682,6 +4670,7 @@ msgstr "已连接"
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/bots/bot-template-adds.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
@@ -4704,10 +4693,6 @@ msgstr "已连接 {0}"
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Connected from {0}"
 msgstr "连接来自 {0}"
-
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-msgid "Connected."
-msgstr "已连接。"
 
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -5118,6 +5103,11 @@ msgstr "无法取消邀请"
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Could not change"
 msgstr "无法更改"
+
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/web/src/components/computers/ComputerAwake.tsx
+msgid "Could not change automatic sleep"
+msgstr "无法更改自动休眠设置"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
@@ -5632,6 +5622,10 @@ msgstr "无法加载账单"
 msgid "Could not load bot"
 msgstr "无法加载 Bot"
 
+#: apps/web/src/pages/plugins/manage-view.tsx
+msgid "Could not load bot access"
+msgstr "无法加载 Bot 访问权限"
+
 #: apps/mobile/app/index.tsx
 #: apps/mobile/lib/api/api-server.ts
 #: apps/mobile/lib/inbox/use-inbox.ts
@@ -5710,7 +5704,6 @@ msgstr "无法加载已安装的技能包。"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
-#: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not load integrations"
 msgstr "无法加载集成"
@@ -6615,7 +6608,7 @@ msgstr "无法更新允许的域名"
 msgid "Could not update billing"
 msgstr "无法更新账单"
 
-#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+#: apps/web/src/pages/integrations/use-mcp-access.ts
 msgid "Could not update bot access"
 msgstr "无法更新 Bot 访问权限"
 
@@ -9978,6 +9971,10 @@ msgstr "看板"
 msgid "Keep"
 msgstr "保留"
 
+#: packages/i18n/src/computer-usage.ts
+msgid "Keep computer awake"
+msgstr "保持电脑唤醒"
+
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Keep inline"
 msgstr "保留在正文中"
@@ -10629,7 +10626,6 @@ msgstr "管理访问权限"
 msgid "Manage billing"
 msgstr "管理账单"
 
-#: apps/web/src/pages/plugins/add-menu.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Manage MCP servers"
 msgstr "管理 MCP 服务器"
@@ -10756,7 +10752,6 @@ msgstr "MCP OAuth 客户端"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
 msgid "MCP server"
 msgstr "MCP 服务器"
 
@@ -11706,6 +11701,7 @@ msgstr "未录到音频。"
 msgid "No auth"
 msgstr "无需身份验证"
 
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "No authentication"
 msgstr "无认证"
@@ -11720,6 +11716,7 @@ msgstr "还没有 Bot 邮箱"
 msgid "No bots"
 msgstr "没有 Bot"
 
+#: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/components/integrations/agent-access.tsx
 msgid "No bots"
 msgstr "没有 Bot"
@@ -12126,6 +12123,7 @@ msgstr "暂不"
 msgid "Not on an HTTPS site"
 msgstr "不是 HTTPS 网站"
 
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Not reviewed by Rakazo. Only add it if you trust this address."
 msgstr "未经 Rakazo 审核。仅在你信任此地址时添加。"
@@ -12253,7 +12251,7 @@ msgid "Number"
 msgstr "号码"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
-#: apps/web/src/pages/plugins/source-form.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "OAuth"
 msgstr "OAuth"
 
@@ -12264,10 +12262,6 @@ msgstr "OAuth 授权已取消。"
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 msgid "OAuth client"
 msgstr "OAuth 客户端"
-
-#: apps/web/src/pages/plugins/source-form.tsx
-msgid "OAuth client (optional)"
-msgstr "OAuth 客户端（可选）"
 
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -15033,6 +15027,7 @@ msgstr "保存访问权限"
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Save and sign in"
 msgstr "保存并登录"
@@ -16147,10 +16142,6 @@ msgstr "登录 {0}"
 msgid "Sign in to {0} again"
 msgstr "重新登录 {0}"
 
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-msgid "Sign in to let this bot use the server’s tools."
-msgstr "登录后，此 Bot 才能使用服务器的工具。"
-
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in to Rakazo"
@@ -16504,6 +16495,9 @@ msgstr "空间成员"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/components/integrations/add-custom-integration.tsx
+#: apps/mobile/components/settings/space-availability.tsx
+#: apps/web/src/components/integrations/space-availability.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Spaces"
 msgstr "空间"
@@ -18359,6 +18353,10 @@ msgstr "不支持的文件类型：{0}"
 msgid "until {end}"
 msgstr "直到 {end}"
 
+#: packages/i18n/src/computer-usage.ts
+msgid "Until {time}"
+msgstr "直到 {time}"
+
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/components/views/board-view.tsx
 #: apps/web/src/components/views/calendar-view.tsx
@@ -18523,6 +18521,10 @@ msgstr "URL"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Usage"
 msgstr "用量"
+
+#: packages/i18n/src/run-error.ts
+msgid "Usage limit reached. Retrying at {time}. Switch models to continue now."
+msgstr "已达到使用限额。将于 {time} 重试。切换模型可立即继续。"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
@@ -18734,6 +18736,10 @@ msgstr "用户名"
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Username field label"
 msgstr "用户名字段标签"
+
+#: packages/i18n/src/computer-usage.ts
+msgid "Uses computer hours while idle."
+msgstr "空闲时也会消耗电脑时长。"
 
 #: packages/i18n/src/import-need.ts
 msgid "Uses files that are not imported"

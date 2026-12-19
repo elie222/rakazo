@@ -273,6 +273,7 @@ export interface AgentRunRequest {
    * call; one that does not keeps going until the turn ends or `signal` aborts.
    */
   yieldSignal?: AbortSignal;
+  allowQuotaWait?: boolean;
   /** Human answer or takeover outcome for the pending interaction. Never secret input. */
   resumeToolResult?: {
     content: Array<{ type: "text"; text: string }>;
@@ -469,7 +470,7 @@ export type AgentRuntimeEvent =
    * The consumer calls `answer(true)` once it saved the turn and handed the run back, and the
    * turn ends; `answer(false)` keeps the turn going here.
    */
-  | { type: "yielded"; checkpoint: string; answer: (handedBack: boolean) => void }
+  | { type: "yielded"; retryAt?: number; checkpoint: string; answer: (handedBack: boolean) => void }
   | {
       type: "subagent";
       agentId: string;

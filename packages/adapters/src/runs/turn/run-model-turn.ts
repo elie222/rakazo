@@ -354,6 +354,8 @@ function modelTurnRequest(
     resumeFromCheckpoint: takeoverResume?.checkpoint,
     turnCheckpoint,
     yieldSignal: deps.stoppingSignal,
+    allowQuotaWait:
+      run.trigger === "user" && !run.modelPinned && !turn.records.modelLocked && !thread.groupId,
     onCheckpoint: async (capture, executionId) => {
       effects.pendingTurnCheckpoints.set(executionId, capture);
     },

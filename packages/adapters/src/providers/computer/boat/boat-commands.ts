@@ -5,7 +5,7 @@ import {
   SandboxRateLimitError,
   SandboxUnavailableError,
 } from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { ComputerPreparation } from "../../../computers/computer-preparation.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
 import type { BoatSandboxSdk } from "./boat-client.js";
@@ -26,6 +26,13 @@ export class BoatCommands {
     private readonly lifecycle: BoatLifecycle,
     private readonly preparations: ComputerPreparation,
   ) {}
+
+  async removeDirectory(id: string, dir: string): Promise<void> {
+    await bestEffort(
+      "remove restore parts",
+      this.rawCommand(id, `rm -rf -- ${shellQuote(dir)}`, 30),
+    );
+  }
 
   async removeFile(id: string, file: string): Promise<void> {
     await this.rawCommand(id, `rm -f -- ${shellQuote(file)}`, 10).catch(() => undefined);

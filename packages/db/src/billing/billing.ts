@@ -427,7 +427,14 @@ export async function syncBillingSnapshot(
         priceId: snapshot?.priceId ?? null,
         status: snapshot?.status ?? null,
         seats: snapshot?.seats ?? null,
-        trialEndsAt: snapshot?.trialEndsAt ?? null,
+        // Play stops reporting the trial once it ends; its outcome still needs it until paid.
+        trialEndsAt:
+          snapshot?.trialEndsAt ??
+          (snapshot?.subscriptionId === previous.subscriptionId &&
+          !snapshot?.paidAt &&
+          !previous.paidAt
+            ? previous.trialEndsAt
+            : null),
         currentPeriodStartsAt: snapshot?.currentPeriodStartsAt ?? null,
         currentPeriodEndsAt: snapshot?.currentPeriodEndsAt ?? null,
         cancelAtPeriodEnd: snapshot?.cancelAtPeriodEnd ?? false,
