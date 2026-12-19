@@ -122,6 +122,10 @@ export class BoatFiles {
     // One archive, not a request per file: Boat rate limits every API call by IP, and a
     // workspace can hold thousands of files.
     const archive = `${BOAT_ARCHIVE_PREFIX}${randomUUID()}.tar.gz`;
+    const started = performance.now();
+    let archivedAt: number | undefined;
+    let completed = false;
+    let archiveBytes: number | undefined;
     try {
       const result = await this.commands.runCommand(
         sandbox,
@@ -146,6 +150,7 @@ export class BoatFiles {
             : diskFailure(result.stderr);
         throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
       }
+      archivedAt = performance.now();
       const response = await this.signedDownload(
         sandbox,
         archive,
@@ -153,10 +158,23 @@ export class BoatFiles {
         BOAT_ARCHIVE_TRANSFER_TIMEOUT_MS,
       );
       if (!response.body) throw new Error("Boat returned an empty workspace archive");
+      const length = response.headers.get("content-length");
+      if (length && Number.isSafeInteger(Number(length))) archiveBytes = Number(length);
       for await (const file of readWorkspaceArchive(response.body, limits)) {
         if (!shouldSkipPortableWorkspaceFile(file.path)) yield file;
       }
+      completed = true;
     } finally {
+      const finished = performance.now();
+      getLogger().info("computer.workspace_archive", {
+        provider: "boat",
+        "sandbox.id": id,
+        completed,
+        archiveBytes,
+        archiveMs: Math.round((archivedAt ?? finished) - started),
+        downloadAndStageMs:
+          archivedAt === undefined ? undefined : Math.round(finished - archivedAt),
+      });
       await this.commands.removeFile(id, archive);
     }
   }

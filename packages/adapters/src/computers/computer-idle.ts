@@ -43,7 +43,7 @@ import {
   screenLeaseIdForRun,
   toComputerRef,
 } from "./computer-lifecycle.js";
-import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
+import { announceUnsavedHome, postComputerNote, reportStuckComputer } from "./computer-notes.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
@@ -700,6 +700,7 @@ export async function sleepComputerIfIdle(
     return;
   }
 
+  const stopStarted = performance.now();
   let outcome: "paused" | "stopped";
   try {
     outcome = await stopAfterCheckpoint(checkpoint, limitReached, (discardUnsaved) =>
@@ -708,6 +709,7 @@ export async function sleepComputerIfIdle(
   } catch (error) {
     return failed(error);
   }
+  const stopMs = Math.round(performance.now() - stopStarted);
   const paused = outcome === "paused";
   const suspended = await deps.prisma.computer.updateMany({
     where: ownClaim,
@@ -736,6 +738,10 @@ export async function sleepComputerIfIdle(
     lastForegroundAt: computer.lastForegroundAt?.toISOString(),
     awakeUntil: computer.awakeUntil?.toISOString(),
     backgroundUntil: backgroundWorkCap?.toISOString(),
+    stopMs,
+    checkpoint,
+    outcome,
+    suspensionMs: Date.now() - checkpointedAt.getTime(),
     activeMs: computer.runningSince ? Date.now() - computer.runningSince.getTime() : undefined,
   });
   await announceComputerStatus(deps, computer, "suspended");
@@ -854,21 +860,7 @@ async function changedSinceSave(
   return Boolean(run || takeover);
 }
 
-/** System notes reach users and the bot through the existing thread history. */
-export async function announceUnsavedHome(
-  deps: { prisma: PrismaClient; events: ThreadEvents },
-  computer: { id: string; spaceId: string; homeRevisionAt: Date | null; runningSince: Date | null },
-  error: WorkspaceTooLargeError,
-): Promise<void> {
-  // A successful save or a new runtime starts a new episode. The unique message nonce also
-  // deduplicates retries across workers; the message and its event commit together.
-  await postComputerNote(
-    deps,
-    computer,
-    `computer-unsaved:${computer.id}:${computer.runningSince?.toISOString() ?? ""}:${computer.homeRevisionAt?.toISOString() ?? ""}:${error.limit}`,
-    `${error.message}. It will keep running unsaved. Remove large files or files you no longer need so it can be saved.`,
-  );
-}
+export { announceUnsavedHome } from "./computer-notes.js";
 
 /**
  * The machine itself does not answer or cannot start, as opposed to a provider rate limit or a
