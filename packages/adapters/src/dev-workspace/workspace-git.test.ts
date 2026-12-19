@@ -27,6 +27,7 @@ import {
   searchWorkspaceFiles,
   verifyLineFeedbackAnchor,
 } from "./workspace-git.js";
+import { commitFixture } from "./workspace-git.test-support.js";
 import {
   BUILTIN_PATCH_WHITESPACE_CHECK,
   BUILTIN_PATCH_WHITESPACE_CHECK_NAME,
@@ -77,34 +78,14 @@ function createSampleGitRepo(parentDir: string, name: string): { repoPath: strin
   writeFileSync(path.join(repoPath, ".env"), "SECRET_TOKEN=super-secret-value\n", "utf8");
   writeFileSync(path.join(repoPath, ".env.example"), "SECRET_TOKEN=replace-me\n", "utf8");
 
-  const gitEnv = safeGitEnv({
-    GIT_AUTHOR_NAME: "Test Dev",
-    GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Test Dev",
-    GIT_COMMITTER_EMAIL: "test@example.com",
-  });
-  execFileSync("git", ["init", "-b", "main"], { cwd: repoPath, env: gitEnv });
-  execFileSync(
-    "git",
-    [
-      "add",
-      ".gitignore",
-      "package.json",
-      "src/format.mjs",
-      "src/format.test.mjs",
-      "AGENTS.md",
-      "CLAUDE.md",
-      ".env.example",
-    ],
-    { cwd: repoPath, env: gitEnv },
-  );
-  execFileSync("git", ["commit", "-m", "initial commit"], { cwd: repoPath, env: gitEnv });
-  const head = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: repoPath,
-    env: gitEnv,
-    encoding: "utf8",
-  }).trim();
-  return { repoPath, head };
+  return commitFixture(repoPath, [
+    ".gitignore",
+    "package.json",
+    "src",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".env.example",
+  ]);
 }
 
 afterEach(() => {
@@ -188,55 +169,49 @@ describe("dev-workspace security and real git operations", () => {
 
   it("detects regular pnpm lockfiles at the pinned commit and confines legacy npm to saved checks", async () => {
     const { repoPath } = createSampleGitRepo(makeTempDir("rakazo-package-"), "scripts");
-    const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd: repoPath, env: safeGitEnv(), encoding: "utf8" }).trim();
-    const commit = () => {
-      git("add", "package.json", "pnpm-lock.yaml");
-      git(
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=test@example.com",
-        "commit",
-        "-qm",
-        "fixture",
-      );
-      return git("rev-parse", "HEAD");
-    };
+    const commit = () => commitFixture(repoPath, ["package.json", "pnpm-lock.yaml"]).head;
     const manifest = path.join(repoPath, "package.json");
     const lock = path.join(repoPath, "pnpm-lock.yaml");
-    const limit = 1024 * 1024;
+    const limitBytes = 1024 * 1024;
     const scripts = { lint: "biome check .", test: "node --test src/format.test.mjs" };
-    const npm = { name: "lint", command: "npm", args: ["run", "lint"] };
-    const pnpm = { ...npm, command: "pnpm" };
+    const npmLintCheck = { name: "lint", command: "npm", args: ["run", "lint"] };
+    const pnpmLintCheck = { ...npmLintCheck, command: "pnpm" };
     writeFileSync(manifest, JSON.stringify({ scripts }));
-    writeFileSync(lock, "a".repeat(limit));
-    const atLimit = commit();
-    writeFileSync(lock, "a".repeat(limit + 1));
-    const large = commit();
+    writeFileSync(lock, "a".repeat(limitBytes));
+    const atLimitCommit = commit();
+    writeFileSync(lock, "a".repeat(limitBytes + 1));
+    const oversizedLockCommit = commit();
     rmSync(lock);
     symlinkSync("package.json", lock);
-    const linked = commit();
-    expect(await detectAuthorizedChecksAtCommit(repoPath, linked)).toContainEqual(npm);
-    expect(await detectAuthorizedChecksAtCommit(repoPath, atLimit)).toContainEqual(pnpm);
-    await expect(resolveSavedProjectCheckAtCommit(repoPath, atLimit, npm)).rejects.toMatchObject({
+    const symlinkCommit = commit();
+    expect(await detectAuthorizedChecksAtCommit(repoPath, symlinkCommit)).toContainEqual(
+      npmLintCheck,
+    );
+    expect(await detectAuthorizedChecksAtCommit(repoPath, atLimitCommit)).toContainEqual(
+      pnpmLintCheck,
+    );
+    await expect(
+      resolveSavedProjectCheckAtCommit(repoPath, atLimitCommit, npmLintCheck),
+    ).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
-    const detected = await detectAuthorizedChecksAtCommit(repoPath, large);
-    expect(detected).toContainEqual(pnpm);
-    expect(() => resolveAuthorizedProjectChecks(detected, [npm])).toThrow(/custom check/i);
-    await expect(resolveSavedProjectCheckAtCommit(repoPath, large, npm)).resolves.toEqual(npm);
+    const detected = await detectAuthorizedChecksAtCommit(repoPath, oversizedLockCommit);
+    expect(detected).toContainEqual(pnpmLintCheck);
+    expect(() => resolveAuthorizedProjectChecks(detected, [npmLintCheck])).toThrow(/custom check/i);
+    await expect(
+      resolveSavedProjectCheckAtCommit(repoPath, oversizedLockCommit, npmLintCheck),
+    ).resolves.toEqual(npmLintCheck);
     for (const invalid of [
-      { ...npm, cwd: "src" },
-      { ...npm, args: ["run", "lint", "--write"] },
-      { ...npm, name: "test", args: ["run", "test"] },
-      { ...npm, name: "check", args: ["run", "check"] },
+      { ...npmLintCheck, cwd: "src" },
+      { ...npmLintCheck, args: ["run", "lint", "--write"] },
+      { ...npmLintCheck, name: "test", args: ["run", "test"] },
+      { ...npmLintCheck, name: "check", args: ["run", "check"] },
     ]) {
       await expect(
-        resolveSavedProjectCheckAtCommit(repoPath, large, invalid),
+        resolveSavedProjectCheckAtCommit(repoPath, oversizedLockCommit, invalid),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
-    writeFileSync(manifest, JSON.stringify({ scripts, pad: "x".repeat(limit) }));
+    writeFileSync(manifest, JSON.stringify({ scripts, pad: "x".repeat(limitBytes) }));
     expect(await detectAuthorizedChecksAtCommit(repoPath, commit())).toEqual([
       BUILTIN_PATCH_WHITESPACE_CHECK,
     ]);

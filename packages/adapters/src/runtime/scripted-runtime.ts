@@ -189,7 +189,7 @@ export function inferScript(
   const outcomes = helperOutcomes(prompt);
   if (outcomes.length) return [{ assistant: relayHelperOutcomes(outcomes), complete: true }];
   if (prompt.startsWith("<dev_workspace>")) return devTaskScript(prompt);
-  // Exclude sender IDs and quoted replies that might contain a scripted keyword.
+  // A generated sender ID can contain a scripted keyword such as "crm".
   const words = peerMessage(prompt)?.text ?? prompt.replace(REPLY_CONTEXT, "");
   const lower = words.toLowerCase();
   // In a group the words open with the mention that picked this bot.
