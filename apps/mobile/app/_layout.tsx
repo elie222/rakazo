@@ -138,6 +138,7 @@ import { clearSavedReads, keepSavedReads } from "../lib/query/saved-reads";
 import {
   loadTrustedLinkSites,
   trustLinkSite,
+  useOpenLinksWithoutPrompt,
   useTrustedLinkSites,
 } from "../lib/settings/trusted-link-sites";
 import { startUnsentSends } from "../lib/thread/send/unsent-sends";
@@ -327,6 +328,7 @@ function ChatContentProviders({
   );
   const session = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
   const trustedSites = useTrustedLinkSites();
+  const openAllLinks = useOpenLinksWithoutPrompt();
   const router = useRouter();
   const openPage = useCallback(
     (pageId: string) => router.push({ pathname: "/page", params: { pageId } }),
@@ -344,7 +346,7 @@ function ChatContentProviders({
         open: t`Open`,
         alwaysOpen: (site) => t`Always open ${site}`,
       }}
-      trustedSites={trustedSites}
+      trustedSites={openAllLinks ? "all" : trustedSites}
       trustSite={trustLinkSite}
     >
       <RemoteImagesContext.Provider value={loadRemoteImages}>

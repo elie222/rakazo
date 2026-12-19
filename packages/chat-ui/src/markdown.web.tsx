@@ -36,7 +36,7 @@ import {
   useCopyText,
 } from "@rakazo/ui-web";
 import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
-import type { ChatMarkdownProps } from "./markdown";
+import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
   closeUnterminatedFence,
   inlineMarkdownImageSrc,
@@ -270,7 +270,7 @@ function pageOrigin() {
 function holdExternalLink(
   event: MouseEvent<HTMLAnchorElement>,
   request: (url: string) => void,
-  trustedSites: readonly string[],
+  trustedSites: TrustedLinkSites,
 ) {
   if (event.button !== 0 && event.button !== 1) return;
   const destination = event.currentTarget.href;
