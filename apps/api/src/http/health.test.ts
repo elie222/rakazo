@@ -42,6 +42,19 @@ describe("health routes", () => {
       await store.close();
     }
   });
+  it("reports a store outage that starts while the database probe is pending", async () => {
+    let degraded = false;
+    const probe = deferred();
+    const health = healthRoutes(
+      () => ({ degraded }),
+      () => probe.promise,
+    );
+    const response = health.request("/ready");
+    degraded = true;
+    probe.resolve();
+    expect((await response).status).toBe(503);
+  });
+
   it("reports not ready while the database is unreachable", async () => {
     let up = false;
     const health = healthRoutes(
