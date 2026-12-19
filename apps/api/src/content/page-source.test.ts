@@ -229,7 +229,7 @@ describe("reading a live source", () => {
         yield { type: "result", data: { total: 3 } } as ConnectorEvent;
       }),
     };
-    const hasMcp = vi.fn(async (_viewer: Viewer, botId?: string) => botId === "bot-quiz");
+    const hasMcp = vi.fn(async (_viewer: unknown, botId?: string) => botId === "bot-quiz");
     const read = createPageSourceReader({
       connector: connector as never,
       binding: vi.fn(async () => ({ tool: "mcp__quiz__get_weak_stats", args: { days: 7 } })),

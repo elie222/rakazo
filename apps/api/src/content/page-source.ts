@@ -297,18 +297,22 @@ export function pageSourceReader(deps: { prisma: PrismaClient; connectors: Reade
         const usable = await usableMcpServerIn(deps.prisma, viewer);
         const count = await deps.prisma.mcpServer.count({
           where: {
-            ...usable,
-            OR: [
-              { allBots: true },
-              ...(botId
-                ? [
-                    {
-                      assignments: {
-                        some: { botId, spaceId: viewer.spaceId, userId: viewer.userId },
-                      },
-                    },
-                  ]
-                : []),
+            AND: [
+              usable,
+              {
+                OR: [
+                  { allBots: true },
+                  ...(botId
+                    ? [
+                        {
+                          assignments: {
+                            some: { botId, spaceId: viewer.spaceId, userId: viewer.userId },
+                          },
+                        },
+                      ]
+                    : []),
+                ],
+              },
             ],
           },
         });
