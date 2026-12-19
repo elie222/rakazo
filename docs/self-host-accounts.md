@@ -422,7 +422,8 @@ test account after setup, and once more through **Sign in again** in account set
 **Removing people.** Signing in through the provider is checked only when a session starts.
 Turning someone off in Entra or Authentik ends their Rakazo access only through
 [SCIM](#directory-provisioning-scim): both providers can send it. Without SCIM, deactivate them
-with `account-status.js` as well. Signing out of Rakazo does not sign out of the provider.
+with `account-status.js` as well. To end the provider's own session when people sign out of
+Rakazo, see [Sign out at the provider](#sign-out-at-the-provider).
 
 ### Sign-in hints
 
