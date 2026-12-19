@@ -206,19 +206,18 @@ export function useSave<Input = void, Saved = unknown>(options: {
           await Promise.allSettled(
             reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
           );
-          const finished = !closesScreen || !shown() ? finish(null) : null;
+          const settledSave = !closesScreen || !shown() ? finish(null) : null;
           if (!shown()) return;
           try {
             await onSaved?.(saved, input);
           } catch (error) {
-            // A newer save may already own the controls while this follow-up was running.
-            if (!finished) finish(error as Error);
-            else if (mounted.current)
-              setSaves((now) =>
-                now[key] === finished
-                  ? { ...now, [key]: { ...finished, error: error as Error } }
-                  : now,
-              );
+            if (!settledSave) finish(error as Error);
+            else if (mounted.current) {
+              setSaves((now) => {
+                if (now[key] !== settledSave) return now;
+                return { ...now, [key]: { ...settledSave, error: error as Error } };
+              });
+            }
             if (failed && shown()) toast.error(errorText(error, failed));
           }
         },

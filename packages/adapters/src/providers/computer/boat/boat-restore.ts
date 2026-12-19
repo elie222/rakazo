@@ -8,8 +8,8 @@ import { shellQuote } from "../../../computers/screens/computer-support.js";
 
 const compress = promisify(gzip);
 
-// Each part has its own compression frame and signed PUT. A dropped connection
-// retries just that part without rewinding the home or replaying shell commands.
+// Python gzip reads concatenated frames. Group them by wire size so highly
+// compressible homes need fewer signed PUTs while retries stay bounded.
 export async function uploadRestore(
   archive: AsyncIterable<Uint8Array>,
   put: (index: number, bytes: Uint8Array) => Promise<void>,
@@ -21,8 +21,12 @@ export async function uploadRestore(
   let used = 0;
   let count = 0;
   let uploadedBytes = 0;
-  const flush = async () => {
-    const bytes = await compress(part.subarray(0, used), { level: 1 });
+  const frames: Buffer[] = [];
+  let pending = 0;
+  const upload = async () => {
+    const bytes = frames.length === 1 ? frames[0]! : Buffer.concat(frames, pending);
+    frames.length = 0;
+    pending = 0;
     await retry(
       async () => {
         signal.throwIfAborted();
@@ -39,13 +43,21 @@ export async function uploadRestore(
     );
     count++;
     uploadedBytes += bytes.length;
-    used = 0;
     if (count % 16 === 0)
       getLogger().info("computer.restore_progress", {
         provider: "boat",
         parts: count,
         uploadedBytes,
       });
+  };
+  const flush = async () => {
+    signal.throwIfAborted();
+    const frame = await compress(part.subarray(0, used), { level: 1 });
+    used = 0;
+    if (pending && pending + frame.length > partSize) await upload();
+    frames.push(frame);
+    pending += frame.length;
+    if (pending >= partSize) await upload();
   };
   for await (const chunk of archive) {
     signal.throwIfAborted();
@@ -59,6 +71,7 @@ export async function uploadRestore(
     }
   }
   if (used) await flush();
+  if (pending) await upload();
   return { digest: hash.digest("hex"), count, uploadedBytes };
 }
 
@@ -69,7 +82,7 @@ export function restoreCommand(home: string, parts: string, count: number, diges
 }
 
 const unpack = String.raw`
-import gzip, hashlib, os, shutil, struct, sys, tempfile
+import errno, gzip, hashlib, os, shutil, struct, sys, tempfile
 from pathlib import Path
 phase = 'stage'
 part = 0
@@ -155,8 +168,14 @@ with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as 
     if pending or next(stream,None) or verified.hexdigest() != digest:
         raise ValueError('restore verification failed')
     phase = 'exchange'
-    if os.path.lexists(home):
-        # Swap in one operation. A kill between two renames must never lose the old home.
+    # A single rename atomically installs over a missing or empty directory,
+    # even on filesystems that reject RENAME_EXCHANGE. Never remove the old home.
+    try:
+        stage.replace(home)
+    except OSError as error:
+        if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+            raise
+        # A populated directory requires an atomic swap.
         import ctypes
         libc = ctypes.CDLL(None, use_errno=True)
         if sys.platform == 'darwin':
@@ -165,8 +184,6 @@ with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as 
             rc = libc.renameat2(-100,bytes(stage),-100,bytes(home),2)
         if rc:
             raise OSError(ctypes.get_errno(),'could not exchange workspace')
-    else:
-        stage.rename(home)
     phase = 'cleanup'
 `;
 
