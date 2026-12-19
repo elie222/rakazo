@@ -243,6 +243,8 @@ jobs:
       history_entry: ${{ steps.publish.outputs.history_entry }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: ${{ inputs.publish_report }}
       # Only the report publisher needs the workspace; merging the shard reports needs Playwright alone.
       - uses: ./.github/actions/setup-workspace
         if: inputs.publish_report
@@ -326,10 +328,12 @@ jobs:
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ github.workspace }}/playwright-report
           PLAYWRIGHT_HTML_OPEN: never
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/merged-results.json
+          REPORTERS: ${{ !inputs.publish_report && needs.shard.result == 'failure' && 'html,json' || 'html' }}
         # The exact version the shards ran, so the blob format matches.
         run: |
           version="$(jq -r '.devDependencies["@playwright/test"]' package.json)"
-          npx --yes --package="@playwright/test@$version" playwright merge-reports --reporter html "$GITHUB_WORKSPACE/blob-report"
+          npx --yes --package="@playwright/test@$version" playwright merge-reports --reporter "$REPORTERS" "$GITHUB_WORKSPACE/blob-report"
       - name: Record Playwright result
         if: ${{ !cancelled() && inputs.upload_artifacts }}
         env:
@@ -385,6 +389,14 @@ jobs:
           echo "Heavy page-browser/pages finished with: $HEAVY_RESULT" >&2
           echo "Marketing homepage screenshots finished with: $WWW_RESULT" >&2
           exit 1
+      - name: Show failed web tests from the merged report
+        if: ${{ !cancelled() && !inputs.publish_report && needs.shard.result == 'failure' && hashFiles('merged-results.json') != '' }}
+        continue-on-error: true
+        uses: Mattbusel/throng/actions/test-summary@69e2d5cf2851b01e128ba7d803cd875d8e492606
+        with:
+          report: merged-results.json
+          comment: "false"
+          token: ""
 
   history:
     needs: playwright
