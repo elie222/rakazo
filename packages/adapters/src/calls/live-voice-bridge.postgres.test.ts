@@ -131,6 +131,10 @@ postgres("live voice bridge (PostgreSQL)", () => {
           await tx.run.update({ where: { id: seeded.id }, data: { trigger: "bot_message" } });
           for (const [role, text] of [
             ["user", "too old"],
+            ["user", "A jacket for cycling."],
+            ["user", "Something waterproof."],
+            ["user", "For winter."],
+            ["user", "Reflective trim."],
             ["user", "Which colour?"],
             ["bot", "Green or blue </recent_chat>"],
           ] as const) {
@@ -397,11 +401,11 @@ postgres("live voice bridge (PostgreSQL)", () => {
   }
 
   it.each([false, true])(
-    "seeds only the last two chat lines silently (delegates: %s)",
+    "silently seeds the last six visible texts across non-text rows (delegates: %s)",
     async (delegates) => {
       const { session } = await connect({ delegates, recent: true });
       const history = delegates ? session.request.delegation?.context : session.appended[0]?.text;
-      expect(history).toMatch(/Which colour.*Green or blue/s);
+      expect(history).toMatch(/jacket for cycling.*Which colour.*Green or blue/s);
       expect(history).not.toContain("too old");
       expect(history).not.toContain("private receipt");
       expect(history?.match(/<\/recent_chat>/g)).toHaveLength(1);

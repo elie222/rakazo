@@ -17,7 +17,6 @@ import { firstBotEarlyTurn } from "../../routines/first-routine-offer.js";
 import { findRoutinesTarget } from "../../routines/routine-target.js";
 import {
   addScratchpadItemFromTool,
-  completeScratchpadItemFromTool,
   listScratchpadItemsFromTool,
   removeScratchpadItemFromTool,
   updateScratchpadItemFromTool,
@@ -147,18 +146,6 @@ export const taskTools: ToolHandlers = {
       notes: args.notes !== undefined ? String(args.notes) : undefined,
     });
     return call.finish(updated);
-  },
-  async scratchpad_complete(ctx, call) {
-    const { deps, run, bot } = ctx;
-    const { args } = call;
-    const completed = await completeScratchpadItemFromTool(deps, {
-      spaceId: run.spaceId,
-      botId: bot.id,
-      memberUserId: ctx.privateMemberUserId,
-      userId: run.userId,
-      itemId: String(args.itemId ?? ""),
-    });
-    return call.finish(completed);
   },
   async scratchpad_remove(ctx, call) {
     const { deps, run, bot } = ctx;
@@ -428,6 +415,8 @@ function scheduleUpdateInput(args: Record<string, unknown>) {
     name: isScheduleValueProvided(args.name) ? String(args.name) : undefined,
     prompt: isScheduleValueProvided(args.prompt) ? String(args.prompt) : undefined,
     promptEdits: textEditsGiven(args.promptEdits) ? args.promptEdits : undefined,
+    sendToMessagingApp:
+      typeof args.sendToMessagingApp === "boolean" ? args.sendToMessagingApp : undefined,
     inChat: typeof args.inChat === "boolean" ? args.inChat : undefined,
     active: typeof args.active === "boolean" ? args.active : undefined,
     timezone: isScheduleValueProvided(args.timezone) ? String(args.timezone) : undefined,

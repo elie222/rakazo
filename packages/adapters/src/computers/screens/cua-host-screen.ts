@@ -484,6 +484,24 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         async (action) => {
           const found = await target(app, scope);
           checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
+          if (action.kind === "fill") {
+            if (
+              actions.length !== 1 ||
+              !scope.snapshot ||
+              !scope.liveGrant ||
+              !scope.pid ||
+              !scope.fill ||
+              !(await scope.fill(
+                found.pid,
+                found.windowId,
+                action.label,
+                action.value,
+                scope.signal,
+              ))
+            )
+              throw new HostScreenError("The field is no longer empty or available.");
+            return;
+          }
           await perform(found, action, scope.signal);
         },
         async (signal) => {

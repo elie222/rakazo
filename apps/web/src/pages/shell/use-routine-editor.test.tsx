@@ -3,6 +3,7 @@
 import type { Bot, Routine } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import { toast } from "@rakazo/ui-web";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -297,6 +298,38 @@ it("drops a key failure that arrives after switching to another bot", async () =
     await ensuring;
   });
   expect(editor.editorProps!.error).toBeNull();
+});
+
+it("shares a pending Run now request between the list and the editor", async () => {
+  const started = deferred<{ groupId: string }>();
+  testRun.mockReturnValueOnce(started.promise);
+  act(() => editor.editRoutine({ ...routine, id: "other" }));
+  act(() => {
+    void editor.runFromList!(routine);
+    void editor.editorProps!.onTestRun();
+  });
+  expect(testRun).toHaveBeenCalledExactlyOnceWith({ routineId: routine.id });
+  expect(editor.runFromList).toBeUndefined();
+  await act(async () => started.resolve({ groupId: "group-1" }));
+  expect(openGroup).toHaveBeenCalledWith("group-1");
+  expect(editor.runFromList).toBeDefined();
+});
+
+it("reports a failed list run even after switching chats and allows a retry", async () => {
+  const notify = vi.spyOn(toast, "error");
+  try {
+    testRun.mockRejectedValueOnce(new Error("Routine unavailable"));
+    await act(async () => {
+      const pending = editor.runFromList!(routine);
+      activeBotId.current = "bot-2";
+      await pending;
+    });
+    expect(notify).toHaveBeenCalledOnce();
+    expect(editor.editingRoutine).toBeNull();
+    expect(editor.runFromList).toBeDefined();
+  } finally {
+    notify.mockRestore();
+  }
 });
 
 it("opens the group a group routine's Run now went to", async () => {

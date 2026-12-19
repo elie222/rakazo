@@ -31,6 +31,8 @@ import {
 
 /** An answer to a run's waiting card, in whichever conversation the input names. */
 const answerFields = {
+  /** A tap applies only to the approval the caller saw. */
+  approvalEffectId: Id.optional(),
   runId: Id,
   messageId: Id,
   answer: z.string(),
@@ -126,6 +128,9 @@ export const threadsRpc = {
       )
       .output(z.object({ accepted: z.boolean() })),
     pins: oc.input(threadTarget).output(z.array(PinnedMessageSchema)),
+    createReplyPage: oc
+      .input(threadTarget.safeExtend({ messageId: Id }))
+      .output(z.object({ pageId: Id })),
     setPin: oc
       .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
       .output(z.object({ ok: z.literal(true) })),

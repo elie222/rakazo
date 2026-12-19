@@ -474,6 +474,8 @@ export function botsRoutes(ctx: RouterContext) {
             botProfileLabelsChanged({ ...input, avatarSet }) ||
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
+            input.speakInInternalMeetings !== undefined ||
+            input.speakInExternalMeetings !== undefined ||
             input.replyMode !== undefined ||
             modeChange,
           expectedInstructions: input.expectedInstructions,
@@ -500,6 +502,8 @@ export function botsRoutes(ctx: RouterContext) {
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
+            speakInInternalMeetings: input.speakInInternalMeetings,
+            speakInExternalMeetings: input.speakInExternalMeetings,
             ...modelPatch,
             thinkingLevel,
             ...(input.teamChatAmbientEnabled !== undefined
