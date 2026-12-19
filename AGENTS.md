@@ -20,6 +20,7 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 
 ## Architecture
 
+- [Projects context map](docs/context/projects.md) for local Git workspaces, task isolation and check recovery.
 - Frontends express intent and render state; the backend owns orchestration, authorization, validation, retries, recovery and provider translation.
 - Work starts at once in the process that has it: never wait on a queue, worker slot, global cap or polling loop. Graphile Worker is only the durable backup: record a keyed backup job in the same transaction (run-at = attempt timeout plus margin), do the work after commit, delete the job on success, move it to now on a clean failure. Limit only the specific resource that needs it; coordinate across processes with Postgres transactions, leases and notifications. Sweeps are a slow safety net. Delivery is at-least-once, so make side effects idempotent.
 - Clients never poll: read once, then re-read when the server publishes a content-free signal on a narrow topic over `notifications.subscribe` after the write commits. Reconnect, focus and foreground are the catch-up.
