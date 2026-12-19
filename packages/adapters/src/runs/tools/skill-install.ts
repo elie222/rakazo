@@ -12,13 +12,15 @@ const SKILLS_FOLDER = ".skills";
 const STAMP_FILE = ".rakazo-skill";
 const WRITES_AT_ONCE = 8;
 
-export function skillFolder(name: string): string {
-  const slug = name
+/** The name keeps the folder readable; the id keeps skills whose names shorten alike apart. */
+export function skillFolder(skill: Pick<SkillOnComputer, "id" | "name">): string {
+  const slug = skill.name
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^[.-]+|-+$/g, "");
-  return path.posix.join(SKILLS_FOLDER, slug || "skill");
+  const tag = createHash("sha256").update(skill.id).digest("hex").slice(0, 8);
+  return path.posix.join(SKILLS_FOLDER, `${slug || "skill"}-${tag}`);
 }
 
 function skillFingerprint(skill: SkillOnComputer): string {
@@ -38,7 +40,7 @@ export async function installSkillOnComputer(
   call: ToolCall,
   skill: SkillOnComputer,
 ): Promise<string> {
-  const folder = skillFolder(skill.name);
+  const folder = skillFolder(skill);
   const target = (file: string) =>
     resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, path.posix.join(folder, file));
   const fingerprint = skillFingerprint(skill);

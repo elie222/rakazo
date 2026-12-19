@@ -287,7 +287,12 @@ export function skillFiles(value: unknown): Record<string, string> {
 }
 
 /** What a skill with scripts puts on the bot's computer. */
-export type SkillOnComputer = { name: string; content: string; files: Record<string, string> };
+export type SkillOnComputer = {
+  id: string;
+  name: string;
+  content: string;
+  files: Record<string, string>;
+};
 
 /** Agent Skills keep runnable code under scripts/; a skill with none needs no computer. */
 function hasScripts(files: Record<string, string>): boolean {
@@ -359,7 +364,7 @@ export async function skillReadFromTool(
   };
   if (!install || !hasScripts(files)) return result;
   try {
-    const folder = await install({ name: skill.name, content: skill.content, files });
+    const folder = await install({ id: skill.id, name: skill.name, content: skill.content, files });
     return { ...result, folder };
   } catch (error) {
     const reason = error instanceof Error ? error.message : "unknown error";
