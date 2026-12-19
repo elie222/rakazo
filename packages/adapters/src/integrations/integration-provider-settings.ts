@@ -8,7 +8,6 @@ import type {
 import type { IntegrationProviderConfig as SubmittedConfig } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma, withTransactionRetry } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
 import {
@@ -177,31 +176,27 @@ export class IntegrationProviderSettings {
     const stored = await this.secrets.put(JSON.stringify(config), context, {
       recordId: integrationProviderRecord(id),
     });
-    // Serializable, so overlapping saves each clean up the credentials they replace.
-    const replaced = await withTransactionRetry(() =>
-      this.prisma.$transaction(
-        async (tx) => {
-          const current = await tx.integrationProviderConfig.findUnique({ where: { id } });
-          await tx.integrationProviderConfig.upsert({
-            where: { id },
-            create: { id, ciphertext: stored.ciphertext },
-            update: { ciphertext: stored.ciphertext },
-          });
-          await savedSecretIn({ secrets: this.secrets, jobs }, tx, stored.ciphertext);
-          if (!current || current.ciphertext === stored.ciphertext) return undefined;
-          const cleanup = integrationProviderSecret(id, current.ciphertext);
-          await recordSecretCleanup({ secrets: this.secrets, jobs }, tx, cleanup);
-          return cleanup;
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
-    ).catch(async (error: unknown) => {
-      await cleanUpUnsavedSecret(
-        this.cleanupDeps(jobs),
-        integrationProviderSecret(id, stored.ciphertext),
-      );
-      throw error;
-    });
+    const replaced = await this.prisma
+      .$transaction(async (tx) => {
+        const current = await tx.integrationProviderConfig.findUnique({ where: { id } });
+        await tx.integrationProviderConfig.upsert({
+          where: { id },
+          create: { id, ciphertext: stored.ciphertext },
+          update: { ciphertext: stored.ciphertext },
+        });
+        await savedSecretIn({ secrets: this.secrets, jobs }, tx, stored.ciphertext);
+        if (!current || current.ciphertext === stored.ciphertext) return undefined;
+        const cleanup = integrationProviderSecret(id, current.ciphertext);
+        await recordSecretCleanup({ secrets: this.secrets, jobs }, tx, cleanup);
+        return cleanup;
+      })
+      .catch(async (error: unknown) => {
+        await cleanUpUnsavedSecret(
+          this.cleanupDeps(jobs),
+          integrationProviderSecret(id, stored.ciphertext),
+        );
+        throw error;
+      });
     // The store may have expired or invalidated this ref while persistence waited.
     // Re-resolve through it before retaining any provider credentials.
     this.cache.delete(id);
