@@ -2,6 +2,7 @@ import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { COMPUTER_BUSY_ERROR } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
+  abortableDelay,
   ClientError,
   computerUsingRuns,
   isRetryableError,
@@ -558,4 +559,28 @@ export async function releaseComputerExecutionLease(
     runId: lease.runId,
     fence: lease.fence,
   });
+}
+
+export async function keepBootClaim(
+  renew: () => Promise<boolean>,
+  finished: AbortSignal,
+  lost: AbortController,
+) {
+  try {
+    while (!finished.aborted) {
+      await abortableDelay(BOOT_CLAIM_STALE_MS / 5, finished);
+      if (finished.aborted) return;
+      // A stalled database must not leave provider calls running on an expired stamp.
+      const expire = () => lost.abort(new ComputerBusyError());
+      const timer = setTimeout(expire, BOOT_CLAIM_STALE_MS / 4);
+      try {
+        if (!(await renew())) expire();
+      } finally {
+        clearTimeout(timer);
+      }
+      if (lost.signal.aborted) return;
+    }
+  } catch (error) {
+    lost.abort(error);
+  }
 }
