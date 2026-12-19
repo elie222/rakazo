@@ -250,6 +250,7 @@ export default function ModelConnection() {
     pasteCode,
     setPasteCode,
     oauthPending,
+    pageOpen,
     cancelOAuth,
     leaveSignIn,
     openSignInPage,
@@ -702,7 +703,7 @@ export default function ModelConnection() {
                   <Text style={styles.code}>{oauth.userCode}</Text>
                   <NativeActionButton
                     fill
-                    label={t`Copy code and open`}
+                    label={pageOpen ? t`Copy code` : t`Copy code and open`}
                     onPress={() => void openSignInPage(oauth)}
                     style={{ marginTop: 12 }}
                   />
