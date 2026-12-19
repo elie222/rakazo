@@ -49,6 +49,17 @@ describe("referral", () => {
     expect(status).toHaveBeenNthCalledWith(2, { referralCode: "friend42" });
   });
 
+  it("keeps a newer referral captured while the first claim is pending", async () => {
+    status.mockResolvedValue({} as Awaited<ReturnType<typeof rpc.billing.status>>);
+    captureReferral("?ref=first");
+    const pending = loadBillingStatus(rpc);
+    captureReferral("?ref=second");
+    await pending;
+    await loadBillingStatus(rpc);
+
+    expect(status).toHaveBeenNthCalledWith(2, { referralCode: "second" });
+  });
+
   it("never sends a malformed code, which would make billing status fail", async () => {
     status.mockResolvedValue({} as Awaited<ReturnType<typeof rpc.billing.status>>);
     captureReferral(`?ref=${"x".repeat(65)}`);
@@ -58,6 +69,16 @@ describe("referral", () => {
 
     expect(status).toHaveBeenCalledWith(undefined);
     expect(storage.has("rakazo:referral")).toBe(false);
+  });
+
+  it("ignores malformed codes even when storage refuses removal", async () => {
+    storage.set("rakazo:referral", "bad code!");
+    vi.spyOn(window.localStorage, "removeItem").mockImplementation(() => {
+      throw new Error("unavailable");
+    });
+    await loadBillingStatus(rpc);
+
+    expect(status).toHaveBeenCalledWith(undefined);
   });
 
   it("asks for plain status without a code", async () => {

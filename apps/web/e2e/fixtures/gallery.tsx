@@ -14,7 +14,7 @@ import { queryClient } from "../../src/lib/query/query";
 import { toolApproval } from "./tool-approval";
 import "../../src/styles.css";
 import { emailDraftAsk, postDraftAsk } from "./draft-fixtures";
-import { productCards, restockChat } from "./product-fixtures";
+import { hotelCards, productCards, restockChat } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
 // Every chat surface over fake data, so consistency can be checked without a backend.
@@ -705,6 +705,7 @@ const rich: Scenario = {
       },
     ]),
     bot([productCards]),
+    bot([hotelCards]),
     bot([
       {
         kind: "app_connect",

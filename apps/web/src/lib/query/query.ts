@@ -118,11 +118,16 @@ export function useQueryUserId(): string | null {
   return useContext(QueryUserContext);
 }
 
-/** Query helpers for the space these components act on: a bound settings space or the selected one. */
-export function useSpaceQueries(): SpaceQueries {
+/** Query helpers for the space these components act on: a pinned space, a bound settings space, or the selected one. */
+export function useSpaceQueries(pinnedSpaceId?: string | null): SpaceQueries {
   const userId = useQueryUserId();
   const boundSpaceId = useBoundSpaceId();
-  const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
+  const spaceId =
+    pinnedSpaceId !== undefined
+      ? pinnedSpaceId
+      : boundSpaceId === undefined
+        ? selectedSpaceId()
+        : boundSpaceId;
   return spaceQueries(userId, spaceId);
 }
 
@@ -190,8 +195,9 @@ export function useSave<Input = void, Saved = unknown>(options: {
       const shown = () => mounted.current && shownScope.current().key === key;
       const finish = (error: Error | null) => {
         inFlight.current.delete(key);
-        if (mounted.current)
-          setSaves((now) => ({ ...now, [key]: { input: visibleInput, pending: false, error } }));
+        const result = { input: visibleInput, pending: false, error };
+        if (mounted.current) setSaves((now) => ({ ...now, [key]: result }));
+        return result;
       };
       const rpc = spaceId ? rpcForSpace(spaceId) : createSpaceRpc(null);
       void (async () => save(input, rpc))().then(
@@ -200,14 +206,18 @@ export function useSave<Input = void, Saved = unknown>(options: {
           await Promise.allSettled(
             reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
           );
-          if (!closesScreen || !shown()) finish(null);
+          const settledSave = !closesScreen || !shown() ? finish(null) : null;
           if (!shown()) return;
           try {
             await onSaved?.(saved, input);
           } catch (error) {
-            // The save went through; what failed came after it, such as leaving the screen. The
-            // controls come back with the reason instead of staying held.
-            finish(error as Error);
+            if (!settledSave) finish(error as Error);
+            else if (mounted.current) {
+              setSaves((now) => {
+                if (now[key] !== settledSave) return now;
+                return { ...now, [key]: { ...settledSave, error: error as Error } };
+              });
+            }
             if (failed && shown()) toast.error(errorText(error, failed));
           }
         },

@@ -595,7 +595,12 @@ export async function resolveRunCapabilities(
     modelSeesImages ||
     Boolean(computerModel || savedComputerMode);
   const graphicalToolsAllowed = graphical && acceptsImages && !heldForTakeover;
-  const pageBrowserAllowed = graphical && browser.describe().capabilities.page && !heldForTakeover;
+  // One deployment can run computers on providers with and without the page tools.
+  const pageBrowserAllowed =
+    graphical &&
+    browser.describe().capabilities.page &&
+    ((await deps.sandbox.offersPageBrowser?.(parts.computer.storedComputer.homeKey)) ?? true) &&
+    !heldForTakeover;
   const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
   const replyMode = runReplyMode(run.trigger, bot.replyMode, disabledBuiltinTools);
   const emailName = deps.inboundEmailDomain

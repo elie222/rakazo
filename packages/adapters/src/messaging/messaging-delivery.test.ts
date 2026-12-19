@@ -116,6 +116,7 @@ function createWorld() {
     archivedAt: null as Date | null,
   });
   return {
+    databaseNow: () => new Date(Date.now()),
     users: new Map([
       ["user-1", { name: "Alice Owner", deactivatedAt: null as Date | null }],
       ["user-2", { name: "Bob Peer", deactivatedAt: null as Date | null }],
@@ -572,6 +573,7 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
           return bot ? [{ id, ...bot }] : [];
         });
       }
+      if (sql.includes("clock_timestamp()")) return [{ now: world.databaseNow() }];
       // The conversation's identity or channel row lock.
       if (sql.includes("FOR UPDATE") && !sql.includes("agent_connections")) return [];
       if (sql.includes("agent_connections")) {
@@ -3170,6 +3172,26 @@ describe("accepted sends whose bookkeeping fails", () => {
 });
 
 describe("conversation order", () => {
+  it("dates a stop after earlier arrivals even when the sending host clock is slow", async () => {
+    const t = setup();
+    const arrival = new Date("2026-10-10T12:00:00.000Z");
+    t.world.databaseNow = () => new Date(arrival.getTime() + 10);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(arrival.getTime() - 50);
+    try {
+      await t.record(dm, [
+        {
+          idempotencyKey: "command:stop:mi-1:event",
+          identityId: "mi-1",
+          kind: "dm",
+          body: "Stopped",
+        },
+      ]);
+      expect(t.world.outbound[0]!.createdAt.getTime()).toBeGreaterThanOrEqual(arrival.getTime());
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   const part = (letter: string) => letter.repeat(3000);
   const longReply = [part("a"), part("b"), part("c")].join("\n\n");
 

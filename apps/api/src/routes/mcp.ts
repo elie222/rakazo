@@ -76,7 +76,7 @@ import {
   newMcpServerOwner,
 } from "../integrations/mcp-servers.js";
 import { organizationServerAccess } from "../integrations/organization-server-spaces.js";
-import { serverAvailability } from "../spaces/name-claims.js";
+import { assertOwnSpaces, serverAvailability } from "../spaces/name-claims.js";
 import { signalCapabilitiesChange } from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
 import * as accounts from "./mcp-server-accounts.js";
@@ -183,16 +183,22 @@ export function mcpRoutes(ctx: RouterContext) {
   async function createMcpServer(
     actor: Actor,
     config: McpServerConfigInput,
-    owner: { botIds?: string[]; organization?: boolean } = {},
+    owner: { spaceIds?: string[]; botIds?: string[]; organization?: boolean } = {},
   ) {
-    const { botIds } = owner;
+    const { botIds, spaceIds } = owner;
     const organizationId = await newMcpServerOwner(deps, actor, owner.organization);
     const stored = await prepareMcpServer(actor, config);
     // A refused save drops the credential stored for it.
     const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
       deps.prisma.$transaction(async (tx) => {
         if (organizationId) await lockOwner(tx, organizationId, "mcp-endpoints");
+        if (spaceIds) {
+          if (!spaceIds.includes(actor.spaceId))
+            throw new ClientError("BAD_REQUEST", "Include the current space.");
+          await assertOwnSpaces(tx, actor, spaceIds);
+        }
         const row = await insertMcpServer(tx, actor, config, stored, {
+          availability: spaceIds ? { allSpaces: false, spaceIds } : undefined,
           everywhere: true,
           allBots: !botIds,
           ...(organizationId ? { organizationId } : {}),
@@ -585,6 +591,12 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
         create: authed.mcp.servers.create.handler(({ context, input }) =>
           createMcpServer(context.actor, input),
+        ),
+        createInSpaces: authed.mcp.servers.createInSpaces.handler(({ context, input }) =>
+          createMcpServer(context.actor, input.config, {
+            spaceIds: [...new Set(input.spaceIds)],
+            botIds: input.access.allBots ? undefined : input.access.botIds,
+          }),
         ),
         createForBots: authed.mcp.servers.createForBots.handler(({ context, input }) =>
           createMcpServer(context.actor, input.config, { botIds: input.botIds }),

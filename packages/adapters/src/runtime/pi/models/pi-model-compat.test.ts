@@ -41,6 +41,46 @@ it.each([
   expect(roles).toEqual(["system", "user"]);
 });
 
+describe("Mistral 5 compatibility models", () => {
+  it("adds Nano and Flash once, even when applied twice", () => {
+    const models = applyPiModelCompatibility(applyPiModelCompatibility(builtinModels()));
+    const ids = models
+      .getProvider("mistral")!
+      .getModels()
+      .filter((model) => model.id.startsWith("mistral-5-"))
+      .map((model) => model.id);
+    expect(ids).toEqual(["mistral-5-nano", "mistral-5-flash"]);
+  });
+
+  it("keeps a native Mistral 5 entry Pi already ships", () => {
+    const builtin = builtinModels();
+    const mistral = builtin.getProvider("mistral")!;
+    const base = builtin.getModel("mistral", "mistral-large-latest")!;
+    const nativeNano = { ...base, id: "mistral-5-nano", name: "Mistral 5 Nano" };
+    const providers = new Map<string, typeof mistral>([
+      [mistral.id, { ...mistral, getModels: () => [base, nativeNano] }],
+    ]);
+    const fake = {
+      getProvider: (id: string) => providers.get(id),
+      getProviders: () => [...providers.values()],
+      setProvider: (provider: typeof mistral) => providers.set(provider.id, provider),
+      getModel: (provider: string, id: string) =>
+        providers
+          .get(provider)
+          ?.getModels()
+          .find((model) => model.id === id),
+    } as unknown as Parameters<typeof applyPiModelCompatibility>[0];
+    const models = applyPiModelCompatibility(fake);
+    expect(
+      models
+        .getProvider("mistral")
+        ?.getModels()
+        .map((model) => model.id),
+    ).toEqual(["mistral-large-latest", "mistral-5-nano", "mistral-5-flash"]);
+    expect(models.getModel("mistral", "mistral-5-nano")).toBe(nativeNano);
+  });
+});
+
 describe("provider compatibility boundaries", () => {
   it("keeps other providers unchanged", () => {
     const original = builtinModels();

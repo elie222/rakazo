@@ -1,17 +1,10 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { AvailabilityKind, SpaceAvailability } from "@rakazo/contracts";
-import {
-  Button,
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@rakazo/ui-web";
+import { DropdownMenuCheckboxItem, DropdownMenuSeparator } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
+import { AccessPicker } from "./access-picker";
 
 export { reachesOtherSpaces } from "@rakazo/core";
 
@@ -52,8 +45,7 @@ export function AvailabilityControl({
   kind: AvailabilityKind;
   id: string;
   availability?: SpaceAvailability;
-  /** Offer only these spaces, such as an organization's for its own item. */
-  options?: readonly { id: string; name: string }[];
+  options?: Array<{ id: string; name: string }>;
   onChanged: () => Promise<unknown> | unknown;
 }) {
   const { t } = useLingui();
@@ -65,15 +57,59 @@ export function AvailabilityControl({
       await onChanged();
     },
   });
-  const saving = change.pending;
   if (
     !availability ||
     !spaces.length ||
     (spaces.length < 2 && (!options || availability.allSpaces))
   )
     return null;
-  const save = change.run;
+  return (
+    <>
+      <AvailabilityPicker
+        label={
+          options ? (
+            <span className="sr-only">
+              <Trans>Available in</Trans>
+            </span>
+          ) : kind === "skill" ? (
+            t`Available in`
+          ) : (
+            t`Spaces`
+          )
+        }
+        spaces={spaces}
+        availability={availability}
+        saving={change.pending}
+        save={(next) =>
+          change.run(
+            options && next.allSpaces ? { allSpaces: true, spaceIds: [spaces[0]!.id] } : next,
+          )
+        }
+      />
+      {change.error ? (
+        <span role="alert" className="text-body-sm text-destructive">
+          {errorText(change.error, t`Could not change where this is available`)}
+        </span>
+      ) : null}
+    </>
+  );
+}
 
+export function AvailabilityPicker({
+  spaces,
+  availability,
+  saving,
+  save,
+  requiredSpaceId,
+  label,
+}: {
+  spaces: Array<{ id: string; name: string }>;
+  availability: SpaceAvailability;
+  saving: boolean;
+  save: (next: SpaceAvailability) => void;
+  requiredSpaceId?: string;
+  label?: import("react").ReactNode;
+}) {
   const chosen = availability.allSpaces ? spaces.map((space) => space.id) : availability.spaceIds;
   const summary = availability.allSpaces ? (
     <Trans>All spaces</Trans>
@@ -92,64 +128,38 @@ export function AvailabilityControl({
   };
 
   return (
-    <div data-testid="availability" className="flex flex-wrap items-center gap-1 text-label">
-      {options ? null : (
-        <span className="text-muted-foreground">
-          <Trans>Available in</Trans>
-        </span>
-      )}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size={options ? "sm" : "xs"}
-              disabled={saving}
-              className="max-w-48 gap-1 px-1.5 text-label font-medium text-foreground"
-            />
-          }
+    <AccessPicker
+      label={label ?? <Trans>Spaces</Trans>}
+      summary={<span className="max-w-40 truncate">{summary}</span>}
+      disabled={saving}
+      testId="availability"
+    >
+      <DropdownMenuCheckboxItem
+        checked={availability.allSpaces}
+        onCheckedChange={(checked) =>
+          save(
+            checked
+              ? { allSpaces: true, spaceIds: availability.spaceIds }
+              : {
+                  allSpaces: false,
+                  spaceIds: availability.spaceIds.length ? availability.spaceIds : chosen,
+                },
+          )
+        }
+      >
+        <Trans>All spaces</Trans>
+      </DropdownMenuCheckboxItem>
+      <DropdownMenuSeparator />
+      {spaces.map((space) => (
+        <DropdownMenuCheckboxItem
+          key={space.id}
+          disabled={space.id === requiredSpaceId}
+          checked={chosen.includes(space.id)}
+          onCheckedChange={() => toggle(space.id)}
         >
-          {options ? (
-            <span className="sr-only">
-              <Trans>Available in</Trans>{" "}
-            </span>
-          ) : null}
-          <span className="truncate">{summary}</span>
-          <ChevronDown className="size-3.5 text-muted-foreground" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align={options ? "end" : "start"}
-          className="max-h-72 w-56 overflow-y-auto"
-        >
-          <DropdownMenuCheckboxItem
-            checked={availability.allSpaces}
-            onCheckedChange={(checked) =>
-              save(
-                checked
-                  ? { allSpaces: true, spaceIds: options ? [spaces[0]!.id] : availability.spaceIds }
-                  : { allSpaces: false, spaceIds: options ? chosen : availability.spaceIds },
-              )
-            }
-          >
-            <Trans>All spaces</Trans>
-          </DropdownMenuCheckboxItem>
-          <DropdownMenuSeparator />
-          {spaces.map((space) => (
-            <DropdownMenuCheckboxItem
-              key={space.id}
-              checked={chosen.includes(space.id)}
-              onCheckedChange={() => toggle(space.id)}
-            >
-              <span className="truncate">{space.name}</span>
-            </DropdownMenuCheckboxItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {change.error ? (
-        <span role="alert" className="text-body-sm text-destructive">
-          {errorText(change.error, t`Could not change where this is available`)}
-        </span>
-      ) : null}
-    </div>
+          {space.name}
+        </DropdownMenuCheckboxItem>
+      ))}
+    </AccessPicker>
   );
 }

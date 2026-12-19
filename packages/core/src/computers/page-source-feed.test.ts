@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { deferred } from "../primitives/async.test-support.js";
 import { createPageSourceFeed, createPageSourceFollower } from "./page-source-feed.js";
 
 function setup() {
@@ -201,6 +202,79 @@ describe("a page's live-source follower", () => {
     pending.shift()!({ value: 3 });
     await Promise.resolve();
     expect(pushed).toEqual([]);
+  });
+
+  it("keeps an unfinished page read from blocking or stopping a restarted feed", async () => {
+    const old = deferred<{ error: string }>();
+    const read = vi.fn(async (): Promise<object> => ({})).mockReturnValueOnce(old.promise);
+    let tick!: () => void;
+    const follower = createPageSourceFollower({
+      read,
+      follow: (_id, frame) => {
+        tick = () => frame({ type: "tick", everySeconds: 0 });
+        return () => {};
+      },
+      current: () => true,
+      hidden: () => false,
+    });
+
+    const first = follower.read("sales", () => {});
+    follower.stop();
+    await follower.read("sales", () => {});
+    tick();
+    expect(read).toHaveBeenCalledTimes(3);
+    old.resolve({ error: "not_connected" });
+    await first;
+    tick();
+    expect(read).toHaveBeenCalledTimes(4);
+  });
+
+  it("ignores an older manual read failing after a newer refresh succeeds", async () => {
+    const old = deferred<{ error: string }>();
+    const read = vi.fn(async (): Promise<object> => ({})).mockReturnValueOnce(old.promise);
+    let tick!: () => void;
+    const follower = createPageSourceFollower({
+      read,
+      follow: (_id, frame) => {
+        tick = () => frame({ type: "tick", everySeconds: 0 });
+        return () => {};
+      },
+      current: () => true,
+      hidden: () => false,
+    });
+    const first = follower.read("sales", () => {});
+    await follower.read("sales");
+    old.resolve({ error: "not_connected" });
+    await first;
+    tick();
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("drops a tick that resolves after a newer page refresh on the same stream", async () => {
+    const old = deferred<{ value: number }>();
+    const read = vi.fn(async () => ({ value: 1 }));
+    let tick!: () => void;
+    const push = vi.fn();
+    const follower = createPageSourceFollower({
+      read,
+      follow: (_id, frame) => {
+        tick = () => frame({ type: "tick", everySeconds: 0 });
+        return () => {};
+      },
+      current: () => true,
+      hidden: () => false,
+    });
+    await follower.read("sales", push);
+    read.mockReturnValueOnce(old.promise);
+    tick();
+    read.mockResolvedValue({ value: 3 });
+    expect(await follower.read("sales", push)).toEqual({ value: 3 });
+    old.resolve({ value: 2 });
+    await old.promise;
+    expect(push).not.toHaveBeenCalled();
+    tick();
+    await Promise.resolve();
+    expect(push).toHaveBeenCalledWith({ value: 3 });
   });
 
   it("does not clear a newer terminal stop when an older stale tick settles", async () => {

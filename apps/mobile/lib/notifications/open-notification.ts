@@ -130,12 +130,16 @@ export async function openNotificationResponse(
       return false;
     }
     openNotificationThread(navigation, target);
-    clearNotificationResponseIfCurrent(key);
-    return true;
   } catch {
     if (generation === currentSessionGeneration()) responseStates.set(key, generation);
     return false;
   }
+  try {
+    clearNotificationResponseIfCurrent(key);
+  } catch {
+    // Navigation succeeded. A native cleanup failure must not reopen the same tap.
+  }
+  return true;
 }
 
 /** Opens the thread for a notification tap, including the tap that cold-started the app. */

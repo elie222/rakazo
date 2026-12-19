@@ -11,6 +11,7 @@ import {
   composerHoldsUnsavedWork,
   forgetUnsavedDrafts,
   forwardComposerOffers,
+  hasUnsentComposerDraft,
   keepComposerRetryNonce,
   offerComposerText,
   readComposerDraft,
@@ -425,6 +426,25 @@ describe("legacy send envelope cleanup", () => {
       expect(storage.getItem("rakazo.composerNonce.bot:old")).toBe("nonce");
       expect(storage.getItem("unrelated")).toBe("keep");
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not block idle updates with saved drafts from a deleted chat", () => {
+    const storage = browserStorage();
+    vi.stubGlobal("localStorage", storage);
+    try {
+      writeComposerDraft("bot:one:private", "draft");
+      writeComposerDraft("bot:one:shared", "other draft");
+      writeComposerRetryNonce("bot:one:private", "nonce");
+      writeComposerDraft("bot:one-more:shared", "keep");
+      forgetUnsavedDrafts({ botId: "one" });
+      expect(readComposerDraft("bot:one-more:shared")).toBe("keep");
+      writeComposerDraft("bot:one-more:shared", "");
+      expect(hasUnsentComposerDraft()).toBe(false);
+      expect(readComposerRetryNonce("bot:one:private")).toBeNull();
+    } finally {
+      clearComposerDrafts();
       vi.unstubAllGlobals();
     }
   });

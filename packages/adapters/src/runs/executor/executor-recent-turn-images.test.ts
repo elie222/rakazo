@@ -28,6 +28,7 @@ type RunHooks = {
   computerLeaseRenewal?: () => Promise<boolean>;
   /** The model lists the computer's files before answering, which starts the computer. */
   useComputer?: boolean;
+  duringCommand?: () => Promise<void>;
   trigger?: string;
   sourceMessageId?: string;
   /** A reply bound to this run as steering, claimed before any tool runs. */
@@ -122,6 +123,7 @@ async function runWithModel(
   const exportWorkspace = vi.fn(async function* () {
     yield* [];
   });
+  const keepAlive = vi.fn(async () => undefined);
   const releaseScreen = vi.fn(async (..._args: unknown[]) => undefined);
   let request: AgentRunRequest | undefined;
   let steering: Awaited<ReturnType<NonNullable<AgentRunRequest["claimSteering"]>>> = [];
@@ -355,9 +357,13 @@ async function runWithModel(
       runtime: { describe: () => ({ capabilities: { scripted } }), run: runtimeRun },
       sandbox: {
         describe: () => ({ capabilities: { graphical: Boolean(hooks?.computer) } }),
+        keepAlive,
         releaseScreen,
         writeFile,
-        listFiles: vi.fn(async () => []),
+        listFiles: vi.fn(async () => {
+          await hooks?.duringCommand?.();
+          return [];
+        }),
         readFile: vi.fn().mockRejectedValue(new Error("missing")),
         exportWorkspace,
       },
@@ -399,6 +405,7 @@ async function runWithModel(
     prisma,
     run,
     releaseScreen,
+    keepAlive,
     execution,
     notificationSend,
   };
@@ -734,6 +741,23 @@ describe("screen lifecycle after run completion", () => {
     expect(unfinished.releaseScreen).toHaveBeenCalledOnce();
     expect(unfinished.releaseScreen.mock.calls[0]?.[1]).not.toHaveProperty("keepScreenWarm");
     expect(unfinished.releaseScreen.mock.calls[0]?.[1]).toMatchObject({ screenLeaseId: "run-1:7" });
+  });
+
+  it("renews the provider during one long tool call and stops renewing on completion", async () => {
+    vi.useFakeTimers();
+    try {
+      const { keepAlive } = await runWithModel(VISION_MODEL, undefined, false, false, true, {
+        useComputer: true,
+        duringCommand: async () => {
+          await vi.advanceTimersByTimeAsync(21 * 60_000);
+        },
+      });
+      expect(keepAlive).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(11 * 60_000);
+      expect(keepAlive).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ignores in-flight lease renewal after successful completion", async () => {

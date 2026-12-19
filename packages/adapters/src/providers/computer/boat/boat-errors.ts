@@ -138,7 +138,7 @@ export function wrapBoatCall<Args extends unknown[], Result>(
       }
       const { FetchError, ResponseError } = await boatSdk();
       // The connection to Boat failed without an answer. The request may have arrived, so it
-      // is not resent unless it never left; background work tries again on its next pass.
+      // is only resent when replay is safe.
       if (error instanceof FetchError && !aborted(error, callerSignal(args[1]))) {
         throw new SandboxUnresponsiveError("Boat could not be reached", { cause: error });
       }
@@ -180,7 +180,7 @@ export function wrapBoatCall<Args extends unknown[], Result>(
           throw signal.aborted ? error : failure;
         }
       }
-      if (!unsent(error) && !(idempotent && failedAtBoat(error))) throw error;
+      if (!safeToReplay(error, idempotent) && !(idempotent && failedAtBoat(error))) throw error;
       await delay(BOAT_RETRY_DELAY_MS, undefined, { signal });
       return attempt(...args);
     }
@@ -226,8 +226,7 @@ function spread(ms: number): number {
   return ms + Math.random() * BOAT_WAKE_SPREAD_MS;
 }
 
-/** True when neither Boat nor the sandbox received the request, so sending it again is safe. */
-function unsent(error: unknown): boolean {
+function safeToReplay(error: unknown, idempotent: boolean): boolean {
   // Boat's proxy could not open a connection to the sandbox machine.
   if (error instanceof BoatApiError) {
     return error.code === "sandbox_direct_failed" && /\bECONNREFUSED\b/.test(error.message);
@@ -236,6 +235,8 @@ function unsent(error: unknown): boolean {
   for (let depth = 0; current instanceof Error && depth < 4; depth += 1) {
     const code = (current as { code?: unknown }).code;
     if (typeof code === "string" && UNSENT_CODES.has(code)) return true;
+    // A graceful HTTP/2 shutdown can arrive after the server applied a write.
+    if (idempotent && code === "UND_ERR_INFO" && current.message.includes("GOAWAY")) return true;
     // Reset during the TLS handshake, before any of the request was written.
     if (code === "ECONNRESET" && /before secure TLS connection/.test(current.message)) return true;
     current = current.cause;

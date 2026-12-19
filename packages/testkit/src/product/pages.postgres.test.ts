@@ -141,6 +141,80 @@ describePages("pages", () => {
     return effect?.result as Record<string, unknown> | undefined;
   };
 
+  it("copies only a visible bot reply into a private page with a revocable link", async () => {
+    const owner = await signup(app, `reply-page-${stamp}@example.test`, "Owner");
+    const bot = await createBot(app, owner, "Charts");
+    const other = await createBot(app, owner, "Other");
+    const thread = await db().thread.findFirstOrThrow({ where: { botId: bot.id } });
+    const user = await db().message.create({
+      data: {
+        threadId: thread.id,
+        seq: 901,
+        role: "user",
+        blocks: [{ kind: "text", text: "private prompt" }],
+      },
+    });
+    const reply = await db().message.create({
+      data: {
+        threadId: thread.id,
+        seq: 902,
+        role: "bot",
+        botId: bot.id,
+        replyToMessageId: user.id,
+        blocks: [
+          { kind: "text", text: "Quarterly results" },
+          {
+            kind: "chart",
+            name: "sales",
+            spec: {
+              title: "Sales",
+              marks: [{ type: "barY", options: { x: "quarter", y: "sales" } }],
+            },
+            data: [{ quarter: "Q1", sales: 120 }],
+          },
+          {
+            kind: "file",
+            name: "private.csv",
+            mimeType: "text/csv",
+            size: 20,
+            artifactId: "private-file",
+          },
+          { kind: "text", text: '</script><script>alert("injected")</script>' },
+        ],
+      },
+    });
+    const route = "threads/createReplyPage";
+    for (const input of [
+      { botId: bot.id, messageId: user.id },
+      { botId: other.id, messageId: reply.id },
+    ]) {
+      expect((await raw(app, owner, route, input)).status).toBe(404);
+    }
+    const { pageId } = await rpc<{ pageId: string }>(app, owner, route, {
+      botId: bot.id,
+      messageId: reply.id,
+    });
+    const page = await rpc<PageDetail>(app, owner, "pages/get", { pageId, link: true });
+    expect(page).toMatchObject({
+      visibility: "private",
+      shareUrl: null,
+      botId: null,
+      groupId: null,
+    });
+    expect(page.code).toContain("Quarterly results");
+    expect(page.code).toContain("barY");
+    expect(page.code).toContain("Q1");
+    expect(page.code).not.toMatch(/private prompt|private-file|private.csv|<script>/);
+    const { shareUrl } = await rpc<{ shareUrl: string }>(app, owner, "pages/setVisibility", {
+      pageId,
+      visibility: "link",
+    });
+    const open = () => app.request(`${SHARED_PAGE_PATH_PREFIX}${shareUrl.slice(-43)}`);
+    expect((await open()).status).toBe(200);
+    await rpc(app, owner, "pages/setVisibility", { pageId, visibility: "private" });
+    expect((await open()).status).toBe(404);
+  });
+
   it("serves a page's pictures only to readers of a version that shows them", async () => {
     const reviewerEmail = `picture-reviewer-${stamp}@example.test`;
     const owner = await signup(app, `picture-owner-${stamp}@example.test`, "Author");

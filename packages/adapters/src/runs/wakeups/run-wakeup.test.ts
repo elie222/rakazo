@@ -433,6 +433,21 @@ describe("durable direct run wakeups", () => {
     }
   });
 
+  it("releases a subscription that finishes opening during shutdown", async () => {
+    const f = fixture();
+    const pending = deferred();
+    const unsubscribe = vi.fn(async () => {});
+    vi.spyOn(f.realtime, "subscribe").mockImplementationOnce(async () => {
+      await pending.promise;
+      return unsubscribe;
+    });
+    const starting = f.host.start({} as BackgroundJobHandlers);
+    const stopping = f.host.stop();
+    pending.resolve();
+    await Promise.all([starting, stopping]);
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
   it("can restart after notification subscription fails", async () => {
     const f = fixture();
     vi.spyOn(f.realtime, "subscribe").mockRejectedValueOnce(new Error("fixture subscribe failure"));
@@ -602,6 +617,30 @@ describe("durable direct run wakeups", () => {
     } finally {
       admission.mockRestore();
       await f.host.stop();
+    }
+  });
+
+  it("keeps the next dispatch in flight when its predecessor fails before claiming", async () => {
+    const f = fixture();
+    const first = deferred();
+    const next = deferred();
+    const handler = vi.fn(async () => {
+      if (handler.mock.calls.length === 1) await first.promise;
+      else await next.promise;
+    });
+    try {
+      f.starter.attach({ "run.continue": handler } as unknown as BackgroundJobHandlers);
+      f.starter.start("chat");
+      f.starter.start("chat");
+      first.reject(new Error("failed before claim"));
+      await flush();
+      expect(handler).toHaveBeenCalledTimes(2);
+      f.starter.take("chat");
+      await flush();
+      expect(handler).toHaveBeenCalledTimes(2);
+    } finally {
+      next.resolve();
+      await f.starter.stop();
     }
   });
 

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   spaceAccess: vi.fn().mockResolvedValue({ servers: [], spaces: [] }),
   create: vi.fn(),
   createForBots: vi.fn(),
+  createInSpaces: vi.fn(),
   createForOrganization: vi.fn(),
   test: vi.fn(),
   tools: vi.fn(),
@@ -30,24 +31,8 @@ const api = vi.hoisted(() => ({
   mcp: { servers: mocks, assignments: { all: access.all }, oauth: { disconnect: vi.fn() } },
   bots: { list: access.bots },
   me: vi.fn(),
+  spaces: { list: vi.fn() },
 }));
-const availabilityControls = vi.hoisted(
-  () => [] as Array<{ id: string; options?: readonly { id: string; name: string }[] }>,
-);
-// One space, so no "Available in" choice appears; which spaces each server offers is recorded.
-vi.mock("../../components/integrations/space-availability", () => ({
-  AvailabilityControl: (props: {
-    id: string;
-    options?: readonly { id: string; name: string }[];
-  }) => {
-    availabilityControls.push({ id: props.id, options: props.options });
-    return null;
-  },
-  AvailabilityLabel: () => null,
-  reachesOtherSpaces: () => false,
-  useOwnSpaces: () => [],
-}));
-
 const organizations = vi.hoisted(() => ({
   current: {
     organizations: [] as Array<{
@@ -103,6 +88,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "DropdownMenuSeparator",
       "Field",
       "FieldError",
+      "FieldDescription",
       "FieldGroup",
       "FieldLabel",
       "FieldTitle",
@@ -237,6 +223,7 @@ beforeEach(() => {
   mocks.agents.mockReset();
   access.bots.mockReset().mockResolvedValue([]);
   organizations.current = { organizations: [], activeOrganizationId: null };
+  api.spaces.list.mockReset().mockResolvedValue({ spaces: [] });
   api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
 });
 
@@ -1113,6 +1100,54 @@ it("keeps Save off while a stored header is renamed without a new value", async 
   }
 });
 
+it("opens a directory result for the active bot and saves its space selection atomically", async () => {
+  const created = server("catalog");
+  mocks.list.mockReset().mockResolvedValue([server("existing")]);
+  mocks.createInSpaces.mockReset().mockResolvedValue(created);
+  mocks.test.mockReset().mockResolvedValue(created);
+  access.bots.mockResolvedValue([{ id: "bot_1", name: "Ada", color: "#F97316" }]);
+  api.spaces.list.mockResolvedValue({
+    spaces: [
+      { id: "space_1", name: "Work" },
+      { id: "space_2", name: "Home" },
+    ],
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (text: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === text);
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <McpServersOverlay
+            onClose={() => {}}
+            stdioEnabled={false}
+            startAdding={{
+              botId: "bot_1",
+              onBack: () => {},
+              catalog: { name: "Tracker", source: "https://tracker.example.test/mcp", auth: null },
+            }}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(() => expect(button("Home")).toBeDefined());
+    await act(async () => button("Home")!.click());
+    await act(async () => button("Add server")!.click());
+    expect(mocks.createInSpaces).toHaveBeenCalledWith({
+      config: expect.objectContaining({
+        name: "Tracker",
+        endpoint: "https://tracker.example.test/mcp",
+      }),
+      access: { allBots: false, botIds: ["bot_1"] },
+      spaceIds: ["space_1"],
+    });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("adds a server for chosen bots in one call that an older API refuses", async () => {
   const created = { ...server("docs"), allBots: false } as McpServer;
   mocks.list.mockReset().mockResolvedValue([]);
@@ -1209,11 +1244,10 @@ it("offers an organization admin only the organization's Spaces for its server",
   mocks.spaceAccess.mockResolvedValueOnce({
     spaces,
     servers: [
-      shared,
+      { ...shared, availability: { allSpaces: true, spaceIds: [] } },
       { id: "hidden", name: "Orders", availability: { allSpaces: false, spaceIds: ["space_3"] } },
     ],
   });
-  availabilityControls.length = 0;
   const host = document.createElement("div");
   const root = createRoot(host);
   try {
@@ -1221,10 +1255,9 @@ it("offers an organization admin only the organization's Spaces for its server",
       root.render(<SpaceRpcProvider spaceId="space_1">{overlay()}</SpaceRpcProvider>),
     );
     await vi.waitFor(() => expect(host.textContent).toContain("Orders"));
-    const offered = new Map(availabilityControls.map((control) => [control.id, control.options]));
-    expect(offered.get(shared.id)).toEqual(spaces);
-    expect(offered.get("hidden")).toEqual(spaces);
-    expect(offered.get(oauthServer("Mine").id)).toBeUndefined();
+    expect(host.textContent).toContain("Support");
+    expect(host.textContent).toContain("Team");
+    expect(host.textContent).toContain("All spaces");
   } finally {
     await act(async () => root.unmount());
   }
