@@ -1,4 +1,5 @@
 import type { Hash } from "node:crypto";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
@@ -68,6 +69,7 @@ export async function* packHome(
   /** What a save may hold; the read bounds above never raise it. */
   saveLimits: WorkspaceExportLimits = WORKSPACE_SAVE_LIMITS,
   onEntry?: (relative: string) => void,
+  reuse?: ReadonlySet<string>,
 ): AsyncGenerator<Buffer> {
   limits = {
     maxBytes: Math.min(limits.maxBytes, saveLimits.maxBytes),
@@ -86,6 +88,7 @@ export async function* packHome(
       limits,
       saveLimits.maxFiles,
       onEntry,
+      reuse,
     );
     yield Buffer.from([END]);
   }
@@ -113,6 +116,7 @@ async function* packDirectory(
   limits: HomeArchiveLimits,
   maxFiles: number,
   onEntry?: (relative: string) => void,
+  reuse?: ReadonlySet<string>,
 ): AsyncGenerator<Buffer> {
   const entries = await readdir(directory).catch(skipVanished([] as string[]));
   for (const name of entries.sort()) {
@@ -136,6 +140,7 @@ async function* packDirectory(
         limits,
         maxFiles,
         onEntry,
+        reuse,
       );
     } else if (info.isFile()) {
       if (++counts.files > maxFiles) throw new WorkspaceTooLargeError("files");
@@ -149,6 +154,17 @@ async function* packDirectory(
         const meta = Buffer.alloc(10);
         meta.writeUInt16BE(opened.mode & 0o777, 0);
         meta.writeBigUInt64BE(BigInt(opened.size), 2);
+        // Restore-only wire extension. Stored archives never contain references.
+        if (reuse?.size && opened.size) {
+          const hash = createHash("sha256").update(relative).update("\0");
+          for await (const part of readExactly(handle, opened.size)) hash.update(part);
+          const digest = hash.digest();
+          if (reuse.has(digest.toString("hex"))) {
+            header[0] = 3;
+            yield Buffer.concat([header, meta, digest]);
+            continue;
+          }
+        }
         yield Buffer.concat([header, meta]);
         yield* readExactly(handle, opened.size);
       } finally {
@@ -252,7 +268,7 @@ export async function unpackHome(
   limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
   signal?: AbortSignal,
 ): Promise<void> {
-  await readArchive(
+  await readHomeArchive(
     source,
     limits,
     {
@@ -295,7 +311,7 @@ export async function checkHomeArchive(
   limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
   onEntry?: (relative: string) => void,
 ): Promise<{ entries: number; bytes: number }> {
-  return readArchive(source, limits, {
+  return readHomeArchive(source, limits, {
     directory: async (relative) => onEntry?.(relative),
     file: async (relative, _mode, body) => {
       onEntry?.(relative);
@@ -304,7 +320,7 @@ export async function checkHomeArchive(
   });
 }
 
-async function readArchive(
+export async function readHomeArchive(
   source: AsyncIterable<Uint8Array>,
   limits: HomeArchiveLimits,
   sink: {

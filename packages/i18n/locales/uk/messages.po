@@ -18517,6 +18517,10 @@ msgstr "URL"
 msgid "Usage"
 msgstr "Статистика"
 
+#: packages/i18n/src/run-error.ts
+msgid "Usage limit reached. Retrying at {time}. Switch models to continue now."
+msgstr "Досягнуто ліміту використання. Повторимо спробу о {time}. Перемкніть модель, щоб продовжити зараз."
+
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
 msgstr "Використання з часом"

@@ -242,6 +242,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
       savedAt?: Date;
+      beginWorkspaceRestore?: () => Promise<void>;
       size?: ComputerSize;
       trial?: boolean;
     },
@@ -265,6 +266,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
       savedAt?: Date;
+      beginWorkspaceRestore?: () => Promise<void>;
       size?: ComputerSize;
       trial?: boolean;
     },
@@ -275,6 +277,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       try {
         const running = await this.lifecycle.ensureRunnable(request.providerRef, context.signal, {
           savedAt: request.savedAt,
+          beginWorkspaceRestore: request.beginWorkspaceRestore,
           type,
         });
         return { ...this.ref(request.providerRef, request.botId, false), ...running };
@@ -636,7 +639,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   ): Promise<void> {
     const sandbox = this.target(computer);
     await this.desktops.stopBrowsers(computer, context);
-    await this.files.importWorkspace(sandbox, files, context);
+    await this.files.importWorkspace(sandbox, files, context, !computer.fresh);
   }
 
   keepAlive(computer: ComputerRef) {

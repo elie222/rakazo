@@ -20,6 +20,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
+import { DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "../storage/home-archive.js";
 import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import {
@@ -167,7 +168,37 @@ export async function restoreComputerWorkspace(
     return;
   }
   if (await homeIsMounted(home, sandbox, computer, context)) return;
-  await sandbox.importWorkspace(computer, home.exportHome(homeKey, context), context);
+  const files = home.exportHome(homeKey, context);
+  // Only stores that have a complete local checkout can stream the packed revision.
+  const source =
+    home instanceof LocalAgentHomeStore && !(home instanceof RemoteDiskAgentHomeStore)
+      ? new RestoreFiles(files, home.exportRoot(homeKey, context.signal), context.signal)
+      : files;
+  await sandbox.importWorkspace(computer, source, context);
+}
+
+export class RestoreFiles implements AsyncIterable<PortableFile> {
+  constructor(
+    private readonly files: AsyncIterable<PortableFile>,
+    private readonly roots: AsyncIterable<string>,
+    private readonly signal: AbortSignal,
+  ) {}
+  async *archive(reuse?: ReadonlySet<string>) {
+    for await (const root of this.roots) {
+      // A lower save cap must never truncate a previously accepted revision.
+      const limits = DEFAULT_HOME_ARCHIVE_LIMITS;
+      yield* packHome(
+        root,
+        limits,
+        { maxBytes: limits.maxBytes, maxFiles: limits.maxEntries },
+        () => this.signal.throwIfAborted(),
+        reuse,
+      );
+    }
+  }
+  [Symbol.asyncIterator]() {
+    return this.files[Symbol.asyncIterator]();
+  }
 }
 
 export async function ensureComputerWorkspaceLayout(

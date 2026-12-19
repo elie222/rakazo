@@ -5,9 +5,7 @@ import path from "node:path";
 import type {
   AdapterContext,
   AgentHomeStore,
-  HomeExportOptions,
   ObjectStorage,
-  PortableFile,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
@@ -124,17 +122,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     return this.reading(botId, () => super.checkout(botId, dest, context));
   }
 
-  override async *exportHome(
-    botId: string,
-    context: AdapterContext,
-    options?: HomeExportOptions,
-  ): AsyncGenerator<PortableFile> {
-    context.signal.throwIfAborted();
+  override async *exportRoot(botId: string, signal: AbortSignal) {
+    signal.throwIfAborted();
     const done = this.startReading(botId);
     try {
-      await this.hydrate(botId, { signal: context.signal });
-      context.signal.throwIfAborted();
-      yield* super.exportHome(botId, context, options);
+      await this.hydrate(botId, { signal });
+      yield* super.exportRoot(botId, signal);
     } finally {
       done();
     }

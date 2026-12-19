@@ -188,6 +188,7 @@ export class RunJobPublisher implements JobPublisher, JobQueueOrder {
       where: {
         id: job.payload.runId,
         status: "queued",
+        OR: [{ checkpoint: null }, { checkpoint: { not: "quota" } }],
         ...(job.keepExisting ? { wakeAt: null } : {}),
       },
       data: { wakeAt: job.availableAt ?? new Date() },
