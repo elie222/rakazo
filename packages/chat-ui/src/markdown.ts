@@ -173,14 +173,18 @@ export function withMentions(
   return result;
 }
 
-/** Message blocks whose prose names each entry once as a mention link. Tool activity is left alone. */
+/** Message blocks whose prose, handoffs included, names each entry once as a mention link. Tool activity is left alone. */
 export function withBlockMentions(
   blocks: readonly MessageBlock[],
   mentions: readonly { id: string; name: string }[],
   parser?: MentionParser,
 ): MessageBlock[] {
   const prose = blocks.flatMap((block, index) =>
-    block.kind === "text" || (block.kind === "progress" && !block.activity) ? [index] : [],
+    block.kind === "text" ||
+    block.kind === "handoff" ||
+    (block.kind === "progress" && !block.activity)
+      ? [index]
+      : [],
   );
   const texts = withMentions(
     prose.map((index) => (blocks[index] as { text: string }).text),

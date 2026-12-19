@@ -499,4 +499,13 @@ describe("withMentions", () => {
       { kind: "text", text: `${link} is ready.` },
     ]);
   });
+
+  it("rewrites a handoff's text like a reply's", () => {
+    expect(
+      withBlockMentions(
+        [{ kind: "handoff", fromBotId: "a", toBotId: "b", text: "Planner, take it." }],
+        [planner],
+      ),
+    ).toEqual([{ kind: "handoff", fromBotId: "a", toBotId: "b", text: `${link}, take it.` }]);
+  });
 });
