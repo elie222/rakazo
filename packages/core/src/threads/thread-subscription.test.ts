@@ -703,13 +703,14 @@ describe("thread subscription recovery", () => {
         Object.assign(new Error("Slow down"), { status: 429, retryAfterMs: 10_000 }),
       );
       callbacks.refresh.mockImplementation(async () => {
-        if (callbacks.refresh.mock.calls.length === commitAt) state.committed = head;
+        if (callbacks.refresh.mock.calls.length === commitAt)
+          state.committed = { ...head, cursor: 8 };
       });
       const running = runThreadSubscription(callbacks);
       await vi.advanceTimersByTimeAsync(9_999);
       expect(callbacks.subscribe).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
-      expect(callbacks.subscribe).toHaveBeenCalledTimes(2);
+      expect(callbacks.subscribe.mock.calls.map(([cursor]) => cursor)).toEqual([head.cursor, 8]);
       abort.abort();
       await running;
     },
