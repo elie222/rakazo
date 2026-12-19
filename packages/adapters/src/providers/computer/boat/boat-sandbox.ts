@@ -737,7 +737,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       }
       let forced = false;
       let archivingSince: number | undefined;
-      await this.lifecycle.waitForState(id, new Set(["archived"]), context, async (current) => {
+      await this.lifecycle.waitForArchive(sandbox, context, async (current) => {
         if (forced || !options?.discardUnsaved) return;
         let reason: string | undefined;
         if (current.stop?.status === "failing") {
