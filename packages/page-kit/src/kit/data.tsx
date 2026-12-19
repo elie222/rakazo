@@ -273,17 +273,20 @@ export function Steps({ steps = [] }: { steps?: Step[] }) {
 type ChecklistItem = { text: ReactNode; done?: boolean; meta?: ReactNode; id?: string };
 
 function checklistKeys(items: ChecklistItem[]): string[] {
+  const bases = items.map((item, index) =>
+    typeof item.id === "string" && item.id
+      ? item.id
+      : typeof item.text === "string" || typeof item.text === "number"
+        ? String(item.text)
+        : String(index),
+  );
+  const reserved = new Set(bases);
   const seen = new Map<string, number>();
-  return items.map((item, index) => {
-    const base =
-      typeof item.id === "string" && item.id
-        ? item.id
-        : typeof item.text === "string" || typeof item.text === "number"
-          ? String(item.text)
-          : String(index);
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    return count === 0 ? base : `${base}#${count + 1}`;
+  return bases.map((base) => {
+    let count = (seen.get(base) ?? 0) + 1;
+    while (count > 1 && reserved.has(`${base}#${count}`)) count++;
+    seen.set(base, count);
+    return count === 1 ? base : `${base}#${count}`;
   });
 }
 

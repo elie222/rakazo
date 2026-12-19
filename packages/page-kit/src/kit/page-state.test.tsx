@@ -120,3 +120,16 @@ describe("usePageState", () => {
     });
   });
 });
+
+it("keeps duplicate checklist labels independent of a literal numbered item", () => {
+  const root = createRoot(host);
+  act(() =>
+    root.render(
+      <Checklist saveAs="numbered" items={[{ text: "Box" }, { text: "Box" }, { text: "Box#2" }]} />,
+    ),
+  );
+  const boxes = host.querySelectorAll<HTMLInputElement>("input");
+  act(() => boxes[1]!.click());
+  expect([...boxes].map((box) => box.checked)).toEqual([false, true, false]);
+  act(() => root.unmount());
+});
