@@ -1,5 +1,6 @@
 import { hindsightMemory } from "../providers/memory/hindsight/hindsight-memory.js";
 import { honchoMemory } from "../providers/memory/honcho/honcho-memory.js";
+import { mem0Memory } from "../providers/memory/mem0/mem0-memory.js";
 import { mnemoverseMemory } from "../providers/memory/mnemoverse/mnemoverse-memory.js";
 import { serenityMemory } from "../providers/memory/serenity/serenity-memory.js";
 import { supermemoryMemory } from "../providers/memory/supermemory/supermemory-memory.js";
@@ -15,6 +16,7 @@ export const memoryProviders = {
   honcho: honchoMemory,
   hindsight: hindsightMemory,
   mnemoverse: mnemoverseMemory,
+  mem0: mem0Memory,
 } satisfies Record<string, MemoryProviderDefinition>;
 
 /** An id this build has a memory provider for. Outside adapters a provider id is an opaque string. */
