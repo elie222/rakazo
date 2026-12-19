@@ -359,5 +359,5 @@ export const ID_MESSAGES: Record<string, string> = {
   // Local runtime
   "Restart local runtime?": "Mulai ulang runtime lokal?",
   "Stop local computers first. Restarting interrupts running tasks and the local server.":
-    "Hentikan komputer lokal terlebih dahulu. Memulai ulang akan menghentikan tugas yang sedang berjalan dan server lokal.",
+    "Hentikan komputer lokal terlebih dahulu. Memulai ulang akan mengganggu tugas yang sedang berjalan dan server lokal.",
 };

@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { LocalComputerResources, LocalComputerResourcesState } from "@rakazo/contracts";
 import { LOCAL_CPU_COUNTS, LOCAL_MEMORY_GB, LOCAL_SCREEN_TIMEOUT_SECONDS } from "@rakazo/contracts";
@@ -8,7 +9,7 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useId, useState } from "react";
 import { GLOBAL_LOCAL_RESOURCES_KEY } from "../../lib/computers/local-resources";
-import { desktopBridge } from "../../lib/platform/desktop";
+import { desktopBridge, desktopErrorMessage } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { Notice } from "../Notice";
 import { SettingsGroup } from "../settings/SettingsRows";
@@ -263,7 +264,9 @@ function LocalComputerResourcesEditor(props: EditorProps) {
     save: async () => {
       const computer = desktopBridge()?.computer;
       if (!computer?.restartLocalRuntime) return;
-      await computer.restartLocalRuntime();
+      await computer.restartLocalRuntime().catch((error: unknown) => {
+        throw new Error(desktopErrorMessage(error));
+      });
     },
     failed: t`Could not restart local runtime`,
   });
@@ -271,9 +274,10 @@ function LocalComputerResourcesEditor(props: EditorProps) {
     props.scope === "global" &&
     typeof desktopBridge()?.computer?.restartLocalRuntime === "function";
 
+  const cpuCount = (cpus: number) => t`${plural(cpus, { one: "# CPU", other: "# CPUs" })}`;
   const formatSummary = (resources: LocalComputerResources) => {
     const memory = t`${resources.memoryGb} GB memory`;
-    const cpus = resources.cpus === 1 ? t`1 CPU` : t`${resources.cpus} CPUs`;
+    const cpus = cpuCount(resources.cpus);
     const timeout = t`${resources.screenTimeoutSeconds}s screen timeout`;
     const recovery = resources.autoRecovery ? t`Auto-recovery on` : t`Auto-recovery off`;
     return [memory, cpus, timeout, recovery].join(", ");
@@ -362,9 +366,9 @@ function LocalComputerResourcesEditor(props: EditorProps) {
       {restartNeeded ? (
         <Notice tone="warning" className="mt-3">
           {global ? (
-            <Trans>Restart to apply changes. Stop then start the affected computers.</Trans>
+            <Trans>Stop then start the affected computers to apply changes.</Trans>
           ) : (
-            <Trans>Restart to apply changes. Stop then start this bot's computer.</Trans>
+            <Trans>Stop then start this bot's computer to apply changes.</Trans>
           )}
         </Notice>
       ) : null}
@@ -397,7 +401,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
                 options={resourceValues(LOCAL_CPU_COUNTS, saved.cpus, effective.cpus).map(
                   (cpus) => ({
                     value: String(cpus),
-                    label: cpus === 1 ? t`1 CPU` : t`${cpus} CPUs`,
+                    label: cpuCount(cpus),
                   }),
                 )}
               />

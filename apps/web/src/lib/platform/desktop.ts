@@ -12,6 +12,12 @@ export function desktopBridge(): RakazoDesktop | undefined {
   return typeof window === "undefined" ? undefined : window.rakazoDesktop;
 }
 
+/** The desktop app's own reason for a failure, without the way Electron words it for the renderer. */
+export function desktopErrorMessage(error: unknown): string {
+  if (!(error instanceof Error)) return "";
+  return error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
+}
+
 /** Which app this is, as measurement names it. */
 export function analyticsSurface(): "desktop" | "web" {
   return desktopBridge() ? "desktop" : "web";

@@ -191,7 +191,7 @@ test("local desktop edits CPU and memory defaults in Settings > Computers", asyn
     "After restart: 16 GB of 32 GB memory",
   );
   await expect(
-    editor.getByText(/Restart to apply changes\. Stop then start the affected computers\./),
+    editor.getByText(/Stop then start the affected computers to apply changes\./),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "settings-local-resources-saved");
 
@@ -262,7 +262,7 @@ test("a dedicated bot overrides and resets its local resources in Own computer s
   await expect(form).toBeHidden();
   expect(fixture.botWrites).toEqual([{ botId, resources: override }]);
   await expect(
-    editor.getByText(/Restart to apply changes\. Stop then start this bot's computer\./),
+    editor.getByText(/Stop then start this bot's computer to apply changes\./),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "bot-own-computer-local-resources-override");
 

@@ -8,6 +8,7 @@ import type {
 } from "@rakazo/contracts";
 import { DEFAULT_LOCAL_COMPUTER_RESOURCES } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
+import { toast } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -168,6 +169,22 @@ describe("LocalComputerResourcesSettings", () => {
     expect(memoryLine("reserved")).toBe("Reserved: 8 GB of 16 GB memory");
     expect(memoryLine("projected")).toBeUndefined();
     expect(buttonByText("Restart local runtime")).toBeUndefined();
+  });
+
+  it("says why the app refused to restart the runtime", async () => {
+    const shown = vi.spyOn(toast, "error");
+    installDesktop();
+    window.rakazoDesktop!.computer!.restartLocalRuntime = async () => {
+      throw new Error(
+        "Error invoking remote method 'desktop.computer.restartLocalRuntime': Error: Stop your active computers before restarting the local runtime.",
+      );
+    };
+    await render(<LocalComputerResourcesSettings />);
+    await click(buttonByText("Restart local runtime"));
+    expect(shown).toHaveBeenCalledWith(
+      "Stop your active computers before restarting the local runtime.",
+    );
+    shown.mockRestore();
   });
 
   it("shows reserved memory and labels the after-restart projection only when it differs", async () => {
@@ -393,7 +410,7 @@ describe("BotLocalComputerResources", () => {
     expect(summary("bot")).toBe(
       "Custom: 2 GB memory, 2 CPUs, 30s screen timeout, Auto-recovery on",
     );
-    expect(host.textContent).not.toContain("Restart to apply changes");
+    expect(host.textContent).not.toContain("to apply changes");
 
     await click(host.querySelector('button[aria-label="Edit local resources"]'));
     await click(buttonByText("Reset to defaults"));

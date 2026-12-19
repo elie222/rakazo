@@ -350,5 +350,5 @@ export const JA_MESSAGES: Record<string, string> = {
   // Local runtime
   "Restart local runtime?": "ローカルランタイムを再起動しますか？",
   "Stop local computers first. Restarting interrupts running tasks and the local server.":
-    "先にローカルコンピューターを停止してください。再起動すると、実行中のタスクとローカルサーバーが中断されます。",
+    "先にローカルコンピュータを停止してください。再起動すると、実行中のタスクとローカルサーバーが中断されます。",
 };

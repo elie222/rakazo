@@ -4,7 +4,7 @@ import { DESKTOP_SSO_EVENT_PATH, DESKTOP_SSO_RETURN_URL } from "@rakazo/contract
 import { newClientId } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { CLIENT_BUILD_HEADERS } from "../platform/client-build";
-import { desktopBridge } from "../platform/desktop";
+import { desktopBridge, desktopErrorMessage } from "../platform/desktop";
 import type { Begin, SsoResult } from "./sso-flow";
 import {
   authorizationTarget,
@@ -15,8 +15,6 @@ import {
   SSO_TIMEOUT_MS,
 } from "./sso-flow";
 
-/** How Electron words a handler's rejection for the renderer, around the handler's own message. */
-const IPC_WRAPPER = /^Error invoking remote method '[^']+': (?:Error: )?/;
 /**
  * Desktop runs the provider's page in the user's browser, where its passkey prompt can complete.
  * A flow whose callback must run with this app's own cookies (linking a provider, signing in
@@ -154,9 +152,7 @@ async function signInThroughBrowser(
     outcome = "desktop_sso_handoff_failed";
     const notOpened = sso.open(target.href, attempt.nonce).then(
       () => null,
-      (error: unknown) => ({
-        message: error instanceof Error ? error.message.replace(IPC_WRAPPER, "") : "",
-      }),
+      (error: unknown) => ({ message: desktopErrorMessage(error) }),
     );
     const failure = await Promise.race([notOpened, cancellation, timeout]);
     if (failure !== null) return { data: null, error: failure };
