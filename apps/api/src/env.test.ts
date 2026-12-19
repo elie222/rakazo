@@ -532,6 +532,15 @@ describe("OIDC environment", () => {
       );
     },
   );
+  it("refuses a discovery document on another origin", () => {
+    expect(() =>
+      loadEnv({
+        ...base,
+        ...oidc,
+        OIDC_DISCOVERY_URL: "https://other.example.test/.well-known/openid-configuration",
+      }),
+    ).toThrow("OIDC_DISCOVERY_URL must use the OIDC_ISSUER origin");
+  });
   it("refuses a discovery document without OIDC credentials", () => {
     expect(() =>
       loadEnv({

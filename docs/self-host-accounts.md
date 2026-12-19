@@ -317,8 +317,9 @@ OIDC credentials. The capabilities endpoint exposes only the label, discovery av
 and enabled authentication methods.
 
 `OIDC_DISCOVERY_URL` overrides which discovery document Rakazo loads, for a provider that
-publishes client-scoped keys under a non-standard path. It must be HTTPS, and the document must
-still report `OIDC_ISSUER` as its issuer, so the ID token binding above is unchanged.
+publishes client-scoped keys under a non-standard path. It must be HTTPS on the issuer's origin,
+since the document supplies the signing keys, and the document must still report `OIDC_ISSUER` as
+its issuer. The ID token binding above is unchanged.
 
 Register this redirect URI at the provider (using your public `BETTER_AUTH_URL` origin):
 
