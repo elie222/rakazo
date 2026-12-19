@@ -1,7 +1,50 @@
 import { looksLikeCredential } from "@rakazo/core/credentials";
 import { z } from "zod";
-import { HOST_SCREEN_MAX_TREE_CHARS, liveFill } from "../computers/screens/host-screen.js";
+import type { ScreenDestination } from "../computers/screens/host-screen.js";
+import {
+  HOST_SCREEN_MAX_TREE_CHARS,
+  hostScreenMethods,
+  liveFill,
+  screenDestination,
+} from "../computers/screens/host-screen.js";
 import { SCREEN_REPLIES } from "./live-voice.prompt.js";
+
+// Only a complete caller request can take this path. Screen text never selects a destination.
+export function liveDestination(text: string): ScreenDestination | undefined {
+  const command = text.trim().replace(/[.!?]+$/, "");
+  if (looksLikeCredential(command)) return;
+  const maps = command.match(
+    /^(?:(?:open|go to|show) google maps(?: (?:in|and) (?:google )?chrome)?|open (?:google )?chrome,? (?:and |then )?(?:open|go to) google maps)(?: from (.+?) to (.+))?$/i,
+  );
+  if (maps) {
+    return screenDestination.safeParse({
+      kind: "googleMaps",
+      route: maps[1] ? { origin: maps[1], destination: maps[2] } : undefined,
+    }).data;
+  }
+  const name = command.match(
+    /^(?:open|switch to|go to) ([\p{L}\p{N}][\p{L}\p{N} -]{0,79})$/iu,
+  )?.[1];
+  if (!name || /\b(?:and|then|in|with|from|to)\b/i.test(name)) return;
+  if (/^chrome$/i.test(name)) return "Google Chrome";
+  return name;
+}
+
+const element = z.number().int().min(0).max(100_000);
+export const observe = z.strictObject({
+  kind: z.literal("observe"),
+  query: hostScreenMethods.screenObserve.query,
+});
+export const screenCommand = z.discriminatedUnion("kind", [
+  observe,
+  z.strictObject({ kind: z.literal("click"), element, label: z.string().max(160).optional() }),
+  z.strictObject({ kind: z.literal("set"), element, value: z.string().max(4_000) }),
+  z.strictObject({
+    kind: z.literal("scroll"),
+    element,
+    direction: z.enum(["up", "down", "left", "right"]),
+  }),
+]);
 
 export function controlRows(tree: string) {
   return tree.split("\n").flatMap((line) => {
@@ -124,7 +167,7 @@ function inspectionContext(tree: string) {
 const inspection = z.strictObject({
   kind: z.literal("inspect"),
   elements: z
-    .array(z.number().int().min(0).max(100_000))
+    .array(element)
     .min(2)
     .max(8)
     .refine((ids) => new Set(ids).size === ids.length),
@@ -136,7 +179,7 @@ export async function inspectControls(
   current: () =>
     | { tree: string; treeComplete?: boolean; guideWindow?: string; snapshot?: string }
     | undefined,
-  confirm: (control: string) => Promise<boolean>,
+  confirm: ((control: string) => Promise<boolean>) | undefined,
   click: (
     element: number,
   ) => Promise<
@@ -149,8 +192,19 @@ export async function inspectControls(
     return SCREEN_REPLIES.ambiguous;
   const batch = inspectionTargets(initial.tree, plan.data.elements);
   if (!batch) return SCREEN_REPLIES.ambiguous;
-  if (!(await confirm(batch.control))) return signal.aborted ? undefined : SCREEN_REPLIES.declined;
-  const context = inspectionContext(initial.tree);
+  if (confirm && !(await confirm(batch.control)))
+    return signal.aborted ? undefined : SCREEN_REPLIES.declined;
+  // A hands-free batch may reveal new text. If controls change, return the
+  // fresh view to the model before it chooses another action.
+  const contextOf = confirm
+    ? inspectionContext
+    : (tree: string) =>
+        JSON.stringify(
+          controlRows(tree)
+            .filter((row) => row.role !== "StaticText" && row.role !== "statictext")
+            .map(({ label, role }) => [label, role]),
+        );
+  const context = contextOf(initial.tree);
   let grouped = true;
   let completed = 0;
   let error: string | undefined;
@@ -162,8 +216,11 @@ export async function inspectControls(
     if (!view?.snapshot || !view.treeComplete || view.guideWindow !== initial.guideWindow) break;
     const id = resolveInspection(controlRows(view.tree), target);
     if (id === undefined) break;
-    if (grouped && inspectionContext(view.tree) !== context) grouped = false;
-    if (!grouped && !(await confirm(target.label))) {
+    if (grouped && contextOf(view.tree) !== context) {
+      if (!confirm) break;
+      grouped = false;
+    }
+    if (confirm && !grouped && !(await confirm(target.label))) {
       signal.throwIfAborted();
       error = SCREEN_REPLIES.declined;
       break;
@@ -187,4 +244,14 @@ export async function inspectControls(
     observations,
     stopped: observations.length !== batch.targets.length,
   });
+}
+
+export function mentionsApp(request: string, app: string): boolean {
+  const name = app.toLowerCase();
+  const start = request.indexOf(name);
+  return (
+    start >= 0 &&
+    !/[\p{L}\p{N}]$/u.test(request.slice(0, start)) &&
+    !/^[\p{L}\p{N}]/u.test(request.slice(start + name.length))
+  );
 }
