@@ -35,6 +35,7 @@ import {
   HomeVersionNotFoundError,
   proposalSuperseded,
 } from "./home-versions.js";
+import { stagingPeers } from "./workspace-staging.js";
 
 // Bot and profile deletion run back to back. Bound the index to one immutable
 // archive and fall back to scanning if a team has too many entries.
@@ -502,12 +503,18 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
           await this.replaceHome(
             botId,
             async (staging) => {
-              await unpackHome(
-                this.download(stored, revision, signal),
-                staging,
-                this.limits,
-                signal,
-              );
+              const claim = await this.createStaging();
+              try {
+                await unpackHome(
+                  this.download(stored, revision, signal),
+                  staging,
+                  this.limits,
+                  signal,
+                  stagingPeers(claim.path),
+                );
+              } finally {
+                await claim.remove();
+              }
               signal?.throwIfAborted();
             },
             (install) =>
