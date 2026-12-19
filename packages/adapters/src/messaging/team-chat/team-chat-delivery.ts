@@ -6,7 +6,8 @@ export type TeamChatReply = NonNullable<Awaited<ReturnType<typeof loadTeamChatRe
 
 /**
  * A run's final reply, led by the product cards the bot showed earlier in the run, with the run's
- * pages, each once with its newest card, wherever in the run it was shown.
+ * pages, each once with its newest card, wherever in the run it was shown, and the files it
+ * attached, in order. `attach_file` posts each file as its own message before the reply.
  */
 export async function loadTeamChatReply(prisma: Pick<PrismaClient, "message">, runId: string) {
   const rows = await prisma.message.findMany({
@@ -18,9 +19,12 @@ export async function loadTeamChatReply(prisma: Pick<PrismaClient, "message">, r
   if (!reply) return undefined;
   const products: MessageBlock[] = [];
   const pages = new Map<string, MessageBlock>();
+  const files: Array<{ messageId: string; artifactId: string }> = [];
   for (const row of rows)
     for (const block of storedMessageBlocks(row)) {
       if (block.kind === "products" && row !== reply) products.push(block);
+      if (block.kind === "image" || block.kind === "file")
+        files.push({ messageId: row.id, artifactId: block.artifactId });
       if (block.kind === "page") {
         pages.delete(block.pageId);
         pages.set(block.pageId, block);
@@ -30,5 +34,6 @@ export async function loadTeamChatReply(prisma: Pick<PrismaClient, "message">, r
     id: reply.id,
     blocks: [...products, ...storedMessageBlocks(reply)],
     pages: [...pages.values()],
+    files,
   };
 }
