@@ -248,10 +248,13 @@ export async function inspectControls(
 
 export function mentionsApp(request: string, app: string): boolean {
   const name = app.toLowerCase();
-  const start = request.indexOf(name);
-  return (
-    start >= 0 &&
-    !/[\p{L}\p{N}]$/u.test(request.slice(0, start)) &&
-    !/^[\p{L}\p{N}]/u.test(request.slice(start + name.length))
-  );
+  if (!name) return false;
+  for (let start = request.indexOf(name); start >= 0; start = request.indexOf(name, start + 1)) {
+    if (
+      !/[\p{L}\p{N}]$/u.test(request.slice(0, start)) &&
+      !/^[\p{L}\p{N}]/u.test(request.slice(start + name.length))
+    )
+      return true;
+  }
+  return false;
 }

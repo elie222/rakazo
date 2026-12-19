@@ -1456,7 +1456,7 @@ async function startDesktopTurn(handsFree?: boolean) {
 
 it("navigates, inspects and drafts across apps on a hands-free grant, then waits before sending", async () => {
   const { session, requests, approval } = await startDesktopTurn(true);
-  session.transcript("Review both prices, draft a note in Mail and send it.");
+  session.transcript("Review both email offers, draft a note in Mail and send it.");
   await session.tool({ kind: "inspect", intent: "navigate", elements: [1, 2], revision: 1 }, true);
   await session.tool({ kind: "switch", intent: "navigate", app: "Mail", revision: 3 }, true);
   await session.tool({ kind: "click", intent: "navigate", element: 1, revision: 4 }, true);

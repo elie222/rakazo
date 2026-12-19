@@ -80,6 +80,10 @@ export const FR_MESSAGES: Record<string, string> = {
     "{provider} reçoit votre audio et peut lire le contenu des applications que vous demandez au contrôle en direct d’ouvrir, les contrôler et voir des images de leurs fenêtres. Vous pouvez révoquer cette autorisation dans les paramètres du contrôle en direct.",
   "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
     "Le contrôle en direct démarre dans {app} et peut passer d’une application à une autre. {provider} reçoit votre audio, le texte des fenêtres et des images des fenêtres des applications. Cette autorisation s’applique aussi aux futures sessions de contrôle en direct sur cet appareil. Vous pouvez révoquer cette autorisation dans les paramètres du contrôle en direct.",
+  "Allow hands-free Live on this device":
+    "Autoriser le contrôle en direct mains libres sur cet appareil",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "En mode mains libres, le contrôle en direct peut changer d’application, cliquer et remplir des champs vides sans demander votre accord. Des voix à proximité ou du contenu trompeur à l’écran pourraient déclencher des actions.",
   "Allow and start Live": "Autoriser et démarrer le contrôle en direct",
   "Let your voice provider read and control {app} while you talk?":
     "Autoriser votre fournisseur de services vocaux à lire le contenu de {app} et à contrôler l’application pendant que vous parlez ?",
