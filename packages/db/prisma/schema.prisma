@@ -1097,6 +1097,7 @@ model Space {
   ticketComments              TicketComment[]
   agentSkillSpaces            AgentSkillSpace[]
   mcpServerSpaces             McpServerSpace[]
+  organizationMcpServerSpaces OrganizationMcpServerSpace[]
   capabilityInstallSpaces     CapabilityInstallSpace[]
   phoneLines                  PhoneLine[]
   phoneCalls                  PhoneCall[]
@@ -3275,6 +3276,9 @@ model McpServer {
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
   assignments   BotMcpServer[]
+  /// When false, only linked Spaces have access, even if none remain.
+  organizationWide Boolean @default(true)
+  organizationSpaces OrganizationMcpServerSpace[]
   oauthSessions McpOAuthSession[]
   allSpaces     Boolean           @default(false)
   availableIn   McpServerSpace[]
@@ -4023,6 +4027,18 @@ model McpServerSpace {
   @@id([serverId, spaceId])
   @@index([spaceId, userId])
   @@map("mcp_server_spaces")
+}
+
+/// A Space an organization's MCP server is limited to, chosen by the organization's admins.
+model OrganizationMcpServerSpace {
+  serverId       String
+  server         McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  spaceId        String
+  space          Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@id([serverId, spaceId])
+  @@index([spaceId])
+  @@map("organization_mcp_server_spaces")
 }
 
 model CapabilityInstallSpace {

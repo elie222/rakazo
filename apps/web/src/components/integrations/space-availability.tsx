@@ -46,15 +46,19 @@ export function AvailabilityControl({
   kind,
   id,
   availability,
+  options,
   onChanged,
 }: {
   kind: AvailabilityKind;
   id: string;
   availability?: SpaceAvailability;
+  /** Offer only these spaces, such as an organization's for its own item. */
+  options?: readonly { id: string; name: string }[];
   onChanged: () => Promise<unknown> | unknown;
 }) {
   const { t } = useLingui();
-  const spaces = useOwnSpaces();
+  const own = useOwnSpaces();
+  const spaces = options ?? own;
   const change = useSave({
     save: async (next: SpaceAvailability, rpc) => {
       await rpc.availability.set({ kind, id, ...next });
@@ -62,7 +66,12 @@ export function AvailabilityControl({
     },
   });
   const saving = change.pending;
-  if (spaces.length < 2 || !availability) return null;
+  if (
+    !availability ||
+    !spaces.length ||
+    (spaces.length < 2 && (!options || availability.allSpaces))
+  )
+    return null;
   const save = change.run;
 
   const chosen = availability.allSpaces ? spaces.map((space) => space.id) : availability.spaceIds;
@@ -84,31 +93,41 @@ export function AvailabilityControl({
 
   return (
     <div data-testid="availability" className="flex flex-wrap items-center gap-1 text-label">
-      <span className="text-muted-foreground">
-        <Trans>Available in</Trans>
-      </span>
+      {options ? null : (
+        <span className="text-muted-foreground">
+          <Trans>Available in</Trans>
+        </span>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
             <Button
               variant="ghost"
-              size="xs"
+              size={options ? "sm" : "xs"}
               disabled={saving}
-              className="gap-1 px-1.5 text-label font-normal text-foreground"
+              className="max-w-48 gap-1 px-1.5 text-label font-medium text-foreground"
             />
           }
         >
-          {summary}
+          {options ? (
+            <span className="sr-only">
+              <Trans>Available in</Trans>{" "}
+            </span>
+          ) : null}
+          <span className="truncate">{summary}</span>
           <ChevronDown className="size-3.5 text-muted-foreground" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-56">
+        <DropdownMenuContent
+          align={options ? "end" : "start"}
+          className="max-h-72 w-56 overflow-y-auto"
+        >
           <DropdownMenuCheckboxItem
             checked={availability.allSpaces}
             onCheckedChange={(checked) =>
               save(
                 checked
-                  ? { allSpaces: true, spaceIds: availability.spaceIds }
-                  : { allSpaces: false, spaceIds: availability.spaceIds },
+                  ? { allSpaces: true, spaceIds: options ? [spaces[0]!.id] : availability.spaceIds }
+                  : { allSpaces: false, spaceIds: options ? chosen : availability.spaceIds },
               )
             }
           >
@@ -121,7 +140,7 @@ export function AvailabilityControl({
               checked={chosen.includes(space.id)}
               onCheckedChange={() => toggle(space.id)}
             >
-              {space.name}
+              <span className="truncate">{space.name}</span>
             </DropdownMenuCheckboxItem>
           ))}
         </DropdownMenuContent>
