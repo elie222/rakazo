@@ -1,5 +1,6 @@
 import { MessageBlock } from "@rakazo/contracts";
 import {
+  ACTIVE_RUN_STATUSES,
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
@@ -85,7 +86,9 @@ export async function handoffToGroupBot(
       select: {
         id: true,
         thread: { select: { groupId: true } },
+        sourceMessageId: true,
         sourceMessage: { select: { blocks: true } },
+        steeringMessages: { select: { messageId: true } },
       },
     });
     if (!activeSource) return { error: "source run is no longer active" } as const;
@@ -144,6 +147,31 @@ export async function handoffToGroupBot(
     if (!target) return { error: "handoff target is not a group member" } as const;
     const targetId = target.id;
     if (targetId === run.botId) return { error: "cannot hand off to yourself" } as const;
+    // A message that names nobody already started a run for every member: repeating it to one
+    // still working on it only duplicates that run. A finished member can take the next stage.
+    const sameMessages = [
+      ...(activeSource.sourceMessageId ? [activeSource.sourceMessageId] : []),
+      ...(activeSource.steeringMessages ?? []).map((steering) => steering.messageId),
+    ];
+    if (inGroup && sameMessages.length) {
+      const working = await tx.run.findFirst({
+        where: {
+          threadId: targetThreadId,
+          botId: targetId,
+          status: { in: [...ACTIVE_RUN_STATUSES] },
+          OR: [
+            { sourceMessageId: { in: sameMessages } },
+            { steeringMessages: { some: { messageId: { in: sameMessages } } } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (working) {
+        return {
+          error: `${target.name} is still working on the same message, so a handoff would only repeat it. Finish your own part instead.`,
+        } as const;
+      }
+    }
 
     let sourceBlocks: MessageBlock[] = [];
     if (activeSource.sourceMessage) {
