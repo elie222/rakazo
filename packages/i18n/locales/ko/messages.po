@@ -4932,6 +4932,7 @@ msgstr "{label} 복사"
 msgid "Copy {name}"
 msgstr "{name} 복사"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
