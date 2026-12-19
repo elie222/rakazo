@@ -104,6 +104,15 @@ describe("pruneChatHistory", () => {
     expect(tx.event.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["e1"] } } });
   });
 
+  it("records the pruning watermark when old messages go and a newer one stays", async () => {
+    const { prisma, tx } = database({ firstKeptSeq: 2, messageSeqs: [0, 1] });
+    await pruneChatHistory(prisma, 30, NOW);
+    expect(tx.thread.update).toHaveBeenCalledWith({
+      where: { id: "thread-1" },
+      data: expect.objectContaining({ historyCompactedUpToSeq: 1, historyPrunedUpToSeq: 1 }),
+    });
+  });
+
   it("goes on to the next chat when one cannot be pruned", async () => {
     const { prisma, raw } = database({ failChunk: true });
     raw.mockResolvedValueOnce([

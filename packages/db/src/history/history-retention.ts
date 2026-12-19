@@ -111,6 +111,7 @@ async function pruneThreadChunk(
           where: { id: threadId },
           data: {
             historyCompactedUpToSeq: last.seq,
+            historyPrunedUpToSeq: last.seq,
             historyCompactionSummary: null,
             historyCompactionGeneration: { increment: 1 },
           },

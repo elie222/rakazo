@@ -1,5 +1,10 @@
 import { API_KEY_RATE_LIMIT } from "@rakazo/auth";
-import { CreateTaskInputSchema, PublicTaskSchema, TaskMessageInputSchema } from "@rakazo/contracts";
+import {
+  CreateTaskInputSchema,
+  PublicChatMessageListSchema,
+  PublicTaskSchema,
+  TaskMessageInputSchema,
+} from "@rakazo/contracts";
 import * as z from "zod";
 import { ChatCompletionRequestSchema } from "./openai-compat.js";
 
@@ -62,10 +67,60 @@ function errors(errorSchema: string) {
   };
 }
 
-const taskId = {
+/** History failures speak about cursors, Spaces and bots, not tasks. */
+function historyErrors(errorSchema: string) {
+  const failure = (description: string) => ({ description, content: json(errorSchema) });
+  return {
+    "400": failure("Invalid limit or cursor"),
+    "401": failure("Missing or invalid API key"),
+    "403": failure("The bot's Space is paused"),
+    "404": failure("No such Space, bot or conversation for this key"),
+    "429": {
+      ...failure("Too many requests for this key"),
+      headers: {
+        "Retry-After": {
+          description: "Seconds to wait before retrying",
+          schema: { type: "integer" },
+        },
+      },
+    },
+  };
+}
+
+const idParam = {
   name: "id",
   in: "path",
   required: true,
+  schema: { type: "string" },
+};
+
+const botIdParam = {
+  name: "botId",
+  in: "path",
+  required: true,
+  schema: { type: "string" },
+};
+
+const historyLimit = {
+  name: "limit",
+  in: "query",
+  required: false,
+  schema: { type: "integer", minimum: 1, maximum: 100, default: 50 },
+};
+
+const historyBefore = {
+  name: "before",
+  in: "query",
+  required: false,
+  description: "Opens the page older than this opaque cursor.",
+  schema: { type: "string" },
+};
+
+const historyAfter = {
+  name: "after",
+  in: "query",
+  required: false,
+  description: "Opens the page newer than this opaque cursor.",
   schema: { type: "string" },
 };
 
@@ -76,7 +131,7 @@ export function publicApiOpenApi(requestsPerMinute: number = API_KEY_RATE_LIMIT.
     info: {
       title: "Rakazo API",
       version: "1",
-      description: `Hand work to your bots from scripts and other agents. An API key acts as you: it can use the bots you can use. Each key may make ${requestsPerMinute} ${requestsPerMinute === 1 ? "request" : "requests"} a minute.`,
+      description: `Hand work to your bots from scripts and other agents. An API key acts as you: it can use the bots you can use and read their conversation history. Each key may make ${requestsPerMinute} ${requestsPerMinute === 1 ? "request" : "requests"} a minute.`,
     },
     externalDocs: { url: "https://rakazo.com/docs/bot-api/" },
     servers: [{ url: "/api/v1" }],
@@ -140,7 +195,7 @@ const PUBLIC_API_PATHS = {
   "/tasks/{id}": {
     get: {
       summary: "Read a task",
-      parameters: [taskId],
+      parameters: [idParam],
       responses: {
         "200": { description: "The task", content: json("Task") },
         ...errors("TaskError"),
@@ -150,7 +205,7 @@ const PUBLIC_API_PATHS = {
   "/tasks/{id}/events": {
     get: {
       summary: "Stream a task as server-sent `task` events until it settles",
-      parameters: [taskId],
+      parameters: [idParam],
       responses: {
         "200": {
           description: "Each `task` event's data is the task as JSON",
@@ -164,11 +219,23 @@ const PUBLIC_API_PATHS = {
     post: {
       summary: "Send a follow-up, such as an answer to the bot's question",
       description: "A follow-up to a task that has ended starts a new task, which is returned.",
-      parameters: [taskId],
+      parameters: [idParam],
       requestBody: { required: true, content: json("TaskMessageInput") },
       responses: {
         "201": { description: "The task the message went to", content: json("Task") },
         ...errors("TaskError"),
+      },
+    },
+  },
+  "/spaces/{id}/bots/{botId}/messages": {
+    get: {
+      summary: "Page through the conversation with a bot",
+      description:
+        "Returns the conversation the key's person sees with the bot, oldest message first. The default page is the newest; `before` pages older and `after` pages newer. The two cursors are mutually exclusive.",
+      parameters: [idParam, botIdParam, historyLimit, historyBefore, historyAfter],
+      responses: {
+        "200": { description: "One page, oldest first", content: json("ChatMessageList") },
+        ...historyErrors("HistoryError"),
       },
     },
   },
@@ -191,6 +258,8 @@ const PUBLIC_API_COMPONENTS = {
     CreateTaskInput: schema(CreateTaskInputSchema, "input"),
     TaskMessageInput: schema(TaskMessageInputSchema, "input"),
     ChatCompletionRequest: schema(ChatCompletionRequestSchema, "input"),
+    ChatMessageList: schema(PublicChatMessageListSchema, "output"),
+    HistoryError: TaskErrorSchema,
     ModelList: {
       type: "object",
       properties: {
