@@ -41,13 +41,13 @@ import {
 import { useState } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
-import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useOpenPage } from "../../../lib/pages/pages";
 import { useSave } from "../../../lib/query/query";
 import { useMessagePins } from "./message-pins";
 
 type MessageHoverActionsProps = {
+  contextMenu?: { getBoundingClientRect: () => DOMRect; close: () => void } | null;
   message: ThreadMessage;
   side: "start" | "end";
   /** Names whose message this is, when the chat names speakers. */
@@ -134,6 +134,7 @@ function ReplyPageDialog({
 }
 
 function MessageActions({
+  contextMenu,
   pageTarget,
   message,
   side,
@@ -157,13 +158,13 @@ function MessageActions({
   // confirmation no longer shows as copied.
   const [copiedText, setCopiedText] = useState("");
   const [sharing, setSharing] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [triggerOpen, setTriggerOpen] = useState(false);
+  const moreOpen = triggerOpen || Boolean(contextMenu);
+  function setMoreOpen(open: boolean) {
+    setTriggerOpen(open);
+    if (!open) contextMenu?.close();
+  }
   const [reactionsOpen, setReactionsOpen] = useState(false);
-
-  // Streaming progress bubbles keep hover free for selection / stop clicks.
-  if (message.id.startsWith("progress:")) return null;
-  // A send the server has not confirmed has no stored message to act on yet.
-  if (isPendingSendMessage(message)) return null;
 
   const when = formatTimeSeparator(message.createdAt, i18n.locale || "en", {
     today: t`Today`,
@@ -258,7 +259,11 @@ function MessageActions({
               <MoreHorizontal size={15} strokeWidth={1.7} />
             )}
           </DropdownMenuTrigger>
-          <DropdownMenuContent align={side === "end" ? "start" : "end"} className="w-auto">
+          <DropdownMenuContent
+            anchor={contextMenu}
+            align={contextMenu || side === "end" ? "start" : "end"}
+            className="w-auto"
+          >
             {moreOpen ? (
               <>
                 {canMarkMessageUnread(message) && !markedUnread ? (
@@ -293,7 +298,7 @@ function MessageActions({
                 ) : null}
                 <DropdownMenuItem onClick={copyMessage}>
                   <Copy size={14} strokeWidth={1.7} />
-                  <Trans>Copy</Trans>
+                  <Trans>Copy message</Trans>
                 </DropdownMenuItem>
                 {canMarkMessageUnread(message) ? (
                   <DropdownMenuItem onClick={copyMessageId}>
