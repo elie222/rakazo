@@ -469,6 +469,7 @@ describe("commitBotUpdate public API audit", () => {
           botId: "bot-1",
           data: path === "simple" ? { notifyOnFinish: false } : { name: "Renamed" },
           emitBotUpdated: path === "emit",
+          requireMember: true,
           audit: {
             keyId: "key-1",
             fields: path === "simple" ? "notifyOnFinish" : "name",

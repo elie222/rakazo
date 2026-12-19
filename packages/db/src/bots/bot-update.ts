@@ -55,6 +55,8 @@ export async function commitBotUpdate(
     reason?: string;
     /** 公开 API 的可信审计上下文，在更新事务内随已提交结果写入审计事件。 */
     audit?: { keyId?: string; fields: string };
+    /** 公开 API 更新需在写事务内重新校验 Space 成员身份。 */
+    requireMember?: boolean;
     /**
      * Runs in a mode switch's transaction; what it returns runs once the switch has committed.
      */
@@ -128,7 +130,7 @@ export async function commitBotUpdate(
     if (!actor && !setsModel && !options.audit) return write(options.prisma);
     return options.prisma.$transaction(async (tx) => {
       if (actor) {
-        await lockSpaceForContentCreation(tx, actor);
+        if (options.requireMember) await lockSpaceForContentCreation(tx, actor);
         await assertCanChangeLockedBot(tx, actor, options.botId);
       }
       if (setsModel) await refuseLockedModel(tx);
@@ -140,7 +142,8 @@ export async function commitBotUpdate(
 
   const { instructions, ...data } = options.data;
   const committed = await options.prisma.$transaction(async (tx) => {
-    if (options.actor) await lockSpaceForContentCreation(tx, options.actor);
+    if (options.actor && options.requireMember)
+      await lockSpaceForContentCreation(tx, options.actor);
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.

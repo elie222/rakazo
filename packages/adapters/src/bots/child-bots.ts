@@ -33,7 +33,6 @@ import {
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
-  lockBotForRemoval,
   pageImageStorageKeys,
   recordComputerRunEnd,
   retireMemberComputers,
@@ -437,7 +436,6 @@ export async function destroyBot(
     /** Keep the bot and computer handles when the provider cannot confirm destruction. */
     strictTeardown?: boolean;
   },
-  member?: { spaceId: string; userId: string },
 ) {
   if (!options.strictTeardown) await deps.messagingInstallations?.removeForBot(bot);
   const [dedicated, activeRuns, routines] = await Promise.all([
@@ -487,11 +485,16 @@ export async function destroyBot(
   // Deleting the bot deletes its thread, so this waits out snapshot reads holding that row.
   const deletion = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
-      const locked = await lockBotForRemoval(tx, bot, member);
+      const locked = await tx.$queryRaw<Array<{ id: string; webhookSecretId: string | null }>>`
+        SELECT id, "webhookSecretId"
+        FROM bots
+        WHERE id = ${bot.id} AND "spaceId" = ${bot.spaceId}
+        FOR UPDATE
+      `;
       // A concurrent removal of the same bot committed while this one waited for the lock;
       // it owns the deletion and the cleanup that follows.
-      if (!locked) return null;
-      const webhookSecretId = locked.webhookSecretId ?? bot.webhookSecretId ?? null;
+      if (locked.length === 0) return null;
+      const webhookSecretId = locked[0]?.webhookSecretId ?? bot.webhookSecretId ?? null;
       const { deleteMemories } = options;
       // The thread cascades with the bot; retain its namespace only when deletion was requested.
       const directMemory =

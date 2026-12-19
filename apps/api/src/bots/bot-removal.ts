@@ -30,6 +30,7 @@ export function createBotRemoval(deps: RouterDeps, repos: ReturnType<typeof crea
     options: Parameters<typeof destroyBot>[3],
   ) => {
     const bot = await loadBotForRemoval(deps.prisma, repos, actor, botId);
+    // 在清理开始前于 Space 锁内领取删除资格；之后即使 Space 暂停或成员变化也完成删除。
     const allowed = await deps.prisma.$transaction(
       (tx) => lockBotForRemoval(tx, bot, actor),
       THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -59,7 +60,6 @@ export function createBotRemoval(deps: RouterDeps, repos: ReturnType<typeof crea
         signal: new AbortController().signal,
       },
       options,
-      actor,
     );
   };
   return removeBot;
