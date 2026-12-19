@@ -75,7 +75,7 @@ describe("team chat engagement judge", () => {
     vi.stubEnv("RAKAZO_MANAGED_MODEL_FOR", "@company.com");
     vi.stubEnv("RAKAZO_MANAGED_MODEL_ONLY", "true");
     try {
-      const run = vi.fn(async function* () {
+      const run = vi.fn(async function* (_input: Record<string, unknown>) {
         yield { type: "done", text: '{"act":true}' };
       });
       const prisma = {
@@ -117,7 +117,7 @@ describe("team chat engagement judge", () => {
           messages: [],
         }),
       ).resolves.toEqual({ act: true });
-      expect(run.mock.calls[0]?.[0].model).toMatchObject({
+      expect(run.mock.calls[0]?.[0]?.model).toMatchObject({
         provider: "openai",
         id: "managed-model",
         apiKey: "fixture-deployment-key",
