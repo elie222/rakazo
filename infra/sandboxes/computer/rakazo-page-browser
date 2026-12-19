@@ -1963,9 +1963,9 @@ PURCHASE_HELPERS = r"""
   }
   const pageCards = () => deepInputs().filter(cardLike);
   // What the control says, in each way it can say it: its own text or value, its aria label, its title.
-  // Direction marks and no-break spaces read as spaces; zero-width characters, which split a word without
-  // showing, are dropped.
-  const tidy = (text) => clean(String(text ?? "").replace(/[‎‏‪-‮ ]/g, " ")
+  // Direction marks, bidi isolates and no-break spaces read as spaces; zero-width characters, which
+  // split a word without showing, are dropped.
+  const tidy = (text) => clean(String(text ?? "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\u00A0]/g, " ")
     .replace(/[\u200B-\u200D\u2060-\u2064\uFEFF]/g, ""));
   function wordsOf(el) {
     const root = el.getRootNode();
@@ -2040,23 +2040,117 @@ PURCHASE_HELPERS = r"""
   // A number may group its thousands with spaces, as in "1 234,56 €". Separators before its first digit
   // are kept, so ".99 USD" is not read as 99 dollars.
   const NUMBER = "[.,]*\\d(?:[\\d.,]|[ \\u00a0\\u202f](?=\\d{3}))*";
-  const MONEY = new RegExp(`(?:[$€£₪¥]\\s?${NUMBER}|${NUMBER}\\s?(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|ש"ח|ש״ח)|(?:USD|EUR|GBP|ILS|NIS)\\s?${NUMBER})`, "gi");
-  const TOTAL = /(?<!sub)total|amount due|balance due|to pay|you pay|סה[״"'׳]?כ|סך[\s-]*הכל|לתשלום/i;
+  const SHEKEL_WORD = 'ש["״”]ח';
+  const MONEY = new RegExp(`(?:[$€£₪¥]\\s?${NUMBER}|${NUMBER}\\s?(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})|(?:USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})\\s?${NUMBER})`, "gi");
+  const TOTAL = /(?<!sub)total|amount due|balance due|to pay|you pay|סה[״"”'׳]?כ|סך[\s-]*הכל|לתשלום/i;
+  const PAY_TOTAL = /amount due|balance due|to pay|you pay|לתשלום/i;
+  const NOT_TOTAL = /sub-?\s?total|total\s+(?:savings?|saved|discounts?|tax|vat|shipping|delivery|items?)|(?:סכום|סה[״"”'׳]?כ|סך[\s-]*הכל)\s*(?:ביניים|חיסכון|חסכת|הנח(?:ה|ות)|מוצרים|פריטים|משלוח|דמי\s+משלוח|מע["״”]מ|לפני\s+הנחה)/i;
+  const isTotalText = (text) => TOTAL.test(text) && (PAY_TOTAL.test(text) || !NOT_TOTAL.test(text));
+  const ONLY_NUMBER = new RegExp(`^${NUMBER}$`);
+  const ONLY_CURRENCY = new RegExp(`^(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})$`, "i");
+  const ONLY_FRACTION = /^[.,]\d{1,2}$/;
+  const ONLY_CENTS = /^\d{1,2}$/;
+  const FRACTION_CURRENCY = new RegExp(`^[.,]\\d{1,2}\\s?(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})$`, "i");
+  const CENTS_CURRENCY = new RegExp(`^\\d{1,2}\\s?(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})$`, "i");
   const moneyIn = (text) => {
     const value = String(text);
     if (value.length > 1000) return "?";
-    const found = value.match(MONEY);
+    const found = tidy(value).match(MONEY);
     if (found?.length > 1) return "?";
     return found ? found[0].replace(/[.,\s]+$/, "").slice(0, 40) : "";
   };
+  function splitMoneyAt(lines, i) {
+    const first = lines[i] || "";
+    const direct = moneyIn(first);
+    const a = tidy(first);
+    const b = tidy(lines[i + 1] || "");
+    const c = tidy(lines[i + 2] || "");
+    if (direct) {
+      if (direct === "?") return "?";
+      if (/[.,]$/.test(a) && ONLY_CENTS.test(b)) return moneyIn(`${a}${b}`);
+      if (ONLY_FRACTION.test(b) && /\d$/.test(direct) && !/[.,]\d{1,2}$/.test(direct)) {
+        return moneyIn(`${direct}${b}`);
+      }
+      return direct;
+    }
+    if (!a || !b) return "";
+    if (ONLY_NUMBER.test(a) && /[.,]$/.test(a)) {
+      if (CENTS_CURRENCY.test(b)) return moneyIn(`${a}${b}`);
+      if (ONLY_CENTS.test(b) && ONLY_CURRENCY.test(c)) return moneyIn(`${a}${b} ${c}`);
+    }
+    if (ONLY_NUMBER.test(a) && ONLY_CURRENCY.test(b)) return moneyIn(`${a} ${b}`);
+    if (ONLY_CURRENCY.test(a) && ONLY_NUMBER.test(b)) {
+      if (/[.,]$/.test(b) && ONLY_CENTS.test(c)) return moneyIn(`${a}${b}${c}`);
+      return ONLY_FRACTION.test(c) ? moneyIn(`${a}${b}${c}`) : moneyIn(`${a}${b}`);
+    }
+    if (ONLY_NUMBER.test(a) && FRACTION_CURRENCY.test(b)) return moneyIn(`${a}${b}`);
+    if (ONLY_NUMBER.test(a) && ONLY_FRACTION.test(b) && ONLY_CURRENCY.test(c)) return moneyIn(`${a}${b} ${c}`);
+    return "";
+  }
+  const TOTAL_DOM_BUDGET_MS = 50;
+  function totalInDom() {
+    const until = performance.now() + TOTAL_DOM_BUDGET_MS;
+    const all = [...(document.body?.querySelectorAll("*") || [])];
+    const start = Math.max(0, all.length - 20000);
+    for (let i = all.length - 1; i >= start; i--) {
+      if (((all.length - 1 - i) & 255) === 0 && performance.now() > until) return "";
+      const el = all[i];
+      if ((el.textContent || "").length > 200 || el.closest(CONTROLS) || el.closest(PAGE_EDGES) || !seen(el) || inkless(el)) continue;
+      if (!isTotalText(shownText(el))) continue;
+      // Walking backwards in preorder reaches the innermost matching label before its ancestors.
+      // Climb through any split-label wrapper whose visible children all belong to the total label.
+      let label = el;
+      for (let step = 0; step < 2 && label.parentElement && label.parentElement !== document.body; step++) {
+        const parent = label.parentElement;
+        if ((parent.textContent || "").length > 200 || !seen(parent)) break;
+        const parentText = shownText(parent);
+        if (moneyIn(parentText) || !isTotalText(parentText)) break;
+        const children = [...parent.children].filter((child) => seen(child) && /\p{L}/u.test(shownText(child)));
+        if (!children.length || !children.every((child) => TOTAL.test(shownText(child)))) break;
+        label = parent;
+      }
+      const own = shownText(label);
+      for (let node = label, depth = 0; node && node !== document.body && depth < 3; node = node.parentElement, depth++) {
+        if ((node.textContent || "").length > 300 || !seen(node)) break;
+        const text = shownText(node);
+        const amount = moneyIn(text);
+        if (amount === "?") return depth === 0 ? "?" : "";
+        if (!amount) continue;
+        if (depth === 0 || !/\p{L}/u.test(text.replace(amount, "").replace(own, ""))) return amount;
+        break;
+      }
+      return "";
+    }
+    return "";
+  }
   // The amount next to the last total line; multiple prices on one line are ambiguous.
   function totalShown() {
-    const lines = String(document.body?.innerText || "").split("\n").slice(0, 400);
+    const rawLines = String(document.body?.innerText || "").split("\n").filter((line) => line.trim() !== "");
+    const windows = rawLines.length > 4000 ? [rawLines.slice(0, 1000), rawLines.slice(-3000)] : [rawLines];
     let found = "";
-    lines.forEach((line, i) => {
-      if (!TOTAL.test(line.slice(0, 200))) return;
-      found = moneyIn(line) || moneyIn(lines[i + 1] || "") || found;
-    });
+    let fromSameLine = false;
+    for (const lines of windows) {
+      lines.forEach((line, i) => {
+        if (!isTotalText(tidy(line.slice(0, 200)))) return;
+        const next = tidy(lines[i + 1] || "");
+        const onLine = moneyIn(line) || (ONLY_CURRENCY.test(next) ? moneyIn(`${line} ${next}`) : "");
+        if (onLine) {
+          found = onLine;
+          fromSameLine = true;
+          return;
+        }
+        const fromNext = splitMoneyAt(lines, i + 1);
+        if (fromNext) {
+          found = fromNext;
+          fromSameLine = false;
+        }
+      });
+    }
+    if (found === "?") return "?";
+    if (!fromSameLine) {
+      const fromRow = totalInDom();
+      if (fromRow) return fromRow;
+    }
     return found;
   }
   // Cookie notices and site menus come around every page; they are not the checkout.
@@ -2140,7 +2234,7 @@ PURCHASE_HELPERS = r"""
     for (let i = all.length - 1; i >= Math.max(0, all.length - 20000) && totals.length < 5; i--) {
       if (performance.now() > until) return [];
       const el = all[i];
-      if (small(el, 200) && TOTAL.test(el.textContent) && !SUBTOTAL.test(el.textContent) && visible(el)) {
+      if (small(el, 200) && isTotalText(el.textContent || "") && visible(el)) {
         totals.push(el);
         if (last < 0) last = i;
       }
@@ -2277,6 +2371,13 @@ PURCHASE_HELPERS = r"""
       return { purchase: shown ? shownPurchase("payment_page", final ? wordsOf(final)[0] || "" : "") : null,
         frames: hasFrames() };
     },
+    // The page's own total and order lines, used when a purchase click lands inside a child payment frame
+    // that does not repeat the checkout summary.
+    pageSummary() {
+      const total = totalShown();
+      const items = orderItems();
+      return { total, ...(items.length ? { items } : {}) };
+    },
   };
   return true;
 })()
@@ -2329,6 +2430,10 @@ class Purchases:
         self.client.close()
 
     def ask(self, session: str, world: int | None, call: str) -> Any:
+        timeout_s = getattr(self, "_ask_timeout", None)
+        if timeout_s is not None:
+            return page_secrets.eval_json(self.client, session, f"{PURCHASE_HELPERS}, window.__rakazoPurchase.{call}",
+                                          context_id=world, timeout_s=timeout_s)
         return page_secrets.eval_json(self.client, session, f"{PURCHASE_HELPERS}, window.__rakazoPurchase.{call}",
                                       context_id=world)
 
@@ -2396,6 +2501,32 @@ class Purchases:
                     continue
         return found
 
+    def with_page_total(self, purchase: dict[str, Any], deadline: float = float("inf")) -> dict[str, Any]:
+        """A purchase found inside a child frame that names no amount inherits the top page's summary."""
+        if purchase.get("amount"):
+            return purchase
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return purchase
+        previous = getattr(self, "_ask_timeout", None)
+        if remaining < float("inf"):
+            self._ask_timeout = max(0.1, min(10.0, remaining))
+        try:
+            top = self.ask(self.session, None, "pageSummary()")
+        except Exception:  # noqa: BLE001
+            return purchase
+        finally:
+            self._ask_timeout = previous
+        if not isinstance(top, dict):
+            return purchase
+        merged = dict(purchase)
+        if isinstance(top.get("total"), str) and top["total"]:
+            merged["amount"] = top["total"]
+            merged["amountFrom"] = "page"
+        if not merged.get("items") and isinstance(top.get("items"), list) and top["items"]:
+            merged["items"] = top["items"]
+        return merged
+
     def signals(self, enter: bool, deadline: float = float("inf"), frames: bool = True) -> dict[str, Any] | None:
         """The purchase the page shows without a spot to look at: in the page itself, else in any of its frames."""
         call = "paymentPage(%s, " + json.dumps(enter) + ")"
@@ -2408,7 +2539,7 @@ class Purchases:
             except Exception:  # noqa: BLE001
                 continue
             if isinstance(inside, dict) and isinstance(inside.get("purchase"), dict):
-                return inside["purchase"]
+                return self.with_page_total(inside["purchase"], deadline)
         return None
 
     def signals_or_ask(self, enter: bool) -> dict[str, Any] | None:
@@ -2456,7 +2587,9 @@ class Purchases:
                     "functionDeclaration": "function () { return window.__rakazoPurchase.purchaseOfNode(this, false); }",
                 }, session_id=session))
                 # Nothing paying in the frame itself: the page around it may still be the checkout.
-                return ("buy", value) if isinstance(value, dict) else ("unknown", None)
+                if isinstance(value, dict):
+                    return "buy", self.with_page_total(value, deadline) if depth == 0 else value
+                return "unknown", None
             if not is_frame:
                 return "unknown", None
             # A frame of another process: its own session answers, for the spot as that frame's page sees it.
@@ -2471,7 +2604,10 @@ class Purchases:
                 client.call("Page.enable", session_id=child)
                 inner = page_secrets.world_in(client, child, frame["id"])
                 # The box is where the frame is in the viewport, scroll included.
-                return self.at_point(child, inner, x - box[0], y - box[1], deadline, depth + 1)
+                verdict, value = self.at_point(child, inner, x - box[0], y - box[1], deadline, depth + 1)
+                if verdict == "buy" and isinstance(value, dict) and depth == 0:
+                    return verdict, self.with_page_total(value, deadline)
+                return verdict, value
         except Deadline:
             raise
         except Exception:  # noqa: BLE001
