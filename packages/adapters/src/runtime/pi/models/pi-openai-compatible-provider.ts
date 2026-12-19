@@ -13,7 +13,7 @@ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messag
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import type { ModelApiProtocol } from "@rakazo/contracts";
+import type { ModelApiProtocol, ModelThinkingControl } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   DEFAULT_MODEL_CONTEXT_WINDOW,
@@ -114,7 +114,11 @@ export function openAiCompatibleModel(
     cacheRead: 0,
     cacheWrite: 0,
   },
+  thinkingControl: ModelThinkingControl = "reasoning-effort",
 ): Model<"openai-completions" | "openai-responses" | "anthropic-messages"> {
+  // A switch is sent either way, so a model set not to think is told so instead of left to
+  // its server's default, which for most thinking models is on.
+  const switched = apiProtocol === "chat-completions" && thinkingControl !== "reasoning-effort";
   return {
     id,
     name: id,
@@ -126,7 +130,7 @@ export function openAiCompatibleModel(
           : "openai-completions",
     provider: OPENAI_COMPATIBLE_PROVIDER_ID,
     baseUrl: apiProtocol === "anthropic-messages" ? anthropicMessagesBaseUrl(baseUrl) : baseUrl,
-    reasoning,
+    reasoning: reasoning || switched,
     ...(apiProtocol === "anthropic-messages"
       ? // pi-ai derives budget-based thinking from `reasoning` alone, which newer models
         // reject; a model the built-in catalog knows keeps its own thinking settings.
@@ -139,10 +143,22 @@ export function openAiCompatibleModel(
             // Responses can make optional fields required when `strict` is omitted.
             // Let Pi send `strict: false` unless the tool opts into constrained sampling.
             ...(apiProtocol === "responses" ? { supportsStrictMode: true } : {}),
-            supportsReasoningEffort: reasoning,
-            thinkingFormat: "openai",
+            // The chat template takes the switch alone; a server with a top-level switch
+            // also grades the thinking by effort.
+            supportsReasoningEffort: reasoning && thinkingControl !== "chat-template",
+            thinkingFormat: !switched
+              ? "openai"
+              : thinkingControl === "enable-thinking"
+                ? "qwen"
+                : "qwen-chat-template",
           },
-          thinkingLevelMap: reasoning ? { ...REASONING_THINKING_LEVELS } : { off: "none" },
+          thinkingLevelMap: !reasoning
+            ? switched
+              ? NO_THINKING_LEVELS
+              : { off: "none" }
+            : switched && thinkingControl === "chat-template"
+              ? ON_OFF_THINKING_LEVELS
+              : { ...REASONING_THINKING_LEVELS },
         }),
     input: inputModalities(acceptsImages),
     cost,
@@ -150,6 +166,22 @@ export function openAiCompatibleModel(
     maxTokens,
   };
 }
+
+/** Only off: the switch is sent, and no level can turn thinking on. */
+const NO_THINKING_LEVELS: Model<"openai-completions">["thinkingLevelMap"] = {
+  minimal: null,
+  low: null,
+  medium: null,
+  high: null,
+  xhigh: null,
+  max: null,
+};
+
+/** On or off: the chat template takes a switch, not an effort, so one level stands for on. */
+const ON_OFF_THINKING_LEVELS: Model<"openai-completions">["thinkingLevelMap"] = {
+  ...NO_THINKING_LEVELS,
+  high: "high",
+};
 
 let anthropicCatalog: ReturnType<typeof builtinModels> | undefined;
 
@@ -461,6 +493,7 @@ export function registerOpenAiCompatibleRuntime(
     maxTokens?: number;
     contextWindow?: number;
     cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+    thinkingControl?: ModelThinkingControl;
     /** Explicit operator authorization for private endpoints. */
     allowPrivate?: boolean;
   },
@@ -480,6 +513,7 @@ export function registerOpenAiCompatibleRuntime(
           opts.contextWindow,
           opts.apiProtocol,
           opts.cost,
+          opts.thinkingControl,
         ),
       ],
       { allowPrivate: opts.allowPrivate, headers: opts.headers },

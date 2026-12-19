@@ -2,6 +2,7 @@ import type {
   CacheCapabilities as ConnectionCacheCapabilities,
   HistoryToolStep,
   ModelApiProtocol,
+  ModelThinkingControl,
 } from "@rakazo/contracts";
 import type { ConnectorRoute, ConnectorTool } from "./connectors.js";
 
@@ -131,6 +132,8 @@ export interface AgentRunModel {
   allowPrivateEndpoint?: boolean;
   /** Whether this custom connection accepts standard reasoning_effort. */
   reasoning?: boolean;
+  /** How this custom Chat Completions connection is told to think; absent means reasoning_effort. */
+  thinkingControl?: ModelThinkingControl;
   /** Whether this custom connection accepts image input. */
   acceptsImages?: boolean;
   /** Maximum number of image inputs the model connection accepts in one request. */

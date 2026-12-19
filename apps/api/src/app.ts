@@ -65,6 +65,7 @@ import {
   startServerFoundation,
   UserDevices,
   verifyModelServesAgents,
+  withCheckedThinking,
   withHostComputerScreen,
 } from "@rakazo/adapters";
 import { createAuth, emailCopyAvailable, isBlockedAuthPath } from "@rakazo/auth";
@@ -730,6 +731,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     modelConnectionFetch,
     // The scripted runtime never calls a provider, so neither does its connect.
     modelConnectionCheck: env.agentRuntime === "pi" ? verifyModelServesAgents : undefined,
+    modelThinkingCheck: env.agentRuntime === "pi" ? withCheckedThinking : undefined,
     artifacts,
     email,
     botEmail,

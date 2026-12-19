@@ -50,6 +50,7 @@ import type {
   UserDeviceGateway,
   verifyModelServesAgents,
   WorkActivities,
+  withCheckedThinking,
 } from "@rakazo/adapters";
 import { computerProviderRegistry, computerSignInClient } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
@@ -153,6 +154,8 @@ export interface RouterDeps {
   modelConnectionFetch?: typeof fetch;
   /** One real request proving a newly keyed model can serve agents; absent skips it. */
   modelConnectionCheck?: typeof verifyModelServesAgents;
+  /** Finds how each compatible model is told to think, on save; absent leaves it unchecked. */
+  modelThinkingCheck?: typeof withCheckedThinking;
   /** Site icons for links; defaults to the per-process cache that fetches them. */
   favicons?: FaviconResolver;
   /** Detached refresh for an expired bearer, so the live catalog never refreshes inline. */

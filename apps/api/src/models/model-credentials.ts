@@ -660,6 +660,25 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
               ...options,
               listedModels,
             });
+          // How each model is told to think is the server's answer, never a setting.
+          const listed = parseModelSecret(plaintext);
+          if (listed.kind === "openai_compatible" && deps.modelThinkingCheck) {
+            const checkedModels = await deps.modelThinkingCheck(
+              listed,
+              readablePreviousSecret(previousPlaintext),
+              usableModelId(input.modelId) ?? undefined,
+              {
+                fetch: deps.modelConnectionFetch,
+                signal,
+                allowPrivateEndpoint: options.allowPrivateEndpoint,
+              },
+            );
+            if (checkedModels)
+              plaintext = buildModelConnectPlaintext(input, previousPlaintext, {
+                ...options,
+                listedModels: checkedModels,
+              });
+          }
         }
       }
       const saved = parseModelSecret(plaintext);
@@ -773,4 +792,14 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
     );
   };
   return { verifyModelConnection, connectModelCredential };
+}
+
+/** A malformed previous secret counts as absent, so a save can still repair the connection. */
+function readablePreviousSecret(plaintext: string | undefined) {
+  if (!plaintext) return undefined;
+  try {
+    return parseModelSecret(plaintext);
+  } catch {
+    return undefined;
+  }
 }
