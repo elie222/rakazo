@@ -164,9 +164,11 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
       /**
        * When the saved workspace a replacement would restore was read from the computer. A
        * provider that can only bring `providerRef` back from an older snapshot of its own
-       * reports it gone instead, so the newer save wins.
+       * reports it gone unless the caller first marks it for a verified restore.
        */
       savedAt?: Date;
+      /** Before starting an older, healthy disk as a restore base, fence it from use and saves. */
+      beginWorkspaceRestore?: () => Promise<void>;
       /**
        * The size to start at. A computer already running keeps its size; without one, a stopped
        * computer resumes at its current size and a new one starts at the standard size. A size
