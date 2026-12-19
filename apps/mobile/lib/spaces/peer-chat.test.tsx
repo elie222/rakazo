@@ -101,6 +101,7 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native", () => {
   const view = ({ children }: { children?: ReactNode }) => createElement("div", null, children);
   return {
+    Platform: { OS: "android" },
     StyleSheet: { create: (styles: unknown) => styles },
     ActivityIndicator: () => createElement("progress"),
     Pressable: ({
