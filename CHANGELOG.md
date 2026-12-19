@@ -49,6 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Context limits written with separators, such as 8,192, are no longer misread in model errors.
 - Computers stop retrying background saves of an oversized workspace for 30 minutes, and Boat computers no longer wait twice on the same snapshot.
 - Readiness probes report a store outage that begins during the check.
+- Calendar dates in years before 100 keep their year.
+- A failed dispatch no longer lets a third handler start the same run.
 
 ## [0.36.0] - 2026-12-19
 
