@@ -32,6 +32,22 @@ describe("a routine's model pin", () => {
     expect(deps.prisma.userModelCredential.findFirst).not.toHaveBeenCalled();
   });
 
+  it("accepts a Claude model the server's own Claude Code sign-in runs", async () => {
+    vi.stubEnv("PI_DEFAULT_PROVIDER", "claude-code");
+    vi.stubEnv("PI_DEFAULT_MODEL", "claude-sonnet-5");
+    vi.stubEnv("PI_DEFAULT_CREDENTIALS", "host");
+    const deps = { prisma: {}, secrets: {} } as unknown as RouterDeps;
+    await expect(
+      assertRoutineModel(
+        deps,
+        actor,
+        { modelProvider: "claude-code", modelId: "claude-haiku-5-5" },
+        {} as never,
+      ),
+    ).resolves.toBeUndefined();
+    vi.unstubAllEnvs();
+  });
+
   it("leaves a routine without its own pin alone", async () => {
     process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "openrouter";
     const deps = {

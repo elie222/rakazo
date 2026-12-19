@@ -42,6 +42,11 @@ export function claudeCodeModel(id: string, models: Models): Model<Api> {
   };
 }
 
+/** The deployment model first, then Anthropic's catalog: the CLI runs any of them with `--model`. */
+export function claudeCodeModelIds(defaultId: string, models: Models): string[] {
+  return [...new Set([defaultId, ...models.getModels("anthropic").map((card) => card.id)])];
+}
+
 export function claudeCodeProvider(models: Models, options: ClaudeCodeProviderOptions): Provider {
   const assertAllowed = async () => {
     const refusal = options.accessCheck
@@ -68,7 +73,7 @@ export function claudeCodeProvider(models: Models, options: ClaudeCodeProviderOp
         resolve: async () => ({ auth: {}, source: "claude auth login" }),
       },
     },
-    models: [claudeCodeModel(options.modelId, models)],
+    models: claudeCodeModelIds(options.modelId, models).map((id) => claudeCodeModel(id, models)),
     api: { stream, streamSimple: stream },
   });
 }

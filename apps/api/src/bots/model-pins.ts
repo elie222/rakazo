@@ -5,6 +5,7 @@ import {
   assertPersonalCliAvailable,
   connectablePersonalCli,
   findConnectedModelCredential,
+  runsOnClaudeCodeDeployment,
   validateConnectedModelChoice,
 } from "@rakazo/adapters";
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
@@ -245,6 +246,8 @@ export async function assertRoutineModel(
 ) {
   if (!model.modelProvider || !model.modelId) return;
   assertModelProviderAllowed(model.modelProvider);
+  // The server's own Claude Code sign-in runs it, as it runs the deployment model.
+  if (runsOnClaudeCodeDeployment(model.modelProvider, model.modelId)) return;
   if (connectablePersonalCli(model.modelProvider)) {
     await assertPersonalCliAvailable(model.modelProvider, {
       prisma: deps.prisma,
