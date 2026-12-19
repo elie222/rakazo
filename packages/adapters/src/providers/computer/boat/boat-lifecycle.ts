@@ -4,11 +4,12 @@ import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import {
   SandboxDiskTooLargeError,
   SandboxSizeUnavailableError,
+  SandboxSnapshotPendingError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { deadlineSignal, retry } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { BoatSandboxSdk } from "./boat-client.js";
 import { boatSandboxGone, nextPoll } from "./boat-client.js";
@@ -20,6 +21,7 @@ import {
   boatRetryableRefusal,
 } from "./boat-errors.js";
 
+const SNAPSHOT_STOP_TTL_SECONDS = 60;
 const BOAT_READY_TIMEOUT_MS = 5 * 60_000;
 const BOAT_RECOVER_POLL_MAX_MS = 15_000;
 const BOAT_RESTORE_RETRY_MS = 1_000;
@@ -29,6 +31,29 @@ export const RUNNABLE_STATES: ReadonlySet<SandboxStateEnum> = new Set<SandboxSta
   "idle",
   "running",
 ]);
+/** Boat's non-final stop statuses: the guest may still answer while its stop keeps retrying. */
+export function boatStopInProgress(sandbox: Pick<BoatMachine, "stop">): boolean {
+  return sandbox.stop?.status === "pending" || sandbox.stop?.status === "failing";
+}
+
+// Boat persists the attempt time across workers. Do not start another five-minute
+// wait for the same snapshot. A newer retry never extends this caller's deadline.
+function snapshotWaitExpired(sandbox: BoatMachine, deadline: number): boolean {
+  if (
+    sandbox.lastSnapshotStatus !== "in_progress" ||
+    !(
+      sandbox.state === "archiving" ||
+      (RUNNABLE_STATES.has(sandbox.state) && boatStopInProgress(sandbox))
+    )
+  )
+    return false;
+  const attempt = Math.max(
+    sandbox.lastSnapshotAttemptAt?.getTime() ?? 0,
+    boatStopInProgress(sandbox) ? (sandbox.stop?.requestedAt?.getTime() ?? 0) : 0,
+  );
+  return Date.now() >= Math.min(deadline, attempt ? attempt + BOAT_READY_TIMEOUT_MS : deadline);
+}
+
 const BOAT_NOT_RUNNING_CODES = new Set([
   "sandbox_not_ready",
   "machine_not_running",
@@ -50,6 +75,45 @@ export type BoatTarget = Pick<ComputerRef, "startSize" | "trial"> & {
 
 export class BoatLifecycle {
   constructor(private readonly client: BoatSandboxSdk) {}
+  private readonly renewals = new Map<string, Promise<void>>();
+
+  extendDeadline(sandboxId: string, reason: "heartbeat" | "execution", previous?: Date) {
+    const pending = this.renewals.get(sandboxId);
+    if (pending) return pending;
+    const log = getLogger().child({
+      provider: "boat",
+      "sandbox.id": sandboxId,
+      reason,
+      previousDeadline: previous?.toISOString(),
+      ttlSeconds: BOAT_TTL_SECONDS,
+    });
+    const renew = async () => {
+      const signal = AbortSignal.timeout(10_000);
+      // Execution already checked the live stop state. A separate heartbeat can
+      // arrive from a different worker after the stop deadline was shortened.
+      if (reason === "heartbeat") {
+        const { sandbox } = await this.client.get({ sandboxId }, { signal });
+        if (boatStopInProgress(sandbox) || !RUNNABLE_STATES.has(sandbox.state)) return;
+      }
+      const { sandbox } = await this.client.update(
+        { sandboxId, updateSandboxRequest: { ttlSeconds: BOAT_TTL_SECONDS } },
+        { signal },
+      );
+      log.info("sandbox.deadline", {
+        outcome: "renewed",
+        archiveAfter: sandbox.archiveAfter?.toISOString(),
+        state: sandbox.state,
+      });
+    };
+    const renewal = renew()
+      .catch((error: unknown) => {
+        log.warn("sandbox.deadline", { outcome: "failed", error });
+        throw error;
+      })
+      .finally(() => this.renewals.delete(sandboxId));
+    this.renewals.set(sandboxId, renewal);
+    return renewal;
+  }
 
   /**
    * Waits until the sandbox can run commands, resuming or recovering it on the way. Throws a
@@ -61,7 +125,7 @@ export class BoatLifecycle {
    * instead when it has no snapshot, or when the caller's saved workspace is at least as new,
    * since a replacement restores that save in full. The rollback happens only on `reconnect`,
    * before anything runs on the sandbox; elsewhere it is reported unavailable until then. On
-   * `reconnect`, a stopped sandbox whose snapshot is older than the saved workspace is gone too.
+   * reconnect, only a verified disk fenced for restore can supply files for a newer save.
    *
    * A stopped or lost machine resumes at the reconnect's type, or else at `startType`. Outside a
    * reconnect a type Boat refuses is dropped and it resumes at the one it has.
@@ -69,12 +133,27 @@ export class BoatLifecycle {
   async ensureRunnable(
     id: string,
     signal?: AbortSignal,
-    reconnect?: { savedAt?: Date; type?: SandboxTypeEnum },
+    reconnect?: {
+      savedAt?: Date;
+      type?: SandboxTypeEnum;
+      beginWorkspaceRestore?: () => Promise<void>;
+    },
     startType?: SandboxTypeEnum,
     ttlSeconds?: number,
   ): Promise<{ started: boolean; size?: ComputerSize }> {
     const logWait = sandboxWaitLog(id, "start");
     const gone = (sandbox: BoatMachine, reason: string) => {
+      if (reason === "checkpoint_newer")
+        getLogger().info("sandbox.restore_source", {
+          provider: "boat",
+          "sandbox.id": id,
+          source: "workspace",
+          reason,
+          savedAt: reconnect?.savedAt?.toISOString(),
+          snapshotCompletedAt: sandbox.snapshotCompletedAt?.toISOString(),
+          lastSnapshotStatus: sandbox.lastSnapshotStatus,
+          stopForced: sandbox.stop?.forced,
+        });
       logRecovery("gone", reason);
       const error = boatSandboxGone(id);
       logWait(sandbox, "failed", error);
@@ -90,7 +169,16 @@ export class BoatLifecycle {
         throw signal.reason ?? new Error("Boat preparation aborted");
       }
       const { sandbox } = await this.client.get({ sandboxId: id }, { signal });
-      if (RUNNABLE_STATES.has(sandbox.state)) {
+      // Commands do not cancel a pending stop. Only reconnect must wait before reusing the guest.
+      if (RUNNABLE_STATES.has(sandbox.state) && !(reconnect && boatStopInProgress(sandbox))) {
+        if (started)
+          getLogger().info("sandbox.deadline", {
+            provider: "boat",
+            "sandbox.id": id,
+            outcome: "started",
+            archiveAfter: sandbox.archiveAfter?.toISOString(),
+            ttlSeconds: sandbox.ttlSeconds,
+          });
         logWait(sandbox, "completed");
         if (recovering) logRecovery(forced ? "resumed" : "answered");
         return { started, size: boatComputerSize(sandbox.type) };
@@ -98,12 +186,33 @@ export class BoatLifecycle {
       // `cancelled` is terminal, and a stopped sandbox whose data Boat deleted cannot resume.
       if (sandbox.state === "cancelled" || sandbox.dataExpiredAt)
         throw gone(sandbox, sandbox.dataExpiredAt ? "data_expired" : "cancelled");
+      if (snapshotWaitExpired(sandbox, deadline)) {
+        const error = new SandboxSnapshotPendingError();
+        logWait(sandbox, "failed", error);
+        throw error;
+      }
       const snapshotAt = sandbox.snapshotCompletedAt;
       if (sandbox.state === "archived" && !started) {
         // A stop forced past a failing save, or one whose last save failed, keeps an older
         // snapshot than the workspace the caller saved since; that save wins.
         if (reconnect?.savedAt && snapshotAt && reconnect.savedAt > snapshotAt) {
-          throw gone(sandbox, "checkpoint_newer");
+          if (
+            !reconnect.beginWorkspaceRestore ||
+            sandbox.lastSnapshotStatus !== "completed" ||
+            !sandbox.snapshotVerifiedAt ||
+            sandbox.snapshotVerifiedAt < snapshotAt ||
+            sandbox.stop?.forced
+          )
+            throw gone(sandbox, "checkpoint_newer");
+          await reconnect.beginWorkspaceRestore();
+          getLogger().info("sandbox.restore_source", {
+            provider: "boat",
+            "sandbox.id": id,
+            source: "verified_base",
+            reason: "checkpoint_newer",
+            savedAt: reconnect.savedAt.toISOString(),
+            snapshotCompletedAt: snapshotAt.toISOString(),
+          });
         }
       }
       if (Date.now() < deadline) logWait(sandbox);
@@ -284,6 +393,41 @@ export class BoatLifecycle {
     }
   }
 
+  // Only a stop caller can shorten the deadline. A reconnect must never
+  // change it. Auto-stop leaves the provider responsible for saving the disk.
+  private async boundPendingStop(sandbox: BoatMachine, signal: AbortSignal) {
+    if (!RUNNABLE_STATES.has(sandbox.state)) return;
+    const deadline = sandbox.archiveAfter?.getTime();
+    const now = Date.now();
+    const log = getLogger().child({ provider: "boat", "sandbox.id": sandbox.id });
+    if (deadline !== undefined && deadline <= now + SNAPSHOT_STOP_TTL_SECONDS * 1000) {
+      if (deadline <= now) log.error("sandbox.stop_overdue", new SandboxSnapshotPendingError());
+      return;
+    }
+    try {
+      const result = await this.client.update(
+        { sandboxId: sandbox.id, updateSandboxRequest: { ttlSeconds: SNAPSHOT_STOP_TTL_SECONDS } },
+        { signal: deadlineSignal(10_000, signal) },
+      );
+      if (
+        RUNNABLE_STATES.has(result.sandbox.state) &&
+        (!result.sandbox.archiveAfter ||
+          result.sandbox.archiveAfter.getTime() >
+            Date.now() + (SNAPSHOT_STOP_TTL_SECONDS + 5) * 1000)
+      ) {
+        log.error("sandbox.stop_deadline_failed", new SandboxSnapshotPendingError());
+        return;
+      }
+      log.info("sandbox.deadline", {
+        outcome: "stop_requested",
+        archiveAfter: result.sandbox.archiveAfter?.toISOString(),
+      });
+    } catch (error) {
+      // A refused deadline must not turn a pending save into a forced stop.
+      log.error("sandbox.stop_deadline_failed", error);
+    }
+  }
+
   async waitForState(
     id: string,
     states: Set<BoatMachine["state"]>,
@@ -301,6 +445,12 @@ export class BoatLifecycle {
       }
       if (response.sandbox.state === "error") {
         const error = new Error(`Boat ${id} entered the error state`);
+        logWait(response.sandbox, "failed", error);
+        throw error;
+      }
+      if (snapshotWaitExpired(response.sandbox, deadline)) {
+        await this.boundPendingStop(response.sandbox, context.signal);
+        const error = new SandboxSnapshotPendingError();
         logWait(response.sandbox, "failed", error);
         throw error;
       }
@@ -339,9 +489,16 @@ function sandboxWaitLog(id: string, operation: "start" | "stop") {
     if (outcome === "completed" && previous === undefined) return;
     const state = {
       state: sandbox.state,
+      archiveAfter: sandbox.archiveAfter?.toISOString() ?? null,
+      stoppedAt: sandbox.stoppedAt?.toISOString() ?? null,
       hydrated: sandbox.hydrated ?? null,
       lastSnapshotStatus: sandbox.lastSnapshotStatus ?? null,
       stopStatus: sandbox.stop?.status ?? null,
+      stopForced: sandbox.stop?.forced ?? null,
+      snapshotVerifiedAt: sandbox.snapshotVerifiedAt?.toISOString() ?? null,
+      // Never log the free-form provider error (it can include user paths).
+      stopReportedError: Boolean(sandbox.stop?.error),
+
       snapshotCompletedAt: sandbox.snapshotCompletedAt?.toISOString() ?? null,
       lastSnapshotAttemptAt: sandbox.lastSnapshotAttemptAt?.toISOString() ?? null,
       stopRequestedAt: sandbox.stop?.requestedAt?.toISOString() ?? null,

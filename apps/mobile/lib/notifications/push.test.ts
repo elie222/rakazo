@@ -200,6 +200,23 @@ it("does not restore a signed-out session while push registration loads its toke
   );
 });
 
+it("skips registration if the account changes during native sync", async () => {
+  Platform.OS = "android";
+  vi.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ granted: true } as never);
+  vi.mocked(resumeLiveNotifications).mockImplementationOnce(async () => {
+    await restoreSessionToken("replacement-session");
+    return true;
+  });
+
+  await registerPushToken();
+
+  expect(resumeLiveNotifications).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalledWith(
+    expect.stringMatching(/notifications\/registerPush$/),
+    expect.anything(),
+  );
+});
+
 it("does not register the push token when the native session sync fails", async () => {
   Platform.OS = "android";
   vi.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ granted: true } as never);

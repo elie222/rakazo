@@ -62,7 +62,7 @@ export function SpaceAvailabilityPicker({
   return (
     <View>
       <MenuPicker
-        label={t`Available in`}
+        label={kind === "skill" ? t`Available in` : t`Spaces`}
         choices={choices}
         value={value}
         onChange={(key) => {

@@ -40,6 +40,10 @@ import {
 } from "../providers/media/openai-codex/openai-codex-media.js";
 import { OpenRouterMediaGenerationProvider } from "../providers/media/openrouter/openrouter-media.js";
 import { openRouterMediaModels } from "../providers/media/openrouter/openrouter-media-models.js";
+import {
+  DIGITALOCEAN_MODEL_PROVIDER_ID,
+  DIGITALOCEAN_TOKEN_ENV,
+} from "../providers/model/digitalocean/digitalocean-model-provider.js";
 import { groqRequestContextWindow } from "../providers/model/groq/request-budget.js";
 import { OpenRouterUsageLookup } from "./endpoints/openrouter-usage.js";
 
@@ -58,6 +62,8 @@ export interface ModelProviderDefinition {
   recommendedModel?: string;
   /** A small, cheap model that checks actions in Auto when nobody chose an approval model. */
   reviewModel?: string;
+  /** How the provider's keys start, shown in an empty key field. */
+  keyPlaceholder?: string;
   /** What a new subscription sign-in runs, where the plan covers a stronger model than a key. */
   subscriptionModel?: { id: string; thinkingLevel: ThinkingLevel };
   /** Bundled or live-listed ids the provider refuses agent runs for every new account. */
@@ -301,6 +307,17 @@ export const modelProviders = {
     keyCheck: { url: "https://api.deepseek.com/models", headers: bearer, rejection: unauthorized },
     deployment: { keyEnv: "DEEPSEEK_API_KEY", defaultModel: "deepseek-flash" },
     reviewModel: "deepseek-flash",
+  },
+  [DIGITALOCEAN_MODEL_PROVIDER_ID]: {
+    recommendedModel: "kimi-k2.6",
+    reviewModel: "glm-5.3-flash",
+    keyPlaceholder: "dop_v1_…",
+    keyCheck: {
+      url: "https://inference.do-ai.run/v1/models",
+      headers: bearer,
+      rejection: unauthorized,
+    },
+    deployment: { keyEnv: DIGITALOCEAN_TOKEN_ENV, defaultModel: "kimi-k2.6" },
   },
   "cloudflare-workers-ai": { recommendedModel: "@cf/openai/gpt-oss-20b" },
   azure: { displayName: "Azure OpenAI", recommendedModel: "gpt-6-luna" },

@@ -19,6 +19,7 @@ import {
   spacePaused,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { isLinkedChat } from "../threads/linked-chat-thread.js";
 import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
 import {
   applyMessagingOutboundStatus,
@@ -189,7 +190,7 @@ export class MessagingOutboundQueue {
     options: { replace?: boolean } = {},
   ): Promise<string[]> {
     if (rows.length === 0) return [];
-    await lockLane(tx, lane);
+    const [{ now }] = await lockLane(tx, lane);
     if (options.replace) {
       await tx.messagingOutbound.deleteMany({
         where: { idempotencyKey: { in: rows.map((row) => row.idempotencyKey) } },
@@ -199,7 +200,7 @@ export class MessagingOutboundQueue {
       _max: { createdAt: true },
       where: laneWhere(lane),
     });
-    const base = Math.max(Date.now(), (latest._max.createdAt?.getTime() ?? 0) + 1);
+    const base = Math.max(now.getTime(), (latest._max.createdAt?.getTime() ?? 0) + 1);
     const created = await tx.messagingOutbound.createManyAndReturn({
       data: rows.map((row, index) => ({ ...row, createdAt: new Date(base + index) })),
       skipDuplicates: true,
@@ -669,6 +670,31 @@ export class MessagingOutboundQueue {
       if (platform?.capabilities.replyOnly && isUnsolicitedDirectKey(row.idempotencyKey)) {
         return { kind: "failed" };
       }
+      // A link can move or lose access while a routine reply waits for a retry.
+      if (row.idempotencyKey.startsWith("routine:")) {
+        if (!row.sourceMessageId) return { kind: "failed" };
+        const allowed = await this.deps.prisma.$transaction(async (tx) => {
+          const source = await tx.message.findUnique({
+            where: { id: row.sourceMessageId! },
+            select: { runId: true, threadId: true },
+          });
+          if (!source?.runId) return false;
+          const run = await tx.run.findFirst({
+            where: {
+              id: source.runId,
+              botId: identity.botId,
+              routineReplyMessageId: row.sourceMessageId,
+              routineReplyIdentityId: identity.id,
+              userId: identity.userId,
+              spaceId: identity.spaceId,
+              OR: [{ routineId: null }, { routine: { sendToMessagingApp: true } }],
+            },
+            select: { id: true },
+          });
+          return run && isLinkedChat(tx, { ...identity, threadId: source.threadId });
+        });
+        if (!allowed) return { kind: "failed" };
+      }
       // Enforce customer service window at send time (including retries); answers stay in Rakazo.
       if (platform?.outbound?.windowMs !== undefined) {
         const lastInbound = identity.lastInboundAt?.getTime();
@@ -881,12 +907,14 @@ export class MessagingOutboundQueue {
  * identity or the group's channel row, which the previous release locks too, and on an advisory
  * lock for threads with no such row (team chat). Always in that order.
  */
-export async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane): Promise<void> {
+export async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane) {
   if (lane.identityId === null)
     await tx.$queryRaw`SELECT id FROM messaging_channels WHERE "threadId" = ${lane.threadId} FOR UPDATE`;
   else
     await tx.$queryRaw`SELECT id FROM messaging_identities WHERE id = ${lane.identityId} FOR UPDATE`;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`messaging_outbound:${laneKey(lane)}`}, 0))`;
+  // Stop receipts must use the same clock as inbound arrivals, even across different hosts.
+  return tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"
+    FROM pg_advisory_xact_lock(hashtextextended(${`messaging_outbound:${laneKey(lane)}`}, 0))`;
 }
 
 function laneKey(lane: OutboundLane): string {
@@ -946,6 +974,7 @@ function connectInvitePair(
 /** Outbox keys for unsolicited DMs that reply-only platforms keep inside Rakazo. */
 function isUnsolicitedDirectKey(idempotencyKey: string): boolean {
   return (
+    idempotencyKey.startsWith("routine:") ||
     idempotencyKey.startsWith("connect:") ||
     idempotencyKey.startsWith("command:connected:") ||
     idempotencyKey.startsWith("invite:")

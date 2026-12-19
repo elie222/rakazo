@@ -263,6 +263,8 @@ export class Dictation {
   async listen(opts: {
     mode: DictationMode;
     callId?: string;
+    /** The Space whose voice provider transcribes; unset takes the one selected now. */
+    spaceId?: string | null;
     deviceLanguage?: string;
     transcribe?: boolean;
     autoLanguage?: boolean;
@@ -273,7 +275,7 @@ export class Dictation {
     this.requestCallId = opts.callId;
     this.deviceLanguage = opts.deviceLanguage;
     const mine = this.token;
-    const spaceId = selectedSpaceId();
+    const spaceId = opts.spaceId === undefined ? selectedSpaceId() : opts.spaceId;
     if (opts.autoLanguage && opts.transcribe === false) {
       this.set({
         ...IDLE,

@@ -174,6 +174,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshAgentSkills,
     messagingEnabled: messagingSurfaceEnabled,
     messagingProviders,
+    messagingIdentities,
     chatConnections,
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user));
@@ -204,6 +205,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     phoneCallsEnabled: Boolean(bootstrapMe?.phoneCallsEnabled),
     voiceStatus,
     openVoiceSettings: () => openSettings("voice"),
+    spaceId: openSpaceId,
   });
   const selectBot = useCallback(
     (id: string) => {
@@ -296,6 +298,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     restoreRoutine,
     editRoutine,
     startRoutine,
+    runFromList,
     resetRoutineTarget,
     leaveRoutine,
     addSkillRoutine,
@@ -309,6 +312,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshThread,
     openGroup: (id) => navigate(`/app/g/${id}`),
     setPanel,
+    messagingIdentities,
     chatConnections,
     messagingProviders,
   });
@@ -520,6 +524,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     activeBotId,
     refreshThread,
     startRoutine,
+    runFromList,
     stopRun,
     setSendError: composer.setSendError,
   });

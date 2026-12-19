@@ -26,7 +26,7 @@ export function withHostComputerScreen(
   // Forgotten whenever access is found off, so a new access period lists it only once it answers.
   let lastPlatform: string | undefined;
 
-  // Approvals count from when access was turned on, so turning it off and on asks again.
+  // Only use remembered approvals while local access is on.
   async function enabledSince() {
     const settings = await prisma.deploymentSettings.findUnique({
       where: { id: "default" },

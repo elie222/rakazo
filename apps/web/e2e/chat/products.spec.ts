@@ -100,3 +100,16 @@ for (const width of [1280, 375, 320]) {
     }
   });
 }
+
+test("hotel cards offer booking without a cart when listings have no photos", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/e2e/fixtures/gallery.html?scenario=rich&theme=dark");
+  const hotels = page.getByRole("list", { name: "Products" }).filter({ hasText: "Harbor House" });
+  await hotels.scrollIntoViewIfNeeded();
+  await expect(hotels.getByRole("button", { name: "Book Harbor House" })).toBeVisible();
+  await expect(hotels.getByRole("button", { name: /cart/i })).toHaveCount(0);
+  await expect(hotels.locator("img").first()).toHaveJSProperty("complete", true);
+  expect(await hotels.getByRole("listitem").evaluateAll(overflowing)).toBe(0);
+  await captureScreenshot(page, testInfo, "hotel-cards-1280-dark");
+});

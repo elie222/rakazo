@@ -3,7 +3,7 @@
 Run the API, worker, web app, database and bot computers on a machine you control.
 Other self-hosted AI agents are compared on the [self-hosted AI agent](https://rakazo.com/self-hosted-ai-agent/#other-agents) page.
 
-The signed-in product is a long-running API, a Graphile Worker, Postgres, and a computer provider (Docker supervisor, E2B, Daytona, CreateOS, or Boat). It is not a static site. The marketing site in `apps/www` can be hosted separately.
+The signed-in product is a long-running API, a Graphile Worker, Postgres, and a computer provider (Docker supervisor, DigitalOcean, E2B, Daytona, CreateOS, Boat, or [another provider](./self-host-sandbox-providers.md)). It is not a static site. The marketing site in `apps/www` can be hosted separately.
 
 English | [简体中文](./zh-CN/self-host.md)
 
@@ -11,9 +11,12 @@ Already running Rakazo? [Find setup instructions for optional features](#configu
 
 ## Hosting platforms
 
-Choose a one-click deployment option.
+The quickest way to run Rakazo is a DigitalOcean Droplet with Rakazo preinstalled. It comes with HTTPS and a private sign-up link for the first account.
 
-- [Deploy on DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy) (referral link) to create a Droplet with Rakazo preinstalled.
+[![Deploy to DigitalOcean](https://www.deploytodo.com/do-btn-blue.svg)](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy)
+
+The button is a referral link. Other one-click options:
+
 - [Deploy on Railway](https://railway.com/new/template/rakazo-template) ([setup guide](../infra/railway/README.md))
 - [Deploy on Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([setup guide](../infra/render/README.md))
 
@@ -195,6 +198,38 @@ On headless Linux hosts running the API and worker directly, install Fontconfig 
 For source development in WSL, keep the checkout and `data` directory in the Linux filesystem (for example, `~/rakazo`), and run `pnpm dev` as your normal user. The host-run supervisor matches bot container UID/GID to that user. If Docker Desktop container IPs are unreachable, set `SANDBOX_CONTROL_VIA_LOOPBACK=true` in `.env`; this publishes the token-protected control service on a random loopback port. Leave this unset for the Compose-hosted supervisor.
 
 Compose bot homes mount only their own subdirectory of the application volume using Docker volume semantics. Docker's internal volume paths are never used as host bind mounts.
+
+## Everything on DigitalOcean
+
+One DigitalOcean API token can run bot computers, app integrations and models, with no other
+vendor. A [server admin](./self-host-accounts.md#server-admin-setup) pastes it once in
+**Admin → Server defaults → DigitalOcean → Connect**. Rakazo checks the token and saves it as:
+
+- the computer provider: bot computers run as
+  [DigitalOcean sandboxes](./self-host-sandbox-providers.md#digitalocean-computers);
+- the default model for everyone, on
+  [DigitalOcean serverless inference](./self-host-models.md#digitalocean-models) (Kimi K2.6, or
+  the DigitalOcean model already chosen);
+- the [Action Gateway](./self-host-integrations.md#apps-and-connectors) provider for apps.
+
+If another computer provider or default model was chosen before, Rakazo asks before replacing it.
+**Disconnect** puts all three back to the server's own defaults. The row shows when the server
+can choose computers in Admin (`COMPUTER_SETTINGS_ENABLED=true`, which the DigitalOcean
+Marketplace image sets) and the default model is not set by model credits.
+
+The token needs access to Harness Runtime, Action Gateway and serverless inference. Without the
+admin step, the same setup works from `.env`:
+
+```bash
+DIGITALOCEAN_TOKEN=dop_v1_...
+SANDBOX_PROVIDER=digitalocean
+PI_DEFAULT_PROVIDER=digitalocean
+```
+
+The token alone turns on Action Gateway and lets people connect DigitalOcean models; computers and
+the deployment model switch to DigitalOcean only through the two settings above, so an existing
+`SANDBOX_PROVIDER` or `PI_DEFAULT_PROVIDER` is never overridden. Set
+`DIGITALOCEAN_ACTION_GATEWAY_TOKEN` only to use a different token for apps.
 
 ## Configure and operate
 

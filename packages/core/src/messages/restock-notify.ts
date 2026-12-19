@@ -1,5 +1,6 @@
 import type { ProductItem } from "@rakazo/contracts";
-import { flatProductText, restockWatchUrl } from "./product-text.js";
+import { restockWatchUrl } from "./product-card.js";
+import { flatProductText } from "./product-text.js";
 
 /**
  * The sold-out item a member's composer offers to watch, as one-line text and an address a watch

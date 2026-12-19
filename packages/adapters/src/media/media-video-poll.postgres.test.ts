@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
 import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
 import { generateMediaFromTool } from "./media-generation-tools.js";
-import { queuedMediaMicros } from "./media-queued.js";
+import { queuedMediaHolds } from "./media-queued.js";
 import type { MediaSourceRecord } from "./media-sources.js";
 import {
   MEDIA_POLL_DEADLINE_MS,
@@ -478,7 +478,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
         },
       }),
     );
-    expect(await queuedMediaMicros(prisma, h.user.id)).toBe(40_000);
+    expect((await queuedMediaHolds(prisma, h.user.id)).micros).toBe(40_000);
     await prisma.$transaction((tx) =>
       chargeMedia(tx, {
         organizationId: h.user.id,
@@ -487,7 +487,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
         amountMicros: 40_000,
       }),
     );
-    expect(await queuedMediaMicros(prisma, h.user.id)).toBe(0);
+    expect((await queuedMediaHolds(prisma, h.user.id)).micros).toBe(0);
   });
 
   it("counts only the image holds made before the one being checked", async () => {
@@ -516,7 +516,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     await hold(0, new Date(now - 2_000));
     const middle = await hold(1, new Date(now - 1_000));
     await hold(2, new Date(now));
-    expect(await queuedMediaMicros(prisma, h.user.id, middle)).toBe(80_000);
+    expect((await queuedMediaHolds(prisma, h.user.id, middle)).micros).toBe(80_000);
   });
 
   it("still delivers when the turn that asked was stopped or closed", async () => {

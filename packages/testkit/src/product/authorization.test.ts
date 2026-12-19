@@ -389,6 +389,9 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mcpClients/disconnect", { id: "missing-client" }],
       ["deployment/get"],
       ["deployment/update", { signupsEnabled: true }],
+      ["cloudAccounts/list"],
+      ["cloudAccounts/connect", { provider: "test-cloud", token: "fake-token" }],
+      ["cloudAccounts/disconnect", { provider: "test-cloud" }],
       ["updater/status"],
       ["updater/check", {}],
       ["updater/apply", {}],
@@ -619,6 +622,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/messages", { botId: "missing-bot", before: 1 }],
       ["threads/exportMarkdown", { botId: "missing-bot" }],
       ["threads/pins", { botId: "missing-bot" }],
+      ["threads/createReplyPage", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/setPin", { botId: "missing-bot", messageId: "missing-message", pinned: true }],
       ["threads/cart", { botId: "missing-bot", expectedThreadId: "missing-thread" }],
       [
@@ -700,6 +704,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/status", { botId: "missing-bot" }],
       ["computer/boot", { botId: "missing-bot" }],
       ["computer/stop", { botId: "missing-bot" }],
+      ["computer/keepAwake", { botId: "missing-bot", computerId: "missing-computer", hours: 1 }],
       ["computer/takeover", { botId: "missing-bot" }],
       ["computer/release", { botId: "missing-bot" }],
       ["computer/input", { botId: "missing-bot", kind: "key", payload: { key: "A" } }],
@@ -710,6 +715,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/heartbeat", { botId: "missing-bot" }],
       ["computer/recover"],
       ["computer/reset"],
+      ["computer/restart", { botId: "missing-bot", expectedComputerId: "missing-computer" }],
       ["computer/update"],
       ["computer/updates"],
       ["computer/releaseInterrupted"],
@@ -809,6 +815,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["artifacts/get"],
       ["artifacts/getById"],
       ["artifacts/remove"],
+      ["artifacts/removeMany"],
       ["artifacts/markUp"],
       ["pageReviews/list"],
       ["pageReviews/get"],
@@ -924,6 +931,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["analytics/changelog"],
       ["analytics/onboardingChecklist"],
       ["analytics/modelSignInStep"],
+      ["analytics/starterCreditRecovery"],
       ["aiConsent/status"],
       ["aiConsent/allow"],
       ["aiConsent/decline"],
@@ -977,6 +985,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mcp/servers/list"],
       ["mcp/servers/create"],
       ["mcp/servers/createForBots"],
+      ["mcp/servers/createInSpaces"],
       ["mcp/servers/createForOrganization"],
       ["mcp/servers/connect"],
       ["mcp/servers/addAccount"],
@@ -1151,6 +1160,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
     expect(ownerActor.spaceId).not.toBe(intruderActor.spaceId);
 
     const ownerBot = await rpc<Bot>(app, owner, "bots/create", botInput("Owner Bot"));
+    const ownerComputerId = (await db.bot.findUniqueOrThrow({ where: { id: ownerBot.id } }))
+      .computerId!;
     const intruderBot = await rpc<Bot>(app, intruder, "bots/create", botInput("Intruder Bot"));
     const ownerRoutine = await rpc<{ id: string }>(
       app,
@@ -1259,6 +1270,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/messages", { botId: ownerBot.id, before: 1 }],
       ["threads/exportMarkdown", { botId: ownerBot.id }],
       ["threads/pins", { botId: ownerBot.id }],
+      ["threads/createReplyPage", { botId: ownerBot.id, messageId: "missing-message" }],
       ["threads/setPin", { botId: ownerBot.id, messageId: "missing-message", pinned: true }],
       ["threads/cart", { botId: ownerBot.id, expectedThreadId: ownerThread.id }],
       [
@@ -1301,6 +1313,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/status", { botId: ownerBot.id }],
       ["computer/boot", { botId: ownerBot.id }],
       ["computer/stop", { botId: ownerBot.id }],
+      ["computer/keepAwake", { botId: ownerBot.id, computerId: ownerComputerId, hours: 1 }],
+      ["computer/restart", { botId: ownerBot.id, expectedComputerId: ownerComputerId }],
       ["computer/takeover", { botId: ownerBot.id }],
       ["computer/release", { botId: ownerBot.id }],
       ["computer/input", { botId: ownerBot.id, kind: "key", payload: { key: "A" } }],

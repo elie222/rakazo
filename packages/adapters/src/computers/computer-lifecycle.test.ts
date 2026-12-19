@@ -211,6 +211,38 @@ describe("computer provisioning", () => {
     }
   });
 
+  it("blocks another paid boot during a failed restore's cooldown", async () => {
+    const sandbox = { provision: vi.fn() } as unknown as SandboxProvider;
+    const prisma = transactional({
+      computer: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          id: "computer-1",
+          updatedAt: new Date(),
+          state: "error",
+          restoreRetryAt: new Date(Date.now() + 60000),
+          kind: "boat",
+          homeKey: "bot-1",
+        }),
+        updateMany: vi.fn(),
+      },
+    });
+    await expect(
+      provisionComputer(
+        {
+          prisma,
+          sandbox,
+          home: {} as AgentHomeStore,
+          jobs: jobQueue(),
+          events: {} as ThreadEvents,
+          dataDir: "/unused",
+        },
+        "computer-1",
+        context,
+      ),
+    ).rejects.toThrow("Computer is busy");
+    expect(sandbox.provision).not.toHaveBeenCalled();
+  });
+
   it("stops a provider when archive invalidates its boot claim", async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-race-"));
     const stop = vi.fn().mockResolvedValue(undefined);
@@ -1270,7 +1302,10 @@ describe("computer provisioning", () => {
             kind: "boat",
             updatedAt: expect.any(Date),
           },
-          data: sameName ? { state: "error", restorePending: true } : { state: "running" },
+          data: {
+            ...(sameName ? { state: "error", restorePending: true } : { state: "running" }),
+            ...(stage === "restore" ? { restoreRetryAt: expect.any(Date) } : {}),
+          },
         });
         const marks = vi
           .mocked(prisma.computer.updateMany)
@@ -1530,8 +1565,8 @@ describe("computer provisioning", () => {
             .fn()
             .mockResolvedValueOnce({ count: 1 })
             .mockImplementation(async ({ data }) => {
-              // Only the mark comes before the restore.
-              if (data.restorePending !== true)
+              // Lease renewals can happen during a restore. Activation must wait.
+              if (data.state === "running")
                 expect(await sandbox.readFile(ref, "notes/keep.txt", context)).toEqual(saved);
               return { count: 1 };
             }),
@@ -1542,7 +1577,8 @@ describe("computer provisioning", () => {
       try {
         await home.writeFile("bot-1", "notes/keep.txt", "saved work", context);
         // A dedicated takeover first waits out the abandoned boot.
-        vi.useFakeTimers({ toFake: ["setTimeout"] });
+        const waitForTakeover = state === "booting" && !team;
+        if (waitForTakeover) vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         const started = provisionComputer(
           {
             prisma,
@@ -1555,14 +1591,10 @@ describe("computer provisioning", () => {
           "computer-1",
           bootContext,
         );
-        let settled = false;
-        const onSettled = () => {
-          settled = true;
-        };
-        void started.then(onSettled, onSettled);
-        while (!settled) {
-          await vi.advanceTimersByTimeAsync(250);
-          await new Promise((resolve) => setImmediate(resolve));
+        if (waitForTakeover) {
+          // Stop advancing time before the restore starts its lease heartbeat.
+          await vi.advanceTimersByTimeAsync(10_000);
+          vi.useRealTimers();
         }
         await expect(started).resolves.toEqual({ ...ref, startSize: "standard" });
         if (team) {
@@ -1587,6 +1619,9 @@ describe("computer provisioning", () => {
           kind: next.kind,
           ownConnection: false,
           restorePending: false,
+          restoreRetryAt: null,
+          awakeUntil: null,
+          lastForegroundAt: expect.any(Date),
           runningSince: expect.any(Date),
           ...(next.kind === "boat" && {
             runningSize: "standard",
@@ -2408,6 +2443,49 @@ describe("Team Computer wake", () => {
     }
   }
 
+  it.each([false, true])(
+    "renews a running guest only within allowance or on its own connection (own: %s)",
+    async (ownConnection) => {
+      const { FakeBoatApi, fakeBoatProvider } = await import(
+        "../providers/computer/boat/boat-sandbox.test-support.js"
+      );
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const api = new FakeBoatApi();
+        const { sandbox } = await api.create({ createSandboxRequest: { ttlSeconds: 7200 } });
+        const harness = wakeHarness(
+          "running",
+          undefined,
+          {},
+          {
+            kind: "boat",
+            providerRef: sandbox.id,
+            ownConnection,
+            scope: "dedicated",
+            runningSince: new Date(),
+          },
+        );
+        harness.sandbox = fakeBoatProvider(api);
+        const start = Date.now();
+        vi.setSystemTime(start + 91 * 60_000);
+        const usage = spentAllowance(harness);
+        if (!ownConnection) {
+          await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
+          expect((await api.get({ sandboxId: sandbox.id })).sandbox.archiveAfter).toEqual(
+            sandbox.archiveAfter,
+          );
+          usage.mockResolvedValue([]);
+        }
+        const ref = await boot(harness);
+        expect(ref.ownConnection).toBe(ownConnection);
+        vi.setSystemTime(start + 121 * 60_000);
+        expect((await api.get({ sandboxId: sandbox.id })).sandbox.state).toBe("ready");
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("does not prepare a guest returned after another Team start has reclaimed it", async () => {
     const harness = wakeHarness("stopped");
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 0, 1));
@@ -2444,44 +2522,51 @@ describe("Team Computer wake", () => {
     expect(destroy).not.toHaveBeenCalled();
   });
 
-  it("renews a long Team rollback and stops cleanup if another start takes over", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    const released = deferred();
-    try {
-      const harness = wakeHarness("stopped");
-      const releasing = deferred<AbortSignal>();
-      const stop = vi.fn();
-      const destroy = vi.fn();
-      Object.assign(harness.sandbox, {
-        releaseScreen: async (_ref: ComputerRef, cleanup: AdapterContext) => {
-          releasing.resolve(cleanup.signal);
+  it.each(["rollback", "restore"])(
+    "renews a long Team %s and stops if another start takes over",
+    async (stage) => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      const released = deferred();
+      try {
+        const harness = wakeHarness("stopped", undefined, { fresh: stage === "restore" });
+        const releasing = deferred<AbortSignal>();
+        const stop = vi.fn();
+        const destroy = vi.fn();
+        const pause = async (ctx: AdapterContext) => {
+          releasing.resolve(ctx.signal);
           await released.promise;
-        },
-        stop,
-        destroy,
-      });
-      vi.mocked(harness.sandbox.prepare).mockRejectedValue(new Error("setup failed"));
-      const writes = vi.mocked(harness.prisma.computer.updateMany);
-      const booting = boot(harness);
-      const signal = await releasing.promise;
-      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS + 1);
-      const stamp = writes.mock.calls.at(-1)?.[0].data.updatedAt;
-      expect(stamp).toBeInstanceOf(Date);
-      expect((stamp as Date).getTime()).toBeGreaterThan(Date.now() - EXECUTION_LEASE_MS);
-      expect(signal.aborted).toBe(false);
+        };
+        Object.assign(harness.sandbox, { stop, destroy });
+        if (stage === "restore") {
+          vi.mocked(harness.sandbox.importWorkspace).mockImplementation((_ref, _source, ctx) =>
+            pause(ctx),
+          );
+        } else {
+          harness.sandbox.releaseScreen = (_ref, ctx) => pause(ctx);
+          vi.mocked(harness.sandbox.prepare).mockRejectedValue(new Error("setup failed"));
+        }
+        const writes = vi.mocked(harness.prisma.computer.updateMany);
+        const booting = boot(harness);
+        const signal = await releasing.promise;
+        await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS + 1);
+        const stamp = writes.mock.calls.at(-1)?.[0].data.updatedAt;
+        expect(stamp).toBeInstanceOf(Date);
+        expect((stamp as Date).getTime()).toBeGreaterThan(Date.now() - EXECUTION_LEASE_MS);
+        expect(signal.aborted).toBe(false);
 
-      writes.mockResolvedValue({ count: 0 });
-      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS);
-      expect(signal.aborted).toBe(true);
-      released.resolve();
-      await expect(booting).rejects.toThrow();
-      expect(stop).not.toHaveBeenCalled();
-      expect(destroy).not.toHaveBeenCalled();
-    } finally {
-      released.resolve();
-      vi.useRealTimers();
-    }
-  });
+        writes.mockResolvedValue({ count: 0 });
+        await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS);
+        expect(signal.aborted).toBe(true);
+        released.resolve();
+        await expect(booting).rejects.toThrow();
+        expect(stop).not.toHaveBeenCalled();
+        expect(destroy).not.toHaveBeenCalled();
+      } finally {
+        released.resolve();
+        vi.useRealTimers();
+      }
+    },
+  );
 
   function activation(harness: ReturnType<typeof wakeHarness>) {
     const calls = vi.mocked(harness.prisma.computer.updateMany).mock.calls;
@@ -2660,9 +2745,8 @@ describe("Team Computer wake", () => {
     },
   );
 
-  it("does not start a billed computer once its organization spent the month's allowance", async () => {
-    const harness = wakeHarness("stopped");
-    Object.assign(harness.sandbox, { billsWhileRunning: () => true });
+  function spentAllowance(harness: ReturnType<typeof wakeHarness>) {
+    const usage = vi.fn().mockResolvedValue([{ kind: "e2b", hours: 100 }]);
     Object.assign(harness.prisma, {
       space: { findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-1" }) },
       deploymentSettings: { findUnique: vi.fn().mockResolvedValue({ modelCreditsEnabled: true }) },
@@ -2675,12 +2759,17 @@ describe("Team Computer wake", () => {
       computerAllowanceGrant: {
         aggregate: vi.fn().mockResolvedValue({ _sum: { amountCents: null } }),
       },
-      // $10 of a $50 plan, at the default $0.10 an hour.
-      $queryRaw: vi.fn().mockResolvedValue([{ kind: "e2b", hours: 100 }]),
+      $queryRaw: usage,
     });
 
-    await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
+    return usage;
+  }
 
+  it("does not start a billed computer once its organization spent the month's allowance", async () => {
+    const harness = wakeHarness("stopped");
+    Object.assign(harness.sandbox, { billsWhileRunning: () => true });
+    spentAllowance(harness);
+    await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
     expect(harness.prisma.computer.updateMany).not.toHaveBeenCalled();
     expect(harness.sandbox.provision).not.toHaveBeenCalled();
   });
@@ -2694,21 +2783,7 @@ describe("Team Computer wake", () => {
       ownConnection: vi.fn().mockResolvedValue(true),
       destroy: vi.fn().mockResolvedValue(undefined),
     });
-    Object.assign(harness.prisma, {
-      space: { findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-1" }) },
-      deploymentSettings: { findUnique: vi.fn().mockResolvedValue({ modelCreditsEnabled: true }) },
-      organization: {
-        findUnique: vi.fn().mockResolvedValue({
-          modelCredits: { mode: "credits" },
-          billing: { creditAmountCents: 5000 },
-        }),
-      },
-      computerAllowanceGrant: {
-        aggregate: vi.fn().mockResolvedValue({ _sum: { amountCents: null } }),
-      },
-      $queryRaw: vi.fn().mockResolvedValue([{ kind: "e2b", hours: 100 }]),
-    });
-
+    spentAllowance(harness);
     await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
 
     expect(harness.sandbox.provision).toHaveBeenCalledOnce();

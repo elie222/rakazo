@@ -197,6 +197,7 @@ function modelTurnRequest(
     verbatimMcpServers,
     threadId: thread.id,
     runId,
+    userTriggered: run.trigger === "user",
     usageOperationKind: run.trigger === BACKGROUND_HELPER_TRIGGER ? "subagent" : "answer",
     routineId: run.routineId,
     // Runtimes replay the original request because the new prompt only announces the connection.
@@ -351,6 +352,8 @@ function modelTurnRequest(
     resumeFromCheckpoint: takeoverResume?.checkpoint,
     turnCheckpoint,
     yieldSignal: deps.stoppingSignal,
+    allowQuotaWait:
+      run.trigger === "user" && !run.modelPinned && !turn.records.modelLocked && !thread.groupId,
     onCheckpoint: async (capture, executionId) => {
       effects.pendingTurnCheckpoints.set(executionId, capture);
     },

@@ -23,9 +23,12 @@ const message = z.union([
   z.strictObject({ error: z.string() }),
 ]);
 
-export function codeModeRuntime() {
+export function codeModeRuntime(botId: string) {
   const path = process.env.CODE_MODE_DENO;
-  return path && isAbsolute(path) ? path : undefined;
+  if (!path || !isAbsolute(path)) return;
+  const cohort = process.env.CODE_MODE_BOT_IDS?.trim();
+  if (cohort && (!botId || !cohort.split(",").some((id) => id.trim() === botId))) return;
+  return path;
 }
 
 function result(text: string): AgentToolResult<unknown> {
@@ -57,7 +60,7 @@ export function codeModeAgentTool(
       return wrapper.prepareArguments?.(args) ?? args;
     },
     async execute(parentId, params, signal, update) {
-      const deno = codeModeRuntime();
+      const deno = codeModeRuntime(host.request.botId);
       const { code, save } = params as { code: string; save?: boolean };
       let reusable = !resuming && save === true && host.toolCallBudget.count === 1;
       if (!deno || typeof code !== "string" || !code || code.length > 16000)

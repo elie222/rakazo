@@ -312,6 +312,23 @@ describe("tool step outcomes", () => {
     expect(reply.keptResultChars).toBeLessThanOrEqual(TOOL_REPLY_RESULTS_MAX_CHARS);
   });
 
+  it("keeps the last completion within the reply budget when parallel calls finish out of order", () => {
+    const reply = { toolStepCalls: new Map(), keptResultChars: 0 } as unknown as ReplyState;
+    const count = Math.floor(TOOL_REPLY_RESULTS_MAX_CHARS / TOOL_CALL_TEXT_MAX_CHARS) + 1;
+    const ids = Array.from({ length: count }, (_, index) => `call-${index}`);
+    for (const id of ids) reply.toolStepCalls.set(id, { arguments: "{}" });
+    const text = "x".repeat(TOOL_CALL_TEXT_MAX_CHARS);
+    for (const executionId of [...ids.slice(1), ids[0]!]) {
+      keepToolStepResult(
+        reply,
+        { ...base, executionId, result: { content: [{ type: "text", text }] } },
+        [],
+      );
+    }
+    expect(reply.keptResultChars).toBeLessThanOrEqual(TOOL_REPLY_RESULTS_MAX_CHARS);
+    expect(reply.toolStepCalls.get("call-0")?.result).toBe(text);
+  });
+
   it("still says a left-out result returned an image", () => {
     const reply = {
       toolStepCalls: new Map([

@@ -396,17 +396,13 @@ export async function removeUnusedComputerNetwork(name: string, computerId?: str
   });
 }
 
-// Every computer network holds a subnet from Docker's address pools, which run
-// out after a few dozen networks, so a stopped computer gives its network back.
-// It is reconnected when it resumes, and screen peers rejoin lazily.
+// Caller holds the bot lifecycle lock so a provision cannot resume the computer
+// while we return its subnet to Docker. Resume reconnects it on demand.
 export async function reclaimComputerNetwork(container: Docker.Container, botId: string) {
-  // The bot lock keeps a provision from resuming the computer meanwhile.
-  await withBotLifecycleLock(botId, async () => {
-    const name = computerNetworkNameFor(botId);
-    const computer = await container.inspect();
-    if (computer.State.Running || !(await inspectNetworkIfPresent(name))) return;
-    await removeUnusedComputerNetwork(name, computer.Id);
-  });
+  const name = computerNetworkNameFor(botId);
+  const computer = await container.inspect();
+  if (computer.State.Running || !(await inspectNetworkIfPresent(name))) return;
+  await removeUnusedComputerNetwork(name, computer.Id);
 }
 
 export async function ensureBotNetwork(botId: string, owner: string) {

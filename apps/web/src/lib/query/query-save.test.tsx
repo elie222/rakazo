@@ -193,6 +193,23 @@ it("toasts a failure in what follows a save that went through", async () => {
   expect(toastError.mock.calls).toEqual([["Could not open it"]]);
 });
 
+it("keeps a newer save pending when an older follow-up fails", async () => {
+  const followUp = deferred<void>();
+  const saving = deferred<string>();
+  onSaved.mockReturnValueOnce(followUp.promise);
+  save.mockResolvedValueOnce("First").mockReturnValue(saving.promise);
+  await act(async () => screen.run("First"));
+  await settle();
+  act(() => screen.run("Second"));
+  await act(async () => followUp.reject(new Error("Earlier follow-up failed")));
+  act(() => screen.run("Third"));
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(screen.pending).toBe(true);
+  expect(screen.input).toBe("Second");
+  expect(screen.error).toBeNull();
+  await act(async () => saving.resolve("Second"));
+});
+
 it("reports a save that throws before its first request", async () => {
   save.mockImplementation(() => {
     throw new Error("Nothing to save");
