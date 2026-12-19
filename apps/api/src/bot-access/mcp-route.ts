@@ -9,8 +9,9 @@ import {
   BOT_MCP_RESOURCE_METADATA_PATH,
 } from "@rakazo/contracts";
 import { runAsSystem } from "@rakazo/db";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { withAuthLibraryFailures } from "../auth/auth-library-failures.js";
+import { noStore } from "../http/no-store.js";
 import { requestBodyLimit } from "../http/request-body-limit.js";
 import type { BotAccess, BotCaller } from "./bot-access.js";
 import { presentedApiKey, publicApiFailure } from "./bot-access.js";
@@ -64,7 +65,12 @@ function mcpServer(access: BotAccess, caller: BotCaller, signal: AbortSignal) {
   ): Promise<PublicTask> => access.waitForTask(caller, started, seconds * 1000, signal);
   server.registerTool("list_bots", BOT_ACCESS_TOOLS.list_bots, () =>
     answer(async () => ({
-      bots: (await access.listBots(caller)).map(({ id, name, space }) => ({ id, name, space })),
+      bots: (await access.listBots(caller)).map(({ id, name, space, avatar }) => ({
+        id,
+        name,
+        space,
+        avatar,
+      })),
     })),
   );
   server.registerTool("create_task", BOT_ACCESS_TOOLS.create_task, (input) =>
@@ -94,8 +100,7 @@ function mcpServer(access: BotAccess, caller: BotCaller, signal: AbortSignal) {
  * Every request stands alone, answered with JSON.
  */
 export function mountMcpRoute(app: Hono, access: BotAccess, oauth?: McpOAuthAccess) {
-  app.use(BOT_MCP_PATH, requestBodyLimit(MAX_MCP_BODY_BYTES));
-  app.all(BOT_MCP_PATH, async (c) => {
+  async function authenticate(c: Context): Promise<BotCaller | Response> {
     let caller: BotCaller;
     const headers = c.req.raw.headers;
     const key = presentedApiKey(headers);
@@ -127,7 +132,7 @@ export function mountMcpRoute(app: Hono, access: BotAccess, oauth?: McpOAuthAcce
         },
       );
     }
-    if (c.req.method !== "POST")
+    if (c.req.path === BOT_MCP_PATH && c.req.method !== "POST")
       return c.json(
         { jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null },
         405,
@@ -146,6 +151,19 @@ export function mountMcpRoute(app: Hono, access: BotAccess, oauth?: McpOAuthAcce
           { "retry-after": String(retryAfter) },
         );
     }
+    return caller;
+  }
+
+  app.get(`${BOT_MCP_PATH}/avatars/:spaceId/:botId`, noStore, async (c) => {
+    const caller = await authenticate(c);
+    if (caller instanceof Response) return caller;
+    return access.avatar(caller, c.req.param("spaceId"), c.req.param("botId"));
+  });
+
+  app.use(BOT_MCP_PATH, requestBodyLimit(MAX_MCP_BODY_BYTES));
+  app.all(BOT_MCP_PATH, async (c) => {
+    const caller = await authenticate(c);
+    if (caller instanceof Response) return caller;
     const server = mcpServer(access, caller, c.req.raw.signal);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

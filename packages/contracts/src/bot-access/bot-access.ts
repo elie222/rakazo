@@ -44,6 +44,7 @@ export function taskSettled(status: TaskStatus): boolean {
 export const PublicBotSchema = z.object({
   id: Id,
   name: z.string(),
+  avatar: z.string().optional(),
   space: z.object({ id: Id, name: z.string() }),
 });
 export type PublicBot = z.infer<typeof PublicBotSchema>;
