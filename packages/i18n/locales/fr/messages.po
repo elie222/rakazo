@@ -8872,8 +8872,8 @@ msgid "Forget"
 msgstr "Oublier"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Forget to stop Live and ask again next time."
-msgstr "Oubliez pour arrêter Live et redemander la prochaine fois."
+msgid "Forget this approval to choose hands-free or manual control next time."
+msgstr "Oubliez cette autorisation pour choisir le contrôle en mains libres ou manuel la prochaine fois."
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9159,6 +9159,10 @@ msgstr "Invité"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
 msgstr "Rendre le contrôle"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Hands-free Live on this device"
+msgstr "Live en mains libres sur cet appareil"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx
