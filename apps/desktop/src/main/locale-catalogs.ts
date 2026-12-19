@@ -12,6 +12,7 @@ import { NL_MESSAGES } from "./locales/nl.js";
 import { PL_MESSAGES } from "./locales/pl.js";
 import { PT_BR_MESSAGES } from "./locales/pt-BR.js";
 import { RU_MESSAGES } from "./locales/ru.js";
+import { SV_MESSAGES } from "./locales/sv.js";
 import { TH_MESSAGES } from "./locales/th.js";
 import { TR_MESSAGES } from "./locales/tr.js";
 import { UK_MESSAGES } from "./locales/uk.js";
@@ -35,6 +36,7 @@ export const CATALOGS = {
   pl: PL_MESSAGES,
   "pt-BR": PT_BR_MESSAGES,
   ru: RU_MESSAGES,
+  sv: SV_MESSAGES,
   th: TH_MESSAGES,
   tr: TR_MESSAGES,
   uk: UK_MESSAGES,

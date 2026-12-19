@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rakazo_call_channel">Pågående samtal</string>
+  <string name="rakazo_call_title">Samtal i Rakazo</string>
+  <string name="rakazo_call_text">Mikrofonen är aktiv</string>
+  <string name="rakazo_call_answer">Svara</string>
+  <string name="rakazo_call_decline">Avvisa</string>
+</resources>
