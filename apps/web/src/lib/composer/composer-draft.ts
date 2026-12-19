@@ -13,14 +13,7 @@ const LEGACY_COMPOSER_SEND_STORAGE_PREFIX = "rakazo.composerSend.";
 
 // Older releases saved full send payloads. Remove them on upgrade, including chats
 // that are never opened again; only retry nonces are stored by this release.
-try {
-  const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
-  for (const key of keys) {
-    if (key?.startsWith(LEGACY_COMPOSER_SEND_STORAGE_PREFIX)) localStorage.removeItem(key);
-  }
-} catch {
-  // Storage may be unavailable during server rendering or in private mode.
-}
+removeStoredDrafts((_, prefix) => prefix === LEGACY_COMPOSER_SEND_STORAGE_PREFIX);
 
 /** `appended`: words added from outside the composer while this send was in flight. */
 type ComposerDraftSubmission = {
@@ -281,7 +274,7 @@ export function clearComposerDrafts(): void {
   removeStoredDrafts(() => true);
 }
 
-function removeStoredDrafts(matches: (threadKey: string) => boolean) {
+function removeStoredDrafts(matches: (threadKey: string, prefix: string) => boolean) {
   const prefixes = [
     COMPOSER_DRAFT_STORAGE_PREFIX,
     COMPOSER_BINDINGS_STORAGE_PREFIX,
@@ -293,7 +286,7 @@ function removeStoredDrafts(matches: (threadKey: string) => boolean) {
     for (const key of keys) {
       if (!key) continue;
       const prefix = prefixes.find((candidate) => key.startsWith(candidate));
-      if (prefix && matches(key.slice(prefix.length))) localStorage.removeItem(key);
+      if (prefix && matches(key.slice(prefix.length), prefix)) localStorage.removeItem(key);
     }
   } catch {
     // Storage may be unavailable.
