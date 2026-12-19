@@ -463,6 +463,39 @@ describe("ConfiguredSandbox dev sandbox routing", () => {
 });
 
 describe("dev sandbox service, templates, billing and cleanup", () => {
+  it("reserves interactive access for the owner and blocks later template snapshots", async () => {
+    const { prisma, jobs } = createInMemoryHarness();
+    const deps = { prisma, jobs, sandbox: new FakeSandboxProvider() };
+    const owner = { spaceId: "space-1", botId: "bot-a", userId: "user-1" };
+    const { sandboxId } = await createDevSandboxForBot(
+      deps,
+      owner,
+      { name: "login" },
+      adapterContext(),
+    );
+    const command = "echo hi";
+    const run = (action: "open" | "read" | "close", id = "session", userId = owner.userId) =>
+      execInDevSandbox(
+        deps,
+        { ...owner, userId },
+        { sandboxId, command, terminal: { action, id } },
+        adapterContext({ userId }),
+      );
+    await run("open");
+    await expect(run("read", "session", "user-2")).rejects.toThrow(/not found/);
+    await expect(run("read", "wrong")).rejects.toThrow(/unavailable/);
+    await expect(run("open")).rejects.toThrow(/unavailable/);
+    const botExec = () => execInDevSandbox(deps, owner, { sandboxId, command }, adapterContext());
+    await expect(botExec()).rejects.toThrow(/unavailable/);
+    await run("read");
+    await run("close");
+    await expect(run("read")).rejects.toThrow(/unavailable/);
+    await expect(botExec()).resolves.toMatchObject({ exitCode: 0 });
+    await expect(
+      saveDevSandboxTemplate(deps, owner, { sandboxId, name: "unsafe" }, adapterContext()),
+    ).rejects.toThrow(/template/);
+  });
+
   it("enforces cross-bot ownership, explicit template replacement, and atomic snapshot cleanup", async () => {
     const harness = createInMemoryHarness();
     const sandbox = new FakeSandboxProvider();

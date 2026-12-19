@@ -2773,6 +2773,8 @@ model DevSandboxTemplate {
 /// Ephemeral dev sandbox owned by one bot in a Space. Auto-sleeps between commands at the
 /// provider and is deleted on request or once idle past `expiresAt`.
 model DevSandbox {
+  terminalId String?
+  terminalUntil DateTime?
   id               String              @id @default(cuid())
   spaceId          String
   space            Space               @relation(fields: [spaceId], references: [id], onDelete: Cascade)

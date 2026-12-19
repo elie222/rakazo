@@ -855,13 +855,23 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     };
     const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
     const argv = ["bash", "-c", request.command].map(shellQuote).join(" ");
-    const result = await this.commands.runCommand(
-      target,
-      argv,
-      request.cwd,
-      timeoutMs,
-      context.signal,
-    );
+    const file = request.privateInput ? `${BOAT_COMMAND_ENV}/${randomUUID()}` : null;
+    const result = await (async () => {
+      if (!file)
+        return this.commands.runCommand(target, argv, request.cwd, timeoutMs, context.signal);
+      try {
+        await this.writePrivateFile(target, file, request.privateInput!, context.signal);
+        return await this.commands.runCommand(
+          target,
+          `exec 0< ${shellQuote(file)} || exit 1; rm -f -- ${shellQuote(file)} || exit 1; ${argv}`,
+          request.cwd,
+          timeoutMs,
+          context.signal,
+        );
+      } finally {
+        await this.commands.removeFile(target.id, file);
+      }
+    })();
     if (context.signal.aborted) {
       yield* abortedCommandEvents();
       return;

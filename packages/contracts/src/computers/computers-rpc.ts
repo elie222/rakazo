@@ -124,6 +124,23 @@ export const computersRpc = {
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
+    devTerminals: oc
+      .input(botId)
+      .output(z.array(z.object({ sandboxId: Id, name: z.string().nullable() }))),
+    devTerminal: oc
+      .input(
+        botId.extend({
+          sandboxId: Id,
+          id: z.uuid(),
+          action: z.enum(["open", "read", "send", "close"]),
+          line: z
+            .string()
+            .max(8192)
+            .regex(/^[^\p{Cc}]*$/u)
+            .optional(),
+        }),
+      )
+      .output(z.object({ screen: z.string() })),
     terminalUrl: oc.input(botId).output(z.object({ url: z.string().nullable() })),
     commands: oc
       .input(botId)
