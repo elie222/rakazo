@@ -1505,6 +1505,19 @@ test("specific people review a version and lose access when removed", async ({
     await expect(
       pageFrame(reviewer, title).getByRole("heading", { name: "Release readiness", exact: true }),
     ).toHaveCount(2);
+    const report = pageFrame(reviewer, title);
+    const passage = "The rollout date is still open.";
+    await report.getByText(passage, { exact: true }).selectText();
+    const comment = report.getByRole("button", { name: "Comment", exact: true });
+    await expect(comment).toBeVisible();
+    await captureScreenshot(reviewer, testInfo, "page-select-text");
+    await comment.click();
+    await expect(reviewer.getByRole("blockquote")).toHaveText(passage);
+    await expect(reviewer.getByRole("button", { name: "Post comment" })).toBeDisabled();
+    await captureScreenshot(reviewer, testInfo, "page-comment-on-selection");
+    await reviewer.keyboard.press("Escape");
+    await expect(reviewer.getByRole("blockquote")).toBeHidden();
+
     await reviewer.getByRole("button", { name: "Comments", exact: true }).click();
     await reviewer.getByRole("combobox", { name: "Section", exact: true }).click();
     await reviewer.getByRole("option", { name: "Release readiness (2)", exact: true }).click();

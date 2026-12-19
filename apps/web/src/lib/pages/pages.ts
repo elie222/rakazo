@@ -148,7 +148,7 @@ export function usePageDocument(
   reply = false,
   /** Pixels a composer docked over the page's bottom covers. */
   bottomInset = 0,
-  review = false,
+  review: boolean | "readonly" = false,
   reviewAnchor?: PageSectionAnchor,
   state?: PageState,
   /** The page's chat can take its questions. */
@@ -166,6 +166,7 @@ export function usePageDocument(
   // Fetched again on every mount; the browser revalidates the server's no-cache runtime.
   const runtime = useQuery({ queryKey: ["page-runtime"], queryFn: fetchPageRuntime });
   const errorTitle = t`This page couldn't be shown.`;
+  const commentLabel = review === true ? t`Comment` : undefined;
   const savedState = useRef(state);
   savedState.current = state;
   const code = content?.code;
@@ -187,7 +188,8 @@ export function usePageDocument(
             runRoutine,
             live,
             bottomInset,
-            review,
+            review: Boolean(review),
+            commentLabel,
             reviewAnchor: reviewAnchor?.section,
             reviewAnchorOccurrence: reviewAnchor?.sectionOccurrence,
             lang: i18n.locale,
@@ -208,6 +210,7 @@ export function usePageDocument(
       live,
       bottomInset,
       review,
+      commentLabel,
       reviewAnchor,
       i18n.locale,
     ],

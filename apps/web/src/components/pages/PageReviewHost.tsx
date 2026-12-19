@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { PageReview, PageSectionAnchor } from "@rakazo/contracts";
 import { pageReviewPath } from "@rakazo/contracts";
-import type { PageReviewSections } from "@rakazo/core";
+import type { PageReviewSections, PageSelection } from "@rakazo/core";
 import { followStream, pageReviewContent } from "@rakazo/core";
 import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
 import { Button, Dialog, DialogContent, DialogTitle, Spinner } from "@rakazo/ui-web";
@@ -68,7 +68,10 @@ function ReviewPage({
     { version: number; anchor: PageSectionAnchor } | undefined
   >(initialRevision);
   const version = revision?.version;
-  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [comments, setCommentsOpen] = useState<boolean | (PageSelection & { version: number })>(
+    false,
+  );
+  const commentsOpen = Boolean(comments);
   const [draftId, setDraftId] = useState<string | undefined>(initialDraftId);
   const [anchors, setAnchors] = useState<PageReviewSections>();
   const read = queries.pageReviews.get.queryOptions({ input: { pageId, version } });
@@ -92,7 +95,7 @@ function ReviewPage({
     "card",
     false,
     0,
-    !draftId,
+    draftId ? false : page?.version === page?.currentVersion ? true : "readonly",
     revision?.anchor,
     readerState,
   );
@@ -121,6 +124,11 @@ function ReviewPage({
       title={page?.title ?? ""}
       document={preview.document}
       onSaveState={readerState ? stateSaver.save : undefined}
+      onComment={
+        page && !draftId && page.version === page.currentVersion
+          ? (selection) => setCommentsOpen({ ...selection, version: page.version })
+          : undefined
+      }
       onSections={
         page && !draftId ? (sections) => setAnchors({ version: page.version, sections }) : undefined
       }
@@ -151,6 +159,11 @@ function ReviewPage({
           ) : (
             <ReviewControls
               page={page}
+              selection={
+                typeof comments === "object" && comments.version === page.version
+                  ? comments
+                  : undefined
+              }
               open={commentsOpen}
               setOpen={setCommentsOpen}
               sections={sections}
@@ -199,6 +212,7 @@ function ReviewPage({
 }
 
 function ReviewControls({
+  selection,
   page,
   open,
   setOpen,
@@ -208,6 +222,7 @@ function ReviewControls({
 }: {
   page: PageReview;
   open: boolean;
+  selection?: PageSelection;
   setOpen: (open: boolean) => void;
   sections: PageSectionAnchor[];
   onVersion: (next?: number, anchor?: PageSectionAnchor) => void;
@@ -221,6 +236,7 @@ function ReviewControls({
         </Button>
       ) : null}
       <PageCommentsPopover
+        selection={selection}
         open={open}
         onOpenChange={setOpen}
         page={page}

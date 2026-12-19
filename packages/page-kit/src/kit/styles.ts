@@ -37,6 +37,9 @@ body{font-size:1rem}
 .rk-page[data-width="wide"]{max-width:calc(960px + 6rem)}
 .rk-page[data-width="full"]{max-width:none}
 .rk-header{display:flex;flex-direction:column;gap:.75rem;margin-bottom:1.75rem}
+.rk-selection-comment{position:fixed;z-index:101;box-shadow:var(--rk-card-shadow);user-select:none}
+.rk-button.rk-selection-comment[hidden]{display:none}
+@media print{.rk-button.rk-selection-comment{display:none}}
 .rk-title{margin:0;font-size:1.875rem;line-height:1.2;font-weight:600;letter-spacing:-0.012em;overflow-wrap:anywhere}
 .rk-summary{margin:0;font-size:1rem;line-height:1.5}
 .rk-section{min-width:0;display:flex;flex-direction:column;gap:0.9rem}

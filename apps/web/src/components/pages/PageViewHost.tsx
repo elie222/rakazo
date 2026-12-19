@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
 import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
+import type { PageSelection } from "@rakazo/core";
 import { pageReviewContent } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -111,7 +112,10 @@ function OpenPage({
     routineVersion,
   );
   const [shareOpen, setShareOpen] = useState(false);
-  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [comments, setCommentsOpen] = useState<boolean | (PageSelection & { version: number })>(
+    false,
+  );
+  const commentsOpen = Boolean(comments);
   const [anchors, setAnchors] = useState<{
     document: string | null;
     version: number;
@@ -258,6 +262,11 @@ function OpenPage({
       onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
       routineVersion={routineVersion}
       onSource={readSource}
+      onComment={
+        data && pageId
+          ? (selection) => setCommentsOpen({ ...selection, version: data.version })
+          : undefined
+      }
       onSections={
         data
           ? (next) =>
@@ -321,6 +330,11 @@ function OpenPage({
               }}
             />
             <PageCommentsPopover
+              selection={
+                typeof comments === "object" && comments.version === reviewPage?.version
+                  ? comments
+                  : undefined
+              }
               open={commentsOpen}
               onOpenChange={setCommentsOpen}
               page={reviewPage}
