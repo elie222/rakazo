@@ -4,7 +4,15 @@ A bot can write a short JavaScript function body to page through a connector, jo
 
 ## Enable on a server
 
-Install a trusted Deno 2 binary on each server that executes runs. Set `CODE_MODE_DENO` to its absolute path and restart those processes. Leave it unset to disable the tool. The stock container images do not install Deno. A custom image needs the binary, the adapter's `code-mode/runner.mjs` and the installed production dependencies. Test from the repository root with Deno on the path.
+The Compose and Railway app images include Deno. Code mode is off by default. Set the following in your Compose `.env` or Railway service variables and recreate the API and worker containers. Leave the setting empty to disable it.
+
+```dotenv
+CODE_MODE_DENO=/usr/local/bin/deno
+```
+
+For an installation outside Docker, install a trusted Deno 2 binary on each server that executes runs. Set `CODE_MODE_DENO` to its absolute path and restart those processes. Custom images also need the adapter's `code-mode/runner.mjs` and production dependencies.
+
+Test from the repository root with Deno on the path.
 
 ```sh
 CODE_MODE_DENO="$(command -v deno)" pnpm exec vitest run packages/adapters/src/runtime/pi/tools/code-mode/code-mode.test.ts
