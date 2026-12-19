@@ -26,10 +26,18 @@ e2e=false
 www=false
 native=false
 compose=false
+computer_lifecycle=false
 all_packages=false
 unit_packages=false
 unit_site=false
 while IFS= read -r file; do
+  # Include the database suite itself before the unit-test shortcut below.
+  case "$file" in
+    packages/adapters/src/computers/computer-* | packages/adapters/src/providers/computer/boat/* | \
+      packages/adapters/src/storage/home* | packages/adapters/src/storage/workspace-save-policy* | \
+      packages/db/src/computers/* | packages/db/prisma/schema.prisma | apps/api/src/computers/*)
+      computer_lifecycle=true ;;
+  esac
   case "$file" in
     */Dockerfile*) all_packages=true ;;
     apps/*/package.json | packages/*/package.json | infra/*/package.json) all_packages=true ;;
@@ -80,6 +88,7 @@ while IFS= read -r file; do
     .github/workflows/ci.yml | .github/workflows/test-suites.yml | .github/workflows/playwright.yml | .depot/workflows/* | .github/actions/setup-workspace/* | .github/actions/start-postgres/* | .github/scripts/changed-areas.sh | .github/scripts/restore-postgres-image.sh | pnpm-lock.yaml | package.json)
       native=true
       compose=true
+      computer_lifecycle=true
       www=true
       all_packages=true
       ;;
@@ -145,5 +154,6 @@ echo "e2e=$e2e"
 echo "www=$www"
 echo "native=$native"
 echo "compose=$compose"
+echo "computer_lifecycle=$computer_lifecycle"
 echo "all_packages=$all_packages"
 echo "unit_shards=$unit_shards"

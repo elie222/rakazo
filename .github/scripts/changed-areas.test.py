@@ -63,7 +63,7 @@ def vitest_config_files(config):
     return sorted(paths)
 
 
-AREAS = ("web", "e2e", "www", "native", "compose", "all_packages")
+AREAS = ("web", "e2e", "www", "native", "compose", "all_packages", "computer_lifecycle")
 EVERY_SHARD = "[1,2,3,4]"
 
 
@@ -90,7 +90,10 @@ class ChangedAreasTests(unittest.TestCase):
             ("packages/adapters/src/slack.ts", expect("web", "e2e")),
             ("packages/adapters/src/runtime/scripted-runtime.ts", expect("web", "e2e")),
             ("packages/adapters/src/computers/host/host-computer-runner.ts", expect("web", "e2e", "native")),
-            ("packages/adapters/src/computers/computer-workspace.ts", expect("web", "e2e", "native")),
+            ("packages/adapters/src/computers/computer-workspace.ts", expect("web", "e2e", "native", "computer_lifecycle")),
+            ("packages/adapters/src/computers/computer-lifecycle.postgres.test.ts", expect("computer_lifecycle")),
+            ("packages/adapters/src/computers/computer-execution-lease.ts", expect(*PRODUCT, "native", "computer_lifecycle")),
+            ("packages/adapters/src/providers/computer/boat/boat-restore.ts", expect(*PRODUCT, "computer_lifecycle")),
             ("packages/adapters/src/providers/computer/e2b/e2b-sandbox.ts", expect("web", "e2e")),
             ("packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts", expect("web", "e2e", "native")),
             (
@@ -98,7 +101,7 @@ class ChangedAreasTests(unittest.TestCase):
                 expect("web", "e2e", "native"),
             ),
             ("packages/adapters/src/storage/file-handle-path.ts", expect("web", "e2e", "native")),
-            ("packages/adapters/src/storage/workspace-save-policy.ts", expect("web", "e2e", "native")),
+            ("packages/adapters/src/storage/workspace-save-policy.ts", expect(*PRODUCT, "native", "computer_lifecycle")),
             ("packages/core/src/node/desktop-runtime.ts", expect(*EVERY_BROWSER_AREA, "native")),
             (
                 "infra/compose/docker-compose.prod.yml",
