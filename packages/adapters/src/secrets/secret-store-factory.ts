@@ -132,11 +132,9 @@ export class ComposedSecretStore extends SecretChanges implements SecretStore {
     }
   }
   async put(value: string, context: AdapterContext, options: SecretPutOptions = {}) {
-    const record = await (options.ephemeral || !this.remote ? this.encrypted : this.remote).put(
-      value,
-      context,
-      options,
-    );
+    // An ephemeral ref is the ciphertext itself and has no shared cache to invalidate.
+    if (options.ephemeral) return this.encrypted.put(value, context, options);
+    const record = await (this.remote ?? this.encrypted).put(value, context, options);
     const held = heldNotifications.getStore();
     if (held) held.push(() => this.publish(record.ref));
     else await this.publish(record.ref);

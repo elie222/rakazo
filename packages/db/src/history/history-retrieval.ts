@@ -22,7 +22,8 @@ import {
   INDEXED_MESSAGE,
   UNINDEXED_MESSAGE,
 } from "../encryption/content-encryption.js";
-import { routineReadableSql } from "../threads/messages.js";
+import type { InboundDeliveryScope } from "../threads/messages.js";
+import { routineReadableSql, siblingDeliverySql } from "../threads/messages.js";
 import {
   historyAttachmentBlocks,
   historyMessageText,
@@ -44,6 +45,8 @@ export interface HistoryScope {
   searchAt?: Date;
   /** Server-captured history boundary. Search excludes the active request and later messages. */
   searchBeforeSeq?: number;
+  /** Only these source messages belong to this run within each split delivery. */
+  inboundDelivery?: InboundDeliveryScope;
   /**
    * A routine's owner: the run acts with their accounts and nobody vouches for anyone else's
    * words, so it reads only their messages and this bot's replies in turns they started.
@@ -183,11 +186,12 @@ async function visible(
   const historyBot = myChats
     ? Prisma.sql`COALESCE(t."botId", t."memberBotId", ${scope.botId})`
     : Prisma.sql`${scope.botId}`;
-  const notWaiting = Prisma.sql`NOT EXISTS (
+  const delivery = scope.inboundDelivery;
+  const visibleMessage = Prisma.sql`NOT EXISTS (
     SELECT 1 FROM steering_messages pending
     WHERE pending."messageId" = m.id AND pending."botId" = ${historyBot}
       AND pending."runId" IS NULL
-  )`;
+  ) ${delivery ? Prisma.sql`AND NOT ${siblingDeliverySql(delivery)}` : Prisma.empty}`;
   if (myChats) {
     const userId = scope.requesterUserId ?? null;
     const spaceOwner =
@@ -195,7 +199,7 @@ async function visible(
     const botVisibility = visibleBotSql(userId, spaceOwner);
     return Prisma.sql`
     t."spaceId" = ${scope.spaceId}
-    AND ${notWaiting}
+    AND ${visibleMessage}
     ${targetThreadId ? Prisma.sql`AND t.id = ${targetThreadId}` : Prisma.empty}
     AND ((t."groupId" IS NULL AND EXISTS (
       SELECT 1 FROM bots b WHERE b.id = t."botId" AND b."spaceId" = ${scope.spaceId}
@@ -211,7 +215,7 @@ async function visible(
   const channel = scope.channelId;
   return Prisma.sql`
     t.id = ${scope.threadId} AND t."spaceId" = ${scope.spaceId}
-    AND ${notWaiting}
+    AND ${visibleMessage}
     AND (t."botId" = ${scope.botId} OR t."memberBotId" = ${scope.botId} OR (t."botId" IS NULL AND EXISTS (
       SELECT 1 FROM chat_groups g JOIN chat_group_members member ON member."groupId" = g.id
       WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}
@@ -727,6 +731,17 @@ export async function readHistory(
   const anchoredRunIds = rows.flatMap((row) =>
     row.role === "bot" && row.runId ? [row.runId] : [],
   );
+  // A visible input can share a continuation with a sibling group. Check the
+  // whole run before pagination, even when there is no reply to anchor its files.
+  const sourceIds = rows.map((row) => row.id);
+  const bySource: Prisma.RunWhereInput = { sourceMessageId: { in: sourceIds } };
+  if (scope.inboundDelivery && sourceIds.length) {
+    const allowed = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT r.id FROM runs r
+      WHERE r."threadId" = ${scope.threadId} AND r."sourceMessageId" IN (${Prisma.join(sourceIds)})
+        AND NOT ${siblingDeliverySql(scope.inboundDelivery, "run")}`;
+    bySource.id = { in: allowed.map((run) => run.id) };
+  }
   // Source-less background runs require an authorized surviving output anchor.
   const runRows = await prisma.run.findMany({
     where: {
@@ -758,7 +773,7 @@ export async function readHistory(
               },
             ],
           }),
-      OR: [{ sourceMessageId: { in: rows.map((row) => row.id) } }, { id: { in: anchoredRunIds } }],
+      OR: [bySource, { id: { in: anchoredRunIds } }],
     },
     select: {
       id: true,

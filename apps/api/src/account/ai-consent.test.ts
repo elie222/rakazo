@@ -111,6 +111,26 @@ describe("consent grants", () => {
     ]);
   });
 
+  it.skipIf(process.platform !== "linux")(
+    "keeps other consent recipients when a shared bot needs a disconnected CLI",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const { deps, actor } = setup();
+        deps.env.agentRuntime = "pi";
+        vi.mocked(deps.prisma.bot.findMany).mockResolvedValue([
+          { modelProvider: "antigravity-cli", modelId: "chosen", modelCredentialId: null },
+        ] as never);
+        deps.env.teamChatJudgeProvider = "anthropic";
+        deps.env.teamChatJudgeModel = "fixture-judge";
+        const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
+        expect(status.recipients.map((recipient) => recipient.name)).toEqual(["Anthropic"]);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("omits deployment defaults for a BYOK user with no connected model", async () => {
     const { deps, actor } = setup();
     deps.env.agentRuntime = "pi";

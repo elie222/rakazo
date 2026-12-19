@@ -11,6 +11,9 @@ export const SEAT_LEASE_PREFIX = "billing-seats:";
 export interface BackgroundJobPayloads {
   [SEAT_SYNC_TASK]: { organizationId: string };
   "run.continue": { runId: string };
+  "cli.profile.cleanup":
+    | { provider: string; userId: string; profileId: string }
+    | { deletedUserId: string };
   "page.revise": { requestId: string };
   /** Removes an installed page app whose token was never used: its install never finished. */
   "page.app-unused": { appId: string };
@@ -39,7 +42,7 @@ export interface BackgroundJobPayloads {
   "phone_call.hangup": { callId: string };
   /** Wake the thread once the media holder finishes writing the final transcript. */
   "phone_call.wake": { callId: string; threadId: string };
-  "history.compact": { threadId: string; userId?: string };
+  "history.compact": { threadId: string; userId?: string; sourceRunId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": {
     spaceId: string;
@@ -286,6 +289,14 @@ const lifecycleEmailPayload = z.object({
 });
 
 const payloadSchemas = {
+  "cli.profile.cleanup": z.union([
+    z.object({
+      provider: z.string().min(1),
+      userId: z.string().min(1),
+      profileId: z.string().uuid(),
+    }),
+    z.strictObject({ deletedUserId: z.string().min(1) }),
+  ]),
   [SEAT_SYNC_TASK]: z.object({ organizationId: z.string().min(1) }),
   "page.revise": z.object({ requestId: z.string().min(1) }),
   "page.app-unused": z.object({ appId: z.string().min(1) }),
@@ -316,6 +327,7 @@ const payloadSchemas = {
   "phone_call.wake": z.object({ callId: z.uuid(), threadId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
+    sourceRunId: z.string().min(1).optional(),
     threadId: z.string().min(1),
     userId: z.string().min(1).optional(),
   }),
@@ -789,10 +801,14 @@ export function teamChatAmbientJob(conversationId: string, availableAt: Date): B
   };
 }
 
-export function historyCompactJob(threadId: string, userId?: string): BackgroundJob {
+export function historyCompactJob(
+  threadId: string,
+  userId?: string,
+  sourceRunId?: string,
+): BackgroundJob {
   return {
     name: "history.compact",
-    payload: userId ? { threadId, userId } : { threadId },
+    payload: userId ? { threadId, userId, ...(sourceRunId ? { sourceRunId } : {}) } : { threadId },
     replaceKey: historyCompactJobKey(threadId),
     maxAttempts: HISTORY_COMPACT_MAX_ATTEMPTS,
   };

@@ -126,6 +126,7 @@ export function createMeetingAnswers(deps: MeetingAnswerDeps) {
         {
           botId,
           runId: id,
+          auxiliaryResource: { kind: "meeting", requesterId: scope.userId, spaceId: scope.spaceId },
           threadId: id,
           model: { ...model, maxTokens },
           prompt,

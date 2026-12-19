@@ -35,10 +35,7 @@ type SubscriptionSignInOptions = {
   modelId: string;
   load: (preferred: { modelId?: string }) => Promise<unknown>;
   finishConnecting: (connectedModelId: string, connectedCredentialId: string) => Promise<boolean>;
-  publishFeedback: (
-    anchor: "connection",
-    next: { error?: string | null; notice?: string | null },
-  ) => void;
+  publishFeedback: (next: { error?: string | null; notice?: string | null }) => void;
   clearFeedback: () => void;
 };
 
@@ -100,7 +97,7 @@ export function useSubscriptionSignIn({
         const copied = await Clipboard.setStringAsync(login.userCode);
         if (oauthLoginIdRef.current !== loginId) return;
         if (!copied) {
-          publishFeedback("connection", { error });
+          publishFeedback({ error });
           return;
         }
         reportSignInStep("code_copied", loginId);
@@ -118,7 +115,7 @@ export function useSubscriptionSignIn({
       reportSignInStep("page_opened", loginId);
     } catch {
       if (sheetLoginIdRef.current === loginId) showSheet(null);
-      if (oauthLoginIdRef.current === loginId) publishFeedback("connection", { error });
+      if (oauthLoginIdRef.current === loginId) publishFeedback({ error });
     } finally {
       if (openingLoginIdRef.current === loginId) openingLoginIdRef.current = null;
     }
@@ -163,7 +160,7 @@ export function useSubscriptionSignIn({
     if (await finishConnecting(savedModelId, saved.id)) return;
     await load({ modelId: savedModelId });
     if (controller.signal.aborted) return;
-    publishFeedback("connection", { notice: t`Subscription connected.` });
+    publishFeedback({ notice: t`Subscription connected.` });
   }
 
   async function startSubscriptionSignIn() {
@@ -207,7 +204,7 @@ export function useSubscriptionSignIn({
       if (loginId) {
         void rpc("models/cancelOAuth", { loginId, reason: "interrupted" }).catch(() => undefined);
       }
-      publishFeedback("connection", {
+      publishFeedback({
         error: errorText(err, t`Could not start sign-in`),
       });
       setOauth(null);
@@ -250,7 +247,7 @@ export function useSubscriptionSignIn({
         retryable = true;
         setPasteCode(code);
       }
-      publishFeedback("connection", {
+      publishFeedback({
         error: errorText(err, t`Could not finish sign-in`),
       });
     } finally {
@@ -268,11 +265,20 @@ export function useSubscriptionSignIn({
     () => {
       if (oauthCodeSubmittingRef.current) return;
       cancelOAuth("interrupted");
-      publishFeedback("connection", { error: t`This code expired. Start again.` });
+      publishFeedback({ error: t`This code expired. Start again.` });
     },
     oauth?.mode === "auth-url" ? oauth.expiresInSeconds * 1000 : null,
     oauth?.loginId,
   );
+
+  async function openSignInSetup(url: string) {
+    clearFeedback();
+    try {
+      await openProviderPage(url);
+    } catch {
+      publishFeedback({ error: t`Could not open security settings. Try again.` });
+    }
+  }
 
   return {
     oauth,
@@ -283,6 +289,7 @@ export function useSubscriptionSignIn({
     cancelOAuth,
     leaveSignIn,
     openSignInPage,
+    openSignInSetup,
     startSubscriptionSignIn,
     submitOAuthCode,
   };

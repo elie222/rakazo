@@ -37,6 +37,19 @@ export interface AcpConnection {
   stop(): void;
 }
 
+/** Dispatch synchronously under the owner's lock, then wait outside the transaction.
+ * Observe even an immediate CLI failure while the transaction is still committing. */
+export async function dispatchAcpRequest<T>(
+  owner: { start: <R>(write: () => R) => Promise<R> } | undefined,
+  write: () => Promise<T>,
+): Promise<T> {
+  if (!owner) return write();
+  const { pending } = await owner.start(() => ({ pending: Promise.allSettled([write()]) }));
+  const [result] = await pending;
+  if (result.status === "rejected") throw result.reason;
+  return result.value;
+}
+
 export interface AcpHandlers {
   /** A notification from the agent, such as `session/update`. */
   onNotification(method: string, params: Record<string, unknown>): void;

@@ -6,6 +6,7 @@ import { modelCredentialDto } from "./model-connect.js";
 import { loadModelDetails } from "./model-display.js";
 import { modelProviderAllowed, modelProviderAllowlist } from "./model-provider-allowlist.js";
 import { resolveMemberMainModel } from "./model-roles.js";
+import { revokedCliSecretId } from "./model-secret.js";
 
 type ListDeps = { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> };
 
@@ -67,12 +68,9 @@ export async function listModelCredentials(
   { showMainModel = false, runnable = false }: { showMainModel?: boolean; runnable?: boolean } = {},
 ): Promise<ModelCredential[]> {
   const connections = loadConnections(deps, actor, runnable);
-  const displayModelIds = async (secretId: string) => {
-    const source = (await connections).details.get(secretId);
-    return source?.kind === "openai_compatible" ? source.enabledModelIds : [];
-  };
+  const displayDetails = async (secretId: string) => (await connections).details.get(secretId);
   const [main, { rows, details }] = await Promise.all([
-    showMainModel ? resolveMemberMainModel(deps, actor, undefined, displayModelIds) : null,
+    showMainModel ? resolveMemberMainModel(deps, actor, undefined, displayDetails) : null,
     connections,
   ]);
   const preferenceRanks = new Map(
@@ -107,6 +105,7 @@ export async function listModelCredentials(
       : listed;
     return {
       ...shown,
+      ...(row.secretId === revokedCliSecretId(row.id) ? { reconnectRequired: true } : {}),
       ...(shown.enabledModelIds
         ? {
             enabledModelIds: [

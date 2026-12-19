@@ -3,6 +3,8 @@ import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { organizationModelProviders, providerDisplayName } from "@rakazo/contracts";
 import { popularModelProvidersFirst } from "@rakazo/core";
 
+import { modelRefreshMessage } from "../model-refresh.js";
+
 export function localizeModelEntry<
   T extends Pick<ModelCatalogEntry, "provider" | "subscriptionName" | "subscriptionNameId">,
 >(entry: T): T {
@@ -23,7 +25,9 @@ export function organizationProviderChoices(catalog: readonly ModelCatalogEntry[
     popularModelProvidersFirst(
       [
         ...new Map(
-          catalog.filter((entry) => entry.auth !== "cli").map((entry) => [entry.provider, entry]),
+          catalog
+            .filter((entry) => !entry.cliRuntime && entry.auth !== "cli")
+            .map((entry) => [entry.provider, entry]),
         ).values(),
       ].map((entry) => ({
         id: entry.provider,
@@ -40,6 +44,10 @@ export function modelApiKeyAdvice(): string {
     id: "Use a dedicated API key and set a spending limit with your provider if available.",
     message: "Use a dedicated API key and set a spending limit with your provider if available.",
   });
+}
+
+export function modelRefreshNotice(affectedNames: string[]) {
+  return i18n._(modelRefreshMessage(affectedNames));
 }
 
 export function cliSelfHostSetupAdvice(): string {

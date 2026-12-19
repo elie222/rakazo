@@ -225,6 +225,8 @@ export function buildModelConnectPlaintext(
         : cliPrevious?.modelThinkingLevels;
     return serializeModelSecret({
       kind: "cli",
+      modelLabels: cliPrevious?.modelLabels,
+      ...(cliPrevious?.profileId ? { profileId: cliPrevious.profileId } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds !== undefined ? { enabledModelIds } : {}),
       ...(cliThinkingLevels && Object.keys(cliThinkingLevels).length > 0
@@ -288,7 +290,12 @@ export function buildModelConnectPlaintext(
       ...limits,
       ...models,
     };
-    return serializeModelSecret({ kind: "cli", ...limit });
+    return serializeModelSecret({
+      kind: "cli",
+      profileId: previous.profileId,
+      modelLabels: previous.modelLabels,
+      ...limit,
+    });
   }
   if (previous?.kind === "oauth") {
     const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...models };
@@ -455,6 +462,9 @@ export function modelCredentialDto(
     return {
       ...credential,
       authKind: parsed.kind,
+      ...(parsed.kind === "cli" && parsed.profileId
+        ? { canRefreshModels: true, modelSettingsReadOnly: true, modelLabels: parsed.modelLabels }
+        : {}),
       ...(parsed.kind === "oauth" && parsed.reconnectRequired ? { reconnectRequired: true } : {}),
       ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
       ...(parsed.kind !== "oauth"
@@ -472,8 +482,8 @@ export function modelCredentialDto(
         ? {
             enabledModelIds: [
               ...new Set(
-                [row.defaultModel, ...parsed.enabledModelIds].filter((id): id is string =>
-                  Boolean(id?.trim()),
+                [parsed.profileId ? null : row.defaultModel, ...parsed.enabledModelIds].filter(
+                  (id): id is string => Boolean(id?.trim()),
                 ),
               ),
             ],

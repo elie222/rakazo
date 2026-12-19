@@ -41,6 +41,19 @@ function setup(ownerLabs: string[], status = "todo") {
 }
 
 describe("ticket changes", () => {
+  it("marks only a direct assignment by the bot owner for personal billing", async () => {
+    const s = setup(["board"]);
+    await s.changes({ ...change, assignedByUserId: "user-1" });
+    await s.changes({ ...change, assignedByUserId: "other" });
+    await s.changes(change);
+    expect(s.createRun).toHaveBeenNthCalledWith(1, {
+      data: expect.objectContaining({ clientNonce: "owner-ticket:task-1:ticket-1" }),
+    });
+    for (const n of [2, 3])
+      expect(s.createRun).toHaveBeenNthCalledWith(n, {
+        data: expect.not.objectContaining({ clientNonce: expect.any(String) }),
+      });
+  });
   it("publishes but does not wake a bot whose owner has the board off", async () => {
     const s = setup([]);
     await s.changes(change);

@@ -98,6 +98,13 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
     readable,
     people,
   );
+  // A delayed group can run after compaction has summarized another group's
+  // instructions. Only use shared context from before that delivery.
+  const { firstSiblingSeq } = parts.records;
+  const summarizedSibling =
+    firstSiblingSeq != null &&
+    thread.historyCompactedUpToSeq != null &&
+    firstSiblingSeq <= thread.historyCompactedUpToSeq;
   const threadContext = threadContextForRun(
     run.trigger,
     {
@@ -150,7 +157,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
             | "assistant"
             | "system",
           ...(speaker ? { speaker } : {}),
-          waiting: m.steeringMessages.length > 0 || laterTurn(m),
+          waiting: m.siblingDelivery || m.steeringMessages.length > 0 || laterTurn(m),
           content: boundedReplay ? clipRoutineReplay(content) : content,
           ...(segments
             ? { segments: partial ? [...segments, { text: PARTIAL_REPLY_NOTE }] : segments }
@@ -161,7 +168,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
       summary: summaryReadable ? thread.historyCompactionSummary : null,
       historyCompactedUpToSeq: summaryReadable ? thread.historyCompactedUpToSeq : null,
     },
-    nonOwnerChatRun,
+    nonOwnerChatRun || summarizedSibling,
     run.sourceMessageId,
     historyReach,
   );
@@ -245,8 +252,9 @@ export async function loadTurnContext(
     ticketBoardEnabled,
   } = parts.records;
   // Memory, the scratchpad and tickets hold text other runs and members wrote, which a routine
-  // with its owner's computer never reads.
+  // with its owner's computer never reads. Split deliveries also exclude sibling writes.
   const savedContextHidden = nonOwnerChatRun || ownerComputerRoutine;
+  const sharedContextHidden = savedContextHidden || parts.records.firstSiblingSeq != null;
   // Expand only the saved instructions. A watch's event data cannot select skills.
   const routinePrompt = task.routinePromptSnapshot
     ? task.prompt
@@ -268,7 +276,7 @@ export async function loadTurnContext(
     }),
   );
   const historyMessages = messages
-    .filter((message) => message.steeringMessages.length === 0)
+    .filter((message) => !message.siblingDelivery && message.steeringMessages.length === 0)
     .map((message) => ({
       id: message.id,
       role: message.role,
@@ -353,20 +361,20 @@ export async function loadTurnContext(
     await Promise.all([
       discoveredPromise,
       loadCurrentTurnImages(deps, turnBlocks, context),
-      savedContextHidden
+      sharedContextHidden
         ? Promise.resolve({ documents: [] })
         : loadAgentMemory(deps.memory, bot.id, context, {
             today: latestEndedDate(deps.now?.() ?? new Date()),
             memberUserId: parts.records.privateMemberUserId,
           }),
-      savedContextHidden
+      sharedContextHidden
         ? Promise.resolve("")
         : loadAgentScratchpadContext(deps, {
             spaceId: run.spaceId,
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,
           }),
-      savedContextHidden || !ticketBoardEnabled
+      sharedContextHidden || !ticketBoardEnabled
         ? Promise.resolve(undefined)
         : loadAgentTicketContext(deps, {
             spaceId: run.spaceId,

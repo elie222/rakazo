@@ -67,6 +67,11 @@ export function createSpeechSummarizer(deps: {
         {
           botId,
           threadId: id,
+          auxiliaryResource: {
+            kind: "speechSummary",
+            requesterId: actor.userId,
+            spaceId: actor.spaceId,
+          },
           runId: id,
           usageOperationKind: "setup",
           onUsage: record,

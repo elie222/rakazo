@@ -1,12 +1,20 @@
 import type { Actor } from "@rakazo/contracts";
-import { displayName } from "@rakazo/core";
+import { ClientError, displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
-import { refuseLockedModelChange } from "../spaces/space-policy.js";
+import { withTransactionRetry } from "../database/transaction-retry.js";
+import { lockSpacePolicy, refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
+
+export type ValidatedCliConnection = {
+  userId: string;
+  id: string;
+  secretId: string;
+  catalogHash: string;
+};
 
 type AppendEvent = typeof appendEventInTransaction;
 
@@ -25,6 +33,12 @@ export async function commitBotUpdate(
     botId: string;
     data: Omit<Prisma.BotUncheckedUpdateInput, "instructions"> & { instructions?: string };
     emitBotUpdated: boolean;
+    checkInboundModel?: (
+      tx: Prisma.TransactionClient,
+      bot: { spaceId: string; botId: string },
+      provider: string | null | undefined,
+    ) => Promise<void>;
+    validatedCli?: ValidatedCliConnection;
     expectedInstructions?: string;
     expectedDisabledBuiltinTools?: string[];
     expectedModel?: Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId" | "thinkingLevel">;
@@ -59,10 +73,27 @@ export async function commitBotUpdate(
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
   const setsModel = options.data.modelProvider != null || options.data.modelId != null;
-  const refuseLockedModel = (tx: Prisma.TransactionClient) =>
-    setsModel
-      ? refuseLockedModelChange(tx, options.spaceId, options.botId, options.data)
-      : undefined;
+  const checkModel = async (tx: Prisma.TransactionClient) => {
+    if (setsModel) await refuseLockedModelChange(tx, options.spaceId, options.botId, options.data);
+    else if (options.data.modelProvider === null) await lockSpacePolicy(tx, options.spaceId);
+    const checked = options.validatedCli;
+    if (checked) {
+      // A serializable reconnect may already have read the old pins. Write a row version
+      // so that it retries that read, without changing the connection's preference order.
+      const matched = await tx.$executeRaw`UPDATE user_model_credentials SET "secretId" = "secretId"
+        WHERE id = ${checked.id} AND "userId" = ${checked.userId} AND "secretId" = ${checked.secretId}`;
+      // Refresh replaces the catalog in place. Lock the validated version through the bot write.
+      const catalog = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM secrets
+        WHERE id = ${checked.secretId} AND "userId" = ${checked.userId} AND "spaceId" IS NULL
+          AND encode(sha256(convert_to(ciphertext, 'UTF8')), 'hex') = ${checked.catalogHash}
+        FOR SHARE`;
+      if (!matched || !catalog.length)
+        throw new ClientError("CONFLICT", "Model credentials changed; retry.");
+    }
+    const provider = options.data.modelProvider;
+    if (provider === null || typeof provider === "string")
+      await options.checkInboundModel?.(tx, options, provider);
+  };
   if (options.data.modelProvider !== undefined && options.data.modelCredentialId === undefined) {
     const current = await options.prisma.bot.findUnique({
       where: { id: options.botId },
@@ -83,6 +114,18 @@ export async function commitBotUpdate(
       data: { ...options.data, name: displayName(options.data.name, "") },
     };
   }
+  // Main model saves also run serializably. Recheck inheritance against the
+  // winning save if the two transactions read each other's old settings.
+  const transaction = <T>(
+    run: (tx: Prisma.TransactionClient) => Promise<T>,
+    settings?: { timeout: number },
+  ) =>
+    options.checkInboundModel &&
+    (options.data.modelProvider !== undefined || options.data.conversationMode === "private")
+      ? withTransactionRetry(() =>
+          options.prisma.$transaction(run, { ...settings, isolationLevel: "Serializable" }),
+        )
+      : options.prisma.$transaction(run, settings);
   const where: Prisma.BotWhereUniqueInput = {
     id: options.botId,
     ...options.expectedSettings,
@@ -104,16 +147,17 @@ export async function commitBotUpdate(
         select: { id: true, name: true, description: true },
       });
     const { actor } = options;
-    if (!actor && !setsModel) return write(options.prisma);
-    return options.prisma.$transaction(async (tx) => {
+    if (!actor && !setsModel && options.data.modelProvider === undefined)
+      return write(options.prisma);
+    return transaction(async (tx) => {
       if (actor) await assertCanChangeLockedBot(tx, actor, options.botId);
-      if (setsModel) await refuseLockedModel(tx);
+      await checkModel(tx);
       return write(tx);
     });
   }
 
   const { instructions, ...data } = options.data;
-  const committed = await options.prisma.$transaction(async (tx) => {
+  const committed = await transaction(async (tx) => {
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.
@@ -154,7 +198,7 @@ export async function commitBotUpdate(
       await assertBotIdleForModeSwitch(tx, options.botId);
       afterModeSwitch = await options.onModeSwitch?.(tx);
     }
-    await refuseLockedModel(tx);
+    await checkModel(tx);
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
         botId: options.botId,
@@ -169,6 +213,9 @@ export async function commitBotUpdate(
       data,
       select: { id: true, name: true, description: true, userId: true },
     });
+    // Read the new mode and any simultaneous model change inside this transaction.
+    if (data.conversationMode === "private")
+      await options.checkInboundModel?.(tx, options, undefined);
     // A shared bot's chat reaches only its owner's chat app, so members' links end with their
     // private chats.
     if (data.conversationMode === "shared") {

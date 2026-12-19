@@ -4,6 +4,35 @@ import { connectRun, tracksRoutineItemsIn } from "./run-assembly-records.js";
 type ConnectRunInput = Parameters<typeof connectRun>;
 
 describe("connecting a run", () => {
+  it.each([undefined, 2, -1])(
+    "isolates memory for split deliveries (first sibling %s)",
+    async (firstSiblingSeq) => {
+      const provider = { recall: vi.fn() };
+      const connected = await connectRun(
+        { executorDeps: {} } as unknown as ConnectRunInput[0],
+        {
+          deps: { events: { append: async () => undefined } },
+          run: { spaceId: "space", userId: "member", trigger: "webhook" },
+          runId: "run",
+          fence: 1,
+          lease: { valid: true },
+          abort: { controller: null },
+        } as unknown as ConnectRunInput[1],
+        {
+          records: {
+            bot: { id: "bot" },
+            thread: { id: "chat", historyCompactedUpToSeq: 4 },
+            configuredMemory: { defaultScope: "shared", provider },
+            storedConnections: [],
+            firstSiblingSeq,
+          } as unknown as ConnectRunInput[2]["records"],
+        },
+      );
+      expect(connected.semanticMemory).toBe(firstSiblingSeq == null ? provider : null);
+      expect(connected.memoryScope).toBe(firstSiblingSeq == null ? "shared" : null);
+    },
+  );
+
   it("does not leave a failed tool discovery unhandled when a setup step throws before it is awaited", async () => {
     const unhandled = vi.fn();
     process.on("unhandledRejection", unhandled);

@@ -356,7 +356,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     h.enqueue.mockRejectedValue(new Error("Queue unavailable"));
     await h.finish(id);
     const [wake] = await h.wakes();
-    expect(wake?.status).toBe("queued");
+    expect(wake).toMatchObject({ status: "queued", delegatedFromRunId: h.run.id });
     h.enqueue.mockResolvedValue(undefined);
     h.enqueue.mockClear();
     await runAsSystem("job reconciler", () =>
@@ -472,7 +472,20 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     await h.poll(id);
     await h.finish(id);
     const oldRun = (await h.state(id)).latestRunId!;
-    await h.tool("reply", { id, prompt: "Add tests" });
+    const [firstWake] = await h.wakes();
+    const pin = {
+      modelPinned: true,
+      modelProvider: "regular",
+      modelId: "custom",
+      thinkingLevel: "high",
+    };
+    await asSystem(prisma).run.update({ where: { id: firstWake!.id }, data: pin });
+    await runAsSystem("agent run tool call", () =>
+      executeCloudAgentTool(h.deps, h.context, firstWake!, "cloud_agent_reply", {
+        id,
+        prompt: "Add tests",
+      }),
+    );
     h.wire.staleLatestRunId = oldRun;
     await h.poll(id);
     const newRun = (await h.state(id)).latestRunId;
@@ -482,6 +495,11 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     expect(await h.wakes()).toHaveLength(1);
     h.wire.complete((await h.state(id)).remoteId!);
     await h.poll(id);
+    expect(await h.wakes()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ delegatedFromRunId: firstWake!.id, ...pin }),
+      ]),
+    );
     expect(await h.wakes()).toHaveLength(2);
     expect(await h.state(id)).toMatchObject({
       latestRunId: newRun,
