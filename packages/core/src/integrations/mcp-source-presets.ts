@@ -449,6 +449,13 @@ const SIGN_IN_PRESETS: PresetRow[] = [
     "https://getinboxzero.com",
     "Manage email rules and inbox cleanup",
   ],
+  [
+    "appscend",
+    "AppScend",
+    "https://api.appscend.ai/mcp",
+    "https://appscend.ai",
+    "Check iOS apps for App Review and submit them",
+  ],
 ];
 
 /** Public services that need no account. */
