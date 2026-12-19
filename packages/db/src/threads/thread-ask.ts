@@ -46,11 +46,8 @@ import {
 } from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
-import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
-import {
-  RUN_TURN_CHECKPOINT_KIND,
-  retireIntroTurnCheckpoint,
-} from "../runs/run-turn-checkpoint.js";
+import { clearEndedRunState } from "../runs/run-secrets.js";
+import { retireIntroTurnCheckpoint } from "../runs/run-turn-checkpoint.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
@@ -664,7 +661,7 @@ export async function answerRunInput(
 }
 
 /** The caller holds the thread row lock acquired while accepting the new user message. */
-export async function retireWaitingQuestionInTransaction(
+export async function retireWaitingRunInTransaction(
   tx: Prisma.TransactionClient,
   input: {
     spaceId: string;
@@ -684,43 +681,40 @@ export async function retireWaitingQuestionInTransaction(
     botId: input.botId,
     status: "waiting_input",
   };
-  const run = await tx.run.findFirst({ where, select: { taskId: true, userId: true } });
+  const run = await tx.run.findFirst({
+    where,
+    select: { taskId: true, trigger: true },
+  });
   if (!run) return false;
   const messages = await tx.message.findMany({
     where: { threadId: input.threadId, runId: input.runId, role: "bot" },
     select: { id: true, blocks: true },
   });
-  const questions: Array<{
+  const cards: Array<{
     id: string;
     stored: Prisma.InputJsonArray;
     blocks: MessageBlock[];
   }> = [];
+  let hasApproval = false;
+  let dismissSecret = false;
   for (const message of messages) {
-    const { blocks } = readMessageBlocks(message);
-    const pending = blocks.filter((block) => block.kind === "ask" && block.status !== "answered");
-    // Never implicitly dismiss credentials or authorize an external effect, even on a mixed card.
-    if (
-      pending.some(
-        (block) => block.kind === "ask" && (block.input === "secret" || block.approvalEffectId),
-      )
-    )
-      return false;
-    if (!pending.length) continue;
-    // Answer only these blocks and keep every sibling exactly as the row stores it.
-    const edited = changeMessageBlocks(message, (block) =>
-      block.kind === "ask" && block.status !== "answered"
-        ? {
-            ...block,
-            status: "answered" as const,
-            answer,
-            answerMessageId: input.answerMessageId,
-          }
-        : block,
-    );
+    const edited = changeMessageBlocks(message, (block) => {
+      if (block.kind !== "ask" || block.status === "answered") return block;
+      if (block.approvalEffectId) {
+        hasApproval = true;
+        return { ...block, status: "answered", answer: "deny" };
+      }
+      if (isSecretAskBlock(block)) {
+        dismissSecret = true;
+        return { ...block, status: "answered", dismissed: true };
+      }
+      return { ...block, status: "answered", answer, answerMessageId: input.answerMessageId };
+    });
     if (!edited) continue;
-    questions.push({ id: message.id, stored: edited.stored, blocks: edited.blocks });
+    cards.push({ id: message.id, stored: edited.stored, blocks: edited.blocks });
   }
-  if (!questions.length) return false;
+  if (!cards.length) return false;
+  if ((hasApproval || dismissSecret) && !isConversationalRun(run.trigger)) return false;
   const now = new Date();
   const retired = await tx.run.updateMany({
     where,
@@ -733,12 +727,14 @@ export async function retireWaitingQuestionInTransaction(
     },
   });
   if (retired.count !== 1) return false;
-  await tx.externalEffect.deleteMany({
-    where: { runId: input.runId, kind: RUN_TURN_CHECKPOINT_KIND, status: RUN_TURN_CHECKPOINT_KIND },
-  });
-  await deleteRunSecretsInTransaction(tx, [
-    { id: input.runId, userId: run.userId, spaceId: input.spaceId },
-  ]);
+  // Cancellation denies open approvals by reading the cards before we close them.
+  await clearEndedRunState(tx, [input.runId]);
+  if (dismissSecret) {
+    await tx.externalEffect.updateMany({
+      where: { runId: input.runId, kind: "request_secret", status: "intended" },
+      data: { status: "completed", result: DISMISSED_SECRET_RESULT },
+    });
+  }
   await tx.attempt.updateMany({
     where: { runId: input.runId, status: "waiting_input" },
     data: { status: "cancelled", finishedAt: now },
@@ -747,13 +743,13 @@ export async function retireWaitingQuestionInTransaction(
     where: { id: run.taskId, runs: { none: { status: { in: [...ACTIVE_RUN_STATUSES] } } } },
     data: { status: "cancelled" },
   });
-  for (const question of questions) {
-    await tx.message.update({ where: { id: question.id }, data: { blocks: question.stored } });
+  for (const card of cards) {
+    await tx.message.update({ where: { id: card.id }, data: { blocks: card.stored } });
     await appendEventInTransaction(tx, {
       ...input,
       type: "thread.message.updated",
       allowCancelledRun: true,
-      payload: { messageId: question.id, role: "bot", blocks: question.blocks },
+      payload: { messageId: card.id, role: "bot", blocks: card.blocks },
     });
   }
   await appendEventInTransaction(tx, { ...input, type: "run.cancelled", payload: {} });

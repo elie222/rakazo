@@ -1761,20 +1761,24 @@ describe("sendThreadMessage", () => {
         update: vi.fn(),
       },
       run: {
-        findMany: vi.fn().mockResolvedValue([
-          {
-            id: "run-waiting-1",
-            taskId: "task-1",
-            status: "waiting_input",
-            userId: "user-1",
-          },
-          {
-            id: "run-waiting-2",
-            taskId: "task-2",
-            status: "waiting_input",
-            userId: "user-1",
-          },
-        ]),
+        findMany: vi.fn().mockImplementation(({ where }: { where: { id?: { in?: string[] } } }) =>
+          where.id?.in
+            ? where.id.in.map((id) => ({ id, userId: "user-1", spaceId: "workspace-1" }))
+            : [
+                {
+                  id: "run-waiting-1",
+                  taskId: "task-1",
+                  status: "waiting_input",
+                  userId: "user-1",
+                },
+                {
+                  id: "run-waiting-2",
+                  taskId: "task-2",
+                  status: "waiting_input",
+                  userId: "user-1",
+                },
+              ],
+        ),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
@@ -2187,7 +2191,7 @@ describe("sendThreadMessage", () => {
   );
 
   it.each(["bot", "group"] as const)(
-    "%s sends preserve approvals and retire older questions before starting new work",
+    "%s sends deny stale approvals and retire older questions before starting new work",
     async (kind) => {
       for (const approval of [false, true]) {
         const ask = {
@@ -2211,7 +2215,7 @@ describe("sendThreadMessage", () => {
         };
         const tx = {
           space: { findUnique: vi.fn(async () => null) },
-          externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+          externalEffect: { updateMany: vi.fn(), deleteMany: vi.fn(async () => ({ count: 0 })) },
           user: { findMany: vi.fn().mockResolvedValue([]) },
           spaceMember: { count: vi.fn().mockResolvedValue(1) },
           $executeRaw: vi.fn(async () => 0),
@@ -2294,26 +2298,32 @@ describe("sendThreadMessage", () => {
             { text: "Keep working", mentions: ["bot-a"], clientNonce: "nonce-new" },
           ),
         ).resolves.toMatchObject({ runId: "run-new", runIds: ["run-new"] });
+        expect(tx.run.updateMany).toHaveBeenCalledWith({
+          where: expect.objectContaining({ id: "run-waiting" }),
+          data: expect.objectContaining({ status: "cancelled" }),
+        });
         if (approval) {
-          expect(tx.run.updateMany).not.toHaveBeenCalled();
-        } else {
-          expect(tx.run.updateMany).toHaveBeenCalledWith({
-            where: expect.objectContaining({ id: "run-waiting" }),
-            data: expect.objectContaining({ status: "cancelled" }),
-          });
-          expect(tx.message.update).toHaveBeenCalledWith({
-            where: { id: "ask-old" },
-            data: {
-              blocks: [
-                expect.objectContaining({
-                  status: "answered",
-                  answer: "Keep working",
-                  answerMessageId: "msg-new",
-                }),
-              ],
-            },
+          expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
+            where: expect.objectContaining({
+              id: { in: ["effect-1"] },
+              runId: { in: ["run-waiting"] },
+            }),
+            data: { status: "denied" },
           });
         }
+        expect(tx.message.update).toHaveBeenCalledWith({
+          where: { id: "ask-old" },
+          data: {
+            blocks: [
+              expect.objectContaining({
+                status: "answered",
+                ...(approval
+                  ? { answer: "deny" }
+                  : { answer: "Keep working", answerMessageId: "msg-new" }),
+              }),
+            ],
+          },
+        });
         expect(tx.steeringMessage.create).not.toHaveBeenCalled();
         expect(tx.message.update).toHaveBeenCalledWith({
           where: { id: "msg-new" },
