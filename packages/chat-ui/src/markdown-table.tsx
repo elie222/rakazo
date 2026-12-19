@@ -173,7 +173,6 @@ export const TableCard = memo(function TableCard({
       columns={columns}
       aligns={aligns}
       rows={pageRows}
-      rowOffset={safePage * TABLE_PAGE_SIZE}
       numericColumns={numericColumns}
       minWidths={minWidths}
       renderedHeaders={renderedHeaders}
@@ -203,14 +202,10 @@ export const TableCard = memo(function TableCard({
       pageCount={pageCount}
       onPage={goToPage}
     />
-  ) : (
-    <div className="rk-table-footer">
-      <span className="rk-table-range">{copy.rowCount(sortedRows.length)}</span>
-    </div>
-  );
+  ) : null;
 
   const tools = (mode: "card" | "dialog") => (
-    <div className="rk-table-head">
+    <div className="rk-table-tools">
       <button
         type="button"
         className="rk-table-tool"
@@ -266,13 +261,15 @@ export const TableCard = memo(function TableCard({
       <div className="rk-table-card rk-table-box" data-testid="table-card">
         {/* Keep the live region in the active view — dialog content is outside the card. */}
         {expanded ? null : status}
-        {tools("card")}
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must
             be keyboard-focusable (WCAG 2.1.1 / axe scrollable-region-focusable). */}
         <section className="rk-table-scroll" aria-label={copy.table} tabIndex={0}>
           {tableView("card")}
         </section>
-        {pager}
+        <div className="rk-table-bar">
+          {pager}
+          {tools("card")}
+        </div>
       </div>
       <DialogContent
         showCloseButton={false}
@@ -282,7 +279,7 @@ export const TableCard = memo(function TableCard({
       >
         <DialogTitle className="rk-table-dialog-title">{copy.table}</DialogTitle>
         {expanded ? status : null}
-        {tools("dialog")}
+        <div className="rk-table-head">{tools("dialog")}</div>
         {/* biome-ignore-start lint/a11y/noNoninteractiveTabindex: a scrollable region must
             be keyboard-focusable (WCAG 2.1.1 / axe scrollable-region-focusable). */}
         <section
@@ -294,7 +291,7 @@ export const TableCard = memo(function TableCard({
           {tableView("dialog")}
         </section>
         {/* biome-ignore-end lint/a11y/noNoninteractiveTabindex: end of scrollable region. */}
-        {pager}
+        {pager ? <div className="rk-table-footer">{pager}</div> : null}
       </DialogContent>
     </Dialog>
   );
@@ -333,7 +330,7 @@ function TablePager({
     onPage(next);
   };
   return (
-    <div className="rk-table-footer">
+    <div className="rk-table-pager">
       <span className="rk-table-range">{range}</span>
       <button
         ref={previousRef}
@@ -363,7 +360,6 @@ function TableView({
   columns,
   aligns,
   rows,
-  rowOffset,
   numericColumns,
   minWidths,
   renderedHeaders,
@@ -377,7 +373,6 @@ function TableView({
   columns: string[];
   aligns: TableAlign[];
   rows: string[][];
-  rowOffset: number;
   numericColumns: ReadonlySet<number>;
   minWidths: Record<number, string>;
   renderedHeaders?: ReactNode[];
@@ -406,7 +401,6 @@ function TableView({
     >
       <thead>
         <tr>
-          <th className="rk-table-gutter" scope="col" aria-label={copy.row} />
           {columns.map((column, i) => (
             <SortableColumnHeader
               key={i}
@@ -422,14 +416,13 @@ function TableView({
       <tbody>
         {rows.length === 0 ? (
           <tr>
-            <td colSpan={columns.length + 1} className="rk-table-empty">
+            <td colSpan={columns.length} className="rk-table-empty">
               {copy.noRows}
             </td>
           </tr>
         ) : (
-          rows.map((row, rowIndex) => (
+          rows.map((row) => (
             <tr key={rowKeys.get(row)}>
-              <td className="rk-table-gutter">{rowOffset + rowIndex + 1}</td>
               {columns.map((_, columnIndex) => {
                 const value = row[columnIndex] ?? "";
                 return (

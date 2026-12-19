@@ -188,7 +188,7 @@ describe("ChatMarkdown", () => {
     expect(html).toContain('aria-label="Download CSV"');
     expect(html).toContain('aria-label="Expand table"');
     expect(html).toContain("Alpha");
-    expect(html).toContain("2 rows");
+    expect(html).not.toContain("2 rows");
   });
 
   it("right-aligns numeric table columns", () => {

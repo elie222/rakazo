@@ -2,11 +2,29 @@
    the shared scope for internal styles — it sits on the inline card and on
    the portaled dialog, so cell/scroll rules reach both. */
 
-.rk-table-head {
+.rk-table-tools,
+.rk-table-pager {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
   gap: 0.15em;
-  padding: 0.3em 0.45em;
+}
+
+.rk-table-head,
+.rk-table-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.rk-table-bar {
+  gap: 0.6em;
+  padding-top: 0.2em;
+  font-size: 0.8em;
+  color: var(--muted-foreground);
+}
+
+.rk-table-bar .rk-table-tools {
+  margin-inline-start: auto;
 }
 
 .rk-table-tool {
@@ -34,11 +52,11 @@
   color: var(--foreground);
 }
 
-/* Chrome is not table text: row numbers, the toolbar strip, the pager range,
-   and the empty state must stay out of text selections so a dragged excerpt
-   still matches the message's rendered text for quoting. */
+/* Chrome is not table text: the toolbar, the pager range, and the empty state
+   must stay out of text selections so a dragged excerpt still matches the
+   message's rendered text for quoting. */
 .rk-table-head,
-.rk-table-gutter,
+.rk-table-bar,
 .rk-table-footer,
 .rk-table-empty {
   user-select: none;
@@ -46,12 +64,10 @@
 
 .rk-table-scroll {
   overflow: auto;
-  max-height: 20em;
+  max-height: 30em;
 }
 
 .rk-table td {
-  font-family: var(--font-mono);
-  font-size: 0.92em;
   color: var(--foreground);
 }
 
@@ -59,7 +75,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--muted);
+  background: var(--card);
   font-weight: 600;
   text-align: start;
 }
@@ -68,8 +84,7 @@
   display: flex;
   width: 100%;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.6em;
+  gap: 0.4em;
 }
 
 button.rk-table-sort {
@@ -99,11 +114,19 @@ button.rk-table-sort {
   text-overflow: ellipsis;
 }
 
+/* Sorting stays out of sight until someone reaches for a header or a column is sorted. */
 .rk-table-sort-icon {
   display: inline-flex;
   flex-direction: column;
   flex-shrink: 0;
   line-height: 0;
+  opacity: 0;
+}
+
+.rk-table th:hover .rk-table-sort-icon,
+.rk-table th:focus-within .rk-table-sort-icon,
+.rk-table th[aria-sort] .rk-table-sort-icon {
+  opacity: 1;
 }
 
 .rk-table-empty {
@@ -116,7 +139,6 @@ button.rk-table-sort {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.4em;
   border-top: 1px solid var(--border);
   padding: 0.2em 0.5em;
   font-size: 0.8em;
@@ -143,18 +165,6 @@ button.rk-table-sort {
   text-align: center;
 }
 
-.rk-table-box .rk-table .rk-table-gutter {
-  width: 2.2em;
-  min-width: 2.2em;
-  text-align: center;
-  color: var(--muted-foreground);
-  background: var(--muted);
-  border-inline-end: 1px solid var(--border);
-  font-size: 0.85em;
-  padding-left: 0.3em;
-  padding-right: 0.3em;
-}
-
 .rk-align-right .rk-table-sort {
   flex-direction: row-reverse;
 }
@@ -174,31 +184,32 @@ button.rk-table-sort {
   color: var(--foreground);
 }
 
+.rk-table-pager .rk-table-range {
+  margin-inline-end: 0.4em;
+}
+
+.rk-table-footer .rk-table-pager {
+  width: 100%;
+}
+
 .rk-table-footer .rk-table-range {
   margin-inline-end: auto;
 }
 
 .rk-chat-markdown .rk-table-card {
   position: relative;
-  margin: 0.65em 0;
+  margin: 0.9em 0 0.4em;
+}
+
+.rk-table-card > .rk-table-scroll {
   border: 1px solid var(--border);
   border-radius: 0.75em;
   background: var(--card);
-  overflow: hidden;
 }
 
-/* Inline card: reserved static strip so tools never overlay sortable headers.
-   Tools fade in on hover/focus; the dialog head stays always-visible. */
-.rk-table-card > .rk-table-head {
-  position: static;
-  padding: 0.3em 0.45em;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-}
-
-.rk-table-card > .rk-table-head .rk-table-tool {
+/* Inline tools sit under the table, never over its headers, and fade in on
+   hover/focus; the dialog head stays always-visible. */
+.rk-table-card > .rk-table-bar .rk-table-tools {
   opacity: 0;
 }
 
@@ -217,20 +228,20 @@ button.rk-table-sort {
   overflow: visible;
   margin: 0;
   border-collapse: collapse;
-  font-size: 0.85em;
+  font-size: 0.9em;
 }
 
 .rk-table-box .rk-table th,
 .rk-table-box .rk-table td {
   border: 0;
   border-bottom: 1px solid var(--border);
-  padding: 0.35em 0.75em;
+  padding: 0.6em 1em;
   white-space: nowrap;
   overflow-wrap: normal;
 }
 
-.rk-table-card:hover > .rk-table-head .rk-table-tool,
-.rk-table-card:focus-within > .rk-table-head .rk-table-tool {
+.rk-table-card:hover > .rk-table-bar .rk-table-tools,
+.rk-table-card:focus-within > .rk-table-bar .rk-table-tools {
   opacity: 1;
 }
 
@@ -246,7 +257,7 @@ button.rk-table-sort {
     min-height: 44px;
   }
 
-  .rk-table-card > .rk-table-head .rk-table-tool {
+  .rk-table-card > .rk-table-bar .rk-table-tools {
     opacity: 1;
   }
 }

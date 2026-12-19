@@ -29,18 +29,16 @@ test("markdown tables render as an interactive card", async ({ page }, testInfo)
   await expect(card.getByRole("button", { name: "Download CSV" })).toBeVisible();
   await expect(card.getByRole("button", { name: "Expand table" })).toBeVisible();
 
-  const toolbar = card.locator(":scope > .rk-table-head");
-  const headers = card.locator("thead");
-  await expect(toolbar).toHaveCSS("position", "static");
+  const toolbar = card.locator(":scope > .rk-table-bar");
+  const scroll = card.locator(":scope > .rk-table-scroll");
   const toolbarBox = await toolbar.boundingBox();
-  const headerBox = await headers.boundingBox();
+  const scrollBox = await scroll.boundingBox();
   expect(toolbarBox).not.toBeNull();
-  expect(headerBox).not.toBeNull();
-  expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(headerBox!.y + 1);
+  expect(scrollBox).not.toBeNull();
+  expect(toolbarBox!.y).toBeGreaterThanOrEqual(scrollBox!.y + scrollBox!.height - 1);
 
   // Numeric sort: desc puts qty 12 first; lexicographic would put 9 first.
-  // thead th nth(0) is the row-number gutter, so Qty sits at index 2.
-  const qtyHeader = card.locator("thead th").nth(2);
+  const qtyHeader = card.locator("thead th").nth(1);
   await card.getByRole("button", { name: "Sort by Qty" }).click();
   await expect(qtyHeader).toHaveAttribute("aria-sort", "ascending");
   await expect(card.locator("tbody tr").first()).toContainText("item-01");
@@ -106,7 +104,7 @@ test("rich table links participate in dialog keyboard navigation", async ({ page
     "https://example.test/ref",
   );
   await expect(card.locator("thead .rk-table-sort-label strong")).toHaveText("Note");
-  const referenceHeader = card.locator("thead th").nth(1);
+  const referenceHeader = card.locator("thead th").first();
   await expect(referenceHeader).not.toHaveAttribute("aria-sort", /./);
   const headerLink = card.locator("thead .rk-table-sort-label a");
   await headerLink.evaluate((element) => {
@@ -299,7 +297,7 @@ test("small tables skip pagination", async ({ page }) => {
   const card = page.getByTestId("table-card");
   await expect(card).toBeVisible();
   await expect(card.locator("tbody tr")).toHaveCount(3);
-  await expect(card.getByText("3 rows")).toBeVisible();
+  await expect(card.getByText(/rows/)).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Next page" })).toHaveCount(0);
 });
 
@@ -322,11 +320,7 @@ test("table chrome follows right-to-left direction", async ({ page }) => {
   );
 
   await page.locator("html").evaluate((element) => element.setAttribute("dir", "rtl"));
-  const gutter = card.locator("tbody .rk-table-gutter").first();
-  await expect(gutter).toHaveCSS("border-left-width", "1px");
-  await expect(gutter).toHaveCSS("border-right-width", "0px");
-
-  const qtyHeader = card.locator("thead th").nth(2);
+  const qtyHeader = card.locator("thead th").nth(1);
   const labelBox = await qtyHeader.locator(".rk-table-sort-label").boundingBox();
   const iconBox = await qtyHeader.locator(".rk-table-sort-icon").boundingBox();
   expect(labelBox).not.toBeNull();
@@ -401,16 +395,15 @@ test.describe("touch table controls", () => {
   }) => {
     await page.goto(fixture);
     const card = page.getByTestId("table-card");
-    const toolbar = card.locator(":scope > .rk-table-head");
+    const toolbar = card.locator(":scope > .rk-table-bar");
     const scroll = card.locator(":scope > .rk-table-scroll");
     await expect(toolbar).toBeVisible();
-    await expect(toolbar).toHaveCSS("position", "static");
 
     const toolbarBox = await toolbar.boundingBox();
     const scrollBox = await scroll.boundingBox();
     expect(toolbarBox).not.toBeNull();
     expect(scrollBox).not.toBeNull();
-    expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(scrollBox!.y + 1);
+    expect(toolbarBox!.y).toBeGreaterThanOrEqual(scrollBox!.y + scrollBox!.height - 1);
 
     for (const name of ["Copy rows", "Download CSV", "Expand table"]) {
       const box = await card.getByRole("button", { name }).boundingBox();

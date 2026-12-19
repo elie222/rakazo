@@ -253,7 +253,7 @@ export function columnMinWidths(columns: string[], rows: string[][]): Record<num
       const chars = cellDisplayWidth(row[i] ?? "");
       if (chars > maxChars) maxChars = chars;
     }
-    widths[i] = `calc(${Math.min(maxChars, MAX_WIDTH_CHARS)}ch + 1.5rem)`;
+    widths[i] = `calc(${Math.min(maxChars, MAX_WIDTH_CHARS)}ch + 2rem)`;
   });
   return widths;
 }

@@ -502,10 +502,10 @@ describe("columnMinWidths", () => {
       [["简体中文和繁體中文", "value", "日本語と한국어"]],
     );
     // 9 wide CJK characters => 18ch
-    expect(widths[0]).toBe("calc(18ch + 1.5rem)");
+    expect(widths[0]).toBe("calc(18ch + 2rem)");
     // 7 ASCII characters => 7ch
-    expect(widths[1]).toBe("calc(7ch + 1.5rem)");
+    expect(widths[1]).toBe("calc(7ch + 2rem)");
     // 60 wide characters (120ch) capped at 60ch
-    expect(widths[2]).toBe("calc(60ch + 1.5rem)");
+    expect(widths[2]).toBe("calc(60ch + 2rem)");
   });
 });

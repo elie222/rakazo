@@ -74,8 +74,8 @@ describe("web markdown table text direction", () => {
     const tables = [...container.querySelectorAll<HTMLTableElement>("table.rk-table")];
     expect(tables).toHaveLength(2);
     expect(tables[0]?.getAttribute("dir")).toBe("rtl");
-    expect(tables[0]?.querySelectorAll("thead th")[1]?.className).toContain("rk-align-left");
-    expect(tables[0]?.querySelectorAll("thead th")[2]?.className).toBe("");
+    expect(tables[0]?.querySelectorAll("thead th")[0]?.className).toContain("rk-align-left");
+    expect(tables[0]?.querySelectorAll("thead th")[1]?.className).toBe("");
     expect(tables[1]?.hasAttribute("dir")).toBe(false);
 
     await act(async () => {

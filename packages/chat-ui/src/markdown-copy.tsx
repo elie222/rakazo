@@ -13,8 +13,6 @@ export type MarkdownCopy = {
   /** Scrollable regions and the expanded dialog's title. */
   table: string;
   markdownTable: string;
-  /** Gutter column header. */
-  row: string;
   noRows: string;
   previousPage: string;
   nextPage: string;
@@ -24,7 +22,6 @@ export type MarkdownCopy = {
   closeTable: string;
   sortCleared: string;
   pageOf: (page: number, count: number) => string;
-  rowCount: (count: number) => string;
   rowRange: (from: number, to: number, total: number) => string;
   columnFallback: (index: number) => string;
   columnDuplicate: (header: string, index: number) => string;
@@ -39,7 +36,6 @@ export const defaultMarkdownCopy: MarkdownCopy = {
   copyDiagramSource: "Copy diagram source",
   table: "Table",
   markdownTable: "Markdown table",
-  row: "Row",
   noRows: "No rows",
   previousPage: "Previous page",
   nextPage: "Next page",
@@ -49,7 +45,6 @@ export const defaultMarkdownCopy: MarkdownCopy = {
   closeTable: "Close table",
   sortCleared: "Sort cleared",
   pageOf: (page, count) => `Page ${page} of ${count}`,
-  rowCount: (count) => `${count} ${count === 1 ? "row" : "rows"}`,
   rowRange: (from, to, total) => `${from}–${to} of ${total} rows`,
   columnFallback: (index) => `column ${index}`,
   columnDuplicate: (header, index) => `${header}, column ${index}`,
