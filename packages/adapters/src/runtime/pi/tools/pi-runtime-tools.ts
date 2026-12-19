@@ -36,7 +36,7 @@ import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js";
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
-import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
+import { VERBATIM_TOOL_RESULTS } from "../../context/replayed-tool-results.js";
 import { ToolResultRecovery } from "../../context/tool-result-recovery.js";
 import {
   READ_TOOL_RESULT,

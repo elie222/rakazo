@@ -19,6 +19,7 @@ import { uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
 import type { ComputerModeCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { ContextBudgetError } from "../context/context-selection.js";
+import { projectReplayedToolResults } from "../context/replayed-tool-results.js";
 import type { RuntimeContextDecision } from "../context/runtime-context.js";
 import { createRuntimeContextPolicy, withLeadingUser } from "../context/runtime-context.js";
 import { turnHistorySignals } from "../context/turn-cache.js";
@@ -306,6 +307,18 @@ export class PiAgentRuntime implements AgentRuntime {
             imageTokens: estimatePiImageTokens,
             toolResultRecoveryNotice: host.toolResultRecovery?.notice,
           });
+        const replayBudget = Number(process.env.RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES ?? 0);
+        const wireContext = (prepared: Context) =>
+          withLeadingUser(
+            host.toolResultRecovery && Number.isSafeInteger(replayBudget) && replayBudget > 0
+              ? projectReplayedToolResults(
+                  prepared,
+                  host.toolResultRecovery,
+                  replayBudget,
+                  request.verbatimMcpServers,
+                )
+              : prepared,
+          );
         let sentContext: { context: Context; sourceLength: number } | undefined;
         const prepareContext = (
           ctx: Context,
@@ -316,7 +329,7 @@ export class PiAgentRuntime implements AgentRuntime {
             const prepared = contextPolicy.prepareContext(ctx, target.model, outputTokens);
             // The checkpoint keeps what the policy chose; the opening turn is added to each call.
             sentContext = { context: prepared, sourceLength: ctx.messages.length };
-            return withLeadingUser(prepared);
+            return wireContext(prepared);
           } catch (error) {
             if (error instanceof ContextBudgetError) {
               getLogger().warn("model.context_limit.exceeded", {
@@ -451,7 +464,7 @@ export class PiAgentRuntime implements AgentRuntime {
             const policy = contextPolicyFor(target);
             const prepared = policy.prepareContext(ctx, target.model, outputTokens);
             return {
-              context: { ...ctx, ...withLeadingUser(prepared) },
+              context: { ...ctx, ...wireContext(prepared) },
               bounded: policy.getDecision()?.strategy !== "current",
             };
           },
