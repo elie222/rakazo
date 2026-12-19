@@ -396,7 +396,7 @@ export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
     name: "last30days",
     displayName: "last30days",
     description:
-      "Research any topic across Reddit, X, YouTube, Hacker News, GitHub, and more from the last 30 days.",
+      "Find what people are saying and recommending about any topic, from recent Reddit, X, YouTube, Hacker News and GitHub posts.",
     keywords: ["research", "reddit", "youtube", "hacker news", "github", "trends", "last 30 days"],
     category: "data",
     logo: null,
@@ -409,6 +409,17 @@ export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
     skillCount: 1,
   },
 ];
+
+/**
+ * The catalog description of a curated one-skill pack, which the model reads in place of the
+ * skill's own: an upstream description can be too terse to show when the skill fits.
+ */
+export function curatedSkillDescription(installSource: string | undefined): string | undefined {
+  const source = installSource?.toLowerCase();
+  return CURATED_SKILL_PACKS.find(
+    (entry) => entry.skillCount === 1 && entry.installedSource.toLowerCase() === source,
+  )?.description;
+}
 
 /** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
 export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "") {
