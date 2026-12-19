@@ -1,6 +1,5 @@
 import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
-import type { BrowserWindow } from "electron";
-import { app, dialog, Menu } from "electron";
+import { app, BrowserWindow, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
 import {
@@ -112,6 +111,9 @@ export function followUpdateState(rebuildMenu: () => void) {
             ? 2
             : -1,
       );
+    }
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send("desktop.update.changed");
     }
     if (state.phase !== phase) {
       phase = state.phase;

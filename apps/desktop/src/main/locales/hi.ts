@@ -48,6 +48,7 @@ export const HI_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "अपडेट देखे जा रहे हैं…",
   "Downloading Update…": "अपडेट डाउनलोड हो रहा है…",
   "Restart to Update…": "अपडेट के लिए रीस्टार्ट करें…",
+  "Installing Update…": "अपडेट इंस्टॉल हो रहा है…",
   "Downloading Rakazo {version}…": "Rakazo {version} डाउनलोड हो रहा है…",
   "Rakazo {version} is ready to install.": "Rakazo {version} इंस्टॉल होने के लिए तैयार है।",
   Restart: "रीस्टार्ट करें",

@@ -15,10 +15,13 @@ function useDesktopUpdates() {
   const [installing, setInstalling] = useState(false);
   const [confirmedCheck, setConfirmedCheck] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [failureSeq, setFailureSeq] = useState(0);
   const pending = useRef(false);
   const revision = useRef(0);
+  const lastMessage = useRef<string | null>(null);
+  const hasChangeSignal = Boolean(bridge?.onChange);
 
-  // Each finished read schedules the next one, two seconds on.
+  // Older desktop shells without onChange fall back to a two-second read; new shells push signals.
   const [nextRefresh, setNextRefresh] = useState<object | null>(null);
   async function refresh() {
     if (!bridge) return;
@@ -26,6 +29,10 @@ function useDesktopUpdates() {
     try {
       const next = await bridge.state();
       if (started === revision.current && !pending.current) {
+        if (next.message && next.message !== lastMessage.current) {
+          setFailureSeq((n) => n + 1);
+        }
+        lastMessage.current = next.message;
         setState((current) =>
           current &&
           Object.entries(next).every(
@@ -41,14 +48,19 @@ function useDesktopUpdates() {
     } catch {
       // A disappearing bridge during shutdown should not interrupt the app.
     } finally {
-      setNextRefresh({});
+      if (!hasChangeSignal) setNextRefresh({});
     }
   }
   useEffect(() => {
     void refresh();
+    if (!bridge?.onChange) return;
+    return bridge.onChange(() => void refresh());
   }, [bridge]);
-  const refreshMs = state?.phase === "available" || state?.phase === "downloading" ? 500 : 2_000;
-  useTimeout(() => void refresh(), bridge && nextRefresh ? refreshMs : null, nextRefresh);
+  useTimeout(
+    () => void refresh(),
+    bridge && !hasChangeSignal && nextRefresh ? 2_000 : null,
+    nextRefresh,
+  );
 
   async function act(action: "check" | "install") {
     if (!bridge || pending.current) return;
@@ -60,6 +72,7 @@ function useDesktopUpdates() {
     if (action === "install") setInstalling(true);
     try {
       const next = await bridge[action]();
+      lastMessage.current = next.message;
       setState(next);
       if (
         action === "check" &&
@@ -71,6 +84,9 @@ function useDesktopUpdates() {
       }
       if (next.phase === "error" || action === "install") {
         setError(next.message);
+        if (next.phase === "error" || next.message !== null) {
+          setFailureSeq((n) => n + 1);
+        }
       }
       if (
         action === "install" &&
@@ -81,6 +97,7 @@ function useDesktopUpdates() {
     } catch {
       if (action === "install") setInstalling(false);
       setError(t`Could not complete the update. Try again.`);
+      setFailureSeq((n) => n + 1);
     } finally {
       revision.current++;
       pending.current = false;
@@ -92,6 +109,7 @@ function useDesktopUpdates() {
     busy,
     installing: state?.phase === "installing" || installing,
     error,
+    failureSeq,
     act,
     confirmedCheck,
   };
@@ -104,11 +122,11 @@ const DESKTOP_UPDATE_TOAST = "desktop-update";
 export function DesktopUpdatesProvider({ children }: { children: ReactNode }) {
   const updates = useDesktopUpdates();
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const { state, error } = updates;
+  const { state, error, failureSeq } = updates;
   const failureMessage = error ?? state?.message ?? null;
   useEffect(() => {
-    if (failureMessage) setDismissed(null);
-  }, [failureMessage]);
+    if (failureSeq > 0) setDismissed(null);
+  }, [failureSeq]);
   const prompt = Boolean(
     state &&
       (state.phase === "ready" || (failureMessage && state.availableVersion)) &&

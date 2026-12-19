@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({
   app: { name: "Rakazo", getPath: () => "unused" },
+  BrowserWindow: { getAllWindows: () => [] },
   dialog: { showMessageBox: mocks.showMessageBox },
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => {

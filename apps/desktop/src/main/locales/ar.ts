@@ -51,6 +51,7 @@ export const AR_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "جارٍ التحقق من وجود تحديثات…",
   "Downloading Update…": "جارٍ تنزيل التحديث…",
   "Restart to Update…": "إعادة التشغيل للتحديث…",
+  "Installing Update…": "جارٍ تثبيت التحديث…",
   "Downloading Rakazo {version}…": "جارٍ تنزيل Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} جاهز للتثبيت.",
   Restart: "إعادة التشغيل",

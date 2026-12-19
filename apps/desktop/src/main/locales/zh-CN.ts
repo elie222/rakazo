@@ -48,6 +48,7 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "正在检查更新…",
   "Downloading Update…": "正在下载更新…",
   "Restart to Update…": "重新启动以更新…",
+  "Installing Update…": "正在安装更新…",
   "Downloading Rakazo {version}…": "正在下载 Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} 已可安装。",
   Restart: "重新启动",

@@ -48,6 +48,7 @@ export const UK_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Перевіряємо оновлення…",
   "Downloading Update…": "Завантажуємо оновлення…",
   "Restart to Update…": "Перезапустити для оновлення…",
+  "Installing Update…": "Встановлення оновлення…",
   "Downloading Rakazo {version}…": "Завантажуємо Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} готовий до встановлення.",
   Restart: "Перезапустити",

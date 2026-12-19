@@ -48,6 +48,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Güncellemeler Denetleniyor…",
   "Downloading Update…": "Güncelleme İndiriliyor…",
   "Restart to Update…": "Güncellemek İçin Yeniden Başlat…",
+  "Installing Update…": "Güncelleme Yükleniyor…",
   "Downloading Rakazo {version}…": "Rakazo {version} indiriliyor…",
   "Rakazo {version} is ready to install.": "Rakazo {version} yüklenmeye hazır.",
   Restart: "Yeniden Başlat",

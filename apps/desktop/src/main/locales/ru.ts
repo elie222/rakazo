@@ -48,6 +48,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Проверка обновлений…",
   "Downloading Update…": "Загрузка обновления…",
   "Restart to Update…": "Перезапустить для обновления…",
+  "Installing Update…": "Установка обновления…",
   "Downloading Rakazo {version}…": "Загрузка Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} готов к установке.",
   Restart: "Перезапустить",

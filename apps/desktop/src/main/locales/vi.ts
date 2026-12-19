@@ -48,6 +48,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Đang kiểm tra cập nhật…",
   "Downloading Update…": "Đang tải bản cập nhật…",
   "Restart to Update…": "Khởi động lại để cập nhật…",
+  "Installing Update…": "Đang cài đặt bản cập nhật…",
   "Downloading Rakazo {version}…": "Đang tải Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} đã sẵn sàng để cài.",
   Restart: "Khởi động lại",

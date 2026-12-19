@@ -48,6 +48,7 @@ export const KO_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "업데이트 확인 중…",
   "Downloading Update…": "업데이트 다운로드 중…",
   "Restart to Update…": "재시작하여 업데이트…",
+  "Installing Update…": "업데이트 설치 중…",
   "Downloading Rakazo {version}…": "Rakazo {version} 다운로드 중…",
   "Rakazo {version} is ready to install.": "Rakazo {version}을(를) 설치할 준비가 되었습니다.",
   Restart: "재시동",

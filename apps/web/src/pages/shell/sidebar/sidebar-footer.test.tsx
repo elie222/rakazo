@@ -282,6 +282,40 @@ it.each(["throw", "state"] as const)(
     await vi.waitFor(() => expect(notice()).toBeNull());
   },
 );
+it("reopens the toast when a repeated install retry fails with the same message", async () => {
+  const install = bridge("ready");
+  const failed = {
+    ...(await window.rakazoDesktop!.update.state()),
+    phase: "ready" as const,
+    message: "Update could not be installed",
+  };
+  install.mockResolvedValue(failed);
+  await render();
+  const notice = () => document.querySelector('[aria-label="Desktop update"]');
+  const later = () =>
+    [...notice()!.querySelectorAll("button")].find((button) => button.textContent === "Later")!;
+  await vi.waitFor(() => expect(notice()).not.toBeNull());
+  await act(async () => later().click());
+  await vi.waitFor(() => expect(notice()).toBeNull());
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Install update"]')!.click(),
+  );
+  await vi.waitFor(() =>
+    expect(notice()?.querySelector('[role="status"]')?.textContent).toBe(
+      "Update could not be installed",
+    ),
+  );
+  await act(async () => later().click());
+  await vi.waitFor(() => expect(notice()).toBeNull());
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Install update"]')!.click(),
+  );
+  await vi.waitFor(() =>
+    expect(notice()?.querySelector('[role="status"]')?.textContent).toBe(
+      "Update could not be installed",
+    ),
+  );
+});
 
 it.each([
   [-20, 0],
