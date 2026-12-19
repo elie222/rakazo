@@ -1043,11 +1043,15 @@ describePostgres(
         }),
       ).rejects.toThrow(/drift detected/i);
 
-      const recovered = await ownerClient.devWorkspace.workspace.recover({
-        taskId: taskA.id,
-        action: "capture_drift",
-        operationKey: "recover-capture-1",
-      });
+      const capture = () =>
+        ownerClient.devWorkspace.workspace.recover({
+          taskId: taskA.id,
+          action: "capture_drift",
+          operationKey: "recover-capture-1",
+        });
+      const recovered = await capture();
+      expect((await capture()).activeCandidateId).toBe(recovered.activeCandidateId);
+      expect(recovered.status).toBe("review");
       expect(recovered.reconciliation.driftDetected).toBe(false);
       expect(recovered.activeCandidate?.sequence).toBe(3);
       expect(recovered.activeCandidate?.changedFiles.map((f) => f.path)).toContain(
@@ -1399,41 +1403,47 @@ describePostgres(
         }),
       ).rejects.toThrow(/different recovery action/i);
 
-      const orphan = await runAsSystem("seed orphaned running check", () =>
-        system.devTaskCheck.create({
-          data: {
-            spaceId: ownerActor.spaceId,
-            taskId: defaultTask.id,
-            ownerUserId: ownerActor.userId,
-            candidateId: gen2Candidate.id,
-            workspaceGeneration: 2,
-            checkName: "patch-whitespace",
-            commandSummary: "builtin patch-whitespace",
-            operationKey: "orphaned-running-check",
-            status: "running",
-            startedAt: new Date(),
-          },
-        }),
-      );
       const repair = createWorkspaceCheckRecoveryHandler({ prisma: db.prisma, events });
-      await withLease(
-        db.prisma,
-        `dev-task-writer:${defaultTask.id}`,
-        { ttlMs: 10_000 },
-        async () => {
-          await expect(repair({ checkId: orphan.id })).rejects.toThrow();
-        },
-      );
-      await repair({ checkId: orphan.id });
-      await repair({ checkId: orphan.id });
-      const checksAfterReconcile = await ownerClient.devWorkspace.checks.list({
-        taskId: defaultTask.id,
-      });
-      const reconciledOrphan = checksAfterReconcile.find(
-        (check) => check.operationKey === "orphaned-running-check",
-      );
-      expect(reconciledOrphan?.status).toBe("interrupted");
-      expect(reconciledOrphan?.finishedAt).toBeTruthy();
+      const changes = vi.spyOn(events, "publishSpaceChange");
+      for (const first of ["read", "backup"]) {
+        const { id: checkId } = await runAsSystem("seed orphaned check", () =>
+          system.devTaskCheck.create({
+            data: {
+              spaceId: ownerActor.spaceId,
+              taskId: defaultTask.id,
+              ownerUserId: ownerActor.userId,
+              candidateId: gen2Candidate.id,
+              workspaceGeneration: 2,
+              checkName: "patch-whitespace",
+              commandSummary: "builtin patch-whitespace",
+              operationKey: `orphan-${first}`,
+              status: "running",
+              output: "partial output",
+              startedAt: new Date(),
+            },
+          }),
+        );
+        const read = () => ownerClient.devWorkspace.tasks.get({ taskId: defaultTask.id });
+        changes.mockClear();
+        await withLease(
+          db.prisma,
+          `dev-task-writer:${defaultTask.id}`,
+          { ttlMs: 10_000 },
+          async () => {
+            await expect(repair({ checkId })).rejects.toThrow();
+            expect((await read()).checks.find((c) => c.id === checkId)?.status).toBe("running");
+          },
+        );
+        if (first === "read") await read();
+        await repair({ checkId });
+        await repair({ checkId });
+        const check = (await read()).checks.find((c) => c.id === checkId);
+        expect(check?.status).toBe("interrupted");
+        expect(check?.finishedAt).toBeTruthy();
+        expect.soft(changes.mock.calls, first).toEqual([[ownerActor.spaceId, "projects"]]);
+        expect.soft(check?.output, first).toContain("partial output");
+      }
+      changes.mockRestore();
 
       await withLease(
         db.prisma,
