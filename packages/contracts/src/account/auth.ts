@@ -34,6 +34,9 @@ export const EXACT_SIGN_IN_CALLBACK_URL = "rakazo-exact://sign-in";
 /** Where the desktop app's single sign-on returns from the user's browser with a one-time code. */
 export const DESKTOP_SSO_RETURN_URL = "rakazo://sso";
 
+/** Marks sign-in reached after signing out at the identity provider, so SSO waits for a click. */
+export const PROVIDER_SIGNED_OUT_PARAM = "signed-out";
+
 /** Readable by the sign-in page; set only after a sign-in succeeds. Holds a provider id or `email`. */
 export const LAST_SIGN_IN_COOKIE = "rakazo_last_sign_in";
 

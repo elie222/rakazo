@@ -270,7 +270,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       return emailLocale(null, headers);
     }
   };
-  const discovery = env.oidc ? oidcDiscovery(env.oidc) : undefined;
+  const discovery = env.oidc ? oidcDiscovery(env.oidc, { webOrigin: env.webOrigin }) : undefined;
   const { admission, signupEmailAllowed } = signupAdmission(env);
   const { provisioned, claimable, setupWorkspace } = directoryAdmission(
     prisma,
