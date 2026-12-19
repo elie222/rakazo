@@ -18,6 +18,11 @@ export interface UpdaterEnvironment {
    * it quits instead of leaving that to the native updater, so it can skip a stale download.
    */
   installedVersion?: () => string | null;
+  /**
+   * The installer asks for an administrator password, so it runs only when the person asks. True
+   * for Linux system packages (the RPM), the only builds whose resources name a package type.
+   */
+  installAsksForPassword?: boolean;
 }
 
 /** Long enough for Squirrel.Mac to stage a local download, short enough that quitting never hangs. */
@@ -621,6 +626,7 @@ export class DesktopUpdateController {
   installOnQuit() {
     const updater = this.loadedUpdater;
     if (this.verifyDownload === undefined || updater === null) return;
+    if (this.environment.installAsksForPassword === true) return;
     if (this.installStarted || this.current.phase !== "ready") return;
     this.installStarted = true;
     try {

@@ -5,7 +5,9 @@
   "author": {
     "name": "Rakazo"
   },
+  "description": "Your team of AI bots",
   "license": "Apache-2.0",
+  "homepage": "https://rakazo.com",
   "type": "module",
   "main": "dist/launch.js",
   "scripts": {
@@ -167,6 +169,7 @@
     },
     "linux": {
       "executableName": "rakazo",
+      "maintainer": "Rakazo <support@rakazo.com>",
       "extraResources": [
         {
           "from": "native/point/point-linux.py",

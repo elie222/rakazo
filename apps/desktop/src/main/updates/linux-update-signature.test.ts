@@ -59,6 +59,12 @@ describe("verifyLinuxUpdate", () => {
     expect(await verifyLinuxUpdate(file, await signatureFor(file), "1.2.3", publicKey)).toBe(true);
   });
 
+  it("accepts a signed RPM", async () => {
+    const file = path.join(path.dirname(appImage()), "rakazo-1.2.3.x86_64.rpm");
+    writeFileSync(file, "fake rpm");
+    expect(await verifyLinuxUpdate(file, await signatureFor(file), "1.2.3", publicKey)).toBe(true);
+  });
+
   it("rejects a file changed after signing", async () => {
     const file = appImage();
     const signature = await signatureFor(file);

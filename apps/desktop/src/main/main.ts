@@ -182,6 +182,7 @@ const updaterEnvironment = {
   version: app.getVersion(),
   disabled: process.env.RAKAZO_DISABLE_AUTO_UPDATE === "1",
   installedVersion: process.platform === "darwin" ? installedBundleVersion : undefined,
+  installAsksForPassword: existsSync(path.join(process.resourcesPath, "package-type")),
 };
 let hostScreen: HostScreen | undefined;
 markOnce("rk:main:module-evaluated");

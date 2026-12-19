@@ -270,6 +270,14 @@ chmod +x Rakazo-*.AppImage
 ./Rakazo-*.AppImage --appimage-extract-and-run
 ```
 
+Fedora Workstation などの RPM 系ディストリビューションでは、代わりに
+[最新リリース](https://github.com/elie222/rakazo/releases/latest)の `.rpm` をインストールできます。FUSE は不要です。
+アプリは自動で更新され、更新をインストールするたびにパスワードを求めます。
+
+```bash
+sudo dnf install ./rakazo-*.x86_64.rpm
+```
+
 **This computer** の Docker 方式は `docker` CLI を探し、Podman は検出しません。`compose` コマンドに対応した別の
 Docker 互換 CLI を試すには、アプリを起動する前に `RAKAZO_DOCKER_BINARY` にそのパスを設定してください。
 
