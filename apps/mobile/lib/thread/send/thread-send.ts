@@ -13,6 +13,7 @@ import {
   pageReply,
   replyTextWithComments,
   resolveComposerSendPlan,
+  sideChatQuestion,
 } from "@rakazo/core";
 import { useNavigation, useRouter } from "expo-router";
 import type { RefObject } from "react";
@@ -52,6 +53,8 @@ const NO_QUOTES: readonly ArmedQuote[] = [];
  */
 export function useThreadSend({
   botId,
+  sideThreadId,
+  startSideChat,
   groupId,
   readOnly,
   threadKey,
@@ -70,6 +73,8 @@ export function useThreadSend({
   shownThreadIdRef,
 }: {
   botId?: string;
+  sideThreadId?: string;
+  startSideChat?: (question: string, onSent?: () => void) => void;
   groupId?: string;
   readOnly: boolean;
   threadKey: string | undefined;
@@ -185,6 +190,10 @@ export function useThreadSend({
   }, []);
 
   function runSlashAction(action: SlashActionId) {
+    if (action === "side-chat") {
+      void startSideChat?.("");
+      return;
+    }
     if (action === "chat-settings") {
       const settings = chatSettingsRoute({ groupId, botId });
       if (settings) router.push(settings);
@@ -208,7 +217,7 @@ export function useThreadSend({
     const initialBotTarget = botId;
     const initialGroupTarget = groupId;
     if ((!initialBotTarget && !initialGroupTarget) || preparingSend.current) return;
-    const originThreadKey = initialGroupTarget ?? initialBotTarget;
+    const originThreadKey = sideThreadId ?? initialGroupTarget ?? initialBotTarget;
     const submitted = composerRef.current?.snapshot();
     if (!submitted) return;
     // The chat on screen when the person pressed send; a switch between shared and private
@@ -222,6 +231,23 @@ export function useThreadSend({
     const initialThreadId = shownThreadId();
     // The chat the attachments were picked for, never another chat of the same bot.
     const attachments = attachmentsForThread(pendingAttachments, attachmentKey);
+    const question =
+      initialBotTarget && !sideThreadId ? sideChatQuestion(submitted.promptText) : null;
+    if (question !== null) {
+      if (!startSideChat) {
+        setError(t`Send a message before starting a side chat.`);
+        return;
+      }
+      if (attachments.length || replyTarget || replyQuotes.length) {
+        setError(t`Open Side chat first to attach files or reply.`);
+        return;
+      }
+      startSideChat(question, () => {
+        if (JSON.stringify(submitted) === JSON.stringify(composerRef.current?.snapshot()))
+          composerRef.current?.reset();
+      });
+      return;
+    }
     const plan = resolveComposerSendPlan({
       text: submitted.promptText,
       mentions: submitted.mentions,
@@ -229,6 +255,10 @@ export function useThreadSend({
       hasAttachments: attachments.length > 0 || replyQuotes.length > 0,
     });
     if (plan.isNoOp) return;
+    if (sideThreadId && (plan.rerouteGroupId || plan.shouldRunRoutines)) {
+      setError(t`Open the main chat to send to a group or run a routine.`);
+      return;
+    }
     const typedSwitch =
       initialBotTarget && attachments.length === 0 && replyQuotes.length === 0
         ? findSwitchTarget(plan.trimmed, mentionBotsRef.current)
@@ -290,6 +320,7 @@ export function useThreadSend({
     try {
       attempt = feedback.sendAttempt({
         originThreadKey: originThreadKey!,
+        sideThreadId,
         displayText: sentQuotes.length
           ? replyTextWithComments(
               sentQuotes.map((quote) => quote.comment),
@@ -337,9 +368,10 @@ export function useThreadSend({
 
   function afterDelivered(attempt: SendAttempt) {
     const { initialBotTarget, botTarget, groupTarget, reroutedToGroup, plan } = attempt.payload;
+    if (attempt.payload.sideThreadId !== sideThreadId) return;
     if (initialBotTarget) cancelFocusPrompt(initialBotTarget);
     const target = groupTarget ? { groupId: groupTarget } : botTarget ? { botId: botTarget } : null;
-    if (attempt.acceptedRun && target && attempt.spaceId) {
+    if (!sideThreadId && attempt.acceptedRun && target && attempt.spaceId) {
       startWorkActivity({
         title: mentionBotsRef.current?.find((bot) => bot.id === botTarget)?.name ?? "",
         spaceId: attempt.spaceId,
@@ -360,7 +392,8 @@ export function useThreadSend({
       })
       .catch(() => undefined);
     if (
-      attempt.payload.originThreadKey !== (activeGroupId.current ?? activeBotId.current) ||
+      attempt.payload.originThreadKey !==
+        (sideThreadId ?? activeGroupId.current ?? activeBotId.current) ||
       !navigation.isFocused()
     )
       return;
@@ -401,6 +434,7 @@ export function useThreadSend({
       answerThreadMessage(
         {
           botId,
+          sideThreadId,
           groupId,
           readOnly,
           rpc,
@@ -425,7 +459,7 @@ export function useThreadSend({
     if (!targetBotId && !targetGroupId) return false;
     try {
       const result = await rpc("threads/react", {
-        ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! }),
+        ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId!, sideThreadId }),
         messageId: message.id,
         reaction,
         clientNonce: newClientId(),

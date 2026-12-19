@@ -2,6 +2,8 @@ import type { SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
   ClientError,
+  curatedSkillDescription,
+  editCuratedSkill,
   findSkillByName,
   isSkillReadOnly,
   mergeBuiltinSkills,
@@ -46,6 +48,7 @@ type AgentSkillRow = {
   content: string;
   source: string;
   organizationId?: string | null;
+  install?: { source: string } | null;
 };
 
 function asSource(value: string): SkillSource {
@@ -58,7 +61,7 @@ function toRecord(row: AgentSkillRow): SkillRecord & { id: string } {
   return {
     id: row.id,
     name: row.name,
-    description: row.description,
+    description: curatedSkillDescription(row.install?.source) ?? row.description,
     content: row.content,
     source,
     ...(row.organizationId ? { organization: true } : {}),
@@ -214,6 +217,7 @@ async function listVisibleSkillRecords(
       ...(await visibleSkillListQuery(prisma, owner)),
       // Reference files are read one at a time through skill_read, never with the catalog.
       omit: { files: true },
+      include: { install: { select: { source: true } } },
     }),
     hiddenBuiltinSkillNames(prisma, owner.userId),
   ]);
@@ -283,10 +287,28 @@ export function skillFiles(value: unknown): Record<string, string> {
   );
 }
 
+/** What a skill with scripts puts on the bot's computer. */
+export type SkillOnComputer = {
+  id: string;
+  name: string;
+  content: string;
+  files: Record<string, string>;
+};
+
+/** Agent Skills keep runnable code under scripts/; a skill with none needs no computer. */
+function hasScripts(files: Record<string, string>): boolean {
+  return Object.keys(files).some((file) => file.startsWith("scripts/"));
+}
+
+/**
+ * Reads a skill, or one of its files. `install` copies a skill with scripts to the run's
+ * computer and returns the folder it is in there; without a computer the skill is only read.
+ */
 export async function skillReadFromTool(
   prisma: PrismaClient,
   owner: SkillOwner,
   input: { name?: string; skillId?: string; file?: string },
+  install?: (skill: SkillOnComputer) => Promise<string>,
 ): Promise<Record<string, unknown>> {
   const [keys, hidden] = await Promise.all([
     prisma.agentSkill.findMany({
@@ -320,11 +342,16 @@ export async function skillReadFromTool(
           organizationId: true,
           content: true,
           files: true,
+          install: { select: { source: true } },
         },
       });
-  const skill = builtin ?? (row && toRecord(row));
-  if (!skill) return { error: "Skill not found." };
-  const files = skillFiles(row?.files);
+  const found = builtin ?? (row && toRecord(row));
+  if (!found) return { error: "Skill not found." };
+  const { content, files } = editCuratedSkill(row?.install?.source, {
+    content: found.content,
+    files: skillFiles(row?.files),
+  });
+  const skill = { ...found, content };
   const paths = Object.keys(files).sort();
   const wanted = input.file?.trim().replace(/^\.\//, "");
   if (wanted) {
@@ -333,7 +360,7 @@ export async function skillReadFromTool(
     if (text === undefined) return { error: `No file "${wanted}" in this skill.`, files: paths };
     return { name: skill.name, file: wanted, content: text };
   }
-  return {
+  const result = {
     name: skill.name,
     description: skill.description,
     source: skill.source,
@@ -341,6 +368,14 @@ export async function skillReadFromTool(
     content: skill.content,
     ...(paths.length ? { files: paths } : {}),
   };
+  if (!install || !hasScripts(files)) return result;
+  try {
+    const folder = await install({ id: skill.id, name: skill.name, content: skill.content, files });
+    return { ...result, folder };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "unknown error";
+    return { ...result, folderError: `Could not copy the skill to your computer: ${reason}` };
+  }
 }
 
 export async function skillCreateFromTool(

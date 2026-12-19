@@ -34,11 +34,16 @@ export function takeoverContinuePlan(run: {
   };
 }
 
-/** Observed status and checkpoint so a concurrent release cannot be claimed away. */
-export function continueRunClaimFence(run: { status: string; checkpoint: string | null }) {
+/** Pin the observed lease too. Another attempt can return to the same status and checkpoint. */
+export function continueRunClaimFence(run: {
+  status: string;
+  checkpoint: string | null;
+  leaseFence: number;
+}) {
   return {
     status: run.status,
     checkpoint: run.checkpoint,
+    leaseFence: run.leaseFence,
   };
 }
 

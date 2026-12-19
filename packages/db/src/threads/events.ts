@@ -36,7 +36,7 @@ import {
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { contentEncryptionOf, loadSpaceContentKeys } from "../encryption/content-encryption.js";
-import { cancelRunsInTransaction, conversationRunsWhere } from "../runs/cancel-runs.js";
+import { cancelRunsInTransaction, runsForChatClear } from "../runs/cancel-runs.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
 import type { RoutineItemNote } from "../runs/routine-items.js";
 import {
@@ -306,14 +306,7 @@ export async function clearThread(
       select: { nextMessageSeq: true, historyCompactionGeneration: true, userId: true },
     });
     await clearThreadReads(tx, input.threadId);
-    const activeRuns = await tx.run.findMany({
-      where: {
-        spaceId: input.spaceId,
-        ...conversationRunsWhere(input.threadId),
-        status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
-      },
-      select: { id: true, taskId: true, userId: true, spaceId: true },
-    });
+    const { threadIds, activeRuns } = await runsForChatClear(tx, input);
     const now = new Date();
     const runIds = (await cancelRunsInTransaction(tx, activeRuns, now)).map((run) => run.id);
     // Expire as tombstones so a still-open provider screen claim cannot reset fencing to 1.
@@ -327,7 +320,7 @@ export async function clearThread(
             runs: {
               some: {
                 trigger: BACKGROUND_HELPER_TRIGGER,
-                sourceMessage: { threadId: input.threadId },
+                sourceMessage: { threadId: { in: threadIds } },
               },
             },
           },
@@ -337,7 +330,7 @@ export async function clearThread(
       select: { id: true },
     });
     const helperThreadIds = helperThreads.map((thread) => thread.id);
-    const cleared = { OR: [{ threadId: input.threadId }, { threadId: { in: helperThreadIds } }] };
+    const cleared = { threadId: { in: [...threadIds, ...helperThreadIds] } };
     // A reply's kept screenshots belong to its messages, so they go with them.
     const clearedRuns = await tx.message.findMany({
       where: { ...cleared, runId: { not: null } },
@@ -354,7 +347,10 @@ export async function clearThread(
     });
     if (screenshots.length > 0)
       await tx.artifact.deleteMany({ where: { id: { in: screenshots.map((row) => row.id) } } });
-    await tx.message.deleteMany({ where: cleared });
+    // The anchor cascade deletes side threads and runs before their source messages.
+    await tx.message.deleteMany({
+      where: { threadId: { in: [input.threadId, ...helperThreadIds] } },
+    });
     await tx.event.deleteMany({ where: cleared });
     await tx.thread.updateMany({
       where: { id: { in: helperThreadIds }, historyCompactionSummary: { not: null } },

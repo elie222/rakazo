@@ -498,6 +498,8 @@ export const ModelCatalogEntrySchema = z.object({
   cliRuntime: z.boolean().optional(),
   oauthLabel: z.string().optional(),
   authHint: z.string().optional(),
+  /** How the provider's keys start, for an empty key field. */
+  keyPlaceholder: z.string().optional(),
   subscription: z.boolean().optional(),
   signIn: ModelOAuthSignInModeSchema.optional(),
   /** A setting the provider makes the user turn on before its sign-in can work; shown before the sign-in starts. */

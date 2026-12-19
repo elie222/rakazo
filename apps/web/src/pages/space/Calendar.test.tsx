@@ -2,6 +2,7 @@
 
 import { i18n } from "@lingui/core";
 import type { CalendarEntry, CreateCalendarEntryInput } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -109,6 +110,12 @@ it("keeps the last day of an all-day entry, on the calendar and when editing it"
     await click("Offsite");
     await click("Edit");
     expect(input("cal-edit-end").value).toBe("2026-06-03");
+    const update = deferred<void>();
+    api.calendar.updateEntry.mockReturnValue(update.promise);
+    await act(async () => input("cal-edit-title").form!.requestSubmit());
+    await act(flush);
+    expect(input("cal-edit-title").matches(":disabled")).toBe(true);
+    await act(async () => update.resolve());
   } finally {
     unmount();
   }
@@ -117,13 +124,17 @@ it("keeps the last day of an all-day entry, on the calendar and when editing it"
 it("starts each new event without the times of the one before", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 9) });
   api.calendar.range.mockResolvedValue([]);
-  api.calendar.createEntry.mockReset().mockResolvedValue({});
+  const create = deferred<void>();
+  api.calendar.createEntry.mockReset().mockResolvedValue({}).mockReturnValueOnce(create.promise);
   const unmount = await mount();
   try {
     await click("New");
     await fill("cal-new-title", "Offsite");
     await fill("cal-new-end", "2026-06-12T17:00");
     await act(async () => input("cal-new-title").form!.requestSubmit());
+    await act(flush);
+    expect(input("cal-new-title").matches(":disabled")).toBe(true);
+    await act(async () => create.resolve());
     await vi.waitFor(() => expect(input("cal-new-title")).toBeNull());
 
     vi.setSystemTime(new Date(2026, 5, 10, 14));

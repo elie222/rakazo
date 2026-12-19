@@ -67,6 +67,11 @@ describe("pageLinksAsTitles", () => {
     ).toBe(`> Before\n${code}\n> After\n\nOutside`);
   });
 
+  it("resumes replacing links after a quoted fence with carriage-return line endings", () => {
+    const code = "> ~~~md\r> [Example](page:p1)\r> ~~~";
+    expect(pageLinksAsTitles(`${code}\r> [After](page:p2)`)).toBe(`${code}\r> After`);
+  });
+
   it("ends an unclosed fence at the end of its own quote", () => {
     const nested = "> > ~~~\r\n> > [Example](page:p1)";
     const separate = "> ~~~\r\n> [Another example](page:p4)";

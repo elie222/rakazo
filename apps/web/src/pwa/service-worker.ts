@@ -98,12 +98,21 @@ export function installServiceWorker(
     }
   });
 
+  function remember(event: FetchEvent, response: Response) {
+    const copy = response.clone();
+    event.waitUntil(
+      scope.caches
+        .open(cacheName)
+        .then((cache) => cache.put(event.request, copy))
+        .catch(() => undefined),
+    );
+  }
+
   async function networkFirst(event: FetchEvent): Promise<Response> {
-    const cache = await scope.caches.open(cacheName);
     try {
       const response = await scope.fetch(event.request);
       if (response.ok) {
-        event.waitUntil(cache.put(event.request, response.clone()).catch(() => undefined));
+        remember(event, response);
       }
       return response;
     } catch (error) {
@@ -157,14 +166,13 @@ export function installServiceWorker(
   }
 
   async function cacheFirst(event: FetchEvent, pathname: string): Promise<Response> {
-    const cached = await cachedAnywhere(event.request);
+    const cached = await cachedAnywhere(event.request).catch(() => undefined);
     if (cached) return cached;
-    const cache = await scope.caches.open(cacheName);
     const response = await scope.fetch(event.request);
     // A missing chunk can come back as the SPA's HTML; never store that as an asset.
     const html = response.headers.get("content-type")?.includes("text/html") ?? false;
     if (response.ok && !html && pathname.startsWith("/assets/")) {
-      event.waitUntil(cache.put(event.request, response.clone()).catch(() => undefined));
+      remember(event, response);
     }
     return response;
   }

@@ -38,6 +38,7 @@ export function useComposerTriggers({
   commitComposition,
   onSlashOpen,
   onSlashAction,
+  hiddenSlashActions,
 }: {
   draft: string;
   mentionBindings: ComposerMentionBinding[];
@@ -51,6 +52,8 @@ export function useComposerTriggers({
   commitComposition: (next: Composition) => void;
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
+  /** Actions the open chat does not support. */
+  hiddenSlashActions?: readonly SlashActionId[];
 }) {
   const [mentionQuery, setMentionQuery] = useState<string | null>(
     () =>
@@ -165,8 +168,9 @@ export function useComposerTriggers({
             agentSkills ?? [],
             (action) => slashActionLabel(action.id),
             selectedSkills,
+            hiddenSlashActions,
           ),
-    [agentSkills, selectedSkills, slashQuery],
+    [agentSkills, selectedSkills, hiddenSlashActions, slashQuery],
   );
 
   const showSlashPicker =
