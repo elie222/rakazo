@@ -74,6 +74,9 @@ export const UK_MESSAGES: Record<string, string> = {
     "Дозволити постачальнику голосових послуг читати вміст застосунку {app} і керувати ним під час розмови?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Постачальник отримає ваше аудіо й текст із вікна та зможе бачити зображення всього вікна застосунку.",
+  "Allow hands-free Live on this device": "Дозволити керування Live без рук на цьому пристрої",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "У режимі без рук Live може перемикати програми, натискати елементи й заповнювати порожні поля без підтвердження. Голоси поблизу або оманливий вміст на екрані можуть спричинити небажані дії.",
   "Allow and start Live": "Дозволити й запустити Live",
   "Allow {provider} to control apps when you start Live?":
     "Дозволити сервісу {provider} керувати програмами під час запуску Live?",
