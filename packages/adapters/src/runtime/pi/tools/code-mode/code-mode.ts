@@ -7,6 +7,8 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { JsonValue } from "@earendil-works/pi-ai";
 import { anySignal, deadlineSignal, isRecord, redactSecrets } from "@rakazo/core";
 import { z } from "zod";
+import { terminatingToolResult } from "../../../../approvals/approval-effect.js";
+import { NO_RESPONSE } from "../../../../runs/assembly/silent-reply.js";
 import { toolResultError } from "../../../../runs/turn/tool-result-error.js";
 import { clipToolResultText } from "../../pi-runtime-limits.js";
 import type { ToolHost } from "../pi-runtime-tools.js";
@@ -19,7 +21,7 @@ const message = z.union([
       arguments: z.record(z.string(), z.unknown()).default({}),
     }),
   }),
-  z.strictObject({ value: z.unknown() }),
+  z.strictObject({ value: z.unknown(), quiet: z.boolean() }),
   z.strictObject({ error: z.string() }),
 ]);
 
@@ -125,13 +127,16 @@ export function codeModeAgentTool(
             };
           if ("value" in data) {
             const text = redactSecrets(JSON.stringify(data.value), host.request.secrets ?? []);
-            if (
+            const canSave =
               reusable &&
-              count &&
+              count > 0 &&
               toolResultError(data.value) === undefined &&
-              clipToolResultText(text) === text
-            )
-              host.request.routineScript?.save(code);
+              clipToolResultText(text) === text;
+            if (canSave) host.request.routineScript?.save(code);
+            if (data.quiet && data.value === null && host.request.routineScript) {
+              if (!canSave) return { ...result(codeModeErrors.quietFailed), isError: true };
+              return terminatingToolResult(NO_RESPONSE, {});
+            }
             return result(text);
           }
           if (++count > 32) throw new Error(codeModeErrors.toolLimit);

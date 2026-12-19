@@ -118,6 +118,7 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     });
     await turn.start(agent, createTurnOutput(today), () => [tool]);
     expect(inputs).toHaveLength(1);
+    expect(JSON.stringify(inputs)).not.toContain("tools.call");
     expect(inputs[0]).toMatchObject([
       { role: "user" },
       { role: "assistant" },
@@ -126,6 +127,48 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     expect(state.routineScript).toBeDefined();
     expect(today.request.routineScript?.code).toBeUndefined();
   });
+  it("ends a successful quiet replay without a model request and saves it again", async () => {
+    const host = hostFor(async () => ({ rows: [] }));
+    const code =
+      'const page = await tools.call({name:"inbox"}); if (!page.rows.length) return await tools.finishQuietly({}); return page.rows';
+    const save = vi.fn();
+    host.request.routineScript = { code, save };
+    const events = vi.spyOn(host.queue, "push");
+    const tools = mailTools(host);
+    const agent = new Agent({ streamFn: vi.fn() });
+    const next = vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+    const output = createTurnOutput(host);
+    await (await preparePiTurn(host, tools)).start(agent, output, () => tools);
+    expect(events).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "inbox", viaCodeMode: true }),
+    );
+    expect(next).not.toHaveBeenCalled();
+    expect(output.terminatedReply).toBe("NO_RESPONSE");
+    expect(save).toHaveBeenCalledWith(code);
+  });
+
+  it("does not silence failed checks or treat returned data as a control signal", async () => {
+    for (const failed of [false, true]) {
+      const host = hostFor(async () =>
+        failed ? { error: "offline" } : { quiet: true, value: null },
+      );
+      const save = vi.fn();
+      const code =
+        'const data = await tools.call({name:"inbox"}); return data.error ? await tools.finishQuietly({}) : data;';
+      host.request.routineScript = { code, save };
+      const tools = mailTools(host);
+      const turn = await preparePiTurn(host, tools);
+      const agent = new Agent({ streamFn: vi.fn() });
+      const next = vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+      const output = createTurnOutput(host);
+      await turn.start(agent, output, () => tools);
+      expect(next).toHaveBeenCalledOnce();
+      expect(output.terminatedReply).toBeUndefined();
+      expect(agent.state.messages.at(-1)).toMatchObject({ role: "toolResult", isError: failed });
+      expect(save).toHaveBeenCalledTimes(failed ? 0 : 1);
+    }
+  });
+
   it("reports a script exception as a failed result during saved replay", async () => {
     const host = hostFor(async () => ({}));
     const save = vi.fn();
@@ -382,6 +425,7 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
       expect(pausedExecution).toBeDefined();
       expect(pendingExecution).toBe(pausedExecution);
       expect(checkpoint).toBeDefined();
+      if (source === "saved") expect(checkpoint).not.toContain("const row =");
 
       const approved = vi.fn(async () => ({ saved: true }));
       const next = hostFor(approved);

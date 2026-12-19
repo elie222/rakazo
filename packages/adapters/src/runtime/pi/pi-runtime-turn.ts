@@ -216,7 +216,7 @@ export async function preparePiTurn(
         { role: "user", content: prompt, timestamp },
         {
           role: "assistant",
-          content: [{ type: "toolCall", id, name: tool.name, arguments: args }],
+          content: [{ type: "toolCall", id, name: tool.name, arguments: { saved: true } }],
           ...HISTORY_ASSISTANT,
           usage: NO_USAGE,
           stopReason: "toolUse",

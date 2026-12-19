@@ -10,6 +10,7 @@ import {
 } from "../../runs/turn/tool-step-calls.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import {
+  CODE_MODE_ACTIVITY,
   earlierImagesNote,
   imageNotKeptNote,
   REPLAYED_SCREENSHOT_LEAD,
@@ -220,6 +221,7 @@ function replayedToolReply(
       ...common,
     });
   let text = "";
+  let notedScript = false;
   let calls = 0;
   for (const segment of segments) {
     if ("text" in segment) {
@@ -229,17 +231,26 @@ function replayedToolReply(
     for (const step of segment.steps) {
       if (!shown.has(step)) continue;
       const note = typeof step.note === "string" ? step.note.trim() : "";
+      const direct = (step.calls ?? []).filter((call) => !call.viaCodeMode);
+      if (direct.length < step.count && !notedScript) {
+        text = [text, CODE_MODE_ACTIVITY].filter(Boolean).join("\n");
+        notedScript = true;
+      }
       const said = [
         text,
         note.length > REPLAYED_NOTE_MAX_CHARS ? `${note.slice(0, REPLAYED_NOTE_MAX_CHARS)}…` : note,
       ]
         .filter(Boolean)
         .join("\n\n");
+      if (!direct.length) {
+        text = said;
+        continue;
+      }
       text = "";
       const name = replayedToolName(step.tool!);
       // A tool reached through use_tool replays as the use_tool call the model makes for it.
       const viaUseTool = deferred.has(name);
-      const kept = (step.calls ?? []).slice(0, TOOL_STEP_CALLS_KEPT - calls);
+      const kept = direct.slice(0, TOOL_STEP_CALLS_KEPT - calls);
       const toolCalls: ToolCall[] = kept.map((call) => {
         const args = replayedArguments(call.arguments);
         return {
