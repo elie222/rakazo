@@ -428,18 +428,18 @@ export class BoatLifecycle {
     }
   }
 
-  async waitForState(
-    id: string,
-    states: Set<BoatMachine["state"]>,
+  async waitForArchive(
+    initial: BoatMachine,
     context: AdapterContext,
     onWait?: (sandbox: BoatMachine) => Promise<void>,
   ): Promise<BoatMachine> {
-    const logWait = sandboxWaitLog(id, "stop");
+    const id = initial.id;
+    const logWait = sandboxWaitLog(id, "stop", initial);
     const deadline = Date.now() + BOAT_READY_TIMEOUT_MS;
     for (let pause = 1_000; ; pause = nextPoll(pause)) {
       if (context.signal.aborted) throw context.signal.reason ?? new Error("Boat wait aborted");
       const response = await this.client.get({ sandboxId: id }, { signal: context.signal });
-      if (states.has(response.sandbox.state)) {
+      if (response.sandbox.state === "archived") {
         logWait(response.sandbox, "completed");
         return response.sandbox;
       }
@@ -458,9 +458,7 @@ export class BoatLifecycle {
       await onWait?.(response.sandbox);
       // A transition Boat has not finished in time is a delay on its side; the caller retries.
       if (Date.now() >= deadline) {
-        const error = new SandboxUnresponsiveError(
-          `Boat ${id} did not reach ${[...states].join("/")}`,
-        );
+        const error = new SandboxUnresponsiveError(`Boat ${id} did not reach archived`);
         logWait(response.sandbox, "failed", error);
         throw error;
       }
@@ -478,7 +476,7 @@ export function logRecovery(
 }
 
 /** State changes only, never each poll. Keep provider responses and stop errors out of logs. */
-function sandboxWaitLog(id: string, operation: "start" | "stop") {
+function sandboxWaitLog(id: string, operation: "start" | "stop", initial?: BoatMachine) {
   const startedAt = Date.now();
   let previous: string | undefined;
   return (
@@ -486,7 +484,12 @@ function sandboxWaitLog(id: string, operation: "start" | "stop") {
     outcome: "waiting" | "completed" | "failed" | "force_stop" = "waiting",
     error?: Error,
   ) => {
-    if (outcome === "completed" && previous === undefined) return;
+    if (
+      outcome === "completed" &&
+      previous === undefined &&
+      (!initial || initial.state === "archived")
+    )
+      return;
     const state = {
       state: sandbox.state,
       archiveAfter: sandbox.archiveAfter?.toISOString() ?? null,
@@ -511,6 +514,9 @@ function sandboxWaitLog(id: string, operation: "start" | "stop") {
       provider: "boat",
       "sandbox.id": id,
       operation,
+      ...(initial && {
+        previousSnapshotCompletedAt: initial.snapshotCompletedAt?.toISOString() ?? null,
+      }),
       outcome,
       durationMs: Date.now() - startedAt,
       ...state,
