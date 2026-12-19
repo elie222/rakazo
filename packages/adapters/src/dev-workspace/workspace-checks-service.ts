@@ -23,6 +23,7 @@ import {
   mapCheck,
   parsePlanStringList,
   parseProjectCheckCommands,
+  resolveApprovedPlanOperation,
   withTaskWriterLease,
 } from "./workspace-service-shared.js";
 
@@ -212,22 +213,13 @@ export async function runDevTaskCheck(
       );
     }
 
-    if (
-      task.activePlanVersion <= 0 ||
-      task.approvedPlanVersion !== task.activePlanVersion ||
-      task.approvedWorkspaceGeneration !== task.workspaceGeneration
-    ) {
-      throw new ClientError(
-        "FORBIDDEN",
-        "An approved current plan matching this workspace generation is required before running checks.",
-      );
-    }
-    const plan = await deps.prisma.devPlanRevision.findUnique({
-      where: { taskId_version: { taskId: task.id, version: task.approvedPlanVersion } },
+    const planDecision = await resolveApprovedPlanOperation(deps.prisma, {
+      task,
+      actorUserId: actor.userId,
+      operation: "workspace.check",
+      consumeGrantKey: input.consumeGrantKey,
     });
-    if (plan?.status !== "approved" || plan.workspaceGeneration !== task.workspaceGeneration) {
-      throw new ClientError("FORBIDDEN", "The current plan revision is no longer approved.");
-    }
+    const { plan } = planDecision;
     const plannedChecks = parsePlanStringList(plan.id, "namedChecks", plan.namedChecks);
     if (!plannedChecks.includes(input.checkName)) {
       throw new ClientError(
@@ -285,47 +277,7 @@ export async function runDevTaskCheck(
 
     const checkRow = await deps.prisma.$transaction(async (tx) => {
       await assertLeaseHeld(tx, lease);
-      if (input.consumeGrantKey) {
-        const claimed = await tx.devPlanGrant.updateMany({
-          where: {
-            taskId: task.id,
-            operationKey: input.consumeGrantKey,
-            actorUserId: actor.userId,
-            planVersion: plan.version,
-            workspaceGeneration: task.workspaceGeneration,
-            operation: "workspace.check",
-            status: "granted",
-          },
-          data: { status: "consumed", consumedAt: new Date() },
-        });
-        if (claimed.count !== 1) {
-          throw new ClientError(
-            "FORBIDDEN",
-            "Check approval grant is missing, already consumed, or invalidated.",
-          );
-        }
-      } else {
-        const validGrant = await tx.devPlanGrant.findFirst({
-          where: {
-            taskId: task.id,
-            actorUserId: actor.userId,
-            planVersion: plan.version,
-            workspaceGeneration: task.workspaceGeneration,
-            operation: "workspace.check",
-            status: { in: ["granted", "consumed"] },
-          },
-          select: { id: true, status: true },
-        });
-        if (!validGrant) {
-          throw new ClientError("FORBIDDEN", "Approve checks for this plan before running them.");
-        }
-        if (validGrant.status === "granted") {
-          await tx.devPlanGrant.update({
-            where: { id: validGrant.id },
-            data: { status: "consumed", consumedAt: new Date() },
-          });
-        }
-      }
+      await planDecision.claimGrant(tx);
       await tx.devTask.updateMany({
         where: { id: task.id, status: "verified" },
         data: { status: "review", version: { increment: 1 } },

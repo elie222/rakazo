@@ -20,7 +20,11 @@ import {
   verifyLineFeedbackAnchor,
 } from "./workspace-git.js";
 import { assertPathInWriteScope, resolveAuthorizedRepository } from "./workspace-security.js";
-import type { DevWorkspaceDeps, WorkspaceActor } from "./workspace-service-shared.js";
+import type {
+  DevPlanOperation,
+  DevWorkspaceDeps,
+  WorkspaceActor,
+} from "./workspace-service-shared.js";
 import {
   assertAuthorizedDevTask,
   invalidatePendingTaskGrants,
@@ -31,6 +35,7 @@ import {
   parseCandidateFiles,
   parsePlanStringList,
   parseProjectCheckCommands,
+  resolveApprovedPlanOperation,
   withTaskWriterLease,
   workspaceRequestId,
 } from "./workspace-service-shared.js";
@@ -274,7 +279,7 @@ export async function approveDevPlanRevision(
     taskId: string;
     planVersion: number;
     workspaceGeneration: number;
-    operation: "workspace.write" | "workspace.check";
+    operation: DevPlanOperation;
     operationKey: string;
   },
 ): Promise<{ plan: DevPlanRevision; grant: DevPlanGrant }> {
@@ -446,34 +451,15 @@ export async function applyApprovedTaskEdit(
       return mapCandidate(replay);
     }
 
-    if (task.activeOperationKey || task.status === "interrupted") {
-      throw new ClientError(
-        "CONFLICT",
-        "This task was interrupted mid-operation. Reconcile or recover the workspace before editing.",
-      );
-    }
-    if (task.workspaceGeneration !== input.workspaceGeneration) {
-      throw new ClientError(
-        "CONFLICT",
-        `Stale workspace generation ${input.workspaceGeneration}; current generation is ${task.workspaceGeneration}.`,
-      );
-    }
-    if (
-      task.activePlanVersion !== input.planVersion ||
-      task.approvedPlanVersion !== input.planVersion ||
-      task.approvedWorkspaceGeneration !== task.workspaceGeneration
-    ) {
-      throw new ClientError(
-        "FORBIDDEN",
-        "An approved current plan matching this workspace generation is required before editing files.",
-      );
-    }
-    const plan = await deps.prisma.devPlanRevision.findUnique({
-      where: { taskId_version: { taskId: task.id, version: input.planVersion } },
+    const planDecision = await resolveApprovedPlanOperation(deps.prisma, {
+      task,
+      actorUserId: actor.userId,
+      operation: "workspace.write",
+      requestedPlanVersion: input.planVersion,
+      requestedWorkspaceGeneration: input.workspaceGeneration,
+      consumeGrantKey: input.consumeGrantKey,
     });
-    if (plan?.status !== "approved" || plan.workspaceGeneration !== task.workspaceGeneration) {
-      throw new ClientError("FORBIDDEN", "The referenced plan revision is no longer approved.");
-    }
+    const { plan } = planDecision;
 
     const writeScope = parsePlanStringList(plan.id, "writeScope", plan.writeScope);
     assertPathInWriteScope(input.path, writeScope);
@@ -531,50 +517,7 @@ export async function applyApprovedTaskEdit(
 
     await deps.prisma.$transaction(async (tx) => {
       await assertLeaseHeld(tx, lease);
-      if (input.consumeGrantKey) {
-        const grantClaimed = await tx.devPlanGrant.updateMany({
-          where: {
-            taskId: task.id,
-            operationKey: input.consumeGrantKey,
-            actorUserId: actor.userId,
-            planVersion: plan.version,
-            workspaceGeneration: task.workspaceGeneration,
-            operation: "workspace.write",
-            status: "granted",
-          },
-          data: { status: "consumed", consumedAt: new Date() },
-        });
-        if (grantClaimed.count !== 1) {
-          throw new ClientError(
-            "FORBIDDEN",
-            "Approval grant is missing, already consumed, or invalidated.",
-          );
-        }
-        return;
-      }
-      const activeGrant = await tx.devPlanGrant.findFirst({
-        where: {
-          taskId: task.id,
-          actorUserId: actor.userId,
-          planVersion: plan.version,
-          workspaceGeneration: task.workspaceGeneration,
-          operation: "workspace.write",
-          status: { in: ["granted", "consumed"] },
-        },
-        select: { id: true, status: true },
-      });
-      if (!activeGrant) {
-        throw new ClientError(
-          "FORBIDDEN",
-          "No valid write approval grant exists for this plan revision and workspace generation.",
-        );
-      }
-      if (activeGrant.status === "granted") {
-        await tx.devPlanGrant.update({
-          where: { id: activeGrant.id },
-          data: { status: "consumed", consumedAt: new Date() },
-        });
-      }
+      await planDecision.claimGrant(tx);
     });
 
     lease.signal.throwIfAborted();
