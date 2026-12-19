@@ -1,5 +1,6 @@
 import * as z from "zod";
-import { CreateBotInput, ListedBotSchema, UpdateBotInput } from "../bots/bot.js";
+import { CreateBotInput, ListedBotSchema } from "../bots/bot.js";
+import { UpdateBotInput } from "../bots/update-bot.js";
 import { Id } from "../ids.js";
 import { OrganizationRoleSchema } from "../spaces/organization.js";
 

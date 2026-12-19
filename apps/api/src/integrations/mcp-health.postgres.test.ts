@@ -36,26 +36,30 @@ describe.skipIf(!enabled)("MCP server health (PostgreSQL)", () => {
    * Checks a server as `userId`. The probe reports a healthy server and records nothing itself,
    * so what the row holds afterwards is what the procedure wrote.
    */
+  const servers = (userId: string, probe?: Probe) =>
+    createRouterClient(
+      createRouter({
+        prisma,
+        events: { notify: vi.fn() },
+        mcpOAuth: {
+          summaryFor: vi.fn(async () => ({ status: "none", clientId: null, credential: true })),
+          inspectOAuthRequirements: async () => ({
+            oauthClientRequired: false,
+            authorizationServer: null,
+          }),
+        },
+        mcp: { probe },
+        env: {
+          webOrigin: "http://localhost:5173",
+          defaultProvider: "fake",
+          defaultModel: "fake",
+        },
+        dataDir: "/tmp/mcp-health-db-test",
+      } as unknown as RouterDeps),
+      { context: { actor: actorOf(userId) } },
+    ).mcp.servers;
   const check = (userId: string, id: string, probe: Probe) =>
-    runAsTenant(actorOf(userId), () =>
-      createRouterClient(
-        createRouter({
-          prisma,
-          events: { notify: vi.fn() },
-          mcpOAuth: {
-            summaryFor: vi.fn(async () => ({ status: "none", clientId: null, credential: true })),
-          },
-          mcp: { probe },
-          env: {
-            webOrigin: "http://localhost:5173",
-            defaultProvider: "fake",
-            defaultModel: "fake",
-          },
-          dataDir: "/tmp/mcp-health-db-test",
-        } as unknown as RouterDeps),
-        { context: { actor: actorOf(userId) } },
-      ).mcp.servers.test({ id }),
-    );
+    runAsTenant(actorOf(userId), () => servers(userId, probe).test({ id }));
   const sharedRow = () =>
     runAsSystem("read the organization server's health", () =>
       prisma.mcpServer.findUniqueOrThrow({ where: { id: sharedId } }),
@@ -114,6 +118,33 @@ describe.skipIf(!enabled)("MCP server health (PostgreSQL)", () => {
     }),
   );
 
+  it("restricts organization tools to managers and refuses stale edits and personal servers", async () => {
+    const { revision } = await sharedRow();
+    const set = (
+      userId: string,
+      tools: string[] | null,
+      expectedRevision = revision,
+      id = sharedId,
+    ) =>
+      runAsTenant(actorOf(userId), () =>
+        servers(userId).organizationTools({ id, tools, expectedRevision }),
+      );
+    await expect(set(people.member, [])).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(set(people.admin, [], revision, ownId)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    await set(people.admin, ["search"]);
+    await expect(set(people.owner, null)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await sharedRow()).toMatchObject({ organizationTools: ["search"], healthStatus: "ok" });
+    await runAsSystem("start an MCP install before editing access", () =>
+      writeMcpServerHealth(prisma, { id: sharedId }, { status: "installing" }),
+    );
+    await set(people.owner, [], revision + 1);
+    expect(await sharedRow()).toMatchObject({ organizationTools: [], healthStatus: "unknown" });
+    await set(people.admin, null, revision + 2);
+    expect((await sharedRow()).organizationTools).toBeNull();
+  });
+
   it("lets only an owner or an admin check the organization's server", async () => {
     const probe = vi.fn<Probe>(async () => ({
       status: "ok",
@@ -121,6 +152,11 @@ describe.skipIf(!enabled)("MCP server health (PostgreSQL)", () => {
     }));
     const before = await sharedRow();
 
+    await expect(
+      runAsTenant(actorOf(people.member), () =>
+        servers(people.member, probe).tools({ id: sharedId }),
+      ),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(check(people.member, sharedId, probe)).rejects.toMatchObject({
       name: "IsolationError",
     });

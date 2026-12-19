@@ -175,8 +175,11 @@ function request(
   } as unknown as AgentRunRequest;
 }
 
-async function run(input: AgentRunRequest, signal = new AbortController().signal) {
-  const events: AgentRuntimeEvent[] = [];
+async function run(
+  input: AgentRunRequest,
+  signal = new AbortController().signal,
+  events: AgentRuntimeEvent[] = [],
+) {
   for await (const event of new PiAgentRuntime().run(input, {
     operationId: "operation",
     traceId: "trace",
@@ -210,6 +213,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -424,6 +428,33 @@ const streamedReply = (target: Model<"openai-completions">, text: string) =>
   stream(message(target, [{ type: "text", text }], "stop"), undefined, text);
 
 describe("a reply cut off by a dropped connection", () => {
+  it("keeps the retry visible while the continuation repeats the cut text", async () => {
+    vi.useFakeTimers();
+    const pending = new AssistantMessageEventStream();
+    providerState.stream
+      .mockImplementationOnce(() => cutReply(plain, "Part one. Part tw"))
+      .mockImplementation(() => pending);
+    const events: AgentRuntimeEvent[] = [];
+    const result = run(request(plain), undefined, events);
+    const partial = message(plain, [{ type: "text", text: "Part tw" }], "stop");
+    pending.push({ type: "start", partial: { ...partial, content: [] } });
+    pending.push({ type: "text_delta", contentIndex: 0, delta: "Part tw", partial });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+    expect(events.filter((event) => event.type === "progress")).toMatchObject([
+      { modelRetry: true, text: expect.stringMatching(/.+/) },
+    ]);
+    const final = message(plain, [{ type: "text", text: "Part two." }], "stop");
+    pending.push({ type: "done", reason: "stop", message: final });
+    pending.end(final);
+    await result;
+    expect(texts(events).join("")).toBe("Part one. Part two.");
+    expect(events.filter((event) => event.type === "progress").at(-1)).toMatchObject({
+      modelRetry: true,
+      text: "",
+    });
+  });
+
   it("continues once in the same reply, without repeating the cut text", async () => {
     providerState.stream
       .mockImplementationOnce(() => cutReply(plain, "Part one. Part tw"))
@@ -432,6 +463,10 @@ describe("a reply cut off by a dropped connection", () => {
     expect(providerState.stream).toHaveBeenCalledTimes(2);
     expect(providerState.delay).not.toHaveBeenCalled();
     expect(texts(events).join("")).toBe("Part one. Part two.");
+    expect(events.filter((event) => event.type === "progress")).toMatchObject([
+      { modelRetry: true, text: expect.stringMatching(/.+/) },
+      { modelRetry: true, text: "" },
+    ]);
     expect(events.some((event) => event.type === "turn")).toBe(false);
     expect(events.at(-1)).toEqual({ type: "done", text: "Part one. Part two." });
     // The model gets its cut text back as its own turn, then the continuation note.
@@ -940,7 +975,7 @@ describe("a reply cut off at the output limit", () => {
 });
 
 describe("coarse thinking lifecycle from real Pi stream events", () => {
-  it("emits explicit start/end without leaking thinking text into runtime events", async () => {
+  it("emits explicit start/end on thinking events and streams reasoning via thinking_delta", async () => {
     providerState.stream.mockImplementationOnce(() =>
       stream(
         message(reasoner, [{ type: "text", text: "Public answer." }], "stop"),
@@ -953,7 +988,9 @@ describe("coarse thinking lifecycle from real Pi stream events", () => {
       { type: "thinking", active: true },
       { type: "thinking", active: false },
     ]);
-    expect(JSON.stringify(events)).not.toContain("private fixture reasoning");
+    expect(events.filter((event) => event.type === "thinking_delta")).toEqual([
+      { type: "thinking_delta", text: "private fixture reasoning" },
+    ]);
     expect(events.findIndex((event) => event.type === "text")).toBeGreaterThan(
       events.findIndex((event) => event.type === "thinking" && !event.active),
     );

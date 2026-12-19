@@ -62,11 +62,16 @@ afterEach(() => {
 });
 
 // Most cases read as someone who turned on loading web images.
-const render = (items: ProductItem[], loadRemote = true) =>
+const render = (
+  items: ProductItem[],
+  loadRemote = true,
+  onNotifyRestock?: (item: ProductItem) => void,
+  onBuy?: (item: ProductItem) => void,
+) =>
   act(() =>
     root.render(
       <RemoteImagesContext.Provider value={loadRemote}>
-        <ProductsBlockView items={items} />
+        <ProductsBlockView items={items} onNotifyRestock={onNotifyRestock} onBuy={onBuy} />
       </RemoteImagesContext.Provider>,
     ),
   );
@@ -174,6 +179,39 @@ it("shows a badge only on its own card", () => {
   expect(plain?.textContent).not.toContain("Most reviewed");
 });
 
+it("marks a sold-out card and offers to watch it without opening its link", () => {
+  const notify = vi.fn();
+  const soldOut = { ...tumbler, badge: undefined, inStock: false, variant: "Sage, 20 oz" };
+  render([soldOut], true, notify);
+  const card = container.querySelector("li")!;
+  expect(card.textContent).toContain("Out of stock");
+  expect(card.textContent).toContain("Sage, 20 oz");
+  const watch = [...card.querySelectorAll("button")].find((b) => b.textContent === "Notify me");
+  expect(watch?.closest("a")).toBeNull();
+  act(() => watch!.click());
+  expect(notify).toHaveBeenCalledExactlyOnceWith(soldOut);
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+});
+
+it("keeps the bot's own badge on a sold-out card", () => {
+  render([{ ...tumbler, inStock: false }], true, vi.fn());
+  expect(container.textContent).toContain("Most reviewed");
+  expect(container.textContent).not.toContain("Out of stock");
+});
+
+it.each([
+  ["in stock", { ...tumbler, inStock: true }, vi.fn()],
+  [
+    "with no address a watch can check",
+    { ...tumbler, inStock: false, href: "http://shop.example.test/a" },
+    vi.fn(),
+  ],
+  ["where the reader cannot write", { ...tumbler, inStock: false }, undefined],
+])("offers no watch for an item %s", (_case, item, notify) => {
+  render([item], true, notify);
+  expect(container.textContent).not.toContain("Notify me");
+});
+
 it("names a card's link once, not again for each photo", () => {
   render([tumbler]);
   const photos = [...container.querySelectorAll("a img")];
@@ -222,4 +260,40 @@ it("shows every detail on a card, including a zero rating", () => {
 it("counts a single review in the singular", () => {
   render([{ title: "Paper filters", images: [photo("paper")], reviews: 1 }]);
   expect(container.querySelector('[aria-label="1 review"]')).not.toBeNull();
+});
+
+it("offers to buy a linked item, and opens an ordered item's order instead", () => {
+  const onBuy = vi.fn();
+  const orderHref = "https://shop.example.test/orders/7";
+  render(
+    [tumbler, { ...tumbler, title: "Metro mug", orderHref }, { ...tumbler, href: undefined }],
+    true,
+    undefined,
+    onBuy,
+  );
+  const [linked, ordered, unlinked] = container.querySelectorAll("li");
+  const buy = [...linked!.querySelectorAll("button")].find((b) => b.textContent === "Buy");
+  act(() => buy!.click());
+  expect(onBuy).toHaveBeenCalledWith(tumbler);
+  // A row holds several, so each names its product to a screen reader.
+  expect(buy!.getAttribute("aria-label")).toBe(`Buy ${tumbler.title}`);
+  expect(ordered!.textContent).not.toContain("Buy");
+  const order = [...ordered!.querySelectorAll("a")].find((a) => a.textContent === "View order");
+  expect(order?.getAttribute("href")).toBe(orderHref);
+  expect(order?.getAttribute("aria-label")).toBe("View order for Metro mug");
+  expect(unlinked!.textContent).not.toContain("Buy");
+});
+
+it("offers a hotel to the chat without a cart action, even with no photo", () => {
+  const hotel = {
+    title: "Park Hotel",
+    isHotel: true,
+    href: "https://stay.example.test/park",
+    images: [],
+  };
+  const onBuy = vi.fn();
+  act(() => root.render(<ProductsBlockView items={[hotel]} onBuy={onBuy} inCart={() => false} />));
+  expect(button("Add Park Hotel to cart")).toBeNull();
+  act(() => button("Book Park Hotel")!.click());
+  expect(onBuy).toHaveBeenCalledExactlyOnceWith(hotel);
 });

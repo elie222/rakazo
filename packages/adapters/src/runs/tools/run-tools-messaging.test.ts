@@ -93,7 +93,9 @@ function context(servoComputerId: string) {
     computer: { mode: "team", get: vi.fn(async () => ({ id: "computer-team" })) },
     context: {},
     secrets: [],
-    state: {},
+    state: {
+      reply: { messageSegments: [], currentTextSegment: "", narrationSoFar: "", workingNotes: [] },
+    },
   } as unknown as RunContext;
   return { ctx, listFiles, findMany };
 }
@@ -136,6 +138,7 @@ describe("sending files to another bot", () => {
       expect.objectContaining({
         message: "deploy this\n\nFiles on our shared computer:\n- bots/bot-coder/site",
         files: [],
+        hasSharedFiles: true,
       }),
     );
   });

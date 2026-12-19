@@ -3,7 +3,7 @@ import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), activate: vi.fn(async () => undefined) }));
-vi.mock("../voice/voice", () => ({ activateVoiceAudio: mocks.activate }));
+vi.mock("../voice/voice", () => ({ enterReadAloudAudio: mocks.activate }));
 vi.mock("expo-audio", () => ({ createAudioPlayer: mocks.create }));
 
 import { createAttachmentAudioPlayer } from "./attachment-audio";
@@ -22,6 +22,7 @@ const remove = vi.fn();
 const player = {
   playing: false,
   play: vi.fn(),
+  setPlaybackRate: vi.fn(),
   pause: vi.fn(),
   release: vi.fn(),
   seekTo: vi.fn(),
@@ -65,6 +66,19 @@ it("downloads only on play, pauses/resumes, and releases the native player", asy
   control.dispose();
   expect(remove).toHaveBeenCalledTimes(1);
   expect(player.release).toHaveBeenCalledTimes(1);
+});
+it("starts at the selected rate and retimes the same player without restarting it", async () => {
+  const control = createAttachmentAudioPlayer(async () => "file:///clip.wav", vi.fn());
+  control.setPlaybackRate(1.25);
+  await control.toggle();
+  expect(player.setPlaybackRate).toHaveBeenLastCalledWith(1.25, "high");
+  expect(player.setPlaybackRate.mock.invocationCallOrder[0]).toBeLessThan(
+    player.play.mock.invocationCallOrder[0]!,
+  );
+  control.setPlaybackRate(2);
+  expect(player.setPlaybackRate).toHaveBeenLastCalledWith(2, "high");
+  expect(player.play).toHaveBeenCalledOnce();
+  control.dispose();
 });
 it("rewinds a completed clip before replay", async () => {
   const control = createAttachmentAudioPlayer(async () => "file:///clip.wav", vi.fn());

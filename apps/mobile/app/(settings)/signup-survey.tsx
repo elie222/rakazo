@@ -1,19 +1,31 @@
 import { useLingui } from "@lingui/react/macro";
-import type { SignupSurvey as SignupSurveyAnswers, SignupSurveyTeamSize } from "@rakazo/contracts";
+import type {
+  SignupSurvey as SignupSurveyAnswers,
+  SignupSurveyTeamSize,
+  SignupWalkthroughStep,
+} from "@rakazo/contracts";
 import {
+  resolveSignupWalkthroughStep,
   SIGNUP_SURVEY_TEAM_SIZE_CHOICES,
   signupSurveyAnswers,
   signupSurveyAsksTeamSize,
+  signupWalkthroughSteps,
 } from "@rakazo/contracts";
+import { typeScale } from "@rakazo/ui-tokens";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useState } from "react";
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
+  Text,
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
@@ -24,17 +36,35 @@ import {
 import { MenuPickerMenu } from "../../components/ui/menu-picker";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
-import { useSave } from "../../lib/query/query";
+import { hapticSelection } from "../../lib/native/haptics";
+import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
+import { rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { closeSettingsSheet } from "../../lib/settings/settings-sheet";
 
 type Use = NonNullable<SignupSurveyAnswers["use"]>;
 
-/** Optional questions shown once after signing up on a billing deployment. */
+const BOT_ACCOUNT_MANAGER = require("../../assets/onboarding/account-manager.png");
+const BOT_CHIEF_OF_STAFF = require("../../assets/onboarding/chief-of-staff.png");
+const BOT_CODING_AGENT = require("../../assets/onboarding/coding-agent.png");
+const BOT_INBOX_MANAGER = require("../../assets/onboarding/inbox-manager.png");
+const BOT_ORANGE_FLAGSHIP = require("../../assets/onboarding/sales-outbound.png");
+
+/**
+ * First-run walkthrough and optional survey shown once after signing up on a billing deployment.
+ * Controlled by the `onboarding-walkthrough` A/B test (`classic` vs `walkthrough`).
+ */
 export default function SignupSurvey() {
+  const me = useScreenQuery(rpcQuery("me"));
+  if (me.data?.onboardingWalkthrough) return <WalkthroughSignupSurvey />;
+  return <ClassicSignupSurvey />;
+}
+
+function ClassicSignupSurvey() {
   const call = useContext(CallKeyboardContext);
   const sideInsets = useSideInsets();
+  const insets = useSafeAreaInsets();
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const stacked = useStackedSettings();
@@ -45,7 +75,6 @@ export default function SignupSurvey() {
   const answers = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (survey: SignupSurveyAnswers, send) => {
-      // Answers are optional, so a slow or failed save never holds up the new account.
       closeSettingsSheet();
       await send("onboarding/signupSurvey", survey);
     },
@@ -57,10 +86,6 @@ export default function SignupSurvey() {
     { key: "both", label: t`Both` },
   ];
 
-  function finish() {
-    answers.run(signupSurveyAnswers({ reason, use, teamSize, source }));
-  }
-
   return (
     <KeyboardAvoidingView
       enabled={!call}
@@ -69,19 +94,24 @@ export default function SignupSurvey() {
     >
       <ScrollView
         style={sideInsets}
-        contentContainerStyle={[styles.content, stacked && styles.compactContent]}
+        contentContainerStyle={[
+          styles.classicContent,
+          stacked && styles.compactContent,
+          { paddingTop: Math.max(insets.top + 16, 24) },
+        ]}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
       >
+        <Text style={styles.questionTitle}>{t`Welcome to Rakazo`}</Text>
         <SettingsGroup>
-          <ChoiceRow
+          <ClassicChoiceRow
             choices={uses}
             label={t`How will you use Rakazo?`}
             onChange={setUse}
             value={use}
           />
           {signupSurveyAsksTeamSize(use) ? (
-            <ChoiceRow
+            <ClassicChoiceRow
               choices={SIGNUP_SURVEY_TEAM_SIZE_CHOICES}
               label={t`How big is your team?`}
               onChange={setTeamSize}
@@ -94,7 +124,7 @@ export default function SignupSurvey() {
             accessibilityLabel={t`How did you hear about us?`}
             maxLength={500}
             onChangeText={setSource}
-            style={styles.input}
+            style={styles.classicInput}
             value={source}
           />
         </SettingsGroup>
@@ -106,19 +136,21 @@ export default function SignupSurvey() {
             onChangeText={setReason}
             placeholder={t`Optional`}
             placeholderTextColor={native.tertiaryLabel}
-            style={[styles.input, styles.multiline]}
+            style={[styles.classicInput, styles.multiline]}
             textAlignVertical="top"
             value={reason}
           />
         </SettingsGroup>
-        <NativeActionButton label={t`Continue`} onPress={finish} />
+        <NativeActionButton
+          label={t`Continue`}
+          onPress={() => answers.run(signupSurveyAnswers({ reason, use, teamSize, source }))}
+        />
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
-/** A native menu row that stays blank until the user picks, so nothing is chosen for them. */
-function ChoiceRow<T extends string>({
+function ClassicChoiceRow<T extends string>({
   label,
   choices,
   value,
@@ -160,18 +192,527 @@ function ChoiceRow<T extends string>({
   );
 }
 
+function WalkthroughSignupSurvey() {
+  const call = useContext(CallKeyboardContext);
+  const sideInsets = useSideInsets();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { step: stepParam } = useLocalSearchParams<{ step?: string }>();
+  const { t } = useLingui();
+  const tokens = useMobileTokens();
+  const styles = useThemedStyles(createStyles);
+  const [use, setUse] = useState<Use>();
+  const [teamSize, setTeamSize] = useState<SignupSurveyTeamSize>();
+  const [source, setSource] = useState("");
+  const [reason, setReason] = useState("");
+
+  const answers = useSave({
+    target: ACCOUNT_SETTINGS,
+    save: async (survey: SignupSurveyAnswers, send) => {
+      // Answers are optional, so a slow or failed save never holds up the new account.
+      closeSettingsSheet();
+      await send("onboarding/signupSurvey", survey);
+    },
+    closesScreen: true,
+  });
+
+  const steps = signupWalkthroughSteps(use);
+  const currentStep = resolveSignupWalkthroughStep(stepParam, use);
+  const currentIndex = Math.max(0, steps.indexOf(currentStep));
+
+  const uses: { key: Use; label: string }[] = [
+    { key: "personal", label: t`Personal` },
+    { key: "work", label: t`Work` },
+    { key: "both", label: t`Both` },
+  ];
+
+  function goTo(step: SignupWalkthroughStep) {
+    router.setParams({ step });
+  }
+
+  function finish(override?: Partial<{ use: Use; teamSize: SignupSurveyTeamSize }>) {
+    answers.run(
+      signupSurveyAnswers({
+        reason,
+        use: override?.use ?? use,
+        teamSize: override?.teamSize ?? teamSize,
+        source,
+      }),
+    );
+  }
+
+  function next() {
+    hapticSelection();
+    if (currentIndex >= steps.length - 1) {
+      finish();
+      return;
+    }
+    const nextStep = steps[currentIndex + 1];
+    if (nextStep) goTo(nextStep);
+  }
+
+  function skip() {
+    hapticSelection();
+    if (currentStep === "use") {
+      setUse(undefined);
+      setTeamSize(undefined);
+      goTo("source");
+      return;
+    }
+    if (currentStep === "team-size") {
+      setTeamSize(undefined);
+      goTo("source");
+      return;
+    }
+    next();
+  }
+
+  function back() {
+    hapticSelection();
+    const prevStep = steps[currentIndex - 1];
+    if (prevStep) goTo(prevStep);
+  }
+
+  function chooseUse(choice: Use) {
+    hapticSelection();
+    setUse(choice);
+    if (!signupSurveyAsksTeamSize(choice)) {
+      setTeamSize(undefined);
+      goTo("source");
+    } else {
+      goTo("team-size");
+    }
+  }
+
+  function chooseTeamSize(choice: SignupSurveyTeamSize) {
+    hapticSelection();
+    setTeamSize(choice);
+    goTo("source");
+  }
+
+  const isIntro = currentStep === "team" || currentStep === "routines" || currentStep === "models";
+
+  return (
+    <KeyboardAvoidingView
+      enabled={!call}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={styles.screen}
+    >
+      <View style={[sideInsets, styles.topNav, { paddingTop: Math.max(insets.top + 8, 16) }]}>
+        {currentIndex > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t`Back`}
+            onPress={back}
+            hitSlop={16}
+            style={styles.backButton}
+          >
+            <NativeSymbol
+              ios="chevron.left"
+              android="chevron-back"
+              size={20}
+              color={native.secondaryLabel}
+            />
+          </Pressable>
+        ) : (
+          <View style={styles.backButton} />
+        )}
+      </View>
+
+      <ScrollView
+        style={sideInsets}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.body}>
+          {currentStep === "team" ? (
+            <IntroSlide
+              graphic={
+                <View style={styles.crewRow}>
+                  <Image
+                    source={BOT_ACCOUNT_MANAGER}
+                    style={[styles.crewSideBot, { marginRight: -16 }]}
+                    resizeMode="contain"
+                    accessible={false}
+                  />
+                  <Image
+                    source={BOT_CHIEF_OF_STAFF}
+                    style={styles.crewCenterBot}
+                    resizeMode="contain"
+                    accessible={false}
+                  />
+                  <Image
+                    source={BOT_CODING_AGENT}
+                    style={[styles.crewSideBot, { marginLeft: -16 }]}
+                    resizeMode="contain"
+                    accessible={false}
+                  />
+                </View>
+              }
+              title={t`Meet your AI team`}
+              subtitle={t`Bots that work in their own computer while you're away.`}
+              styles={styles}
+            />
+          ) : null}
+
+          {currentStep === "routines" ? (
+            <IntroSlide
+              graphic={
+                <Image
+                  source={BOT_INBOX_MANAGER}
+                  style={styles.heroBot}
+                  resizeMode="contain"
+                  accessible={false}
+                />
+              }
+              title={t`Set routines, stay in flow`}
+              subtitle={t`Schedule daily briefs, inbox triage, and recurring tasks.`}
+              styles={styles}
+            />
+          ) : null}
+
+          {currentStep === "models" ? (
+            <IntroSlide
+              graphic={
+                <Image
+                  source={BOT_ORANGE_FLAGSHIP}
+                  style={styles.heroBot}
+                  resizeMode="contain"
+                  accessible={false}
+                />
+              }
+              title={t`Use your own AI or ours`}
+              subtitle={t`Use your ChatGPT or Claude subscription, add an API key, or buy AI credits.`}
+              styles={styles}
+            />
+          ) : null}
+
+          {currentStep === "use" ? (
+            <View style={styles.questionBlock}>
+              <Text style={styles.questionTitle}>{t`How will you use Rakazo?`}</Text>
+              <View style={styles.optionsList}>
+                {uses.map((choice) => (
+                  <OptionCard
+                    key={choice.key}
+                    label={choice.label}
+                    selected={use === choice.key}
+                    onPress={() => chooseUse(choice.key)}
+                    styles={styles}
+                    tokens={tokens}
+                  />
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          {currentStep === "team-size" ? (
+            <View style={styles.questionBlock}>
+              <Text style={styles.questionTitle}>{t`How big is your team?`}</Text>
+              <View style={styles.optionsList}>
+                {SIGNUP_SURVEY_TEAM_SIZE_CHOICES.map((choice) => (
+                  <OptionCard
+                    key={choice.key}
+                    label={choice.label}
+                    selected={teamSize === choice.key}
+                    onPress={() => chooseTeamSize(choice.key)}
+                    styles={styles}
+                    tokens={tokens}
+                  />
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          {currentStep === "source" ? (
+            <View style={styles.questionBlock}>
+              <Text style={styles.questionTitle}>{t`How did you hear about us?`}</Text>
+              <TextInput
+                accessibilityLabel={t`How did you hear about us?`}
+                autoFocus
+                maxLength={500}
+                onChangeText={setSource}
+                onSubmitEditing={next}
+                placeholder={t`Friend, X, search…`}
+                placeholderTextColor={native.tertiaryLabel}
+                returnKeyType="next"
+                style={[
+                  styles.input,
+                  { backgroundColor: tokens.secondary, borderColor: tokens.border },
+                ]}
+                value={source}
+              />
+            </View>
+          ) : null}
+
+          {currentStep === "reason" ? (
+            <View style={styles.questionBlock}>
+              <Text style={styles.questionTitle}>
+                {t`What do you most want Rakazo to help with?`}
+              </Text>
+              <TextInput
+                accessibilityLabel={t`What do you most want Rakazo to help with?`}
+                autoFocus
+                maxLength={2000}
+                multiline
+                onChangeText={setReason}
+                placeholder={t`Optional`}
+                placeholderTextColor={native.tertiaryLabel}
+                style={[
+                  styles.input,
+                  styles.multiline,
+                  { backgroundColor: tokens.secondary, borderColor: tokens.border },
+                ]}
+                textAlignVertical="top"
+                value={reason}
+              />
+            </View>
+          ) : null}
+        </View>
+      </ScrollView>
+
+      <View
+        style={[sideInsets, styles.footer, { paddingBottom: Math.max(insets.bottom + 24, 36) }]}
+      >
+        {isIntro ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={next}
+            style={({ pressed }) => [
+              styles.primaryButton,
+              { backgroundColor: tokens.primary, opacity: pressed ? 0.85 : 1 },
+            ]}
+          >
+            <Text style={[styles.primaryButtonLabel, { color: tokens.primaryForeground }]}>
+              {currentStep === "models" ? t`Get started` : t`Next`}
+            </Text>
+          </Pressable>
+        ) : currentStep === "source" || currentStep === "reason" ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={next}
+            style={({ pressed }) => [
+              styles.primaryButton,
+              { backgroundColor: tokens.primary, opacity: pressed ? 0.85 : 1 },
+            ]}
+          >
+            <Text style={[styles.primaryButtonLabel, { color: tokens.primaryForeground }]}>
+              {t`Continue`}
+            </Text>
+          </Pressable>
+        ) : (
+          <Pressable accessibilityRole="button" onPress={skip} style={styles.skipButton}>
+            <Text style={styles.skipLabel}>{t`Skip`}</Text>
+          </Pressable>
+        )}
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+function IntroSlide({
+  graphic,
+  title,
+  subtitle,
+  styles,
+}: {
+  graphic: React.ReactNode;
+  title: string;
+  subtitle: string;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  return (
+    <View style={styles.introBlock}>
+      <View style={styles.graphicWrap}>{graphic}</View>
+      <Text style={styles.introTitle}>{title}</Text>
+      <Text style={styles.introSubtitle}>{subtitle}</Text>
+    </View>
+  );
+}
+
+function OptionCard({
+  label,
+  selected,
+  onPress,
+  styles,
+  tokens,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  styles: ReturnType<typeof createStyles>;
+  tokens: ReturnType<typeof useMobileTokens>;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.optionCard,
+        {
+          backgroundColor: selected ? tokens.primary : tokens.secondary,
+          borderColor: selected ? tokens.primary : tokens.border,
+          opacity: pressed ? 0.85 : 1,
+        },
+      ]}
+    >
+      <Text
+        style={[
+          styles.optionLabel,
+          { color: selected ? tokens.primaryForeground : tokens.foreground },
+        ]}
+      >
+        {label}
+      </Text>
+      <NativeSymbol
+        ios={selected ? "checkmark" : "chevron.right"}
+        android={selected ? "checkmark" : "chevron-forward"}
+        size={15}
+        color={selected ? tokens.primaryForeground : native.tertiaryLabel}
+      />
+    </Pressable>
+  );
+}
+
 function createStyles() {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: native.groupedPage },
-    content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32, gap: 28 },
+    classicContent: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32, gap: 28 },
     compactContent: { paddingHorizontal: 8 },
-    input: {
+    classicInput: {
       minHeight: 48,
       paddingHorizontal: 16,
       paddingVertical: 12,
       color: native.label,
       fontSize: 16,
     },
-    multiline: { minHeight: 96 },
+    topNav: {
+      paddingHorizontal: 16,
+      paddingBottom: 4,
+      minHeight: 44,
+      justifyContent: "center",
+    },
+    backButton: {
+      width: 36,
+      height: 36,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    content: {
+      flexGrow: 1,
+      paddingHorizontal: 24,
+      paddingBottom: 24,
+      justifyContent: "center",
+    },
+    body: {
+      justifyContent: "center",
+    },
+    introBlock: {
+      alignItems: "center",
+      paddingHorizontal: 8,
+      gap: 14,
+    },
+    graphicWrap: {
+      marginBottom: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 148,
+    },
+    crewRow: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      justifyContent: "center",
+    },
+    crewSideBot: {
+      width: 100,
+      height: 100,
+      zIndex: 1,
+    },
+    crewCenterBot: {
+      width: 138,
+      height: 138,
+      zIndex: 2,
+    },
+    heroBot: {
+      width: 156,
+      height: 156,
+    },
+    introTitle: {
+      ...typeScale.title,
+      color: native.label,
+      textAlign: "center",
+      fontSize: 30,
+      lineHeight: 36,
+      fontWeight: "700",
+    },
+    introSubtitle: {
+      color: native.secondaryLabel,
+      textAlign: "center",
+      fontSize: 17,
+      lineHeight: 24,
+      maxWidth: 300,
+    },
+    questionBlock: {
+      gap: 22,
+    },
+    questionTitle: {
+      color: native.label,
+      fontSize: 26,
+      lineHeight: 32,
+      fontWeight: "700",
+    },
+    optionsList: {
+      gap: 12,
+    },
+    optionCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 20,
+      paddingVertical: 18,
+      borderRadius: 16,
+      borderWidth: 1,
+    },
+    optionLabel: {
+      fontSize: 17,
+      fontWeight: "500",
+    },
+    input: {
+      minHeight: 56,
+      paddingHorizontal: 18,
+      paddingVertical: 16,
+      borderRadius: 16,
+      borderWidth: 1,
+      color: native.label,
+      fontSize: 17,
+    },
+    multiline: {
+      minHeight: 132,
+    },
+    footer: {
+      paddingHorizontal: 24,
+      paddingTop: 16,
+    },
+    primaryButton: {
+      height: 56,
+      borderRadius: 999,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    primaryButtonLabel: {
+      fontSize: 17,
+      fontWeight: "600",
+    },
+    skipButton: {
+      alignSelf: "center",
+      paddingVertical: 14,
+      paddingHorizontal: 24,
+    },
+    skipLabel: {
+      color: native.secondaryLabel,
+      fontSize: 16,
+      fontWeight: "500",
+    },
   });
 }

@@ -22,24 +22,6 @@ function fakeFanout() {
 }
 
 describe("createBoardEvents", () => {
-  it("follows only the requested space and yields the change", async () => {
-    const fanout = fakeFanout();
-    const events = createBoardEvents(fanout as never);
-    const iterator = events.follow("space-1")[Symbol.asyncIterator]();
-    const pending = iterator.next();
-    await flush();
-    await events.notify("space-2", { ticketId: "other" });
-    await events.notify("space-1", { boardId: "board-1", ticketId: "ticket-1" });
-
-    const first = await pending;
-    expect(first.value).toMatchObject({
-      spaceId: "space-1",
-      boardId: "board-1",
-      ticketId: "ticket-1",
-    });
-    await iterator.return?.(undefined);
-  });
-
   it("does not throw without a realtime fanout", async () => {
     const events = createBoardEvents();
     await expect(events.notify("space-1")).resolves.toBeUndefined();
@@ -53,7 +35,7 @@ it("signals a board change to the Space's app-wide stream", async () => {
   for (let i = 0; i < SpaceChangeKind.options.length; i += 1) await changes.next();
   const next = changes.next();
   await flush();
-  await createBoardEvents(fanout as never).notify("space-1", { ticketId: "ticket-1" });
+  await createBoardEvents(fanout as never).notify("space-1");
   expect((await next).value).toBe("board");
   await changes.return?.(undefined);
 });

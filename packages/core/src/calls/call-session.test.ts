@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { deferred } from "../primitives/async.test-support.js";
 import type { CallThread } from "./call-session.js";
 import {
+  CALL_FAREWELL_TIMEOUT_MS,
   CALL_HANG_UP_WAIT_MS,
   callTurn,
+  createCallEnding,
   createCallSendTracker,
   pendingCallSecretAsk,
 } from "./call-session.js";
@@ -102,18 +104,17 @@ describe("call turn", () => {
     ],
   });
 
-  it("answers the waiting run's open question, as a decision when it is one", () => {
-    expect(callTurn(waiting([question]), "Yeah, go ahead")).toEqual({
-      kind: "answer",
-      messageId: "ask",
-      runId: "run-1",
-      answer: "yes",
-    });
-    expect(callTurn(waiting([question]), "Only the first one")).toMatchObject({
-      kind: "answer",
-      answer: "Only the first one",
-    });
-  });
+  it.each(["Yes, but only tomorrow", "No, solo el viernes", "כן, רק מחר", "yess, the first one"])(
+    "passes the full spoken answer to the waiting run: %s",
+    (answer) => {
+      expect(callTurn(waiting([question]), answer)).toEqual({
+        kind: "answer",
+        messageId: "ask",
+        runId: "run-1",
+        answer,
+      });
+    },
+  );
 
   it("sends approvals and codes to the screen instead of answering them by voice", () => {
     expect(callTurn(waiting([approval]), "yes")).toEqual({
@@ -157,5 +158,25 @@ describe("call turn", () => {
     expect(
       callTurn({ ...thread, messages: [{ ...thread.messages[1]!, runId: "run-0" }] }, "yes"),
     ).toEqual({ kind: "send" });
+  });
+});
+
+describe("call ending state machine", () => {
+  it("disarms the farewell fallback timer on switching and never arms it while switching", () => {
+    vi.useFakeTimers();
+    try {
+      const hangUp = vi.fn();
+      const ending = createCallEnding(hangUp);
+      ending.callerSaidGoodbye(true);
+      ending.switching();
+      vi.advanceTimersByTime(CALL_FAREWELL_TIMEOUT_MS);
+      expect(hangUp).not.toHaveBeenCalled();
+
+      ending.callerSaidGoodbye(true);
+      vi.advanceTimersByTime(CALL_FAREWELL_TIMEOUT_MS);
+      expect(hangUp).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,4 +1,7 @@
-import type { McpServer, McpServerConfigInput } from "@rakazo/contracts";
+import type { McpServer, McpServerAccountInput, McpServerConfigInput } from "@rakazo/contracts";
+import { McpToolNamesSchema } from "@rakazo/contracts";
+import { appToolLabel } from "../messages/events.js";
+import type { AppPermissionTool } from "../runs/approval/approval-rule-settings.js";
 
 /**
  * The save rules web and mobile share for a remote MCP server's form. A form edits one header,
@@ -99,6 +102,61 @@ export function mcpOAuthClientInput(
   return authorizationServer === undefined ? client : { ...client, authorizationServer };
 }
 
+/** Whether the member can add another account to `server` from `spaceId`: it needs an address to
+ * sign in at and a client of the member's own, and is added in the server's own Space so the two
+ * move together. A plugin's server comes and goes with the plugin, so it takes none. An older API
+ * leaves `manageable` out for the member's own servers. */
+export function mcpServerTakesAccounts(
+  server: McpServer,
+  spaceId: string | null | undefined,
+): boolean {
+  return (
+    server.spaceId === spaceId &&
+    server.manageable !== false &&
+    !server.organization &&
+    !server.accountOfId &&
+    !server.installId &&
+    server.transport !== "stdio"
+  );
+}
+
+type McpServerAccountDraft = {
+  name: string;
+  headerName: string;
+  headerValue: string;
+  oauthClientId: string;
+  oauthClientSecret: string;
+  oauthScope: string;
+  oauthParams: string;
+};
+
+/** Adds another account to `serverId` with its own header and optional OAuth client. */
+export function mcpServerAccountInput(
+  serverId: string,
+  draft: McpServerAccountDraft,
+  expected?: Pick<McpServer, "endpoint" | "transport"> | null,
+): McpServerAccountInput {
+  return {
+    id: serverId,
+    name: draft.name.trim(),
+    headers: mcpServerHeaders({
+      storedKeys: [],
+      name: draft.headerName,
+      value: draft.headerValue,
+    }),
+    oauthClient: mcpOAuthClientInput({
+      clientId: draft.oauthClientId,
+      clientSecret: draft.oauthClientSecret,
+      scope: draft.oauthScope,
+      params: draft.oauthParams,
+    }),
+    ...(expected?.endpoint ? { expectedEndpoint: expected.endpoint } : {}),
+    ...(expected?.transport === "streamable_http" || expected?.transport === "sse"
+      ? { expectedTransport: expected.transport }
+      : {}),
+  };
+}
+
 /** What the edit screen can change on a remote server; secrets start blank and blank keeps them. */
 export type RemoteMcpServerEdit = {
   name: string;
@@ -187,4 +245,50 @@ function remoteMcpOAuthClient(server: McpServer, edit: RemoteMcpServerEdit) {
     params: edit.oauthParams,
     stored: server,
   });
+}
+
+export type McpToolDraft = { revision: number; all: boolean; names: string[] };
+
+export function mcpToolAccess(server: McpServer, tools: AppPermissionTool[], draft?: McpToolDraft) {
+  const saved = server.organizationTools;
+  const edit = draft ?? { revision: server.revision, all: saved === null, names: saved ?? [] };
+  // Probes can be offline or partial. Every saved grant remains visible and revocable.
+  const grantable = tools
+    .map((tool) => tool.name)
+    .filter((name) => McpToolNamesSchema.element.safeParse(name).success);
+  const names = new Set([...grantable, ...(saved ?? []), ...edit.names]);
+  const labels = new Map<string, number>();
+  const choices = Array.from(names, (name) => {
+    const label = appToolLabel(name, server.slug);
+    labels.set(label, (labels.get(label) ?? 0) + 1);
+    return { name, label };
+  });
+  const selected = new Set(edit.names);
+  const allowed =
+    saved === undefined && server.organization && server.manageable !== true
+      ? new Set<string>()
+      : saved && new Set(saved);
+  return {
+    personal: tools.filter((tool) => tool.approvalKey && (!allowed || allowed.has(tool.name))),
+    choices: choices.map(({ name, label }) => ({
+      name,
+      label: labels.get(label) === 1 ? label : `${label} (${name})`,
+      checked: selected.has(name),
+    })),
+    edit,
+    stale: edit.revision !== server.revision,
+    setAll: (all: boolean) => ({ ...edit, all }),
+    toggle: (name: string) => ({
+      ...edit,
+      all: false,
+      names: selected.has(name)
+        ? edit.names.filter((item) => item !== name)
+        : [...edit.names, name],
+    }),
+    request: {
+      id: server.id,
+      expectedRevision: edit.revision,
+      tools: edit.all ? null : edit.names,
+    },
+  };
 }

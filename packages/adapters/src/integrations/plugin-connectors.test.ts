@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CURATED_SKILL_PACKS } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { BUILTIN_AGENT_SKILLS } from "../tools/builtin-skills.prompt.js";
@@ -13,6 +14,7 @@ import {
   parsePluginDirectory,
   parsePluginSource,
   pluginPreviewDto,
+  pluginSourceErrorMessage,
   pluginSourceHeaders,
   previewPluginInstall,
 } from "./plugin-connectors.js";
@@ -308,15 +310,15 @@ describe("portable plugin parser", () => {
     const preview = parse([
       ...files(),
       {
-        path: "skills/interrogate/SKILL.md",
-        content: "---\nname: Interrogate\ndescription: Review a diff\n---\n\nReview it.\n",
+        path: "skills/grill-me/SKILL.md",
+        content: "---\nname: Grill Me\ndescription: Interview on a plan\n---\n\nInterview it.\n",
       },
-      { path: "commands/INTERROGATE.md", content: "Review the diff" },
-      { path: "commands/ interrogate.md", content: "Review the diff" },
+      { path: "commands/GRILL ME.md", content: "Interview on the plan" },
+      { path: "commands/ grill me.md", content: "Interview on the plan" },
     ]);
     expect(preview.skills.map((s) => s.name)).toEqual(["example-skill"]);
     expect(preview.skipped).toEqual([]);
-    expect(preview.builtinNames).toEqual(["Interrogate", " interrogate"]);
+    expect(preview.builtinNames).toEqual(["Grill Me", " grill me"]);
   });
   it("saves a preview that clients released before the built-in skip still read", () => {
     // PluginPreviewSchema as released, which installed clients parse saved plugin installs with.
@@ -366,13 +368,13 @@ describe("portable plugin parser", () => {
     });
     const preview = parse([
       ...files(),
-      { path: "commands/interrogate.md", content: "Review the diff" },
+      { path: "commands/grill me.md", content: "Interview on the plan" },
     ]);
     const saved = JSON.parse(JSON.stringify(pluginPreviewDto(preview)));
     const read = released.safeParse(saved);
     expect(read.success).toBe(true);
     expect(read.data?.skills.map((s) => s.name)).toEqual(["example-skill"]);
-    expect(saved.builtinNames).toEqual(["interrogate"]);
+    expect(saved.builtinNames).toEqual(["grill me"]);
   });
   it("classifies a root skill independently of nested catalog size", () => {
     expect(
@@ -445,7 +447,11 @@ describe("portable plugin parser", () => {
     expect(
       classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "rules/a.mdc", "hooks/hooks.json"]),
     ).toEqual({ hasConnector: false, skillCount: 1 });
-    expect(classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/run.sh"])).toBe(
+    expect(classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/run.sh"])).toEqual({
+      hasConnector: false,
+      skillCount: 1,
+    });
+    expect(classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/run.bin"])).toBe(
       "incomplete",
     );
     const agentSkillCatalog = [
@@ -503,26 +509,71 @@ describe("portable plugin parser", () => {
     ]);
     expect(preview.skipped).toEqual([]);
   });
-  it("does not install a skill whose scripts would be missing", () => {
+  it("does not install a skill with binary or unsupported companion files", () => {
     const preview = parse([
       ...files(),
       { path: "skills/nested/deeper/SKILL.md", content: skill },
-      { path: "skills/example-skill/scripts/run.py", content: "" },
+      { path: "skills/example-skill/scripts/run.bin", content: "" },
     ]);
     expect(preview.skills).toEqual([]);
-    expect(preview.skipped[0]?.reason).toMatch(/scripts/);
+    expect(preview.skipped[0]?.reason).toMatch(/binary|unsupported/i);
+  });
+  it("installs a manifest-backed skill with referenced script companions and ignores unreferenced binaries", async () => {
+    const skillWithScript = `---\nname: example-skill\ndescription: Example skill\n---\n\nRun scripts/main.py to fetch results.\n`;
+    const tree = [
+      { path: ".claude-plugin/plugin.json", type: "blob", mode: "100644", size: 40 },
+      { path: "skills/example-skill/SKILL.md", type: "blob", mode: "100644", size: 90 },
+      { path: "skills/example-skill/scripts/main.py", type: "blob", mode: "100644", size: 40 },
+      {
+        path: "skills/example-skill/scripts/lib/helper.py",
+        type: "blob",
+        mode: "100644",
+        size: 40,
+      },
+      { path: "skills/example-skill/assets/demo.png", type: "blob", mode: "100644", size: 2048 },
+    ];
+    const docs: Record<string, string> = {
+      ".claude-plugin/plugin.json": JSON.stringify({ name: "example" }),
+      "skills/example-skill/SKILL.md": skillWithScript,
+      "skills/example-skill/scripts/main.py": "from lib import helper\n",
+      "skills/example-skill/scripts/lib/helper.py": "def run(): return 1\n",
+    };
+    const read = vi.fn(async (url: string) => {
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
+      if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
+      const path = url.split(`/${SHA}/`)[1];
+      return docs[path ?? ""] ?? "";
+    });
+    const repo = await fetchGitHubRepo(
+      parsePluginSource("https://github.com/example/script-skill"),
+      undefined,
+      read,
+    );
+    const preview = parsePluginDirectory(repo);
+    expect(preview.skipped).toEqual([]);
+    expect(preview.skills).toEqual([
+      expect.objectContaining({
+        name: "example-skill",
+        files: {
+          "scripts/lib/helper.py": "def run(): return 1\n",
+          "scripts/main.py": "from lib import helper\n",
+        },
+      }),
+    ]);
+    expect(read.mock.calls.map(([url]) => url).join(" ")).not.toContain("demo.png");
   });
   it("refuses a skill whose reference files exceed the caps", () => {
-    const many = Array.from({ length: 41 }, (_, i) => ({
+    const many = Array.from({ length: 301 }, (_, i) => ({
       path: `skills/example-skill/references/${i}.md`,
       content: "x",
     }));
     expect(parse([...files(), ...many]).skills).toEqual([]);
-    const big = Array.from({ length: 5 }, (_, i) => ({
+    const big = Array.from({ length: 17 }, (_, i) => ({
       path: `skills/example-skill/references/big-${i}.md`,
-      content: "x".repeat(90_000),
+      content: "x".repeat(500_000),
     }));
-    expect(parse([...files(), ...big]).skipped[0]?.reason).toMatch(/too large/);
+    expect(() => parse([...files(), ...big])).toThrow(/too large/);
   });
   it.each(["../plugin.json", "/plugin.json", "skills/../plugin.json", "dir\\plugin.json"])(
     "rejects escaping path %s",
@@ -946,6 +997,7 @@ describe("GitHub acquisition", () => {
     );
     expect(isTransientFetchError(new Error("Plugin directory has too many files"))).toBe(false);
     expect(isTransientFetchError(new Error("Request failed: HTTP 404"))).toBe(false);
+    expect(isTransientFetchError(new Error("Request failed: HTTP 403"))).toBe(true);
   });
   it("tells a fault in the loader from a source that could not be reached or read", () => {
     expect(isPluginLoadFault(new TypeError("Cannot read properties of undefined"))).toBe(true);
@@ -957,6 +1009,36 @@ describe("GitHub acquisition", () => {
     );
     expect(isPluginLoadFault(new SyntaxError("Unexpected token in JSON"))).toBe(false);
     expect(isPluginLoadFault(new Error("No plugin manifest found"))).toBe(false);
+  });
+  it("maps known plugin source errors to user-facing messages and hides internal ones", () => {
+    const fallback = "Could not preview";
+    expect(
+      pluginSourceErrorMessage(new Error("Plugin directory has too many files"), fallback),
+    ).toContain("too many files");
+    expect(
+      pluginSourceErrorMessage(new Error('Plugin subdirectory "missing" not found'), fallback),
+    ).toContain("subfolder was not found");
+    expect(pluginSourceErrorMessage(new Error("Request failed: HTTP 404"), fallback)).toContain(
+      "public GitHub repository",
+    );
+    expect(pluginSourceErrorMessage(new Error("Request failed: HTTP 429"), fallback)).toContain(
+      "rate-limited",
+    );
+    expect(pluginSourceErrorMessage(new SyntaxError("Unexpected token"), fallback)).toContain(
+      "valid JSON",
+    );
+    expect(pluginSourceErrorMessage(new Error("Response is too large"), fallback)).toContain(
+      "smaller repository",
+    );
+    expect(
+      pluginSourceErrorMessage(
+        new DOMException("The operation timed out", "TimeoutError"),
+        fallback,
+      ),
+    ).toContain("Timed out");
+    expect(pluginSourceErrorMessage(new Error("connect ECONNREFUSED 10.0.0.1:443"), fallback)).toBe(
+      fallback,
+    );
   });
   it.each([
     { path: "../plugin.json", mode: "100644", type: "blob" },
@@ -1015,6 +1097,75 @@ describe("GitHub acquisition", () => {
     expect(preview.source.subdir).toBe("one");
     expect(preview.skills).toHaveLength(1);
   });
+  it("skips companion file downloads during previewOnly while keeping the same digest as install", async () => {
+    const { createHash } = await import("node:crypto");
+    const blobSha = (body: string) =>
+      createHash("sha1")
+        .update(`blob ${Buffer.byteLength(body)}\0`)
+        .update(body)
+        .digest("hex");
+    const skillMd =
+      "---\nname: last30days\ndescription: Research recent posts\n---\n\nRun scripts/fetch.py and scripts/rank.py.\n";
+    const fetchPy = "print('fetch')\n";
+    const rankPy = "print('rank')\n";
+    const fetchedUrls: string[] = [];
+    const read = async (url: string) => {
+      fetchedUrls.push(url);
+      if (url.includes("/commits?")) {
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
+      }
+      if (url.includes("/git/trees/")) {
+        return JSON.stringify({
+          tree: [
+            {
+              path: "SKILL.md",
+              type: "blob",
+              mode: "100644",
+              size: skillMd.length,
+              sha: blobSha(skillMd),
+            },
+            {
+              path: "scripts/fetch.py",
+              type: "blob",
+              mode: "100644",
+              size: fetchPy.length,
+              sha: blobSha(fetchPy),
+            },
+            {
+              path: "scripts/rank.py",
+              type: "blob",
+              mode: "100644",
+              size: rankPy.length,
+              sha: blobSha(rankPy),
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/SKILL.md")) return skillMd;
+      if (url.endsWith("/scripts/fetch.py")) return fetchPy;
+      if (url.endsWith("/scripts/rank.py")) return rankPy;
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+    const source = parsePluginSource("https://github.com/example/last30days");
+    const previewRepo = await fetchGitHubRepo(source, undefined, read, { previewOnly: true });
+    expect(fetchedUrls.some((url) => url.includes("/scripts/"))).toBe(false);
+    const preview = parsePluginDirectory(previewRepo);
+    expect(preview.skills).toHaveLength(1);
+    expect(Object.keys(preview.skills[0]!.files ?? {}).sort()).toEqual([
+      "scripts/fetch.py",
+      "scripts/rank.py",
+    ]);
+
+    fetchedUrls.length = 0;
+    const installRepo = await fetchGitHubRepo(source, undefined, read);
+    expect(fetchedUrls.filter((url) => url.includes("/scripts/"))).toHaveLength(2);
+    const installed = parsePluginDirectory(installRepo);
+    expect(installed.digest).toBe(preview.digest);
+    expect(installed.skills[0]!.files).toEqual({
+      "scripts/fetch.py": fetchPy,
+      "scripts/rank.py": rankPy,
+    });
+  });
 });
 
 describe("example plugins", () => {
@@ -1036,5 +1187,38 @@ describe("example plugins", () => {
     expect(plugin.mcpServers.map((s) => s.name)).toEqual(servers);
     const builtins = BUILTIN_AGENT_SKILLS.map((s) => s.name.toLowerCase());
     expect(plugin.skills.some((s) => builtins.includes(s.name))).toBe(false);
+  });
+});
+
+describe("bundled curated skill packs", () => {
+  const bundled = CURATED_SKILL_PACKS.filter((entry) =>
+    entry.source.startsWith("rakazo://skills/"),
+  );
+
+  it("previews every bundled pack offline and enforces SHA pins", async () => {
+    expect(bundled.map((entry) => entry.name)).toEqual(["find-skills", "find-a-domain"]);
+    const fetcher = vi.fn();
+    for (const entry of bundled) {
+      const preview = await previewPluginInstall({ source: entry.source, fetcher });
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(preview.skills).toHaveLength(1);
+      expect(preview.skills[0]?.name).toBe(entry.displayName);
+      expect(preview.skipped).toEqual([]);
+      expect(preview.builtinNames).toEqual([]);
+      expect(preview.resolvedSha).toMatch(/^[a-f0-9]{40}$/);
+
+      const pinned = await previewPluginInstall({
+        source: `${entry.source}@${preview.resolvedSha}`,
+        fetcher,
+      });
+      expect(pinned.digest).toBe(preview.digest);
+
+      await expect(
+        previewPluginInstall({ source: `${entry.source}@${"0".repeat(40)}`, fetcher }),
+      ).rejects.toThrow("Plugin commit SHA did not match the requested pin");
+    }
+    await expect(
+      previewPluginInstall({ source: "rakazo://skills/does-not-exist", fetcher }),
+    ).rejects.toThrow('Unknown bundled skill pack "does-not-exist"');
   });
 });

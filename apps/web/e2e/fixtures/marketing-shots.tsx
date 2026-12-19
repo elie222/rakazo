@@ -339,7 +339,7 @@ function SubscriptionShot() {
         onTimezoneChange={async () => undefined}
         labs={[]}
         labsAvailable={[]}
-        onLabsChange={async () => undefined}
+        onLabToggle={async () => undefined}
         onClose={() => undefined}
       />
     </main>

@@ -108,6 +108,12 @@ export function openAiCompatibleModel(
   maxTokens = reasoning ? REASONING_MODEL_MAX_TOKENS : DEFAULT_MODEL_MAX_TOKENS,
   contextWindow = DEFAULT_MODEL_CONTEXT_WINDOW,
   apiProtocol: ModelApiProtocol = "chat-completions",
+  cost: { input: number; output: number; cacheRead: number; cacheWrite: number } = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+  },
 ): Model<"openai-completions" | "openai-responses" | "anthropic-messages"> {
   return {
     id,
@@ -130,13 +136,16 @@ export function openAiCompatibleModel(
             // `store: false` is already the default, and Google's endpoint rejects the field.
             supportsStore: false,
             supportsDeveloperRole: false,
+            // Responses can make optional fields required when `strict` is omitted.
+            // Let Pi send `strict: false` unless the tool opts into constrained sampling.
+            ...(apiProtocol === "responses" ? { supportsStrictMode: true } : {}),
             supportsReasoningEffort: reasoning,
             thinkingFormat: "openai",
           },
           thinkingLevelMap: reasoning ? { ...REASONING_THINKING_LEVELS } : { off: "none" },
         }),
     input: inputModalities(acceptsImages),
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    cost,
     contextWindow,
     maxTokens,
   };
@@ -451,6 +460,7 @@ export function registerOpenAiCompatibleRuntime(
     acceptsImages?: boolean;
     maxTokens?: number;
     contextWindow?: number;
+    cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
     /** Explicit operator authorization for private endpoints. */
     allowPrivate?: boolean;
   },
@@ -469,6 +479,7 @@ export function registerOpenAiCompatibleRuntime(
           opts.maxTokens,
           opts.contextWindow,
           opts.apiProtocol,
+          opts.cost,
         ),
       ],
       { allowPrivate: opts.allowPrivate, headers: opts.headers },
@@ -558,7 +569,7 @@ function probeModelIds(
   return ids;
 }
 
-async function readBoundedJson(
+export async function readBoundedJson(
   response: Response,
   opts?: { catalogProbe?: boolean },
 ): Promise<OpenAiCompatibleModelsResponse> {
@@ -579,17 +590,23 @@ async function readBoundedJson(
   const decoder = new TextDecoder();
   let bytes = 0;
   let text = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    bytes += value.byteLength;
-    if (bytes > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw new ConnectionSetupError(
-        `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
-      );
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        throw new ConnectionSetupError(
+          `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
+        );
+      }
+      text += decoder.decode(value, { stream: true });
     }
-    text += decoder.decode(value, { stream: true });
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
   text += decoder.decode();
   try {

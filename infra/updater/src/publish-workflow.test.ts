@@ -36,6 +36,7 @@ const workflow = parse(workflowText) as {
   on: Record<string, { branches?: string[]; tags?: string[] } | null>;
   jobs: {
     validate: WorkflowJob;
+    check: WorkflowJob;
     build: WorkflowJob;
     "build-depot": WorkflowJob;
     publish: WorkflowJob;
@@ -45,10 +46,13 @@ const ci = parse(readFileSync(path.join(workflowsDir, "ci.yml"), "utf8")) as {
   concurrency: { group: string; "cancel-in-progress": string };
   jobs: Record<string, WorkflowJob>;
 };
-const suites = parse(readFileSync(path.join(workflowsDir, "test-suites.yml"), "utf8")) as {
-  jobs: Record<string, WorkflowJob>;
-};
 const publisher = parse(publisherText) as { runs: { steps: WorkflowStep[] } };
+const nativeAction = "./.github/actions/build-native-image";
+const nativeText = readFileSync(
+  path.join(workflowsDir, "../actions/build-native-image/action.yml"),
+  "utf8",
+);
+const native = parse(nativeText) as { runs: { steps: WorkflowStep[] } };
 const publicationAction = "./.github/actions/publish-image";
 
 describe("server image publish workflow", () => {
@@ -90,8 +94,12 @@ describe("server image publish workflow", () => {
 
   it("builds on Depot only when the repository names a project, and never for pull requests", () => {
     const depot = workflow.jobs["build-depot"];
-    expect(depot.if).toBe("github.event_name != 'pull_request' && vars.DEPOT_PROJECT_ID != ''");
+    expect(depot.needs).toEqual(["check"]);
+    expect(depot.if).toContain("github.event_name != 'pull_request'");
+    expect(depot.if).toContain("needs.check.outputs.should_build == 'true'");
+    expect(depot.if).toContain("vars.DEPOT_PROJECT_ID != ''");
     expect(workflow.jobs.build.if).toContain("github.event_name != 'pull_request'");
+    expect(workflow.jobs.build.if).toContain("needs.check.outputs.should_build == 'true'");
     expect(workflow.jobs.build.if).toContain("vars.DEPOT_PROJECT_ID == ''");
     expect(depot.permissions?.["id-token"]).toBe("write");
     // biome-ignore lint/suspicious/noTemplateCurlyInString: this is the literal workflow expression
@@ -110,23 +118,26 @@ describe("server image publish workflow", () => {
     }
     expect(Object.keys(depot.outputs ?? {}).sort()).toEqual(["app", "computer", "updater"]);
     const fallback = workflow.jobs.build;
-    expect(fallback.needs).toEqual(["build-depot"]);
+    expect(fallback.needs).toEqual(["check", "build-depot"]);
     expect(fallback.if).toContain("!cancelled()");
     expect(fallback.if).toContain("contains(needs.build-depot.outputs.*, 'failed')");
   });
 
   it("checks credentials before publishing Depot tags or making native digests available", () => {
-    const nativeSteps = workflow.jobs.build.steps;
+    const nativeSteps = native.runs.steps;
     const nativeScan = nativeSteps.findIndex((step) =>
       step.run?.includes("check-image.sh /tmp/rootfs.tar"),
     );
-    const upload = nativeSteps.findIndex((step) =>
+    const upload = workflow.jobs.build.steps.findIndex((step) =>
       step.uses?.startsWith("actions/upload-artifact@"),
     );
     expect(nativeScan).toBeGreaterThanOrEqual(0);
     const nativeBuild = nativeSteps.find((step) => step.id === "build");
     expect(nativeBuild?.with?.outputs).toContain("type=tar,dest=/tmp/rootfs.tar");
-    expect(upload).toBeGreaterThan(nativeScan);
+    const buildIndex = workflow.jobs.build.steps.findIndex((step) => step.uses === nativeAction);
+    expect(buildIndex).toBeGreaterThanOrEqual(0);
+    expect(upload).toBeGreaterThan(buildIndex);
+    expect(nativeSteps.at(-1)?.run).toContain("check-image.sh");
     const depotSteps = workflow.jobs["build-depot"].steps;
     const depotScan = depotSteps.findIndex((step) => step.run?.includes("check-image.sh"));
     const publish = depotSteps.findIndex((step) => step.uses === publicationAction);
@@ -135,24 +146,37 @@ describe("server image publish workflow", () => {
     expect(publish).toBeGreaterThan(depotScan);
   });
 
-  it("publishes main from ci.yml so the production deploy waits for its image", () => {
-    expect(workflow.on.push?.branches).toBeUndefined();
-    expect(workflow.on).toHaveProperty("workflow_call");
-    const publish = ci.jobs["publish-server-image"];
-    expect(publish?.uses).toBe("./.github/workflows/publish-server-image.yml");
-    expect(publish?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
-    expect(ci.jobs["deploy-production"]?.needs).toEqual(["tests", "publish-server-image"]);
+  it("gates production on tests and the scanned AMD64 app independently of multi-arch publication", () => {
+    expect(workflow.on.push).toEqual({ tags: ["v*"] });
+    expect(workflow.on).toHaveProperty("workflow_dispatch");
+    expect(workflow.on.schedule).toEqual([{ cron: "37 */2 * * *" }]);
+    expect(workflow.jobs.check.if).toBe("github.event_name != 'pull_request'");
+    expect(workflow.concurrency.group).toContain("github.ref == 'refs/heads/main'");
+    const production = ci.jobs["production-image"];
+    expect(production?.if).toContain("github.event_name == 'push'");
+    expect(production?.if).toContain("github.ref == 'refs/heads/main'");
+    expect(production?.if).toContain("vars.PRODUCTION_DEPLOY_ENABLED == 'true'");
+    const steps = production?.steps ?? [];
+    const build = steps.findIndex((step) => step.uses === nativeAction);
+    expect(steps[build]?.with).toMatchObject({ name: "app", arch: "amd64" });
+    const tag = steps.findIndex((step) => step.run?.includes("cloud-amd64-$GITHUB_SHA"));
+    expect(tag).toBeGreaterThan(build);
+    expect(steps[tag]?.run).toContain('"$IMAGE@$DIGEST"');
+    expect(ci.jobs["deploy-production"]?.needs).toEqual(["tests", "production-image"]);
     expect(ci.jobs["publish-mobile-update"]?.needs).toBe("tests");
     expect(ci.jobs.tests?.uses).toBe("./.github/workflows/test-suites.yml");
   });
 
-  it("lets main revisions validate independently and retains pending release work", () => {
+  it("keeps a whole main push running while newer pushes replace only the waiting run", () => {
     for (const concurrency of [ci.concurrency, workflow.concurrency]) {
       expect(concurrency.group).toContain("github.run_id");
       expect(concurrency.group).toContain("github.event.pull_request.number");
       // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
       expect(concurrency["cancel-in-progress"]).toBe("${{ github.event_name == 'pull_request' }}");
     }
+    expect(ci.concurrency.group).toContain("github.run_attempt == '1' && 'main'");
+    expect(ci.concurrency).not.toHaveProperty("queue");
+    expect(ci.jobs).not.toHaveProperty("publish-server-image");
     for (const job of [
       ci.jobs["deploy-production"],
       ci.jobs["publish-mobile-update"],
@@ -162,41 +186,22 @@ describe("server image publish workflow", () => {
       expect(job?.concurrency?.queue).toBe("max");
       expect(job?.concurrency?.["cancel-in-progress"]).toBe(false);
     }
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    expect(workflow.jobs["build-depot"].concurrency?.group).toBe(
+      "publish-image-${{ matrix.name }}",
+    );
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    expect(workflow.jobs.publish.concurrency?.group).toBe("publish-image-${{ matrix.name }}");
   });
 
-  it("deploys a queued main revision only while it is still main's head", () => {
-    const [check, ...rest] = ci.jobs["deploy-production"]?.steps ?? [];
-    expect(check?.id).toBe("head");
-    expect(check?.run).toContain('"$head" == "$GITHUB_SHA"');
-    for (const step of rest) expect(step.if).toBe("steps.head.outputs.current == 'true'");
-  });
-
-  it("lets only the newest waiting main revision replace a queued one, never a running one", () => {
-    const locks = [
-      suites.jobs["static-checks"],
-      suites.jobs["unit-tests-shard"],
-      suites.jobs["unit-tests-processes"],
-      suites.jobs["test-integration-shard"],
-      ci.jobs["publish-server-image"],
-    ].map((job) => job?.concurrency);
-    expect(new Set(locks.map((lock) => lock?.group)).size).toBe(locks.length);
-    for (const lock of locks) {
-      expect(lock?.group).toMatch(/main/);
-      expect(lock?.queue).toBeUndefined();
-      expect(lock?.["cancel-in-progress"]).toBeUndefined();
-    }
-    // Release prerequisites start with their run, so they reach these locks in push order and an
-    // older revision cannot replace a newer one that is already waiting.
-    for (const name of ["tests", "publish-server-image"]) {
-      expect(ci.jobs[name]?.needs, name).toBeUndefined();
-    }
-    for (const name of [
-      "static-checks",
-      "unit-tests-shard",
-      "unit-tests-processes",
-      "test-integration-shard",
-    ]) {
-      expect(suites.jobs[name]?.needs, name).toBeUndefined();
+  it("sends the tested commit to the production launcher even when main moves", () => {
+    const deploy = ci.jobs["deploy-production"];
+    expect(deploy?.if).toContain("github.ref == 'refs/heads/main'");
+    const steps = deploy?.steps ?? [];
+    expect(steps.at(-1)?.run).toContain('"deploy-main $GITHUB_SHA"');
+    for (const step of steps) {
+      expect(step.if).toBeUndefined();
+      expect(step.run ?? "").not.toContain("ls-remote");
     }
   });
 
@@ -211,9 +216,13 @@ describe("server image publish workflow", () => {
     const cacheScope = "scope=pr-${{ github.event.pull_request.number }}-${{ matrix.name }}";
     expect(build?.with?.["cache-from"]).toContain(cacheScope);
     expect(build?.with?.["cache-to"]).toContain(cacheScope);
-    for (const text of [workflowText, publisherText, scannerText]) {
+    for (const text of [workflowText, nativeText, publisherText, scannerText]) {
       for (const match of text.matchAll(/uses:\s+([^\s#]+)/g)) {
-        if (match[1] === publicationAction || match[1] === "./.github/actions/setup-trivy")
+        if (
+          match[1] === nativeAction ||
+          match[1] === publicationAction ||
+          match[1] === "./.github/actions/setup-trivy"
+        )
           continue;
         expect(match[1], match[1]).toMatch(/@[0-9a-f]{40}$/);
       }

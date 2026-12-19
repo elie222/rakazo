@@ -2,15 +2,24 @@ import { useLingui } from "@lingui/react/macro";
 import { PageIcon } from "@rakazo/chat-ui/web";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import { PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
-import { cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
+import {
+  Button,
+  cn,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  TooltipProvider,
+} from "@rakazo/ui-web";
 import { Pencil, X } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useRef, useState } from "react";
 import {
   DARWIN_WINDOW_CONTROLS_WIDTH_PX,
   desktopBridge,
   windowChromeKind,
 } from "../../lib/platform/desktop";
+import { IconTooltip } from "../IconTooltip";
 import { DownloadPdfButton } from "./DownloadPdfButton";
 import { PageDrawing, usePageDrawing } from "./PageDrawing";
 
@@ -30,6 +39,9 @@ export function PageView({
   composer,
   onReply,
   onAsk,
+  onRunRoutine,
+  routineVersion,
+  onSource,
   onSections,
   onSaveState,
   returnFocus,
@@ -49,6 +61,10 @@ export function PageView({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot and resolves with the answer. */
   onAsk?: (text: string) => Promise<string | null>;
+  routineVersion?: number;
+  onRunRoutine?: (id: string) => void;
+  /** Reads one of the page's live sources as the person viewing it. */
+  onSource?: ComponentProps<typeof PageDrawing>["onSource"];
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   /** Puts focus back on close; false tells the dialog it is done. */
@@ -60,18 +76,18 @@ export function PageView({
 }) {
   const { t } = useLingui();
   const closeButton = useRef<HTMLButtonElement>(null);
-  const drawing = usePageDrawing(document, notice === null);
+  const drawing = usePageDrawing(document, notice === null, routineVersion);
   // In the macOS app the window controls sit in the top-left corner over a full-window page, so
   // its top row starts below them, as the main window's rows do.
   const macChrome = !compact && windowChromeKind(desktopBridge()) === "darwin";
-  const control = `grid place-items-center rounded-full p-0 border border-foreground/[0.06] text-foreground outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring ${compact ? "size-11" : "size-[35px]"}`;
   // The browser close control sits 11px in. On macOS that inset starts after the traffic-light
   // strip. The sum is a style because Tailwind only emits `left-[…]` from a complete literal.
   const closeLeadingInsetPx = 11;
+  const topOffsetClass = compact ? "top-[6px]" : macChrome ? "top-[42px]" : "top-2";
   const closeButtonClass = cn(
-    "app-no-drag absolute z-10 grid place-items-center rounded-full border border-foreground/[0.06] text-foreground/90 outline-none print:hidden hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring",
-    compact ? "top-[6px] left-[6px] size-11" : "size-9",
-    !compact && (macChrome ? "top-[42px]" : "top-[6px]"),
+    "app-no-drag absolute z-10 print:hidden",
+    topOffsetClass,
+    compact && "left-[6px]",
   );
   const closeButtonStyle = compact
     ? undefined
@@ -116,76 +132,91 @@ export function PageView({
           compact ? "min-[900px]:bg-transparent" : ""
         }`}
       >
-        {/* On a tablet the page is a sheet over the chat, covering all but the chat's edges. */}
-        <div
-          className={`absolute inset-0 overflow-hidden print:static print:overflow-visible print:bg-transparent ${
-            compact
-              ? "min-[900px]:inset-x-[70px] min-[900px]:bottom-[33px] min-[900px]:rounded-[28px] min-[900px]:bg-background"
-              : ""
-          }`}
-        >
-          {/* The desktop app's window drags by the strip above the page, as by the chat's header.
-              The page itself is no-drag, so the drag areas of the window under it don't take its
-              clicks: Electron honors them through anything drawn on top. */}
+        <TooltipProvider delay={150}>
+          {/* On a tablet the page is a sheet over the chat, covering all but the chat's edges. */}
           <div
-            aria-hidden="true"
-            className={`app-drag absolute inset-x-0 top-0 print:hidden ${compact ? "h-[50px]" : macChrome ? "h-[70px]" : "h-[34px]"}`}
-          />
-          <DialogClose
-            ref={closeButton}
-            aria-label={t`Close page`}
-            className={closeButtonClass}
-            style={closeButtonStyle}
+            className={`absolute inset-0 overflow-hidden print:static print:overflow-visible print:bg-transparent ${
+              compact
+                ? "min-[900px]:inset-x-[70px] min-[900px]:bottom-[33px] min-[900px]:rounded-[28px] min-[900px]:bg-background"
+                : ""
+            }`}
           >
-            <X className={compact ? "size-6" : "size-[18px]"} strokeWidth={compact ? 2.2 : 1.7} />
-          </DialogClose>
-          <div
-            className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center print:hidden ${compact ? "top-[6px] px-[106px]" : `${macChrome ? "top-[38px]" : "top-[2px]"} px-[140px]`}`}
-          >
-            <div className="flex min-w-0 flex-col items-center gap-1">
-              {title ? (
-                <TitlePill title={title} onRename={onRename} />
-              ) : (
-                <DialogTitle className="sr-only">{t`Page`}</DialogTitle>
-              )}
-              {titleError ? (
-                <p role="alert" className="text-label text-destructive">
-                  {titleError}
-                </p>
-              ) : null}
+            {/* The desktop app's window drags by the strip above the page, as by the chat's header.
+                The page itself is no-drag, so the drag areas of the window under it don't take its
+                clicks: Electron honors them through anything drawn on top. */}
+            <div
+              aria-hidden="true"
+              className={`app-drag absolute inset-x-0 top-0 print:hidden ${compact ? "h-[50px]" : macChrome ? "h-[78px]" : "h-12"}`}
+            />
+            <IconTooltip label={t`Close page`}>
+              <DialogClose
+                ref={closeButton}
+                aria-label={t`Close page`}
+                render={
+                  <Button
+                    variant="floating"
+                    size="icon-lg"
+                    className={closeButtonClass}
+                    style={closeButtonStyle}
+                  />
+                }
+              >
+                <X className="size-4" strokeWidth={1.75} />
+              </DialogClose>
+            </IconTooltip>
+            <div
+              className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center print:hidden ${topOffsetClass} ${compact ? "pl-[50px] pr-[224px]" : macChrome ? "pl-[128px] pr-[264px]" : "pl-[56px] pr-[264px]"}`}
+            >
+              <div className="flex min-w-0 flex-col items-center gap-1">
+                {title ? (
+                  <TitlePill title={title} onRename={onRename} />
+                ) : (
+                  <DialogTitle className="sr-only">{t`Page`}</DialogTitle>
+                )}
+                {titleError ? (
+                  <p role="alert" className="text-label text-destructive">
+                    {titleError}
+                  </p>
+                ) : null}
+              </div>
             </div>
+            {/* Touch controls sit 6px in from the sheet's 28px corners: 22px round plus 6 is 28. */}
+            <div
+              className={`app-no-drag absolute z-10 flex items-center gap-2 print:hidden ${topOffsetClass} ${compact ? "right-[6px]" : "right-3"}`}
+            >
+              {drawing.drawn && !drawing.stalled && notice === null ? (
+                <DownloadPdfButton
+                  variant="floating"
+                  size="icon-lg"
+                  iconClassName="size-4"
+                  labelClassName="sr-only"
+                  tooltip={t`Download PDF`}
+                />
+              ) : null}
+              {share}
+            </div>
+            {/* After the controls, so Tab reaches Close, Download PDF and Share before the page's stops. */}
+            <section
+              aria-label={title || undefined}
+              className={`absolute inset-x-0 bottom-0 print:static ${compact ? "top-[50px]" : macChrome ? "top-[78px]" : "top-12"}`}
+            >
+              {notice ?? (
+                <PageDrawing
+                  drawing={drawing}
+                  title={title}
+                  onReply={onReply}
+                  onAsk={onAsk}
+                  onRunRoutine={onRunRoutine}
+                  routineVersion={routineVersion}
+                  onSource={onSource}
+                  onSections={onSections}
+                  onSaveState={onSaveState}
+                  onClose={() => onOpenChange(false)}
+                />
+              )}
+            </section>
           </div>
-          {/* Touch controls sit 6px in from the sheet's 28px corners: 22px round plus 6 is 28. */}
-          <div
-            className={`app-no-drag absolute z-10 flex items-center gap-1.5 print:hidden ${compact ? "top-[6px] right-[6px]" : `${macChrome ? "top-[42.5px]" : "top-[6.5px]"} right-3`}`}
-          >
-            {drawing.drawn && !drawing.stalled && notice === null ? (
-              <DownloadPdfButton
-                className={control}
-                iconClassName={compact ? "size-5" : "size-[18px]"}
-                labelClassName="sr-only"
-              />
-            ) : null}
-            {share}
-          </div>
-          {/* After the controls, so Tab reaches Close, Download PDF and Share before the page's stops. */}
-          <section
-            aria-label={title || undefined}
-            className={`absolute inset-x-0 bottom-0 print:static ${compact ? "top-[50px]" : macChrome ? "top-[70px]" : "top-[34px]"}`}
-          >
-            {notice ?? (
-              <PageDrawing
-                drawing={drawing}
-                title={title}
-                onReply={onReply}
-                onAsk={onAsk}
-                onSections={onSections}
-                onSaveState={onSaveState}
-                onClose={() => onOpenChange(false)}
-              />
-            )}
-          </section>
-        </div>
+        </TooltipProvider>
         {composer ? (
           <div className="absolute inset-x-0 bottom-[12.5px] flex justify-center px-3 print:hidden">
             <div className="w-full max-w-[551px]">{composer}</div>
@@ -201,7 +232,7 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const pill =
-    "app-no-drag pointer-events-auto flex h-11 max-w-full min-w-0 items-center gap-3 rounded-full ring-[0.5px] ring-foreground/[0.06] pr-[15px] pl-[11px] text-body font-medium text-foreground";
+    "app-no-drag glass pointer-events-auto flex h-9 max-w-full min-w-0 items-center gap-2 rounded-full bg-clip-border pr-3.5 pl-2.5 text-body font-medium text-foreground";
 
   function commit() {
     const next = draft?.trim() ?? "";
@@ -211,7 +242,7 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
 
   if (draft !== null) {
     return (
-      <div className={`${pill} bg-card ring-1 ring-ring`}>
+      <div className={`${pill} ring-1 ring-ring`}>
         <PageIcon className="h-5 w-4 shrink-0" />
         <input
           ref={input}
@@ -246,7 +277,7 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
           disabled={!onRename}
           onClick={() => setDraft(title)}
           title={onRename ? t`Rename` : undefined}
-          className={`group/title ${pill} bg-card outline-none hover:bg-foreground/[0.04] focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent`}
+          className={`group/title ${pill} outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default`}
         />
       }
     >
@@ -255,8 +286,8 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
       {onRename ? (
         <Pencil
           aria-hidden="true"
-          className="-mr-1 size-3.5 shrink-0 text-foreground/50 opacity-0 transition-opacity group-hover/title:opacity-100 group-focus-visible/title:opacity-100 pointer-coarse:opacity-100"
-          strokeWidth={1.8}
+          className="-mr-0.5 size-3.5 shrink-0 text-foreground/50 opacity-0 transition-opacity group-hover/title:opacity-100 group-focus-visible/title:opacity-100 pointer-coarse:opacity-100"
+          strokeWidth={1.75}
         />
       ) : null}
     </DialogTitle>

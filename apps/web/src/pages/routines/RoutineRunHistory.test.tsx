@@ -31,6 +31,20 @@ vi.mock("@rakazo/ui-web", () => ({
   }: ComponentProps<"button"> & { size?: string; variant?: string }) => (
     <button type="button" {...props} />
   ),
+  Disclosure: ({
+    summary,
+    children,
+    className,
+  }: {
+    summary: ReactNode;
+    children: ReactNode;
+    className?: string;
+  }) => (
+    <details className={className}>
+      <summary>{summary}</summary>
+      {children}
+    </details>
+  ),
   SectionHeading: (props: ComponentProps<"h3">) => <h3 {...props} />,
   Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
 }));

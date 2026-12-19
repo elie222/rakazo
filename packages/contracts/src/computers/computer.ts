@@ -4,12 +4,20 @@ import type { ProviderSettingsField } from "../models/provider-settings.js";
 import { ProviderSettingsFieldSchema } from "../models/provider-settings.js";
 import type { SettingsScope } from "../settings-scope.js";
 
+/** Null uses the computer image's browser. Only explicit choices download an extra browser. */
+export const ComputerBrowserSchema = z.enum(["camouwolf"]);
+export type ComputerBrowser = z.infer<typeof ComputerBrowserSchema>;
+
 export const ComputerModeSchema = z.enum(["team", "dedicated"]);
 export type ComputerMode = z.infer<typeof ComputerModeSchema>;
 
 /** How big a machine a cloud computer runs on. Providers without sizes ignore it. */
 export const ComputerSizeSchema = z.enum(["standard", "large", "xlarge"]);
 export type ComputerSize = z.infer<typeof ComputerSizeSchema>;
+
+/** How big a machine an ephemeral dev sandbox runs on. Defaults to `small`. */
+export const DevSandboxSizeSchema = z.enum(["small", ...ComputerSizeSchema.options]);
+export type DevSandboxSize = z.infer<typeof DevSandboxSizeSchema>;
 
 /**
  * Every state a stored computer row can be in. `suspending` is a claim while it stops or is
@@ -55,7 +63,12 @@ export const COMPUTER_BUSY_ERROR = "COMPUTER_BUSY";
 export const ComputerHomeVersionSchema = z.object({ id: Id, savedAt: IsoDate });
 export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
 
+export const AWAKE_HOURS = [0, 1, 4, 8, 24] as const;
+export type AwakeHours = (typeof AWAKE_HOURS)[number];
+
 export const ComputerStatusSchema = z.object({
+  /** Omitted when a timed hold isn't available. Null means automatic sleep. */
+  awakeUntil: IsoDate.nullable().optional(),
   botId: Id,
   computerId: Id.optional(),
   mode: ComputerModeSchema,
@@ -81,6 +94,8 @@ export const ComputerStatusSchema = z.object({
   controlledByOther: z.boolean().optional(),
   /** This computer has work or a screen lease which would prevent repair. */
   repairBlocked: z.boolean().optional(),
+  /** Set only when force restart is not offered for this computer; absent when it is. */
+  forceRestartUnavailable: z.boolean().optional(),
   /** The viewer's own control lease, set only for the person holding it; closing hands it back. */
   controlLeaseId: Id.optional(),
 });

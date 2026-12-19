@@ -6,12 +6,14 @@ export const createosComputer: ComputerProviderDefinition = {
   capabilities: {
     terminal: false,
     inPlaceUpdate: true,
+    forceRestart: false,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
+    remoteDiskMount: "in-guest",
   },
   env: {
     createosApiKey: { name: "CREATEOS_SANDBOX_API_KEY", read: raw, required: true },

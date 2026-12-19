@@ -221,6 +221,7 @@ async function* spaceRecords(
       where: { ...tenant, id: { gt: cursor }, memberUserId: null },
       orderBy: { id: "asc" },
       take: PAGE,
+      include: { sidebarPins: { where: { userId }, select: { createdAt: true } } },
     });
     for (const page of pages) {
       yield {
@@ -231,7 +232,7 @@ async function* spaceRecords(
         title: page.title,
         icon: page.icon,
         iconColor: PageIconColorSchema.safeParse(page.iconColor).data ?? null,
-        pinnedAt: isoOrNull(page.pinnedAt),
+        pinnedAt: isoOrNull(page.sidebarPins[0]?.createdAt ?? null),
         currentVersion: page.currentVersion,
         createdAt: iso(page.createdAt),
         updatedAt: iso(page.updatedAt),
@@ -262,12 +263,17 @@ async function* spaceRecords(
         ...tenant,
         id: { gt: cursor },
         externalConversationId: null,
-        // Member-owned private chats and helpers started from them stay out of Space exports.
-        memberUserId: null,
         OR: [
-          { botId: { in: [...botIds] } },
-          { groupId: { in: [...groupIds] } },
-          { helperBotId: { in: [...botIds] } },
+          {
+            memberUserId: null,
+            OR: [
+              { botId: { in: [...botIds] } },
+              { groupId: { in: [...groupIds] } },
+              { helperBotId: { in: [...botIds] } },
+            ],
+          },
+          // The exporter's own private chats, whoever made the bot; helpers they started stay out.
+          { memberUserId: userId, memberBotId: { not: null } },
         ],
       },
       orderBy: { id: "asc" },
@@ -277,14 +283,21 @@ async function* spaceRecords(
         botId: true,
         groupId: true,
         helperBotId: true,
+        memberBotId: true,
+        memberBot: { select: { name: true } },
         historyCompactedUpToSeq: true,
         historyCompactionSummary: true,
         createdAt: true,
       },
     });
-    for (const thread of threads) {
+    for (const { memberBotId, memberBot, ...thread } of threads) {
       threadIds.add(thread.id);
-      yield { type: "thread", ...thread, createdAt: iso(thread.createdAt) };
+      yield {
+        type: "thread",
+        ...thread,
+        ...(memberBotId ? { memberBotId, memberBotName: memberBot?.name ?? "" } : {}),
+        createdAt: iso(thread.createdAt),
+      };
       for (let seq = -1; ; ) {
         const messages = await prisma.message.findMany({
           where: { threadId: thread.id, seq: { gt: seq } },
@@ -407,13 +420,57 @@ async function* spaceRecords(
       };
       for (let revision = -1; ; ) {
         const revisions = await prisma.memoryRevision.findMany({
-          where: { documentId: document.id, revision: { gt: revision } },
+          where: { documentId: document.id, revision: { gt: revision, lte: document.revision } },
           orderBy: { revision: "asc" },
           take: PAGE,
         });
         for (const row of revisions)
           yield {
             type: "memory_revision",
+            id: row.id,
+            documentId: document.id,
+            revision: row.revision,
+            content: row.content,
+            sourceThreadId: ownThread(row.sourceThreadId),
+            createdAt: iso(row.createdAt),
+          };
+        if (revisions.length < PAGE) break;
+        revision = revisions.at(-1)!.revision;
+      }
+    }
+    if (documents.length < PAGE) break;
+    cursor = documents.at(-1)!.id;
+  }
+
+  for (let cursor = ""; ; ) {
+    const documents = await prisma.memberMemoryDocument.findMany({
+      where: { spaceId, memberUserId: userId, id: { gt: cursor } },
+      orderBy: { id: "asc" },
+      take: PAGE,
+      include: { bot: { select: { name: true } } },
+    });
+    for (const document of documents) {
+      yield {
+        type: "member_memory_document",
+        id: document.id,
+        botId: document.botId,
+        botName: document.bot.name,
+        path: document.path,
+        content: document.content,
+        revision: document.revision,
+        createdAt: iso(document.createdAt),
+        updatedAt: iso(document.updatedAt),
+      };
+      for (let revision = -1; ; ) {
+        const revisions = await prisma.memberMemoryRevision.findMany({
+          // A save after the document was read must not leave history newer than its text.
+          where: { documentId: document.id, revision: { gt: revision, lte: document.revision } },
+          orderBy: { revision: "asc" },
+          take: PAGE,
+        });
+        for (const row of revisions)
+          yield {
+            type: "member_memory_revision",
             id: row.id,
             documentId: document.id,
             revision: row.revision,
@@ -445,6 +502,7 @@ async function* spaceRecords(
       timezone: routine.timezone,
       active: routine.active,
       notify: routine.notify,
+      sendToMessagingApp: routine.sendToMessagingApp,
       inChat: routine.inChat,
       messageProvider: routine.messageProvider,
       // An import brings routines in paused, so a condition that cannot be read is left for the

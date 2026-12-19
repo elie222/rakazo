@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@rakazo/db";
+import { taughtSkillVisibleWhere } from "@rakazo/db";
 import { listSchedulesFromTool } from "../tools/schedule-tools.js";
 import { listAgentSkillRecords } from "../tools/skill-tools.js";
 import { listScratchpadItems } from "./scratchpad-tools.js";
@@ -37,6 +38,7 @@ export async function taskCatalogFromTool(deps: TaskCatalogToolDeps, input: Task
         spaceId: input.spaceId,
         botId: input.botId,
         status: "saved",
+        ...taughtSkillVisibleWhere(input.memberUserId ?? null),
       },
       orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
       select: { id: true, name: true, goal: true, status: true },

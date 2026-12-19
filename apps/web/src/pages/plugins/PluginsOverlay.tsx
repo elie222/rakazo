@@ -7,7 +7,7 @@ import type {
   McpSourcePreset,
 } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED, mcpServerConnection } from "@rakazo/contracts";
-import type { connectedAppMarks } from "@rakazo/core";
+import type { CatalogMcpServer, connectedAppMarks } from "@rakazo/core";
 import {
   addedMcpEndpoints,
   CONNECTION_CATALOG_PAGE_SIZE,
@@ -18,6 +18,7 @@ import {
   installedPluginSelection,
   managedAppFor,
   organizationOfSpace,
+  presetsOutsideCatalog,
 } from "@rakazo/core";
 import {
   Button,
@@ -33,7 +34,8 @@ import {
   Input,
   Spinner,
 } from "@rakazo/ui-web";
-import { ChevronDown, ChevronRight, LayoutTemplate, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { IntegrationSetup } from "../../components/integrations/IntegrationSetup";
 import type {
@@ -43,8 +45,8 @@ import type {
 import { PluginDetail, pluginSelection } from "../../components/integrations/plugin-marketplace";
 import { reachesOtherSpaces, useOwnSpaces } from "../../components/integrations/space-availability";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
-import { rpc } from "../../lib/query/rpc";
-import { useBoundSpaceId } from "../../lib/query/space-rpc";
+import { useSpaceQueries } from "../../lib/query/query";
+import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode, errorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { AddMenu } from "./add-menu";
@@ -68,26 +70,33 @@ export function PluginsOverlay({
   onConnectedAppsChange,
   onClose,
   onOpenMcp,
-  onOpenTemplates,
+  renderMcpForm,
   onOpenMessaging,
   activeBotId,
 }: {
   onConnectedAppsChange?: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onClose: () => void;
   onOpenMcp?: () => void;
-  onOpenTemplates?: () => void;
+  renderMcpForm?: (catalog: CatalogMcpServer | undefined, onBack: () => void) => React.ReactNode;
   onOpenMessaging?: () => void;
   activeBotId?: string;
 }) {
   const { t } = useLingui();
+  const [addingMcp, setAddingMcp] = useState<{ catalog?: CatalogMcpServer }>();
   const [confirmingSource, setConfirmingSource] = useState<string | null>(null);
+  const client = useSpaceRpc();
   const boundSpaceId = useBoundSpaceId();
+  const queries = useSpaceQueries();
   const { organizations, activeOrganizationId } = useOrganizations();
-  const organizationName = connectionSharingOrganization(
-    boundSpaceId
-      ? organizationOfSpace(organizations, boundSpaceId)
-      : organizations.find(({ id }) => id === activeOrganizationId),
-  );
+  const me = useQuery({
+    ...queries.me.queryOptions(),
+    enabled: boundSpaceId === null,
+  }).data;
+  const organization =
+    boundSpaceId === undefined
+      ? organizations.find(({ id }) => id === activeOrganizationId)
+      : organizationOfSpace(organizations, boundSpaceId ?? me?.spaceId);
+  const organizationName = connectionSharingOrganization(organization);
   const spaceCount = useOwnSpaces().length;
   const [sourceError, setSourceError] = useState<string | null>(null);
   const sourceAction = useRef(0);
@@ -202,7 +211,10 @@ export function PluginsOverlay({
   /** A managed app whose brand also has a plugin opens one page with its skills. */
   function openApp(item: ConnectionCatalogItem) {
     const entry = pluginForApp.get(catalogItemKey(item));
-    if (entry) openPlugin(pluginSelection(entry));
+    // If the plugin's own connector is installed, PluginDetail hides the managed app's Manage link.
+    const hasPluginConnector =
+      entry && connectorInstalls.some((install) => install.source === entry.installedSource);
+    if (entry && !hasPluginConnector) openPlugin(pluginSelection(entry));
     else openDetail(item);
   }
 
@@ -241,8 +253,10 @@ export function PluginsOverlay({
     setDetailKey({ connectorId: item.connectorId, slug: item.slug });
   }
 
-  function closeDetail() {
-    setDetailKey(null);
+  function closeDetail(item?: ConnectionCatalogItem) {
+    setDetailKey((open) =>
+      !item || (open?.connectorId === item.connectorId && open.slug === item.slug) ? null : open,
+    );
   }
 
   const tileContext: TileContext = {
@@ -270,14 +284,23 @@ export function PluginsOverlay({
     if (pending === "install-source") setPending(null);
   }
 
+  function openCatalogServer(server: CatalogMcpServer) {
+    if (addedMcpEndpoints(sources, mcpServers).has(server.source)) openAddView("manage");
+    else setAddingMcp({ catalog: server });
+  }
+
   function beginCatalogSurface(
     result: IntegrationCatalogResult,
     surface: IntegrationCatalogSurface,
   ) {
     if (!surface.source || (surface.kind !== "mcp" && surface.kind !== "openapi")) return;
+    if (surface.kind === "mcp") {
+      openCatalogServer({ name: result.name, source: surface.source, auth: surface.auth });
+      return;
+    }
     setSourceBack("domain");
     setView("source");
-    sourceForm.startFromCatalog(surface.kind, result.name, surface.source, surface.auth);
+    sourceForm.startFromCatalog(result.name, surface.source, surface.auth);
     setSourceError(null);
     setOauthError(null);
     sourceAction.current += 1;
@@ -285,17 +308,8 @@ export function PluginsOverlay({
   }
 
   async function installSource() {
-    const {
-      sourceKind,
-      sourcePreset,
-      sourceName,
-      sourceUrl,
-      credential,
-      authType,
-      authName,
-      oauthClientId,
-      oauthClientSecret,
-    } = sourceForm;
+    const { sourceKind, sourcePreset, sourceName, sourceUrl, credential, authType, authName } =
+      sourceForm;
     if (!sourceKind) return;
     const name =
       sourceName.trim() ||
@@ -309,17 +323,7 @@ export function PluginsOverlay({
     try {
       // OAuth is the MCP server itself signing in, so it is saved first and then authorized.
       if (sourceKind === "mcp" && authType === "oauth") {
-        const trimmedClientId = oauthClientId.trim();
-        const oauthClient = trimmedClientId
-          ? {
-              clientId: trimmedClientId,
-              ...(oauthClientSecret ? { clientSecret: oauthClientSecret } : {}),
-            }
-          : undefined;
-        const server = await rpc.mcp.servers.create({
-          ...customMcpServerInput(name, sourceUrl),
-          ...(oauthClient ? { oauthClient } : {}),
-        });
+        const server = await client.mcp.servers.create(customMcpServerInput(name, sourceUrl));
         savedForOauth = true;
         if (action !== sourceAction.current) {
           await refresh().catch(() => undefined);
@@ -327,14 +331,11 @@ export function PluginsOverlay({
         }
         setPending(null);
         sourceForm.setCredential("");
-        sourceForm.setOauthClientId("");
-        sourceForm.setOauthClientSecret("");
-        sourceForm.setOauthClientOpen(false);
         sourceForm.setSourceKind(null);
         setView("manage");
         await refresh().catch(() => undefined);
         if (action !== sourceAction.current) return;
-        const result = await connectMcpOauth(server.id);
+        const result = await connectMcpOauth(server.id, boundSpaceId);
         await refresh().catch(() => undefined);
         if (action !== sourceAction.current) return;
         if (result === "cancelled") {
@@ -349,7 +350,7 @@ export function PluginsOverlay({
         authType === "header"
           ? { type: "header" as const, name: authName.trim() }
           : { type: authType === "bearer" ? ("bearer" as const) : ("none" as const) };
-      await rpc.capabilities.install({
+      await client.capabilities.install({
         kind: sourceKind,
         name,
         source: sourceUrl.trim(),
@@ -395,7 +396,7 @@ export function PluginsOverlay({
     setOauthError(null);
     sourceAction.current += 1;
     try {
-      await rpc.capabilities.remove({ id: install.id });
+      await client.capabilities.remove({ id: install.id });
       await updateIntegrations((current) => ({
         ...current,
         sources: current.sources.filter((source) => source.id !== install.id),
@@ -426,6 +427,8 @@ export function PluginsOverlay({
     setView(sourceBack);
   }
 
+  if (addingMcp && renderMcpForm)
+    return renderMcpForm(addingMcp.catalog, () => setAddingMcp(undefined));
   return (
     <Dialog
       open
@@ -480,25 +483,13 @@ export function PluginsOverlay({
                   <ChevronRight />
                 </Button>
               ) : null}
-              {browsing && onOpenTemplates ? (
-                <Button
-                  variant="ghost"
-                  size="lg"
-                  className="-my-1 gap-2 px-2.5 text-body text-muted-foreground"
-                  data-testid="open-bot-templates"
-                  onClick={onOpenTemplates}
-                >
-                  <LayoutTemplate />
-                  <Trans>Templates</Trans>
-                </Button>
-              ) : null}
               <AddMenu
-                presets={sourcePresets}
+                presets={presetsOutsideCatalog(sourcePresets, catalog)}
                 onGithub={() => openAddView("github")}
                 onSource={beginSource}
                 onBrowseMcp={() => openAddView("browseMcp")}
                 onDomainSearch={catalogFeedEnabled ? () => openAddView("domain") : undefined}
-                onOpenMcp={onOpenMcp}
+                onAddMcp={() => setAddingMcp({})}
               />
             </div>
           ) : null}
@@ -631,7 +622,7 @@ export function PluginsOverlay({
               item={detailItem}
               organizationName={organizationName}
               state={state}
-              onBack={closeDetail}
+              onBack={() => closeDetail()}
               onOpenChatApp={onOpenMessaging}
             />
           ) : view === "manage" ? (
@@ -678,15 +669,7 @@ export function PluginsOverlay({
                 title={<Trans>Browse MCP servers</Trans>}
                 onBack={() => setView("browse")}
               />
-              <IntegrationSetup
-                botId={activeBotId}
-                onDone={() => {
-                  setView("manage");
-                  void refresh().catch((err: unknown) =>
-                    setCatalogError(errorText(err, t`Could not load integrations`)),
-                  );
-                }}
-              />
+              <IntegrationSetup onPick={openCatalogServer} />
             </div>
           ) : (
             <PluginBrowse
@@ -697,14 +680,7 @@ export function PluginsOverlay({
               publicTerm={publicTerm}
               onSearchPublic={setPublicTerm}
               onOpenPreset={(preset) => beginSource("mcp", preset)}
-              onOpenMcp={(server) => {
-                if (addedMcpEndpoints(sources, mcpServers).has(server.source)) {
-                  openAddView("manage");
-                  return;
-                }
-                beginSource("mcp");
-                sourceForm.startFromCatalog("mcp", server.name, server.source, server.auth);
-              }}
+              onOpenMcp={openCatalogServer}
             />
           )}
         </div>

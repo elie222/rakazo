@@ -12,7 +12,7 @@ const run = {
 const group = { id: "group-1", name: "Launch" };
 
 function harness(options: { member?: boolean; existing?: { id: string } } = {}) {
-  const messageCreate = vi.fn(async (_args: unknown) => ({ id: "message-1" }));
+  const messageCreate = vi.fn(async (_args: unknown) => ({ id: "message-1", seq: 3 }));
   const tx = {
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async (..._args: unknown[]) => [{ id: "group-1" }]),
@@ -75,7 +75,11 @@ describe("posting into a group", () => {
     });
     expect(tx.event.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ type: "thread.message.created", threadId: "thread-group" }),
+        data: expect.objectContaining({
+          type: "thread.message.created",
+          threadId: "thread-group",
+          payload: expect.objectContaining({ messageId: "message-1", seq: 3 }),
+        }),
       }),
     );
     expect(deps.events.notify).toHaveBeenCalledWith("thread-group", expect.any(Number));

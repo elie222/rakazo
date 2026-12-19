@@ -1,12 +1,21 @@
 import { randomBytes } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
+import { routineJobKey } from "@rakazo/adapter-kit";
 import {
+  botsWithEventRoutines,
   cancelScheduleFromTool,
   loadUserIncomingCalls,
+  MAX_ACTIVE_ROUTINES_PER_BOT,
+  scheduleCreateError,
+  scheduleCreateFields,
   updateScheduleFromTool,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { callRequestClientNonce, messageBlockForArtifact } from "@rakazo/core";
+import {
+  callRequestClientNonce,
+  messageBlockForArtifact,
+  routineSkillSnapshot,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -397,14 +406,30 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         userId: alice,
         threadId: sharedThreadId,
         name: "Older",
-        prompt: "Check in",
+        prompt: "Run morning check",
         crons: [],
+      },
+    });
+    const skill = await system.taughtSkill.create({
+      data: {
+        spaceId,
+        botId,
+        userId: alice,
+        memberUserId: alice,
+        name: "morning check",
+        goal: "Review updates",
+        status: "saved",
+        playbook: { steps: ["Review the overnight report."] },
       },
     });
     await setMode(alice, "private");
     try {
       const { runId } = await as(alice).routines.testRun({ routineId: routine.id });
-      const run = await system.run.findUniqueOrThrow({ where: { id: runId } });
+      const run = await system.run.findUniqueOrThrow({
+        where: { id: runId },
+        include: { task: true },
+      });
+      expect(run.task.prompt).toContain("Review the overnight report.");
       expect(run.threadId).toBe(await chatOf(alice));
       expect(run.threadId).not.toBe(sharedThreadId);
     } finally {
@@ -412,6 +437,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         where: { routineId: routine.id },
         data: { status: "cancelled" },
       });
+      await system.taughtSkill.delete({ where: { id: skill.id } });
       await setMode(alice, "shared");
       await system.routine.delete({ where: { id: routine.id } });
     }
@@ -434,7 +460,13 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       await expect(
         runAsTenant(actor(bob), () =>
           db.$transaction((tx) =>
-            createRoutineTestRun(tx, actor(bob), target, "Mine only", undefined),
+            createRoutineTestRun(
+              tx,
+              actor(bob),
+              target,
+              routineSkillSnapshot("Mine only", []),
+              undefined,
+            ),
           ),
         ),
       ).rejects.toBeInstanceOf(ChatMovedError);
@@ -694,7 +726,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     },
   );
 
-  it("shows nobody a private bot's shared computer, from its chats or its status", async () => {
+  it("shows no member a private bot's shared computer, from its chats or its status", async () => {
     const computerBotId = `private-computer-bot-${suffix}`;
     const computer = await system.computer.create({
       data: {
@@ -722,9 +754,9 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       const { computer: status } = await as(userId).threads.get({ botId: computerBotId });
       expect(status).toMatchObject({ state: "stopped", screenAvailable: false });
       expect(status?.computerId).toBeUndefined();
-      await expect(as(userId).computer.status({ botId: computerBotId })).rejects.toMatchObject({
-        code: "BAD_REQUEST",
-      });
+      const own = await as(userId).computer.status({ botId: computerBotId });
+      expect(own).toMatchObject({ state: "stopped", mode: "dedicated" });
+      expect(own.computerId).not.toBe(computer.id);
     }
   });
 
@@ -789,6 +821,15 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         name: "private.txt",
         mimeType: "text/plain",
         contentBase64: "aGk=",
+        expectedThreadId: privateChat,
+      }),
+    ).rejects.toMatchObject(moved);
+    await expect(
+      as(bob).artifacts.markUp({
+        botId,
+        artifactId: `artifact-${suffix}`,
+        marks: [{ kind: "pin", at: [0.5, 0.5] }],
+        clientNonce: `marked-${suffix}`,
         expectedThreadId: privateChat,
       }),
     ).rejects.toMatchObject(moved);
@@ -910,6 +951,93 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await system.artifact.count({ where: { storageKey: { in: keys } } })).toBe(0);
   });
 
+  it("pauses every member's private routines with the bot and stops their wakeups on removal", async () => {
+    const archivedBotId = `private-archived-${suffix}`;
+    await system.bot.create({
+      data: { id: archivedBotId, spaceId, userId: alice, name: "Paused", color: "#000" },
+    });
+    await system.thread.create({ data: { spaceId, botId: archivedBotId, userId: alice } });
+    await setModeOf(alice, archivedBotId, "private");
+    const routineOf = async (userId: string) =>
+      (
+        await as(userId).routines.create({
+          botId: archivedBotId,
+          name: `${userId} daily`,
+          prompt: "Read notes",
+          crons: ["0 9 * * *"],
+          active: true,
+        })
+      ).id;
+    const own = await routineOf(alice);
+    const others = [await routineOf(bob), await routineOf(carol)];
+    const states = async () =>
+      Object.fromEntries(
+        (
+          await system.routine.findMany({
+            where: { botId: archivedBotId },
+            select: { id: true, active: true, resumeOnRestore: true },
+          })
+        ).map(({ id, active, resumeOnRestore }) => [id, { active, resumeOnRestore }]),
+      );
+    const paused = { active: false, resumeOnRestore: true };
+
+    await as(alice).bots.archive({ botId: archivedBotId });
+    expect(await states()).toEqual({ [own]: paused, [others[0]!]: paused, [others[1]!]: paused });
+
+    // Restoring turns back on the restorer's own routines; each member turns on theirs.
+    await as(alice).bots.restore({ botId: archivedBotId });
+    expect(await states()).toEqual({
+      [own]: { active: true, resumeOnRestore: false },
+      [others[0]!]: paused,
+      [others[1]!]: paused,
+    });
+
+    jobs.cancel.mockClear();
+    await as(alice).bots.remove({ botId: archivedBotId });
+    for (const id of [own, ...others]) expect(jobs.cancel).toHaveBeenCalledWith(routineJobKey(id));
+    expect(await system.routine.count({ where: { botId: archivedBotId } })).toBe(0);
+  });
+
+  it("counts members' hidden private routines toward bot-wide routine rules", async () => {
+    const limitBotId = `private-limit-${suffix}`;
+    await system.bot.create({
+      data: { id: limitBotId, spaceId, userId: alice, name: "Limits", color: "#000" },
+    });
+    const thread = await system.thread.create({
+      data: { spaceId, botId: limitBotId, userId: alice },
+    });
+    await system.routine.createMany({
+      data: Array.from({ length: MAX_ACTIVE_ROUTINES_PER_BOT }, (_, index) => ({
+        spaceId,
+        botId: limitBotId,
+        userId: bob,
+        memberUserId: bob,
+        name: `bob ${index}`,
+        prompt: "p",
+        crons: ["0 9 * * *"],
+        active: true,
+        webhookEnabled: index === 0,
+      })),
+    });
+
+    await runAsTenant(actor(alice), async () => {
+      expect(await db.routine.count({ where: { botId: limitBotId } })).toBe(0);
+      expect(await botsWithEventRoutines(db, [limitBotId])).toEqual(new Set([limitBotId]));
+      expect(
+        await scheduleCreateError(
+          { prisma: db },
+          {
+            spaceId,
+            botId: limitBotId,
+            userId: alice,
+            threadId: thread.id,
+            ...scheduleCreateFields({ name: "alice daily", prompt: "p", cron: "0 9 * * *" }),
+          },
+        ),
+      ).toContain(`${MAX_ACTIVE_ROUTINES_PER_BOT} active routines`);
+    });
+  });
+
   it("hands none of a removed member's private chat or memory to the owner", async () => {
     await setMode(alice, "private");
     const bobChat = (await chatOf(bob))!;
@@ -917,9 +1045,24 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await system.memberMemoryDocument.create({
       data: { spaceId, botId, memberUserId: bob, path: "MEMORY.md", content: "bobmemory" },
     });
+    const bobRoutine = await as(bob).routines.create({
+      botId,
+      name: "Departing",
+      prompt: "Read notes",
+      crons: ["0 9 * * *"],
+    });
     await runAsTenant(actor(alice), () =>
-      removeSpaceMember(db, { spaceId, userId: alice, memberUserId: bob }),
+      removeSpaceMember(
+        { prisma: db, jobs: { enqueueManyIn: async () => undefined } },
+        { spaceId, userId: alice, memberUserId: bob },
+      ),
     );
+    expect(
+      await system.routine.findUniqueOrThrow({
+        where: { id: bobRoutine.id },
+        select: { userId: true, memberUserId: true, active: true },
+      }),
+    ).toEqual({ userId: bob, memberUserId: bob, active: false });
     const thread = await system.thread.findUniqueOrThrow({
       where: { id: bobChat },
       select: { userId: true, memberUserId: true },

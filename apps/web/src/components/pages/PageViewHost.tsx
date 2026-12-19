@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import type { PageVisibility } from "@rakazo/contracts";
-import { pageReviewPath } from "@rakazo/contracts";
+import type { PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
+import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
+import { pageReviewContent } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageSquare } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Pin } from "lucide-react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import type { PageSession } from "../../lib/pages/pages";
@@ -15,16 +16,20 @@ import {
   useMedia,
   usePageDocument,
   usePageSession,
+  usePageSourceReader,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
+import { IconTooltip } from "../IconTooltip";
 import { PageAppButton } from "./PageAppButton";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
+import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
 import { SharePopover } from "./SharePopover";
+import { usePageRoutineAction } from "./use-page-routine-action";
 
 const COARSE = "(pointer: coarse)";
 /** A tablet: the page is a sheet over the chat, with the chat's composer docked over it. */
@@ -33,7 +38,7 @@ const SHEET = "(pointer: coarse) and (min-width: 900px)";
 const DOCK_CLEARANCE = 72;
 
 /** The page named in the URL, full screen over the chat with the chat's composer docked. */
-export function PageViewHost() {
+export const PageViewHost = memo(function PageViewHost() {
   const [searchParams] = useSearchParams();
   const pageId = searchParams.get(PAGE_PARAM);
   const session = usePageSession();
@@ -49,7 +54,7 @@ export function PageViewHost() {
   return view.shownId && session ? (
     <OpenPage key={view.opening} pageId={pageId} shownId={view.shownId} session={session} />
   ) : null;
-}
+});
 
 function OpenPage({
   pageId,
@@ -85,25 +90,49 @@ function OpenPage({
     pageId !== null &&
     page.data?.abilities.includes("ask") === true &&
     pageAskChat(page.data) !== null;
+  const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
+  // Keep the iframe document unchanged while it animates out after browser Back.
+  // Loading a new srcdoc during Back can consume the Forward history entry.
+  const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
+  const routineVersion = canRunRoutine ? page.data?.version : undefined;
+  const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
+  const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
     true,
     DOCK_CLEARANCE,
-    false,
-    undefined,
+    true,
+    reviewAnchor,
     savedState,
     askChat,
+    true,
+    canRunRoutine,
+    routineVersion,
   );
   const [shareOpen, setShareOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [anchors, setAnchors] = useState<{
+    document: string | null;
+    version: number;
+    sections: PageSectionAnchor[];
+  }>();
   const link = useQuery({
     ...queries.pages.get.queryOptions({ input: { pageId: shownId, link: true } }),
     enabled: pageId !== null && shareOpen,
+  });
+  const review = useQuery({
+    ...queries.pageReviews.get.queryOptions({ input: { pageId: shownId } }),
+    enabled: pageId !== null && commentsOpen,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
   });
 
   function close() {
     session.askShare(null);
     setShareOpen(false);
+    setCommentsOpen(false);
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       next.delete(PAGE_PARAM);
@@ -127,6 +156,12 @@ function OpenPage({
   const rename = useSave({
     save: (title: string, rpc) => rpc.pages.rename({ pageId: shownId, title }),
     stale: reads,
+    onFailed: reconcile,
+  });
+  const pin = useSave({
+    save: (pinned: boolean, rpc) => rpc.pages.pin({ pageId: shownId, pinned }),
+    stale: [...reads, queries.pins.list.key()],
+    failed: t`Could not update pin`,
     onFailed: reconcile,
   });
   const readerState = usePageStateSaver(
@@ -160,6 +195,13 @@ function OpenPage({
     session.dock.set({ page: dockPage });
     return () => session.dock.set({ page: null });
   }, [session, dockPage?.id, dockPage?.title]);
+  const reviewPage = review.isError ? undefined : review.data;
+  const { sections } = pageReviewContent({
+    page: reviewPage,
+    showingDraft: false,
+    reported: anchors && anchors.document === viewer.document ? anchors : undefined,
+  });
+  const pinLabel = data?.pinned ? t`Unpin from sidebar` : t`Pin to sidebar`;
   return (
     <PageView
       open={open}
@@ -203,16 +245,47 @@ function OpenPage({
               if (pageId) rename.run(title);
             }
       }
-      composer={<div ref={setDockNode} />}
+      composer={
+        <>
+          <div ref={setDockNode} />
+          {routineAction.dialog}
+        </>
+      }
       onReply={session.offerReply}
       onAsk={
         data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
+      }
+      onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
+      routineVersion={routineVersion}
+      onSource={readSource}
+      onSections={
+        data
+          ? (next) =>
+              setAnchors({ document: viewer.document, version: data.version, sections: next })
+          : undefined
       }
       onSaveState={savedState ? readerState.save : undefined}
       share={
         data ? (
           <>
             <PageAppButton page={data} />
+            <IconTooltip label={pinLabel}>
+              <Button
+                variant="floating"
+                size="icon-lg"
+                aria-label={pinLabel}
+                aria-pressed={data.pinned}
+                disabled={pin.pending}
+                onClick={() => {
+                  if (pageId && !pin.pending) pin.run(!data.pinned);
+                }}
+              >
+                <Pin
+                  className={data.pinned ? "size-4 fill-current" : "size-4"}
+                  strokeWidth={1.75}
+                />
+              </Button>
+            </IconTooltip>
             <SharePopover
               compact={compact}
               title={data.title}
@@ -247,16 +320,29 @@ function OpenPage({
                 }
               }}
             />
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t`Review page`}
-              onClick={() => {
-                void navigate(pageReviewPath(shownId), { state: { returnToPrevious: true } });
+            <PageCommentsPopover
+              open={commentsOpen}
+              onOpenChange={setCommentsOpen}
+              page={reviewPage}
+              error={review.isError}
+              sections={sections}
+              onRevision={(version, anchor) => {
+                setCommentsOpen(false);
+                if (version === data.version) {
+                  setReviewAnchor({ ...anchor });
+                  return;
+                }
+                void navigate(pageReviewPath(shownId), {
+                  state: { returnToPrevious: true, revision: { version, anchor } },
+                });
               }}
-            >
-              <MessageSquare />
-            </Button>
+              onDraft={(draftId) => {
+                setCommentsOpen(false);
+                void navigate(pageReviewPath(shownId), {
+                  state: { returnToPrevious: true, draftId },
+                });
+              }}
+            />
           </>
         ) : null
       }

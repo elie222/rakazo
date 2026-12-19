@@ -151,10 +151,12 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
   const recipientsOf = async (text: string) =>
     (
       await system.messagingOutbound.findMany({
-        where: { body: text },
-        select: { identityId: true },
+        where: { identityId: { not: null } },
+        select: { identityId: true, body: true },
       })
-    ).map((row) => row.identityId);
+    )
+      .filter((row) => row.body === text)
+      .map((row) => row.identityId);
 
   beforeAll(async () => {
     owner = createDb(migrationUrl!);
@@ -360,7 +362,10 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
         const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
         let settled = false;
         removal = runAsTenant(actor(alice), () =>
-          removeSpaceMember(db, { spaceId, userId: alice, memberUserId: carol }),
+          removeSpaceMember(
+            { prisma: db, jobs: { enqueueManyIn: async () => undefined } },
+            { spaceId, userId: alice, memberUserId: carol },
+          ),
         ).finally(() => {
           settled = true;
         });

@@ -10,10 +10,8 @@ attaches it to the chat.
 1. Get or shape the data: an array of row objects. Either pass it inline as
    "data", or write it to a .csv/.tsv/.json file in your home and pass
    "data_path". CSV/TSV columns are auto-typed (numbers and dates are parsed).
-2. Choose the chart form for the question. Call render_plot with
-   {"charts": true} to list every chart type with a complete runnable example
-   spec, or {"charts": "distribution"} to search by keyword. Copy the closest
-   example and substitute your rows and column names.
+2. Choose the chart form for the question. If you need an example, search
+   by keyword with render_plot (for example, {"charts": "distribution"}).
 3. Call render_plot with {"spec": {...}, "data": [...]} or
    {"spec": {...}, "data_path": "sales.csv"}.
 4. The tool attaches the PNG to the chat automatically (attach: false to skip)

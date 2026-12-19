@@ -9,10 +9,17 @@ import type {
   AgentRuntimeEvent,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
+import { ConnectionSetupError } from "@rakazo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { approvalPausedToolResult } from "../../approvals/approval-effect.js";
+import {
+  approvalPausedToolResult,
+  internalAgentToolResult,
+} from "../../approvals/approval-effect.js";
+import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
+import { toolCallBudgetExceededMessage } from "../pi/tools/pi-runtime-tools.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
+import { probeAcpAgent } from "./acp-probe.js";
 import { acpAgentRuntime } from "./acp-runtime.js";
 
 const FAKE_AGENT = fileURLToPath(new URL("./fake-acp-agent.test-support.mjs", import.meta.url));
@@ -140,6 +147,7 @@ describe("acpAgentRuntime", () => {
     );
     expect(events.map((event) => event.type)).toEqual([
       "thinking",
+      "thinking_delta",
       "text",
       "tool",
       "turn",
@@ -209,6 +217,67 @@ describe("acpAgentRuntime", () => {
 
     expect(error?.message).toContain('no model "fake/missing"');
     expect(requests("session/prompt")).toHaveLength(0);
+    expect(requests("session/delete")).toHaveLength(1);
+  });
+
+  it("keeps a resumed chat when model selection fails before the prompt", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    await collect(runtime, request({ threadId }));
+    const { error } = await collect(
+      runtime,
+      request({ threadId, model: { provider: "fake-agent", id: "fake/missing" } }),
+    );
+    expect(error?.message).toContain('no model "fake/missing"');
+
+    await collect(runtime, request({ threadId }));
+    expect(requests("session/delete")).toHaveLength(0);
+    expect(requests("session/resume")).toHaveLength(2);
+    expect(requests("session/new")).toHaveLength(1);
+  });
+
+  it("rebuilds the chat after cancellation before the first session update", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const input = request({ prompt: "unheard" });
+    const stopped = collect(runtime, input);
+    await vi.waitFor(() => expect(requests("session/prompt")).toHaveLength(1));
+    await runtime.abort(input.runId);
+    expect((await stopped).error).toBeUndefined();
+
+    await collect(runtime, request({ threadId: input.threadId }));
+    expect(requests("session/delete")).toHaveLength(1);
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume")).toHaveLength(0);
+  });
+
+  it("continues the chat after cancellation once the CLI acknowledged the prompt", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const executeTool = vi.fn(async () => ({ ok: true }));
+    const input = request({ prompt: "note", executeTool });
+    const stopped = collect(runtime, input);
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalled());
+    await runtime.abort(input.runId);
+    expect((await stopped).error).toBeUndefined();
+
+    await collect(runtime, request({ threadId: input.threadId }));
+    expect(requests("session/delete")).toHaveLength(0);
+    expect(requests("session/resume")).toHaveLength(1);
+  });
+
+  it("drops a failed session without switching models after streaming begins", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const input = request({
+      prompt: "partial",
+      fallbackModels: [{ provider: "openrouter", id: "some/backup" }],
+      resolveFallbackModel: async (provider, id) => ({ provider, id }),
+    });
+    const { events, error } = await collect(runtime, input);
+    expect(events).toContainEqual({ type: "thinking", active: true });
+    expect(error?.message).toContain("Stream interrupted");
+
+    await collect(runtime, request({ threadId: input.threadId }));
+    expect(requests("session/delete")).toHaveLength(1);
+    expect(requests("session/new")).toHaveLength(2);
   });
 
   it("starts a new session with the chat so far, and continues it with only what is new", async () => {
@@ -247,6 +316,50 @@ describe("acpAgentRuntime", () => {
     expect(second.endsWith("next")).toBe(true);
   });
 
+  it("does not show a continued session older messages that a narrower history reaches", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const window: AgentRunRequest["history"] = [
+      { id: "m3", role: "user", content: "Recent question" },
+      { id: "m4", role: "assistant", content: "Recent answer" },
+    ];
+
+    await collect(runtime, request({ threadId, history: window, sourceMessageId: "m5" }));
+    // An in-chat routine's history leaves some messages out, so its window starts further back.
+    await collect(
+      runtime,
+      request({
+        threadId,
+        prompt: "routine task",
+        history: [
+          { id: "m1", role: "user", content: "Old resolved question" },
+          { id: "m2", role: "assistant", content: "Old answer" },
+          ...window,
+          { id: "m5", role: "user", content: "hello" },
+          { id: "m6", role: "user", content: "A teammate's aside", speaker: "Sam" },
+        ],
+      }),
+    );
+
+    expect(requests("session/resume")).toHaveLength(1);
+    const second = promptText();
+    expect(second).not.toContain("Old resolved question");
+    expect(second).toContain("[Sam]: A teammate's aside");
+    expect(second.endsWith("routine task")).toBe(true);
+  });
+
+  it("ends with the limit message when a turn past its limit gives no answer", async () => {
+    vi.stubEnv("MAX_TOOL_CALLS_PER_TURN", "1");
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const executeTool = vi.fn(async () => ({ forecast: "sunny" }));
+
+    const { text, error } = await collect(runtime, request({ prompt: "twice", executeTool }));
+
+    expect(error).toBeUndefined();
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(text).toBe(toolCallBudgetExceededMessage(1));
+  });
+
   it("tells the agent when a tool returned an error", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
 
@@ -281,6 +394,101 @@ describe("acpAgentRuntime", () => {
       }),
     );
     expect(promptText()).toContain("[You]: Reply from the other turn");
+  });
+
+  it("runs a routine beside the chat in a session of its own", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+
+    await collect(runtime, request({ threadId, prompt: "hello" }));
+    await collect(runtime, request({ threadId, prompt: "check mail", recentRoutineHistory: true }));
+
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume")).toHaveLength(0);
+    expect(requests("session/delete")).toHaveLength(1);
+    // The chat's session continues and learns what the routine replied.
+    await collect(
+      runtime,
+      request({
+        threadId,
+        prompt: "next",
+        history: [{ id: "m9", role: "assistant", content: "Routine reply" }],
+      }),
+    );
+    expect(requests("session/resume")).toHaveLength(1);
+    expect(promptText()).toContain("[You]: Routine reply");
+  });
+
+  it("resumes a routine's own session after an approval pause, leaving the chat's alone", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const runId = randomUUID();
+    const executeTool = vi
+      .fn()
+      .mockResolvedValueOnce(approvalPausedToolResult())
+      .mockResolvedValueOnce({ sent: true });
+    const routine = { threadId, runId, executeTool, recentRoutineHistory: true };
+
+    await collect(runtime, request({ threadId, prompt: "hello" }));
+    await collect(runtime, request({ ...routine, prompt: "Send a note" }));
+    const continuation = buildApprovalContinuation(
+      [{ kind: "send_note", request: executeTool.mock.calls[0]?.[1] }],
+      (args) => JSON.stringify(args),
+    )!;
+    // The bot answered in the chat while the routine waited.
+    const history = [{ id: "m9", role: "assistant" as const, content: "Chat answer meanwhile" }];
+    const resumed = await collect(runtime, request({ ...routine, history, prompt: continuation }));
+
+    expect(promptText()).toContain("[You]: Chat answer meanwhile");
+    const sessionOf = (event: Recorded | undefined) =>
+      (event?.params as { sessionId?: string } | undefined)?.sessionId;
+    const routineSession = sessionOf(requests("session/prompt")[1]);
+    expect(resumed.text).toBe('Done: {"sent":true}');
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume").map(sessionOf)).toEqual([routineSession]);
+    expect(requests("session/delete").map(sessionOf)).toEqual([routineSession]);
+  });
+
+  it("removes a stopped routine's own session", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const runId = randomUUID();
+    const executeTool = vi.fn(async () => ({ ok: true }));
+
+    const stopped = collect(
+      runtime,
+      request({ runId, prompt: "note", executeTool, recentRoutineHistory: true }),
+    );
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalled());
+    await runtime.abort(runId);
+    await stopped;
+
+    expect(requests("session/delete")).toHaveLength(1);
+  });
+
+  it("tells the chat's session about what a routine wrote before it stopped", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const runId = randomUUID();
+    const executeTool = vi.fn(async () => ({ ok: true }));
+
+    await collect(runtime, request({ threadId, prompt: "hello" }));
+    const stopped = collect(
+      runtime,
+      request({ threadId, runId, prompt: "note", executeTool, recentRoutineHistory: true }),
+    );
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalled());
+    await runtime.abort(runId);
+    await stopped;
+    await collect(
+      runtime,
+      request({
+        threadId,
+        prompt: "next",
+        history: [{ id: "m9", role: "assistant", content: "Approve sending the note?" }],
+      }),
+    );
+
+    expect(promptText()).toContain("[You]: Approve sending the note?");
   });
 
   it("keeps the newest message when it alone is longer than a new session's history", async () => {
@@ -363,6 +571,46 @@ describe("acpAgentRuntime", () => {
     const { error } = await collect(runtime, request({ prompt: "ask permission" }));
 
     expect(error?.message).toContain("tried to use its own tools (bash)");
+  });
+
+  it("approves permission requests for Rakazo's own MCP tools", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+
+    const { text, error } = await collect(runtime, request({ prompt: "own-permission" }));
+
+    expect(error).toBeUndefined();
+    expect(JSON.parse(text)).toEqual({
+      outcome: { outcome: "selected", optionId: "once" },
+    });
+  });
+
+  it("normalizes prefixed permission titles via reportedToolName and skips malformed options", async () => {
+    const runtime = acpAgentRuntime(
+      fallback,
+      descriptor({
+        toolCallName: antigravityAgent.toolCallName,
+        reportedToolName: antigravityAgent.reportedToolName,
+      }),
+      { accessCheck: allowed },
+    );
+
+    const { text, error } = await collect(runtime, request({ prompt: "own-permission-prefixed" }));
+
+    expect(error).toBeUndefined();
+    expect(JSON.parse(text)).toEqual({
+      outcome: { outcome: "selected", optionId: "always" },
+    });
+  });
+
+  it("cancels permission requests for a mismatched session without aborting the active turn", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+
+    const { text, error } = await collect(runtime, request({ prompt: "wrong-session-permission" }));
+
+    expect(error).toBeUndefined();
+    expect(JSON.parse(text)).toEqual({
+      outcome: { outcome: "cancelled" },
+    });
   });
 
   it("runs a helper request in its own session and deletes it", async () => {
@@ -521,13 +769,14 @@ describe("acpAgentRuntime", () => {
         inputSchema: { type: "object", properties: { reason: { type: "string" } } },
       },
     ];
-    const screenshot = {
+    const screenshot = internalAgentToolResult({
       kind: "agent_tool_result",
       content: [
         { type: "text", text: "The screen." },
         { type: "image", data: "aW1hZ2U=", mimeType: "image/png" },
       ],
-    };
+      details: {},
+    });
 
     it("offers the screen tools and returns screenshots as images", async () => {
       const runtime = acpAgentRuntime(fallback, descriptor({ acceptsImages: true }), {
@@ -805,5 +1054,109 @@ describe("acpAgentRuntime", () => {
 
     expect(text).toBe("from the fallback");
     expect(recorded()).toHaveLength(0);
+  });
+});
+
+describe("probeAcpAgent", () => {
+  it("lists models from session/new without sending a prompt or enabling tools", async () => {
+    const result = await probeAcpAgent(descriptor());
+
+    expect(result).toEqual({
+      models: [
+        { id: "fake/default", label: "Default" },
+        { id: "fake/large", label: "Large" },
+      ],
+      defaultModelId: "fake/default",
+    });
+    expect(requests("initialize")).toHaveLength(1);
+    expect(requests("session/new")).toHaveLength(1);
+    expect(requests("session/prompt")).toHaveLength(0);
+  });
+
+  it("reports a missing binary with the descriptor's install message", async () => {
+    await expect(
+      probeAcpAgent(
+        descriptor({
+          command: "rakazo-definitely-not-installed-cli-binary",
+          notInstalled: "Install Fake CLI first.",
+        }),
+      ),
+    ).rejects.toThrow("Install Fake CLI first.");
+  });
+
+  it("reports an unauthenticated CLI with the descriptor's sign-in instructions", async () => {
+    const err = await probeAcpAgent(
+      descriptor({
+        signIn: "Run `fake-cli login` first.",
+        sessionMeta: () => ({ fake: { signedOut: true } }),
+      }),
+    ).catch((error: unknown) => error);
+
+    expect(err).toBeInstanceOf(ConnectionSetupError);
+    expect((err as Error).message).toContain("Run `fake-cli login` first.");
+  });
+
+  it("collects per-model thought_level options when the CLI advertises them", async () => {
+    const result = await probeAcpAgent(
+      descriptor({
+        sessionMeta: () => ({ fake: { thinkingLevels: true } }),
+      }),
+    );
+
+    expect(result).toEqual({
+      models: [
+        {
+          id: "fake/default",
+          label: "Default",
+          thinkingLevels: ["low", "medium", "high", "xhigh"],
+        },
+        { id: "fake/large", label: "Large", thinkingLevels: ["low", "medium", "high"] },
+        { id: "fake/plain", label: "Plain", thinkingLevels: [] },
+      ],
+      defaultModelId: "fake/default",
+    });
+  });
+
+  it("applies the requested or clamped thought_level option on a turn", async () => {
+    const runtime = acpAgentRuntime(
+      fallback,
+      descriptor({
+        sessionMeta: () => ({ fake: { thinkingLevels: true } }),
+      }),
+      { accessCheck: allowed },
+    );
+
+    // fake/large offers low/medium/high and defaults to high; requesting max clamps to high (no-op).
+    await collect(
+      runtime,
+      request({
+        model: {
+          provider: "fake-agent",
+          id: "fake/large",
+          thinkingLevel: "max",
+        },
+      }),
+    );
+
+    expect(requests("session/set_config_option").map((entry) => entry.params)).toEqual([
+      expect.objectContaining({ configId: "model", value: "fake/large" }),
+    ]);
+
+    // Switching to low sends thought_level after selecting the model.
+    await collect(
+      runtime,
+      request({
+        runId: "run-low",
+        model: {
+          provider: "fake-agent",
+          id: "fake/large",
+          thinkingLevel: "low",
+        },
+      }),
+    );
+    expect(requests("session/set_config_option").at(-1)?.params).toMatchObject({
+      configId: "thought_level",
+      value: "low",
+    });
   });
 });

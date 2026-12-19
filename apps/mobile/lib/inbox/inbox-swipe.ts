@@ -11,7 +11,7 @@ export const INBOX_ROW_ACTIONS = {
   archive: { label: msg`Archive`, systemImage: "eye.slash" },
   pin: { label: msg`Pin`, systemImage: "pin" },
   unpin: { label: msg`Unpin`, systemImage: "pin.slash" },
-  delete: { label: msg`Delete…`, systemImage: "trash" },
+  delete: { label: msg`Delete`, systemImage: "trash" },
 } as const satisfies Record<InboxRowAction, { label: MessageDescriptor; systemImage: string }>;
 
 /** The snooze choices in a chat's menu; translated where shown. */
@@ -68,33 +68,4 @@ export function applyUnreadOverrides<T extends { id: string; unread?: boolean }>
     const unread = overrides.get(unreadOverrideKey(kind, chat.id));
     return unread === undefined || unread === chat.unread ? chat : { ...chat, unread };
   });
-}
-
-/**
- * Sends one request per key at a time. A value chosen while one is in flight waits and only
- * the latest choice is sent next, so overlapping swipes can't reach the server out of order.
- * `settled` runs synchronously once nothing is left to send, or after a failure.
- */
-export function createLatestQueue<T>() {
-  const latest = new Map<string, T>();
-  return async function send(
-    key: string,
-    value: T,
-    request: (value: T) => Promise<void>,
-    settled: () => void,
-  ): Promise<void> {
-    const running = latest.has(key);
-    latest.set(key, value);
-    if (running) return;
-    try {
-      for (;;) {
-        const next = latest.get(key) as T;
-        await request(next);
-        if (latest.get(key) === next) return;
-      }
-    } finally {
-      latest.delete(key);
-      settled();
-    }
-  };
 }

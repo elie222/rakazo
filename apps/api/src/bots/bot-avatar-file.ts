@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
-import { BOT_AVATAR_FILE_PATH, botAvatarFileUrl, isBotAvatarValue } from "@rakazo/contracts";
+import { notificationIdentity } from "@rakazo/adapters";
+import {
+  BOT_AVATAR_FILE_PATH,
+  botAvatarFileUrl,
+  isBotAvatarValue,
+  SMALL_BOT_AVATAR,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsTenant } from "@rakazo/db";
+import { isSpaceOwner, runAsTenant, visibleBotWhere } from "@rakazo/db";
 import type { Hono } from "hono";
 import { matchesIfNoneMatch } from "../http/conditional-request.js";
 
@@ -32,29 +38,43 @@ export function mountBotAvatarFiles(
         "cache-control": "no-store",
         "www-authenticate": 'Bearer realm="rakazo"',
       });
-    const bot = await runAsTenant({ spaceId, userId }, () =>
-      prisma.bot.findFirst({
-        where: { id: botId, spaceId, space: { pausedAt: null, memberships: { some: { userId } } } },
-        select: { color: true },
-      }),
-    );
-    if (!bot || !isAvatarImage(bot.color) || version !== avatarVersion(bot.color)) {
-      return c.body(null, 404, { "cache-control": "no-store" });
-    }
-
-    const etag = `"${version}"`;
+    const bot = await runAsTenant({ spaceId, userId }, async () => {
+      const spaceOwner = await isSpaceOwner(prisma, { spaceId, userId });
+      return prisma.bot.findFirst({
+        where: {
+          id: botId,
+          spaceId,
+          space: { pausedAt: null, memberships: { some: { userId } } },
+          AND: [visibleBotWhere(userId, spaceOwner)],
+        },
+        select: { id: true, name: true, color: true, avatarSet: true },
+      });
+    });
     const headers = {
       "cache-control": "private, no-cache",
       "cross-origin-resource-policy": "same-origin",
       vary: "Cookie, Authorization",
       "x-content-type-options": "nosniff",
-      etag,
     };
-    if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) return c.body(null, 304, headers);
+    if (bot && version === SMALL_BOT_AVATAR) {
+      const { avatar } = await notificationIdentity(bot, "dark");
+      if (!avatar) return c.body(null, 404, { "cache-control": "no-store" });
+      return c.body(new Uint8Array(Buffer.from(avatar, "base64")), 200, {
+        ...headers,
+        "content-type": isAvatarImage(bot.color) ? "image/jpeg" : "image/png",
+      });
+    }
+    if (!bot || !isAvatarImage(bot.color) || version !== avatarVersion(bot.color)) {
+      return c.body(null, 404, { "cache-control": "no-store" });
+    }
+
+    const etag = `"${version}"`;
+    const cached = { ...headers, etag };
+    if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) return c.body(null, 304, cached);
 
     const separator = bot.color.indexOf(",");
     const mime = bot.color.slice("data:".length, bot.color.indexOf(";"));
     const bytes = Buffer.from(bot.color.slice(separator + 1), "base64");
-    return c.body(new Uint8Array(bytes), 200, { ...headers, "content-type": mime });
+    return c.body(new Uint8Array(bytes), 200, { ...cached, "content-type": mime });
   });
 }

@@ -10,6 +10,7 @@ import { PageLoading } from "../../components/PageLoading";
 import { WindowChrome } from "../../components/WindowChrome";
 import { useSpaceQueries } from "../../lib/query/query";
 import { errorDetails } from "../../lib/query/user-error";
+import { ServerUpdateSection } from "./ServerUpdateSection";
 
 export function AdminPage() {
   const { t } = useLingui();
@@ -55,6 +56,7 @@ export function AdminPage() {
           ) : (
             <>
               {freshness.data ? <ReleaseFreshnessNotice {...freshness.data} /> : null}
+              <ServerUpdateSection enabled={me.data?.isAdmin === true} />
               <nav className="space-y-1">
                 <Link to="/admin/access" className={linkClass}>
                   <Trans>Free access</Trans>
@@ -65,6 +67,13 @@ export function AdminPage() {
                 </Link>
                 <Link to="/admin/plugins" className={linkClass}>
                   <Trans>Plugin submissions</Trans>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="text-muted-foreground rtl:rotate-180"
+                  />
+                </Link>
+                <Link to="/admin/templates" className={linkClass}>
+                  <Trans>Shared bots</Trans>
                   <ChevronRight
                     aria-hidden="true"
                     className="text-muted-foreground rtl:rotate-180"

@@ -6,9 +6,12 @@ import {
   ORGANIC_AVATAR_LOOKS,
   organicAvatarFamily,
   organicAvatarLook,
+  pickLeastUsed,
   resolvePersonaColorDef,
   seededLogoAvatarColor,
 } from "@rakazo/core";
+
+export { pickLeastUsed };
 
 /** A uniform number in [0, 1). */
 export type Random = () => number;
@@ -18,21 +21,6 @@ const cryptoRandom: Random = () => randomInt(RANDOM_RANGE) / RANDOM_RANGE;
 
 /** Tries before settling for a non-heart id; each try matches the wanted family about 1 in 10. */
 export const BOT_ID_ATTEMPTS = 200;
-
-/** One of the options the existing values use least, at random among ties, preferring any not in `avoid`. */
-export function pickLeastUsed<T>(
-  options: readonly T[],
-  used: readonly T[],
-  random: Random,
-  avoid: readonly T[] = [],
-): T {
-  const counts = options.map((option) => used.filter((value) => value === option).length);
-  const fewest = Math.min(...counts);
-  const least = options.filter((_, index) => counts[index] === fewest);
-  const preferred = least.filter((option) => !avoid.includes(option));
-  const candidates = preferred.length > 0 ? preferred : least;
-  return candidates[Math.floor(random() * candidates.length)] ?? options[0]!;
-}
 
 /** Cuid-shaped: "c", eight base-36 time digits, then sixteen random base-36 digits. */
 function cuidShapedId(random: Random, now: number): string {
@@ -94,7 +82,7 @@ export function chooseBotAvatar(
     id: previewId,
   }: { random?: Random; now?: number; family?: number; avatarSet?: BotAvatarSet; id?: string } = {},
 ): { id: string; color: string } {
-  if (avatarSet === "rakazo") {
+  if (avatarSet !== "organic") {
     // The logo uses no organic family. Keep automatic ids non-heart for a later
     // Original-set switch, without scanning the roster or balancing unused shapes.
     if (previewId) return { id: previewId, color: color ?? seededLogoAvatarColor(previewId) };

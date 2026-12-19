@@ -7,6 +7,7 @@ export async function loadSharedSpaceNote(
   spaceId: string,
   requesterUserId: string,
   privateChat = false,
+  ownComputer = false,
 ): Promise<string | undefined> {
   const members = await prisma.spaceMember.findMany({
     where: { spaceId },
@@ -20,5 +21,6 @@ export async function loadSharedSpaceNote(
     members.map((member) => personSpeakerName(member.member.user.name)),
     requester && personSpeakerName(requester.member.user.name),
     privateChat,
+    ownComputer,
   );
 }

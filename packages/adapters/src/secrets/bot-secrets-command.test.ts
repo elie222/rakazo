@@ -580,6 +580,7 @@ describe("a shell command's use of its variables", () => {
         get: vi.fn(async () => computer),
       },
       secrets: [] as string[],
+      providers: {},
       state: {
         vaultUses: new Set<string>(),
         reply: { pendingProgress: "", redactor: createStreamingRedactor([]) },

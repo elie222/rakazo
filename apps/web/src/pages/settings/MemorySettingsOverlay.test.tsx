@@ -27,7 +27,10 @@ vi.mock("../../lib/query/rpc", () => {
     selectedSpaceId: () => null,
   };
 });
-vi.mock("../space/KnowledgeSection", () => ({ SharedNotesSettings: () => null }));
+vi.mock("./SharedNotesSettings", () => ({
+  SharedNotesSettings: () => null,
+  SpaceSharedNotesPage: () => null,
+}));
 
 import type { SettingsScope } from "@rakazo/contracts";
 import { MemoryProviderSettings } from "./MemorySettingsOverlay";
@@ -267,6 +270,20 @@ it("still shows a connection whose provider the server does not describe", async
   expect(host.textContent).toContain("retired");
   expect(() => button("Edit")).toThrow();
   expect(button("Disconnect")).toBeDefined();
+});
+
+it("closes the connect form and clears its error when cancelled", async () => {
+  memory.connectProvider.mockRejectedValueOnce(new Error("The key was rejected"));
+  await render(null);
+  await click(button("Connect"));
+  await type("API key", "key_12345678");
+  await click(button("Connect"));
+  expect(host.textContent).toContain("The key was rejected");
+
+  await click(button("Cancel"));
+  expect(host.textContent).not.toContain("The key was rejected");
+  expect(() => input("API key")).toThrow();
+  expect(button("Connect")).toBeDefined();
 });
 
 it("opens a Space's own copy on its connect form", async () => {

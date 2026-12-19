@@ -302,4 +302,48 @@ describe("botModelState", () => {
     expect(state.choices.map((choice) => choice.key)).toEqual(["gone::old-model", "acme::fast"]);
     expect(state.nothingConnected).toBe(true);
   });
+
+  it("lists unconnected local CLI providers from the catalog and hides them once connected", () => {
+    const cliCatalog = [
+      ...catalog,
+      {
+        provider: "antigravity-cli",
+        providerName: "Gemini (Antigravity CLI)",
+        id: "antigravity-cli",
+        label: "Gemini (Antigravity CLI)",
+        auth: "cli",
+        placeholder: true,
+        cliSetup: { signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login' },
+      },
+    ] as unknown as ModelCatalogEntry[];
+
+    const cloud = botModelState({ credentials, catalog, me, modelKey: "" });
+    expect(cloud.connectableCliProviders).toEqual([]);
+
+    const unconnected = botModelState({ credentials, catalog: cliCatalog, me, modelKey: "" });
+    expect(unconnected.connectableCliProviders).toEqual([
+      {
+        provider: "antigravity-cli",
+        label: "Gemini (Antigravity CLI)",
+        signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+      },
+    ]);
+
+    const connected = botModelState({
+      credentials: [
+        ...credentials,
+        {
+          id: "cred-agy",
+          provider: "antigravity-cli",
+          label: "Gemini (Antigravity CLI)",
+          authKind: "cli",
+          enabledModelIds: ["gemini-3-pro"],
+        },
+      ] as unknown as ModelCredential[],
+      catalog: cliCatalog,
+      me,
+      modelKey: "",
+    });
+    expect(connected.connectableCliProviders).toEqual([]);
+  });
 });

@@ -39,6 +39,8 @@ export const id: Messages = {
   asOf: "Per {date}",
   updating: "Memperbarui…",
   refreshFailed: "Gagal memuat ulang, menampilkan nilai terakhir",
+  refresh: "Muat ulang",
+  notConnected: "Hubungkan aplikasi untuk melihat data langsung",
   noDataToChart: "Tidak ada data untuk grafik",
   noData: "Tidak ada data",
   edge: "{from} ke {to}",

@@ -37,18 +37,19 @@ function fixture(
     conversationMode: "shared",
     computer,
   };
-  const findFirst = vi.fn(async ({ where }) =>
-    Object.entries(where).every(([key, value]) => {
-      const actual = bot[key as keyof typeof bot];
-      return value && typeof value === "object" && "not" in value
-        ? actual !== value.not
-        : actual === value;
-    })
-      ? bot
-      : null,
-  );
+  // The computer the capability names, while its bot is still the one the capability was for
+  // and its chats are not private.
+  const findFirst = vi.fn(async ({ where }) => {
+    const linked = where.AND[0].OR[0].bots.some;
+    const shared = where.AND[1].OR[1].bots.some;
+    return where.id === bot.computerId &&
+      bot.conversationMode !== shared.conversationMode.not &&
+      Object.entries(linked).every(([key, value]) => bot[key as keyof typeof bot] === value)
+      ? computer
+      : null;
+  });
   const app = new Hono();
-  mountScreenTarget(app, { bot: { findFirst } } as unknown as PrismaClient, secret);
+  mountScreenTarget(app, { computer: { findFirst } } as unknown as PrismaClient, secret);
   const url = addScreenProxyCapability(
     upstream,
     secret,
@@ -178,7 +179,7 @@ describe("screen capability lifecycle authorization", () => {
   });
   it("refuses a body that isn't a path with 403", async () => {
     const app = new Hono();
-    mountScreenTarget(app, { bot: { findFirst: vi.fn() } } as unknown as PrismaClient, secret);
+    mountScreenTarget(app, { computer: { findFirst: vi.fn() } } as unknown as PrismaClient, secret);
     for (const body of ["not json", "null", "{}", '{"path":1}', '{"path":["/novnc"]}']) {
       const response = await app.request(SCREEN_TARGET_ENDPOINT, {
         method: "POST",

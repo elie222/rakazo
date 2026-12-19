@@ -45,6 +45,7 @@ import {
   unchangedVisualStreakAfterPageBrowser,
 } from "../../computers/screens/computer-tools.js";
 import { providerCodeFor, providerFillFor } from "../../credential-providers/external-login-use.js";
+import { credentialProxyEnvironment } from "../../credential-proxy/credential-proxy-shell.js";
 import { purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import {
   resolvePurchaseCardFill,
@@ -56,6 +57,7 @@ import {
   protectedComputerLifecycleRefusal,
 } from "../../providers/computer/desktop/desktop-command-guard.js";
 import {
+  findSiteLogins,
   LOGIN_CODE_CHANGED,
   loginCodeClaim,
   resolveCodeFill,
@@ -164,7 +166,10 @@ function formatObservation(
  */
 async function screenBlocked(ctx: RunContext, look = false): Promise<string | undefined> {
   if (ctx.computer.heldForTakeover) return DESKTOP_HELD_FOR_TAKEOVER_MESSAGE;
-  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId)) {
+  // A member's own computer is held only by that member's lesson.
+  const { stored } = ctx.computer;
+  const teacher = stored.scope === "member" ? stored.userId : null;
+  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId, teacher)) {
     return "Teaching is in progress. Stop teaching before using the computer.";
   }
   const { signal } = ctx.context;
@@ -255,13 +260,14 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
         : null;
   // Where the page is, from the browser's own result: page text the run hides is never a URL to match.
   // A refused step reports no address, which leaves the last one the run saw.
+  const previous = ctx.state.pageUrlUncertain ? undefined : URL.parse(ctx.state.pageUrl ?? "");
   const raw = ctx.providers.browser;
   const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean; error?: string }>(
     result: T,
   ) => {
     // A failed or unsure step may have moved the page, and reports the page it asked for, not the
     // one the browser shows; only a step that went through says where the page now is.
-    const unsure = result.ok === false || result.uncertain === true;
+    const unsure = result.ok === false || result.uncertain === true || !!result.error;
     if (result.url) ctx.state.pageUrl = result.url;
     if (unsure) ctx.state.pageUrlUncertain = true;
     else if (result.url) ctx.state.pageUrlUncertain = false;
@@ -457,7 +463,8 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     // The run saw the page on one of a login's sites, but it had moved to another: now that the run
     // knows where it is, the same call fills there.
     // Only when that fill itself was refused, surely and with no word of its own from the page.
-    const now = URL.canParse(ctx.state.pageUrl ?? "") ? new URL(ctx.state.pageUrl!).origin : "";
+    const current = URL.parse(ctx.state.pageUrl ?? "");
+    const now = current?.origin ?? "";
     const stopped = result as {
       ok?: unknown;
       uncertain?: unknown;
@@ -486,6 +493,25 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     // A snapshot that returned the page is the fresh look a person's use asked for.
     if (name === "browser_snapshot" && !(result as { error?: unknown } | null)?.error) {
       ctx.state.screen.turn.mustLook = false;
+    }
+    if (
+      now !== previous?.origin &&
+      current?.protocol === "https:" &&
+      !ctx.state.pageUrlUncertain &&
+      result &&
+      typeof result === "object" &&
+      "url" in result &&
+      ctx.tools.builtins?.some((tool) => tool.name === "list_secrets")
+    ) {
+      const logins = await bestEffort(
+        "look up saved site logins",
+        findSiteLogins(deps.prisma, run, now),
+      );
+      if (logins?.length)
+        return browserResultForModel({
+          ...result,
+          savedLogins: logins.map((login) => redactSecrets(login.name, ctx.secrets)),
+        });
     }
     return browserResultForModel(result);
   }, call.finish);
@@ -634,6 +660,15 @@ export const computerTools: ToolHandlers = {
         (sandboxKindCapabilities(computer.kind).nativeShell
           ? await deps.sandbox.environment?.(computer, context)
           : undefined);
+      // Only a Linux shell goes through the credential proxy, never a person's own desktop.
+      const proxied: Awaited<ReturnType<typeof credentialProxyEnvironment>> = shellEnvironment
+        ? { env: commandEnvironment.env }
+        : await credentialProxyEnvironment(
+            ctx,
+            computer,
+            commandEnvironment.env,
+            commandEnvironment.unsetEnv,
+          );
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
       const observed = await observeShellCommand(
@@ -652,11 +687,11 @@ export const computerTools: ToolHandlers = {
                   ctx.computer.stored.id,
                   runId,
                   randomUUID(),
-                  command,
+                  // The login shell runs the proxy's prelude after its startup files.
+                  proxied.prelude === undefined ? command : `${proxied.prelude}\n${command}`,
                 ],
             cwd,
-            env:
-              Object.keys(commandEnvironment.env).length > 0 ? commandEnvironment.env : undefined,
+            env: Object.keys(proxied.env).length > 0 ? proxied.env : undefined,
             unsetEnv: commandEnvironment.unsetEnv,
             timeoutMs: sandboxCommandTimeoutMs(),
           },
@@ -698,7 +733,7 @@ export const computerTools: ToolHandlers = {
           stderr: observed.result.stderr,
           code: null,
           running: true,
-          notice: SHELL_STILL_RUNNING_NOTICE,
+          notice: [SHELL_STILL_RUNNING_NOTICE, proxied.notice].filter(Boolean).join(" "),
         });
         if (isRunningShellCommand(returned)) observer?.onShellStillRunning?.(completion);
         return returned;
@@ -715,9 +750,10 @@ export const computerTools: ToolHandlers = {
         redacted.code && NO_DISPLAY_OUTPUT.test(`${redacted.stderr}\n${redacted.stdout}`)
           ? screenOpeningTool(ctx.tools.offered)
           : undefined;
-      return call.finish(
-        screenTool ? { ...redacted, notice: shellNoDisplayNotice(screenTool) } : redacted,
-      );
+      const notice = [screenTool && shellNoDisplayNotice(screenTool), proxied.notice]
+        .filter(Boolean)
+        .join(" ");
+      return call.finish(notice ? { ...redacted, notice } : redacted);
     } catch (error) {
       await recordFailure(error);
       if (error instanceof SandboxCwdMissingError) {
