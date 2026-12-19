@@ -36,7 +36,7 @@ import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js";
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
-import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
+import { VERBATIM_TOOL_RESULTS } from "../../context/replayed-tool-results.js";
 import { ToolResultRecovery } from "../../context/tool-result-recovery.js";
 import {
   READ_TOOL_RESULT,
@@ -52,7 +52,7 @@ import { normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
 import { runsInOrder } from "./pi-runtime-tool-order.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
-import { useToolAgentTool } from "./pi-runtime-use-tool.js";
+import { isBridgeTarget, useToolAgentTool } from "./pi-runtime-use-tool.js";
 import {
   TOOL_CALL_BUDGET_SKIPPED,
   toolCallBudgetRefusal,
@@ -110,10 +110,7 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
   if (!bridge && code < 0) return tools;
   const runnable = new Map(
     [...tools, ...deferred.map((tool) => toAgentTool(tool, host, tool.name, { viaUseTool: true }))]
-      .filter(
-        (tool) =>
-          tool !== tools[code] && ![FIND_TOOL, USE_TOOL, READ_TOOL_RESULT].includes(tool.name),
-      )
+      .filter((tool) => tool !== tools[code] && isBridgeTarget(tool.name))
       .map((tool) => [tool.name, tool]),
   );
   // A connector's held-back tools run through its catalog, as find_tool found them.

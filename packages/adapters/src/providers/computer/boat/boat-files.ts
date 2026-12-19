@@ -17,7 +17,10 @@ import {
 } from "@rakazo/adapter-kit";
 import { parseRetryAfter, retry } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { writePortableFilesInBatches } from "../../../computers/computer-workspace.js";
+import {
+  RestoreFiles,
+  writePortableFilesInBatches,
+} from "../../../computers/computer-workspace.js";
 import {
   ARCHIVE_TOLERATED_ERRORS,
   FIND_ENTRY_FORMAT,
@@ -48,6 +51,8 @@ import type { BoatCommands } from "./boat-commands.js";
 import { BoatApiError } from "./boat-errors.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
+
+import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 
 export const BOAT_HOME = "/home/user";
 export const BOAT_WORKSPACE = `${BOAT_HOME}/rakazo-home`;
@@ -160,7 +165,53 @@ export class BoatFiles {
     sandbox: BoatTarget,
     files: AsyncIterable<PortableFile>,
     context: AdapterContext,
+    kept: boolean,
   ): Promise<void> {
+    if (files instanceof RestoreFiles) {
+      const parts = BOAT_ARCHIVE_PREFIX + randomUUID();
+      const run = async (command: string) => {
+        const result = await this.commands.runCommand(
+          sandbox,
+          command,
+          undefined,
+          BOAT_ARCHIVE_TIMEOUT_MS,
+          context.signal,
+        );
+        if (result.exitCode !== 0 || result.timedOut)
+          throw new Error(`Boat restore failed (${commandStatus(result)})`);
+      };
+      await run(`mkdir -m 700 -- ${shellQuote(parts)}`);
+      try {
+        let reuse: Set<string> | undefined;
+        if (kept) {
+          const index = `${parts}/index`;
+          await run(inventoryCommand(BOAT_WORKSPACE, index));
+          const bytes = await this.readRemoteFile(sandbox, index, context.signal, 6500000);
+          reuse = new Set(
+            Buffer.from(bytes)
+              .toString("ascii")
+              .split("\n")
+              .filter((line) => line.length === 64),
+          );
+        }
+        const { count, digest, uploadedBytes } = await uploadRestore(
+          files.archive(reuse),
+          (index, bytes) => this.uploadBytes(sandbox, `${parts}/${index}`, bytes, context),
+          context.signal,
+        );
+        if (!count) throw new Error("Saved workspace unavailable for Boat restore");
+        await run(restoreCommand(BOAT_WORKSPACE, parts, count, digest));
+        getLogger().info("computer.restore_verified", {
+          provider: "boat",
+          "sandbox.id": sandbox.id,
+          parts: count,
+          uploadedBytes,
+        });
+      } finally {
+        await this.commands.removeDirectory(sandbox.id, parts);
+      }
+      return;
+    }
     // A restore can land on a computer that kept its disk, which can hold read-only files such as
     // git packs, and Boat's file API cannot replace a read-only file.
     const writable = await this.commands.runCommand(
@@ -190,7 +241,12 @@ export class BoatFiles {
     await Promise.all(
       files.map((file) =>
         file.content.byteLength > BOAT_INLINE_FILE_MAX_BYTES
-          ? this.uploadFile(sandbox, file, context)
+          ? this.uploadBytes(
+              sandbox,
+              workspacePath(BOAT_WORKSPACE, file.path),
+              file.content,
+              context,
+            )
           : this.lifecycle.whenRunnable(sandbox, context.signal, () =>
               this.client.writeFile(
                 {
@@ -222,13 +278,13 @@ export class BoatFiles {
     }
   }
 
-  private async uploadFile(
+  private async uploadBytes(
     sandbox: BoatTarget,
-    file: PortableFile,
+    filePath: string,
+    bytes: Uint8Array,
     context: AdapterContext,
   ): Promise<void> {
     context.signal.throwIfAborted();
-    const filePath = workspacePath(BOAT_WORKSPACE, file.path);
     const signed = await this.lifecycle.whenRunnable(sandbox, context.signal, () =>
       this.client.createUploadUrl(
         { sandboxId: sandbox.id, fileUrlRequest: { path: filePath } },
@@ -242,14 +298,14 @@ export class BoatFiles {
       response = await fetch(url, {
         method: "PUT",
         // A view, not a copy: a large file is held in memory once.
-        body: file.content as Uint8Array<ArrayBuffer>,
+        body: bytes as Uint8Array<ArrayBuffer>,
         headers: { "Content-Type": "application/octet-stream" },
         credentials: "omit",
         redirect: "error",
         signal,
       });
     } catch {
-      if (signal.aborted) throw signal.reason;
+      context.signal.throwIfAborted();
       throw new SandboxUnresponsiveError("Boat file upload failed");
     }
     const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));

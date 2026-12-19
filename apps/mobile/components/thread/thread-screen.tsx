@@ -5,10 +5,10 @@ import {
   activeThreadRuns,
   buildComposerMentionOptions,
   chatUserBubbleColors,
+  isComposingProgress,
   isRunWaitingOnUser,
   isRunWorking,
   liveActivityLine,
-  liveMessageComposing,
   messageAuthorName,
   newClientId,
   newestPageCards,
@@ -359,11 +359,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       ? snap.run?.status
       : (titleBot?.threadStatus ?? snap?.run?.status);
   // Only reply text being written replaces the footer; earlier sentences above a tool call don't.
-  const hasLiveProgress = visibleMessages.some(
-    (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-  );
+  const hasLiveProgress = visibleMessages.some(isComposingProgress);
   const activity = liveActivityLine(snap?.messages ?? []);
-  const retryLabel = activity?.modelRetry ? modelRetryLabel() : undefined;
+  const retryLabel = modelRetryLabel(activity);
   const activityLine = retryLabel ?? (activity?.text.trim() || undefined);
   useEffect(() => {
     if (focused && retryLabel) announceToScreenReader(retryLabel);
@@ -680,7 +678,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
 
   const workingBots =
-    !inGroup && titleBot && isRunWorking(currentBotStatus) && !hasLiveProgress
+    !inGroup &&
+    titleBot &&
+    isRunWorking(currentBotStatus) &&
+    (!hasLiveProgress || Boolean(retryLabel))
       ? [
           {
             id: titleBot.id,
@@ -701,7 +702,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         : [];
   const workingFooter = (
     <ThreadWorkingFooter
-      startedAt={workingRuns.length === 1 ? workingRuns[0]?.startedAt : undefined}
+      startedAt={
+        activity?.quotaRetryAt === undefined && workingRuns.length === 1
+          ? workingRuns[0]?.startedAt
+          : undefined
+      }
       bots={workingBots.map((bot) => ({
         ...bot,
         composing: composingBots.split(",").includes(bot.id),

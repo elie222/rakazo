@@ -928,6 +928,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["analytics/changelog"],
       ["analytics/onboardingChecklist"],
       ["analytics/modelSignInStep"],
+      ["analytics/starterCreditRecovery"],
       ["aiConsent/status"],
       ["aiConsent/allow"],
       ["aiConsent/decline"],

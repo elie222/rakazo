@@ -22,6 +22,7 @@ export * from "./billing/onboarding-reward.js";
 export * from "./billing/provider-transactions.js";
 export * from "./billing/sandbox-allowance.js";
 export * from "./billing/spending.js";
+export * from "./billing/starter-credit-recovery.js";
 export * from "./billing/usage.js";
 export * from "./billing/usage-breakdown.js";
 export * from "./bots/approval-settings.js";

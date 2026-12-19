@@ -17,10 +17,19 @@ import {
   parseModelFallbackFailure,
   providerRejection,
 } from "../runs/run-error.js";
+import { clearQuotaWaitActivity } from "./live-activity.js";
 import { payloadAuthor } from "./message-replies.js";
 import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
 import { coordinateValues, protectedMatcher, rangesAcrossBreaks } from "./secret-matcher.js";
+
+export {
+  clearQuotaWaitActivity,
+  isComposingProgress,
+  liveActivityLine,
+  liveMessageComposing,
+  MODEL_RETRY_ACTIVITY,
+} from "./live-activity.js";
 
 export function projectMessages(
   events: Array<{
@@ -113,6 +122,17 @@ export function projectMessages(
           message.blocks = message.blocks.map((old) =>
             old.kind === "cloud_agent" && old.agentId === block.agentId ? block : old,
           );
+      }
+      continue;
+    }
+    if (event.type === "run.started") {
+      if (event.runId) {
+        const id = progressMessageId(event);
+        const live = liveById.get(id);
+        if (live) {
+          live.blocks = clearQuotaWaitActivity(live.blocks);
+          if (live.blocks.length === 0) liveById.delete(id);
+        }
       }
       continue;
     }
@@ -406,6 +426,12 @@ function applyLiveUpdate(
         text,
         activity: true,
         ...(update.payload.modelRetry === true ? { modelRetry: true as const } : {}),
+        ...(typeof update.payload.quotaRetryAt === "number" &&
+        Number.isSafeInteger(update.payload.quotaRetryAt) &&
+        update.payload.quotaRetryAt > 0 &&
+        update.payload.quotaRetryAt <= 8_640_000_000_000_000
+          ? { quotaRetryAt: update.payload.quotaRetryAt }
+          : {}),
       });
     return blocks;
   }
@@ -440,37 +466,6 @@ function applyLiveUpdate(
   }
   if (overlay && update.type === "tool") blocks.push(overlay);
   return blocks;
-}
-
-/**
- * Whether a live message is writing reply text right now: its newest block is the bot's
- * own narration, with no tool waiting to run. Tool status lines don't count.
- */
-export function liveMessageComposing(blocks: readonly MessageBlock[]): boolean {
-  const tail = blocks.at(-1);
-  return (
-    tail?.kind === "progress" &&
-    !tail.activity &&
-    !tail.pendingToolNames?.length &&
-    tail.text.trim().length > 0
-  );
-}
-
-export const MODEL_RETRY_ACTIVITY = "Retrying the model request…";
-
-/** A retry stays visible across concurrent runs. Otherwise only the newest run supplies activity. */
-export function liveActivityLine(
-  messages: readonly { id: string; blocks: readonly MessageBlock[] }[],
-) {
-  let newest: MessageBlock | undefined;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (!message?.id.startsWith("progress:")) continue;
-    const tail = message.blocks.at(-1);
-    if (tail?.kind === "progress" && tail.activity && tail.modelRetry) return tail;
-    newest ??= tail;
-  }
-  return newest?.kind === "progress" && newest.activity ? newest : undefined;
 }
 
 export type ToolStepOutcome = "succeeded" | "failed" | "stopped";

@@ -1140,6 +1140,31 @@ describe("BoatSandboxProvider", () => {
     expect(resume).toHaveBeenCalledOnce();
   });
 
+  it("replays an idempotent file write after an HTTP/2 GOAWAY but never a command", async () => {
+    const write = vi.spyOn(FakeBoatApi.prototype, "writeFile");
+    const command = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    const closed = new FetchError(
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("GOAWAY"), { code: "UND_ERR_INFO" }),
+      }),
+      "request failed",
+    );
+    write.mockClear().mockRejectedValueOnce(closed);
+    await provider.writeFile(
+      computer,
+      { path: "hello.txt", content: Buffer.from("hello") },
+      context,
+    );
+    expect(write).toHaveBeenCalledTimes(2);
+    command.mockClear().mockRejectedValueOnce(closed);
+    await expect(
+      drain(provider.execute(computer, { argv: ["echo", "once"] }, context)),
+    ).rejects.toBeInstanceOf(SandboxUnresponsiveError);
+    expect(command).toHaveBeenCalledOnce();
+  });
+
   it("retries a request that never reached Boat once, whatever the call", async () => {
     const run = vi.spyOn(FakeBoatApi.prototype, "command");
     const { provider, computer } = await boat();
@@ -2021,6 +2046,27 @@ describe("BoatSandboxProvider", () => {
 
       expect(ref).toMatchObject({ providerRef: computer.providerRef, fresh: false, started: true });
       expect(api.state(computer.id)).toBe("ready");
+    });
+
+    it("fences a verified older snapshot before resuming it as a restore base", async () => {
+      const { api, provider, computer } = await boat();
+      await provider.stop(computer, context);
+      const beginWorkspaceRestore = vi.fn(async () => {
+        expect(api.state(computer.id)).toBe("archived");
+      });
+      const ref = await provider.provision(
+        {
+          botId: computer.botId,
+          homePath: "/unused",
+          providerRef: computer.providerRef,
+          providerKind: "boat",
+          savedAt: new Date(Date.now() + 60000),
+          beginWorkspaceRestore,
+        },
+        context,
+      );
+      expect(beginWorkspaceRestore).toHaveBeenCalledOnce();
+      expect(ref).toMatchObject({ providerRef: computer.providerRef, fresh: false, started: true });
     });
 
     it("is gone when the caller saved after its last good snapshot", async () => {

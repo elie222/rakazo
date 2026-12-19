@@ -3,7 +3,7 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
 import { shortenToolResultText } from "../../context/context-selection.js";
-import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
+import { VERBATIM_TOOL_RESULTS } from "../../context/replayed-tool-results.js";
 import {
   clipToolResultContent,
   clipToolResultText,
