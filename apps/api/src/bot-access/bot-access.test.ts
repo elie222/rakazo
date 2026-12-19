@@ -836,6 +836,33 @@ describe("chat history", () => {
     ).toMatchObject({ kind: "event", seq: 10, prunedUpTo: 1 });
   });
 
+  it("keeps a change cursor when retention removes every message and event", async () => {
+    const messages = [...CHAT_MESSAGES];
+    const { access, caller, setPrunedUpToSeq, prisma } = setup(
+      undefined,
+      "task-sent",
+      null,
+      [],
+      messages,
+    );
+    const first = await access.listBotMessages(caller, "space-team", "bot-c", { limit: 10 });
+    const stale = first.latest_cursor!;
+    messages.splice(0, messages.length);
+    setPrunedUpToSeq(2);
+    vi.mocked(prisma.event.findFirst).mockResolvedValueOnce(null);
+
+    const reset = await access.listBotMessages(caller, "space-team", "bot-c", {
+      limit: 10,
+      after: stale,
+    });
+    expect(reset.reset).toBe(true);
+    expect(reset.data).toEqual([]);
+    expect(reset.latest_cursor).not.toBeNull();
+    expect(
+      JSON.parse(Buffer.from(reset.latest_cursor!, "base64url").toString("utf8")),
+    ).toMatchObject({ kind: "event", seq: 10, prunedUpTo: 2 });
+  });
+
   it("advances an empty change cursor past unrelated events", async () => {
     const { access, caller, prisma } = setup();
     const stale = Buffer.from(

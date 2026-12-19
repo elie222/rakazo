@@ -504,9 +504,12 @@ export function createBotAccess(deps: BotAccessDeps) {
                 page.olderCursor != null
                   ? encodeHistoryCursor(thread.id, page.olderCursor, "message")
                   : null;
-              latestCursor = eventHead
-                ? encodeHistoryCursor(thread.id, eventHead.seq, "event", prunedUpTo)
-                : null;
+              latestCursor = encodeHistoryCursor(
+                thread.id,
+                eventHead?.seq ?? cursor?.seq ?? 0,
+                "event",
+                prunedUpTo,
+              );
               reset = true;
             } else {
               // A change event names a message whose current row must be re-read: a chart can turn
