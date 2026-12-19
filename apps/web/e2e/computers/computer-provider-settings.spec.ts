@@ -69,6 +69,7 @@ test("an admin selects a computer provider and sees its fields", async ({ page }
             name: "Test cloud",
             keyPlaceholder: "test_…",
             connected: false,
+            inUse: false,
             replaces: [],
           },
         ],

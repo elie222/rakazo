@@ -11,6 +11,8 @@ export const CloudAccountSchema = z.object({
   keyPlaceholder: z.string().optional(),
   /** Computers, the default model and apps all run on this cloud. */
   connected: z.boolean(),
+  /** At least one of them still uses this cloud, so it can be disconnected. */
+  inUse: z.boolean(),
   /** Another provider an admin chose for these, which connecting replaces. */
   replaces: z.array(CloudAccountPartSchema),
 });

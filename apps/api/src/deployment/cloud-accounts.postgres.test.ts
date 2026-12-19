@@ -55,7 +55,7 @@ it.skipIf(!databaseUrl)(
       });
       const account = { id: "digitalocean", name: "DigitalOcean", keyPlaceholder: "dop_v1_…" };
       expect(await listCloudAccounts(deps, admin)).toEqual([
-        { ...account, connected: false, replaces: ["model"] },
+        { ...account, connected: false, inUse: false, replaces: ["model"] },
       ]);
       await expect(
         connectCloudAccount(deps, admin, { provider: "digitalocean", token: "dop_v1_fake-token" }),
@@ -71,7 +71,7 @@ it.skipIf(!databaseUrl)(
           token: "dop_v1_fake-token",
           replace: true,
         }),
-      ).toEqual([{ ...account, connected: true, replaces: [] }]);
+      ).toEqual([{ ...account, connected: true, inUse: true, replaces: [] }]);
       expect(
         await system.deploymentSettings.findUnique({ where: { id: "default" } }),
       ).toMatchObject({
@@ -84,7 +84,7 @@ it.skipIf(!databaseUrl)(
       ).toBeTruthy();
 
       expect(await disconnectCloudAccount(deps, admin, "digitalocean")).toEqual([
-        { ...account, connected: false, replaces: [] },
+        { ...account, connected: false, inUse: false, replaces: [] },
       ]);
       expect(
         await system.deploymentSettings.findUnique({ where: { id: "default" } }),

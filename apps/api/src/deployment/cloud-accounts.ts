@@ -39,6 +39,10 @@ async function current(deps: RouterDeps, actor: Actor) {
               computers.provider === provider.computerProvider &&
               model.provider === provider.modelProvider &&
               appsConnected,
+            inUse:
+              computers.provider === provider.computerProvider ||
+              model.provider === provider.modelProvider ||
+              appsConnected,
             replaces: [
               ...(computers.provider !== "default" &&
               computers.provider !== provider.computerProvider

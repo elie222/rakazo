@@ -67,20 +67,23 @@ function CloudAccountRow({ account, onChanged }: { account: CloudAccount; onChan
           )
         }
         control={
-          account.connected ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              onClick={() => setConfirm("disconnect")}
-            >
-              <Trans>Disconnect</Trans>
-            </Button>
-          ) : token === null ? (
-            <Button variant="secondary" size="sm" onClick={() => setToken("")}>
-              <Trans>Connect</Trans>
-            </Button>
-          ) : null
+          <div className="flex gap-2">
+            {!account.connected && token === null ? (
+              <Button variant="secondary" size="sm" onClick={() => setToken("")}>
+                <Trans>Connect</Trans>
+              </Button>
+            ) : null}
+            {account.inUse ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => setConfirm("disconnect")}
+              >
+                <Trans>Disconnect</Trans>
+              </Button>
+            ) : null}
+          </div>
         }
       >
         {token !== null ? (
