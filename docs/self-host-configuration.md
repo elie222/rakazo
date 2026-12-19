@@ -141,14 +141,17 @@ Projects is an opt-in web and desktop feature. A server operator chooses reposit
 
    A path to a Git repository authorizes that repository. A directory without a Git checkout authorizes **every immediate Git repository inside it**, including future additions. Use explicit repository paths where possible. Git needs write access to its worktree metadata. Keep the state directory outside the repositories.
 
-2. Enable only the intended Space from a configured source checkout. Use the Space ID from the server database (the `id` column of `spaces`). On a built API installation, replace `pnpm --filter @rakazo/api exec tsx src/cli/admin.ts` with `node dist/cli/admin.js`.
+2. From the repository root, set `space_id` to the intended Space's `id` from the `spaces` table. The admin CLI reads the process environment. If your configuration lives in the root `.env`, pass its absolute path before pnpm changes directories.
 
    ```sh
-   pnpm --filter @rakazo/api exec tsx src/cli/admin.ts space projects <space-id> enable
-   pnpm --filter @rakazo/api exec tsx src/cli/admin.ts space projects <space-id> status
+   space_id='replace-with-space-id'
+   pnpm --filter @rakazo/api exec node --env-file="$PWD/.env" --import tsx src/cli/admin.ts space projects "$space_id" enable
+   pnpm --filter @rakazo/api exec node --env-file="$PWD/.env" --import tsx src/cli/admin.ts space projects "$space_id" status
    ```
 
-   Use `disable` to revoke outstanding grants and block access. Re-enabling preserves task history. Revise the plan and approve it again before continuing work.
+   Omit `--env-file="$PWD/.env"` if the shell already supplies the environment. On a built API installation with those variables set, use `node dist/cli/admin.js` in place of the command prefix through `src/cli/admin.ts`.
+
+   To block access and revoke outstanding grants, replace `enable` with `disable`. Re-enabling preserves task history. Revise the plan and approve it again before continuing work.
 
 3. In **Settings → Labs**, enable **Projects** and open it from the app rail. Choose **Open project**, select the repository and base, then **New task**. Pick a bot and optionally a model. Ask for a plan that lists the allowed paths and checks. Review the steps and scope before **Approve plan**. **Approve checks** authorizes named checks separately. **Continue implementing** starts the turn. Approval covers multiple in-scope edits on the same plan and workspace generation. A revision or reset requires fresh approval.
 
