@@ -1,10 +1,15 @@
 /** Opt-in paid smoke test. See docs/self-host-sandbox-providers.md. */
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { restoreComputerWorkspace } from "../../../computers/computer-workspace.js";
+import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
+import {
+  checkpointComputerWorkspace,
+  restoreComputerWorkspace,
+} from "../../../computers/computer-workspace.js";
 import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { BoatSandboxProvider } from "./boat-sandbox.js";
 
@@ -36,9 +41,13 @@ try {
     );
   }
   const payload = await open(path.join(homePath, "payload"), "wx");
+  const expected = createHash("sha256");
   try {
-    for (let i = 0; i < (large ? 132 : 2); i++)
-      await payload.writeFile(randomBytes(16 * 1024 * 1024));
+    for (let i = 0; i < (large ? 132 : 2); i++) {
+      const chunk = randomBytes(16 * 1024 * 1024);
+      expected.update(chunk);
+      await payload.writeFile(chunk);
+    }
   } finally {
     await payload.close();
   }
@@ -53,6 +62,24 @@ try {
       assert.equal(new TextDecoder().decode(await provider.readFile(ref, "marker", context)), pass);
       process.stdout.write(`${pass} verified in ${Math.round(performance.now() - start)} ms\n`);
     }
+    const backup = "round-trip";
+    const start = performance.now();
+    assert.ok(await checkpointComputerWorkspace(store, provider, backup, guest, context));
+    const saved = store.pathFor(backup);
+    const actual = createHash("sha256");
+    for await (const chunk of createReadStream(path.join(saved, "payload"))) actual.update(chunk);
+    assert.equal(actual.digest("hex"), expected.digest("hex"));
+    assert.equal(await readFile(path.join(saved, "marker"), "utf8"), "incremental");
+    process.stdout.write(`checkpoint verified in ${Math.round(performance.now() - start)} ms\n`);
+    await assert.rejects(
+      checkpointComputerWorkspace(store, provider, backup, guest, context, undefined, {
+        maxBytes: 1024,
+        maxFiles: 100_000,
+      }),
+      WorkspaceTooLargeError,
+    );
+    assert.equal(await readFile(path.join(saved, "marker"), "utf8"), "incremental");
+    process.stdout.write("over-limit protection verified\n");
   } finally {
     await provider.destroy(
       guest,

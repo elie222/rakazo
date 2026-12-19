@@ -57,9 +57,12 @@ export function validateComposerMentionBindings(
     if (validBinding(text, binding)) bindings.push(binding);
   }
   bindings.sort((a, b) => a.start - b.start);
-  return bindings.filter(
-    (binding, index) => index === 0 || binding.start >= bindings[index - 1]!.end,
-  );
+  let lastEnd = 0;
+  return bindings.filter((binding) => {
+    if (binding.start < lastEnd) return false;
+    lastEnd = binding.end;
+    return true;
+  });
 }
 
 function editBetween(previous: string, next: string, hints: ComposerMentionEditHints) {
