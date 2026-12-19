@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
@@ -7,6 +7,7 @@ import {
   isPiSessionRecordingEnabled,
   PI_SESSION_MAX_FILES_PER_BOT,
   PiJsonlSessionRecorder,
+  type PiSessionHandle,
   piSessionBotRoot,
   piSessionsRoot,
   piSessionUserRoot,
@@ -240,6 +241,93 @@ describe("Pi JSONL sessions", () => {
       await expect(readdir(piSessionUserRoot(sessionsRoot, "user-1"))).rejects.toMatchObject({
         code: "ENOENT",
       });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Pi JSONL session symlink safety", () => {
+  const startSession = async (root: string) =>
+    new PiJsonlSessionRecorder(path.join(root, "sessions"), root).start({
+      runId: "run-link",
+      threadId: "thread-1",
+      botId: "bot-1",
+      userId: "user-1",
+      provider: "openai-compatible",
+      model: "qwen-test",
+      thinkingLevel: "medium",
+      systemPrompt: "Be concise.",
+      initialMessages: [],
+    });
+  const appendOnce = (session: PiSessionHandle) =>
+    session.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "must not reach the victim" }],
+      api: "openai-completions",
+      provider: "openai-compatible",
+      model: "qwen-test",
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      rawStopReason: "eos",
+      timestamp: 3,
+    } satisfies AgentMessage);
+
+  it("does not append through a swapped-in file symlink", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "rakazo-pi-session-link-"));
+    try {
+      const sessionsRoot = path.join(root, "sessions");
+      const session = await startSession(root);
+      const botRoot = piSessionBotRoot(sessionsRoot, "user-1", "bot-1");
+      const [sessionFile] = await readdir(botRoot);
+      if (!sessionFile) throw new Error("No session file was created");
+      const transcript = path.join(botRoot, sessionFile);
+      const victim = path.join(root, "victim.txt");
+      await writeFile(victim, "original\n");
+      await rm(transcript);
+      try {
+        await symlink(victim, transcript);
+      } catch (error) {
+        if (process.platform === "win32") return; // No symlink privilege here; CI on Linux plants the swap.
+        throw error;
+      }
+      await appendOnce(session);
+      expect(await readFile(victim, "utf8")).toBe("original\n");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("does not append when the transcript path is a directory junction", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "rakazo-pi-session-junction-"));
+    try {
+      const sessionsRoot = path.join(root, "sessions");
+      const session = await startSession(root);
+      const botRoot = piSessionBotRoot(sessionsRoot, "user-1", "bot-1");
+      const [sessionFile] = await readdir(botRoot);
+      if (!sessionFile) throw new Error("No session file was created");
+      const transcript = path.join(botRoot, sessionFile);
+      const victimDir = path.join(root, "victim-dir");
+      await mkdir(victimDir, { recursive: true });
+      const victim = path.join(victimDir, "victim.txt");
+      await writeFile(victim, "original\n");
+      await rm(transcript);
+      try {
+        await symlink(victimDir, transcript, "junction");
+      } catch (error) {
+        if (process.platform === "win32") return; // Even junctions are refused in this environment.
+        throw error;
+      }
+      await appendOnce(session);
+      expect(await readFile(victim, "utf8")).toBe("original\n");
+      expect(await readdir(victimDir)).toEqual(["victim.txt"]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
