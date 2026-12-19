@@ -11,7 +11,12 @@ import {
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
 } from "@rakazo/contracts";
-import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
+import {
+  formatComputerHoursLeft,
+  ownKeySubscriptionCents,
+  subscribedTier,
+  tierPriceCents,
+} from "@rakazo/core";
 import {
   billingDateLabel,
   formatBillingAmount,
@@ -333,7 +338,9 @@ export function ModelCreditsSettings({
           <SectionHeading variant="label">
             <Trans>Computer hours left</Trans>
           </SectionHeading>
-          <p className="mt-2 text-display font-medium tabular-nums">{status.computerHoursLeft}</p>
+          <p className="mt-2 text-display font-medium tabular-nums">
+            {formatComputerHoursLeft(status.computerHoursLeft, i18n.locale || "en")}
+          </p>
           {status.computerHoursResetAt ? (
             <p className="mt-2 text-body text-muted-foreground">
               <Trans>

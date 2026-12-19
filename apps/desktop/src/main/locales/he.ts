@@ -48,6 +48,7 @@ export const HE_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "בודק עדכונים…",
   "Downloading Update…": "מוריד עדכון…",
   "Restart to Update…": "הפעלה מחדש לעדכון…",
+  "Installing Update…": "מתקין עדכון…",
   "Downloading Rakazo {version}…": "מוריד את Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} מוכן להתקנה.",
   Restart: "הפעלה מחדש",

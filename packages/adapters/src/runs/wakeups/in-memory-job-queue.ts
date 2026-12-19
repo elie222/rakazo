@@ -120,16 +120,24 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
 
   private schedule(stored: QueuedJob): void {
     const delay = stored.availableAt ? Math.max(0, stored.availableAt.getTime() - Date.now()) : 0;
-    const timer = setTimeout(() => {
-      this.timers.delete(timer);
-      this.scheduled.delete(timer);
-      if (stored.replaceKey && this.keyed.get(stored.replaceKey) === timer) {
-        this.keyed.delete(stored.replaceKey);
-      }
-      const handlers = this.handlers;
-      if (!handlers) return;
-      void this.dispatch(handlers, stored);
-    }, delay);
+    // Node turns delays beyond its signed 32-bit limit into one millisecond.
+    const timer = setTimeout(
+      () => {
+        this.timers.delete(timer);
+        this.scheduled.delete(timer);
+        if (stored.replaceKey && this.keyed.get(stored.replaceKey) === timer) {
+          this.keyed.delete(stored.replaceKey);
+        }
+        if (stored.availableAt && stored.availableAt.getTime() > Date.now()) {
+          this.schedule(stored);
+          return;
+        }
+        const handlers = this.handlers;
+        if (!handlers) return;
+        void this.dispatch(handlers, stored);
+      },
+      Math.min(delay, 2_147_483_647),
+    );
     this.timers.add(timer);
     this.scheduled.set(timer, stored);
     if (stored.replaceKey) this.keyed.set(stored.replaceKey, timer);

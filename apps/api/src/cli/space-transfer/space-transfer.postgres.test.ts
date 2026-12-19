@@ -95,6 +95,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     }),
   );
   const calendarId = randomUUID();
+  const serverId = randomUUID();
   const ids = {
     a: randomUUID(),
     b: randomUUID(),
@@ -224,6 +225,18 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     ).id;
     const { organizationId } = await old.space.findUniqueOrThrow({ where: { id: seeded.team } });
     seeded.organization = organizationId;
+    await old.mcpServer.create({
+      data: {
+        id: serverId,
+        organizationId,
+        slug: "orders",
+        name: "Orders",
+        transport: "streamable_http",
+        endpoint: "https://orders.example.test/mcp",
+        organizationWide: false,
+        organizationSpaces: { create: { spaceId: seeded.team } },
+      },
+    });
     await old.member.create({
       data: {
         id: randomUUID(),
@@ -710,6 +723,11 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
 
   it("imports the Spaces in one transaction that leaves no reference dangling", async () => {
     expect((await runImport(destinationKeys)).committed).toBe(true);
+    expect(
+      await asSystem(destination.prisma).organizationMcpServerSpace.count({
+        where: { serverId, spaceId: seeded.team },
+      }),
+    ).toBe(1);
     expect(await dangling(destinationPool)).toEqual([]);
     expect(
       await asSystem(destination.prisma).space.count({ where: { id: seeded.elsewhere } }),
@@ -884,6 +902,12 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       await source.space.count({ where: { id: { in: [seeded.team, seeded.defaultSpace] } } }),
     ).toBe(0);
     expect(await source.spaceInvite.count({ where: { spaceId: seeded.team } })).toBe(0);
+    expect(
+      await source.mcpServer.findUniqueOrThrow({
+        where: { id: serverId },
+        select: { organizationWide: true, organizationSpaces: true },
+      }),
+    ).toEqual({ organizationWide: false, organizationSpaces: [] });
     // Its billing record keeps the organization, with its members, on the source.
     expect(await source.organization.count({ where: { id: seeded.organization } })).toBe(1);
     expect(

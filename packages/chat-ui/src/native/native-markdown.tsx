@@ -214,7 +214,7 @@ export function NativeMarkdown({
       // Code stays native; only a diagram the app can draw and a plain-text fence, which wraps in
       // the body font, are drawn by the app.
       code: ({ code, language }: MarkdownCodeBlock): ReactElement | undefined => {
-        if (isProseFence(language)) {
+        if (isProseFence(language, code)) {
           return <ProseFence code={code} language={language} styles={fenceStyles} />;
         }
         if (!Diagram || streaming || !isMermaidFence(language) || !code.trim()) return undefined;

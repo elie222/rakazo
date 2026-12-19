@@ -48,6 +48,7 @@ export const TH_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "กำลังตรวจสอบการอัปเดต…",
   "Downloading Update…": "กำลังดาวน์โหลดการอัปเดต…",
   "Restart to Update…": "เริ่มใหม่เพื่ออัปเดต…",
+  "Installing Update…": "กำลังติดตั้งอัปเดต…",
   "Downloading Rakazo {version}…": "กำลังดาวน์โหลด Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} พร้อมติดตั้งแล้ว",
   Restart: "เริ่มใหม่",
