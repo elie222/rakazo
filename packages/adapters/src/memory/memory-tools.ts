@@ -175,9 +175,18 @@ function findEntries(
     () => quoted(lines, target),
     () => {
       const span = target.split("\n").length;
-      return quoted(lines.map(normalized), normalized(target), span > 1).filter(
-        (match) => match.end - match.start < span,
-      );
+      const text = lines.map(normalized);
+      const loose = normalized(target);
+      if (span === 1) return quoted(text, loose);
+      // Collapse blank lines for matching, but keep their positions in the edit range.
+      const indices = text.flatMap((line, i) => (line ? [i] : []));
+      return quoted(text.filter(Boolean), loose, true).flatMap((match) => {
+        const start = indices[match.start];
+        const end = indices[match.end];
+        return start !== undefined && end !== undefined && end - start < span
+          ? [{ start, end }]
+          : [];
+      });
     },
   ];
   for (const tier of tiers) {
