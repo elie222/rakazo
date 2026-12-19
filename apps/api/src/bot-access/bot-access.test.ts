@@ -89,9 +89,15 @@ function setup(
   messageRun: { id: string; userId: string; taskId: string } | null = null,
   pausedSpaces: string[] = [],
   chatMessages: FakeMessage[] = CHAT_MESSAGES,
+  options: {
+    spaceRole?: "owner" | "member";
+    botAccess?: "space" | "selected";
+    botMembers?: string[];
+  } = {},
 ) {
   const listedFor: string[] = [];
   const sentAs: Array<{ actor: Actor; botId: string }> = [];
+  let prunedUpToSeq: number | null = null;
   const router = os.$context<{ actor: Actor }>().router({
     bots: {
       list: os.$context<{ actor: Actor }>().handler(({ context }) => {
@@ -129,7 +135,7 @@ function setup(
   const enqueueIn = vi.fn(async () => undefined);
   const enqueue = vi.fn(async () => undefined);
   const prisma = {
-    $transaction: async (work: (tx: unknown) => unknown) => work(prisma),
+    $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work(prisma)),
     space: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
         pausedAt: pausedSpaces.includes(where.id) ? at : null,
@@ -164,8 +170,22 @@ function setup(
           space: { name: spaceId, pausedAt: pausedSpaces.includes(spaceId) ? at : null },
         })),
       ),
-      findFirst: vi.fn(async ({ where }: { where: { spaceId: string } }) =>
-        MEMBER_OF.includes(where.spaceId) ? { spaceId: where.spaceId } : null,
+      findFirst: vi.fn(
+        async ({
+          where,
+          select,
+        }: {
+          where: { spaceId: string };
+          select?: Record<string, unknown>;
+        }) => {
+          if (!MEMBER_OF.includes(where.spaceId)) return null;
+          if (select?.space)
+            return {
+              role: options.spaceRole ?? "member",
+              space: { pausedAt: pausedSpaces.includes(where.spaceId) ? at : null },
+            };
+          return { spaceId: where.spaceId };
+        },
       ),
     },
     task: {
@@ -226,13 +246,39 @@ function setup(
       findFirst: vi.fn(async () => (messageRun ? { runId: messageRun.id } : { runId: null })),
     },
     bot: {
-      findFirst: vi.fn(async ({ where }: { where: { id: string; spaceId: string } }) => {
-        if (where.spaceId !== "space-team") return null;
-        if (where.id === "bot-c") return { id: "bot-c", name: "Twin", conversationMode: "shared" };
-        if (where.id === "bot-empty")
-          return { id: "bot-empty", name: "Empty", conversationMode: "shared" };
-        return null;
-      }),
+      findFirst: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { id: string; spaceId: string; AND?: Array<Record<string, unknown>> };
+        }) => {
+          if (where.spaceId !== "space-team") return null;
+          const row =
+            where.id === "bot-c"
+              ? { id: "bot-c", name: "Twin", conversationMode: "shared" }
+              : where.id === "bot-empty"
+                ? { id: "bot-empty", name: "Empty", conversationMode: "shared" }
+                : null;
+          if (!row) return null;
+          const visibleWhere = where.AND?.[0] as
+            | { OR?: Array<Record<string, unknown>> }
+            | undefined;
+          if (visibleWhere?.OR?.length) {
+            const access = options.botAccess ?? "space";
+            const canSee = visibleWhere.OR.some((branch) => {
+              if (Object.keys(branch).length === 0) return true;
+              if (typeof branch.access === "string") return access === branch.access;
+              if (typeof branch.userId === "string") return false;
+              const members = branch.members as { some?: { userId?: string } } | undefined;
+              return Boolean(
+                members?.some?.userId && (options.botMembers ?? []).includes(members.some.userId),
+              );
+            });
+            if (!canSee) return null;
+          }
+          return row;
+        },
+      ),
       count: vi.fn(
         async ({
           where,
@@ -262,7 +308,8 @@ function setup(
           where: { spaceId: string; botId?: string; memberBotId?: string; memberUserId?: string };
         }) => {
           if (where.spaceId !== "space-team") return null;
-          if (where.botId === "bot-c") return { id: "thread-1" };
+          if (where.botId === "bot-c")
+            return { id: "thread-1", historyPrunedUpToSeq: prunedUpToSeq };
           return null;
         },
       ),
@@ -302,7 +349,18 @@ function setup(
     taskCallbackRootKey: "root",
   });
   const caller = { userId: "user-1", email: "user@rakazo.test", keyId: "key-1" };
-  return { access, caller, listedFor, sentAs, prisma, callbacks, enqueueIn };
+  return {
+    access,
+    caller,
+    listedFor,
+    sentAs,
+    prisma,
+    callbacks,
+    enqueueIn,
+    setPrunedUpToSeq: (value: number | null) => {
+      prunedUpToSeq = value;
+    },
+  };
 }
 
 const withKey = (value = "rkz_key") => new Headers({ authorization: `Bearer ${value}` });
@@ -718,5 +776,83 @@ describe("chat history", () => {
     await expect(
       access.listBotMessages(caller, "space-other", "bot-x", { limit: 2 }),
     ).rejects.toMatchObject({ kind: "NOT_FOUND" });
+  });
+
+  it("reads membership, pause, bot, thread and history in one repeatable-read snapshot", async () => {
+    const { access, caller, prisma } = setup();
+    await access.listBotMessages(caller, "space-team", "bot-c", { limit: 4 });
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: "RepeatableRead",
+    });
+  });
+
+  it("hides a restricted bot from a member without access", async () => {
+    const { access, caller } = setup(undefined, "task-sent", null, [], CHAT_MESSAGES, {
+      botAccess: "selected",
+      spaceRole: "member",
+    });
+    await expect(
+      access.listBotMessages(caller, "space-team", "bot-c", { limit: 2 }),
+    ).rejects.toMatchObject({ kind: "NOT_FOUND" });
+  });
+
+  it("lets the Space owner and a bot member read a restricted bot", async () => {
+    const owner = setup(undefined, "task-sent", null, [], CHAT_MESSAGES, {
+      botAccess: "selected",
+      spaceRole: "owner",
+    });
+    await expect(
+      owner.access.listBotMessages(owner.caller, "space-team", "bot-c", { limit: 2 }),
+    ).resolves.toMatchObject({ object: "list" });
+
+    const member = setup(undefined, "task-sent", null, [], CHAT_MESSAGES, {
+      botAccess: "selected",
+      spaceRole: "member",
+      botMembers: ["user-1"],
+    });
+    await expect(
+      member.access.listBotMessages(member.caller, "space-team", "bot-c", { limit: 2 }),
+    ).resolves.toMatchObject({ object: "list" });
+  });
+
+  it("resets a stale cursor to the newest page after retention prunes a cached message", async () => {
+    const messages = [...CHAT_MESSAGES];
+    const { access, caller, setPrunedUpToSeq } = setup(undefined, "task-sent", null, [], messages);
+    const first = await access.listBotMessages(caller, "space-team", "bot-c", { limit: 10 });
+    const stale = first.latest_cursor!;
+    messages.splice(0, 1);
+    setPrunedUpToSeq(1);
+
+    const reset = await access.listBotMessages(caller, "space-team", "bot-c", {
+      limit: 10,
+      after: stale,
+    });
+    expect(reset.reset).toBe(true);
+    expect(reset.data.map((message) => message.id)).toEqual(["m2", "m4"]);
+    expect(reset.next_cursor).toBeNull();
+    expect(reset.latest_cursor).not.toBeNull();
+    expect(
+      JSON.parse(Buffer.from(reset.latest_cursor!, "base64url").toString("utf8")),
+    ).toMatchObject({ kind: "event", seq: 10, prunedUpTo: 1 });
+  });
+
+  it("advances an empty change cursor past unrelated events", async () => {
+    const { access, caller, prisma } = setup();
+    const stale = Buffer.from(
+      JSON.stringify({ v: 1, threadId: "thread-1", seq: 10, kind: "event", prunedUpTo: null }),
+    ).toString("base64url");
+    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([]);
+    vi.mocked(prisma.event.findFirst).mockResolvedValueOnce({ seq: 20 } as never);
+
+    const page = await access.listBotMessages(caller, "space-team", "bot-c", {
+      limit: 2,
+      after: stale,
+    });
+    expect(page.reset).toBe(false);
+    expect(page.data).toEqual([]);
+    expect(page.next_cursor).toBeNull();
+    expect(
+      JSON.parse(Buffer.from(page.latest_cursor!, "base64url").toString("utf8")),
+    ).toMatchObject({ kind: "event", seq: 20, prunedUpTo: null });
   });
 });

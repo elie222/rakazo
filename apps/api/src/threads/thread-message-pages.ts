@@ -205,9 +205,10 @@ export async function loadNewerMessagePage(
   const hasNewer = rows.length > pageSize;
   const pageRows = rows.slice(0, pageSize);
   const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
-  const projected = includePeerReceipts
-    ? visibleRows
-    : visibleRows.filter((row) => !isPeerReceiptBlocks(storedMessageBlocks(row)));
+  const projected =
+    includePeerReceipts || includePeerRuns
+      ? visibleRows
+      : visibleRows.filter((row) => !isPeerReceiptBlocks(storedMessageBlocks(row)));
   const lastSeq = pageRows.at(-1)?.seq;
   return {
     threadId,

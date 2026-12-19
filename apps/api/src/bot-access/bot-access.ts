@@ -71,15 +71,32 @@ export function presentedApiKey(headers: Headers): string | null {
   return bearer ?? headers.get("x-api-key")?.trim() ?? null;
 }
 
-type HistoryCursor = { v: 1; threadId: string; seq: number; kind: "message" | "event" };
+type HistoryCursor = {
+  v: 1;
+  threadId: string;
+  seq: number;
+  kind: "message" | "event";
+  /** 事件游标签发时的历史裁剪水位；用于识别已被保留策略删除的本地消息。 */
+  prunedUpTo?: number | null;
+};
 
 /** `Message.seq` and `Event.seq` are PostgreSQL 32-bit integers. */
 const MAX_MESSAGE_SEQ = 2_147_483_647;
 
-function encodeHistoryCursor(threadId: string, seq: number, kind: HistoryCursor["kind"]): string {
-  return Buffer.from(
-    JSON.stringify({ v: 1, threadId, seq, kind } satisfies HistoryCursor),
-  ).toString("base64url");
+function encodeHistoryCursor(
+  threadId: string,
+  seq: number,
+  kind: HistoryCursor["kind"],
+  prunedUpTo: number | null = null,
+): string {
+  const cursor: HistoryCursor = {
+    v: 1,
+    threadId,
+    seq,
+    kind,
+    ...(kind === "event" ? { prunedUpTo } : {}),
+  };
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
 
 function decodeHistoryCursor(raw: string): HistoryCursor {
@@ -96,6 +113,7 @@ function decodeHistoryCursor(raw: string): HistoryCursor {
       : cursor?.kind === "message" || !cursor?.kind
         ? "message"
         : null;
+  const prunedUpTo = cursor?.prunedUpTo;
   if (
     !cursor ||
     cursor.v !== 1 ||
@@ -104,10 +122,22 @@ function decodeHistoryCursor(raw: string): HistoryCursor {
     !Number.isSafeInteger(cursor.seq) ||
     cursor.seq < 0 ||
     cursor.seq > MAX_MESSAGE_SEQ ||
-    kind === null
+    kind === null ||
+    (prunedUpTo !== undefined &&
+      prunedUpTo !== null &&
+      (typeof prunedUpTo !== "number" ||
+        !Number.isSafeInteger(prunedUpTo) ||
+        prunedUpTo < 0 ||
+        prunedUpTo > MAX_MESSAGE_SEQ))
   )
     throw new ClientError("BAD_REQUEST", "Invalid cursor");
-  return { v: 1, threadId: cursor.threadId, seq: cursor.seq, kind };
+  return {
+    v: 1,
+    threadId: cursor.threadId,
+    seq: cursor.seq,
+    kind,
+    ...(kind === "event" ? { prunedUpTo: typeof prunedUpTo === "number" ? prunedUpTo : null } : {}),
+  };
 }
 
 /** The visible option labels and chosen label of an ordinary question card, never a secret. */
@@ -272,12 +302,6 @@ export function createBotAccess(deps: BotAccessDeps) {
       : null;
   }
 
-  async function memberActorOrThrow(caller: BotCaller, spaceId: string): Promise<Actor> {
-    const actor = await memberActor(caller, spaceId);
-    if (!actor) throw new ClientError("NOT_FOUND", "No Space with that id");
-    return actor;
-  }
-
   async function stillGrants(caller: BotCaller, spaceId: string) {
     if ("keyId" in caller) {
       return apiKeyStillGrants(prisma, {
@@ -398,132 +422,203 @@ export function createBotAccess(deps: BotAccessDeps) {
       throw new ClientError("BAD_REQUEST", "Use a message cursor with before");
     if (query.after && cursor?.kind === "message")
       throw new ClientError("BAD_REQUEST", "Use latest_cursor with after");
-    const actor = await memberActorOrThrow(caller, spaceId);
-    await runAsTenant(actor, () => assertSpaceNotPaused(prisma, spaceId));
-    const bot = await runAsTenant(actor, () =>
-      prisma.bot.findFirst({
-        where: { id: botId, spaceId, archivedAt: null },
-        select: { id: true, name: true, conversationMode: true },
-      }),
-    );
-    if (!bot) throw new ClientError("NOT_FOUND", "No bot with that id");
-    const thread = await runAsTenant(actor, () =>
-      prisma.thread.findFirst({
-        where: {
-          spaceId,
-          ...(bot.conversationMode === "private"
-            ? { memberBotId: botId, memberUserId: caller.userId }
-            : { botId }),
+    const actor: Actor = {
+      userId: caller.userId,
+      spaceId,
+      email: caller.email,
+      isDeploymentOwner: false,
+    };
+    return runAsTenant(actor, () =>
+      prisma.$transaction(
+        async (tx) => {
+          // 同一次可重复读快照内解析成员、暂停、机器人、会话与历史，避免请求中途撤销权限。
+          const membership = await tx.spaceMember.findFirst({
+            where: { userId: caller.userId, spaceId, space: { deletingAt: null } },
+            select: { role: true, space: { select: { pausedAt: true } } },
+          });
+          if (!membership) throw new ClientError("NOT_FOUND", "No Space with that id");
+          if (membership.space.pausedAt) throw new SpacePausedError();
+          const spaceOwner = isOwnerRole(membership.role);
+          const bot = await tx.bot.findFirst({
+            where: {
+              id: botId,
+              spaceId,
+              archivedAt: null,
+              AND: [visibleBotWhere(caller.userId, spaceOwner)],
+            },
+            select: { id: true, name: true, conversationMode: true },
+          });
+          if (!bot) throw new ClientError("NOT_FOUND", "No bot with that id");
+          const thread = await tx.thread.findFirst({
+            where: {
+              spaceId,
+              ...(bot.conversationMode === "private"
+                ? { memberBotId: botId, memberUserId: caller.userId }
+                : { botId }),
+            },
+            select: { id: true, historyPrunedUpToSeq: true },
+          });
+          if (!thread) {
+            if (cursor) throw new ClientError("NOT_FOUND", "No conversation with that bot");
+            return {
+              object: "list" as const,
+              data: [],
+              has_more: false,
+              next_cursor: null,
+              latest_cursor: null,
+              reset: false,
+            };
+          }
+          if (cursor && cursor.threadId !== thread.id)
+            throw new ClientError("BAD_REQUEST", "Cursor does not belong to this conversation");
+          const prunedUpTo = thread.historyPrunedUpToSeq ?? null;
+
+          let messages: ThreadMessage[];
+          let hasMore: boolean;
+          let nextCursor: string | null;
+          let latestCursor: string | null;
+          let reset = false;
+          if (query.after) {
+            const staleCursor =
+              cursor?.kind === "event" && (cursor.prunedUpTo ?? null) !== prunedUpTo;
+            if (staleCursor) {
+              // 保留策略删过消息：丢弃本地记录并从最新一页重新开始，避免漏掉仍存活但早于游标的消息。
+              const eventHead = await tx.event.findFirst({
+                where: { threadId: thread.id },
+                orderBy: { seq: "desc" },
+                select: { seq: true },
+              });
+              const page = await loadMessagePage(
+                tx,
+                thread.id,
+                undefined,
+                query.limit,
+                undefined,
+                false,
+                false,
+                true,
+              );
+              messages = page.messages;
+              hasMore = page.olderCursor != null;
+              nextCursor =
+                page.olderCursor != null
+                  ? encodeHistoryCursor(thread.id, page.olderCursor, "message")
+                  : null;
+              latestCursor = eventHead
+                ? encodeHistoryCursor(thread.id, eventHead.seq, "event", prunedUpTo)
+                : null;
+              reset = true;
+            } else {
+              // A change event names a message whose current row must be re-read: a chart can turn
+              // into an image at the same message sequence, so a message-sequence cursor would miss it.
+              const afterSeq = cursor?.seq ?? 0;
+              const events = await tx.event.findMany({
+                where: {
+                  threadId: thread.id,
+                  seq: { gt: afterSeq },
+                  type: {
+                    in: ["thread.message.created", "thread.message.updated", "thread.cleared"],
+                  },
+                },
+                orderBy: { seq: "asc" },
+                take: query.limit + 1,
+                select: { seq: true, type: true, payload: true },
+              });
+              hasMore = events.length > query.limit;
+              const pageEvents = events.slice(0, query.limit);
+              const lastClear = pageEvents.findLastIndex(
+                (event) => event.type === "thread.cleared",
+              );
+              reset = lastClear >= 0;
+              const messageIds = [
+                ...new Set(
+                  (reset ? pageEvents.slice(lastClear + 1) : pageEvents).flatMap((event) => {
+                    const payload = event.payload as { messageId?: unknown } | null;
+                    return typeof payload?.messageId === "string" ? [payload.messageId] : [];
+                  }),
+                ),
+              ];
+              messages = await loadMessagesByIds(tx, thread.id, messageIds);
+              const snapshotHead =
+                pageEvents.length === 0
+                  ? await tx.event.findFirst({
+                      where: { threadId: thread.id },
+                      orderBy: { seq: "desc" },
+                      select: { seq: true },
+                    })
+                  : null;
+              // 空轮询推进到本快照中的最新事件，避免反复扫描游标后无关事件。
+              const lastEventSeq =
+                pageEvents.at(-1)?.seq ?? Math.max(cursor?.seq ?? 0, snapshotHead?.seq ?? 0);
+              nextCursor =
+                hasMore && pageEvents.at(-1)
+                  ? encodeHistoryCursor(thread.id, pageEvents.at(-1)!.seq, "event", prunedUpTo)
+                  : null;
+              latestCursor =
+                pageEvents.length > 0 || snapshotHead || cursor
+                  ? encodeHistoryCursor(thread.id, lastEventSeq, "event", prunedUpTo)
+                  : null;
+            }
+          } else {
+            // The change position is read before the page so an update during the request is not
+            // folded into the cursor and then skipped.
+            const eventHead = await tx.event.findFirst({
+              where: { threadId: thread.id },
+              orderBy: { seq: "desc" },
+              select: { seq: true },
+            });
+            const page = await loadMessagePage(
+              tx,
+              thread.id,
+              cursor?.seq,
+              query.limit,
+              undefined,
+              false,
+              false,
+              true,
+            );
+            messages = page.messages;
+            hasMore = page.olderCursor != null;
+            nextCursor =
+              page.olderCursor != null
+                ? encodeHistoryCursor(thread.id, page.olderCursor, "message")
+                : null;
+            latestCursor =
+              !query.before && eventHead
+                ? encodeHistoryCursor(thread.id, eventHead.seq, "event", prunedUpTo)
+                : null;
+          }
+
+          const runIds = [
+            ...new Set(messages.flatMap((message) => (message.runId ? [message.runId] : []))),
+          ];
+          const runs = runIds.length
+            ? await tx.run.findMany({
+                where: { id: { in: runIds }, spaceId: actor.spaceId },
+                select: { id: true, taskId: true, userId: true },
+              })
+            : [];
+          const taskIds = new Map(
+            runs.flatMap((run) =>
+              run.userId === caller.userId && run.taskId ? [[run.id, run.taskId] as const] : [],
+            ),
+          );
+          const data = messages.flatMap((message) => {
+            const projected = publicChatMessage(message, bot, caller, taskIds);
+            return projected ? [projected] : [];
+          });
+          return {
+            object: "list" as const,
+            data,
+            has_more: hasMore,
+            next_cursor: nextCursor,
+            latest_cursor: latestCursor,
+            reset,
+          };
         },
-        select: { id: true },
-      }),
-    );
-    if (!thread) {
-      if (cursor) throw new ClientError("NOT_FOUND", "No conversation with that bot");
-      return {
-        object: "list",
-        data: [],
-        has_more: false,
-        next_cursor: null,
-        latest_cursor: null,
-        reset: false,
-      };
-    }
-    if (cursor && cursor.threadId !== thread.id)
-      throw new ClientError("BAD_REQUEST", "Cursor does not belong to this conversation");
-
-    let messages: ThreadMessage[];
-    let hasMore: boolean;
-    let nextCursor: string | null;
-    let latestCursor: string | null;
-    let reset = false;
-    if (query.after) {
-      // A change event names a message whose current row must be re-read: a chart can turn
-      // into an image at the same message sequence, so a message-sequence cursor would miss it.
-      const afterSeq = cursor?.seq ?? 0;
-      const events = await runAsTenant(actor, () =>
-        prisma.event.findMany({
-          where: {
-            threadId: thread.id,
-            seq: { gt: afterSeq },
-            type: { in: ["thread.message.created", "thread.message.updated", "thread.cleared"] },
-          },
-          orderBy: { seq: "asc" },
-          take: query.limit + 1,
-          select: { seq: true, type: true, payload: true },
-        }),
-      );
-      hasMore = events.length > query.limit;
-      const pageEvents = events.slice(0, query.limit);
-      const lastClear = pageEvents.findLastIndex((event) => event.type === "thread.cleared");
-      reset = lastClear >= 0;
-      const messageIds = [
-        ...new Set(
-          (reset ? pageEvents.slice(lastClear + 1) : pageEvents).flatMap((event) => {
-            const payload = event.payload as { messageId?: unknown } | null;
-            return typeof payload?.messageId === "string" ? [payload.messageId] : [];
-          }),
-        ),
-      ];
-      messages = await runAsTenant(actor, () => loadMessagesByIds(prisma, thread.id, messageIds));
-      const lastEventSeq = pageEvents.at(-1)?.seq ?? cursor?.seq;
-      nextCursor =
-        hasMore && pageEvents.at(-1)
-          ? encodeHistoryCursor(thread.id, pageEvents.at(-1)!.seq, "event")
-          : null;
-      latestCursor =
-        lastEventSeq != null ? encodeHistoryCursor(thread.id, lastEventSeq, "event") : null;
-    } else {
-      // The change position is read before the page so an update during the request is not
-      // folded into the cursor and then skipped.
-      const eventHead = await runAsTenant(actor, () =>
-        prisma.event.findFirst({
-          where: { threadId: thread.id },
-          orderBy: { seq: "desc" },
-          select: { seq: true },
-        }),
-      );
-      const page = await runAsTenant(actor, () =>
-        loadMessagePage(prisma, thread.id, cursor?.seq, query.limit, undefined, false, false, true),
-      );
-      messages = page.messages;
-      hasMore = page.olderCursor != null;
-      nextCursor =
-        page.olderCursor != null
-          ? encodeHistoryCursor(thread.id, page.olderCursor, "message")
-          : null;
-      latestCursor =
-        !query.before && eventHead ? encodeHistoryCursor(thread.id, eventHead.seq, "event") : null;
-    }
-
-    const runIds = [
-      ...new Set(messages.flatMap((message) => (message.runId ? [message.runId] : []))),
-    ];
-    const runs = runIds.length
-      ? await runAsTenant(actor, () =>
-          prisma.run.findMany({
-            where: { id: { in: runIds }, spaceId: actor.spaceId },
-            select: { id: true, taskId: true, userId: true },
-          }),
-        )
-      : [];
-    const taskIds = new Map(
-      runs.flatMap((run) =>
-        run.userId === caller.userId && run.taskId ? [[run.id, run.taskId] as const] : [],
+        { isolationLevel: "RepeatableRead" },
       ),
     );
-    const data = messages.flatMap((message) => {
-      const projected = publicChatMessage(message, bot, caller, taskIds);
-      return projected ? [projected] : [];
-    });
-    return {
-      object: "list",
-      data,
-      has_more: hasMore,
-      next_cursor: nextCursor,
-      latest_cursor: latestCursor,
-      reset,
-    };
   }
 
   /** The task's Space as its owner's member, found by a narrow lookup that spans Spaces. */

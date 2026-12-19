@@ -55,6 +55,51 @@ describe("thread message pages", () => {
     expect(byId.get("gone")).not.toHaveProperty("author");
   });
 
+  it("keeps peer receipt rows with files on forward pages with peer runs", async () => {
+    const base = {
+      threadId: "thread-1",
+      role: "bot",
+      botId: "bot-1",
+      authorUserId: null,
+      replyToMessageId: null,
+      replyQuote: null,
+      replyTo: null,
+      runId: "run-1",
+      createdAt: new Date("2026-10-22T00:00:00.000Z"),
+    };
+    const rows = [
+      { ...base, id: "ordinary", seq: 1, blocks: [{ kind: "text", text: "Hello" }] },
+      {
+        ...base,
+        id: "receipt",
+        seq: 2,
+        blocks: [
+          {
+            kind: "bot_message_received",
+            fromBotId: "bot-2",
+            fromBotName: "Coder",
+            text: "Done.",
+          },
+          {
+            kind: "file",
+            artifactId: "att-1",
+            mimeType: "application/pdf",
+            name: "receipt.pdf",
+            size: 10,
+          },
+        ],
+      },
+    ];
+    const prisma = {
+      message: { findMany: vi.fn(async () => rows) },
+      user: { findMany: vi.fn(async () => []) },
+    } as unknown as PrismaClient;
+
+    const page = await loadNewerMessagePage(prisma, "thread-1", 0, 5, true);
+
+    expect(page.messages.map((message) => message.id)).toEqual(["ordinary", "receipt"]);
+  });
+
   it("loads a page newer than a cursor, oldest first", async () => {
     const row = (id: string, seq: number) => ({
       id,
