@@ -455,7 +455,9 @@ A fresh clone and an exported patch cannot reconstruct this state.
 
 This Bash example uses GNU tar and one clone with external state. Set both paths to
 absolute host directories. Use real directories, since tar stores symlinks as links.
-Keep the destination outside all source trees.
+Keep the destination outside all source trees. Use a self-contained clone. Linked
+checkouts, separate Git directories and shared object stores need their external
+metadata and objects backed up too. This example refuses those layouts.
 
 ```bash
 (
@@ -467,6 +469,11 @@ Keep the destination outside all source trees.
     test -d "$path"
     test ! -L "$path"
   done
+  test -d "$clone/.git"
+  test ! -L "$clone/.git"
+  test ! -L "$clone/.git/objects"
+  test ! -e "$clone/.git/objects/info/alternates"
+  test ! -e "$clone/.git/commondir"
   backup_dir=$(mktemp -d /var/backups/projects.XXXXXXXX)
   echo "$backup_dir"
   snapshot="$backup_dir/projects.tgz"
