@@ -44,6 +44,15 @@ const host = vi.hoisted(() => ({
 vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
+  Pressable: ({ children, onPress }: { children: ReactNode; onPress: () => void }) =>
+    createElement("button", { type: "button", onClick: onPress }, children),
+  TextInput: ({ value, onChangeText }: { value: string; onChangeText: (s: string) => void }) =>
+    createElement("input", {
+      value,
+      onInput: (event: { currentTarget: HTMLInputElement }) =>
+        onChangeText(event.currentTarget.value),
+      readOnly: true,
+    }),
   Appearance: { addChangeListener: () => ({ remove() {} }), getColorScheme: () => "light" },
   Alert: {
     alert: (title: string, detail?: string, buttons?: { text: string; onPress(): void }[]) =>
@@ -81,6 +90,15 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
 vi.mock("@rakazo/chat-ui/native", () => ({
   useNativeLinkConfirm: () => (url: string) => host.opened.push(url),
+}));
+vi.mock("../../components/native/form-modal-sheet", () => ({
+  FormModalSheet: ({ children, onConfirm }: { children: ReactNode; onConfirm: () => void }) =>
+    createElement(
+      "div",
+      {},
+      children,
+      createElement("button", { type: "button", onClick: onConfirm, "data-confirm": true }, "Save"),
+    ),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/native/native-action-button", () => ({
@@ -509,7 +527,43 @@ it("does not let a page that reloads right after a tap act on that tap", async (
   await act(async () => root.unmount());
 });
 
+it("collects two selections before handing the notes to chat as one unsent draft", async () => {
+  host.went = [];
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(PageScreen)));
+    for (const text of ["Monday", "Tuesday"]) {
+      host.touch.onTouchStart?.(at(50, 50));
+      host.touch.onTouchEnd?.(at(50, 50));
+      await act(async () =>
+        host.message?.(
+          JSON.stringify({ type: "rakazo-page:comment", text, section: "Schedule" }),
+          () => {},
+        ),
+      );
+      const input = container.querySelector("input")!;
+      await act(async () => {
+        input.value = `Move ${text}`;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => container.querySelector<HTMLButtonElement>("[data-confirm]")!.click());
+    }
+    expect(host.went).toEqual([]);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Open conversation"]')!.click(),
+    );
+    expect(takePageReply("bot-1")?.text).toBe(
+      "Schedule\n> Monday\nMove Monday\n\nSchedule\n> Tuesday\nMove Tuesday",
+    );
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("opens the selected quote only after a tap and keeps it out of navigation params", async () => {
+  const original = host.page;
+  host.page = { ...original, botId: null };
   host.went = [];
   queryClient.clear();
   const root = createRoot(document.createElement("div"));
@@ -530,6 +584,7 @@ it("opens the selected quote only after a tap and keeps it out of navigation par
     await act(flush);
     expect(host.reviewQuote).toBe("Launch window");
   } finally {
+    host.page = original;
     await act(async () => root.unmount());
   }
 });

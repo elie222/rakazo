@@ -3143,3 +3143,42 @@ describe("composer growth motion", () => {
     expect(animate).not.toHaveBeenCalled();
   });
 });
+
+it("keeps page citations as separate editable chips until one chat send succeeds", async () => {
+  const onSend = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  renderComposer(onSend);
+  const session = createPageSession();
+  session.dock.set({ page: { id: "p1", title: "Plan" } });
+  act(() =>
+    root?.render(
+      <PagesProvider value={{ open: () => {}, session }}>
+        <Composer {...composerProps} />
+      </PagesProvider>,
+    ),
+  );
+  const field = container!.querySelector("textarea")!;
+  type(field, "Revise both");
+  for (const [text, comment] of [
+    ["Monday", "Later"],
+    ["Tuesday", "Earlier"],
+  ] as const) {
+    act(() => {
+      session.offerCitation({ anchor: { section: "Schedule" }, text });
+    });
+    const input = document.querySelector<HTMLTextAreaElement>('[data-testid="quote-comment"]')!;
+    type(input, comment);
+    pressEnter(input);
+  }
+  expect(onSend).not.toHaveBeenCalled();
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
+  pressEnter(field);
+  await act(async () => {});
+  expect(onSend.mock.calls[0]?.[0]).toBe(
+    "Revise both\n\nSchedule\n> Monday\nLater\n\nSchedule\n> Tuesday\nEarlier",
+  );
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
+  pressEnter(field);
+  await act(async () => {});
+  expect(onSend.mock.calls[1]?.[0]).toBe(onSend.mock.calls[0]?.[0]);
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(0);
+});

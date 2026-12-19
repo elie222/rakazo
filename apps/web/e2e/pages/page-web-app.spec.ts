@@ -105,3 +105,27 @@ test("a private page opens its own print view in its Space", async ({ page }, te
       .getByText("Passport"),
   ).toBeVisible();
 });
+
+test("cite two page passages in a single chat draft", async ({ page }, testInfo) => {
+  const card = await makePackingPage(page, "citations");
+  await card.getByRole("button", { name: `Open ${title}` }).click();
+  const frame = page
+    .locator(`iframe[title="${title}"]`)
+    .last()
+    .contentFrame()
+    .locator("iframe#preview")
+    .contentFrame();
+  for (const [text, note] of [
+    ["Passport", "Check expiry"],
+    ["Charger", "Add an adapter"],
+  ] as const) {
+    await frame.getByText(text, { exact: true }).selectText();
+    await frame.getByRole("button", { name: "Cite", exact: true }).click();
+    const field = page.getByTestId("quote-comment");
+    await field.fill(note);
+    await field.press("Enter");
+    await expect(field).toBeHidden();
+  }
+  await expect(page.getByTestId("composer-quotes").getByTestId("reply-chip")).toHaveCount(2);
+  await captureScreenshot(page, testInfo, "page-citations");
+});

@@ -264,7 +264,10 @@ function OpenPage({
       onSource={readSource}
       onComment={
         data && pageId
-          ? (selection) => setCommentsOpen({ ...selection, version: data.version })
+          ? (selection) => {
+              if (!session.offerCitation(selection))
+                setCommentsOpen({ ...selection, version: data.version });
+            }
           : undefined
       }
       onSections={
