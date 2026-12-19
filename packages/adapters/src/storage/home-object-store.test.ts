@@ -404,6 +404,47 @@ describe("ObjectAgentHomeStore", () => {
     expect(await writer.readFile("bot-1", "a.txt", context)).toBe("legacy");
   });
 
+  it("reuses only a readable, byte-identical remote checkpoint", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const save = async (value: string) =>
+      writer.commit("bot-1", await staged({ file: value }), context);
+    const first = await save("same");
+    const put = vi.spyOn(storage, "put");
+    expect(await save("same")).toBe(first);
+    expect(put).not.toHaveBeenCalled();
+    const bytes = [...storage.objects.values()][0]!.bytes;
+    bytes[bytes.length - 1]! ^= 1;
+    const repaired = await save("same");
+    expect(repaired).not.toBe(first);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "same" });
+    storage.objects.clear();
+    expect(await save("same")).not.toBe(repaired);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "same" });
+    await save("edit");
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "edit" });
+  });
+
+  it("rejects an unchanged checkpoint when another writer advances during verification", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    await writer.commit("bot-1", await staged({ file: "old" }), context);
+    const winner = await otherHost();
+    const get = storage.get.bind(storage);
+    let advanced = false;
+    storage.get = async function* (key) {
+      yield* get(key);
+      if (!advanced) {
+        advanced = true;
+        await winner.commit("bot-1", await staged({ file: "new" }), context);
+      }
+    };
+    await expect(writer.commit("bot-1", await staged({ file: "old" }), context)).rejects.toThrow(
+      HomeSaveConflictError,
+    );
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "new" });
+  });
+
   it("keeps the last good backup when a compressed upload cannot be verified", async () => {
     const { root, storage, records, store, otherHost } = await setup();
     await store.commit("bot-1", await staged({ "a.txt": "safe" }), context);

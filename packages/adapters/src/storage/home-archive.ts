@@ -397,6 +397,21 @@ export class ByteReader {
     return true;
   }
 
+  /** Compare without collecting a second copy. Only a fully consumed stream
+   * can match, including the authenticated end of the stored object. */
+  async matches(bytes: Buffer) {
+    let offset = 0;
+    while (offset < bytes.length) {
+      if (!(await this.fill())) return false;
+      const take = Math.min(bytes.length - offset, this.pending.length);
+      if (!this.pending.subarray(0, take).equals(bytes.subarray(offset, offset + take)))
+        return false;
+      this.pending = this.pending.subarray(take);
+      offset += take;
+    }
+    return true;
+  }
+
   async read(length: number): Promise<Buffer> {
     const parts: Buffer[] = [];
     for await (const part of this.stream(length)) parts.push(part);
