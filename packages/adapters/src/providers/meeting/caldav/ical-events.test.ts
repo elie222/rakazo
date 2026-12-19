@@ -340,3 +340,22 @@ describe("time zones without VTIMEZONE", () => {
     });
   });
 });
+
+it.each([undefined, "UTC"])("keeps the series TZID with calendar zone %s", (timeZone) => {
+  const text = calendar(
+    "BEGIN:VEVENT",
+    "UID:daily",
+    "DTSTART;TZID=Europe/Brussels:20261120T090000",
+    "DTEND;TZID=Europe/Brussels:20261120T093000",
+    "RRULE:FREQ=DAILY;COUNT=2",
+    "END:VEVENT",
+  );
+  const events = expandCalendarObject(text, { ...window, timeZone }, isMeeting);
+  expect(events).toMatchObject(
+    [20, 21].map((day) => ({
+      startsAt: new Date(`2026-11-${day}T08:00:00Z`),
+      endsAt: new Date(`2026-11-${day}T08:30:00Z`),
+      recurrenceId: `2026-11-${day}T08:00:00.000Z`,
+    })),
+  );
+});
