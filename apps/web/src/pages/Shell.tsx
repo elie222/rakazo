@@ -204,6 +204,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     phoneCallsEnabled: Boolean(bootstrapMe?.phoneCallsEnabled),
     voiceStatus,
     openVoiceSettings: () => openSettings("voice"),
+    spaceId: openSpaceId,
   });
   const selectBot = useCallback(
     (id: string) => {
