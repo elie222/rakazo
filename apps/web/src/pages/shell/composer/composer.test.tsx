@@ -3182,7 +3182,7 @@ it("keeps page citations as separate editable chips until one chat send succeeds
   pressEnter(field);
   await act(async () => {});
   expect(onSend.mock.calls[0]?.[0]).toBe(
-    "Revise both\n\nSchedule\n> Monday\nLater\n\nSchedule\n> Tuesday\nEarlier",
+    "Revise both\n\n> Schedule\n> Monday\n\nLater\n\n> Schedule\n> Tuesday\n\nEarlier",
   );
   expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
   pressEnter(field);

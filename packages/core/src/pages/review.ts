@@ -1,5 +1,5 @@
 import type { PageComment, PageImages, PageReview, PageSectionAnchor } from "@rakazo/contracts";
-import { pageLink } from "../messages/page-links.js";
+import { pageLink, quotePageContent } from "../messages/page-links.js";
 import { newClientId } from "../primitives/client-id.js";
 
 type PageCommentDraft = Pick<PageComment, "version" | "body"> & PageSectionAnchor;
@@ -119,7 +119,7 @@ export function pageCitationText(citations: readonly PageCitation[], pageId?: st
   return citations
     .map(({ page, anchor, text, comment }) => {
       const source = page.id === pageId ? anchor.section : `${pageLink(page)} · ${anchor.section}`;
-      return [source, text.replace(/^/gm, "> "), comment?.trim()].filter(Boolean).join("\n");
+      return [quotePageContent(`${source}\n${text}`), comment?.trim()].filter(Boolean).join("\n\n");
     })
     .join("\n\n");
 }

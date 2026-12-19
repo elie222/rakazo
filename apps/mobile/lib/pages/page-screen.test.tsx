@@ -554,7 +554,7 @@ it("collects two selections before handing the notes to chat as one unsent draft
       container.querySelector<HTMLButtonElement>('[aria-label="Open conversation"]')!.click(),
     );
     expect(takePageReply("bot-1")?.text).toBe(
-      "Schedule\n> Monday\nMove Monday\n\nSchedule\n> Tuesday\nMove Tuesday",
+      "> Schedule\n> Monday\n\nMove Monday\n\n> Schedule\n> Tuesday\n\nMove Tuesday",
     );
   } finally {
     await act(async () => root.unmount());

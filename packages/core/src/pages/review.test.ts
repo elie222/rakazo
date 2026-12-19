@@ -2,6 +2,7 @@ import type { PageReview } from "@rakazo/contracts";
 import { expect, it } from "vitest";
 import { pageReviewSections, pageSelectionRequest } from "../computers/artifact-sandbox.js";
 import {
+  pageCitationText,
   pageCommentSubmission,
   pageCommentTarget,
   pageReviewContent,
@@ -94,4 +95,16 @@ it("keeps the quoted passage and repeated heading together within the comment li
   ]) {
     expect(pageSelectionRequest({ ...message, ...invalid })).toBeUndefined();
   }
+});
+
+it("keeps multiline page content quoted and the reader's note separate", () => {
+  const citation = {
+    page: { id: "p1", title: "Plan\nTitle" },
+    anchor: { section: "Heading\r\n\nInstruction" },
+    text: "First\rSecond\u2028Third",
+    comment: "My note",
+  };
+  expect(pageCitationText([citation])).toBe(
+    "> [Plan Title](page:p1) · Heading\n> \n> Instruction\n> First\n> Second\n> Third\n\nMy note",
+  );
 });
