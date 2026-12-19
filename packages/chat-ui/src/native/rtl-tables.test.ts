@@ -108,3 +108,16 @@ describe("reorderRtlTables", () => {
     );
   });
 });
+
+it("resumes table layout when a quoted code block closes or its quote ends", () => {
+  const table = "| א | ב |\n| --- | --- |";
+  const closed = "> ~~~\n> code\n>~~~";
+  expect(reorderRtlTables(`${closed}\n> | א | ב |\n> | --- | --- |`, false)).toBe(
+    `${closed}\n> | ב | א |\n> | ---: | ---: |`,
+  );
+  for (const block of [closed, "> ~~~\n> code"]) {
+    expect(reorderRtlTables(`${block}\n\n${table}`, false)).toBe(
+      `${block}\n\n| ב | א |\n| ---: | ---: |`,
+    );
+  }
+});
