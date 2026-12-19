@@ -12,7 +12,7 @@ import {
   messageConnectedAgent,
   respondAgentConnection,
 } from "../../bots/agent-connections.js";
-import { handoffToGroupBot } from "../../bots/group-handoff.js";
+import { checkGroupHandoffTargetBusy, handoffToGroupBot } from "../../bots/group-handoff.js";
 import { findPostableGroup, postToGroup } from "../../bots/group-post.js";
 import { endCallFromTool, requestUserCall } from "../../calls/call-request.js";
 import {
@@ -451,9 +451,17 @@ export const messagingTools: ToolHandlers = {
     if (!groupId) return call.finish({ error: "group_id is required outside a group chat" });
     const invalid = messageError(ctx, args.message);
     if (invalid) return call.finish({ error: invalid });
+    const targetRef = {
+      bot_id: args.bot_id ? String(args.bot_id) : undefined,
+      confirm_name: args.confirm_name ? String(args.confirm_name) : undefined,
+    };
+    if (groupId === thread.groupId && run.groupReplyOptional) {
+      const busy = await checkGroupHandoffTargetBusy(deps.prisma, run, groupId, targetRef);
+      if (busy) return call.finish(busy);
+    }
     const stored = await prepareSentFiles(ctx, call, {
-      botId: args.bot_id ? String(args.bot_id) : undefined,
-      name: args.confirm_name ? String(args.confirm_name) : undefined,
+      botId: targetRef.bot_id,
+      name: targetRef.confirm_name,
       groupId,
     });
     if ("error" in stored) return call.finish({ error: stored.error });
@@ -463,12 +471,8 @@ export const messagingTools: ToolHandlers = {
     // first, where the next member reads it.
     if (groupId === thread.groupId) await publishNarrationBeforeAsk(ctx);
     const result = await handoffToGroupBot(deps, run, groupId, {
-      bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
-      confirm_name: stored.recipientId
-        ? undefined
-        : args.confirm_name
-          ? String(args.confirm_name)
-          : undefined,
+      bot_id: stored.recipientId ?? targetRef.bot_id,
+      confirm_name: stored.recipientId ? undefined : targetRef.confirm_name,
       message: delivered.message,
       deliveryKey: effectKey,
       files: stored.files,
