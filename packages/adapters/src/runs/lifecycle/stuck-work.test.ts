@@ -56,6 +56,57 @@ function notifications() {
 }
 
 describe("reconcileStuckWork", () => {
+  it.each([
+    ["a reset seven days away", -168],
+    ["a reset one hour away", -1],
+    ["a reset due now", 0],
+    ["a reset due three hours ago", 3],
+  ] as const)("does not treat %s as stuck", async (_label, wakeAge) => {
+    const run = {
+      ...candidate("queued", 240),
+      wakeAt: age(wakeAge),
+    };
+    const eventFindMany = vi.fn(async () => []);
+    const transaction = vi.fn();
+    const prisma = {
+      run: { findMany: vi.fn(async () => [run]) },
+      event: { findMany: eventFindMany },
+      $transaction: transaction,
+    } as unknown as PrismaClient;
+    const { jobs, enqueue } = publisher();
+
+    await reconcileStuckWork({ prisma, jobs, now, batchSize: 100 });
+
+    expect(eventFindMany).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("reminds based on time since the scheduled wake rather than the original queue time", async () => {
+    const run = {
+      ...candidate("queued", 240),
+      wakeAt: age(5),
+    };
+    const stamps: Array<{ runId: string | null; payload: unknown }> = [];
+    const prisma = noticePrisma(run, stamps);
+    const { jobs } = publisher();
+    const { provider, send } = notifications();
+
+    await reconcileStuckWork({
+      prisma,
+      jobs,
+      notifications: provider,
+      now,
+      batchSize: 100,
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Ada is still queued" }),
+      expect.anything(),
+    );
+  });
+
   it("ignores a young queue and a row the scan cannot classify", async () => {
     const eventFindMany = vi.fn(async () => []);
     const prisma = {
@@ -516,7 +567,11 @@ describe("reconcileStuckWork", () => {
           AND: [
             {
               OR: [
-                { status: "queued", updatedAt: { lte: age(4) } },
+                {
+                  status: "queued",
+                  updatedAt: { lte: age(4) },
+                  OR: [{ wakeAt: null }, { wakeAt: { lte: age(4) } }],
+                },
                 { status: "waiting_takeover", updatedAt: { lte: age(0.5) } },
               ],
             },
