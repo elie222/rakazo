@@ -27,23 +27,23 @@ export function withSavedValues<T extends { readerState?: PageState }>(
 export function usePageStateQueue(pageId: string, run: (save: PageStateSave) => void) {
   const send = useRef(run);
   send.current = run;
-  const queued = useRef<PageStateSave | null>(null);
+  const queued = useRef(new Map<string, PageState>());
   const sending = useRef(false);
   const shown = useRef(pageId);
   shown.current = pageId;
   const next = useCallback(() => {
-    const save = queued.current;
-    if (sending.current || !save || save.pageId !== shown.current) return;
-    queued.current = null;
+    const id = shown.current;
+    const values = queued.current.get(id);
+    if (sending.current || !values) return;
+    queued.current.delete(id);
     sending.current = true;
-    send.current(save);
+    send.current({ pageId: id, values });
   }, []);
   // Coming back to a page sends what was waiting behind a save another page finished.
   useEffect(() => next(), [pageId, next]);
   return {
     save(values: PageState) {
-      const earlier = queued.current?.pageId === pageId ? queued.current.values : {};
-      queued.current = { pageId, values: { ...earlier, ...values } };
+      queued.current.set(pageId, { ...queued.current.get(pageId), ...values });
       next();
     },
     saved() {
@@ -52,12 +52,14 @@ export function usePageStateQueue(pageId: string, run: (save: PageStateSave) => 
     },
     failed(save: PageStateSave, error: unknown) {
       sending.current = false;
-      if (!pageStateRetryable(error) || save.pageId !== shown.current) {
-        next();
-        return;
+      if (pageStateRetryable(error)) {
+        queued.current.set(save.pageId, {
+          ...save.values,
+          ...queued.current.get(save.pageId),
+        });
+        if (save.pageId === shown.current) return;
       }
-      const later = queued.current?.pageId === save.pageId ? queued.current.values : {};
-      queued.current = { pageId: save.pageId, values: { ...save.values, ...later } };
+      next();
     },
     retry: next,
   };
