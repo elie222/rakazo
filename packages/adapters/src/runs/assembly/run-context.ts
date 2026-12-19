@@ -758,7 +758,10 @@ export function restoreTurnCheckpointEffects(
     // baseline must match it, not the current row. Checkpoints without one (older saves)
     // leave it undefined, which refuses own instruction writes in this attempt.
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
-    restoreReply(ctx.state.reply, saved.reply, ctx.runId);
+    const { reply } = ctx.state;
+    restoreReply(reply, saved.reply, ctx.runId);
+    // The first progress event replaces the wait status. The runtime only streams the suffix.
+    if (saved.quotaContinuation) reply.pendingProgress = reply.redactor.push(reply.assembled);
     if (ctx.tools.routineItems) {
       ctx.state.routineItemNotes = routineItemNotes.safeParse(saved.routineItemNotes).data;
     }

@@ -18183,8 +18183,7 @@ msgstr "ลองใช้"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
-#: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "ลองใช้ด้วยเครดิต Rakazo"
 
@@ -18515,6 +18514,10 @@ msgstr "URL"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Usage"
 msgstr "การใช้งาน"
+
+#: packages/i18n/src/run-error.ts
+msgid "Usage limit reached. Retrying at {time}. Switch models to continue now."
+msgstr "ถึงขีดจำกัดการใช้งานแล้ว จะลองอีกครั้งเวลา {time} เปลี่ยนโมเดลเพื่อใช้งานต่อได้ทันที"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"

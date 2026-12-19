@@ -1,5 +1,5 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 
 /**
  * Opens a link outside the app. The system can refuse even a web page (no default browser,
@@ -18,6 +18,20 @@ export async function openExternalUrl(url: string): Promise<void> {
     "open link in browser",
     import("expo-web-browser").then((browser) => browser.openBrowserAsync(url)),
   );
+}
+
+/**
+ * Opens a model provider's web page. Android hands provider links to the provider's own app
+ * (chatgpt.com opens the ChatGPT app), which has neither the web security settings nor the
+ * device-code page, so they open in a browser tab there.
+ */
+export async function openProviderPage(url: string): Promise<void> {
+  if (Platform.OS !== "android") {
+    await Linking.openURL(url);
+    return;
+  }
+  const browser = await import("expo-web-browser");
+  await browser.openBrowserAsync(url);
 }
 
 /** Opens the system mail composer for a fixed support address. Returns false if unavailable. */

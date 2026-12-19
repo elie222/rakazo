@@ -18,6 +18,7 @@ import { CreditAmountSelect } from "../../components/billing/PlanControls";
 import { FoundModelPicker } from "../../components/models/FoundModelPicker";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
+import { StarterCreditRecoveryButton } from "../../components/models/StarterCreditRecoveryButton";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
 import { Notice } from "../../components/Notice";
 import { CompatibleKeyField } from "../model-settings/compatible-key-field";
@@ -328,9 +329,7 @@ export function ModelStep({
             {error}
           </p>
           {starterCredits && !credits && provider && !model.oauthPending ? (
-            <Button variant="text" onClick={continueWithCredits}>
-              <Trans>Try with Rakazo credits</Trans>
-            </Button>
+            <StarterCreditRecoveryButton onClick={continueWithCredits} />
           ) : null}
         </div>
       ) : null}
