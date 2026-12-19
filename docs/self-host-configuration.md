@@ -86,9 +86,10 @@ silent stream sooner.
 
 - `MODEL_STREAM_TIMEOUT_MS` (default `120000`, range `1000`–`2147483647`) is the time budget
   for retrying the same model. It also controls the wait for response headers when using the
-  OpenAI Chat Completions, Responses or Codex API, Anthropic Messages, Mistral or Azure OpenAI.
-  Other APIs, such as Google, Vertex AI, Bedrock and some routed models, use their own client
-  timeouts.
+  OpenAI Chat Completions, Responses or Codex API, Anthropic Messages, Mistral, Azure OpenAI,
+  Google Gemini and Vertex AI. Google and Vertex share the remaining budget across attempts.
+  Once headers arrive, this deadline no longer limits the response body.
+  Bedrock and some routed models use their own client timeouts.
 - `MODEL_STREAM_IDLE_TIMEOUT_MS` (default `180000`, range `0`–`2147483647`) bounds how long
   a started response may remain silent. Set it to `0` to disable Rakazo's inactivity watchdog.
   Explicit request cancellation remains available. Disabling this protection can leave stalled
