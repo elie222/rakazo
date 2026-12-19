@@ -161,7 +161,7 @@ function eventHasVisibleText(
 
 export const MAX_SELF_RECOVERIES_PER_RUN = 3;
 const MIN_CONTINUATION_OVERLAP = 4;
-export const MAX_CONTINUATION_OVERLAP = 240;
+const MAX_CONTINUATION_OVERLAP = 240;
 
 /**
  * How much of the start of a continuation repeats the end of the cut reply: the longest such
@@ -181,8 +181,12 @@ export function continuationOverlap(
 
 // Models often open a continuation with an ellipsis before picking the words up again.
 const CONTINUATION_MARKER = /^(?:…|\.{3})[^\S\n]*/;
-/** Longest marker the join may drop, so it waits for enough text to decide. */
-export const MAX_CONTINUATION_MARKER = 4;
+/** A marker can include any number of spaces. Wait for the possible repeat after it. */
+export function continuationReady(cut: string, held: string): boolean {
+  const overlap = Math.min(cut.length, MAX_CONTINUATION_OVERLAP);
+  if (held.length <= overlap + 3) return false;
+  return held.length > overlap + (CONTINUATION_MARKER.exec(held)?.[0].length ?? 0);
+}
 
 /**
  * How much of the start of a continuation to drop: its repeat of the end of the cut reply, and

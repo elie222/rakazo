@@ -28,9 +28,8 @@ import {
 } from "./pi-runtime-errors.js";
 import type { FallbackStreamState } from "./pi-runtime-fallback.js";
 import {
+  continuationReady,
   continuationRepeat,
-  MAX_CONTINUATION_MARKER,
-  MAX_CONTINUATION_OVERLAP,
   MAX_SELF_RECOVERIES_PER_RUN,
 } from "./pi-runtime-fallback.js";
 import { modelTargetKey, sameModelTarget } from "./pi-runtime-models.js";
@@ -198,10 +197,7 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
           currentMessageStreamed += delta;
           if (joinCutReply) {
             joinCutReply.held += delta;
-            const decidable =
-              Math.min(joinCutReply.tail.length, MAX_CONTINUATION_OVERLAP) +
-              MAX_CONTINUATION_MARKER;
-            if (joinCutReply.held.length > decidable) releaseJoin();
+            if (continuationReady(joinCutReply.tail, joinCutReply.held)) releaseJoin();
           } else {
             streamed += delta;
             queue.push({ type: "text", text: delta });
