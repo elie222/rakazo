@@ -56,6 +56,7 @@ export function useThreadSync({
   onRefreshed,
   refreshMentionBots,
   markReadIfVisible,
+  onThreadCleared,
 }: {
   history: ThreadHistory;
   scroll: ThreadListScroll;
@@ -80,6 +81,7 @@ export function useThreadSync({
   onRefreshed: (threadKey: string | undefined) => void;
   refreshMentionBots: () => Promise<unknown>;
   markReadIfVisible: () => void;
+  onThreadCleared?: () => void;
 }) {
   const { t } = useLingui();
   const {
@@ -233,7 +235,11 @@ export function useThreadSync({
   const pendingJump = useRef<AbortController | null>(null);
   useEffect(() => () => pendingJump.current?.abort(), [botId, groupId, sessionEpoch]);
 
-  function applyMessageJump(target: { botId?: string; groupId?: string; messageId: string }) {
+  function applyMessageJump(target: {
+    botId?: string;
+    groupId?: string;
+    messageId: string;
+  }): Promise<boolean> {
     pendingJump.current?.abort();
     pendingJump.current = new AbortController();
     return applyThreadMessageJump(threadJump, target, pendingJump.current.signal);
@@ -281,6 +287,7 @@ export function useThreadSync({
     setError,
     refreshMentionBots,
     markReadIfVisible,
+    onThreadCleared,
   });
 
   const onNotificationOpenRef = useRef((target: { messageId?: string; spaceId?: string }) => {

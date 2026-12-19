@@ -67,6 +67,7 @@ export function useThreadLiveSubscription({
   setError,
   refreshMentionBots,
   markReadIfVisible,
+  onThreadCleared,
 }: {
   botId?: string;
   /** The bot's chat for this person: a new one, after a switch to or from private chats, starts over. */
@@ -96,6 +97,7 @@ export function useThreadLiveSubscription({
   setError: (error: string | null) => void;
   refreshMentionBots: () => Promise<unknown>;
   markReadIfVisible: () => void;
+  onThreadCleared?: () => void;
 }): RefObject<boolean> {
   const liveSubscribed = useRef(false);
   const liveCursor = useRef<number | null>(null);
@@ -105,6 +107,8 @@ export function useThreadLiveSubscription({
   const feedbackBoundary = useRef<FeedbackBoundary | null>(null);
   const visible = useRef(false);
   visible.current = foreground && focused;
+  const onThreadClearedRef = useRef(onThreadCleared);
+  onThreadClearedRef.current = onThreadCleared;
   const previousChat = useRef<{
     botId?: string;
     groupId?: string;
@@ -318,6 +322,7 @@ export function useThreadLiveSubscription({
                   jumpAnchor.current.release();
                   historyEpoch.current += 1;
                   if (jumpGeneration) jumpGeneration.current += 1;
+                  onThreadClearedRef.current?.();
                 }
                 const previous = snapRef.current;
                 const reduced = reduceThreadSnapshot(previous, event);

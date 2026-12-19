@@ -14,6 +14,8 @@ import {
   resolvePersonaColorDef,
   displayName as safeDisplayName,
   shownBotThreadId,
+  threadWindowMessages,
+  withResolvedFirstUnread,
   workingRoutineName,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
@@ -89,6 +91,7 @@ import { useThreadSelection } from "../../lib/thread/thread-selection";
 import { threadGroupMembers } from "../../lib/thread/thread-snapshot";
 import { useThreadSync } from "../../lib/thread/thread-sync";
 import { useThreadTranscript } from "../../lib/thread/thread-transcript";
+import { useUnreadJump } from "../../lib/thread/thread-unread-jump";
 import {
   useAutoSpeakReply,
   useSpeakMessages,
@@ -108,7 +111,7 @@ import { ThreadComposerDock } from "./thread-composer-dock";
 import { ThreadEdgeFade } from "./thread-edge-fade";
 import { ThreadErrorNotice, ThreadFetchErrorNotice } from "./thread-error-notice";
 import { useThreadHeader } from "./thread-header";
-import { LoadEarlierButton, ThreadWorkingFooter } from "./thread-list-controls";
+import { LoadEarlierButton, ThreadWorkingFooter, UnreadJumpPill } from "./thread-list-controls";
 import { ThreadMessageList } from "./thread-message-list";
 import { useThreadPins } from "./thread-pins";
 import { useLatestRowActions, useThreadRows } from "./thread-rows";
@@ -221,7 +224,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     readVisit,
     readVisibleTarget,
     readBoundary,
-    setReadBoundary,
+    clearReadBoundary,
     markedUnreadMessageId,
     markUnreadFrom,
     markReadIfVisible,
@@ -234,7 +237,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     snapshotReady: snap !== null,
     hasNewerMessages: pinnedNewerCursor !== null,
   });
-  const markCaughtUp = () => setReadBoundary({ visit: readVisit.current.visit, seq: null });
+  const [dismissedUnreadVisit, setDismissedUnreadVisit] = useState<number | null>(null);
+  const dismissUnreadJump = useCallback(() => {
+    setDismissedUnreadVisit(readVisit.current.visit);
+  }, [readVisit]);
+  const markCaughtUp = useCallback(() => {
+    setDismissedUnreadVisit(readVisit.current.visit);
+    clearReadBoundary();
+  }, [clearReadBoundary, readVisit]);
   const artifactTarget: MobileArtifactTarget | undefined = groupId
     ? { groupId }
     : botId
@@ -446,6 +456,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     onRefreshed: feedback.refreshed,
     refreshMentionBots,
     markReadIfVisible,
+    onThreadCleared: () => {
+      scroll.cancelIndexScroll(true);
+      markCaughtUp();
+    },
   });
 
   const paging = useThreadPaging({
@@ -572,7 +586,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     onShowPins: pins.show,
     onShowCart: cart.show,
     cartCount: cart.count,
-    onCleared: history.clear,
+    onCleared: () => {
+      scroll.cancelIndexScroll(true);
+      history.clear();
+      markCaughtUp();
+    },
   });
 
   const retryRefresh = useSave({
@@ -584,6 +602,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       send("threads/skipImage", { ...(groupId ? { groupId } : { botId }), ...input }),
     onFailed: (error) => Alert.alert(imageSkipFailedLabel(), errorText(error, t`Try again.`)),
   });
+  const pinnedRowLayoutRef = useRef<
+    ((messageId: string, y: number, height: number) => void) | null
+  >(null);
   const rowActions = useLatestRowActions({
     skipImage: skipImage.run,
     helperToggle: scroll.helperToggle,
@@ -638,8 +659,22 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         },
       });
     },
-    layout: scroll.layoutJumpRow,
+    layout: (id, y, index, height) => {
+      scroll.layoutJumpRow(id, y, index);
+      pinnedRowLayoutRef.current?.(id, y, height ?? 0);
+    },
   });
+
+  const activeReadBoundary = readBoundary?.visit === readVisit.current.visit ? readBoundary : null;
+  const resolvedReadBoundary = useMemo(
+    () =>
+      withResolvedFirstUnread(
+        activeReadBoundary,
+        reactionView.foldedInto,
+        transcript.exchanges.lineOf,
+      ),
+    [activeReadBoundary, reactionView.foldedInto, transcript.exchanges.lineOf],
+  );
 
   const { liveItems, renderMessageRow, renderItem, listExtraData } = useThreadRows({
     snap,
@@ -658,11 +693,50 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     userBubble,
     columnWidth,
-    readSeq: readBoundary?.visit === readVisit.current.visit ? readBoundary.seq : null,
+    readSeq: activeReadBoundary?.seq ?? null,
+    firstUnreadMessageId: resolvedReadBoundary?.firstUnreadMessageId,
     markedUnreadMessageId,
     highlightedMessageId: scroll.highlightedMessageId,
     selectedIds: selection.ids,
   });
+
+  const displayedMessages = useMemo(
+    () =>
+      scroll.pinnedNewerCursor !== null
+        ? [...threadWindowMessages(visibleMessages, scroll.pinnedNewerCursor)]
+        : visibleMessages,
+    [visibleMessages, scroll.pinnedNewerCursor],
+  );
+  const pinnedTargetMatchesThread = Boolean(
+    scroll.pinnedTarget &&
+      ((scroll.pinnedTarget.botId && scroll.pinnedTarget.botId === botId) ||
+        (scroll.pinnedTarget.groupId && scroll.pinnedTarget.groupId === groupId)),
+  );
+  const unreadJump = useUnreadJump({
+    readBoundary: resolvedReadBoundary,
+    rawFirstUnreadMessageId: activeReadBoundary?.firstUnreadMessageId,
+    visit: readVisit.current.visit,
+    threadKey,
+    userId,
+    visibleMessages: displayedMessages,
+    liveItems,
+    olderCursor: snap?.olderCursor ?? null,
+    showingSaved,
+    viewingJumpedWindow: Boolean(
+      scroll.showPinnedPage || scroll.jumpTarget || scroll.pinnedNewerCursor !== null,
+    ),
+    highlightedMessageId: scroll.highlightedMessageId,
+    pinnedTargetMessageId: pinnedTargetMatchesThread
+      ? (scroll.jumpTarget ?? scroll.pinnedTarget?.messageId ?? null)
+      : null,
+    dismissed: dismissedUnreadVisit === readVisit.current.visit,
+    onDismiss: dismissUnreadJump,
+    botId,
+    groupId,
+    scrollToLiveIndex: scroll.scrollToLiveIndex,
+    applyMessageJump,
+  });
+  pinnedRowLayoutRef.current = unreadJump.onPinnedRowLayout;
 
   const workingBots =
     !inGroup && titleBot && isRunWorking(currentBotStatus) && !hasLiveProgress
@@ -756,6 +830,18 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               workingFooter={workingFooter}
               loadingNewer={paging.loadingNewer}
               showLatest={showLatest}
+              unreadJumpPill={
+                unreadJump.pill.visible ? (
+                  <UnreadJumpPill
+                    topInset={headerClearance.padding}
+                    columnPadding={columnPadding}
+                    onPress={unreadJump.onPress}
+                  />
+                ) : null
+              }
+              viewabilityConfig={unreadJump.viewabilityConfig}
+              onViewableItemsChanged={unreadJump.onViewableItemsChanged}
+              onPinnedViewportChange={unreadJump.onPinnedViewportChange}
             />
           </NewestPageCards.Provider>
           {headerHeight > 0 ? (
