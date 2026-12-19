@@ -489,9 +489,14 @@ export async function checkpointComputerWorkspace(
     home instanceof LocalAgentHomeStore
       ? await home.createStaging()
       : await createStagingDirectory();
+  const started = performance.now();
+  const copied = { bytes: 0, files: 0, unchecked: 0 };
+  let exportedAt: number | undefined;
+  let commitStarted: number | undefined;
+  let outcome: "failed" | "superseded" | "committed" = "failed";
+  let limits = saveLimits;
   try {
-    const limits = await withinFreeDisk(saveLimits, staging.path);
-    const copied = { bytes: 0, files: 0, unchecked: 0 };
+    limits = await withinFreeDisk(saveLimits, staging.path);
     // Other saves share the volume, so free space is checked again as the disk use grows.
     const use = async (diskBytes: number) => {
       copied.unchecked += diskBytes;
@@ -504,19 +509,29 @@ export async function checkpointComputerWorkspace(
       if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
       await use(bytes);
     };
-    for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
-      if (shouldSkipPortableWorkspaceFile(file.path)) continue;
-      if (++copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
-      // Even an empty file takes an inode and usually a block.
-      await use(FILE_DISK_OVERHEAD_BYTES);
-      await writePortableFile(staging.path, file, count);
-    }
+    await getLogger().withContext(
+      { "computer.id": record?.computer.id, "run.id": context.runId },
+      async () => {
+        for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
+          if (shouldSkipPortableWorkspaceFile(file.path)) continue;
+          if (++copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
+          // Even an empty file takes an inode and usually a block.
+          await use(FILE_DISK_OVERHEAD_BYTES);
+          await writePortableFile(staging.path, file, count);
+        }
+      },
+    );
+    exportedAt = performance.now();
     record?.onExported?.();
-    if ((await lifecycle())?.screenGeneration !== before?.screenGeneration) return undefined;
+    if ((await lifecycle())?.screenGeneration !== before?.screenGeneration) {
+      outcome = "superseded";
+      return undefined;
+    }
     const excluded = record && (await deletedTeamBotFolders(record.prisma, record.computer));
     for (const folder of excluded ?? []) {
       await rm(path.join(staging.path, folder), { recursive: true, force: true });
     }
+    commitStarted = performance.now();
     const revision = await home.commit(homeKey, staging.path, context);
     if (
       home instanceof RemoteDiskAgentHomeStore &&
@@ -524,9 +539,25 @@ export async function checkpointComputerWorkspace(
     ) {
       await home.markHostCacheRevision(homeKey, revision);
     }
+    outcome = "committed";
     return revision;
   } finally {
+    const finished = performance.now();
     await staging.remove();
+    getLogger().info("computer.checkpoint", {
+      "computer.id": record?.computer.id,
+      "run.id": context.runId,
+      provider: computer.kind,
+      screenGeneration: before?.screenGeneration,
+      outcome,
+      exportMs: Math.round((exportedAt ?? finished) - started),
+      commitMs: commitStarted === undefined ? undefined : Math.round(finished - commitStarted),
+      durationMs: Math.round(performance.now() - started),
+      exportedBytes: copied.bytes,
+      exportedFiles: copied.files,
+      maxBytes: limits.maxBytes,
+      maxFiles: limits.maxFiles,
+    });
   }
 }
 
