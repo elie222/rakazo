@@ -50,6 +50,7 @@ import { CompatibleEndpointForm } from "../../components/models/compatible-endpo
 import { ConnectionModelList } from "../../components/models/connection-model-list";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { createModelsStyles } from "../../components/models/model-connection-styles";
+import { StarterCreditRecoveryButton } from "../../components/models/starter-credit-recovery-button";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
@@ -531,11 +532,7 @@ export default function ModelConnection() {
     <>
       <Text style={styles.error}>{error}</Text>
       {me?.starterCredits && target.scope === "account" && makeDefault && !credentialId && !busy ? (
-        <NativeActionButton
-          label={t`Try with Rakazo credits`}
-          prominence="plain"
-          onPress={() => router.dismissTo("/")}
-        />
+        <StarterCreditRecoveryButton />
       ) : null}
     </>
   ) : savedNotice ? (

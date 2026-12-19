@@ -4,8 +4,7 @@ import { getLogger } from "@rakazo/logging";
 import { agentCli } from "../../../cli-models/agent-clis.js";
 import { logModelSignIn } from "./model-sign-in-log.js";
 import type { PiOAuthEnd, PiOAuthPending } from "./pi-oauth-ended.js";
-import { PENDING_SIGN_IN_COLUMNS, pendingSignInOfRow } from "./pi-oauth-ended.js";
-import type { SignInActor } from "./pi-oauth-session.js";
+import { PENDING_SIGN_IN_COLUMNS, pendingSignInOfRow, SIGN_IN_EXPIRED } from "./pi-oauth-ended.js";
 
 type SignInRows = Pick<PrismaClient, "modelOAuthSession">;
 export type RowRef = { id: string; userId: string; spaceId: string };
@@ -14,6 +13,38 @@ export type RowRef = { id: string; userId: string; spaceId: string };
 const SIGN_IN_LEASE_MS = 30_000;
 /** How long a sign-in that hands back a code stays open, on any API process. */
 export const PASTED_CODE_TTL_SECONDS = 15 * 60;
+
+export const SIGN_IN_INTERRUPTED = "Sign-in was interrupted. Start sign-in again.";
+
+/** Keep the measured attempt on failure until the reader consumes the stored outcome. */
+export async function readSignInOutcome(prisma: SignInRows, ref: RowRef) {
+  const row = await readSignInRow(prisma, ref);
+  if (!row) return undefined;
+  const { provider } = row;
+  if (row.status === "connected")
+    return { status: "connected", provider, result: row.result } as const;
+  if (
+    row.status !== "failed" &&
+    (row.leaseExpiresAt
+      ? agentCli(provider)?.signInOwner || row.leaseExpiresAt.getTime() >= Date.now()
+      : row.createdAt >= pastedCodeCutoff())
+  )
+    return {
+      status: "pending",
+      savingCli: row.status === "saving" && !!agentCli(provider)?.signInOwner,
+    } as const;
+  const error =
+    row.status === "failed"
+      ? (row.error ?? "Subscription sign-in failed.")
+      : row.leaseExpiresAt
+        ? SIGN_IN_INTERRUPTED
+        : SIGN_IN_EXPIRED;
+  const measure =
+    !row.leftAt && row.connectNumber
+      ? { attempt: row.connectNumber, surface: row.surface ?? undefined }
+      : undefined;
+  return { status: "failed", provider, error, ...(measure && { measure }) } as const;
+}
 
 export function rowOf(ref: RowRef) {
   return { id: ref.id, userId: ref.userId, spaceId: ref.spaceId };
@@ -110,11 +141,9 @@ export function endAfterLeaving(end: PiOAuthEnd): PiOAuthEnd {
     : { reason: "left" };
 }
 
-export const SIGN_IN_INTERRUPTED = "Sign-in was interrupted. Start sign-in again.";
-
-export async function readSignInRow(prisma: SignInRows, loginId: string, actor: SignInActor) {
-  const where = rowOf({ id: loginId, ...actor });
-  return runAsTenant(actor, async () => {
+async function readSignInRow(prisma: SignInRows, ref: RowRef) {
+  const where = rowOf(ref);
+  return runAsTenant(ref, async () => {
     const read = () =>
       prisma.modelOAuthSession.findFirst({
         where,
@@ -125,6 +154,9 @@ export async function readSignInRow(prisma: SignInRows, loginId: string, actor: 
           result: true,
           leaseExpiresAt: true,
           createdAt: true,
+          connectNumber: true,
+          surface: true,
+          leftAt: true,
         },
       });
     const row = await read();

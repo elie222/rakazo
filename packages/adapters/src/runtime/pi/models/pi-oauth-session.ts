@@ -29,12 +29,12 @@ export type PiOAuthComplete =
   | { status: "pending" }
   | { status: "connected"; provider: string }
   /** The provider is known once a session existed, so the failure can be attributed. */
-  | { status: "error"; error: string; provider?: string };
+  | { status: "error"; error: string; provider?: string; measure?: PiOAuthMeasure };
 
 export type PiOAuthFinish<T> =
   | { status: "pending" }
   | { status: "connected"; value: T; provider: string }
-  | { status: "error"; error: string; provider?: string };
+  | { status: "error"; error: string; provider?: string; measure?: PiOAuthMeasure };
 
 export type PiOAuthBegin = ModelOAuthBegin;
 
@@ -136,7 +136,7 @@ export type Session<T> = {
 export type Outcome<T> =
   | { status: "pending"; savingCli?: boolean }
   | { status: "connected"; provider: string; value: T }
-  | { status: "failed"; provider: string; error: string };
+  | { status: "failed"; provider: string; error: string; measure?: PiOAuthMeasure };
 
 export function deferred<T>() {
   let resolve!: (value: T) => void;

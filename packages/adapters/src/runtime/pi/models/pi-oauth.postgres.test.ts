@@ -446,9 +446,9 @@ describePostgres("model sign-in across API processes (PostgreSQL contract)", () 
       }),
     ]);
     expect(a.ended).toEqual([]);
-    await expect(b.logins.complete(started.loginId, actor)).resolves.toMatchObject({
-      status: "error",
-    });
+    const cancelled = await b.logins.complete(started.loginId, actor);
+    expect(cancelled.status).toBe("error");
+    expect(cancelled).not.toHaveProperty("measure");
   });
 
   it("fails a sign-in whose process went away instead of leaving it pending", async () => {
@@ -462,10 +462,12 @@ describePostgres("model sign-in across API processes (PostgreSQL contract)", () 
       ...actor,
       provider: "openai-codex",
       persist: saveAs("drained"),
+      measure: { surface: "web", attempt: 2 },
     });
     await drained.logins.abortAll();
     await expect(b.logins.complete(first.loginId, actor)).resolves.toEqual({
       status: "error",
+      measure: { surface: "web", attempt: 2 },
       error: "Sign-in was interrupted. Start sign-in again.",
       provider: "openai-codex",
     });

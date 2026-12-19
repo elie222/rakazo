@@ -598,6 +598,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const reconciler = inMemoryJobs
     ? createRunReconciler(
         {
+          analytics,
           prisma,
           secretStore: secrets,
           phoneCalls: phoneCalls.service,
