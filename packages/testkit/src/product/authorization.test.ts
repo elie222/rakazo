@@ -983,6 +983,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["marketplace/submissions"],
       ["marketplace/submissionCounts"],
       ["mcp/servers/list"],
+      ["mcp/servers/spaceAccess"],
       ["mcp/servers/create"],
       ["mcp/servers/createForBots"],
       ["mcp/servers/createInSpaces"],
