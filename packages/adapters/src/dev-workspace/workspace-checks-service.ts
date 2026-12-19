@@ -13,6 +13,7 @@ import {
   runNamedProjectCheck,
 } from "./workspace-checks.js";
 import { captureWorkspaceSnapshot } from "./workspace-git.js";
+import { resolveApprovedPlanOperation } from "./workspace-plan-grants.js";
 import {
   resolveAuthorizedRepository,
   resolveSavedProjectCheckAtCommit,
@@ -23,7 +24,6 @@ import {
   mapCheck,
   parsePlanStringList,
   parseProjectCheckCommands,
-  resolveApprovedPlanOperation,
   withTaskWriterLease,
 } from "./workspace-service-shared.js";
 
@@ -213,13 +213,13 @@ export async function runDevTaskCheck(
       );
     }
 
-    const planDecision = await resolveApprovedPlanOperation(deps.prisma, {
+    const { plan, claimGrant } = await resolveApprovedPlanOperation(deps.prisma, {
       task,
       actorUserId: actor.userId,
       operation: "workspace.check",
+      planVersion: task.activePlanVersion,
       consumeGrantKey: input.consumeGrantKey,
     });
-    const { plan } = planDecision;
     const plannedChecks = parsePlanStringList(plan.id, "namedChecks", plan.namedChecks);
     if (!plannedChecks.includes(input.checkName)) {
       throw new ClientError(
@@ -277,7 +277,7 @@ export async function runDevTaskCheck(
 
     const checkRow = await deps.prisma.$transaction(async (tx) => {
       await assertLeaseHeld(tx, lease);
-      await planDecision.claimGrant(tx);
+      await claimGrant(tx);
       await tx.devTask.updateMany({
         where: { id: task.id, status: "verified" },
         data: { status: "review", version: { increment: 1 } },

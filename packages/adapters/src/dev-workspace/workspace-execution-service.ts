@@ -10,6 +10,8 @@ import { ClientError } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, IsolationError } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import type { CandidatePublication } from "./workspace-candidates.js";
+import { publishTaskCandidateSnapshot } from "./workspace-candidates.js";
 import type { FileRollbackState } from "./workspace-git.js";
 import {
   applyWorkspaceFileEdit,
@@ -19,12 +21,10 @@ import {
   restoreFileRollbackState,
   verifyLineFeedbackAnchor,
 } from "./workspace-git.js";
+import type { DevPlanOperation } from "./workspace-plan-grants.js";
+import { resolveApprovedPlanOperation } from "./workspace-plan-grants.js";
 import { assertPathInWriteScope, resolveAuthorizedRepository } from "./workspace-security.js";
-import type {
-  DevPlanOperation,
-  DevWorkspaceDeps,
-  WorkspaceActor,
-} from "./workspace-service-shared.js";
+import type { DevWorkspaceDeps, WorkspaceActor } from "./workspace-service-shared.js";
 import {
   assertAuthorizedDevTask,
   invalidatePendingTaskGrants,
@@ -35,8 +35,6 @@ import {
   parseCandidateFiles,
   parsePlanStringList,
   parseProjectCheckCommands,
-  publishTaskCandidateSnapshot,
-  resolveApprovedPlanOperation,
   withTaskWriterLease,
   workspaceRequestId,
 } from "./workspace-service-shared.js";
@@ -70,23 +68,14 @@ async function recordEditIntent(
 async function commitCandidateEdit(
   prisma: PrismaClient,
   lease: HeldLease,
-  input: {
-    spaceId: string;
-    taskId: string;
-    ownerUserId: string;
-    workspaceGeneration: number;
-    planVersion: number;
-    baseCommit: string;
-    operationKey: string;
-    summary: string;
-    snapshot: Awaited<ReturnType<typeof captureWorkspaceSnapshot>>;
-  },
+  input: CandidatePublication,
 ) {
+  const { task } = input;
   return prisma.$transaction(async (tx) => {
     await assertLeaseHeld(tx, lease);
-    await tx.$queryRaw`SELECT id FROM dev_tasks WHERE id = ${input.taskId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM dev_tasks WHERE id = ${task.id} FOR UPDATE`;
     const latest = await tx.devTask.findUniqueOrThrow({
-      where: { id: input.taskId },
+      where: { id: task.id },
       select: {
         workspaceGeneration: true,
         activePlanVersion: true,
@@ -97,10 +86,10 @@ async function commitCandidateEdit(
     });
     if (
       latest.activeOperationKey !== input.operationKey ||
-      latest.workspaceGeneration !== input.workspaceGeneration ||
-      latest.activePlanVersion !== input.planVersion ||
-      latest.approvedPlanVersion !== input.planVersion ||
-      latest.approvedWorkspaceGeneration !== input.workspaceGeneration
+      latest.workspaceGeneration !== task.workspaceGeneration ||
+      latest.activePlanVersion !== task.activePlanVersion ||
+      latest.approvedPlanVersion !== task.activePlanVersion ||
+      latest.approvedWorkspaceGeneration !== task.workspaceGeneration
     ) {
       throw new ClientError(
         "CONFLICT",
@@ -419,15 +408,25 @@ export async function applyApprovedTaskEdit(
       return mapCandidate(replay);
     }
 
-    const planDecision = await resolveApprovedPlanOperation(deps.prisma, {
+    if (task.activeOperationKey || task.status === "interrupted") {
+      throw new ClientError(
+        "CONFLICT",
+        "This task was interrupted mid-operation. Reconcile or recover the workspace before editing.",
+      );
+    }
+    if (task.workspaceGeneration !== input.workspaceGeneration) {
+      throw new ClientError(
+        "CONFLICT",
+        `Stale workspace generation ${input.workspaceGeneration}; current generation is ${task.workspaceGeneration}.`,
+      );
+    }
+    const { plan, claimGrant } = await resolveApprovedPlanOperation(deps.prisma, {
       task,
       actorUserId: actor.userId,
       operation: "workspace.write",
-      requestedPlanVersion: input.planVersion,
-      requestedWorkspaceGeneration: input.workspaceGeneration,
+      planVersion: input.planVersion,
       consumeGrantKey: input.consumeGrantKey,
     });
-    const { plan } = planDecision;
 
     const writeScope = parsePlanStringList(plan.id, "writeScope", plan.writeScope);
     assertPathInWriteScope(input.path, writeScope);
@@ -485,7 +484,7 @@ export async function applyApprovedTaskEdit(
 
     await deps.prisma.$transaction(async (tx) => {
       await assertLeaseHeld(tx, lease);
-      await planDecision.claimGrant(tx);
+      await claimGrant(tx);
     });
 
     lease.signal.throwIfAborted();
@@ -509,12 +508,7 @@ export async function applyApprovedTaskEdit(
         extraSecrets: input.extraSecrets,
       });
       candidate = await commitCandidateEdit(deps.prisma, lease, {
-        spaceId: task.spaceId,
-        taskId: task.id,
-        ownerUserId: task.ownerUserId,
-        workspaceGeneration: task.workspaceGeneration,
-        planVersion: plan.version,
-        baseCommit: task.baseCommit,
+        task,
         operationKey: input.operationKey,
         summary:
           input.summary?.trim() || `${input.deleteFile ? "Deleted" : "Updated"} ${input.path}`,

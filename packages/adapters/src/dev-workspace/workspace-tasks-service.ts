@@ -16,6 +16,7 @@ import {
 import { ClientError } from "@rakazo/core";
 import { assertLeaseHeld, canViewBot, IsolationError, isUniqueViolation } from "@rakazo/db";
 import * as z from "zod";
+import { publishTaskCandidateSnapshot } from "./workspace-candidates.js";
 import { recoverOrphanedChecks } from "./workspace-check-recovery.js";
 import {
   captureWorkspaceSnapshot,
@@ -40,7 +41,6 @@ import {
   parseCandidateFiles,
   parsePinnedSkills,
   parseTaskPreferences,
-  publishTaskCandidateSnapshot,
   resolveEffectiveModelForTask,
   withTaskWriterLease,
   workspaceRequestId,
@@ -632,12 +632,7 @@ export async function recoverTaskWorkspace(
           await tx.$queryRaw`SELECT id FROM dev_tasks WHERE id = ${task.id} FOR UPDATE`;
           await recoverOrphanedChecks({ tx, taskId: task.id });
           await publishTaskCandidateSnapshot(tx, {
-            spaceId: task.spaceId,
-            taskId: task.id,
-            ownerUserId: task.ownerUserId,
-            workspaceGeneration: task.workspaceGeneration,
-            planVersion: task.activePlanVersion,
-            baseCommit: task.baseCommit,
+            task,
             operationKey: input.operationKey,
             summary: "Captured drifted workspace changes",
             snapshot,
