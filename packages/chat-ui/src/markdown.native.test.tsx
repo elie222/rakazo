@@ -567,6 +567,12 @@ describe("native markdown block direction", () => {
     return nativeProps().markdown;
   };
 
+  it("reads mostly Arabic paragraphs from the right even with a Latin label", () => {
+    const markdown = "API: هذه هي الخطوات التالية.\n\nEnglish with مرحبا.";
+    expect(rendered(markdown)).toBe(`\u200F${markdown}`);
+    expect(rendered("## API شرح الإعدادات")).toBe("## \u200FAPI شرح الإعدادات");
+  });
+
   it("lets a block's words, not its opening inline code, decide its direction", () => {
     const markdown = [
       "English intro.",

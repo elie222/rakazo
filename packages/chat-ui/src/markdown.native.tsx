@@ -2,15 +2,15 @@ import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { darkTokens } from "@rakazo/ui-tokens";
 import { createMarkdownIt } from "@ronradtke/react-native-markdown-display";
 import { memo, useMemo } from "react";
-import { I18nManager, View } from "react-native";
+import { View } from "react-native";
 import type { ChatMarkdownProps } from "./markdown";
 import { LinkFaviconsPausedContext } from "./markdown";
 import { DiagramSurfaceContext } from "./native/code";
-import { contraryDirection } from "./native/direction";
 import { useNativeLinkConfirm } from "./native/links";
 import type { MentionLink } from "./native/native-markdown";
 import { NativeMarkdown } from "./native/native-markdown";
 import { layout, markdownStyles } from "./native/styles";
+import { containsRtlLetter, isRtlText, majorityDirection } from "./text-direction";
 
 const markdownParser = createMarkdownIt();
 // Every code block needs a fence, four spaces or a tab; every bot row asks, so most skip the parse.
@@ -36,10 +36,6 @@ type MarkdownToken = {
 const DIRECTION_MARK = { ltr: "\u200E", rtl: "\u200F" } as const;
 const TASK_BOX = /^\[[ xX]\]\s+/;
 
-function writtenDirection(text: string) {
-  return contraryDirection(text) ?? (I18nManager.isRTL ? "rtl" : "ltr");
-}
-
 function blockText(children: MarkdownToken[], types: string[]) {
   return children
     .filter((child) => types.includes(child.type))
@@ -49,12 +45,11 @@ function blockText(children: MarkdownToken[], types: string[]) {
 }
 
 /**
- * Native text takes each paragraph's direction from its first letter, inline code included. Web
- * isolates inline code, so a paragraph's own words decide; a paragraph or heading whose opening
- * code would decide otherwise gets an invisible mark of its words' direction.
+ * Native text follows the first letter, including inline code. Match the web's majority
+ * direction for prose and add a mark only when native layout would choose differently.
  */
 function markBlockDirections(markdown: string): string {
-  if (!markdown.includes("`")) return markdown;
+  if (!containsRtlLetter(markdown)) return markdown;
   const source = markdown.replace(/\r\n?/g, "\n");
   const tokens: MarkdownToken[] = markdownParser.parse(source, {});
   const lines = source.split("\n");
@@ -66,8 +61,9 @@ function markBlockDirections(markdown: string): string {
     const children = token.children ?? [];
     const words = blockText(children, ["text"]);
     if (!/\p{L}/u.test(words)) return;
-    const direction = writtenDirection(words);
-    if (direction === writtenDirection(blockText(children, ["text", "code_inline"]))) return;
+    const rtl = isRtlText(words) || majorityDirection(words) === "rtl";
+    if (rtl === isRtlText(blockText(children, ["text", "code_inline"]))) return;
+    const direction = rtl ? "rtl" : "ltr";
     const line = lines[token.map[0]] ?? "";
     const firstLine = token.content.split("\n")[0] ?? "";
     const start = line.indexOf(firstLine);
