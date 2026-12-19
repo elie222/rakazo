@@ -53,6 +53,7 @@ function renderBoard(error: string, refreshFailures = 0) {
     root.render(
       <BoardList
         sections={[]}
+        summary={() => ""}
         error={error}
         refreshFailures={refreshFailures}
         onMove={vi.fn()}
