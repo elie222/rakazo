@@ -32,7 +32,8 @@ const KIT_CSS = `
 :root{--rk-on-c1:${pageKitPalette.shared.onTone};--rk-on-c2:${pageKitPalette.shared.onTone};--rk-on-c3:${pageKitPalette.shared.onTone};--rk-on-c4:${pageKitPalette.shared.onTone};--rk-on-c5:${pageKitPalette.shared.onTone}}
 html{font-size:16px}
 html,body{margin:0;background:var(--background);color:var(--foreground);font-family:var(--rk-font);line-height:1.5;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;-webkit-text-size-adjust:100%}
-body{font-size:1rem}
+html{scroll-padding-top:var(--rk-top-inset,0px)}
+body{font-size:1rem;padding-top:var(--rk-top-inset,0px)}
 .rk-page{max-width:calc(700px + 6rem);margin:0 auto;padding:2.25rem 3rem calc(2.5rem + var(--rk-bottom-inset,0px));display:flex;flex-direction:column;gap:1rem}
 .rk-page[data-width="wide"]{max-width:calc(960px + 6rem)}
 .rk-page[data-width="full"]{max-width:none}

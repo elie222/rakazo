@@ -13,6 +13,9 @@ export function installSelectionComment(
   button.textContent = label;
   button.hidden = true;
   document.body.append(button);
+  const styles = getComputedStyle(document.documentElement);
+  const topInset = Number.parseFloat(styles.getPropertyValue("--rk-top-inset")) || 0;
+  const bottomInset = Number.parseFloat(styles.getPropertyValue("--rk-bottom-inset")) || 0;
   let dragging = false;
   function selectedRange() {
     const selection = window.getSelection();
@@ -30,16 +33,25 @@ export function installSelectionComment(
   }
   function update() {
     const rect = dragging ? undefined : selectedRange()?.getBoundingClientRect();
-    button.hidden = !rect || rect.bottom <= 0 || rect.top >= window.innerHeight || !rect.width;
+    button.hidden =
+      !rect ||
+      rect.bottom <= topInset ||
+      rect.top >= window.innerHeight - bottomInset ||
+      !rect.width;
     if (button.hidden || !rect) return;
     const { left, top, above } = selectionPlacement(
-      rect,
+      {
+        top: rect.top - topInset,
+        bottom: rect.bottom - topInset,
+        left: rect.left,
+        width: rect.width,
+      },
       button.offsetWidth,
       button.offsetHeight,
       window.innerWidth,
     );
     button.style.left = `${left - button.offsetWidth / 2}px`;
-    button.style.top = `${Math.max(8, Math.min(above ? top - button.offsetHeight : top, window.innerHeight - button.offsetHeight - 8))}px`;
+    button.style.top = `${Math.max(topInset + 8, Math.min(topInset + (above ? top - button.offsetHeight : top), window.innerHeight - bottomInset - button.offsetHeight - 8))}px`;
   }
   button.addEventListener("mousedown", (event) => event.preventDefault());
   button.addEventListener("click", () => {

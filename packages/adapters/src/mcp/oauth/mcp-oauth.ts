@@ -20,6 +20,7 @@ import { persistPreparedSecret } from "../../secrets/secret-persistence.js";
 import { holdSecretNotifications } from "../../secrets/secret-store-factory.js";
 import { needsMcpOAuthClient, refusedRegistration } from "../mcp-server-health.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
+import { dropIncompatibleDcrClient, shouldDeferPreGrantOnComplete } from "./mcp-oauth-dcr.js";
 import type { McpOAuthDefaultClientSource } from "./mcp-oauth-default-clients.js";
 import { defaultListsServer, fixedMcpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
 import {
@@ -303,6 +304,7 @@ export class McpOAuthBroker {
     const sessionId = `${mcpOAuthStatePrefix(input.client)}${randomUUID()}`;
     let authorizationUrl: URL | undefined;
     const defaultClients = await this.defaultClients.load();
+    const incompatibleDcrClient = dropIncompatibleDcrClient(loaded.material, input.redirectUri);
     // A client entered by hand or registered earlier takes precedence, so the mirror stays open.
     const atIssuerOnly =
       !loaded.material.oauthClient &&
@@ -316,6 +318,7 @@ export class McpOAuthBroker {
       redirectUri: input.redirectUri,
       state: sessionId,
       additionalAccount: Boolean(server.accountOfId && !loaded.material.oauth?.tokens),
+      deferPersist: incompatibleDcrClient ? "all" : undefined,
       onAuthorization: (url) => {
         authorizationUrl = url;
       },
@@ -506,6 +509,7 @@ export class McpOAuthBroker {
             redirectUri: session.redirectUri,
             state: session.id,
             defaultClients: await this.defaultClients.load(),
+            deferPersist: "pre-grant",
           },
         ),
         botId: session.botId,
@@ -533,10 +537,16 @@ export class McpOAuthBroker {
       where: { id: pending.serverId, ...personalOrOrganizationItemIn(input) },
       select: { id: true, endpoint: true, secretId: true },
     });
+    let deferPreGrant = true;
     if (current) {
       const stored = await this.loadMaterial(current, input);
       pending.provider.adoptClientBinding(stored.material.oauthClient);
+      deferPreGrant = shouldDeferPreGrantOnComplete(
+        stored.material,
+        pending.provider.sessionClientInformation,
+      );
     }
+    pending.provider.prepareForCompletion(deferPreGrant);
     const networkFetch = oauthFetch(
       pending.endpoint,
       this.network,

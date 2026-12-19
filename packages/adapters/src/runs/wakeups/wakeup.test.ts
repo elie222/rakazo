@@ -72,6 +72,20 @@ const LAST_ATTEMPT = { number: 1, max: 1 };
 const WHERE = { spaceId: "space-1", botId: "bot-1", receivedAt: 0 };
 
 describe("InMemoryJobQueue", () => {
+  it("keeps a distant routine scheduled across the timer limit", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const delay = 30 * 24 * 60 * 60 * 1000;
+    await queue.enqueue(routineWakeupJob("routine", new Date(Date.now() + delay)));
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(target["routine.wakeup"]).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(target["routine.wakeup"]).toHaveBeenCalledTimes(1);
+    await queue.close();
+  });
+
   afterEach(() => vi.useRealTimers());
 
   it("reports failed descendants after draining without exposing payloads or errors", async () => {

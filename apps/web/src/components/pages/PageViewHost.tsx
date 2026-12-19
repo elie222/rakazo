@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pin } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { pageHeader } from "../../lib/pages/page-header";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import type { PageSession } from "../../lib/pages/pages";
 import {
@@ -102,7 +103,7 @@ function OpenPage({
     content,
     sheet ? "background" : "card",
     true,
-    DOCK_CLEARANCE,
+    { top: pageHeader(compact).height, bottom: DOCK_CLEARANCE },
     true,
     reviewAnchor,
     savedState,

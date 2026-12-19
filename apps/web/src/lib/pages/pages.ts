@@ -147,8 +147,8 @@ export function usePageDocument(
   on: "card" | "background" = "card",
   /** The chat's composer is beside the page, so its reply buttons can fill it. */
   reply = false,
-  /** Pixels a composer docked over the page's bottom covers. */
-  bottomInset = 0,
+  /** Space covered by floating controls in the page viewer. */
+  { top: topInset, bottom: bottomInset }: { top?: number; bottom?: number } = {},
   review: boolean | "readonly" = false,
   reviewAnchor?: PageSectionAnchor,
   state?: PageState,
@@ -188,6 +188,7 @@ export function usePageDocument(
             ask,
             runRoutine,
             live,
+            topInset,
             bottomInset,
             review: Boolean(review),
             commentLabel,
@@ -209,6 +210,7 @@ export function usePageDocument(
       ask,
       runRoutine,
       live,
+      topInset,
       bottomInset,
       review,
       commentLabel,

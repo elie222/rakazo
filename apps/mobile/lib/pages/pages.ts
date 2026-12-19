@@ -148,9 +148,11 @@ export function getLatestPage(
   const cached = options.refresh ? undefined : pageReads.get(pageId);
   if (cached && cached.at >= (options.since ?? lastOnScreen)) {
     const wanted = options.atLeastVersion ?? 0;
-    return cached.read.then((page) =>
-      page.currentVersion >= wanted ? page : getLatestPage(pageId, { refresh: true }),
-    );
+    return cached.read.then((page) => {
+      if (page.currentVersion >= wanted) return page;
+      // Another card may already have started the newer read while we waited.
+      return getLatestPage(pageId, { ...options, refresh: pageReads.get(pageId) === cached });
+    });
   }
   const read = rpc("pages/get", options.link ? { pageId, link: true } : { pageId });
   const entry = { read, at: Date.now() };
