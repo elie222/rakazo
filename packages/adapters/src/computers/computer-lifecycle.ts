@@ -456,6 +456,23 @@ export async function provisionComputer(
     bootClaim = { ...bootClaim, updatedAt };
     return true;
   };
+  // Image downloads and large restores can outlive the claim, so renew it while they run.
+  const holdingBootClaim = async <T>(lost: AbortController, work: (signal: AbortSignal) => T) => {
+    // Another start may have taken over while this one stalled; it must not touch that one's VM.
+    if (
+      Date.now() - bootClaim.updatedAt.getTime() > BOOT_CLAIM_STALE_MS / 2 &&
+      !(await renewBootClaim())
+    )
+      throw busy("boot_claim_lost");
+    const finished = new AbortController();
+    const renewing = keepBootClaim(renewBootClaim, finished.signal, lost);
+    try {
+      return await work(anySignal([context.signal, lost.signal]));
+    } finally {
+      finished.abort();
+      await renewing;
+    }
+  };
   const signalReservation = () =>
     claimLocalMemoryGb !== null
       ? deps.events?.publishSpaceChange?.(deploymentModelChangesScope, "computerUpdates")
@@ -509,7 +526,11 @@ export async function provisionComputer(
       });
       if (claim.count !== 1) throw busy("restore_claim_lost");
     };
-    const provisionAt = (startSize: ComputerSize | undefined, useTrial = trial) =>
+    const provisionAt = (
+      signal: AbortSignal,
+      startSize: ComputerSize | undefined,
+      useTrial = trial,
+    ) =>
       getLogger().withContext(
         { "computer.id": computerId, "run.id": context.runId, previousState: existing.state },
         () =>
@@ -546,28 +567,34 @@ export async function provisionComputer(
                   }
                 : {}),
             },
-            context,
+            { ...context, signal },
           ),
       );
-    const requestMachine = async () => {
+    const requestMachine = async (signal: AbortSignal) => {
       const start = performance.now();
       try {
-        return await provisionAt(size, trial);
+        return await provisionAt(signal, size, trial);
       } catch (error) {
         // A provider that cannot move the computer to the plan's size starts it at the size it has.
         if (!(error instanceof SandboxSizeUnavailableError)) throw error;
         log.warn("computer.size_unavailable", { size, reason: error.reason });
-        return await provisionAt(undefined, false);
+        return await provisionAt(signal, undefined, false);
       } finally {
         timings.providerReadyMs += Math.round(performance.now() - start);
       }
     };
     const provision = async () => {
-      const machine = await requestMachine();
+      const lost = new AbortController();
+      const machine = local
+        ? await holdingBootClaim(lost, requestMachine)
+        : await requestMachine(context.signal);
       // Keep a returned machine for fenced rollback even if renewing its claim throws.
       provisioned = machine;
       // A slow provider may have returned the same guest a successor has already resumed.
-      if (isAbandonedLifecycleClaim(bootClaim.updatedAt) && !(await renewBootClaim())) {
+      if (
+        (lost.signal.aborted || isAbandonedLifecycleClaim(bootClaim.updatedAt)) &&
+        !(await renewBootClaim())
+      ) {
         lostBootClaim = true;
         throw busy("boot_claim_lost");
       }
@@ -602,31 +629,23 @@ export async function provisionComputer(
         incomplete || needsWorkspaceRestore(existing, current, reclaimStamp !== null);
       if (restores) {
         await onProgress?.("restoring");
-        // A multi-gigabyte restore can outlive the initial boot claim.
-        if (
-          Date.now() - bootClaim.updatedAt.getTime() > BOOT_CLAIM_STALE_MS / 2 &&
-          !(await renewBootClaim())
-        )
-          throw busy("restore_claim_lost");
-        const finished = new AbortController();
         const lost = new AbortController();
-        const renewing = keepBootClaim(renewBootClaim, finished.signal, lost);
-        restoring = true;
         const restoreStarted = performance.now();
         try {
-          await getLogger().withContext(
-            { "computer.id": computerId, "run.id": context.runId },
-            () =>
-              restoreComputerWorkspace(deps.home, deps.sandbox, existing.homeKey, current, {
-                ...context,
-                signal: anySignal([context.signal, lost.signal]),
-              }),
-          );
+          await holdingBootClaim(lost, (signal) => {
+            restoring = true;
+            return getLogger().withContext(
+              { "computer.id": computerId, "run.id": context.runId },
+              () =>
+                restoreComputerWorkspace(deps.home, deps.sandbox, existing.homeKey, current, {
+                  ...context,
+                  signal,
+                }),
+            );
+          });
           restoring = false;
         } finally {
           timings.restoreMs += Math.round(performance.now() - restoreStarted);
-          finished.abort();
-          await renewing;
         }
         lost.signal.throwIfAborted();
       }

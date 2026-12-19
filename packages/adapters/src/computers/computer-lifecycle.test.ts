@@ -732,6 +732,57 @@ describe("computer provisioning", () => {
     },
   );
 
+  it("keeps its claim while a slow local VM is created and stops once another start has it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const created = deferred();
+    try {
+      const creating = deferred<AbortSignal>();
+      const harness = localComputerHarness({ stateful: true });
+      harness.provision.mockImplementation(async (_request, ctx: AdapterContext) => {
+        creating.resolve(ctx.signal);
+        await created.promise;
+        ctx.signal.throwIfAborted();
+        throw new Error("creation was not cancelled");
+      });
+      const booting = runLocalProvision(harness);
+      const refused = expect(booting).rejects.toBeInstanceOf(ComputerBusyError);
+      const signal = await creating.promise;
+      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS + 1);
+      expect(harness.row.updatedAt.getTime()).toBeGreaterThan(Date.now() - EXECUTION_LEASE_MS);
+      expect(signal.aborted).toBe(false);
+
+      const successorStamp = new Date(Date.now() + 1);
+      Object.assign(harness.row, { updatedAt: successorStamp });
+      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS);
+      expect(signal.aborted).toBe(true);
+      created.resolve();
+      await refused;
+      expect(harness.row).toMatchObject({ state: "booting", updatedAt: successorStamp });
+    } finally {
+      created.resolve();
+      vi.useRealTimers();
+    }
+  });
+
+  it("never reaches the provider once a stalled start has lost its claim", async () => {
+    const start = Date.UTC(2026, 0, 1);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const successorStamp = new Date(start + EXECUTION_LEASE_MS + 1_000);
+    const harness = localComputerHarness({ stateful: true });
+    // The first signal follows the claim, before anything is provisioned.
+    harness.publishSpaceChange.mockImplementationOnce(async () => {
+      clock.mockReturnValue(successorStamp.getTime());
+      Object.assign(harness.row, { updatedAt: successorStamp });
+    });
+    try {
+      await expect(runLocalProvision(harness)).rejects.toBeInstanceOf(ComputerBusyError);
+      expect(harness.provision).not.toHaveBeenCalled();
+      expect(harness.row).toMatchObject({ state: "booting", updatedAt: successorStamp });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("keeps the returned VM and its charge if renewing the claim and cleaning up both fail", async () => {
     const start = Date.UTC(2026, 0, 1);
     const clock = vi.spyOn(Date, "now").mockReturnValue(start);
