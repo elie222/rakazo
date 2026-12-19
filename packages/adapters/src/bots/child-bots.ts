@@ -33,10 +33,9 @@ import {
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
-  lockSpaceForContentCreation,
+  lockBotForRemoval,
   pageImageStorageKeys,
   recordComputerRunEnd,
-  requireSpaceOwner,
   retireMemberComputers,
   runAsSystem,
   runAsSystemInTransaction,
@@ -440,20 +439,6 @@ export async function destroyBot(
   },
   member?: { spaceId: string; userId: string },
 ) {
-  if (member) {
-    // 清理开始前先与成员离开串行校验，避免已被移除的成员继续销毁机器人。
-    const alreadyGone = await deps.prisma.$transaction(async (tx) => {
-      await lockSpaceForContentCreation(tx, member);
-      const current = await tx.bot.findFirst({
-        where: { id: bot.id, spaceId: bot.spaceId },
-        select: { userId: true },
-      });
-      if (!current) return true;
-      if (current.userId !== member.userId) await requireSpaceOwner(tx, member);
-      return false;
-    }, THREAD_LOCK_TRANSACTION_OPTIONS);
-    if (alreadyGone) return { removedGroupIds: [] as string[], alreadyRemoved: true };
-  }
   if (!options.strictTeardown) await deps.messagingInstallations?.removeForBot(bot);
   const [dedicated, activeRuns, routines] = await Promise.all([
     deps.prisma.computer.findUnique({
@@ -502,20 +487,11 @@ export async function destroyBot(
   // Deleting the bot deletes its thread, so this waits out snapshot reads holding that row.
   const deletion = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
-      if (member) await lockSpaceForContentCreation(tx, member);
-      const locked = await tx.$queryRaw<
-        Array<{ id: string; webhookSecretId: string | null; userId: string }>
-      >`
-        SELECT id, "webhookSecretId", "userId"
-        FROM bots
-        WHERE id = ${bot.id} AND "spaceId" = ${bot.spaceId}
-        FOR UPDATE
-      `;
+      const locked = await lockBotForRemoval(tx, bot, member);
       // A concurrent removal of the same bot committed while this one waited for the lock;
       // it owns the deletion and the cleanup that follows.
-      if (locked.length === 0) return null;
-      if (member && locked[0]?.userId !== member.userId) await requireSpaceOwner(tx, member);
-      const webhookSecretId = locked[0]?.webhookSecretId ?? bot.webhookSecretId ?? null;
+      if (!locked) return null;
+      const webhookSecretId = locked.webhookSecretId ?? bot.webhookSecretId ?? null;
       const { deleteMemories } = options;
       // The thread cascades with the bot; retain its namespace only when deletion was requested.
       const directMemory =

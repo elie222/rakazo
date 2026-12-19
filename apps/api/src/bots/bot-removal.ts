@@ -2,7 +2,12 @@ import { createAdapterContext } from "@rakazo/adapter-kit";
 import { deleteRetiredMemberComputers, destroyBot } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { createRepos, Prisma } from "@rakazo/db";
-import { requireSpaceOwner, retireMemberComputers } from "@rakazo/db";
+import {
+  lockBotForRemoval,
+  requireSpaceOwner,
+  retireMemberComputers,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+} from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 
 /** A bot this actor may remove: theirs or the owner's, in this space, archived included. */
@@ -25,6 +30,11 @@ export function createBotRemoval(deps: RouterDeps, repos: ReturnType<typeof crea
     options: Parameters<typeof destroyBot>[3],
   ) => {
     const bot = await loadBotForRemoval(deps.prisma, repos, actor, botId);
+    const allowed = await deps.prisma.$transaction(
+      (tx) => lockBotForRemoval(tx, bot, actor),
+      THREAD_LOCK_TRANSACTION_OPTIONS,
+    );
+    if (!allowed) return { removedGroupIds: [], alreadyRemoved: true };
     return destroyBot(
       {
         prisma: deps.prisma,

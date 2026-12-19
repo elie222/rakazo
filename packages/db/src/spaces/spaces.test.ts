@@ -17,12 +17,15 @@ describe("createSpaceForMember", () => {
     } as unknown as PrismaClient;
 
     await expect(
-      createSpaceForMember(prisma, {
-        currentSpaceId: "space-1",
-        userId: "user-1",
-        name: "New Space",
-        expectedOrganizationId: "org-other",
-      }),
+      createSpaceForMember(
+        prisma,
+        {
+          currentSpaceId: "space-1",
+          userId: "user-1",
+          name: "New Space",
+        },
+        "org-other",
+      ),
     ).rejects.toMatchObject({
       kind: "FORBIDDEN",
       message: "Only full organization members can create a space",

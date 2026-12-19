@@ -223,7 +223,9 @@ function setup(options: SetupOptions = {}) {
         const created = bot("bot-new", context.actor.spaceId, CALLER.userId, {
           name: request.name,
         });
-        (bots[context.actor.spaceId] ??= []).push(created);
+        const rows = bots[context.actor.spaceId];
+        if (rows) rows.push(created);
+        else bots[context.actor.spaceId] = [created];
         return created;
       }),
       update: scoped.handler(({ context, input }) => {
@@ -297,7 +299,11 @@ function setup(options: SetupOptions = {}) {
           if (!space) return null;
           const deleting = Boolean(space.deletingAt);
           if (deleting) {
-            if (!select?.space && !where.space && (memberOf.includes(spaceId) || DELETING.includes(spaceId)))
+            if (
+              !select?.space &&
+              !where.space &&
+              (memberOf.includes(spaceId) || DELETING.includes(spaceId))
+            )
               return { spaceId };
             return null;
           }

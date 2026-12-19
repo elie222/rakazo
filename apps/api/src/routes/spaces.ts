@@ -187,11 +187,18 @@ export function spacesRoutes(ctx: RouterContext) {
       // Seeds a Space whose id does not exist yet; the member limit is checked inside.
       create: authed.spaces.create.handler(({ context, input }) =>
         runAsSystem("create a Space for its member", async () => {
-          const space = await createSpaceForMember(deps.prisma, {
-            currentSpaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-            name: input.name,
-            expectedOrganizationId: input.organizationId,
+          const space = await createSpaceForMember(
+            deps.prisma,
+            {
+              currentSpaceId: context.actor.spaceId,
+              userId: context.actor.userId,
+              name: input.name,
+            },
+            input.organizationId,
+          );
+          const saved = await deps.prisma.space.findUniqueOrThrow({
+            where: { id: space.id },
+            select: { organizationId: true },
           });
           await recordAuditEvent({
             action: "space.created",
@@ -202,7 +209,7 @@ export function spacesRoutes(ctx: RouterContext) {
           return {
             id: space.id,
             name: space.name,
-            organizationId: space.organizationId,
+            organizationId: saved.organizationId,
             isDefault: false,
             hasContent: false,
             canRename: true,
