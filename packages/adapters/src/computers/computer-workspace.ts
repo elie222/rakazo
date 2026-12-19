@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
-import { mkdir, open, rm, statfs } from "node:fs/promises";
+import { mkdir, open, rm } from "node:fs/promises";
 import path from "node:path";
 import type {
   AdapterContext,
@@ -28,6 +28,7 @@ import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
+import { workspaceStaging } from "../storage/workspace-staging.js";
 import { isSandboxDamagedError, isSandboxPausedError } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
@@ -121,13 +122,6 @@ export async function writePortableFilesInBatches(
   signal?.throwIfAborted();
   await flush(batcher.take());
 }
-
-/** Disk a save leaves free for everything else on the data volume. */
-const SAVE_DISK_RESERVE_BYTES = 2 * 1024 ** 3;
-/** How often, in bytes written, a save checks the volume's free space again. */
-const FREE_DISK_CHECK_BYTES = 256 * 1024 * 1024;
-/** Disk a file costs beyond its contents, so many small files still trigger the check. */
-const FILE_DISK_OVERHEAD_BYTES = 4096;
 
 /** The computer already reads and writes the stored home directly, so there is nothing to copy. */
 async function homeIsMounted(
@@ -547,7 +541,7 @@ export async function checkpointComputerWorkspace(
       ? await home.createStaging()
       : await createStagingDirectory();
   const started = performance.now();
-  const copied = { bytes: 0, files: 0, unchecked: 0 };
+  const copied = { bytes: 0, files: 0 };
   let exportedAt: number | undefined;
   let commitStarted: number | undefined;
   let outcome: "failed" | "superseded" | "committed" = "failed";
@@ -555,13 +549,10 @@ export async function checkpointComputerWorkspace(
   let stagingFull = false;
   let selected: WorkspaceTooLargeError["selected"];
   try {
-    limits = await withinFreeDisk(saveLimits, staging.path);
-    // Other saves share the volume, so free space is checked again as the disk use grows.
-    const use = async (diskBytes: number) => {
-      copied.unchecked += diskBytes;
-      if (copied.unchecked < FREE_DISK_CHECK_BYTES) return;
-      copied.unchecked = 0;
-      if ((await freeDisk(staging.path)) < 0) {
+    const disk = await workspaceStaging(staging.path);
+    limits = { ...saveLimits, maxBytes: Math.min(saveLimits.maxBytes, disk.available) };
+    const use = async (bytes?: number) => {
+      if (!(await disk.fits(bytes))) {
         stagingFull = true;
         throw new WorkspaceTooLargeError("bytes");
       }
@@ -577,8 +568,7 @@ export async function checkpointComputerWorkspace(
         for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
           if (shouldSkipPortableWorkspaceFile(file.path)) continue;
           if (++copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
-          // Even an empty file takes an inode and usually a block.
-          await use(FILE_DISK_OVERHEAD_BYTES);
+          await use();
           await writePortableFile(staging.path, file, count);
         }
       },
@@ -665,22 +655,6 @@ export async function checkpointComputerWorkspace(
       maxFiles: limits.maxFiles,
     });
   }
-}
-
-/** The save limits, lowered to the disk space left on the volume that stages the files. */
-async function withinFreeDisk(
-  limits: WorkspaceExportLimits,
-  directory: string,
-): Promise<WorkspaceExportLimits> {
-  const free = await freeDisk(directory);
-  return { ...limits, maxBytes: Math.max(0, Math.min(limits.maxBytes, free)) };
-}
-
-/** Bytes free on the volume beyond the reserve; unlimited where the platform cannot tell. */
-async function freeDisk(directory: string) {
-  const disk = await statfs(directory).catch(() => undefined);
-  if (!disk) return Number.POSITIVE_INFINITY;
-  return Number(disk.bavail) * Number(disk.bsize) - SAVE_DISK_RESERVE_BYTES;
 }
 
 const TEAM_HOME_SAVE_INTERVAL_MS = 30 * 60_000;
