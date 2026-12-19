@@ -16,11 +16,11 @@ export type HeldImage = { id: string; createdAt: Date };
  * left waiting (its hosted model since turned off) never keeps the balance; if it does finish,
  * its charge still counts.
  */
-export async function queuedMediaMicros(
+export async function queuedMediaHolds(
   prisma: Pick<PrismaClient, "externalEffect" | "mediaCharge">,
   organizationId: string,
   heldBy?: HeldImage,
-): Promise<number> {
+) {
   const jobs = await prisma.externalEffect.findMany({
     where: {
       kind: MEDIA_JOB_KIND,
@@ -50,7 +50,8 @@ export async function queuedMediaMicros(
     },
     select: { id: true, request: true },
   });
-  if (!jobs.length) return 0;
+  const sources: string[] = [];
+  if (!jobs.length) return { micros: 0, sources };
   const charged = await runAsSystem("charges of an organization's queued media", () =>
     prisma.mediaCharge.findMany({
       where: { source: { in: jobs.map((job) => `media:${job.id}`) } },
@@ -60,14 +61,18 @@ export async function queuedMediaMicros(
   const done = new Set(charged.map((charge) => charge.source));
   let micros = 0;
   for (const job of jobs) {
-    if (done.has(`media:${job.id}`)) continue;
+    const source = `media:${job.id}`;
+    if (done.has(source)) continue;
     try {
       const charge = savedMediaCharge(job);
-      if (charge?.organizationId === organizationId) micros += charge.micros;
+      if (charge?.organizationId === organizationId) {
+        micros += charge.micros;
+        sources.push(source);
+      }
     } catch (error) {
       if (!(error instanceof JsonColumnMismatchError)) throw error;
       reportJsonColumnOnce("Unreadable media job request", error.row);
     }
   }
-  return micros;
+  return { micros, sources };
 }

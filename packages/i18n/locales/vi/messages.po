@@ -2419,6 +2419,7 @@ msgstr "Tên header khoá API"
 msgid "API keys"
 msgstr "Khoá API"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API token"
 msgstr "Token API"
@@ -4483,6 +4484,14 @@ msgstr "Máy tính đã sẵn sàng. Tải lại hoặc mở một trợ lý đ�
 msgid "Computers are off on this server."
 msgstr "Máy tính đang tắt trên máy chủ này."
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, default model and apps"
+msgstr "Máy tính, mô hình mặc định và ứng dụng"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, the default model and apps go back to the server's own."
+msgstr "Máy tính, mô hình mặc định và ứng dụng sẽ quay về mặc định của máy chủ."
+
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -4520,6 +4529,7 @@ msgstr "Xác nhận gỡ bỏ"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/mobile/lib/cards/app-connect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4673,6 +4683,7 @@ msgstr "Đã kết nối"
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4932,6 +4943,7 @@ msgstr "Sao chép {label}"
 msgid "Copy {name}"
 msgstr "Sao chép {name}"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -5208,7 +5220,9 @@ msgstr "Không hoàn tất được cập nhật. Thử lại."
 msgid "Could not connect"
 msgstr "Không kết nối được"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: nameOf(failed.provider)
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "Không kết nối được {0}"
@@ -5447,6 +5461,11 @@ msgstr "Không đọc chính tả được"
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Could not disconnect"
 msgstr "Không ngắt kết nối được"
+
+#. placeholder {0}: account.name
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Could not disconnect {0}"
+msgstr "Không ngắt kết nối được {0}"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not disconnect memory provider"
@@ -7742,6 +7761,7 @@ msgstr "Đã huỷ bỏ"
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
@@ -7760,7 +7780,9 @@ msgstr "Ngắt kết nối"
 msgid "Disconnect {0}"
 msgstr "Ngắt kết nối {0}"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: selected.label
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {0}?"
 msgstr "Ngắt kết nối {0}?"
@@ -8871,8 +8893,8 @@ msgid "Forget"
 msgstr "Xóa"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Forget to stop Live and ask again next time."
-msgstr "Hãy xóa để dừng Live và hỏi lại vào lần sau."
+msgid "Forget this approval to choose hands-free or manual control next time."
+msgstr "Xóa phê duyệt này để chọn chế độ rảnh tay hoặc điều khiển thủ công vào lần sau."
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9158,6 +9180,10 @@ msgstr "Khách"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
 msgstr "Trả lại quyền điều khiển"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Hands-free Live on this device"
+msgstr "Live rảnh tay trên thiết bị này"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx
@@ -14363,6 +14389,10 @@ msgstr "Lặp lại mỗi {0} ngày"
 msgid "Repeats every {0} week(s)"
 msgstr "Lặp lại mỗi {0} tuần"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace"
+msgstr "Thay thế"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -14376,11 +14406,23 @@ msgstr "Thay API key"
 msgid "Replace key"
 msgstr "Thay key"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider and default model?"
+msgstr "Thay thế nhà cung cấp máy tính và mô hình mặc định?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider?"
+msgstr "Thay thế nhà cung cấp máy tính?"
+
 #. placeholder {0}: approvalText(approval.control)
 #. placeholder {1}: approvalText(approval.value)
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Replace the contents of {0} with “{1}”?"
 msgstr "Thay nội dung của {0} bằng “{1}”?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the default model?"
+msgstr "Thay thế mô hình mặc định?"
 
 #. placeholder {0}: block.replaces.origin
 #. placeholder {0}: initial.replacedSite

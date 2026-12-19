@@ -2419,6 +2419,7 @@ msgstr "API key header name"
 msgid "API keys"
 msgstr "API keys"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API token"
 msgstr "API token"
@@ -4483,6 +4484,14 @@ msgstr "Computers are available. Reload or open a bot to continue."
 msgid "Computers are off on this server."
 msgstr "Computers are off on this server."
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, default model and apps"
+msgstr "Computers, default model and apps"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, the default model and apps go back to the server's own."
+msgstr "Computers, the default model and apps go back to the server's own."
+
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -4520,6 +4529,7 @@ msgstr "Confirm removal"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/mobile/lib/cards/app-connect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4673,6 +4683,7 @@ msgstr "Connected"
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4932,6 +4943,7 @@ msgstr "Copy {label}"
 msgid "Copy {name}"
 msgstr "Copy {name}"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -5208,7 +5220,9 @@ msgstr "Could not complete the update. Try again."
 msgid "Could not connect"
 msgstr "Could not connect"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: nameOf(failed.provider)
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "Could not connect {0}"
@@ -5447,6 +5461,11 @@ msgstr "Could not dictate"
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Could not disconnect"
 msgstr "Could not disconnect"
+
+#. placeholder {0}: account.name
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Could not disconnect {0}"
+msgstr "Could not disconnect {0}"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not disconnect memory provider"
@@ -7742,6 +7761,7 @@ msgstr "Discarded"
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
@@ -7760,7 +7780,9 @@ msgstr "Disconnect"
 msgid "Disconnect {0}"
 msgstr "Disconnect {0}"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: selected.label
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {0}?"
 msgstr "Disconnect {0}?"
@@ -8871,8 +8893,8 @@ msgid "Forget"
 msgstr "Forget"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Forget to stop Live and ask again next time."
-msgstr "Forget to stop Live and ask again next time."
+msgid "Forget this approval to choose hands-free or manual control next time."
+msgstr "Forget this approval to choose hands-free or manual control next time."
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9158,6 +9180,10 @@ msgstr "Guest"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
 msgstr "Hand back control"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Hands-free Live on this device"
+msgstr "Hands-free Live on this device"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx
@@ -14363,6 +14389,10 @@ msgstr "Repeats every {0} day(s)"
 msgid "Repeats every {0} week(s)"
 msgstr "Repeats every {0} week(s)"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace"
+msgstr "Replace"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -14376,11 +14406,23 @@ msgstr "Replace API key"
 msgid "Replace key"
 msgstr "Replace key"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider and default model?"
+msgstr "Replace the computer provider and default model?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider?"
+msgstr "Replace the computer provider?"
+
 #. placeholder {0}: approvalText(approval.control)
 #. placeholder {1}: approvalText(approval.value)
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Replace the contents of {0} with “{1}”?"
 msgstr "Replace the contents of {0} with “{1}”?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the default model?"
+msgstr "Replace the default model?"
 
 #. placeholder {0}: block.replaces.origin
 #. placeholder {0}: initial.replacedSite

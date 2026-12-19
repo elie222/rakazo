@@ -205,6 +205,11 @@ describe("multiline memory facts", () => {
     expect(appendMemoryFact(existing, fact)).toBe(existing);
   });
 
+  it("recognizes the same block saved on a different day across newline formats", () => {
+    const existing = "Before\r\nOffice:\r\nBerlin (saved 2026-03-01)\r\nAfter\r\n";
+    expect(appendMemoryFact(existing, "Office:\nBerlin (saved 2026-03-09)")).toBe(existing);
+  });
+
   it("does not match partial lines or nonconsecutive lines", () => {
     for (const existing of [
       "Main Office:\nBerlin\n",
@@ -285,6 +290,26 @@ describe("editMemory", () => {
     const doc = "- Trip:\n  Lisbon \u2014 May\n- Likes tea\n";
     expect(editMemory(doc, [remove("- Trip:\nLisbon - May")])).toEqual({
       content: "- Likes tea\n",
+    });
+  });
+
+  it("does not delete a neighboring entry when a quote wraps onto an extra line", () => {
+    const doc = "- Intro\n- Trip: Lisbon — May\n- Likes tea\n";
+    expect(editMemory(doc, [remove("- Trip:\nLisbon — May")])).toEqual({
+      content: "- Intro\n- Likes tea\n",
+    });
+  });
+
+  it("matches normalized quotes across blank lines without removing adjacent facts", () => {
+    const doc = "Intro\nTrip:\n \nLisbon — May\nLikes tea\n";
+    expect(editMemory(doc, [remove("Trip:\n\nLisbon - May")])).toEqual({
+      content: "Intro\nLikes tea\n",
+    });
+  });
+
+  it("never extends a wrapped quote across more lines than it names", () => {
+    expect(editMemory("one\ntwo\nthree\n", [remove("one two\nthree")])).toMatchObject({
+      error: expect.stringContaining("No entry matches"),
     });
   });
 

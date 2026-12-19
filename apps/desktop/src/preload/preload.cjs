@@ -183,6 +183,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     check: () => ipcRenderer.invoke("desktop.update.check"),
     download: () => ipcRenderer.invoke("desktop.update.download"),
     install: () => ipcRenderer.invoke("desktop.update.install"),
+    onChange: subscribe("desktop.update.changed"),
   },
   oauth: {
     open: (url) => ipcRenderer.invoke("desktop.oauth.open", url),

@@ -250,6 +250,7 @@ export default function ModelConnection() {
     pasteCode,
     setPasteCode,
     oauthPending,
+    pageOpen,
     cancelOAuth,
     leaveSignIn,
     openSignInPage,
@@ -702,7 +703,7 @@ export default function ModelConnection() {
                   <Text style={styles.code}>{oauth.userCode}</Text>
                   <NativeActionButton
                     fill
-                    label={t`Copy code and open`}
+                    label={pageOpen ? t`Copy code` : t`Copy code and open`}
                     onPress={() => void openSignInPage(oauth)}
                     style={{ marginTop: 12 }}
                   />
@@ -796,7 +797,11 @@ export default function ModelConnection() {
                   editable={!busy}
                   importantForAutofill="no"
                   onChangeText={updateApiKey}
-                  placeholder={credential?.hasKey ? t`Paste a replacement key` : t`sk-…`}
+                  placeholder={
+                    credential?.hasKey
+                      ? t`Paste a replacement key`
+                      : (selected?.keyPlaceholder ?? t`sk-…`)
+                  }
                   placeholderTextColor={native.tertiaryLabel}
                   secureTextEntry
                   style={styles.keyInput}

@@ -17,6 +17,7 @@ export function useThreadRunError(
   run: MobileSnapshot["run"] | undefined,
   thread: {
     botId?: string;
+    sideThreadId?: string;
     groupId?: string;
     userId: string;
     isCurrentTarget: (botId?: string, groupId?: string) => boolean;
@@ -73,7 +74,9 @@ export function useThreadRunError(
   const retrySave = useSave({
     save: (input: { botId?: string; groupId?: string; runId: string }, send) =>
       send("threads/retry", {
-        ...(input.groupId ? { groupId: input.groupId } : { botId: input.botId! }),
+        ...(input.groupId
+          ? { groupId: input.groupId }
+          : { botId: input.botId!, sideThreadId: thread.sideThreadId }),
         runId: input.runId,
       }),
     onSaved: (_, input) => setRetriedRunId(input.runId),

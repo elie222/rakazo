@@ -5,7 +5,7 @@ import {
   assertEditableBotInSpace,
   assertMcpConnectionAllowed,
   IsolationError,
-  personalOrOrganizationItemIn,
+  mcpServerIn,
 } from "@rakazo/db";
 
 export async function assignMcpServer(
@@ -18,7 +18,7 @@ export async function assignMcpServer(
     tx.mcpServer.findFirst({
       where: {
         id: input.serverId,
-        ...personalOrOrganizationItemIn(actor),
+        ...mcpServerIn(actor),
         enabled: true,
       },
       select: { id: true, installId: true, organizationId: true },
@@ -50,7 +50,7 @@ export async function ensureAppServerAccess(
     where: {
       id: input.serverId,
       revision: input.revision,
-      ...personalOrOrganizationItemIn(actor),
+      ...mcpServerIn(actor),
       enabled: true,
     },
     select: {

@@ -57,6 +57,7 @@ function createHarness(maxUploadSizeBytes = 64) {
       count: vi.fn().mockResolvedValue(2),
     },
     thread: {
+      findFirst: vi.fn().mockResolvedValue(null),
       findUnique: vi.fn().mockResolvedValue({ memberUserId: null }),
       findMany: vi.fn().mockResolvedValue([{ id: "thread-1", memberBotId: "bot-1" }]),
       findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "thread-1", memberUserId: actor.userId }),
