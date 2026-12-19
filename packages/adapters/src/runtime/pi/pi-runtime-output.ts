@@ -28,7 +28,7 @@ import {
 } from "./pi-runtime-errors.js";
 import type { FallbackStreamState } from "./pi-runtime-fallback.js";
 import {
-  continuationReady,
+  appendContinuation,
   continuationRepeat,
   MAX_SELF_RECOVERIES_PER_RUN,
 } from "./pi-runtime-fallback.js";
@@ -64,8 +64,11 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
   let silentToolContinuations = 0;
   // A reply cut off by a dropped connection continues in the same bubble: no turn break,
   // and a continuation that starts by repeating the end of the cut text loses that repeat.
-  let joinCutReply: { tail: string; held: string; requested: boolean } | undefined =
-    quotaContinuation ? { tail: quotaContinuation.text, held: "", requested: false } : undefined;
+  let joinCutReply:
+    | { tail: string; held: string; markerLength?: number; requested: boolean }
+    | undefined = quotaContinuation
+    ? { tail: quotaContinuation.text, held: "", requested: false }
+    : undefined;
   let retrying = false;
   const onRetrying = (active: boolean) => {
     // A resumed stream may repeat only the text already shown. Wait for the join
@@ -196,8 +199,7 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
           }
           currentMessageStreamed += delta;
           if (joinCutReply) {
-            joinCutReply.held += delta;
-            if (continuationReady(joinCutReply.tail, joinCutReply.held)) releaseJoin();
+            if (appendContinuation(joinCutReply, delta)) releaseJoin();
           } else {
             streamed += delta;
             queue.push({ type: "text", text: delta });
