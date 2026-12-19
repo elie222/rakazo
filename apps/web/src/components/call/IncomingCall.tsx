@@ -85,7 +85,7 @@ export function IncomingCall({
   realtime?: boolean;
   realtimeOnly?: boolean;
   liveFallbacks?: boolean;
-  onAnswered: (botId: string) => void;
+  onAnswered: (botId: string, spaceId: string | null) => void;
 }) {
   const { t } = useLingui();
   const onCall = useCallSession() !== null;
@@ -229,7 +229,7 @@ export function IncomingCall({
         threadId: bot.threadId,
         spaceId: context.spaceId,
       });
-      onAnswered(bot.id);
+      onAnswered(bot.id, context.spaceId);
     } catch (cause) {
       if ((cause as { code?: string } | null)?.code === "CONFLICT") {
         setHandled((current) => new Set(current).add(call.callId));

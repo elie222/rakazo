@@ -485,7 +485,7 @@ it("answers and declines outside the shell in the ringing bot's Space when anoth
   );
   expect(rpc.threads.endCall).not.toHaveBeenCalled();
   expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ spaceId: "space-call" }));
-  expect(onAnswered).toHaveBeenCalledWith("bot-1");
+  expect(onAnswered).toHaveBeenCalledWith("bot-1", "space-call");
 });
 
 it("keeps explicit default Space (null) isolated from another tab's selection", async () => {
@@ -493,11 +493,12 @@ it("keeps explicit default Space (null) isolated from another tab's selection", 
   vi.mocked(rpc.threads.answerCall).mockReturnValueOnce(answering.promise);
   vi.mocked(rpc.notifications.declineIncomingCall).mockResolvedValueOnce({ ok: true } as never);
   selection.spaceId = "space-other";
+  const onAnswered = vi.fn();
   const renderPinned = (bots: (Bot & { spaceId?: string })[]) =>
     act(() =>
       root.render(
         <SpaceRpcProvider spaceId={null}>
-          <IncomingCall ready bots={bots} onAnswered={vi.fn()} />
+          <IncomingCall ready bots={bots} onAnswered={onAnswered} />
         </SpaceRpcProvider>,
       ),
     );
@@ -522,6 +523,7 @@ it("keeps explicit default Space (null) isolated from another tab's selection", 
   );
   expect(rpc.threads.endCall).not.toHaveBeenCalled();
   expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ spaceId: null }));
+  expect(onAnswered).toHaveBeenCalledWith("bot-1", null);
 
   // With a resolved caller spaceId, explicit null prefers it over shared selection.
   vi.mocked(rpc.threads.answerCall).mockResolvedValueOnce({ opening: "Ready?", reason: "Review" });
@@ -532,6 +534,7 @@ it("keeps explicit default Space (null) isolated from another tab's selection", 
     { context: { spaceId: "space-default" } },
   );
   expect(startCall).toHaveBeenLastCalledWith(expect.objectContaining({ spaceId: "space-default" }));
+  expect(onAnswered).toHaveBeenLastCalledWith("bot-1", "space-default");
 });
 
 it("hangs up an answer that lands after the bound Space changes in place", async () => {

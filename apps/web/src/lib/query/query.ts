@@ -118,11 +118,16 @@ export function useQueryUserId(): string | null {
   return useContext(QueryUserContext);
 }
 
-/** Query helpers for the space these components act on: a bound settings space or the selected one. */
-export function useSpaceQueries(): SpaceQueries {
+/** Query helpers for the space these components act on: a pinned space, a bound settings space, or the selected one. */
+export function useSpaceQueries(pinnedSpaceId?: string | null): SpaceQueries {
   const userId = useQueryUserId();
   const boundSpaceId = useBoundSpaceId();
-  const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
+  const spaceId =
+    pinnedSpaceId !== undefined
+      ? pinnedSpaceId
+      : boundSpaceId === undefined
+        ? selectedSpaceId()
+        : boundSpaceId;
   return spaceQueries(userId, spaceId);
 }
 

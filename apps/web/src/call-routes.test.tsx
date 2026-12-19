@@ -15,8 +15,12 @@ const mocks = vi.hoisted(() => ({
   me: vi.fn(),
   subscribeCalls: vi.fn(),
   voiceStatus: vi.fn(),
+  answerCall: vi.fn(),
+  createSpaceRpc: vi.fn(),
   endCall: vi.fn(),
   declineIncomingCall: vi.fn(),
+  callInputReady: false,
+  selectedSpaceId: null as string | null,
 }));
 
 vi.mock("@rakazo/ui-web", () => ({
@@ -35,7 +39,7 @@ vi.mock("./lib/calls/call-pickup.js", () => ({ pickUp: () => new Promise(() => u
 vi.mock("./lib/calls/dictation.js", () => ({
   dictation: { state: { status: "idle" }, stop: vi.fn() },
   callDictation: { listen: vi.fn(), stop: vi.fn(), subscribe: () => () => undefined },
-  callInputAvailable: () => false,
+  callInputAvailable: () => mocks.callInputReady,
   usesServerDictation: () => false,
 }));
 vi.mock("./lib/calls/tts.js", () => ({
@@ -69,7 +73,7 @@ vi.mock("./lib/query/rpc", () => {
   const rpc = {
     ...client,
     analytics: { screen: vi.fn(async () => ({ ok: true })) },
-    threads: { endCall: mocks.endCall },
+    threads: { answerCall: mocks.answerCall, endCall: mocks.endCall },
     notifications: {
       declineIncomingCall: mocks.declineIncomingCall,
       subscribeCalls: mocks.subscribeCalls,
@@ -77,11 +81,14 @@ vi.mock("./lib/query/rpc", () => {
   };
   return {
     clearSpaceSelection: vi.fn(),
-    createSpaceRpc: () => rpc,
+    createSpaceRpc: (spaceId: string | null) => {
+      mocks.createSpaceRpc(spaceId);
+      return rpc;
+    },
     recheckSessionOnUnauthorized: vi.fn(),
     rpc,
     rpcForSpace: () => client,
-    selectedSpaceId: () => null,
+    selectedSpaceId: () => mocks.selectedSpaceId,
   };
 });
 vi.mock("./lib/platform/performance", () => ({ markOnce: () => {}, markAfterPaint: () => {} }));
@@ -97,7 +104,7 @@ vi.mock("./pages/Shell", () => ({
 vi.mock("./pages/space/Artifacts", () => ({ ArtifactsPage: () => <div>Artifacts page</div> }));
 
 import { App } from "./App";
-import { endCall, startCall } from "./lib/calls/call-session";
+import { endCall, getSnapshot, startCall } from "./lib/calls/call-session";
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -162,9 +169,12 @@ beforeEach(() => {
     removeEventListener: () => undefined,
   }));
   vi.clearAllMocks();
+  mocks.callInputReady = false;
+  mocks.selectedSpaceId = null;
   mocks.me.mockImplementation(async () => ({ phoneCallsEnabled: true, spaceId: "space-1" }));
   mocks.subscribeCalls.mockImplementation(async (_input, { signal }) => callStream(signal));
   mocks.voiceStatus.mockImplementation(async () => ({ ready: true, transcribe: false }));
+  mocks.answerCall.mockResolvedValue({ opening: "Ready?", reason: "Review" });
   mocks.endCall.mockResolvedValue(undefined);
   mocks.declineIncomingCall.mockResolvedValue({ ok: true });
   container = document.createElement("div");
@@ -173,8 +183,9 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  endCall();
   await act(async () => root.unmount());
+  endCall();
+  await flush();
   container.remove();
   vi.unstubAllGlobals();
 });
@@ -250,4 +261,35 @@ it("stops ringing when the call stream says the call ended, and ignores other Sp
   await settle();
   expect(find('[data-testid="incoming-call"]')).toBeNull();
   expect(mocks.subscribeCalls).toHaveBeenCalledOnce();
+});
+
+it("keeps an answered call alive on the current page when another tab switched Spaces", async () => {
+  mocks.callInputReady = true;
+  mocks.selectedSpaceId = "space-1";
+  const answering = deferred<{ opening: string; reason: string }>();
+  mocks.answerCall.mockReturnValueOnce(answering.promise);
+
+  await render("/app/artifacts");
+  await act(async () => pushCalls([ringing("call-1", "space-1")]));
+  await settle();
+
+  const answer = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === "Answer",
+  );
+  expect(answer?.disabled).toBe(false);
+  await act(async () => answer?.click());
+
+  // Another tab switches Spaces while the answer settles.
+  mocks.selectedSpaceId = "space-2";
+  await act(async () => answering.resolve({ opening: "Ready?", reason: "Review" }));
+  await settle();
+
+  expect(container.textContent).toContain("Artifacts page");
+  expect(find('[data-testid="call-view"]')).not.toBeNull();
+  expect(getSnapshot()?.botId).toBe("bot-1");
+  expect(mocks.answerCall).toHaveBeenCalledWith(
+    { botId: "bot-1", callId: "call-1", answerKey: expect.any(String) },
+    { context: { spaceId: "space-1" } },
+  );
+  expect(mocks.createSpaceRpc).toHaveBeenLastCalledWith("space-1");
 });

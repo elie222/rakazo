@@ -99,8 +99,9 @@ beforeEach(() => {
   stubRpcFetch();
 });
 
-afterEach(() => {
+afterEach(async () => {
   endCall();
+  await flush();
   forgetSignedInUser();
   invalidateVoiceConsent();
   localStorage.clear();
