@@ -293,6 +293,26 @@ describe("editMemory", () => {
     });
   });
 
+  it("does not delete a neighboring entry when a quote wraps onto an extra line", () => {
+    const doc = "- Intro\n- Trip: Lisbon — May\n- Likes tea\n";
+    expect(editMemory(doc, [remove("- Trip:\nLisbon — May")])).toEqual({
+      content: "- Intro\n- Likes tea\n",
+    });
+  });
+
+  it("matches normalized quotes across blank lines without removing adjacent facts", () => {
+    const doc = "Intro\nTrip:\n \nLisbon — May\nLikes tea\n";
+    expect(editMemory(doc, [remove("Trip:\n\nLisbon - May")])).toEqual({
+      content: "Intro\nLikes tea\n",
+    });
+  });
+
+  it("never extends a wrapped quote across more lines than it names", () => {
+    expect(editMemory("one\ntwo\nthree\n", [remove("one two\nthree")])).toMatchObject({
+      error: expect.stringContaining("No entry matches"),
+    });
+  });
+
   it("refuses a replace with no new content", () => {
     expect(editMemory(memory, [replace("London", " ")])).toMatchObject({
       error: expect.stringContaining("Use remove"),
