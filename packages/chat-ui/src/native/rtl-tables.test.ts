@@ -121,3 +121,8 @@ it("resumes table layout when a quoted code block closes or its quote ends", () 
     );
   }
 });
+
+it("keeps code intact when indentation changes between nested quote markers", () => {
+  const code = "> > ~~~\n>  > code\n> > | א | ב |\n> > | --- | --- |\n> > ~~~";
+  expect(reorderRtlTables(code, false)).toBe(code);
+});

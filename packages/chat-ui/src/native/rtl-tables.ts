@@ -2,7 +2,8 @@ import { containsRtlLetter, tableTextDirection } from "../text-direction";
 
 const DELIMITER_CELL = /^:?-{1,}:?$/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
-const BLOCKQUOTE_PREFIX = /^( {0,3}(?:> ?)+)/;
+// Each nested marker allows three spaces of indentation after the optional quote space.
+const BLOCKQUOTE_PREFIX = /^( {0,3}>(?: {0,4}>)* ?)/;
 const BLOCK_INTERRUPT = /^ {0,3}(?:#{1,6}(?:\s|$)|[-*+]\s|\d+[.)]\s)/;
 
 function isThematicBreak(content: string): boolean {
