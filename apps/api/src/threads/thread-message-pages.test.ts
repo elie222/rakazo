@@ -1706,6 +1706,17 @@ describe("findFirstUnreadMessageId", () => {
     expect(await summary([parent, reaction, later], 0)).toBe(later.id);
   });
 
+  it("keeps a reaction when its parent is outside the around page", async () => {
+    const parent = row(0);
+    const reaction = row(101, {
+      role: "user",
+      authorUserId: "u2",
+      replyToMessageId: parent.id,
+      blocks: [{ kind: "text", text: "👍" }],
+    });
+    expect(await summary([parent, reaction], 100)).toBe(reaction.id);
+  });
+
   it("keeps a page card when another bot breaks the fold", async () => {
     const u0 = row(0, { role: "user", authorUserId: "u1" });
     const page = row(1, {

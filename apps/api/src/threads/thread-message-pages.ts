@@ -180,6 +180,7 @@ type UnreadSummaryRow = {
 
 type ReactionParentContext = {
   isReaction: boolean;
+  seq: number;
 };
 
 function unreadCandidate(
@@ -204,7 +205,7 @@ function unreadCandidate(
 }
 
 function reactionIsVisible(
-  row: Pick<UnreadSummaryRow, "id" | "role" | "replyToMessageId">,
+  row: Pick<UnreadSummaryRow, "id" | "role" | "replyToMessageId" | "seq">,
   blocks: readonly MessageBlock[],
   linkedAnswerIds: ReadonlySet<string>,
   reactionParents: ReadonlyMap<string, ReactionParentContext>,
@@ -215,8 +216,9 @@ function reactionIsVisible(
   if (!parentId) return false;
   const parent = reactionParents.get(parentId);
   // A parent outside the loaded history stays a standalone reply. When the parent is known,
-  // match projectMessageReactions and fold into ordinary visible parents only.
-  return !parent || (parent.isReaction && !linkedAnswerIds.has(parentId));
+  // match projectMessageReactions only when the around page will actually load that parent.
+  if (!parent || Math.abs(parent.seq - row.seq) > 50) return true;
+  return parent.isReaction && !linkedAnswerIds.has(parentId);
 }
 
 function isFoldablePeerReply(
@@ -403,6 +405,7 @@ export async function findFirstUnreadMessageId(
       const blocks = storedMessageBlocks(row);
       reactionParents.set(row.id, {
         isReaction: Boolean(messageReaction({ ...row, blocks: [...blocks] })),
+        seq: row.seq,
       });
       for (const block of blocks) {
         if (block.kind === "ask" && block.status === "answered" && block.answerMessageId) {
@@ -424,6 +427,7 @@ export async function findFirstUnreadMessageId(
         const blocks = storedMessageBlocks(parentRow);
         reactionParents.set(parentRow.id, {
           isReaction: Boolean(messageReaction({ ...parentRow, blocks: [...blocks] })),
+          seq: parentRow.seq,
         });
         for (const block of blocks) {
           if (block.kind === "ask" && block.status === "answered" && block.answerMessageId) {
